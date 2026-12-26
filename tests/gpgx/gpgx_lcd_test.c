@@ -1,6 +1,7 @@
 /* The slow screen of the Game Gear (0004-lume-game-gear-lcd.patch, game-integrity-effects 2.1):
  * with genesis_plus_gx_lcd_filter = "blend" every picture is half of the frame before it, pixel by
- * pixel; on the other systems of the core the option changes nothing; the save state is the same
+ * pixel; "steady" (0006-lume-steady-transparency.patch, 2.4) also joins what is there for two
+ * frames and not for two; on the other systems of the core the option changes nothing; the save state is the same
  * with and without the effect. The cartridges are small programs made here.
  *
  *   gpgx_lcd_test <dir for the cartridges> <core without the patch> <core> <copy of the core>
@@ -14,6 +15,8 @@
 #include <unistd.h>
 
 #include "libretro.h"
+
+#include "../flicker/reference.h"
 
 #define CORE_FUNCTIONS(F) \
 	F(void, set_environment, (retro_environment_t)) \
@@ -111,9 +114,9 @@ static void save_rom(const char *name, size_t size)
 	}
 }
 
-/* A sprite that is drawn on every other frame, and one that moves a pixel a frame, over a
+/* A sprite that is drawn on every other frame (two frames yes, two no if two), and one that moves a pixel a frame, over a
  * background of one color. gg: the 2-byte colors of the Game Gear, else the Master System ones. */
-static void make_z80(const char *name, bool gg)
+static void make_z80(const char *name, bool gg, bool two)
 {
 	static const unsigned char regs[] = {
 		0x04, 0x80, 0x40, 0x81, 0xFF, 0x82, 0xFF, 0x83, 0xFF, 0x84, 0xFF, 0x85,
@@ -145,7 +148,7 @@ static void make_z80(const char *name, bool gg)
 	EMIT(0x28, (unsigned char)(wait - (at + 2)));	/* JR Z,wait */
 	EMIT(0x14);					/* INC D */
 	z80_vdp_address(0x3F00, 0x40);
-	EMIT(0x7A, 0xE6, 0x01, 0x3E, 0xE0);		/* LD A,D ; AND 1 ; LD A,off screen */
+	EMIT(0x7A, 0xE6, two ? 2 : 1, 0x3E, 0xE0);	/* LD A,D ; AND 1 ; LD A,off screen */
 	hide = at;
 	EMIT(0x28, 0x00);				/* JR Z,put */
 	EMIT(0x3E, 60);
@@ -413,6 +416,49 @@ static void flicker(struct core *c, const char *name)
 	check(sprite >= 64 * 50 && !wrong, "the alternating sprite shows the average and does not flicker");
 }
 
+/* "steady" against the drawn frames of the core without the patch: every pixel follows the rule, and the
+ * sprite that stays in place, on every other frame or two yes, two no, is the same on every frame.
+ * skip: every skip-th frame is not drawn. */
+static void steady(struct core *plain, struct core *c, const char *name, unsigned skip, const char *what)
+{
+	static struct picture previous;
+	const struct picture *drawn[FRAMES];
+	unsigned n, i, k, count = 0, wrong = 0, joined = 0, sprite = 0, jumps = 0;
+
+	record(plain, name, "disabled");
+	lcd = "steady";
+	start_core(c);
+	load(c, name);
+	for (n = 0; n < FRAMES; n++) {
+		video_enabled = !skip || n % skip != skip - 1;
+		previous = shown;
+		c->run();
+		if (!video_enabled)
+			continue;
+		/* another size: no frame before it */
+		if (count && (drawn[count - 1]->width != reference[n].width || drawn[count - 1]->height != reference[n].height))
+			count = 0;
+		drawn[count++] = &reference[n];
+		wrong += shown.width != reference[n].width || shown.height != reference[n].height;
+		for (i = 0; i < shown.width * shown.height; i++) {
+			uint32_t f[REFERENCE_PAST];
+
+			for (k = 0; k < REFERENCE_PAST; k++)
+				f[k] = drawn[count > k ? count - 1 - k : 0]->px[i];
+			wrong += shown.px[i] != reference_steady(f, 16);
+			joined += shown.px[i] != half(f[0], f[1]);
+			if (n > 20 && !skip && i / shown.width < 70 && (f[0] != f[1] || f[1] != f[2])) {
+				sprite++;
+				jumps += shown.px[i] != previous.px[i];
+			}
+		}
+	}
+	video_enabled = true;
+	stop(c);
+	printf("     %u wrong, %u joined, %u pixels of the sprite in place, %u jump\n", wrong, joined, sprite, jumps);
+	check(!wrong && (strcmp(name, "slow.gg") || joined) && (skip || sprite >= 64 * 50) && !jumps, what);
+}
+
 static void game_gear(struct core *plain, struct core *c, const char *name, const char *title)
 {
 	unsigned n, mixed, wrong, changed = 0;
@@ -434,6 +480,7 @@ static void game_gear(struct core *plain, struct core *c, const char *name, cons
 	wrong = blended(c, name, 5, &mixed);
 	check(!wrong && mixed, "blend with skipped frames: half of the last frame drawn");
 	flicker(c, name);
+	steady(plain, c, name, 0, "steady: the sprite on every other frame, and no new trail");
 
 	record(plain, name, "enabled");
 	lcd = "enabled";
@@ -445,7 +492,7 @@ static void game_gear(struct core *plain, struct core *c, const char *name, cons
 /* The other systems: every value gives the picture of the unfiltered core */
 static void other_system(struct core *plain, struct core *c, const char *name, const char *title)
 {
-	static const char *values[] = { "disabled", "blend", "enabled" };
+	static const char *values[] = { "disabled", "blend", "enabled", "steady" };
 	unsigned n, changed = 0, filtered = 0;
 	char what[80];
 
@@ -460,7 +507,7 @@ static void other_system(struct core *plain, struct core *c, const char *name, c
 	       changed, FRAMES - 1, filtered);
 	check(changed > FRAMES / 2 && filtered > FRAMES / 2,
 	      "the unpatched filter would change this picture");
-	for (n = 0; n < 3; n++) {
+	for (n = 0; n < 4; n++) {
 		lcd = values[n];
 		snprintf(what, sizeof(what), "%s: the picture is untouched", values[n]);
 		check(!differences(c, name), what);
@@ -507,10 +554,10 @@ static void save_state_case(struct core *off, struct core *on, const char *name,
 
 static void save_states(struct core *off, struct core *on, const char *name, const char *title)
 {
-	static const char *values[] = { "blend", "enabled" };
+	static const char *values[] = { "blend", "enabled", "steady" };
 	unsigned v;
 
-	for (v = 0; v < 2; v++) {
+	for (v = 0; v < 3; v++) {
 		int status = 0;
 		pid_t child;
 
@@ -582,6 +629,13 @@ static void changes_in_play(struct core *plain, struct core *c)
 	load(c, "test.gg");
 	c->run();
 	check(same(&shown, &alone[0]), "the same game loaded again starts with no frame before it");
+	set_option(&lcd, "steady");
+	c->run();
+	check(same(&shown, &alone[1]), "from blend to steady: the frame alone");
+	c->unload_game();
+	load(c, "test.gg");
+	c->run();
+	check(same(&shown, &alone[0]), "loaded again with steady: no frame before it");
 	stop(c);
 
 	/* the extended screen turned on during play: a new size, no frame before it */
@@ -636,8 +690,9 @@ int main(int argc, char **argv)
 	open_core(&plain, argv[2]);
 	open_core(&lume, argv[3]);
 	open_core(&copy, argv[4]);
-	make_z80("test.gg", true);
-	make_z80("test.sms", false);
+	make_z80("test.gg", true, false);
+	make_z80("slow.gg", true, true);
+	make_z80("test.sms", false, false);
 	make_md("test.md");
 
 	/* first: the children need cores that never ran */
@@ -647,6 +702,9 @@ int main(int argc, char **argv)
 	save_states(&lume, &copy, "test.md", "mega drive");
 
 	game_gear(&plain, &lume, "test.gg", "game gear");
+	puts("game gear, a sprite two frames yes, two no");
+	steady(&plain, &lume, "slow.gg", 0, "steady: one colour, the same on every frame, and no new trail");
+	steady(&plain, &lume, "slow.gg", 5, "steady with skipped frames: the rule on the frames drawn");
 	system_option = "game gear";
 	game_gear(&plain, &lume, "test.sms", "master system game on a game gear");
 

@@ -22,7 +22,7 @@ for system in ngp wswan; do
 	core=$src/mednafen_${system}_libretro.so
 	make -C "$src" platform=unix GIT_VERSION='" test"' -j4 > "$work/build.log" 2>&1 ||
 		{ cat "$work/build.log"; exit 1; }
-	grep -A6 'lume_lcd.*warning:' "$work/build.log" || true
+	grep -A6 'lume_\(lcd\|flicker\).*warning:' "$work/build.log" || true
 	cp "$core" "$work/copy.so"
 	gcc -std=gnu99 -O1 -g -Wall -Wextra -I"$src/libretro-common/include" -o "$work/lcd_test" \
 		"$REPO/tests/lcd/lcd_test.c"
