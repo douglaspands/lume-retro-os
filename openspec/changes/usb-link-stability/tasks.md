@@ -46,7 +46,7 @@ Janelas de aparelho:
 ## 1. Preparação
 
 - [ ] 1.1 `tests/device/usb_watch.py` (D2): linha do tempo com o log do PC e o do console, coletor no console com registradores, interrupções, UDC, gadget e VBUS, e resumo por rodada (quedas, erros, tempo parado). Verificação: testes de unidade com logs gravados, sem dado pessoal, separam "o console travou" de "erro de sinal"; uma rodada de 1 minuto nos dois consoles termina com o resumo.
-- [ ] 1.2 Revisar o que mudou desde 20 de dezembro e chega ao USB (D4): `usb-gadget`, ordem dos serviços, `udev`, clock no carregamento, configuração e patches do kernel; e procurar no Linux estável correções do dwc2 e do musb posteriores à versão fixada (D6). Verificação: lista no design com cada mudança, o efeito possível no USB e o teste que a confirma ou descarta.
+- [x] 1.2 Revisar o que mudou desde 20 de dezembro e chega ao USB (D4): `usb-gadget`, ordem dos serviços, `udev`, clock no carregamento, configuração e patches do kernel; e procurar no Linux estável correções do dwc2 e do musb posteriores à versão fixada (D6). Verificação: lista no design com cada mudança, o efeito possível no USB e o teste que a confirma ou descarta.
 
 ## 2. Causa
 
