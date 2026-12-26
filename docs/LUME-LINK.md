@@ -786,6 +786,25 @@ Numa rodada anterior, com o envio do estado preso 23 s porque o banco mandava ta
 
 **Provado só no PC** (2026-12-26, `tools/serial-link-harness`): os testes do banco passaram em x86_64 com ASan e UBSan, e com o anfitrião em aarch64 e o convidado em armv7 pela QEMU. Nenhum core usa a peça ainda e nada rodou nos consoles.
 
+### Neo Geo Pocket: a porta serial do `mednafen_ngp` (4.2)
+
+Patch `aports/libretro-mednafen-ngp/0002-lume-link-cable.patch`; a porta está em `mednafen/ngp/serial.c`, protocolo `ngp-sio/1`.
+
+| Assunto | Como ficou |
+|---|---|
+| Ritmo | 19.200 baud com paridade (11 bits por byte, o que a BIOS deixa nos registradores 0x51 a 0x53): 29 bytes por quadro, nos dois sentidos. O core não emula outra velocidade |
+| Chamadas da BIOS | um buffer de envio e um de recebimento, de 256 bytes cada (o tamanho é escolha nossa). Envio cheio: `COM_BUF_FULL`; as chamadas de estado dizem quantos bytes há. `COMINIT` esvazia os dois |
+| Registrador 0x50, interrupções e micro DMA | a escrita sai pela mesma porta; cada byte recebido fica no registrador e gera **uma** interrupção de recepção; cada byte que saiu gera uma de envio |
+| RTS desligado | os bytes do outro esperam; depois de 60 quadros assim, são descartados, para não prender o outro console |
+| Sem o outro console | igual ao core sem o patch: o byte enviado é aceito e perdido, a interrupção de envio é imediata e nada chega |
+| `link-want` | o jogo **envia ou pede bytes** em pelo menos 8 quadros, sem 30 seguidos de pausa. Só iniciar a porta, mexer no RTS ou esvaziá-la uma vez não conta |
+| Save state | carregar é recusado com a sessão aberta, mesmo à espera do outro; o formato não mudou |
+| Quem se liga | os dois consoles com o mesmo protocolo e a mesma versão do core. O sistema do catálogo (`ngp` ou `ngpc`) e o jogo não entram na conferência: o cabo real une os dois modelos |
+
+**Limites.** A BIOS emulada não liga o nível das interrupções seriais no `COMINIT` (o core sem o patch também não): elas só chegam ao jogo que escreve no registrador 0x77. Um jogo que só espera a interrupção, sem enviar nem perguntar, não acende o `link-want`.
+
+**Provado só no PC**, em x86_64 (`tests/ngp/link_test.c`, pelo `run_tests.sh`): dois processos com um cartucho gerado pelo teste, nas quatro formas de usar a porta (BIOS byte a byte e em blocos, interrupções, micro DMA), com 0, 2 e 10 ms de atraso em cada sentido; pausa, RTS, queda dos dois lados, versão diferente e pacotes inválidos. Sem sessão, imagem, som e estado iguais aos do core só com o patch 0001 em 900 quadros. Nenhum jogo e nenhum console ainda.
+
 ## Partida no `lume-run` (6.1)
 
 **Entrada.** O `lume-run` abre um jogo como parte de uma partida quando o arquivo de lançamento tem a linha `link=`:
