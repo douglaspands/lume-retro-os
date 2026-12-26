@@ -16,8 +16,8 @@
  * player.effect=<option>:<off>:<on>[:<on>] compares the values of an option of the core: the core is
  * loaded once for each, all get the same buttons, and only the picture of the first decides what the
  * player does. The pad is then tried on one more copy, so nothing disturbs the ones compared. Adds
- * "compare" to the JSON (compare.h) and the pictures -flick-<value>-1, -2 (the largest flicker that is
- * not a flash), -left-<value>-1, -2 (where the last value leaves the most of it) and -trail-<value>.
+ * "compare" to the JSON (compare.h) and the pictures -flick-<value>-1, -2 (the largest flicker
+ * of a scene that does not scroll), -left-<value>-1, -2 (where the last value leaves the most of it) and -trail-<value>.
  * player.system=<folder>: the system folder of the core.
  *
  * Writes <prefix>.json and some pictures (PPM): <prefix>-pNNNNNN or -oNNNNNN every SNAPSHOT frames
@@ -458,7 +458,7 @@ static void compare(const char *prefix, bool play)
 	static uint8_t mask[MAX_PIXELS], mask_after[MAX_VALUES][MAX_PIXELS];
 	static unsigned most, most_left, most_trail;
 	static struct counts unused;
-	unsigned n, flicker = 0, trail = 0, size = instances[0].w * instances[0].h;
+	unsigned n, flicker = 0, trail = 0, changed = 0, jumps = 0, size = instances[0].w * instances[0].h;
 
 	if (play) {
 		flicker = effects_flicker(&effects, mask);
@@ -477,8 +477,15 @@ static void compare(const char *prefix, bool play)
 	now = instances;
 	if (!play || flicker > size / 2)
 		return;
-	if (flicker > most && flicker >= ALT_SPRITE) {
-		most = flicker;
+	/* a scene where most of what changes is the flicker, not one that scrolls */
+	for (n = 0; flicker && n < size; n++) {
+		if (effects_frame(&effects, 0)[n] != effects_frame(&effects, 1)[n]) {
+			changed++;
+			jumps += mask[n];
+		}
+	}
+	if (jumps > most && jumps >= ALT_SPRITE && jumps >= changed / 2) {
+		most = jumps;
 		picture_pairs(prefix, "flick");
 	}
 	if (compared[values - 1].last_left > most_left && flicker >= ALT_SPRITE) {
