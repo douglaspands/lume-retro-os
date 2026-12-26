@@ -27,7 +27,8 @@ static const unsigned char msx_code[] = {
 #define MODE_OFFSET 0x80
 #define WHITE_LIMIT 0xE71C	/* the top bits of each channel in RGB565 */
 
-static const char *system_dir, *work_dir, *overscan;
+static const char *system_dir, *work_dir, *overscan, *persistence;
+static uint16_t frame[272 * 240];	/* the last one, if it is this small */
 static bool options_updated;
 static unsigned shown_w, shown_h, white, white_x0, white_y0;
 static struct retro_game_geometry announced;
@@ -48,6 +49,8 @@ static bool environment(unsigned cmd, void *data)
 		struct retro_variable *var = data;
 
 		var->value = strcmp(var->key, "bluemsx_overscan") ? NULL : overscan;
+		if (!strcmp(var->key, "bluemsx_tv_persistence"))
+			var->value = persistence;
 		return var->value != NULL;
 	}
 	case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
@@ -68,6 +71,8 @@ static void video(const void *data, unsigned width, unsigned height, size_t pitc
 	shown_w = width;
 	shown_h = height;
 	white = 0;
+	for (y = 0; y < height && width * height <= 272 * 240; y++)
+		memcpy(frame + y * width, (const char *)data + y * pitch, width * 2);
 	for (y = 0; y < height; y++)
 		for (x = 0; x < width; x++) {
 			uint16_t p = ((const uint16_t *)((const char *)data + y * pitch))[x];
@@ -184,6 +189,58 @@ static void msx_mode(int mode, unsigned scale)
 	retro_deinit();
 }
 
+/* 0008-lume-tv-persistence.patch: the border changes colour all the time; with the option on each
+ * picture is half of the frame before it, which a run with it off gives. */
+static void tv_persistence(void)
+{
+	static const unsigned char code[] = {
+		0x3E, 0x05, 0xCD, 0x5F, 0x00,	/* ld a,5 ; call CHGMOD */
+		0xF3,				/* di */
+		0x03, 0x78, 0xD3, 0x99,		/* loop: inc bc ; ld a,b ; out (99h),a */
+		0x3E, 0x87, 0xD3, 0x99,		/* ld a,87h ; out (99h),a: the border */
+		0x18, 0xF6,			/* jr loop */
+	};
+	static unsigned char rom[0x4000];
+	static uint16_t alone[60][272 * 240];
+	unsigned run, n, wrong = 0, mixed = 0;
+	char path[512];
+
+	memset(rom, 0, sizeof(rom));
+	memcpy(rom, "AB\x10\x40", 4);
+	memcpy(rom + 0x10, code, sizeof(code));
+	snprintf(path, sizeof(path), "%s/persistence.rom", work_dir);
+	write_file(path, rom, sizeof(rom));
+	overscan = "disabled";
+	persistence = "disabled";
+	start(path);
+	frames(840);
+	for (run = 0; run < 60; run++) {
+		frames(1);
+		memcpy(alone[run], frame, sizeof(frame));
+	}
+	retro_unload_game();
+	retro_deinit();
+	persistence = "enabled";
+	start(path);
+	frames(841);
+	for (run = 1; run < 60; run++) {
+		frames(1);
+		for (n = 0; n < 272 * 240; n++) {
+			unsigned a = alone[run][n], b = alone[run - 1][n];
+			unsigned half = ((a >> 11) + (b >> 11)) / 2 << 11
+				| ((a >> 5 & 63) + (b >> 5 & 63)) / 2 << 5 | ((a & 31) + (b & 31)) / 2;
+
+			mixed += a != b;
+			wrong += frame[n] != half;
+		}
+	}
+	printf("persistence: %u wrong pixels, %u mixed\n", wrong, mixed);
+	check(mixed > 100000 && !wrong, "persistence", "each picture is half of the frame before it");
+	retro_unload_game();
+	retro_deinit();
+	persistence = overscan = NULL;
+}
+
 static void coleco(void)
 {
 	static unsigned char bios[0x2000] = { 0xF3, 0x18, 0xFE }, game[0x4000] = { 0x55, 0xAA };
@@ -216,6 +273,7 @@ int main(int argc, char **argv)
 		msx_mode(5, 1);
 		msx_mode(8, 1);
 		msx_mode(7, 2);
+		tv_persistence();
 	} else {
 		coleco();
 	}

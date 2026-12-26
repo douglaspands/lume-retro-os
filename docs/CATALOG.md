@@ -169,6 +169,11 @@ Regras:
     solta em `bios/`, obrigatória para todo jogo; não há uma livre.
   - **Nenhuma BIOS proprietária** vai na imagem: o `package()` do aport tem uma lista fechada.
 
+**Persistência da TV** (pedido do usuário, 2026-12-26; `0008-lume-tv-persistence.patch`): no MSX e no
+ColecoVision, cada imagem é metade do quadro anterior, como no fósforo da TV de tubo. Os jogos revezavam
+sprites (o chip mostra no máximo 4 por linha) e alternavam quadros para fazer sombras e cores. Ligada de
+fábrica; a opção `bluemsx_tv_persistence` do core desliga.
+
 **Botões do MSX** (`msx-core` D3, perfil de fábrica `both`: o mesmo botão aciona o joystick e a
 tecla). **A confirmar na prova com o usuário (tarefa 4.2).**
 

@@ -1,0 +1,253 @@
+Lume: bluemsx_tv_persistence, the tube TV (each picture is half of the frame before it)
+
+diff --git a/libretro.c b/libretro.c
+index 65fa5fd..018949a 100644
+--- a/libretro.c
++++ b/libretro.c
+@@ -61,6 +61,10 @@ static Video* video;
+ static Mixer* mixer;
+ 
+ static uint16_t* image_buffer;
++
++#define LUME_TV_BYTES (FB_MAX_LINE_WIDTH * FB_MAX_LINES * 2)
++#include "lume_tv.h"
++
+ static unsigned image_buffer_base_width;
+ static unsigned image_buffer_current_width;
+ static unsigned image_buffer_height;
+@@ -1156,6 +1160,13 @@ static void check_variables(bool can_change_machine_type)
+          geometry_update = true;
+    }
+ 
++   var.key = "bluemsx_tv_persistence";
++   var.value = NULL;
++   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++      lume_tv_on = !strcmp(var.value, "enabled");
++   if (!lume_tv_on)
++      lume_tv_row = 0;
++
+    var.key = "bluemsx_vdp_synctype";
+    var.value = NULL;
+ 
+@@ -1460,6 +1471,7 @@ bool retro_load_game(const struct retro_game_info *info)
+ 
+    image_buffer               =  (uint16_t*)malloc(FB_MAX_LINE_WIDTH*FB_MAX_LINES*sizeof(uint16_t));
+    image_buffer_base_width    =  272;
++   lume_tv_row                =  0;
+    image_buffer_current_width =  image_buffer_base_width;
+    image_buffer_height        =  240;
+    double_width = 0;
+@@ -1741,6 +1753,18 @@ UInt8 archJoystickGetState(int joystickNo)
+          (eventMap[EC_JOY1_BUTTON4] << 7));
+ }
+ 
++/* The rows are 256, 272, 512 or 544 pixels of 16 bits: a multiple of 8 bytes */
++static void show_picture(const uint16_t *picture, unsigned width, unsigned height, size_t pitch)
++{
++   if (lume_tv_on)
++   {
++      picture = (const uint16_t*)lume_tv_mix(picture, width * sizeof(uint16_t), height, pitch,
++            lume_tv_mask(16));
++      pitch   = width * sizeof(uint16_t);
++   }
++   video_cb(picture, width, height, pitch);
++}
++
+ void retro_run(void)
+ {
+    int i,j;
+@@ -2027,11 +2051,11 @@ void retro_run(void)
+    if (!use_overscan)
+    {
+       unsigned border = double_width ? 16 : 8; /* Lume: twice the pixels in the 512-pixel modes */
+-      video_cb(image_buffer + border + image_buffer_current_width * (24 - msx2_dif),
++      show_picture(image_buffer + border + image_buffer_current_width * (24 - msx2_dif),
+          image_buffer_current_width - 2 * border, image_buffer_height - 48 + (msx2_dif * 2), image_buffer_current_width * sizeof(uint16_t));
+    }
+    else
+-      video_cb(image_buffer, image_buffer_current_width, image_buffer_height, image_buffer_current_width * sizeof(uint16_t));
++      show_picture(image_buffer, image_buffer_current_width, image_buffer_height, image_buffer_current_width * sizeof(uint16_t));
+ 
+    if (overlayTimer >= 0)
+    {
+diff --git a/libretro_core_options.h b/libretro_core_options.h
+index ef68335..060a7c6 100644
+--- a/libretro_core_options.h
++++ b/libretro_core_options.h
+@@ -121,6 +121,20 @@ struct retro_core_option_v2_definition option_defs_us_v2[] = {
+       },
+       "auto"
+    },
++   {
++      "bluemsx_tv_persistence",
++      "TV Persistence",
++      NULL,
++      "Mix each frame with the one before it, as the tube TV of the time did. Sprites that take turns on the screen flicker less, and shadows and colors made of alternate frames blend.",
++      NULL,
++      "video",
++      {
++         { "enabled",   NULL },
++         { "disabled",   NULL },
++         { NULL, NULL },
++      },
++      "enabled"
++   },
+    {
+       "bluemsx_vdp_synctype",
+       "VDP Sync Type (Restart)",
+@@ -351,6 +365,17 @@ struct retro_core_option_definition option_defs_us[] = {
+       },
+       "auto"
+    },
++   {
++      "bluemsx_tv_persistence",
++      "TV Persistence",
++      "Mix each frame with the one before it, as the tube TV of the time did. Sprites that take turns on the screen flicker less, and shadows and colors made of alternate frames blend.",
++      {
++         { "enabled",   NULL },
++         { "disabled",   NULL },
++         { NULL, NULL },
++      },
++      "enabled"
++   },
+    {
+       "bluemsx_vdp_synctype",
+       "VDP Sync Type (Restart)",
+@@ -525,6 +550,29 @@ struct retro_core_option_definition option_defs_us[] = {
+ 
+ /* RETRO_LANGUAGE_SPANISH */
+ 
++struct retro_core_option_v2_definition option_defs_es_v2[] = {
++   {
++      "bluemsx_tv_persistence",
++      "Persistencia del televisor",
++      NULL,
++      "Mezcla cada fotograma con el anterior, como hacía el televisor de tubo de la época. Los sprites que se turnan en la pantalla parpadean menos, y las sombras y colores de fotogramas alternos se unen.",
++      NULL,
++      "video",
++      {
++         { "enabled",   NULL },
++         { "disabled",   NULL },
++         { NULL, NULL },
++      },
++      "enabled"
++   },
++   { NULL, NULL, NULL, NULL, NULL, NULL, {{0}}, NULL }
++};
++
++struct retro_core_options_v2 options_es = {
++   option_cats_us,
++   option_defs_es_v2
++};
++
+ /* RETRO_LANGUAGE_GERMAN */
+ 
+ /* RETRO_LANGUAGE_ITALIAN */
+@@ -533,6 +581,29 @@ struct retro_core_option_definition option_defs_us[] = {
+ 
+ /* RETRO_LANGUAGE_PORTUGUESE_BRAZIL */
+ 
++struct retro_core_option_v2_definition option_defs_pt_br_v2[] = {
++   {
++      "bluemsx_tv_persistence",
++      "Persistência da TV",
++      NULL,
++      "Mistura cada quadro com o anterior, como a TV de tubo da época fazia. Os sprites que se revezam na tela piscam menos, e as sombras e cores feitas de quadros alternados se juntam.",
++      NULL,
++      "video",
++      {
++         { "enabled",   NULL },
++         { "disabled",   NULL },
++         { NULL, NULL },
++      },
++      "enabled"
++   },
++   { NULL, NULL, NULL, NULL, NULL, NULL, {{0}}, NULL }
++};
++
++struct retro_core_options_v2 options_pt_br = {
++   option_cats_us,
++   option_defs_pt_br_v2
++};
++
+ /* RETRO_LANGUAGE_PORTUGUESE_PORTUGAL */
+ 
+ /* RETRO_LANGUAGE_RUSSIAN */
+@@ -565,11 +636,11 @@ struct retro_core_options_v2 *options_intl_v2[RETRO_LANGUAGE_LAST] = {
+    &options_us_v2, /* RETRO_LANGUAGE_ENGLISH */
+    NULL,           /* RETRO_LANGUAGE_JAPANESE */
+    NULL,           /* RETRO_LANGUAGE_FRENCH */
+-   NULL,           /* RETRO_LANGUAGE_SPANISH */
++   &options_es, /* RETRO_LANGUAGE_SPANISH */
+    NULL,           /* RETRO_LANGUAGE_GERMAN */
+    NULL,           /* RETRO_LANGUAGE_ITALIAN */
+    NULL,           /* RETRO_LANGUAGE_DUTCH */
+-   NULL,           /* RETRO_LANGUAGE_PORTUGUESE_BRAZIL */
++   &options_pt_br, /* RETRO_LANGUAGE_PORTUGUESE_BRAZIL */
+    NULL,           /* RETRO_LANGUAGE_PORTUGUESE_PORTUGAL */
+    NULL,           /* RETRO_LANGUAGE_RUSSIAN */
+    NULL,           /* RETRO_LANGUAGE_KOREAN */
+diff --git a/lume_tv.h b/lume_tv.h
+new file mode 100644
+index 0000000..b97d1d0
+--- /dev/null
++++ b/lume_tv.h
+@@ -0,0 +1,58 @@
++#ifndef LUME_TV_H
++#define LUME_TV_H
++
++/* The tube TV of the time: every picture shown is half of the frame before it,
++ * so sprites that take turns on the screen (four in a line at most) are all
++ * seen, and a sprite or a color drawn on every other frame blends. Frames that
++ * do not change stay exact. */
++
++#include <stdint.h>
++#include <stddef.h>
++#include <string.h>
++
++#include <boolean.h>
++
++static bool lume_tv_on = false;
++static uint64_t lume_tv_last[LUME_TV_BYTES / 8];  /* the last frame, as drawn */
++static uint64_t lume_tv_shown[LUME_TV_BYTES / 8]; /* the mixed picture */
++static size_t lume_tv_row   = 0; /* bytes of a row of the last frame, 0: none */
++
++/* Mixes the frame with the one before it and keeps it for the next. Returns
++ * the picture to show, with rows of row bytes and no gap between them. The
++ * mask clears the lowest bit of each color of the pixels in 64 bits; row is a
++ * multiple of 8. */
++static const void *lume_tv_mix(const void *frame, size_t row, unsigned rows,
++      size_t pitch, uint64_t mask)
++{
++   unsigned x, y;
++   unsigned words = (unsigned)(row / 8);
++   bool first     = lume_tv_row != row;
++
++   for (y = 0; y < rows; y++)
++   {
++      const uint8_t *in = (const uint8_t*)frame + y * pitch;
++      uint64_t *last    = lume_tv_last  + y * words;
++      uint64_t *shown   = lume_tv_shown + y * words;
++
++      for (x = 0; x < words; x++)
++      {
++         uint64_t now, before;
++         memcpy(&now, in + x * 8, 8);
++         before   = first ? now : last[x];
++         last[x]  = now;
++         shown[x] = (now & before) + (((now ^ before) & mask) >> 1);
++      }
++   }
++
++   lume_tv_row = row;
++   return lume_tv_shown;
++}
++
++static uint64_t lume_tv_mask(int depth)
++{
++   if (depth == 24)
++      return UINT64_C(0x00FEFEFE00FEFEFE);
++   return (depth == 16) ? UINT64_C(0xF7DEF7DEF7DEF7DE) : UINT64_C(0x7BDE7BDE7BDE7BDE);
++}
++
++#endif
