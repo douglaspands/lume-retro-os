@@ -93,3 +93,86 @@ Correção em build normal, um console de cada vez. Para voltar atrás, o build 
 - O que travou o dwc2? A tarefa 2.1 responde.
 - Religar o gadget destrava o R36S? A tarefa 2.1 responde e decide a etapa do D5.
 - As quedas do GA36 seguem o cabo, a porta ou o console? A tarefa 2.2 responde.
+
+## Revisão das mudanças (tarefa 1.2)
+
+Feita só pela leitura do código e do log do PC, sem tocar nos consoles. Ela ordena as suspeitas; não prova a causa.
+
+**Resultado:** nenhuma mudança da `fast-boot` tem um caminho plausível até as duas falhas. A suspeita mais forte
+não é uma mudança do projeto: é o hub do PC.
+
+- O R36S sempre esteve em porta direta. O dia 26 foi a primeira vez dele no hub, e foi quando travou.
+- Outro aparelho no mesmo hub, que não é console, também falhou (`error -71`) às 12:49:04, dois minutos antes de a
+  rede do R36S parar. Numa porta direta ele voltou a funcionar.
+- O GA36 falhou em duas portas do hub. Os erros dele ali já aparecem em 17 de dezembro, antes da `lume-link`, da
+  `fast-boot` e do kernel 7.3.9 nos consoles.
+
+O hub pode explicar o começo da falha do R36S, mas não por que o console só voltou com o reinício. Essa parte segue
+sem causa conhecida.
+
+### Suspeitas, da mais forte para a mais fraca
+
+| Mudança | Efeito possível no USB | Teste que confirma ou descarta (até 5 min) |
+|---|---|---|
+| R36S ligado ao hub (26/12; não é código) | Um erro elétrico ou um reset do hub deixa o dwc2 num estado de que ele não sai | R36S parado no hub; depois o mesmo cabo em porta direta |
+| GA36 no hub (desde 17/12, pelo menos; não é código) | Erro de sinal (`-71`) e novas conexões seguidas | O mesmo cabo no hub e em porta direta (tarefa 2.2) |
+| Procura da `lume-link` no R36S (`0d638ac8`, `79cdf12e`, `076cd5b0`, 20 e 21/12) | Alterna a porta entre device e host, o que mexe no dwc2. Só ocorre com um jogo que se liga sozinho aberto e a porta tida como livre. Fraca: o papel ficou `device` e não há evento | Procurar `auto link` e `console-host` no `events.log` de 12:46 a 13:06; depois, uma rodada com um jogo desses aberto e outra sem |
+| Kernel dos consoles de 6.18.62 para 7.3.9 (`10f13909`, 18/12) | No dwc2 mudou a hora de limpar as filas (FIFO) no reset do USB, e isso é uma correção. No musb e nos dois PHYs não há mudança de função. Fraca | Só se a falha se repetir: build `--experiment` com o 6.18.62 |
+| Rede do cabo reiniciada num host novo (`b4ca564c`, 21/12) | Só reinicia a rede, não o gadget. É consequência da queda, não causa | Nenhum |
+| Opção de USB e SSH (`b5f06b17`, 20/12) | Remonta o gadget, mas só quando o usuário troca a opção | Conferir no `events.log` que não houve troca |
+| Clock no boot e no carregamento (`e5e38b03`, `bc50dc6a`, 24/12) | Sem caminho: muda só o governor da CPU, por até 30 s. O R36S parou 4 minutos depois de conectar | Conferir no `events.log` se havia carregamento às 12:50 |
+| Ordem dos serviços e `udev` em duas partes (`6c22dd65`, `8994b43d`, `9c966b55`, 23 e 24/12) | Sem caminho: ocorre uma vez, perto do boot | Nenhum |
+| Mensagens do kernel na serial (`83b75d46`, 23/12) | Sem caminho: o log na memória é o mesmo | Nenhum |
+| Patch 0039 do PHY do GA36 (`a10ef945`, 24/12) | Sem caminho: desligado por padrão e só age no papel host | Nenhum |
+| Patch 0038 da GPU (`2879a442`), drivers de rede USB do GA36 (`a22c03f9`) e `lume-sleep` (`a061913d`) | Sem caminho: GPU, papel host e registro de estado | Nenhum |
+
+A retirada de drivers do kernel não chegou a entrar na `fast-boot` (ficou na P-154), então não há o que testar.
+
+### Correções no Linux estável depois do 7.3.9
+
+O estável atual é o 7.3.11. **Nenhuma correção encontrada combina com os sintomas**, e nenhuma vale um patch
+avulso. As do 7.3.10 entram na próxima troca normal de versão. O commit citado é o da linha principal.
+
+| Correção | Primeira versão | O código está no nosso 7.3.9? | Serve aqui? |
+|---|---|---|---|
+| `3146702513` f_ncm: uso de memória já liberada em `ncm_wrap_ntb()` | 7.3.10 | Sim | Só com falta de memória; causaria erro do kernel, não este silêncio |
+| `597d3babb5` f_ncm: aviso repetido em `ncm_set_alt()` | 7.3.10 | Sim | Não: afeta a economia de energia do USB (LPM), desligada no R36S |
+| `46c53aa3b8` ncm: validar os blocos recebidos | 7.3.10 | Sim | Não: exige um PC que mande dados malformados |
+| `0f02f0a79b` f_ncm: memória liberada duas vezes ao religar | 7.3.10 | Sim | Não: exige os descritores da Microsoft (`os_desc`), que o `usb-gadget` não usa |
+| `39fbb9ba88` udc: conexão pendente ao ligar o UDC | 7.3.10 | Sim | Não: o dwc2 e o musb não usam essa função |
+| `7d242cc34b` e `101813b801` f_fs: leitura e escrita assíncronas | 7.3.10 | Sim | Só se o `umtprd` usar esse modo (não conferido) |
+| `37f9e28baa` musb: sinal de conexão ligado ao dormir | 7.3.10 | Sim | Não: o `lume-sleep` já desliga o gadget antes de dormir |
+| `cea2b866ed` musb: tarefas pendentes ao remover o driver | 7.3.10 | Sim | Só ao retirar o driver do GA36 |
+| `44969e9a46` dwc2: pacote maior que o espaço, sem DMA | 7.4 | Sim | Só sem DMA; o driver liga o DMA quando o chip permite (conferir na 2.1) |
+| `3424a1e606` dwc2: limpeza das filas no reset | já no 7.3.9 | Correção já presente | É a mais parecida (o USB não se recupera), mas já a temos |
+| `78585f90fe` f_ncm: envio parado com a fila cheia | já no 7.3.9 | Correção já presente | Já a temos |
+
+Não apareceu correção para os PHYs `inno-usb2` e `sun4i-usb`. A busca foi pelos títulos dos changelogs do 7.3.10,
+7.3.11 e 7.4; uma correção com título genérico pode ter escapado.
+
+### O que destrava o R36S
+
+**Pelo código, desligar e ligar o gadget no UDC já reinicia o núcleo do dwc2.** Reiniciar o driver só é preciso se o
+problema estiver no PHY ou no clock. Falta provar no console travado (tarefa 2.1).
+
+| | Desligar e ligar no UDC | Retirar e recolocar o driver |
+|---|---|---|
+| Reinicia | Núcleo do dwc2, filas, endpoints e interrupções | O mesmo, mais o PHY, os clocks e a alimentação |
+| Não reinicia | PHY, clocks e alimentação | A linha de reset do chip, ausente no device tree |
+| Interface `usb0` | Continua a mesma; a conexão cai e volta | Continua enquanto o gadget existir; a conexão cai |
+| MTP | O `umtprd` recebe o aviso de desligamento; se fechar e reabrir o canal, o gadget fica solto e o `gadget_watch` o religa | O mesmo risco |
+| Papel da porta | Não muda | O arquivo do papel some e volta em `device`; um adaptador OTG em uso cai |
+| Partida da `lume-link` | Cai | Cai |
+
+Cuidados para o D5 e a tarefa 3.2:
+
+- O kernel não devolve erro se o reinício falhar. É preciso ler o log: `HANG! Soft Reset timeout` indica o núcleo
+  sem resposta, em geral por falta de clock do PHY (já visto no R36S em 15/11). Só nesse caso, ou se o PC não
+  reconhecer o console em alguns segundos, passar para o driver.
+- Religar no UDC só funciona com o dwc2 no papel device. Em host, o kernel ignora o pedido sem avisar.
+- Para reiniciar o driver, a ordem mais segura é: desligar o gadget no UDC, retirar o driver, recolocar e ligar o
+  gadget. Sem o primeiro passo, o arquivo UDC guarda o nome antigo, o kernel religa o gadget sozinho e uma escrita
+  nossa recebe erro de ocupado.
+- O `gadget_watch` só age com o UDC vazio, por isso não reagiu no dia 26. A recuperação precisa impedir que ele
+  religue o gadget ao mesmo tempo.
+- No dwc2, `not attached` também é o estado normal sem PC. O sinal sozinho não prova o travamento.
