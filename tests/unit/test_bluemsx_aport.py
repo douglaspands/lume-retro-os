@@ -20,7 +20,8 @@ APORT = REPO_ROOT / "aports/libretro-bluemsx"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "75de53a3c851e1e951f09add6b59314cdf06b46b"
 SEED = "usr/share/lume/bios-seed"
-MACHINES = {"MSX2+": "machine-msx2p.ini", "MSX2": "machine-msx2.ini", "MSX": "machine-msx.ini"}
+MACHINES = {"MSX2+": "machine-msx2p.ini", "MSX2": "machine-msx2.ini", "MSX": "machine-msx.ini",
+            "COL - ColecoVision": "machine-coleco.ini"}
 
 CBIOS = {
     "MSX - C-BIOS": ["cbios_logo_msx1.rom", "cbios_main_msx1.rom"],
@@ -29,14 +30,14 @@ CBIOS = {
                        "cbios_sub.rom"],
 }
 UPSTREAM = sorted(
-    [f"Databases/{n}.xml" for n in ("msxcaswavdb", "msxromdb", "msxsysromdb")]
+    [f"Databases/{n}.xml" for n in ("colecodb", "msxcaswavdb", "msxromdb", "msxsysromdb")]
     + [f"Machines/{m}/{f}" for m, roms in CBIOS.items() for f in [*roms, "cbios.txt", "config.ini"]])
 EXPECTED = sorted(["usr/lib/libretro/bluemsx_libretro.so"] + [f"{SEED}/{f}" for f in UPSTREAM]
                   + [f"{SEED}/Machines/{m}/config.ini" for m in MACHINES])
 # upstream files that must stay out
 PROPRIETARY = ["Machines/Shared Roms/MSX2P.rom", "Machines/MSX2+/config.ini",
-               "Machines/COL - ColecoVision/coleco.rom", "Machines/MSX2 - C-BIOS/extra.rom",
-               "Databases/colecodb.xml"]
+               "Machines/COL - ColecoVision/coleco.rom", "Machines/COL - ColecoVision/config.ini",
+               "Machines/MSX2 - C-BIOS/extra.rom", "Databases/segadb.xml"]
 
 
 @pytest.fixture
@@ -110,6 +111,8 @@ def test_package_holds_only_the_closed_list(tree):
     f"{SEED}/Machines/Shared Roms/MSX2P.rom",
     f"{SEED}/Machines/MSX2 - C-BIOS/extra.rom",
     f"{SEED}/MSX2PEXT.ROM",
+    f"{SEED}/Machines/COL - ColecoVision/coleco.rom",
+    f"{SEED}/coleco.rom",
     "usr/share/other/bios.bin",
 ])
 def test_package_with_one_extra_bios_file_is_refused(tree, extra):
@@ -151,6 +154,13 @@ def _slots(machine):
     return [(int(x.split()[4]), x.split('"')[1]) for x in lines]
 
 
+def _check_machine_head(machine, names):
+    """The comment at the top of our machine file tells the files it asks for."""
+    head = (APORT / MACHINES[machine]).read_text().split("[CMOS]", 1)[0]
+    for name in names:
+        assert name in head
+
+
 @pytest.mark.parametrize("machine,required,optional", [
     ("MSX2+", {"MSX2P.rom", "MSX2PEXT.rom"}, {57: "PANASONICDISK.rom", 78: "MSX2PMUS.rom"}),
     ("MSX2", {"MSX2.rom", "MSX2EXT.rom"}, {65: "PHILIPSDISK.rom", 78: "MSX2PMUS.rom"}),
@@ -161,9 +171,14 @@ def test_our_machines_ask_for_the_fewest_files(machine, required, optional):
     named = {(t, n.removeprefix("Machines/Shared Roms/")) for t, n in slots if n}
     assert {(t, n) for t, n in named if t in (57, 65, 78)} == set(optional.items())
     assert {n for t, n in named if t not in (57, 65, 78)} == required
+    _check_machine_head(machine, required | set(optional.values()))
     # no MoonSound (79) and no MSX-AUDIO (80)
     assert not {t for t, _ in slots} & {79, 80}
-    # the comment at the top tells the same files
-    head = (APORT / MACHINES[machine]).read_text().split("[CMOS]", 1)[0]
-    for name in required | set(optional.values()):
-        assert name in head
+
+
+def test_our_colecovision_asks_only_for_its_bios():
+    machine = "COL - ColecoVision"
+    # the BIOS (normal ROM) and the 1 kB of RAM of the console
+    assert _slots(machine) == [(20, f"Machines/{machine}/coleco.rom"), (93, "")]
+    assert "\n[Board]\ntype=ColecoVision\n" in (APORT / MACHINES[machine]).read_text()
+    _check_machine_head(machine, {"coleco.rom"})
