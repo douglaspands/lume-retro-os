@@ -15,7 +15,7 @@ não divide a janela com as provas dele.
 | 1.1 | — | — | AG | opus | 1 |
 | 2.1 | — | — | AG | sonnet | 1 |
 | 2.2 | — | — | AG | opus | 1 |
-| 2.3 | 1.1 | — | AG | opus | 2 |
+| 2.3 | 1.1, 2.1 | — | AG | opus | 2 |
 | 3.1 | 2.1, 2.2, 2.3 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR | — | 3 |
 | 3.2 | 3.1 | GA36, R36S | PR | — | 4 |
 | 4.1 | 1.1 | USUARIO | PR | — | 2 |
@@ -26,7 +26,7 @@ Modelos: propostos, aguardando aprovação do usuário.
 ```
 1.1 (medição) ─┬─> 2.3 (Mega Drive, Sega CD, 32X) ─┐
                └─> 4.1 (decisão NES e SNES)        ├─> 3.1 (build) ─> 3.2 (prova automática) ─> 4.2 (usuário)
-2.1 (Game Gear) ───────────────────────────────────┤
+2.1 (Game Gear) ─> 2.3 (mesmo core) ─────────────┤
 2.2 (Atari 2600) ──────────────────────────────────┘
 ```
 
