@@ -767,7 +767,7 @@ Numa rodada anterior, com o envio do estado preso 23 s porque o banco mandava ta
 
 Estudo de 2026-12-26 (tarefa 5.1 da change `neogeo-pocket-core`, D7). Pergunta: o `bluemsx`, com os patches do projeto e as flags de CPU de cada console, emula **exatamente igual** no GA36 (armv7, Cortex-A7) e no R36S (aarch64, Cortex-A35)? Só assim uma partida pode mandar o estado uma vez e depois só os botões.
 
-**Veredito: segue, com patch.** O core como estava **não** servia. Com o `0006-lume-same-state.patch` (pequeno, em `aports/libretro-bluemsx/`), as duas arquiteturas dão a mesma imagem, o mesmo som e o mesmo estado em todos os quadros, e o estado de uma continua na outra com a mesma máquina e o mesmo som (no máximo um quadro solto de imagem diferente, logo depois da carga). A prova é no PC, com a QEMU em modo usuário; nos consoles ela ainda não foi feita. Jogo em **disquete** fica fora até a 5.2 tratar o conteúdo do disco (abaixo).
+**Veredito: segue, com patch.** O core como estava **não** servia. Com o `0006-lume-same-state.patch` (pequeno, em `aports/libretro-bluemsx/`), as duas arquiteturas dão a mesma imagem, o mesmo som e o mesmo estado em todos os quadros, e o estado de uma continua na outra com a mesma máquina e o mesmo som (no máximo um quadro solto de imagem diferente, logo depois da carga). A prova é no PC, com a QEMU em modo usuário; nos consoles ela ainda não foi feita. O conteúdo do **disquete** não está no estado; a 5.2 o manda à parte (próxima seção).
 
 ### Método
 
@@ -840,6 +840,81 @@ O core pede sempre 4 MB (`retro_serialize_size`) e usa pouco: 0,84 MB no ColecoV
 ### Não coberto
 
 Os consoles de verdade; as BIOS originais; MoonSound, MSX-AUDIO e as outras expansões; fita; a controladora de disco do MSX2+; os mapeadores de cartucho além do Konami com SCC e do ColecoVision comum; os controles especiais (volante, trackball, mouse). A linha da imagem que estava pela metade na hora da carga pode sair errada num quadro solto: o desenho de cada modo de tela guarda a posição fora do estado, e nenhum programa consegue ver isso.
+
+## Partida de MSX e ColecoVision (5.2)
+
+`aports/libretro-bluemsx/0007-lume-link-lockstep.patch`: o desenho do N64 (acima) para dois consoles. Quem hospeda é o jogador 1 e manda a máquina uma vez, também no meio do jogo; depois só os controles viajam, 2 quadros adiantados. `lume_link.c` é a sessão, `lume_link_core.c` o que ela precisa do core. **Feito só no PC; nos consoles falta a prova (6.2) e o catálogo (4.4).**
+
+### O que viaja
+
+Protocolo `lume-msx-lockstep-1`. O RetroArch só avisa quando ele difere, então a versão vai também na primeira mensagem.
+
+| Mensagem | De, para | Conteúdo |
+|---|---|---|
+| `HELLO` | convidado, host | hashes do jogo, da máquina com a BIOS e das opções; repetida a cada 3 s até a resposta |
+| `REFUSE` | host, convidado | o motivo da recusa |
+| `SYNC`, `CHUNK` | host, convidado | a máquina, com zlib no nível 1, em pedaços de até 60.000 bytes |
+| `INPUT` | os dois | os controles e as teclas de um quadro: 38 bytes |
+| `HASH` | convidado, host | o hash de cada janela de 32 quadros |
+| `END` | os dois | o fim e o motivo |
+
+- **A máquina** é a parte usada do estado, sem a data, os caminhos dos arquivos e o conteúdo da BIOS, mais o que o estado não tem: a memória de save do cartucho, a fita e o que o jogo gravou no disquete. O host carrega os mesmos bytes que mandou.
+- **O relógio do MSX2** está no estado: na partida vale o do host.
+- **Pacote recebido não é confiável:** tamanho, índice e tamanho descompactado são conferidos antes do uso, e a máquina só entra se tiver as mesmas partes, com os mesmos tamanhos, da que está aberta. O patch também fecha a leitura além do fim de um estado estragado (`SaveState.c`).
+
+### Regras da partida
+
+| Situação | O que acontece |
+|---|---|
+| Jogo, BIOS, máquina, opção de emulação ou versão do core diferente | recusa nos dois, com aviso na tela e o motivo no log; cada um segue sozinho. Só hashes são comparados |
+| Disco rígido, ou sistema que não é MSX nem ColecoVision | recusa |
+| Dessincronia | o host manda a máquina de novo, até 3 vezes; na quarta a partida acaba |
+| Queda do cabo ou o outro fecha | o jogo segue sozinho, como no N64 |
+| O outro mudo (menu aberto) | espera até 5 s, repetindo a imagem; depois segue sozinho. Quando ele volta, o host manda a máquina de novo |
+| Reset e troca de disco | os do host valem e mandam a máquina de novo; os do convidado são recusados |
+| Carregar estado, trapaças | recusados nos dois |
+| Opção mudada na partida | só vale depois do fim |
+| Avanço rápido | cada quadro espera os botões do outro: não passa à frente |
+| Teclado na tela | ligado, em passo: aparece só em quem o abriu, e as teclas dos dois se somam. Muito jogo de MSX só começa pelo teclado |
+
+**Os saves do convidado são dele.** Antes de receber a máquina do host, o core guarda a do convidado e para de gravar arquivos. Ao fechar o jogo, ou num reset depois da partida, a máquina guardada volta e só então ele grava: fica no cartão o que havia no momento da entrada. Se o console cair no meio, nada foi gravado. O que não passa pelo core é o **estado automático do RetroArch ao sair**: ele teria a máquina do host e precisa ficar desligado na partida (4.4).
+
+**Sozinho** nada muda além de um teste por quadro e da recusa de um buffer de estado menor que 4 MB. Conferido contra o core sem o patch nas três arquiteturas, 3.000 quadros em cada um dos oito casos: mesma imagem, mesmo som e mesma máquina; na x86_64, a mesma velocidade (12.000 quadros em 3,1 s nos dois). O `equal_test.py` da 5.1 passou inteiro com o patch.
+
+### Prova no PC (2026-12-26)
+
+```sh
+.venv/bin/python tests/bluemsx/link_test.py --build --tarball .cache/distfiles/libretro-bluemsx-<commit>.tar.gz
+```
+
+Dois processos com o core, ligados por um `netpacket` falso com atraso e variação; cartuchos e BIOS gerados pelo teste, ou a C-BIOS. Imagem, som e máquina comparados a cada quadro (a máquina a cada 10).
+
+| Prova | Resultado |
+|---|---|
+| 10.000 quadros em passo, os oito casos da 5.1, x86_64 nos dois | tudo igual |
+| O mesmo, host aarch64 com convidado armv7, e o contrário: MSX, MSX2, MSX2+ (C-BIOS), ColecoVision e disco | tudo igual nos dois sentidos |
+| Atraso de 0, 2 e 10 ms, com variação de até metade | igual; a 60 quadros por segundo, nenhum quadro repetido |
+| Entrada no meio do jogo (quadro 1.500) | igual |
+| Jogo, BIOS, máquina, disco, versão ou uma de cinco opções diferente | recusa nos dois |
+| Cabo solto ou processo morto, de cada lado | o outro segue sem parar |
+| Um lado parado 7 s | o outro espera 5 s e segue; a partida volta sozinha |
+| Reset, estado, disco, opção e teclado na tela durante a partida | igual depois de cada um |
+| Um byte da RAM trocado no convidado | visto e corrigido; repetido, a partida acaba depois de 3 correções |
+| Saves do convidado (relógio, cartucho, disco), também com o host morto no meio | os do momento da entrada |
+| Pacotes cortados, estragados e trocados, e 300 máquinas estragadas por caso, com ASan e UBSan | nenhum acesso fora da memória causado por eles |
+
+"Tudo igual" aceita até 5 quadros soltos de imagem com uma linha que estava pela metade quando a máquina foi mandada (o limite conhecido da 5.1); apareceu no máximo 1 nas provas de 10.000 quadros. O UBSan acusa um defeito antigo do core, também sem partida: a cor de alguns sprites é lida depois do fim da paleta, ainda dentro da própria estrutura; só afeta a imagem, e o teste o ignora.
+
+**Tamanhos:** a máquina tem 0,8 a 1,4 MB e foi com 14 a 43 KB (os cartuchos do teste são simples; um jogo de verdade ocupa mais). Do pedido ao primeiro quadro em passo: 9 a 47 ms na x86_64 e 55 a 128 ms com ARM na QEMU. Na partida, cada console manda 38 bytes por quadro, mais 24 a cada 32 quadros do lado do convidado: uns 2,3 KB por segundo.
+
+**Não coberto:** os consoles de verdade e a velocidade do GA36; as BIOS originais; fita; os mapeadores além dos do teste; trapaças e avanço rápido durante a partida, que só foram conferidos no código. Os valores de cada campo de uma máquina recebida (o número de um banco, por exemplo) não são conferidos um a um: o teste com máquinas estragadas não achou acesso fora da memória, mas não prova que não haja.
+
+### O que a 4.4 precisa
+
+- **Catálogo:** no `bluemsx_lto_lume` (e em qualquer outra variante do core), modo `pads`, `max` 2, `how` `netpacket`, `same` com `core_version` e `game`, sistemas do MSX e do ColecoVision, `paused` até a 6.2. Nenhuma opção do core liga a partida: basta a sessão `netpacket`.
+- **RetroArch:** `savestate_auto_save` desligado na partida (o campo `retroarch` do modo), pelo motivo acima. `run_ahead_enabled` e `preemptive_frames_enable` também: os dois carregam estado, e o core recusa.
+- **BIOS e opções:** a oferta do convite pode avisar antes (D7), mas quem decide é o core. Uma recusa não fecha o jogo: sai o aviso na tela e a linha no log, e a sessão do RetroArch continua aberta até alguém a encerrar.
+- **Log** (`[bluemsx] link: ...`, na saída de erro): `session started as player N`, `player 2 joined`, `sync N: ...`, `match refused: <motivo>`, `desync: ...`, `match over on frame F of sync N: <motivo>; the game goes on alone`, `session ended (player N)` e, a cada 60 quadros, `player N: 60 frames, K shown twice, waited ... ms (longest ... ms), D desyncs, sync E`.
 
 ## Cabo serial comum dos cores (Neo Geo Pocket e WonderSwan)
 

@@ -93,8 +93,9 @@ qualquer patch de partida. Se não for igual e a causa não tiver correção peq
 pendência. Na sessão, o relógio do MSX2 é o de quem hospeda. A BIOS e as opções de emulação têm de ser as
 mesmas: a oferta do convite leva essa informação, e a partida nem abre se for diferente.
 
-O teclado na tela do convidado também passa pelos botões em passo, ou fica desligado durante a partida; a 5.2
-decide e anota.
+O teclado na tela **fica ligado na partida, em passo** (decisão da 5.2): muito jogo de MSX só começa ou só
+escolhe o número de jogadores pelo teclado, e o console não tem outro. Cada console desenha e comanda o seu;
+só as teclas viajam, e as dos dois se somam, porque o MSX tem um teclado só.
 
 ### D8. Catálogo e início da partida
 | Core | Modo | `how` | Mesmo jogo |
