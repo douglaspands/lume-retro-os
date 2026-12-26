@@ -323,7 +323,7 @@ impl System {
     /// Asked once per launch. A system whose BIOS items name no game type answers without touching
     /// the card. When every type of the system lacks the same files (or none), that is the answer
     /// for an archive too; only when it depends on the type are the names inside a `.zip` read
-    /// ([`crate::zipnames`]): the first game of the system in it counts. The names inside a `.7z`
+    /// ([`crate::zipnames`]): the first game of the system by name counts. The names inside a `.7z`
     /// are not read: such a game opens unchecked.
     pub fn missing_for(&self, game: &Path, bios: &Path) -> Option<MissingBios> {
         if self.bios.iter().all(|b| b.extensions.is_empty()) {
@@ -344,7 +344,10 @@ impl System {
             return None;
         }
         let names = crate::zipnames::list(game)?;
-        let inside = names.iter().map(|n| ext_of(Path::new(n))).find(|e| types.iter().any(|(t, _)| *t == e))?;
+        // RetroArch sorts the games it knows by their whole name, ignoring ASCII case, and opens
+        // the first one (content_file_get_path, tasks/task_content.c)
+        let game_of = |n: &String| Some((n.to_ascii_lowercase(), ext_of(Path::new(n)))).filter(|(_, e)| types.iter().any(|(t, _)| *t == e));
+        let (_, inside) = names.iter().filter_map(game_of).min()?;
         let at = types.iter().position(|(t, _)| **t == inside)?;
         found(inside, types.swap_remove(at).1)
     }
@@ -907,8 +910,9 @@ mod tests {
         assert_eq!(asks(&zip("t.zip", &["a.cas", "read.txt"])), some("cas", &disk[..2]));
         assert_eq!(asks(&zip("m.zip", &["a.m3u"])), some("m3u", &disk));
         assert_eq!(asks(&zip("r.zip", &["read.html", "a.rom"])), None);
-        // the first game counts
-        assert_eq!(asks(&zip("two.zip", &["a.rom", "b.dsk"])), None);
+        // the first game by name counts, whatever the order in the archive and the case
+        assert_eq!(asks(&zip("two.zip", &["b.dsk", "A.rom"])), None);
+        assert_eq!(asks(&zip("disk.zip", &["B.rom", "a.dsk"])), some("dsk", &disk));
         // nothing known: it opens
         assert_eq!(asks(&zip("none.zip", &["read.txt"])), None);
         assert_eq!(asks(&file("bad.zip", b"not a zip")), None);
