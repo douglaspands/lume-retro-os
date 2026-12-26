@@ -868,6 +868,21 @@ mod tests {
     }
 
     #[test]
+    fn wonderswan_is_one_handheld_system_with_no_bios() {
+        let cat = image_catalog();
+        let ws = cat.system("wonderswan").unwrap();
+        assert_eq!((ws.name.as_str(), ws.abbr.as_str()), ("WonderSwan", "WS"));
+        assert_eq!(ws.extensions, ["ws", "wsc", "zip", "7z"]);
+        assert!(ws.accepts("Game.ws") && ws.accepts("game.WSC") && ws.accepts("game.zip"));
+        // square pixels: the picture keeps its own shape, lying or standing
+        assert_eq!(ws.screen_aspect(), None);
+        for arch in ["armv7", "aarch64"] {
+            assert_eq!(ws.emulators(arch), vec![Emulator::libretro("mednafen_wswan_lume")]);
+        }
+        assert!(ws.bios.is_empty() && ws.folder_bios.is_empty());
+    }
+
+    #[test]
     fn colecovision_runs_on_the_msx_core_and_takes_one_bios_for_every_game() {
         let cat = image_catalog();
         let col = cat.system("colecovision").unwrap();
