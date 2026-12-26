@@ -60,8 +60,17 @@ tamanhos de imagem e é decidido depois das medições.
 As linhas `video_smooth=true` do `prboom` saem de `retroarch-core.keys`; senão venceriam a escolha do usuário ou
 seriam vencidas por ela sem ninguém saber.
 
-### D7. FPS manda
-Vale a mesma regra dos efeitos dos jogos: se o filtro custar quadros num console, ele sai desligado ali.
+### D7. A suavização é um agrado e nunca pesa no jogo (usuário, 2026-12-26)
+"A suavização não pode pesar no console, é apenas um agrado visual, mas a experiência do jogo não pode ser
+afetada." Ela é o contrário dos efeitos que os jogos usavam, que fazem parte do jogo: na dúvida, sai.
+
+- **Fica desligada de fábrica até ser medida.** Os padrões escolhidos na 1.1 só entram no catálogo depois da
+  3.2, e só no console em que passarem. O Doom continua Suave: já era assim, e não custou CPU.
+- **Para passar**, nos jogos mais pesados do sistema, contra o mesmo jogo sem suavização: nenhum quadro a
+  menos, velocidade cheia, nenhuma falha de som, clock da CPU sem aumento acima do ruído e GPU com folga
+  para o HUD e os avisos por cima do jogo.
+- **Se o Nítido não passar**, mede-se a forma de duas passagens; se ela também não passar, o sistema fica
+  desligado naquele console. Um filtro de efeito do jogo tem prioridade: os dois são medidos juntos.
 
 ## Risks / Trade-offs
 
