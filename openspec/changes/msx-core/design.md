@@ -111,6 +111,8 @@ Os dois últimos são opcionais: sem eles, o cartucho continua com a BIOS origin
 `config.ini` dela, então Moonsound, Kanji e X-BASIC também precisam ser opcionais no patch; uma fita hoje
 cai para a C-BIOS, o que o patch proíbe; a frequência (50 ou 60 Hz) sai do tipo pedido e não da máquina
 escolhida, e o patch corrige; o save state já guarda o nome da máquina, mas ninguém o confere ao carregar.
+No ColecoVision, sem a `coleco.rom` o core abre o jogo na C-BIOS do MSX: o patch deve recusar com mensagem;
+e o `joyMode` (`Src/Board/Coleco.c`) não entra no save state, o que pode trocar a leitura do controle.
 
 **Lugar.** O usuário põe os arquivos soltos em `bios/`, como nos outros sistemas. O core os espera em
 `bios/Machines/Shared Roms/`; o patch procura primeiro em `bios/` e aceita também a pasta do blueMSX,
