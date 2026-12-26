@@ -14,9 +14,10 @@
  * options of a peer: -join <frame>, -delay <ms>, -jitter <ms>, -hz <rate>, -set <option>=<value>,
  *   -damage bad (extra packets that are never valid) or any (also valid ones with other contents),
  *   -version <n> (of the messages it sends), -locked <n> (ends after n frames in lockstep),
+ *   -keys <button>=<key>;... (the key map of this console for the game, 0011-lume-key-map.patch),
  *   -at <frame>:<action>, with the frame counted in calls of retro_run and one of the actions
  *   reset, save, load, disk1, eject, stop, die, pause=<ms>, poke (one byte of the RAM changes),
- *   osk (types with the on-screen keyboard), set <option>=<value>
+ *   osk (types with the on-screen keyboard), set <option>=<value>, keys <button>=<key>;...
  *
  * The trace has one line per frame played in lockstep: sync, frame, picture, sound, machine (every
  * 10 frames, else 0). tests/bluemsx/link_test.py runs the cases and compares the traces. */
@@ -32,6 +33,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -40,6 +42,7 @@
 uint8_t *lume_core_pack(size_t *size);
 bool lume_core_unpack(const uint8_t *data, size_t size);
 int sramTracked(int index, unsigned char **sram);
+extern int eventMap[256];		/* what the machine reads: the keys and both controllers */
 
 /* two more: a list of disks, and a cartridge with a save memory that the save state does not have */
 static const struct test_case link_cases[] = {
@@ -285,6 +288,39 @@ static bool link_environment(unsigned cmd, void *data)
 	return environment(cmd, data);
 }
 
+/* the user's key map of the game: the code is CRC-32 and size (test->game is never a list here) */
+static void key_map(const char *map)
+{
+	static unsigned char block[1 << 20];
+	char path[600], part[640], *p;
+	uint32_t crc = ~0u;
+	size_t size, n;
+	int k;
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/%s", work_dir, test->game);
+	f = fopen(path, "rb");
+	size = f ? fread(block, 1, sizeof(block), f) : 0;
+	if (!size)
+		die(path);
+	fclose(f);
+	for (n = 0; n < size; n++)
+		for (crc ^= block[n], k = 0; k < 8; k++)
+			crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320u : 0);
+	snprintf(path, sizeof(path), "%s/keys/%08x-%zu.keys", work_dir, ~crc, size);
+	snprintf(part, sizeof(part), "%s.part", path);
+	f = fopen(part, "w");
+	if (!f)
+		die(part);
+	for (p = (char *)map; *p; p++)
+		fputc(*p == ';' ? '\n' : *p, f);
+	fclose(f);
+	rename(part, path);
+}
+
+/* in how many frames in lockstep each key and joystick line was down, by its EC_* number */
+static uint32_t down[152];
+
 static uint32_t osk_from = ~0u;		/* the frame in which it is opened */
 
 static bool osk_presses(unsigned id)
@@ -423,6 +459,8 @@ static void act(const char *what)
 		osk_from = run_number;
 	else if (!strncmp(what, "set ", 4))
 		choose(what + 4);
+	else if (!strncmp(what, "keys ", 5))
+		key_map(what + 5);
 	else
 		die(what);
 	printf("\n");
@@ -438,6 +476,15 @@ static int peer(int argc, char **argv)
 
 	player = atoi(argv[6]) - 1;
 	random_state = 77 + player;
+	{	/* no key map but the ones of this test */
+		char keys[600];
+
+		snprintf(keys, sizeof(keys), "%s/keys", work_dir);
+		mkdir(keys, 0755);
+		setenv("LUME_KEYS_DIR", keys, 1);
+		setenv("LUME_KEYS_TABLE", "/none", 1);
+		setenv("LUME_KEYS_CARD_TABLE", "/none", 1);
+	}
 	for (k = 8; k + 1 < argc; k += 2) {
 		const char *value = argv[k + 1];
 
@@ -451,6 +498,8 @@ static int peer(int argc, char **argv)
 			hz = atoi(value);
 		else if (!strcmp(argv[k], "-set"))
 			choose(value);
+		else if (!strcmp(argv[k], "-keys"))
+			key_map(value);
 		else if (!strcmp(argv[k], "-version"))
 			version = atoi(value);
 		else if (!strcmp(argv[k], "-locked"))
@@ -511,9 +560,16 @@ static int peer(int argc, char **argv)
 				(unsigned long long)picture, (unsigned long long)sound,
 				(unsigned long long)(traced_frame % 10 ? 0 : machine_hash()));
 			count++;
+			for (k = 0; k < 152; k++)
+				down[k] += eventMap[k] != 0;
 		}
 	}
 	fclose(trace);
+	printf("down in lockstep:");
+	for (k = 0; k < 152; k++)
+		if (down[k])
+			printf(" %d=%u", k, down[k]);
+	printf("\n");
 	printf("%u calls, %u played, %lu packets and %lu bytes sent, biggest %lu, longest call %u ms\n", n, played,
 	       packets_sent, bytes_sent, biggest, longest_us / 1000);
 	if (!getenv("LUME_NO_PROGRAM_CHECK"))

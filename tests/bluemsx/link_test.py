@@ -7,9 +7,9 @@ proprietary file.
     .venv/bin/python tests/bluemsx/link_test.py --tarball <blueMSX source> [--out cache/tmp/link]
         [--build] [--only <words of the names>] [--frames 10000] [--jobs 4]
 
---build compiles first (x86_64 with the sanitizers, x86_64, aarch64 and armv7). A test is a name
-and a function; --only picks the ones whose name has any of the words. The exit status is 0 only
-when all pass.
+--build compiles first (x86_64 with the sanitizers, x86_64, the core before the key maps, aarch64
+and armv7). A test is a name and a function; --only picks the ones whose name has any of the words.
+The exit status is 0 only when all pass.
 """
 
 import argparse
@@ -57,6 +57,9 @@ class Console:
         # from the frame in which the match ended (the other side closed first) this side plays alone
         for frame, sync in re.findall(r"match over on frame (\d+) of sync (\d+)", self.log):
             self.lines = {k: v for k, v in self.lines.items() if k[0] != int(sync) or k[1] < int(frame)}
+        # frames in lockstep in which each EC_* key or joystick line was down
+        found = re.search(r"down in lockstep:(.*)", self.log)
+        self.down = {int(k): int(v) for k, v in re.findall(r"(\d+)=(\d+)", found[1] if found else "")}
         self.work = folder / str(number) / "work"
         self.bios = folder / str(number) / "bios"
 
@@ -221,7 +224,15 @@ def _refuse_option():
 
 @test("refuse-version")
 def _refuse_version():
-    return refused("refuse-version", "another version of the core", "msx2", "", "-version 2")
+    return refused("refuse-version", "another version of the core", "msx2", "", "-version 1")
+
+
+@test("refuse-old-core")
+def _refuse_old_core():
+    """The core before the key maps, with its own messages, on each side."""
+    for name, arch in (("host", ("old", "x86_64")), ("guest", ("x86_64", "old"))):
+        refused(f"refuse-old-core-{name}", "another version of the core", "msx2", "", arch=arch)
+    return "refused on both, with the old core as host and as guest"
 
 
 @test("refuse-disk")
@@ -323,6 +334,84 @@ def _disk_change():
     need(two[1].says("disk change refused") == 1, "the guest")
     need(two[0].says("disk change: player 2 gets") == 1, "the host")
     return equal(two, 2500)
+
+
+# ---- key maps ----------------------------------------------------------------------------------------
+
+EC_A, EC_Q, EC_W, EC_P, EC_M, EC_N, EC_F1, EC_CODE = 41, 27, 28, 36, 60, 59, 1, 71
+JOY1, JOY2, KEYPAD1, KEYPAD2 = 100, 110, 120, 140  # up, down, left, right, button 1, 2; 0 to 9, *, #
+
+
+def key_maps(name, case, one, two, only_one, only_two, nobody, frames=None, options="", **more):
+    """Each player with a map: `only_one` and `only_two` are lines that only that map drives."""
+    frames = frames or FRAMES
+    options += f" -locked {frames + 5}"
+    pair_of = pair(name, case, f"-keys '{one}' {options}", f"-join 300 -keys '{two}' {options}", frames=20 * frames, **more)
+    need(not pair_of[0].says("desync:"), "desync in the log")
+    text = equal(pair_of, frames)
+    for console in pair_of:
+        need(console.says("keys: user file:") == 1, "no line about the map")
+        for line in only_one + only_two:
+            need(console.down.get(line, 0) > frames // 100, f"line {line} is down in {console.down.get(line, 0)} frames")
+        for line in nobody:
+            need(not console.down.get(line), f"line {line} is down in {console.down.get(line)} frames")
+    return text
+
+
+# player 1 loses M, N and F1 and gets Q and Code; player 2 gets W and P besides its joystick
+MSX_MAPS = ("x=q;y=joy2;start=code;b=none", "x=w;start=joy1;a=p;y=joy2;b=none", [EC_Q, EC_CODE, JOY1 + 5],
+            [EC_W, EC_P, JOY2 + 4, JOY2 + 5], [EC_M, EC_N, EC_F1])
+# the keypad of player 1: no 2 (X) and 9 on L1; of player 2: no * and 8 on Start
+COLECO_MAPS = ("x=fire2;l1=9;l3=none;r3=none;a=none;b=none", "select=none;start=8;rs_right=fire1;a=none;b=star;l3=none",
+               [KEYPAD1 + 9, JOY1 + 5], [KEYPAD2 + 8, KEYPAD2 + 10], [KEYPAD1 + 2, JOY1 + 4, KEYPAD2 + 1])
+
+for _case in ("cbios-msx", "msx2", "msx2+"):
+    test(f"maps-{_case}")(lambda c=_case: key_maps(f"maps-{c}", c, *MSX_MAPS))
+test("maps-coleco")(lambda: key_maps("maps-coleco", "coleco", *COLECO_MAPS))
+test("maps-sanitize")(lambda: "; ".join((
+    key_maps("maps-sanitize-msx2", "msx2", *MSX_MAPS, frames=2500, arch=("asan", "asan")),
+    key_maps("maps-sanitize-coleco", "coleco", *COLECO_MAPS, frames=2500, arch=("asan", "asan")))))
+for _arch in (("aarch64", "armv7"), ("armv7", "aarch64")):
+    test(f"arm-maps-{_arch[0]}")(lambda a=_arch: "; ".join((
+        key_maps(f"arm-maps-{a[0]}-msx2", "msx2", *MSX_MAPS, arch=a, limit=3000),
+        key_maps(f"arm-maps-{a[0]}-coleco", "coleco", *COLECO_MAPS, arch=a, limit=3000))))
+
+
+@test("maps-one-side")
+def _maps_one_side():
+    """Only the guest has a map, and the host has the default."""
+    two = pair("maps-one-side", "msx2", "", "-keys 'x=w'", frames=2000)
+    need(not two[0].says("desync:"), "desync")
+    need(all(c.down.get(EC_W) and c.down.get(EC_M) for c in two), "a map did not arrive")
+    return equal(two, 1500)
+
+
+@test("maps-change")
+def _maps_change():
+    """Both change their maps in the match, with buttons held, and it goes on."""
+    two = pair("maps-change", "msx2", "-hz 200 -at 700:'keys x=q;a=w'", "-hz 200 -keys 'x=p' -at 1100:'keys x=code'", frames=2500)
+    need(not two[0].says("desync:"), "desync")
+    need(two[0].says(": machine of") == 1, "the machine was sent again")
+    need(two[0].says("keys: user file:") == 1 and two[1].says("keys: user file:") == 2, "the changes are not in the log")
+    for console in two:
+        need(all(console.down.get(k) for k in (EC_M, EC_Q, EC_W, EC_P, EC_CODE)), f"keys: {console.down}")
+    # one side can play a frame or two more before it hears that the other closed
+    more = max(abs(two[0].down.get(k, 0) - two[1].down.get(k, 0)) for k in two[0].down.keys() | two[1].down.keys())
+    need(more <= 2, f"a key is down {more} frames longer on one side")
+    return equal(two, 2000)
+
+
+@test("maps-keyboard")
+def _maps_keyboard():
+    """The on-screen keyboard of each one, with maps."""
+    two = pair("maps-keyboard", "msx2", "-keys 'x=q' -at 600:osk", "-keys 'x=w' -at 1300:osk", frames=2500)
+    need(not two[0].says("desync:"), "desync")
+    one, other = two
+    shared = one.lines.keys() & other.lines.keys()
+    need(len(shared) > 2000 and not any(one.lines[k][1:] != other.lines[k][1:] for k in shared), "the machines differ")
+    need(sum(one.lines[k][0] != other.lines[k][0] for k in shared) > 300, "no keyboard on the screen")
+    need(all(c.down.get(EC_Q) and c.down.get(EC_W) for c in two), "a map did not arrive")
+    return f"{len(shared)} frames equal"
 
 
 # ---- desync -------------------------------------------------------------------------------------------
@@ -469,7 +558,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     if args.build:
         tarball = args.tarball.resolve()
-        for arch, stage in (("x86_64", "sanitize"), ("x86_64", "build"), ("aarch64", "build"), ("armv7", "build")):
+        for arch, stage in (("x86_64", "sanitize"), ("x86_64", "build"), ("x86_64", "old"), ("aarch64", "build"), ("armv7", "build")):
             print(f"== {arch}: {stage}", flush=True)
             result = podman(arch, ["-v", f"{tarball.parent}:/dist:ro", "-e", f"TARBALL=/dist/{tarball.name}"],
                             f"sh /repo/tests/bluemsx/link_test.sh {stage}")
