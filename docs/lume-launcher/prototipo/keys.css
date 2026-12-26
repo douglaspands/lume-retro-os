@@ -1,0 +1,27 @@
+/* msx-core 5.1 · the "Controls" screens in the panel of the Lume menu (src/keys.js, jogo.html). 1em = 16 px at 640x480. */
+#lmenu .panel.ks { width: 27.5em; }
+#lmenu .panel.ks h2 .tm { font-size: .857em; }                       /* 19.2 px */
+/* the list: the rows of the menu, with a scroll bar at the right */
+.ks-list { position: relative; padding-right: .9em; }
+.ks-bar { position: absolute; right: .1em; top: .2em; bottom: .2em; width: .4em; border-radius: 1em; background: color-mix(in srgb, var(--muted) 30%, transparent); }
+.ks-bar i { position: absolute; left: 0; right: 0; border-radius: 1em; background: var(--accent); }
+.ks-list .opt .v { font-size: .96em; opacity: 1; }                   /* 19.2 px */
+.ks-dot { display: inline-block; width: .5em; height: .5em; border-radius: 50%; background: currentColor; margin-right: .45em; vertical-align: .1em; }
+.ks-list .ks-reset { position: relative; }
+.ks-list .ks-reset::before { content: ''; position: absolute; left: 0; right: 0; top: 0; border-top: 1px solid color-mix(in srgb, var(--muted) 35%, transparent); }
+.ks-list .ks-reset.sel::before { display: none; }
+.ks-list .ks-reset.off:not(.sel) { color: var(--muted); }
+/* the choice: a keyboard drawn as a grid. Focus = the selection colours and a ring in the accent colour;
+   the key in use now = a bar in the accent colour at its foot */
+#lmenu .panel.ks-board { width: 38em; padding-bottom: .5em; }
+#lmenu .panel.ks-pad { padding-bottom: .75em; }
+#lmenu .panel.ks h2 .tm.ks-at { color: var(--accent); font-weight: 700; font-size: 1em; }
+.ks-row { display: grid; }
+.ks-row .key { position: relative; min-width: 0; padding: 0; height: 1.75em; line-height: 1.75em; font-size: 1.25em; margin: .1em;
+  border-radius: min(var(--radius-item), .4em); white-space: nowrap; }
+.ks-pad .ks-row .key { height: 2.3em; line-height: 2.3em; font-size: 1.4em; }
+.ks-row .key.sel { box-shadow: 0 0 0 .13em var(--accent); font-weight: 700; z-index: 1; }
+.ks-row .key.cur::after { content: ''; position: absolute; left: 18%; right: 18%; bottom: .08em; height: .16em; border-radius: 1em; background: var(--accent); }
+.ks-row .key.cur.sel::after { background: currentColor; }
+#lmenu .hints b.ks-nav { border-radius: 1em; padding: 0 .45em; }
+.ks-cap { align-self: center; padding-left: .3em; font-size: 1.2em; color: var(--muted); }

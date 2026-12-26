@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>lume-launcher · sobre o jogo</title>
   <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="keys.css">
   <style>
     /* lume-hud-actions 1.3: as telas do sistema sobre um jogo (D10, D13, D6).
        Régua a 640x480: 1em = 16 px. As medidas desta página viram as constantes do widget
@@ -124,8 +125,13 @@
       <option value="link-find">Procurar pelo cabo (R36S, alimenta o cabo)</option>
       <option value="link-find-ga36">Procurar pelo cabo (GA36, não alimenta)</option>
       <option value="link-find-none">Procurar: nenhum console no cabo</option>
+      <option value="menu-keys">Controles (msx-core 5.1): a linha no menu do Fn</option>
+      <option value="keys">Controles: a lista dos botões</option>
+      <option value="keys-pick">Controles: a escolha da tecla</option>
+      <option value="keys-confirm">Controles: confirmar "Voltar ao padrão"</option>
       <option value="link-invited">Convite de outro console sobre o jogo (5.10)</option>
     </select></label>
+    <label title="msx-core 5.1: o sistema do jogo aberto (também &sistema=); só estes três têm a linha Controles">Sistema <select id="sys"><option value="">outro</option><option value="msx">MSX</option><option value="msx2">MSX2</option><option value="colecovision">ColecoVision</option></select></label>
     <label title="12.1: canto do aviso (também &aviso=bl|tl|tr|br)">Aviso <select id="npos"><option value="bl">inferior esq.</option><option value="br">inferior dir.</option><option value="tl">superior esq.</option><option value="tr">superior dir.</option></select></label>
     <label title="12.1: a próxima gravação falha (cartão cheio ou protegido)"><input type="checkbox" id="werr"> Erro de gravação</label>
     <label title="12.4: ordem do menu do Lume; os itens de estado ficam no fim (também &ordem=fim)">Ordem <select id="order"><option value="">Encerrar em primeiro</option><option value="fim">Reiniciar em primeiro</option></select></label>
@@ -147,8 +153,10 @@
   <script src="src/themes.js"></script>
   <script src="temas/material-escuro.js"></script>
   <script src="temas/material-claro.js"></script>
+  <script src="temas/lume-marcas.js"></script>
   <script src="src/bri-risk.js"></script>
   <script src="src/i18n.js"></script>
+  <script src="src/keys.js"></script>
   <script>
   /* launcher-adjustments 2.4: the Fn+Volume brightness line over a game (drawn by lume-menu on the device),
      with the risk zone of src/bri-risk.js. ?tela=edge keeps it up; F2/F3 = Fn+Volume down/up from any view. */
@@ -252,6 +260,12 @@
       'link-invited': ['lkOverT', 'lkOverX', ['lkAccept', 'lkRefuse'], 1],
     };
     const isSheet = v => v in SHEETS;
+    /* msx-core 5.1: "Controls", the key of each button (src/keys.js). &sistema=msx|msx2|colecovision = the system of
+       the open game; &trocas = with some buttons already changed; &botao=<button> = the button of the choice */
+    const KEYS = Lume.keys, isKeys = v => v.startsWith('keys');
+    const ks = { sys: QS.get('sistema') in KEYS.SYSTEMS ? QS.get('sistema') : '', changes: {}, i: 0 };
+    const sampleChanges = () => (ks.sys === 'colecovision' ? { x: '6', l3: 'none' } : { x: 'graph', r1: 'esc', l3: 'none' });
+    if (ks.sys && QS.has('trocas')) ks.changes = sampleChanges();
     function linkNote(kind) {
       const ok = kind === 'link-call-ok' || kind === 'link-call-reopen';
       const [title, sub] = { 'link-lost': [peer('lkLost'), tt('lkLostX')], 'link-end': [peer('lkEnded'), tt('lkLostX')], 'link-noload': [tt('lkNoLoad'), tt('lkNoLoadX')],
@@ -302,21 +316,22 @@
       if (st.view === 'silent') return [it('end'), it('force')];
       const has = SS.cur in SS.files;
       /* lume-link 5.1 (D8): in a match no Reset and no Load state; saving a state stays */
-      if (st.view === 'link-menu') return [it('end'), { k: 'ss-save', l: tt('ss_save') }, { k: 'ss-slot', l: '◀ ' + slotLabel(SS.cur) + ' ▶', v: has ? SS.files[SS.cur] : tt('ss_empty') }];
+      const keys = ks.sys ? [{ k: 'keys', l: tt('ks_title') }] : [];   // msx-core 5.1: also in a match (each player keeps their own keys)
+      if (st.view === 'link-menu') return [it('end'), ...keys, { k: 'ss-save', l: tt('ss_save') }, { k: 'ss-slot', l: '◀ ' + slotLabel(SS.cur) + ' ▶', v: has ? SS.files[SS.cur] : tt('ss_empty') }];
       const ss = [{ k: 'ss-save', l: tt('ss_save') }, { k: 'ss-load', l: tt('ss_load') },
         { k: 'ss-slot', l: '◀ ' + slotLabel(SS.cur) + ' ▶', v: has ? SS.files[SS.cur] : tt('ss_empty') }];
       /* lume-link 5.4: the line of the call after Reset, before the save state items, in every game whose
          core has a link mode (user 2026-12-21: two ways to link, one way to play): with another console in
          the session "Chamar outro console" and its model at the right; with no session "Procurar outro console" */
       const call = st.call === 'call' ? [{ k: 'call', l: tt('lkCall'), v: 'GA36', peer: true }] : st.call === 'find' ? [{ k: 'find', l: tt('lkFind') }] : [];
-      return SS.endLast ? [it('reset'), it('end'), ...call, ...ss] : [it('end'), it('reset'), ...call, ...ss];
+      return SS.endLast ? [it('reset'), it('end'), ...call, ...keys, ...ss] : [it('end'), it('reset'), ...call, ...keys, ...ss];
     }
     /* 12.4: the list remembers its last item while the game runs (st.last, a row key); a new game starts on the first */
     function closeOn(k) { st.last = k; st.view = 'game'; }
     function reopenFocus() { const i = items().findIndex(x => x.k === st.last); return i < 0 ? 0 : i; }
     function render() {
       Lume.themes.apply(stage, st.theme);
-      const v = st.view, onMenu = ['menu', 'confirm', 'confirm-reset', 'silent', 'native', 'link-menu'].includes(v) || isSheet(v);
+      const v = st.view, onMenu = ['menu', 'confirm', 'confirm-reset', 'silent', 'native', 'link-menu'].includes(v) || isSheet(v) || isKeys(v);
       $('#hud').classList.toggle('on', v.startsWith('hud') || st.withHud);
       $('#hud').innerHTML = hud(v === 'hud-charging');
       $('#hint').classList.toggle('on', v === 'hint');
@@ -329,14 +344,16 @@
       if (onMenu) { clearTimeout(noteT); $('#note').classList.remove('on'); }   // the open Lume menu hides the notices
       $('#npos').value = SS.pos; $('#werr').checked = SS.werr;
       $('#lmenu').classList.toggle('on', onMenu);
-      const p = $('#lmenu .panel'), it = onMenu && !v.startsWith('confirm') && !isSheet(v) ? items() : [];
-      p.classList.toggle('lksheet', isSheet(v));
+      const p = $('#lmenu .panel'), it = onMenu && !v.startsWith('confirm') && !isSheet(v) && !isKeys(v) ? items() : [];
+      p.className = 'panel' + (isKeys(v) ? ' ' + KEYS.panelClass(ks, v) : '');
+      if (!isKeys(v)) p.classList.toggle('lksheet', isSheet(v));
       const onSlot = it.length && (it[Math.min(st.focus, it.length - 1)] || {}).k === 'ss-slot';   // on "◀ Slot N ▶" the A hint becomes ◀▶
       // 15.8: B left of A (Nintendo layout); the slot row's ◀▶ stays first
       const back = `<span><b>B</b>${t('ret')}</span>`;
-      const hints = `<div class="hints">${onSlot ? `<span><b class="nav">◀▶</b>${esc(tt('ss_slotHint'))}</span>${back}` : `${back}<span><b>A</b>${t('choose')}</span>`}</div>`;
-      p.classList.toggle('many', it.length > 4);
-      if (isSheet(v)) {
+      const hints = `<div class="hints">${isKeys(v) ? KEYS.hints(ks, v, tt, t('choose')) : onSlot ? `<span><b class="nav">◀▶</b>${esc(tt('ss_slotHint'))}</span>${back}` : `${back}<span><b>A</b>${t('choose')}</span>`}</div>`;
+      if (!isKeys(v)) p.classList.toggle('many', it.length > 4);
+      if (isKeys(v)) p.innerHTML = KEYS.html(ks, v, tt);
+      else if (isSheet(v)) {
         const [tk, xk, rows] = SHEETS[v], f = Math.min(st.focus, rows.length - 1);
         p.innerHTML = `<h2>${esc(peer(tk))}</h2><div class="lksub">${esc(peer(xk))}</div>` +
           rows.map((k, i) => `<div class="opt${i === f ? ' sel' : ''}"><span class="l"><span class="lt">${esc(tt(k))}</span></span></div>`).join('');
@@ -354,7 +371,7 @@
       $('#lmenu .hints') && $('#lmenu .hints').remove();
       if (onMenu) $('#lmenu').insertAdjacentHTML('beforeend', hints);
       $('#theme').value = st.theme; $('#lang').value = st.lang; $('#view').value = st.view; $('#withhud').checked = st.withHud;
-      $('#order').value = SS.endLast ? 'fim' : '';
+      $('#order').value = SS.endLast ? 'fim' : ''; $('#sys').value = ks.sys;
     }
     /* view aliases for review (12.1 f): menu-slot = focus on "◀ Slot N ▶"; menu-vazio = current slot empty (Slot 4),
        focus on "Carregar estado"; menu-port = the port runner (native) */
@@ -364,6 +381,14 @@
       if (isSheet(v)) st.focus = SHEETS[v][3];
       if (v === 'menu-call' || v === 'menu-find') { v = 'menu'; st.focus = 2; }   // the focus on the line of the call
       else if (v === 'menu-port') v = 'native';
+      else if (v === 'menu-keys' || isKeys(v)) {                      // msx-core 5.1
+        if (!ks.sys) ks.sys = 'msx';
+        const bs = KEYS.SYSTEMS[ks.sys].buttons;
+        if (v === 'menu-keys') { v = 'menu'; if (QS.has('cabo')) st.call = 'call'; st.view = v; st.focus = items().findIndex(x => x.k === 'keys'); }
+        else if (v === 'keys-pick') { ks.i = Math.max(0, bs.findIndex(([b]) => b === (QS.get('botao') || 'x'))); KEYS.openPick(ks); }
+        else if (v === 'keys-confirm') { ks.i = bs.length; ks.yes = false; if (!Object.keys(ks.changes).length) ks.changes = sampleChanges(); }
+        else ks.i = Math.min(bs.length, parseInt(QS.get('foco'), 10) || 0);
+      }
       else if (v === 'menu-slot') { v = 'menu'; st.focus = 4; }
       else if (v === 'menu-vazio') { v = 'menu'; SS.cur = 3; st.focus = 3; }
       st.view = v;
@@ -372,6 +397,7 @@
     $('#theme').onchange = e => { st.theme = e.target.value; render(); };
     $('#lang').onchange = e => { st.lang = e.target.value; render(); };
     $('#view').onchange = e => { setView(e.target.value); render(); };
+    $('#sys').onchange = e => { ks.sys = e.target.value; ks.changes = {}; ks.i = 0; if (isKeys(st.view)) st.view = 'menu'; render(); };
     $('#order').onchange = e => { SS.endLast = e.target.value === 'fim'; render(); };
     $('#withhud').onchange = e => { st.withHud = e.target.checked; render(); };
     $('#npos').onchange = e => { SS.pos = e.target.value; render(); };
@@ -382,7 +408,7 @@
     let f1Down = 0, holdT = null, prevView = 'game';
     addEventListener('keydown', e => {
       if (e.key === 'F1') { e.preventDefault(); if (e.repeat) return; f1Down = Date.now();
-        holdT = setTimeout(() => { if (!['menu', 'confirm', 'confirm-reset', 'silent', 'native'].includes(st.view) && !isSheet(st.view)) { prevView = st.view; st.view = 'hint'; render(); } }, 500); return; }
+        holdT = setTimeout(() => { if (!['menu', 'confirm', 'confirm-reset', 'silent', 'native'].includes(st.view) && !isSheet(st.view) && !isKeys(st.view)) { prevView = st.view; st.view = 'hint'; render(); } }, 500); return; }
       /* lume-link 5.4: a sheet of the call. ▲▼ move, A the line, B the negative (Cancel, or back to the
          list). Simulated answers of the other console: 1 accepted, 2 declined, 3 busy while waiting;
          1 a console found, 2 none while looking on the cable */
@@ -401,6 +427,15 @@
         else return;
         e.preventDefault(); render(); return;
       }
+      /* msx-core 5.1: the Controls screens; the key X is the X button */
+      if (isKeys(st.view)) {
+        const b = { ArrowUp: 'U', ArrowDown: 'D', ArrowLeft: 'L', ArrowRight: 'R', Enter: 'A', Escape: 'B', x: 'X', X: 'X' }[e.key];
+        if (!b) return;
+        st.view = KEYS.press(ks, st.view, b);
+        if (st.view === 'menu') st.view = ks.from || 'menu';   // the menu it came from (in a match, the match's)
+        if (!isKeys(st.view)) st.focus = items().findIndex(x => x.k === 'keys');
+        e.preventDefault(); render(); return;
+      }
       const ch = { s: 'save', S: 'save', l: 'load', L: 'load', ',': 'prev', '.': 'next' }[e.key];   // 12.1 simulated Fn chords
       if (ch) { e.preventDefault(); chord(ch); return; }
       const menu = ['menu', 'silent', 'native', 'link-menu'].includes(st.view), conf = st.view.startsWith('confirm');
@@ -412,6 +447,7 @@
       else if (e.key === 'Enter' && menu) {
         if (cur === 'end') { st.last = cur; st.view = 'confirm'; st.focus = 1; }
         else if (cur === 'reset') { st.last = cur; st.view = 'confirm-reset'; st.focus = 1; }
+        else if (cur === 'keys') { st.last = cur; ks.i = 0; ks.from = st.view; st.view = 'keys'; }   // msx-core 5.1
         else if (cur === 'ss-slot') return;                              // A does nothing on the slot row
         else if (cur === 'call' || cur === 'find') { st.last = cur; st.view = cur === 'call' ? 'link-call-wait' : 'link-find'; st.focus = 0; }   // lume-link 5.4
         else if (cur === 'ss-save' || cur === 'ss-load') {               // 12.1 (f): the menu closes FIRST, then the same notice as Fn+R1 / Fn+L1
@@ -427,9 +463,9 @@
       clearTimeout(holdT);
       if (st.view === 'hint') { st.view = prevView; render(); return; }
       if (Date.now() - f1Down < 500) {
-        const open = ['menu', 'confirm', 'confirm-reset', 'silent', 'native'].includes(st.view) || isSheet(st.view);
+        const open = ['menu', 'confirm', 'confirm-reset', 'silent', 'native'].includes(st.view) || isSheet(st.view) || isKeys(st.view);
         // a sheet of the call closes with the menu (the call goes on); the menu opens again on its line
-        if (open) { if (isSheet(st.view)) st.last = st.call; else if (!st.view.startsWith('confirm')) st.last = (items()[st.focus] || {}).k; st.view = 'game'; }
+        if (open) { if (isSheet(st.view)) st.last = st.call; else if (isKeys(st.view)) st.last = 'keys'; else if (!st.view.startsWith('confirm')) st.last = (items()[st.focus] || {}).k; st.view = 'game'; }
         else { st.view = 'menu'; st.focus = reopenFocus(); }
         render();
       }

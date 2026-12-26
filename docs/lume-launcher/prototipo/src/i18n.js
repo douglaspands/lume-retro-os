@@ -441,6 +441,25 @@
     }
   };
   for (const l in MS) Object.assign(dict[l], MS[l]);
+  /* msx-core 5.1 · "Controls" in the Fn menu: the key of each button (src/keys.js); one block so it merges cleanly */
+  const KS = {
+    'pt-BR': {
+      ks_title: 'Controles', ks_scope: 'Só neste jogo', ks_for: 'Tecla do {b}', ks_stick: 'Analógico direito {a}',
+      ks_btn: 'Botão {n}', ks_both: 'Botão 1 + espaço', ks_none: 'Nenhuma', ks_space: 'Espaço', ks_arrow: 'Seta {a}',
+      ks_def: 'Padrão', ks_reset: 'Voltar ao padrão', ks_ask: 'Voltar ao padrão?', ks_askNote: 'As trocas feitas neste jogo serão desfeitas.'
+    },
+    'en': {
+      ks_title: 'Controls', ks_scope: 'This game only', ks_for: 'Key for {b}', ks_stick: 'Right stick {a}',
+      ks_btn: 'Button {n}', ks_both: 'Button 1 + space', ks_none: 'None', ks_space: 'Space', ks_arrow: 'Arrow {a}',
+      ks_def: 'Default', ks_reset: 'Back to default', ks_ask: 'Back to default?', ks_askNote: 'The changes made for this game will be undone.'
+    },
+    'es': {
+      ks_title: 'Controles', ks_scope: 'Solo en este juego', ks_for: 'Tecla de {b}', ks_stick: 'Stick derecho {a}',
+      ks_btn: 'Botón {n}', ks_both: 'Botón 1 + espacio', ks_none: 'Ninguna', ks_space: 'Espacio', ks_arrow: 'Flecha {a}',
+      ks_def: 'Predet.', ks_reset: 'Restablecer controles', ks_ask: '¿Restablecer controles?', ks_askNote: 'Se desharán los cambios hechos en este juego.'
+    }
+  };
+  for (const l in KS) Object.assign(dict[l], KS[l]);
   Lume.i18n = {
     langs: [['pt-BR', 'Português (Brasil)'], ['en', 'English'], ['es', 'Español']],
     dict,
