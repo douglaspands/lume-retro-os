@@ -178,7 +178,7 @@ class Check:
         self.result(f"{system}: every game closes", closed == n, f"{closed} of {n}")
 
     def shortcuts(self, system: str) -> None:
-        if self.before[system]:
+        if any(f.startswith(f"{STATES}/") for f in self.before[system]):
             self.result(f"{system}: states", False, "the system has states already: nothing was saved")
             return
         if not self.result(f"{system}: a game for the states", self.open(system, 1)):
