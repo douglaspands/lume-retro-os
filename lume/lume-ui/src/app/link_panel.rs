@@ -25,15 +25,26 @@
 //! opens with no content (`launch::no_game`) as a member when the match starts. lume-run leaves
 //! `link-notice` when it refused such a start; the launcher shows it once when it comes back.
 //! Screens of the prototype: `?tela=link-sem-jogo*` (for the user's review).
+//!
+//! The user's rules of 2026-12-24 and 25: an invitation accepted over a running game (lume-run
+//! closes it and leaves `link-accept`) goes on here with no more questions; and the line of the
+//! game menu is there with no session too: it searches the direct cable (`link-search`, as the
+//! menu over a game) and invites as soon as the other console answers.
 
 use super::{App, Cover, Overlay, SheetRow, SheetValue, TOAST};
 use crate::canvas::{Align, Canvas, Color, Rect};
 use crate::input::Action;
 use crate::library::GameRef;
 use crate::system::SystemAdapter;
+use std::time::{Duration, Instant};
 use lume_core::link::{LinkState, Offer, Phase, Reason, Request};
 use lume_core::linkmatch::{MatchInput, MATCH_PORT};
 use lume_core::savecopy::{Backup, CopyError, SaveSet};
+
+/// How long the search on the cable lasts (lume-run's NO_CONSOLE_AFTER).
+pub(super) const SEARCH_FOR: Duration = Duration::from_secs(25);
+/// How long an accepted invitation is waited for in lume-link's state.
+const ACCEPTED_FOR: Duration = Duration::from_secs(5);
 
 /// What the link sheet shows (the steps of the prototype's `STEP`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,17 +73,29 @@ pub enum LinkStep {
     NoGame,
     /// P-150: the BIOS a console without the game needs is not on the card
     NoBios,
+    /// the search on the cable, from the console that powers it: Cancel
+    Search,
+    /// the same from the console that does not: the other one has to search too
+    SearchOther,
+    /// nobody on the cable
+    NotFound,
+    /// an invitation accepted, and no game of this console links with it
+    NoneHere,
 }
 
 impl LinkStep {
     /// The errors: the title in the warning color.
     fn warn(self) -> bool {
-        matches!(self, LinkStep::Refused | LinkStep::Busy | LinkStep::NoMode | LinkStep::NoSpace | LinkStep::CopyFail | LinkStep::Old | LinkStep::Power | LinkStep::NoBios)
+        matches!(self, LinkStep::Refused | LinkStep::Busy | LinkStep::NoMode | LinkStep::NoSpace | LinkStep::CopyFail | LinkStep::Old | LinkStep::Power | LinkStep::NoBios | LinkStep::NotFound | LinkStep::NoneHere)
+    }
+
+    fn searching(self) -> bool {
+        matches!(self, LinkStep::Search | LinkStep::SearchOther)
     }
 
     /// The steps of an invitation going on (the others are notices).
     fn live(self) -> bool {
-        matches!(self, LinkStep::Waiting | LinkStep::Invite | LinkStep::Pick | LinkStep::Copying | LinkStep::NoGame)
+        matches!(self, LinkStep::Waiting | LinkStep::Invite | LinkStep::Pick | LinkStep::Copying | LinkStep::NoGame | LinkStep::Search | LinkStep::SearchOther)
     }
 
     fn texts(self) -> (&'static str, &'static str) {
@@ -90,6 +113,10 @@ impl LinkStep {
             LinkStep::Power => ("link_pow_t", "link_pow_x"),
             LinkStep::NoGame => ("link_nogame_t", "link_nogame_x"),
             LinkStep::NoBios => ("link_nobios_t", "link_nobios_x"),
+            LinkStep::Search => ("link_find_t", "link_find_x"),
+            LinkStep::SearchOther => ("link_find_t", "link_find_other_x"),
+            LinkStep::NotFound => ("link_find_no_t", "link_find_no_x"),
+            LinkStep::NoneHere => ("link_none_t", "link_none_x"),
         }
     }
 }
@@ -325,17 +352,26 @@ impl<S: SystemAdapter> App<S> {
         self.link_core(g).is_some()
     }
 
-    /// "Play with another console" in the game menu: a game that links, and another console on
-    /// the cable (a session; or one of another version, or a port without power, whose sheets
-    /// say so).
+    /// "Play with another console" in the game menu: a game that links. With another console in
+    /// the session it invites; with nobody on the cable it searches first (the user, 2026-12-25:
+    /// no way to invite before a session), which takes the USB service; another version or a port
+    /// without power say so.
     pub(super) fn link_row(&self, g: GameRef) -> bool {
-        let Some(st) = &self.link else { return false };
-        let other = match st.phase {
-            Phase::Session => st.others().next().is_some(),
-            Phase::Version | Phase::NoPower => true,
-            _ => false,
+        let shown = match &self.link {
+            Some(s) => match s.phase {
+                Phase::Version | Phase::NoPower => true,
+                Phase::Session if s.others().next().is_some() => true,
+                Phase::Search | Phase::Session => self.link_can_search(),
+                _ => false,
+            },
+            None => self.link_can_search(),
         };
-        other && self.game_links(g)
+        shown && self.game_links(g)
+    }
+
+    /// usb-gadget runs: it is who answers a search.
+    fn link_can_search(&self) -> bool {
+        lume_core::usb::read_at(&self.usb_state_file).is_ok()
     }
 
     /// The value of the line: the other console.
@@ -391,6 +427,11 @@ impl<S: SystemAdapter> App<S> {
     /// lume-run did not open a game it was asked to (its notice file, P-150): the sheet of why,
     /// once, when the launcher comes back.
     pub(super) fn link_notice(&mut self) {
+        if let Some(invite) = lume_core::signals::take_accept(&self.runtime) {
+            lume_core::log::line("lume-ui", &format!("link: invitation {invite} was accepted over a game: it goes on here"));
+            self.link_accepted = Some((invite, Instant::now() + ACCEPTED_FOR));
+            self.link_held = true;
+        }
         let Some(word) = lume_core::signals::take_notice(&self.runtime) else { return };
         if word.trim() == "no_bios" {
             lume_core::log::line("lume-ui", "link: the game-less start did not open: the GBA BIOS is missing");
@@ -400,9 +441,10 @@ impl<S: SystemAdapter> App<S> {
 
     /// A on "Play with another console": the invitation, or the sheet that says why not.
     pub(super) fn link_invite(&mut self, g: GameRef) {
-        let Some(st) = self.link.clone() else { return };
         let title = self.lib.name(g).to_string();
         let game = Some(self.game_key(g));
+        let nobody = |s: &LinkState| s.phase == Phase::Search || (s.phase == Phase::Session && s.others().next().is_none());
+        let Some(st) = self.link.clone().filter(|s| !nobody(s)) else { return self.link_search_start(g) };
         match st.phase {
             Phase::Version => {
                 let who = self.link_outdated(&st);
@@ -427,12 +469,70 @@ impl<S: SystemAdapter> App<S> {
         }
     }
 
+    /// The search on the cable: the flag for usb-gadget, which turns the host role on (R36S) or
+    /// starts the member's search again (GA36); the sheet waits for the other console.
+    fn link_search_start(&mut self, g: GameRef) {
+        let (key, title) = (self.game_key(g), self.lib.name(g).to_string());
+        if let Err(e) = lume_core::signals::ask_search(&self.runtime, std::process::id() as i32) {
+            lume_core::log::line("lume-ui", &format!("link: search: the flag for usb-gadget was not written: {e}"));
+            return self.sheet(LinkStep::NotFound, String::new(), title, Some(key));
+        }
+        let power = lume_core::usb::powers_cable(&self.usb_role_class);
+        lume_core::log::line("lume-ui", &format!("link: search on the direct cable asked from the game menu ({})", if power { "this console powers the cable" } else { "the other console powers the cable" }));
+        self.link_search = Some((key.clone(), Instant::now() + self.link_search_for));
+        self.sheet(if power { LinkStep::Search } else { LinkStep::SearchOther }, String::new(), title, Some(key));
+    }
+
+    /// The search ends (found, cancelled, given up): its game, None when none went on.
+    fn link_search_end(&mut self) -> Option<(String, String)> {
+        let (game, _) = self.link_search.take()?;
+        lume_core::signals::end_search(&self.runtime);
+        if self.link_step().is_some_and(|s| s.searching()) {
+            self.link_sheet = None;
+        }
+        Some(game)
+    }
+
+    /// When the main loop has to look again: the end of the search, or of the wait for the
+    /// invitation accepted over a game.
+    pub(super) fn link_deadline(&self) -> Option<Instant> {
+        [self.link_search.as_ref().map(|s| s.1), self.link_accepted.map(|a| a.1)].into_iter().flatten().min()
+    }
+
+    /// One of those ends came. True when the screen changes.
+    pub(super) fn link_expire(&mut self, now: Instant) -> bool {
+        if self.link_accepted.is_some_and(|(_, t)| now >= t) {
+            lume_core::log::line("lume-ui", "link: the invitation accepted over the game is gone");
+            self.link_accepted = None;
+            self.link_release();
+        }
+        if !self.link_search.as_ref().is_some_and(|(_, t)| now >= *t) {
+            return false;
+        }
+        let title = self.link_sheet.as_ref().map(|s| s.title.clone()).unwrap_or_default();
+        let game = self.link_search_end();
+        lume_core::log::line("lume-ui", "link: search: no console on the cable");
+        self.sheet(LinkStep::NotFound, String::new(), title, game);
+        true
+    }
+
+    /// The accepted invitation does not go on: the probe flag lume-run holds for it goes, and
+    /// with it the link of a cable nobody plays on.
+    fn link_release(&mut self) {
+        if self.link_held && self.link_flow.is_none() && self.link_accepted.is_none() && self.exit.is_none() {
+            self.link_held = false;
+            lume_core::signals::clear_auto(&self.runtime);
+        }
+    }
+
     /// A new state of `lume-link` (None: it does not run). True when the screen changes.
     pub(super) fn link_update(&mut self, st: Option<LinkState>) -> bool {
         let before = (self.link.clone(), self.link_step());
         self.link = st;
         if self.exit.is_none() {
             self.link_follow();
+            self.link_accepted = None;
+            self.link_release();
         }
         // the game menu line comes or goes with the session
         before != (self.link.clone(), self.link_step()) || self.link_sheet.is_some()
@@ -478,6 +578,26 @@ impl<S: SystemAdapter> App<S> {
 
     fn link_follow(&mut self) {
         let Some(st) = self.link.clone() else { return self.link_gone() };
+        if self.link_search.is_some() {
+            match st.phase {
+                // found (or a cable that cannot link): what the line does with it, at once
+                Phase::Session | Phase::Version | Phase::NoPower if st.phase != Phase::Session || st.others().next().is_some() => {
+                    let game = self.link_search_end();
+                    if let Some(g) = game.and_then(|(id, p)| self.lib.find(&id, &p)) {
+                        lume_core::log::line("lume-ui", "link: search: another console answered");
+                        self.link_guided = Some((st.pid, st.phase));
+                        self.link_invite(g);
+                        self.wake();
+                    }
+                    return;
+                }
+                Phase::Search | Phase::Session => return,
+                // the other console was faster
+                _ => {
+                    self.link_search_end();
+                }
+            }
+        }
         if matches!(st.phase, Phase::Version | Phase::NoPower) {
             self.link_gone();
             return self.link_guide(&st);
@@ -496,6 +616,11 @@ impl<S: SystemAdapter> App<S> {
                 }
             }
             (Phase::Invite, Some(p)) => {
+                // both invited at once and the other came first: its invitation is the one
+                if self.link_flow.as_ref().is_some_and(|f| f.mine && f.invite.is_none()) {
+                    lume_core::log::line("lume-ui", "link: the other console invited first");
+                    self.link_flow = None;
+                }
                 // an invitation of another console, shown once, over whatever is open
                 if self.link_answered == Some(p.invite) || self.link_flow.is_some() {
                     return;
@@ -509,6 +634,12 @@ impl<S: SystemAdapter> App<S> {
                 self.hold_hint = None;
                 // a dimmed screen lights up for it
                 self.wake();
+                // accepted over the game that just closed: no second question
+                if self.link_accepted.is_some_and(|(i, _)| i == p.invite) {
+                    if let Some(s) = self.link_sheet.take() {
+                        self.link_accept(s);
+                    }
+                }
             }
             (Phase::Starting | Phase::Match, Some(p)) => {
                 let ours = |f: &LinkFlow| f.invite == Some(p.invite) || (f.mine && f.invite.is_none() && p.from == st.me);
@@ -740,7 +871,7 @@ impl<S: SystemAdapter> App<S> {
     /// The lines of the sheet and what A does on each.
     fn link_lines(&self, s: &LinkSheet) -> Vec<(String, Act)> {
         match s.step {
-            LinkStep::Waiting | LinkStep::Copying => vec![(self.tr("cancel"), Act::Cancel)],
+            LinkStep::Waiting | LinkStep::Copying | LinkStep::Search | LinkStep::SearchOther => vec![(self.tr("cancel"), Act::Cancel)],
             LinkStep::Invite => vec![(self.tr("link_accept"), Act::Accept), (self.tr("link_refuse"), Act::Refuse)],
             LinkStep::Pick => {
                 let mut v: Vec<(String, Act)> = s.picks.iter().enumerate().map(|(i, g)| (self.lib.name(*g).to_string(), Act::Pick(i))).collect();
@@ -780,7 +911,7 @@ impl<S: SystemAdapter> App<S> {
                 None
             }
             Action::B => Some(match s.step {
-                LinkStep::Waiting | LinkStep::Copying => Act::Cancel,
+                LinkStep::Waiting | LinkStep::Copying | LinkStep::Search | LinkStep::SearchOther => Act::Cancel,
                 LinkStep::Invite | LinkStep::Pick | LinkStep::NoGame => Act::Refuse,
                 _ => Act::Close,
             }),
@@ -791,6 +922,43 @@ impl<S: SystemAdapter> App<S> {
             self.link_sheet = Some(s);
             return;
         };
+        self.link_act(s, act);
+        self.link_release();
+    }
+
+    /// Accept: the game of the same name at once, else the list of the games that link, the
+    /// single-pak note, or the word that nothing here links.
+    fn link_accept(&mut self, mut s: LinkSheet) {
+        let offer = self.link_flow.as_ref().and_then(|f| f.offer.clone());
+        let picks = offer.as_ref().map(|o| self.link_picks(o)).unwrap_or_default();
+        // P-150: a mode of the invitation takes a console without the game
+        let no_game = offer.as_ref().is_some_and(|o| self.link_no_game_offer(o).is_some());
+        if picks.is_empty() && no_game {
+            s.step = LinkStep::NoGame;
+            s.focus = 1;
+            self.link_sheet = Some(s);
+        } else if picks.is_empty() {
+            // no game here links with it: as a refusal, and this console says why
+            lume_core::log::line("lume-ui", "link: no game of this console links with the invitation: refused");
+            if let Some(invite) = self.link_flow.take().and_then(|f| f.invite) {
+                self.link_send(&Request::Refuse { invite });
+            }
+            self.sheet(LinkStep::NoneHere, s.other, s.title, None);
+        } else if let Some(g) = offer.as_ref().and_then(|o| self.link_same(o, &picks)) {
+            // a game of the same name: it is the one, no list to pick from (the user's rule of
+            // 2026-12-23)
+            lume_core::log::line("lume-ui", "link: a game of the same name: taken without a list");
+            self.link_take(s, g);
+        } else {
+            s.step = LinkStep::Pick;
+            s.focus = 0;
+            s.picks = picks;
+            s.no_game = no_game;
+            self.link_sheet = Some(s);
+        }
+    }
+
+    fn link_act(&mut self, mut s: LinkSheet, act: Act) {
         match act {
             Act::Close => {}
             Act::Cancel => self.link_cancel(),
@@ -800,34 +968,7 @@ impl<S: SystemAdapter> App<S> {
                     lume_core::log::line("lume-ui", &format!("link: invitation {invite} refused here"));
                 }
             }
-            Act::Accept => {
-                let offer = self.link_flow.as_ref().and_then(|f| f.offer.clone());
-                let picks = offer.as_ref().map(|o| self.link_picks(o)).unwrap_or_default();
-                // P-150: a mode of the invitation takes a console without the game
-                let no_game = offer.as_ref().is_some_and(|o| self.link_no_game_offer(o).is_some());
-                if picks.is_empty() && no_game {
-                    s.step = LinkStep::NoGame;
-                    s.focus = 1;
-                    self.link_sheet = Some(s);
-                } else if picks.is_empty() {
-                    // no game here links with it: as a refusal
-                    lume_core::log::line("lume-ui", "link: no game of this console links with the invitation: refused");
-                    if let Some(invite) = self.link_flow.take().and_then(|f| f.invite) {
-                        self.link_send(&Request::Refuse { invite });
-                    }
-                } else if let Some(g) = offer.as_ref().and_then(|o| self.link_same(o, &picks)) {
-                    // a game of the same name: it is the one, no list to pick from (the user's
-                    // rule of 2026-12-23)
-                    lume_core::log::line("lume-ui", "link: a game of the same name: taken without a list");
-                    self.link_take(s, g);
-                } else {
-                    s.step = LinkStep::Pick;
-                    s.focus = 0;
-                    s.picks = picks;
-                    s.no_game = no_game;
-                    self.link_sheet = Some(s);
-                }
-            }
+            Act::Accept => self.link_accept(s),
             Act::NoGame => {
                 s.step = LinkStep::NoGame;
                 s.focus = 1;
@@ -881,6 +1022,10 @@ impl<S: SystemAdapter> App<S> {
 
     /// Cancel on the sheet: the invitation this console sent, or the start it accepted.
     fn link_cancel(&mut self) {
+        if self.link_search_end().is_some() {
+            lume_core::log::line("lume-ui", "link: search cancelled here");
+            return;
+        }
         let Some(f) = self.link_flow.take() else { return };
         let invite = f.invite.or_else(|| self.link.as_ref().and_then(|s| s.play.as_ref()).filter(|p| f.mine && p.from == self.link.as_ref().map_or(0, |s| s.me)).map(|p| p.invite));
         let Some(invite) = invite else { return };
@@ -977,7 +1122,7 @@ impl<S: SystemAdapter> App<S> {
         let title: String = segments(&title_t, &s.other, &s.title, "", false).into_iter().map(|g| g.text).collect();
         let text = segments(&text_t, &s.other, &s.title, "", true);
         let lines: Vec<String> = self.link_lines(&s).into_iter().map(|l| l.0).collect();
-        let wait = matches!(s.step, LinkStep::Waiting | LinkStep::Copying);
+        let wait = matches!(s.step, LinkStep::Waiting | LinkStep::Copying) || s.step.searching();
         self.draw_link_body(c, w, h, &title, &text, s.step.warn(), wait, &lines, s.focus);
     }
 

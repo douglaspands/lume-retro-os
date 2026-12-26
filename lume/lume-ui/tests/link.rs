@@ -70,6 +70,9 @@ fn app(c: &Card, lang: &str) -> (App<FakeSystem>, fs::File) {
     a.info_dir = c.root.join("info");
     a.power_state = c.root.join("no-power-state");
     a.power_fifo = c.root.join("no-power");
+    a.usb_role_class = c.root.join("usb_role");
+    a.usb_state_file = c.root.join("usb-state");
+    fs::write(&a.usb_state_file, lume_core::usb::UsbState::default().to_state(std::process::id()).format().unwrap()).unwrap();
     a.link_cmd = c.root.join("cmd");
     let _ = fs::remove_file(&a.link_cmd);
     let path = std::ffi::CString::new(a.link_cmd.to_str().unwrap()).unwrap();
@@ -148,11 +151,15 @@ fn text(cv: &FakeCanvas, s: &str) -> Rect {
 }
 
 #[test]
-fn the_line_shows_only_with_another_console_and_a_game_that_links() {
+fn the_line_shows_with_a_game_that_links_and_names_the_other_console() {
     let c = card("row", 2);
     let (mut a, _f) = app(&c, "en");
     open_game_menu(&mut a);
-    assert!(!draw(&mut a).has_text("Play with another console"), "no cable");
+    let cv = draw(&mut a);
+    assert!(cv.has_text("Play with another console") && !cv.has_text("GA36"), "no cable: the line searches");
+    // a match of others going on in the session: nothing to ask
+    a.handle(link(Some(with_play(1, Phase::Match, 3, 2, start("10.55.8.214:55435")))));
+    assert!(!draw(&mut a).has_text("Play with another console"));
     // another console in the session: right after Start, with its name
     assert!(a.handle(link(Some(session(1)))), "the line comes: a new frame");
     let cv = draw(&mut a);
@@ -166,11 +173,15 @@ fn the_line_shows_only_with_another_console_and_a_game_that_links() {
     press(&mut a, Action::A);
     press(&mut a, Action::B);
     assert!(draw(&mut a).has_text("Play with another console"), "B in Settings is back on the game menu");
-    // searching, or no lume-link: the line goes
+    // searching, or no lume-link: the line stays, with nobody to name
     a.handle(link(Some(LinkState::new(Phase::Search))));
-    assert!(!draw(&mut a).has_text("Play with another console"));
+    let cv = draw(&mut a);
+    assert!(cv.has_text("Play with another console") && !cv.has_text("GA36"));
     a.handle(link(Some(session(1))));
     a.handle(link(None));
+    assert!(draw(&mut a).has_text("Play with another console"));
+    // no USB service: nobody would answer a search
+    fs::remove_file(&a.usb_state_file).unwrap();
     assert!(!draw(&mut a).has_text("Play with another console"));
     // a game whose core has no link mode (a port): never
     a.handle(link(Some(session(1))));
@@ -476,6 +487,144 @@ fn an_invitation_received_opens_on_decline_and_declining_answers_once() {
     assert_eq!(a.link_step(), None);
 }
 
+/// The game menu's line with nobody on the cable: A starts the search.
+fn search(a: &mut App<FakeSystem>) {
+    open_game_menu(a);
+    press(a, Action::Down);
+    press(a, Action::A);
+}
+
+#[test]
+fn the_line_searches_the_cable_and_invites_when_the_other_console_answers() {
+    let c = card("search", 2);
+    fs::create_dir_all(c.root.join("usb_role/ff300000.usb-role-switch")).unwrap();
+    let (mut a, mut f) = app(&c, "en");
+    let flag = c.root.join("run/link-search");
+    search(&mut a);
+    assert_eq!(a.link_step(), Some(LinkStep::Search));
+    assert_eq!(fs::read_to_string(&flag).unwrap(), format!("{}\n", std::process::id()));
+    let cv = draw(&mut a);
+    assert!(cv.has_text("Looking on the cable") && cv.has_text("Cancel") && all_text(&cv).contains("up to 20 seconds"), "{:?}", cv.texts);
+    assert!(a.wait().is_some_and(|w| w <= Duration::from_secs(25)), "the search ends by itself");
+    // lume-link starts and looks around: the search goes on
+    a.handle(link(Some(LinkState::new(Phase::Search))));
+    assert_eq!(a.link_step(), Some(LinkStep::Search));
+    assert!(requests(&mut f).is_empty());
+    // the session: the invitation goes out with no other button
+    a.handle(link(Some(session(1))));
+    assert_eq!(a.link_step(), Some(LinkStep::Waiting));
+    assert!(!flag.exists());
+    let sent = requests(&mut f);
+    assert!(matches!(&sent[..], [Request::Invite { offer, port: None }] if offer.title == "Game 0000"), "{sent:?}");
+    // cancelled: the flag goes, and a session that comes later invites nobody
+    a.handle(link(Some(ended(1, Reason::Cancelled))));
+    a.handle(link(None));
+    requests(&mut f);
+    let _ = draw(&mut a);
+    search(&mut a);
+    assert_eq!(a.link_step(), Some(LinkStep::Search));
+    press(&mut a, Action::B);
+    assert_eq!(a.link_step(), None);
+    assert!(!flag.exists());
+    a.handle(link(Some(session(1))));
+    assert_eq!(a.link_step(), None);
+    assert!(requests(&mut f).is_empty());
+}
+
+#[test]
+fn a_search_that_finds_nobody_says_so_and_the_other_console_may_be_faster() {
+    let c = card("nobody", 2);
+    // no role switch: the GA36, which does not power the cable
+    let (mut a, mut f) = app(&c, "en");
+    a.link_search_for = Duration::ZERO;
+    search(&mut a);
+    assert_eq!(a.link_step(), Some(LinkStep::SearchOther));
+    assert!(all_text(&draw(&mut a)).contains("does not power the cable"));
+    assert!(a.handle(Ev::Tick));
+    assert_eq!(a.link_step(), Some(LinkStep::NotFound));
+    assert!(draw(&mut a).has_text("No console on the cable"));
+    assert!(!c.root.join("run/link-search").exists());
+    press(&mut a, Action::A);
+    assert_eq!(a.link_step(), None);
+    // the other console invites while this one searches: its question, and no invitation of ours
+    a.link_search_for = Duration::from_secs(25);
+    search(&mut a);
+    a.handle(link(Some(with_play(2, Phase::Invite, 0x0100_0020, 1, None))));
+    assert_eq!(a.link_step(), Some(LinkStep::Invite));
+    press(&mut a, Action::B);
+    assert_eq!(requests(&mut f), [Request::Refuse { invite: 0x0100_0020 }]);
+    // both invitations crossed and the other's came first
+    a.handle(link(Some(session(2))));
+    search(&mut a);
+    assert_eq!(a.link_step(), Some(LinkStep::Waiting));
+    a.handle(link(Some(with_play(2, Phase::Invite, 0x0100_0021, 1, None))));
+    assert_eq!(a.link_step(), Some(LinkStep::Invite));
+}
+
+/// lume-run's word and flag of an invitation accepted over a game, then the launcher.
+fn after_a_game(c: &Card, invite: u32) -> (App<FakeSystem>, fs::File) {
+    let run = common::paths(&c.root).runtime;
+    fs::create_dir_all(&run).unwrap();
+    lume_core::signals::write_accept(&run, invite).unwrap();
+    lume_core::signals::set_auto(&run, 1).unwrap();
+    app(c, "en")
+}
+
+#[test]
+fn an_invitation_accepted_over_a_game_opens_the_match_with_no_more_buttons() {
+    let c = card("accepted", 3);
+    let (mut a, mut f) = after_a_game(&c, 0x0100_0030);
+    let auto = common::paths(&c.root).runtime.join("link-auto");
+    a.handle(link(Some(with_play(2, Phase::Invite, 0x0100_0030, 1, None))));
+    assert_eq!(a.link_step(), Some(LinkStep::Copying));
+    let sent = requests(&mut f);
+    assert!(matches!(&sent[..], [Request::Accept { invite: 0x0100_0030, offer }] if offer.title == "Game 0001"), "{sent:?}");
+    a.handle(link(Some(with_play(2, Phase::Starting, 0x0100_0030, 1, start("10.55.8.214:55435")))));
+    assert_eq!(requests(&mut f), [Request::Ready { invite: 0x0100_0030 }]);
+    a.handle(link(Some(with_play(2, Phase::Match, 0x0100_0030, 1, start("10.55.8.214:55435")))));
+    assert_eq!(a.exit, Some(Exit::Launch));
+    assert!(launch_file(&c).contains("Game 0001.sfc"), "{}", launch_file(&c));
+    assert!(auto.exists(), "the cable's link is held for the match");
+}
+
+#[test]
+fn an_accepted_invitation_that_is_gone_frees_the_cable_and_another_one_asks() {
+    let c = card("gone", 2);
+    let auto = common::paths(&c.root).runtime.join("link-auto");
+    // withdrawn meanwhile
+    let (mut a, mut f) = after_a_game(&c, 0x0100_0031);
+    a.handle(link(Some(ended(2, Reason::Cancelled))));
+    assert_eq!(a.link_step(), None);
+    assert!(!auto.exists());
+    // another number: a new invitation, a new question
+    let (mut b, mut g) = after_a_game(&c, 0x0100_0032);
+    b.handle(link(Some(with_play(2, Phase::Invite, 0x0100_0033, 1, None))));
+    assert_eq!(b.link_step(), Some(LinkStep::Invite));
+    assert!(auto.exists());
+    press(&mut b, Action::A);
+    assert_eq!(requests(&mut g), [Request::Refuse { invite: 0x0100_0033 }]);
+    assert!(!auto.exists());
+    assert!(requests(&mut f).is_empty());
+    // no state of lume-link at all: given up after a few seconds
+    let (d, _h) = after_a_game(&c, 0x0100_0034);
+    assert!(d.wait().is_some_and(|w| w <= Duration::from_secs(5)));
+}
+
+#[test]
+fn accepting_with_no_game_that_links_says_so() {
+    let c = card("nonehere", 0);
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(2))));
+    a.handle(link(Some(with_play(2, Phase::Invite, 0x0100_0040, 1, None))));
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    assert_eq!(requests(&mut f), [Request::Refuse { invite: 0x0100_0040 }]);
+    assert_eq!(a.link_step(), Some(LinkStep::NoneHere));
+    assert!(draw(&mut a).has_text("No game for this match"));
+    a.handle(link(Some(ended(2, Reason::Refused))));
+    assert_eq!(a.link_step(), Some(LinkStep::NoneHere), "read before it goes");
+}
+
 #[test]
 fn accepting_takes_the_game_of_the_same_name_without_a_list() {
     // the user's rule of 2026-12-23: a game of the same name is the one, no list
@@ -638,7 +787,8 @@ fn the_copies_of_the_save_live_in_save_states_and_one_goes_back() {
     set.backup("20261221-090500").unwrap();
     let (mut a, _f) = app(&c, "pt");
     open_game_menu(&mut a);
-    // no save state, but copies: "Save states" opens
+    // no save state, but copies: "Save states" opens (below the line of the other console)
+    press(&mut a, Action::Down);
     press(&mut a, Action::Down);
     press(&mut a, Action::A);
     let cv = draw(&mut a);
@@ -669,6 +819,7 @@ fn the_copies_of_the_save_live_in_save_states_and_one_goes_back() {
     assert!(!a.overlay_open());
     // B from the copies goes back to the save states, on the copies' row
     open_game_menu(&mut a);
+    press(&mut a, Action::Down);
     press(&mut a, Action::Down);
     press(&mut a, Action::A);
     press(&mut a, Action::Up);
@@ -761,6 +912,23 @@ fn every_link_sheet_in_the_three_languages() {
             let title = a.texts.get(key).replace("{c}", "GA36");
             assert!(all_text(&cv).contains(&title), "{lang} {reason:?}: {title:?} in {:?}", cv.texts);
             assert!(cv.clipped.is_empty(), "{lang} {reason:?}: {:?}", cv.clipped);
+        }
+        // the search on the cable, from the console that powers it and from the other one
+        for power in [true, false] {
+            let (mut a, _f) = app(&c, lang);
+            if power {
+                fs::create_dir_all(c.root.join("role/switch")).unwrap();
+                a.usb_role_class = c.root.join("role");
+            }
+            a.link_search_for = Duration::ZERO;
+            search(&mut a);
+            for step in [if power { LinkStep::Search } else { LinkStep::SearchOther }, LinkStep::NotFound] {
+                assert_eq!(a.link_step(), Some(step));
+                let cv = draw(&mut a);
+                assert!(cv.has_text(a.texts.get(if step == LinkStep::NotFound { "link_find_no_t" } else { "link_find_t" })), "{lang}: {:?}", cv.texts);
+                assert!(cv.clipped.is_empty(), "{lang} {step:?}: {:?}", cv.clipped);
+                a.handle(Ev::Tick);
+            }
         }
         let (mut a, _f) = app(&c, lang);
         a.handle(link(Some(session(2))));
@@ -907,7 +1075,7 @@ fn an_invitation_without_a_single_pak_mode_offers_no_join_without_the_game() {
     press(&mut a, Action::Up);
     press(&mut a, Action::A);
     assert_eq!(requests(&mut f), [Request::Refuse { invite: 0x0100_0014 }], "no game links with it: declined");
-    assert_eq!(a.link_step(), None);
+    assert_eq!(a.link_step(), Some(LinkStep::NoneHere), "and this console says why");
 }
 
 #[test]

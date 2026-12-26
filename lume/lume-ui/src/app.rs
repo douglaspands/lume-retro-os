@@ -814,6 +814,18 @@ pub struct App<S: SystemAdapter> {
     /// the guidance of a cable that cannot link (another version, a host port without power,
     /// lume-link 3.3) already shown for this lume-link (its pid) and phase: once per cable
     link_guided: Option<(u32, lume_core::link::Phase)>,
+    /// the invitation accepted over the game that just closed (lume-run's word, the user's rule
+    /// of 2026-12-24), answered with no more questions when lume-link shows it; until when it is
+    /// waited for
+    link_accepted: Option<(u32, Instant)>,
+    /// lume-run holds the cable's probe flag for that invitation: cleared here when it ends
+    link_held: bool,
+    /// the search on the cable from the game menu: the game it invites with, and its end
+    link_search: Option<((String, String), Instant)>,
+    /// how long that search lasts (the tests shorten it)
+    pub link_search_for: Duration,
+    /// the USB role switches: a console with one powers the cable
+    pub usb_role_class: PathBuf,
     /// the Photos (21.2): the pictures as last read, the focus, the full view, the textures
     pub shots: ShotsUi,
     /// the Dock item the saved state was on, still to come (the Photos item appears only once
@@ -967,6 +979,11 @@ impl<S: SystemAdapter> App<S> {
             link_flow: None,
             link_answered: None,
             link_guided: None,
+            link_accepted: None,
+            link_held: false,
+            link_search: None,
+            link_search_for: link_panel::SEARCH_FOR,
+            usb_role_class: lume_core::usb::role_class(),
             shots,
             pending_dock: None,
         };
@@ -1237,6 +1254,9 @@ impl<S: SystemAdapter> App<S> {
         match ev {
             Ev::Tick => {
                 let mut redraw = self.plan_poll(now);
+                if self.link_expire(now) {
+                    redraw = true;
+                }
                 if !self.idle && self.idle_wait().is_some_and(|d| d.is_zero()) {
                     self.enter_idle();
                 }
@@ -1633,6 +1653,9 @@ impl<S: SystemAdapter> App<S> {
         }
         if self.plan_asked.is_some() {
             min(PLAN_TICK);
+        }
+        if let Some(t) = self.link_deadline() {
+            min(t.saturating_duration_since(now));
         }
         // a loading screen: the indeterminate bar's next frame, the smooth bar's while a step
         // runs (task 16.7, 10 a second); a long task that does not move only looks every 2 s
