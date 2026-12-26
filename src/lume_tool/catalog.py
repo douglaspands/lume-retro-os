@@ -55,7 +55,14 @@ RUNNER_LINK_HOWS = {"game"}
 # CPU architecture (a core whose state or timing differs between armv7 and aarch64)
 LINK_SAME = {"core_version", "game", "arch"}
 LINK_FIELDS = {"id", "max", "how", "same"}
-LINK_OPTIONAL = {"systems", "retroarch", "core_options", "content", "bios", "paused"}
+LINK_OPTIONAL = {"systems", "retroarch", "core_options", "content", "bios", "paused",
+                 "game_id", "bios_same", "options_same"}
+# A lockstep of the whole machine (neogeo-pocket-core 4.4, MSX and ColecoVision) asks more to be
+# equal, told in the invitation: `game_id` = "content" compares the game's bytes and not the code
+# of its header; `bios_same` maps a system to the BIOS files that must be equal (or missing) on
+# every console; `options_same` maps the core options that change the machine to the value an
+# options file without them means.
+LINK_GAME_ID = {"content"}
 # `paused`: systems of the mode whose match is paused, kept in the catalog and offered nowhere (a
 # match that does not reach full speed yet, lume-link 11.11)
 # Who needs the game (lume-link P-150): `all` (the default: every console opens its own game) or
@@ -314,10 +321,12 @@ def link_errors(core: str, modes, users: set[str], hows: set[str] = LINK_HOWS) -
             errs.append(f"{where}: max must be an integer from 2 to 16")
         if not isinstance(m["how"], str) or m["how"] not in hows:
             errs.append(f"{where}: how must be one of {sorted(hows)}")
-        elif m["how"] == "game" and set(m) & {"retroarch", "core_options", "content", "bios"}:
+        elif m["how"] == "game" and set(m) & {"retroarch", "core_options", "content", "bios",
+                                              "game_id", "bios_same", "options_same"}:
             # the game does the network: no RetroArch settings, no core options, every console
             # opens its own copy
-            errs.append(f"{where}: a game mode has no retroarch, core_options, content nor bios")
+            errs.append(f"{where}: a game mode has no retroarch, core_options, content, bios nor "
+                        "rules of the machine")
         same = m["same"]
         if (not isinstance(same, list) or not all(isinstance(x, str) for x in same)
                 or not set(same) <= LINK_SAME or len(set(same)) != len(same)):
@@ -341,6 +350,28 @@ def link_errors(core: str, modes, users: set[str], hows: set[str] = LINK_HOWS) -
                         "or line ends")
         errs += _core_options_errors(where, m)
         errs += _content_errors(where, m)
+        errs += _same_errors(where, m, systems)
+    return errs
+
+
+def _same_errors(where: str, m: dict, systems) -> list[str]:
+    """`game_id`, `bios_same` and `options_same` of a mode: what else must be equal."""
+    errs = []
+    if not set(m) & {"game_id", "bios_same", "options_same"}:
+        return errs
+    if not isinstance(m["same"], list) or "game" not in m["same"]:
+        errs.append(f"{where}: game_id, bios_same and options_same need the same game")
+    if m.get("game_id", "content") not in LINK_GAME_ID:
+        errs.append(f"{where}: game_id must be one of {sorted(LINK_GAME_ID)}")
+    bios = m.get("bios_same", {})
+    if not isinstance(bios, dict) or not all(
+            isinstance(systems, list) and s in systems and isinstance(files, list) and files
+            and all(isinstance(f, str) and _BIOS_FILE.match(f) for f in files)
+            and len(set(files)) == len(files) for s, files in bios.items()):
+        errs.append(f"{where}: bios_same must map systems of the mode to file names of the BIOS folder")
+    if not _cfg_ok(m.get("options_same", {})):
+        errs.append(f"{where}: options_same must map [a-z0-9_]+ keys to text without quotes "
+                    "or line ends")
     return errs
 
 

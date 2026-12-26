@@ -135,7 +135,7 @@ def test_systems_match_design_table():
     assert msx["extensions"] == ["rom", "mx1", "mx2", "dsk", "cas", "m3u", "zip", "7z"]
     assert msx["core"] == "bluemsx_lto_lume" and msx["alt_cores"] == []
     assert msx["romset"] is None and msx["core_by_arch"] == {}
-    assert CAT["cores"]["bluemsx_lto_lume"] == {
+    assert {k: v for k, v in CAT["cores"]["bluemsx_lto_lume"].items() if k != "link"} == {
         "package": "libretro-bluemsx-lto-lume", "file": "bluemsx_lto_lume_libretro.so"}
     # ColecoVision (msx-core): the same core; coleco.rom is required by every game (no free
     # fallback); its item names the only game type, so the launcher checks it before a launch
@@ -152,7 +152,7 @@ def test_systems_match_design_table():
     assert ws["extensions"] == ["ws", "wsc", "zip", "7z"]
     assert ws["core"] == "mednafen_wswan_lume" and ws["alt_cores"] == []
     assert ws["bios"] == [] and ws["romset"] is None and ws["core_by_arch"] == {}
-    assert CAT["cores"]["mednafen_wswan_lume"] == {
+    assert {k: v for k, v in CAT["cores"]["mednafen_wswan_lume"].items() if k != "link"} == {
         "package": "libretro-mednafen-wswan-lume", "file": "mednafen_wswan_lume_libretro.so"}
     # Neo Geo Pocket (neogeo-pocket-core D1, D2): a system for each model, both on the Beetle
     # NeoPop core, no BIOS (the core emulates it)
@@ -164,7 +164,7 @@ def test_systems_match_design_table():
     for s in (ngp, ngpc):
         assert s["core"] == "mednafen_ngp_lto_lume" and s["alt_cores"] == [] and "screen_aspect" not in s
         assert s["bios"] == [] and s["romset"] is None and s["core_by_arch"] == {}
-    assert CAT["cores"]["mednafen_ngp_lto_lume"] == {
+    assert {k: v for k, v in CAT["cores"]["mednafen_ngp_lto_lume"].items() if k != "link"} == {
         "package": "libretro-mednafen-ngp-lto-lume", "file": "mednafen_ngp_lto_lume_libretro.so"}
     # GBA: one core only (lume-link, the user, 2026-12-21), the gpsp build with the ARM
     # recompiler on every target (lume-gpu 5.11) and the link cable patch
@@ -630,6 +630,62 @@ def test_a_paused_system_keeps_its_mode_and_is_offered_nowhere():
     for bad in (["gba"], "snes", ["snes", "snes"], [1]):
         errs = catalog.link_errors("c", [{**mode, "paused": bad}], {"nes", "snes"})
         assert any("paused must be" in e for e in errs), bad
+
+
+# neogeo-pocket-core 4.4: in the catalog and offered nowhere until the console proof (6.2)
+NEW_MATCHES = {"ngp": "mednafen_ngp_lto_lume", "ngpc": "mednafen_ngp_lto_lume",
+               "wonderswan": "mednafen_wswan_lume",
+               "msx": "bluemsx_lto_lume", "colecovision": "bluemsx_lto_lume"}
+
+
+def test_the_new_matches_are_paused_and_come_back_with_their_mode():
+    cat = copy.deepcopy(CAT)
+    for sid, core in NEW_MATCHES.items():
+        assert catalog.link_modes(CAT, sid, core) == [], sid
+        [raw] = CAT["cores"][core]["link"]
+        assert set(raw["paused"]) == set(raw["systems"]), "every system of the mode"
+        cat["cores"][core]["link"][0].pop("paused", None)
+    for sid, core in NEW_MATCHES.items():
+        [m] = catalog.link_modes(cat, sid, core)
+        want = (("pads", ["core_version", "game"]) if core == "bluemsx_lto_lume"
+                else ("cable", ["core_version"]))
+        assert (m["id"], m["same"], m["max"], m["how"]) == (*want, 2, "netpacket"), sid
+    # one mode for both Neo Geo Pockets: the real cable joins them
+    assert catalog.link_modes(cat, "ngp", NEW_MATCHES["ngp"]) == catalog.link_modes(
+        cat, "ngpc", NEW_MATCHES["ngpc"])
+    [cable] = catalog.link_modes(cat, "ngp", NEW_MATCHES["ngp"])
+    assert catalog.retroarch_lines(cable) == [], "the running game links: no setting of its own"
+
+
+def test_the_msx_match_wants_the_same_machine_and_no_state_of_retroarch():
+    [m] = CAT["cores"]["bluemsx_lto_lume"]["link"]
+    assert set(catalog.retroarch_lines(m)) == {
+        'savestate_auto_save = "false"', 'run_ahead_enabled = "false"',
+        'preemptive_frames_enable = "false"'}
+    assert m["game_id"] == "content"
+    # every BIOS file the systems name is compared
+    for s in CAT["systems"]:
+        if s["id"] in ("msx", "colecovision"):
+            names = {f for b in s["bios"] for f in b["files"]}
+            assert names <= set(m["bios_same"][s["id"]]), s["id"]
+    assert {"bluemsx_msxtype", "bluemsx_cartmapper", "bluemsx_vdp_synctype"} <= set(m["options_same"])
+
+
+def test_validator_checks_what_else_must_be_equal():
+    ok = {"id": "p", "max": 2, "how": "netpacket", "same": ["core_version", "game"],
+          "game_id": "content", "bios_same": {"msx": ["MSX.rom"]}, "options_same": {"a_b": "Auto"}}
+    assert catalog.link_errors("c", [ok], {"msx"}) == []
+    for change, why in [
+        ({"same": ["core_version"]}, "need the same game"),
+        ({"game_id": "header"}, "game_id must be"),
+        ({"bios_same": {"nes": ["a.rom"]}}, "bios_same must map"),
+        ({"bios_same": {"msx": []}}, "bios_same must map"),
+        ({"bios_same": {"msx": ["../a.rom"]}}, "bios_same must map"),
+        ({"bios_same": ["MSX.rom"]}, "bios_same must map"),
+        ({"options_same": {"a": 'x"y'}}, "options_same must map"),
+    ]:
+        errs = catalog.link_errors("c", [{**ok, **change}], {"msx"})
+        assert any(why in e for e in errs), (change, errs)
 
 
 def test_validator_checks_the_link_modes():
