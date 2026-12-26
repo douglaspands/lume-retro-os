@@ -252,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--console", choices=tuple(HOSTS), required=True)
     ap.add_argument("--host")
-    ap.add_argument("--core", default="bluemsx_lume")
+    ap.add_argument("--core", default="bluemsx_lto_lume")
     ap.add_argument("--games", type=int, default=0, help="games of each system (0: all of them)")
     ap.add_argument("--shots", type=Path)
     args = ap.parse_args(argv)

@@ -158,9 +158,10 @@ def test_baseline_plan_file_is_valid():
     # stella_lume (Atari 2600, 16.3) has its own A/B plan in 16.4, with the user's ROMs;
     # parallel_n64_lume (psp-n64-portmaster) is measured in its device windows J1/J2 (tasks
     # 4.2, 4.3), with the user's ROMs; prboom_lto_lume (doom-core 4.8) in its own A/B plans,
-    # doom-cores and doom-alsathread; bluemsx_lume (msx-core) in its own A/B plan,
+    # doom-cores and doom-alsathread; bluemsx_lto_lume (msx-core) in its own A/B plan,
     # bluemsx-cores (task 3.2)
-    own_plans = {"stella_lume", "parallel_n64_lume", "prboom_lto_lume", "bluemsx_lume"}
+    own_plans = {"stella_lume", "parallel_n64_lume", "prboom_lto_lume",
+                 "bluemsx_lto_lume"}
     assert defaults - own_plans <= tested, defaults - tested
 
 

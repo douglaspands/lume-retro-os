@@ -312,7 +312,7 @@
       "name": "MSX",
       "abbr": "MSX",
       "extensions": ["rom", "mx1", "mx2", "dsk", "cas", "m3u", "zip", "7z"],
-      "core": "bluemsx_lume",
+      "core": "bluemsx_lto_lume",
       "core_by_arch": {},
       "alt_cores": [],
       "emulators": [],
@@ -344,7 +344,7 @@
       "name": "ColecoVision",
       "abbr": "COL",
       "extensions": ["col", "zip", "7z"],
-      "core": "bluemsx_lume",
+      "core": "bluemsx_lto_lume",
       "core_by_arch": {},
       "alt_cores": [],
       "emulators": [],
@@ -436,6 +436,6 @@
     "parallel_n64_lume": {"package": "libretro-parallel-n64-lume", "file": "parallel_n64_lume_libretro.so", "link": [
       {"id": "pads", "max": 4, "how": "netpacket", "same": ["core_version", "game"], "systems": ["n64"]}]},
     "prboom_lto_lume": {"package": "libretro-prboom-lto-lume", "file": "prboom_lto_lume_libretro.so"},
-    "bluemsx_lume": {"package": "libretro-bluemsx-lume", "file": "bluemsx_lume_libretro.so"}
+    "bluemsx_lto_lume": {"package": "libretro-bluemsx-lto-lume", "file": "bluemsx_lto_lume_libretro.so"}
   }
 }

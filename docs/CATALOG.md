@@ -155,7 +155,7 @@ Regras:
   `remaps/PrBoom/PrBoom.rmp`, semeado uma vez pelo frontend.
 
 - **MSX e ColecoVision** (`msx-core`; pedido do usuário, 2026-12-26): os dois usam o core
-  `bluemsx_lume`, do aport local `aports/libretro-bluemsx` (commit fixo), nos dois consoles. O
+  `bluemsx_lto_lume` (o build com LTO, o de menor clock no A/B do GA36), do aport local `aports/libretro-bluemsx` (commit fixo), nos dois consoles. O
   build que fica na imagem sai do A/B da change. O que depende dos patches de controle e de BIOS
   (tarefas 1.2 e 1.4) ainda não está pronto nem provado nos consoles.
   - `msx` ("MSX", `MSX`, `4:3`): um sistema só para MSX, MSX2 e MSX2+; `.rom`, `.mx1`, `.mx2`,

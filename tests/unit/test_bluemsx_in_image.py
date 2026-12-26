@@ -1,7 +1,7 @@
 """msx-core 1.3 (D1, D5, D7): the three builds of the blueMSX core and the one in the image.
 
-Every target builds the upstream, _lume and LTO aports. The image has the _lume one until the A/B
-of the three (tests/device/tuning/bluemsx-cores.toml) decides. All of them hold the same closed
+Every target builds the upstream, _lume and LTO aports. The image has the LTO one, which won
+the A/B of the three (tests/device/tuning/bluemsx-cores.toml). All of them hold the same closed
 list of seed files, so no build carries a proprietary BIOS, and they replace each other in it, so
 any two install together.
 """
@@ -19,7 +19,7 @@ from lume_tool.targets import get_target
 
 from test_bluemsx_aport import APORT, EXPECTED, MACHINES, PROPRIETARY, SEED, UPSTREAM, COMMIT
 
-IMAGE = "libretro-bluemsx-lume"
+IMAGE = "libretro-bluemsx-lto-lume"
 BUILDS = ("libretro-bluemsx", "libretro-bluemsx-lume", "libretro-bluemsx-lto-lume")
 IDS = ("bluemsx", "bluemsx_lume", "bluemsx_lto_lume")
 
@@ -38,17 +38,16 @@ def test_one_bluemsx_package_in_the_common_list():
 def test_msx_and_colecovision_run_on_the_build_of_the_image():
     cat = catalog.load()
     assert catalog.validate(cat) == []
-    assert cat["cores"]["bluemsx_lume"] == {"package": IMAGE, "file": "bluemsx_lume_libretro.so"}
-    assert "bluemsx" not in cat["cores"] and "bluemsx_lto_lume" not in cat["cores"]
+    assert cat["cores"]["bluemsx_lto_lume"] == {"package": IMAGE, "file": "bluemsx_lto_lume_libretro.so"}
+    assert "bluemsx" not in cat["cores"] and "bluemsx_lume" not in cat["cores"]
     for ident in ("msx", "colecovision"):
         system = next(s for s in cat["systems"] if s["id"] == ident)
-        assert system["core"] == "bluemsx_lume" and system["alt_cores"] == [], ident
+        assert system["core"] == "bluemsx_lto_lume" and system["alt_cores"] == [], ident
 
 
-def test_every_target_builds_the_three_and_the_lto_one_stays_a_console_build():
-    for pkg in BUILDS[:2]:
+def test_every_target_builds_the_three():
+    for pkg in BUILDS:
         assert aport_arches(REPO_ROOT / "aports" / pkg / "APKBUILD") == ["all"]
-    assert aport_arches(REPO_ROOT / "aports" / BUILDS[2] / "APKBUILD") == ["armv7", "aarch64"]
     for t in ("r36s", "ga36"):
         names = local_aports(get_target(t))
         assert all(p in names for p in BUILDS), t
@@ -61,10 +60,10 @@ def test_every_build_replaces_the_other_two(pkg):
     assert set(m.group(1).split()) == set(BUILDS) - {pkg}
 
 
-def test_generated_aports_are_current_and_the_lume_build_adopted():
+def test_generated_aports_are_current_and_the_lto_build_adopted():
     assert "libretro-bluemsx" in cores_lume.CORES
     assert IMAGE in cores_lume.ADOPTED
-    assert BUILDS[2] not in cores_lume.ADOPTED
+    assert BUILDS[1] not in cores_lume.ADOPTED
     assert "libretro-bluemsx" not in cores_lume.UPSTREAM_ALSO_IN_IMAGE
     for v in cores_lume.VARIANTS:
         if v.upstream == "libretro-bluemsx":

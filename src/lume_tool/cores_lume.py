@@ -317,9 +317,10 @@ ADOPTED = (
     # state patch, whose info file says deterministic, so the system's own core plays in a match;
     # even with the upstream build on the GA36 (11.3, 2026-11-20)
     "libretro-fbalpha2012-lume",
-    # MSX and ColecoVision (msx-core D7): the CPU-flag build is the core of both systems until
-    # the A/B of the three builds decides
-    "libretro-bluemsx-lume",
+    # MSX and ColecoVision (msx-core D7, 2026-12-26): full speed with the three builds on both
+    # consoles; the LTO one asks for the lowest clock (GA36: 636 MHz against 654 of _lume and
+    # 659 of upstream, R36S: 775 against 782 and 773)
+    "libretro-bluemsx-lto-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the

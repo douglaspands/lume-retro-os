@@ -2,8 +2,9 @@
 # Do not edit: change the upstream aport or the generator and generate again.
 # Lume Retro OS build of the core with the CPU flags of the console, next to the build
 # of the upstream (game-experience-tuning 11, P-114). Not in the catalog until 11.5.
-# LTO variant (lume-gpu 5.2): the same build with link-time optimisation, consoles
-# only, out of the image, measured against the _lume build without LTO.
+# LTO variant adopted (it won its A/B): the same build with link-time optimisation,
+# in the image, on every architecture of the upstream (the vm's x86_64 gets the LTO
+# flag without CPU flags).
 # The comments below are the ones of the upstream aport, which describes its own build.
 
 # Lume Retro OS local package (not in Alpine).
@@ -45,7 +46,7 @@ pkgrel=1
 _commit="75de53a3c851e1e951f09add6b59314cdf06b46b"
 pkgdesc="MSX, MSX2, MSX2+ and ColecoVision core for libretro (blueMSX) (Lume, LTO build)"
 url="https://github.com/libretro/blueMSX-libretro"
-arch="armv7 aarch64"
+arch="all"
 license="GPL-2.0-or-later AND BSD-2-Clause"
 makedepends="libretro-core-info binutils"
 replaces="libretro-bluemsx libretro-bluemsx-lume"

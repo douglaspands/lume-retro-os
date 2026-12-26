@@ -131,16 +131,16 @@ def test_systems_match_design_table():
     msx = by_id["msx"]
     assert (msx["name"], msx["abbr"], msx["screen_aspect"]) == ("MSX", "MSX", "4:3")
     assert msx["extensions"] == ["rom", "mx1", "mx2", "dsk", "cas", "m3u", "zip", "7z"]
-    assert msx["core"] == "bluemsx_lume" and msx["alt_cores"] == []
+    assert msx["core"] == "bluemsx_lto_lume" and msx["alt_cores"] == []
     assert msx["romset"] is None and msx["core_by_arch"] == {}
-    assert CAT["cores"]["bluemsx_lume"] == {
-        "package": "libretro-bluemsx-lume", "file": "bluemsx_lume_libretro.so"}
+    assert CAT["cores"]["bluemsx_lto_lume"] == {
+        "package": "libretro-bluemsx-lto-lume", "file": "bluemsx_lto_lume_libretro.so"}
     # ColecoVision (msx-core): the same core; coleco.rom is required by every game (no free
     # fallback); its item names the only game type, so the launcher checks it before a launch
     col = by_id["colecovision"]
     assert (col["name"], col["abbr"], col["screen_aspect"]) == ("ColecoVision", "COL", "4:3")
     assert col["extensions"] == ["col", "zip", "7z"]
-    assert col["core"] == "bluemsx_lume" and col["alt_cores"] == []
+    assert col["core"] == "bluemsx_lto_lume" and col["alt_cores"] == []
     assert col["romset"] is None and col["core_by_arch"] == {}
     assert [(b["files"], b["required"], b["extensions"]) for b in col["bios"]] == [
         (["coleco.rom"], True, ["col"])]

@@ -815,7 +815,7 @@ mod tests {
         assert_eq!(msx.extensions, ["rom", "mx1", "mx2", "dsk", "cas", "m3u", "zip", "7z"]);
         assert!(msx.accepts("game.zip") && msx.accepts("game.7z"));
         for arch in ["armv7", "aarch64"] {
-            assert_eq!(msx.emulators(arch), vec![Emulator::libretro("bluemsx_lume")]);
+            assert_eq!(msx.emulators(arch), vec![Emulator::libretro("bluemsx_lto_lume")]);
         }
         assert!(msx.accepts("Game.DSK") && msx.accepts("game.rom"));
         assert!(msx.folder_bios.is_empty());
