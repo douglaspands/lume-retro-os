@@ -1,0 +1,1646 @@
+diff --git a/Makefile.common b/Makefile.common
+index b61e812..1ba65f8 100644
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -26,6 +26,8 @@ SOURCES_C += \
+ 	$(CORE_EMU_DIR)/mem.c \
+ 	$(CORE_EMU_DIR)/rom.c \
+ 	$(CORE_EMU_DIR)/system.c \
++	$(CORE_EMU_DIR)/serial.c \
++	$(CORE_EMU_DIR)/lume_serial_link.c \
+ 	$(CORE_EMU_DIR)/TLCS-900h/TLCS900h_interpret.c \
+ 	$(CORE_EMU_DIR)/TLCS-900h/TLCS900h_interpret_dst.c \
+ 	$(CORE_EMU_DIR)/TLCS-900h/TLCS900h_interpret_reg.c \
+diff --git a/libretro.c b/libretro.c
+index 5f86057..e8a34b9 100644
+--- a/libretro.c
++++ b/libretro.c
+@@ -13,6 +13,8 @@
+ #include "mednafen/state.h"
+ #include "mednafen/state_helpers.h"
+ 
++#include "mednafen/ngp/lume_serial_link.h"
++
+ #ifdef _MSC_VER
+ #include <compat/msvc.h>
+ #endif
+@@ -141,6 +143,7 @@ void neopop_reset(void)
+    BIOSHLE_Reset();
+    reset_registers();	/* TLCS900H registers */
+    reset_dma();
++   system_comms_reset();
+ }
+ 
+ static void extract_basename(char *buf, const char *path, size_t size)
+@@ -337,6 +340,9 @@ static bool update_video = false;
+ #define MEDNAFEN_CORE_NAME "Beetle NeoPop"
+ /* TODO/FIXME - only thing missing is flash/RTC refactors */
+ #define MEDNAFEN_CORE_VERSION "v1.29.0.0"
++#ifndef GIT_VERSION
++#define GIT_VERSION ""
++#endif
+ #define MEDNAFEN_CORE_EXTENSIONS "ngp|ngc|ngpc|npc"
+ #define MEDNAFEN_CORE_TIMING_FPS 60.25
+ #define MEDNAFEN_CORE_GEOMETRY_BASE_W 160 
+@@ -504,11 +510,22 @@ bool retro_load_game(const struct retro_game_info *info)
+ 
+    update_video = false;
+ 
++   {
++      /* The same text on every architecture: two consoles with another source are not joined.
++       * Change the protocol when the port sends something else (serial.c). */
++      static const struct lsl_config link = {
++         "mednafen_ngp", "ngp-sio/1", MEDNAFEN_CORE_VERSION GIT_VERSION
++      };
++      lsl_init(environ_cb, &link);
++   }
++
+    return true;
+ }
+ 
+ void retro_unload_game(void)
+ {
++   lsl_close();
++
+    MDFN_FlushGameCheats();
+ 
+    rom_unload(persistent_data);
+@@ -598,6 +615,7 @@ void retro_run(void)
+       update_video = false;
+    }
+ 
++   system_comms_frame_start();
+    Emulate(&spec, sound_buf);
+ 
+    width  = spec.DisplayRect.w;
+@@ -609,16 +627,13 @@ void retro_run(void)
+       total += audio_batch_cb(sound_buf + total*2, spec.SoundBufSize - total);
+ 
+    flash_frame();
++   system_comms_frame_end();
+ }
+ 
+ void retro_get_system_info(struct retro_system_info *info)
+ {
+    memset(info, 0, sizeof(*info));
+    info->library_name     = MEDNAFEN_CORE_NAME;
+-#ifndef GIT_VERSION
+-#define GIT_VERSION ""
+-#endif
+-
+    info->need_fullpath    = true;
+    info->library_version  = MEDNAFEN_CORE_VERSION GIT_VERSION;
+    info->valid_extensions = MEDNAFEN_CORE_EXTENSIONS;
+@@ -641,6 +656,8 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
+ 
+ void retro_deinit(void)
+ {
++   lsl_close();
++
+    if (surf)
+    {
+       if (surf->pixels)
+@@ -765,6 +782,10 @@ bool retro_unserialize(const void *data, size_t size)
+ {
+    StateMem st;
+ 
++   /* The other console cannot go back with this one */
++   if (lsl_status() != LSL_OFF)
++      return false;
++
+    st.data           = (uint8_t*)data;
+    st.loc            = 0;
+    st.len            = size;
+@@ -772,6 +793,7 @@ bool retro_unserialize(const void *data, size_t size)
+    st.initial_malloc = 0;
+ 
+    MDFNSS_LoadSM(&st, 0, 0);
++   system_comms_reset();
+ 
+    return true;
+ }
+diff --git a/mednafen/ngp/biosHLE.c b/mednafen/ngp/biosHLE.c
+index fc5d39b..b0c3136 100644
+--- a/mednafen/ngp/biosHLE.c
++++ b/mednafen/ngp/biosHLE.c
+@@ -279,7 +279,7 @@ void iBIOSHLE(void)
+ 
+          //VECT_COMINIT
+       case 0xFF2BBD:
+-         // Nothing to do.
++         system_comms_init();
+          rCodeB(0x30) = 0;	//RA3 = COM_BUF_OK
+          break;
+ 
+@@ -298,15 +298,20 @@ void iBIOSHLE(void)
+          {
+             //Write the byte
+             uint8 data = rCodeB(0x35);
+-            system_comms_write(data);
++            if (!system_comms_write(data))
++            {
++               rCodeB(0x30) = 1;	//COM_BUF_FULL
++               break;
++            }
+          }
+ 
+          //Restore $PC after BIOS-HLE instruction
+          pc = pop32();
+ 
+-         TestIntHDMA(11, 0x18);
++         //With the cable the interrupt comes when the byte has left (serial.c)
++         if (!system_comms_connected())
++            TestIntHDMA(11, 0x18);
+ 
+-         //Always COM_BUF_OK because the write call always succeeds.
+          rCodeB(0x30) = 0x0;			//RA3 = COM_BUF_OK
+          return;
+ 
+@@ -320,13 +325,7 @@ void iBIOSHLE(void)
+                rCodeB(0x30) = 0;	//COM_BUF_OK
+                rCodeB(0x35) = data;
+ 
+-               pc = pop32();
+-
+-               //Comms. Read interrupt
+-               storeB(0x50, data);
+-               TestIntHDMA(12, 0x19);
+-
+-               return;
++               //The interrupt came with the byte (serial.c)
+             }
+             else
+             {
+@@ -348,15 +347,14 @@ void iBIOSHLE(void)
+ 
+          //VECT_COMSENDSTATUS
+       case 0xFF2D3A:
+-         // Nothing to do.
+-         rCodeW(0x30) = 0;	//Send Buffer Count, never any pending data!
++         rCodeW(0x30) = system_comms_unsent();	//Send Buffer Count
+          break;
+ 
+          //VECT_COMRECIVESTATUS
+       case 0xFF2D4E:
+ 
+          // Receive Buffer Count
+-         rCodeW(0x30) = system_comms_read(NULL);
++         rCodeW(0x30) = system_comms_received();
+ 
+          break;
+ 
+@@ -369,13 +367,15 @@ void iBIOSHLE(void)
+             data = loadB(rCodeL(0x3C));
+ 
+             //Write data from (XHL3++)
+-            system_comms_write(data);
++            if (!system_comms_write(data))
++               break;	//Buffer full, RB3 says how many are left
+             rCodeL(0x3C)++; //Next data
+ 
+             rCodeB(0x35)--;	//RB3 = Count Left
+          }
+ 
+-         TestIntHDMA(11, 0x18);
++         if (!system_comms_connected())
++            TestIntHDMA(11, 0x18);
+          return;
+       case VECT_COMGETBUFDATA:
+ 	  {
+@@ -392,11 +392,6 @@ void iBIOSHLE(void)
+             storeB(rCodeL(0x3C), data);
+             rCodeL(0x3C)++;   /* Next data */
+             rCodeB(0x35)--;	/* RB3 = Count Left */
+-
+-            /* Comms. Read interrupt */
+-            storeB(0x50, data);
+-            TestIntHDMA(12, 0x19);
+-            return;
+          }
+ 
+       }
+diff --git a/mednafen/ngp/interrupt.c b/mednafen/ngp/interrupt.c
+index b23abfa..37acbb6 100644
+--- a/mednafen/ngp/interrupt.c
++++ b/mednafen/ngp/interrupt.c
+@@ -272,19 +272,14 @@ bool updateTimers(void *data, int cputicks)
+    /*End of scanline / Start of Next one */
+    if (timer_hint >= TIMER_HINT_RATE)
+    {
+-      uint8_t _data;
+-
+       h_int = ngpgfx_hint(NGPGfx);	
+       ret   = ngpgfx_draw(NGPGfx, data, false);
+ 
+       timer_hint -= TIMER_HINT_RATE;	/* Start of next scanline */
+ 
+-      /* Comms. Read interrupt */
+-      if ((COMMStatus & 1) == 0 && system_comms_poll(&_data))
+-      {
+-         storeB(0x50, _data);
+-         TestIntHDMA(12, 0x19);
+-      }
++      /* Comms. interrupts */
++      if (comms_active)
++         system_comms_scanline();
+    }
+ 
+    /* Tick the Clock Generator */
+diff --git a/mednafen/ngp/lume_serial_link.c b/mednafen/ngp/lume_serial_link.c
+new file mode 100644
+index 0000000..f7877bb
+--- /dev/null
++++ b/mednafen/ngp/lume_serial_link.c
+@@ -0,0 +1,834 @@
++/* lume_serial_link: see lume_serial_link.h, which also says where the one
++ * source of this file is.
++ *
++ * On the wire, every packet is: "LSL1", type (1 byte), 0, count (2 bytes), body.
++ * All numbers are little-endian.
++ *
++ *   HELLO  count = wire version; protocol (32), core version (32), queue (4)
++ *   DATA   count bytes; index of the first (4), read (4), count * { tick (8),
++ *          value, flags }
++ *   ACK    read (4)
++ *   GRANT  tick (8)
++ *   PING   time (4), answered by PONG with the same time
++ *
++ * "read" is how many bytes of the session the core has taken from its queue: it
++ * lets the other side send that much more. The host says HELLO to a console
++ * that joins, the client answers with its own. Bytes pass after that. */
++
++#ifndef _POSIX_C_SOURCE
++#define _POSIX_C_SOURCE 200809L
++#endif
++
++#include "lume_serial_link.h"
++
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <sys/types.h>
++#include <time.h>
++#include <unistd.h>
++
++/* ---- libretro.h of RetroArch 1.22.2 ---- */
++
++#define NP_SET_INTERFACE 78
++#define NP_RELIABLE      (1 << 0)
++#define NP_FLUSH_HINT    (1 << 2)
++
++typedef void (*np_send_t)(int flags, const void *buf, size_t len, uint16_t client_id);
++typedef void (*np_poll_receive_t)(void);
++
++struct np_callback
++{
++   void (*start)(uint16_t client_id, np_send_t send_fn, np_poll_receive_t poll_receive_fn);
++   void (*receive)(const void *buf, size_t len, uint16_t client_id);
++   void (*stop)(void);
++   void (*poll)(void);
++   bool (*connected)(uint16_t client_id);
++   void (*disconnected)(uint16_t client_id);
++   const char *protocol_version;
++};
++
++/* ---- Wire ---- */
++
++#define WIRE_VERSION 1
++
++enum { MSG_HELLO = 1, MSG_DATA, MSG_ACK, MSG_GRANT, MSG_PING, MSG_PONG };
++
++#define NAME_SIZE  (LSL_NAME_MAX + 1)
++#define HEAD_SIZE  8
++#define HELLO_SIZE (HEAD_SIZE + 2 * NAME_SIZE + 4)
++#define DATA_HEAD  (HEAD_SIZE + 8)
++#define ENTRY_SIZE 10
++#define DATA_MAX   64 /* bytes of the port in one packet */
++
++/* ---- Times ---- */
++
++#define SECOND_US      1000000u
++#define PING_US        SECOND_US
++#define PING_SILENT_US (30 * SECOND_US) /* to a console long silent: its buffers must not fill */
++#define SILENT_US      (10 * SECOND_US)
++#define REPLACE_US     (3 * SECOND_US)  /* a console this silent gives its place to a new one */
++#define ANSWER_US      (5 * SECOND_US)  /* told in the log when the handshake takes longer */
++#define WAIT_STEP_NS   50000
++
++/* Grants sent since the last packet of the other side. A console that stopped
++ * must not fill the buffers of the frontend: above this only the newest grant is
++ * kept, and goes when the other side speaks again. */
++#define GRANTS_UNHEARD 1024
++
++struct queue
++{
++   struct lsl_byte at[LSL_QUEUE];
++   unsigned head, count;
++};
++
++static struct
++{
++   /* Names, kept across sessions */
++   char tag[NAME_SIZE], protocol[NAME_SIZE], core[NAME_SIZE];
++   char frontend_version[NAME_SIZE];
++
++   /* link-want */
++   bool want_on;
++   unsigned want_off_frames;
++
++   /* Session */
++   bool session, host, has_peer;
++   uint16_t peer;              /* client id of the other console */
++   np_send_t send;
++   np_poll_receive_t poll;
++   enum lsl_status status;
++   unsigned generation;
++   bool hello_due;             /* our HELLO goes before anything else */
++   bool in_poll;
++   bool silence_told;
++   uint64_t since_us;          /* the wait for the other console started */
++   uint64_t heard_us;          /* its last packet */
++   uint64_t ping_us, stats_us;
++
++   /* Bytes */
++   struct queue tx, rx;
++   uint32_t tx_sent;           /* index of the next byte to leave */
++   uint32_t tx_read;           /* how many the other core has read */
++   uint32_t window;            /* how many it can hold */
++   uint32_t rx_next;           /* index of the next byte to arrive */
++   uint32_t rx_acked;          /* what we last told as read */
++
++   /* Lockstep */
++   uint64_t grant, peer_grant;
++   bool grant_due;
++   unsigned unheard;           /* grants sent since the last packet received */
++   bool stalled;               /* a frame waited all it may, and no grant since */
++   uint32_t waited_us;         /* in this frame */
++
++   struct lsl_stats stats, told;
++} s;
++
++#if defined(__GNUC__)
++__attribute__((format(printf, 1, 2)))
++#endif
++static void say(const char *fmt, ...)
++{
++   char line[384];
++   va_list ap;
++   va_start(ap, fmt);
++   vsnprintf(line, sizeof(line), fmt, ap);
++   va_end(ap);
++   fprintf(stderr, "[%s] link: %s\n", s.tag, line);
++}
++
++static uint64_t now_us(void)
++{
++   struct timespec ts;
++   clock_gettime(CLOCK_MONOTONIC, &ts);
++   return (uint64_t)ts.tv_sec * SECOND_US + (uint64_t)ts.tv_nsec / 1000;
++}
++
++static void put16(uint8_t *p, uint16_t v)
++{
++   p[0] = (uint8_t)v;
++   p[1] = (uint8_t)(v >> 8);
++}
++
++static void put32(uint8_t *p, uint32_t v)
++{
++   put16(p, (uint16_t)v);
++   put16(p + 2, (uint16_t)(v >> 16));
++}
++
++static void put64(uint8_t *p, uint64_t v)
++{
++   put32(p, (uint32_t)v);
++   put32(p + 4, (uint32_t)(v >> 32));
++}
++
++static uint16_t get16(const uint8_t *p)
++{
++   return (uint16_t)(p[0] | (p[1] << 8));
++}
++
++static uint32_t get32(const uint8_t *p)
++{
++   return get16(p) | ((uint32_t)get16(p + 2) << 16);
++}
++
++static uint64_t get64(const uint8_t *p)
++{
++   return get32(p) | ((uint64_t)get32(p + 4) << 32);
++}
++
++/* The rest of dst is zeroed: these buffers go on the wire. */
++static void copy_name(char *dst, const char *src)
++{
++   size_t n = src ? strlen(src) : 0;
++   if (n > LSL_NAME_MAX)
++      n = LSL_NAME_MAX;
++   memset(dst, 0, NAME_SIZE);
++   if (n)
++      memcpy(dst, src, n);
++}
++
++/* ---- Queues ---- */
++
++static void push(struct queue *q, const struct lsl_byte *b)
++{
++   q->at[(q->head + q->count) % LSL_QUEUE] = *b;
++   q->count++;
++}
++
++static void pop(struct queue *q)
++{
++   q->head = (q->head + 1) % LSL_QUEUE;
++   q->count--;
++}
++
++static void clear(struct queue *q)
++{
++   q->head = q->count = 0;
++}
++
++/* Bytes of the session the core has taken, or that were dropped for it. */
++static uint32_t rx_taken(void)
++{
++   return s.rx_next - s.rx.count;
++}
++
++/* ---- Status ---- */
++
++static void wait_for_peer(void)
++{
++   s.status       = LSL_WAITING;
++   s.since_us     = now_us();
++   s.silence_told = false;
++   s.hello_due    = false;
++   s.grant_due    = false;
++   clear(&s.tx);
++}
++
++static void go_up(void)
++{
++   clear(&s.tx);
++   clear(&s.rx);
++   s.tx_sent = s.tx_read = 0;
++   s.rx_next = s.rx_acked = 0;
++   s.grant   = s.peer_grant = 0;
++   s.grant_due = s.stalled = false;
++   s.unheard = 0;
++   s.ping_us = 0;
++   s.status  = LSL_UP;
++   s.generation++;
++}
++
++static void end_session(void)
++{
++   if (!s.session)
++      return;
++   say("session ended, %lu bytes sent, %lu received, %lu dropped",
++       (unsigned long)s.stats.sent, (unsigned long)s.stats.received,
++       (unsigned long)s.stats.dropped);
++   s.session = s.host = s.has_peer = false;
++   s.hello_due = s.grant_due = false;
++   s.send   = NULL;
++   s.poll   = NULL;
++   s.status = LSL_OFF;
++   clear(&s.tx);
++   memset(&s.stats, 0, sizeof(s.stats));
++}
++
++/* ---- Sending ----
++ *
++ * The frontend may find the connection dead inside a send and call
++ * np_disconnected or np_stop from there: everything is checked again after
++ * each packet. */
++
++static void send_packet(uint8_t *pkt, uint8_t type, uint16_t count, size_t len)
++{
++   if (!s.send || !s.has_peer)
++      return;
++   memcpy(pkt, "LSL1", 4);
++   pkt[4] = type;
++   pkt[5] = 0;
++   put16(pkt + 6, count);
++   s.send(NP_RELIABLE | NP_FLUSH_HINT, pkt, len, s.peer);
++}
++
++static void send_hello(void)
++{
++   uint8_t pkt[HELLO_SIZE];
++   s.hello_due = false;
++   memcpy(pkt + HEAD_SIZE, s.protocol, NAME_SIZE);
++   memcpy(pkt + HEAD_SIZE + NAME_SIZE, s.core, NAME_SIZE);
++   put32(pkt + HEAD_SIZE + 2 * NAME_SIZE, LSL_QUEUE);
++   send_packet(pkt, MSG_HELLO, WIRE_VERSION, sizeof(pkt));
++}
++
++static void send_time(uint8_t type, uint32_t time)
++{
++   uint8_t pkt[HEAD_SIZE + 4];
++   put32(pkt + HEAD_SIZE, time);
++   send_packet(pkt, type, 0, sizeof(pkt));
++}
++
++/* Bytes that fit in what the other side can still hold. */
++static uint32_t may_send(void)
++{
++   uint32_t flying = s.tx_sent - s.tx_read;
++   uint32_t room   = flying < s.window ? s.window - flying : 0;
++   return room < s.tx.count ? room : s.tx.count;
++}
++
++static void send_data(void)
++{
++   uint8_t pkt[DATA_HEAD + DATA_MAX * ENTRY_SIZE];
++   uint32_t i, n = may_send();
++   if (n > DATA_MAX)
++      n = DATA_MAX;
++   put32(pkt + HEAD_SIZE, s.tx_sent);
++   s.rx_acked = rx_taken();
++   put32(pkt + HEAD_SIZE + 4, s.rx_acked);
++   for (i = 0; i < n; i++)
++   {
++      const struct lsl_byte *b = &s.tx.at[s.tx.head];
++      uint8_t *e = pkt + DATA_HEAD + i * ENTRY_SIZE;
++      put64(e, b->tick);
++      e[8] = b->value;
++      e[9] = b->flags;
++      pop(&s.tx);
++   }
++   s.tx_sent    += n;
++   s.stats.sent += n;
++   send_packet(pkt, MSG_DATA, (uint16_t)n, DATA_HEAD + n * ENTRY_SIZE);
++}
++
++/* ack_all: also tell a small number of bytes read, once a frame. */
++static void flush(bool ack_all)
++{
++   uint32_t unacked;
++   if (s.hello_due)
++      send_hello();
++   while (s.status == LSL_UP && may_send())
++      send_data();
++   if (s.status != LSL_UP)
++      return;
++   unacked = rx_taken() - s.rx_acked;
++   if (unacked >= LSL_QUEUE / 4 || (ack_all && unacked))
++   {
++      uint8_t pkt[HEAD_SIZE + 4];
++      s.rx_acked = rx_taken();
++      put32(pkt + HEAD_SIZE, s.rx_acked);
++      send_packet(pkt, MSG_ACK, 0, sizeof(pkt));
++   }
++   if (s.status == LSL_UP && s.grant_due && !s.tx.count && s.unheard < GRANTS_UNHEARD)
++   {
++      uint8_t pkt[HEAD_SIZE + 8];
++      s.grant_due = false;
++      s.unheard++;
++      put64(pkt + HEAD_SIZE, s.grant);
++      send_packet(pkt, MSG_GRANT, 0, sizeof(pkt));
++   }
++}
++
++/* ---- Receiving ---- */
++
++static void got_hello(const uint8_t *pkt)
++{
++   char protocol[NAME_SIZE], core[NAME_SIZE];
++   const unsigned wire = get16(pkt + 6);
++
++   memcpy(protocol, pkt + HEAD_SIZE, NAME_SIZE);
++   memcpy(core, pkt + HEAD_SIZE + NAME_SIZE, NAME_SIZE);
++   protocol[LSL_NAME_MAX] = core[LSL_NAME_MAX] = 0;
++
++   /* The answer goes also to a console we refuse: it has to know why. */
++   if (!s.host)
++      s.hello_due = true;
++
++   if (wire != WIRE_VERSION || strcmp(protocol, s.protocol) || strcmp(core, s.core))
++   {
++      clear(&s.tx);
++      s.status = LSL_REFUSED;
++      say("refused: the other console has %s, core %s, wire %u; this one has %s, core %s, wire %u",
++          protocol, core, wire, s.protocol, s.core, (unsigned)WIRE_VERSION);
++      return;
++   }
++   s.window = get32(pkt + HEAD_SIZE + 2 * NAME_SIZE);
++   if (s.window > LSL_QUEUE)
++      s.window = LSL_QUEUE;
++   go_up();
++   say("cable up, %s, core %s", s.protocol, s.core);
++}
++
++/* What the other core has read. Never more than what we sent. */
++static void got_read(uint32_t read)
++{
++   if (read - s.tx_read <= s.tx_sent - s.tx_read)
++      s.tx_read = read;
++   else
++      s.stats.bad++;
++}
++
++static void got_data(const uint8_t *pkt, unsigned count)
++{
++   unsigned i;
++   const uint32_t first = get32(pkt + HEAD_SIZE);
++
++   /* A reliable transport never does this; the count must stay right anyway,
++    * or the other side would stop sending. */
++   if (first != s.rx_next || count > LSL_QUEUE - s.rx.count)
++   {
++      s.stats.bad++;
++      say("packet out of order or too big: byte %lu, expected %lu, %u bytes",
++          (unsigned long)first, (unsigned long)s.rx_next, count);
++      if (count > LSL_QUEUE - s.rx.count)
++         count = LSL_QUEUE - s.rx.count;
++   }
++   got_read(get32(pkt + HEAD_SIZE + 4));
++   for (i = 0; i < count; i++)
++   {
++      const uint8_t *e = pkt + DATA_HEAD + i * ENTRY_SIZE;
++      struct lsl_byte b;
++      b.tick  = get64(e);
++      b.value = e[8];
++      b.flags = e[9];
++      push(&s.rx, &b);
++   }
++   s.rx_next         = first + count;
++   s.stats.received += count;
++}
++
++static bool well_formed(const uint8_t *pkt, size_t len)
++{
++   if (len < HEAD_SIZE || memcmp(pkt, "LSL1", 4))
++      return false;
++   switch (pkt[4])
++   {
++      case MSG_HELLO:
++         return len == HELLO_SIZE;
++      case MSG_DATA:
++         return get16(pkt + 6) <= DATA_MAX
++             && len == DATA_HEAD + (size_t)get16(pkt + 6) * ENTRY_SIZE;
++      case MSG_GRANT:
++         return len == HEAD_SIZE + 8;
++      case MSG_ACK:
++      case MSG_PING:
++      case MSG_PONG:
++         return len == HEAD_SIZE + 4;
++   }
++   return false;
++}
++
++static void np_receive(const void *buf, size_t len, uint16_t client_id)
++{
++   const uint8_t *pkt = (const uint8_t*)buf;
++
++   if (!s.session)
++      return;
++   if (!s.has_peer || client_id != s.peer || !well_formed(pkt, len))
++   {
++      if (!s.stats.bad++)
++         say("ignored a packet of %lu bytes from player %u",
++             (unsigned long)len, (unsigned)client_id + 1);
++      return;
++   }
++   s.heard_us = now_us();
++   s.unheard  = 0;
++
++   if (pkt[4] == MSG_HELLO)
++   {
++      /* The host speaks first: a HELLO before ours went is an answer to an
++       * earlier one. */
++      if (!s.host || !s.hello_due)
++         got_hello(pkt);
++      return;
++   }
++   if (s.status != LSL_UP)
++      return;
++   switch (pkt[4])
++   {
++      case MSG_DATA:
++         got_data(pkt, get16(pkt + 6));
++         break;
++      case MSG_ACK:
++         got_read(get32(pkt + HEAD_SIZE));
++         break;
++      case MSG_GRANT:
++         if (get64(pkt + HEAD_SIZE) > s.peer_grant)
++         {
++            s.peer_grant = get64(pkt + HEAD_SIZE);
++            s.stalled    = false;
++         }
++         break;
++      case MSG_PING:
++         if (!s.hello_due)
++            send_time(MSG_PONG, get32(pkt + HEAD_SIZE));
++         break;
++      case MSG_PONG:
++         s.stats.rtt_us = (uint32_t)s.heard_us - get32(pkt + HEAD_SIZE);
++         if (s.stats.rtt_us > s.stats.rtt_max_us)
++            s.stats.rtt_max_us = s.stats.rtt_us;
++         break;
++   }
++}
++
++/* ---- Session ---- */
++
++static void np_start(uint16_t client_id, np_send_t send_fn, np_poll_receive_t poll_receive_fn)
++{
++   end_session();
++   memset(&s.stats, 0, sizeof(s.stats));
++   memset(&s.told, 0, sizeof(s.told));
++   clear(&s.rx);
++   s.session  = true;
++   s.host     = client_id == 0;
++   s.has_peer = !s.host;       /* a client is joined to the host already */
++   s.peer     = 0;
++   s.send     = send_fn;
++   s.poll     = poll_receive_fn;
++   s.stats_us = s.heard_us = now_us();
++   wait_for_peer();
++   say("session started as player %u", (unsigned)client_id + 1);
++}
++
++static void np_stop(void)
++{
++   end_session();
++}
++
++/* Host: a console joins. The cable has two ends. */
++static bool np_connected(uint16_t client_id)
++{
++   if (!s.session || !s.host)
++      return false;
++   if (s.has_peer && client_id != s.peer)
++   {
++      if (now_us() - s.heard_us < REPLACE_US)
++      {
++         say("player %u refused: the cable has two ends", (unsigned)client_id + 1);
++         return false;
++      }
++      say("player %u is silent, player %u takes its place",
++          (unsigned)s.peer + 1, (unsigned)client_id + 1);
++   }
++   wait_for_peer();
++   s.has_peer  = true;
++   s.peer      = client_id;
++   s.heard_us  = s.since_us;
++   s.hello_due = true;         /* sent by lsl_frame: the client is told it plays first */
++   say("player %u joined", (unsigned)client_id + 1);
++   return true;
++}
++
++static void np_disconnected(uint16_t client_id)
++{
++   if (!s.session || !s.has_peer || client_id != s.peer)
++      return;
++   s.has_peer = false;
++   wait_for_peer();
++   say("player %u left", (unsigned)client_id + 1);
++}
++
++bool lsl_init(lsl_environment_t environ_cb, const struct lsl_config *config)
++{
++   static struct np_callback cb;
++   char version[2 * NAME_SIZE];
++
++   copy_name(s.tag, config->tag);
++   copy_name(s.protocol, config->protocol);
++   copy_name(s.core, config->core_version);
++   /* The frontend only warns about a difference; the HELLO refuses it. */
++   snprintf(version, sizeof(version), "%s %s", s.protocol, s.core);
++   copy_name(s.frontend_version, version);
++
++   cb.start            = np_start;
++   cb.receive          = np_receive;
++   cb.stop             = np_stop;
++   cb.connected        = np_connected;
++   cb.disconnected     = np_disconnected;
++   cb.protocol_version = s.frontend_version;
++   if (environ_cb(NP_SET_INTERFACE, &cb))
++      return true;
++   say("the frontend has no netpacket interface, or it was set too late");
++   return false;
++}
++
++/* ---- link-want ----
++ *
++ * The contract of gpsp and gambatte (docs/LUME-LINK.md): while the game wants
++ * the cable, $XDG_RUNTIME_DIR/lume/link-want (/run/user/<uid>/lume without it)
++ * holds the pid of this process and an end of line. One file operation per
++ * change. */
++
++static void want_set(bool on)
++{
++   char dir[256], path[288];
++   const char *xdg = getenv("XDG_RUNTIME_DIR");
++
++   if (xdg && *xdg)
++      snprintf(dir, sizeof(dir), "%s/lume", xdg);
++   else
++      snprintf(dir, sizeof(dir), "/run/user/%u/lume", (unsigned)getuid());
++   snprintf(path, sizeof(path), "%s/link-want", dir);
++
++   s.want_on         = on;
++   s.want_off_frames = 0;
++   if (on)
++   {
++      FILE *f;
++      mkdir(dir, 0700); /* usually there already */
++      f = fopen(path, "w");
++      if (f)
++      {
++         fprintf(f, "%d\n", (int)getpid());
++         fclose(f);
++         say("the game wants the cable, wrote %s", path);
++      }
++      else
++         say("the game wants the cable, cannot write %s", path);
++   }
++   else
++   {
++      unlink(path);
++      say("the game no longer wants the cable, removed %s", path);
++   }
++}
++
++static void want_frame(bool wants)
++{
++   if (wants)
++   {
++      s.want_off_frames = 0;
++      if (!s.want_on)
++         want_set(true);
++   }
++   else if (s.want_on && ++s.want_off_frames >= LSL_WANT_OFF_FRAMES)
++      want_set(false);
++}
++
++/* ---- Once a frame ---- */
++
++static void tell_stats(void)
++{
++   const struct lsl_stats *a = &s.stats, *b = &s.told;
++   if (a->sent != b->sent || a->received != b->received || a->dropped != b->dropped
++         || a->timeouts != b->timeouts)
++      say("%lu bytes sent, %lu received, %lu dropped, %lu waits timed out, "
++          "waiting %u to send %u to read, round trip %lu us max %lu us",
++          (unsigned long)(a->sent - b->sent), (unsigned long)(a->received - b->received),
++          (unsigned long)(a->dropped - b->dropped), (unsigned long)(a->timeouts - b->timeouts),
++          s.tx.count, s.rx.count, (unsigned long)a->rtt_us, (unsigned long)a->rtt_max_us);
++   s.told = s.stats;
++}
++
++static void session_frame(void)
++{
++   const uint64_t now = now_us();
++
++   s.waited_us = 0;
++   flush(true);
++
++   if (s.status == LSL_UP)
++   {
++      const uint32_t every = now - s.heard_us > SILENT_US ? PING_SILENT_US : PING_US;
++      if (now - s.ping_us >= every)
++      {
++         s.ping_us = now;
++         send_time(MSG_PING, (uint32_t)now);
++      }
++   }
++   else if (s.status == LSL_WAITING && s.has_peer && !s.silence_told
++         && now - s.since_us > ANSWER_US)
++   {
++      s.silence_told = true;
++      say("the other console does not answer");
++   }
++   if (s.session && now - s.stats_us >= SECOND_US)
++   {
++      s.stats_us = now;
++      tell_stats();
++   }
++}
++
++void lsl_frame(bool wants_cable)
++{
++   if (!wants_cable && !s.want_on && !s.session)
++      return;
++   want_frame(wants_cable);
++   if (s.session)
++      session_frame();
++}
++
++void lsl_close(void)
++{
++   if (s.want_on)
++      want_set(false);
++   end_session();
++   clear(&s.rx);
++}
++
++/* ---- State ---- */
++
++enum lsl_status lsl_status(void)
++{
++   return s.status;
++}
++
++bool lsl_is_host(void)
++{
++   return s.host;
++}
++
++unsigned lsl_generation(void)
++{
++   return s.generation;
++}
++
++void lsl_get_stats(struct lsl_stats *out)
++{
++   *out = s.stats;
++}
++
++/* ---- Bytes ---- */
++
++bool lsl_write(uint64_t tick, uint8_t value, uint8_t flags)
++{
++   struct lsl_byte b;
++   if (s.status != LSL_UP)
++      return false;
++   if (s.tx.count == LSL_QUEUE)
++   {
++      s.stats.dropped++;
++      return false;
++   }
++   b.tick  = tick;
++   b.value = value;
++   b.flags = flags;
++   push(&s.tx, &b);
++   return true;
++}
++
++unsigned lsl_tx_free(void)
++{
++   return s.status == LSL_UP ? LSL_QUEUE - s.tx.count : 0;
++}
++
++bool lsl_peek(struct lsl_byte *out)
++{
++   if (!s.rx.count)
++      return false;
++   if (out)
++      *out = s.rx.at[s.rx.head];
++   return true;
++}
++
++bool lsl_read(struct lsl_byte *out)
++{
++   if (!lsl_peek(out))
++      return false;
++   pop(&s.rx);
++   return true;
++}
++
++unsigned lsl_rx_count(void)
++{
++   return s.rx.count;
++}
++
++void lsl_rx_clear(void)
++{
++   clear(&s.rx);
++}
++
++void lsl_flush(void)
++{
++   if (s.session)
++      flush(false);
++}
++
++void lsl_poll(void)
++{
++   if (!s.poll || s.in_poll)
++      return;
++   s.in_poll = true;
++   s.poll();
++   s.in_poll = false;
++}
++
++/* ---- Lockstep ---- */
++
++void lsl_grant(uint64_t tick)
++{
++   if (s.status != LSL_UP)
++      return;
++   if (tick > s.grant)
++   {
++      s.grant     = tick;
++      s.grant_due = true;
++   }
++   flush(false);
++}
++
++uint64_t lsl_peer_grant(void)
++{
++   return s.peer_grant;
++}
++
++bool lsl_wait_grant(uint64_t tick, unsigned max_us)
++{
++   const struct timespec step = { 0, WAIT_STEP_NS };
++   const unsigned generation  = s.generation;
++   uint64_t start;
++   uint32_t left, waited = 0;
++
++   if (s.status != LSL_UP)
++      return false;
++   if (s.peer_grant >= tick)
++      return true;
++   flush(false);
++   lsl_poll();
++
++   left  = s.waited_us < LSL_WAIT_MAX_US ? LSL_WAIT_MAX_US - s.waited_us : 0;
++   if (max_us > left)
++      max_us = left;
++   start = now_us();
++   while (s.status == LSL_UP && s.generation == generation
++         && s.peer_grant < tick && !s.stalled && waited < max_us)
++   {
++      nanosleep(&step, NULL);
++      if (s.tx.count || s.grant_due) /* held for the other side: it may wait for them */
++         flush(false);
++      lsl_poll();
++      waited = (uint32_t)(now_us() - start);
++   }
++   s.waited_us += waited;
++   if (s.status != LSL_UP || s.generation != generation)
++      return false;
++   if (s.peer_grant >= tick)
++      return true;
++   if (max_us)
++      s.stats.timeouts++;
++   if (s.waited_us >= LSL_WAIT_MAX_US)
++      s.stalled = true;
++   return false;
++}
+diff --git a/mednafen/ngp/lume_serial_link.h b/mednafen/ngp/lume_serial_link.h
+new file mode 100644
+index 0000000..dad605b
+--- /dev/null
++++ b/mednafen/ngp/lume_serial_link.h
+@@ -0,0 +1,223 @@
++/* lume_serial_link: the link cable of an emulated serial port, over the
++ * netpacket interface of the frontend (Lume Retro OS, neogeo-pocket-core D4).
++ *
++ * Moves the bytes of a serial port between two consoles, in order, both ways.
++ * The core keeps the whole emulation of its port; this module only carries the
++ * bytes, joins and drops the other console, refuses one that runs something
++ * else, and tells the system when the game wants a cable (link-want).
++ *
++ * ONE SOURCE, MANY COPIES. The source is aports/_lume_shared/serial-link/ of
++ * the Lume repository. A core carries lume_serial_link.h and .c in its patch
++ * byte for byte (tests/unit/test_serial_link.py compares them): change the
++ * source, never a copy. What is particular to a core goes in the core's files.
++ *
++ * It does not include libretro.h, on purpose: some cores carry an old one where
++ * SET_NETPACKET_INTERFACE is 76, a removed call with other signatures. The
++ * module has the definitions of RetroArch 1.22.2 (call 78) inside. A core MUST
++ * NOT set the netpacket interface itself.
++ *
++ * HOW A CORE USES IT
++ *
++ *   retro_load_game      lsl_init(environ_cb, &config);
++ *   port, byte sent      lsl_write(tick, value, flags);
++ *   port, byte wanted    lsl_peek(&b) / lsl_read(&b), at the pace of the port
++ *   retro_run, its end   lsl_frame(the game has its serial port in use);
++ *   retro_unserialize    if (lsl_status() != LSL_OFF) return false;
++ *   retro_unload_game    lsl_close();
++ *   retro_deinit         lsl_close();
++ *
++ * THREADS. None of this is thread safe. Every call comes from the thread that
++ * runs retro_run, inside a libretro entry point. The frontend's own callbacks
++ * come in the same thread, between two retro_run or inside lsl_poll, lsl_flush,
++ * lsl_frame and lsl_wait_grant: after any of these four, the status may have
++ * changed and bytes may have arrived. No other function changes the status,
++ * except lsl_close.
++ *
++ * TIME. Nothing here waits, except lsl_wait_grant, which has a limit. A byte
++ * written leaves the console at the next lsl_flush or lsl_frame. A byte from
++ * the other side can be read after the frontend polled the network: before each
++ * retro_run, or at lsl_poll. So with lsl_frame alone a byte takes up to about
++ * one frame, plus the cable, plus the wait for the other console's next frame.
++ *
++ * THE OTHER SIDE STOPPED (menu open, slow frame). Its bytes wait in order. What
++ * is on its way to it is limited to LSL_QUEUE bytes, because the frontend's
++ * send blocks for ever once its buffers are full. Beyond that, bytes wait in
++ * the send queue, and beyond that lsl_write refuses them.
++ *
++ * NO SESSION. lsl_frame costs one test, and every read finds an empty queue.
++ *
++ * SAVE STATES. Nothing here belongs in a save state. */
++
++#ifndef LUME_SERIAL_LINK_H
++#define LUME_SERIAL_LINK_H
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Bytes each queue holds, sending and receiving. Over 0.5 s of the port at
++ * 19200 baud, and over 0.25 s at 38400. */
++#define LSL_QUEUE 1024
++
++/* The most lsl_wait_grant waits within one frame, all its calls together. */
++#define LSL_WAIT_MAX_US 50000
++
++/* Frames out of the port before link-want is removed (about 3 s). */
++#define LSL_WANT_OFF_FRAMES 180
++
++/* Longest protocol and core_version, in characters. */
++#define LSL_NAME_MAX 31
++
++enum lsl_status
++{
++   LSL_OFF = 0, /* no session: the console is alone */
++   LSL_WAITING, /* session open, the other console is not here (yet, or any more) */
++   LSL_REFUSED, /* the other console runs something else: no byte passes */
++   LSL_UP       /* the cable joins two consoles */
++};
++
++struct lsl_config
++{
++   /* Name of the core in the log lines: "[tag] link: ..." on stderr, which the
++    * frontend's log keeps at any log level. */
++   const char *tag;
++   /* What the bytes and flags mean, with a version: "ngp-sio/1". Change it when
++    * the core's use of tick or flags changes. */
++   const char *protocol;
++   /* Version of the core. Must be the same text on ARM and ARM64 for the same
++    * source. Both this and protocol must be equal on the two consoles. */
++   const char *core_version;
++};
++
++/* One byte of the port. The module carries tick and flags and never looks at
++ * them: a core that does not need them passes 0. */
++struct lsl_byte
++{
++   uint64_t tick;  /* emulated time on the SENDER's clock (see lsl_generation) */
++   uint8_t  value;
++   uint8_t  flags; /* free for the core: baud rate, a control line, ... */
++};
++
++struct lsl_stats
++{
++   uint32_t sent;       /* bytes that left for the other console */
++   uint32_t received;   /* bytes that arrived */
++   uint32_t dropped;    /* bytes lsl_write refused because the queue was full */
++   uint32_t bad;        /* packets ignored: malformed, or not from the peer */
++   uint32_t timeouts;   /* lsl_wait_grant calls that ended without the grant */
++   uint32_t rtt_us;     /* latest round trip, frame waits of both included */
++   uint32_t rtt_max_us;
++};
++
++/* The signature of retro_environment_t. */
++typedef bool (*lsl_environment_t)(unsigned cmd, void *data);
++
++/* ---- Life ---- */
++
++/* Offers the netpacket interface to the frontend and keeps the names (copied).
++ * Call it in retro_load_game, on every load: the frontend forgets the interface
++ * when it unloads a core, and refuses it once a session runs. Calling it again
++ * is harmless and does not disturb a session. False when the frontend has no
++ * such interface: everything else still works, without a session ever. */
++bool lsl_init(lsl_environment_t environ_cb, const struct lsl_config *config);
++
++/* The game goes away: removes link-want, ends the session on this side and
++ * empties the queues. Call it in retro_unload_game and in retro_deinit; a
++ * second call does nothing. */
++void lsl_close(void);
++
++/* Once per retro_run, at its end, always (session or not). wants_cable: the
++ * game has its serial port in use in this frame, in the core's best reading of
++ * it. Does the once-a-frame work: link-want, the handshake, lsl_flush, the
++ * keepalive, the log. Never waits. */
++void lsl_frame(bool wants_cable);
++
++/* ---- State ---- */
++
++enum lsl_status lsl_status(void);
++
++/* Whether this console opened the session. For a port where the two ends
++ * differ; false without a session. */
++bool lsl_is_host(void);
++
++/* Changes every time the status becomes LSL_UP, also when it goes from LSL_UP
++ * to LSL_UP because the other console came back. Both queues and the grants
++ * were just emptied. A core that uses ticks takes this as zero of its clock:
++ * tick = own emulated time - own time when the generation changed. The two
++ * zeros are about half a round trip and one frame apart. */
++unsigned lsl_generation(void);
++
++/* Counters since the session started; all 0 without one. */
++void lsl_get_stats(struct lsl_stats *out);
++
++/* ---- Bytes ---- */
++
++/* Sends one byte. True: it will arrive, in order, unless the cable goes. False:
++ * the byte is gone, as on a wire: nobody at the other end, or the queue is full
++ * (the NEW byte is dropped, those waiting are kept, counted in dropped). Never
++ * waits: it only queues, see lsl_flush. */
++bool lsl_write(uint64_t tick, uint8_t value, uint8_t flags);
++
++/* Bytes lsl_write accepts now; 0 unless LSL_UP. A core can show a full queue to
++ * the game as a send buffer that is still busy. */
++unsigned lsl_tx_free(void);
++
++/* The oldest received byte. False when there is none. Reading takes it off the
++ * queue, peeking does not. out may be NULL. Bytes received before the cable
++ * went can still be read; they are dropped when a console joins.
++ *
++ * Whoever does not read stops the other side, after LSL_QUEUE bytes. A port
++ * that is off loses bytes on the hardware, so a core with its port off must
++ * still read (at the port's pace) or call lsl_rx_clear. */
++bool lsl_peek(struct lsl_byte *out);
++bool lsl_read(struct lsl_byte *out);
++
++/* Bytes waiting to be read. */
++unsigned lsl_rx_count(void);
++
++/* Drops every received byte: console reset, port switched off. */
++void lsl_rx_clear(void);
++
++/* Sends what is queued now, instead of at lsl_frame. One packet for up to 64
++ * bytes: worth a call per burst, not one per byte. */
++void lsl_flush(void);
++
++/* Takes what arrived now, instead of before the next retro_run. It is a system
++ * call or more: a few times per frame, not once per scanline. */
++void lsl_poll(void);
++
++/* ---- Lockstep (optional) ----
++ *
++ * For a core that keeps the two consoles together in emulated time. A core that
++ * does not use this section pays nothing and sends nothing for it.
++ *
++ * A grant for tick T is a promise: "every byte I send from now on has
++ * tick >= T". Packets keep their order, so when T is seen, every byte before T
++ * is in the queue already, and the receiver may run up to T. */
++
++/* Promises. Sends the queued bytes, then the grant (after them, always, also
++ * when they have to wait). A tick not above the last one promised is ignored. */
++void lsl_grant(uint64_t tick);
++
++/* The newest promise of the other console in this generation; 0 before one. */
++uint64_t lsl_peer_grant(void);
++
++/* Waits until lsl_peer_grant() >= tick, max_us at most, 0 to only look (it still
++ * sends and polls). True when it holds. False when the time ran out or the
++ * cable went: the core MUST then go on without it, the game never stops for the
++ * other console.
++ *
++ * All the waits of one frame add up to LSL_WAIT_MAX_US at most. Once a frame
++ * used all of it, waits return at once until the other console promises again:
++ * a console in its menu costs one slow frame, not all of them. */
++bool lsl_wait_grant(uint64_t tick, unsigned max_us);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/mednafen/ngp/mem.c b/mednafen/ngp/mem.c
+index 85a902a..3d95fc2 100644
+--- a/mednafen/ngp/mem.c
++++ b/mednafen/ngp/mem.c
+@@ -23,6 +23,7 @@
+ #include "flash.h"
+ #include "rom.h"
+ #include "rtc.h"
++#include "system.h"
+ 
+ #ifdef MSB_FIRST
+ #include "../masmem.h"
+@@ -43,6 +44,20 @@ bool memory_flash_command = false;
+ static uint8_t SC0BUF; /* Serial channel 0 buffer. */
+ uint8_t COMMStatus;
+ 
++void serial_receive(uint8_t data)
++{
++   SC0BUF = data;
++}
++
++/* The game writes the register: with the cable the byte leaves, and the one received stays there
++ * to be read (they are two registers in the console). Out of line: storeB is a hot path. */
++static void __attribute__((noinline)) serial_send(uint8_t data)
++{
++   system_comms_write(data);
++   if (!system_comms_connected())
++      SC0BUF = data;
++}
++
+ /* In very very very rare conditions(like on embedded platforms with 
+  * no virtual memory and very limited RAM and malloc happens to 
+  * return a pointer aligned to a 64KiB boundary), a FastReadMap entry 
+@@ -341,7 +356,7 @@ void storeB(uint32 address, uint8_t data)
+    switch (address)
+    {
+       case 0x50:
+-         SC0BUF = data;
++         serial_send(data);
+          return;
+       case 0x6f: /* Watchdog timer */
+          return;
+@@ -435,7 +450,7 @@ void storeW(uint32 address, uint16_t data)
+    switch (address)
+    {
+       case 0x50:
+-         SC0BUF = data & 0xFF;
++         serial_send(data & 0xFF);
+          return;
+       case 0x6e: /* Watchdog timer(technically 0x6f) */
+          return;
+diff --git a/mednafen/ngp/mem.h b/mednafen/ngp/mem.h
+index 8e09ecd..28c9877 100644
+--- a/mednafen/ngp/mem.h
++++ b/mednafen/ngp/mem.h
+@@ -47,6 +47,9 @@ void storeB(uint32_t address, uint8_t data);
+ void storeW(uint32_t address, uint16_t data);
+ void storeL(uint32_t address, uint32_t data);
+ 
++/* A byte came in the serial port */
++void serial_receive(uint8_t data);
++
+ void SetFRM(void);
+ void RecacheFRM(void);
+ 
+diff --git a/mednafen/ngp/serial.c b/mednafen/ngp/serial.c
+new file mode 100644
+index 0000000..b012456
+--- /dev/null
++++ b/mednafen/ngp/serial.c
+@@ -0,0 +1,201 @@
++/* Lume: the serial port of the Neo Geo Pocket, joined to the port of another console by
++ * lume_serial_link (Lume Retro OS, neogeo-pocket-core D5).
++ *
++ *   game -> send buffer -> one byte at a time, at the speed of the port -> the other console
++ *   the other console -> one byte at a time, at the speed of the port -> receive buffer -> game
++ *
++ * The two buffers are those of the BIOS, which is emulated (biosHLE.c). The register path (0x50 and
++ * the serial interrupts) goes through the same port: a received byte is put in the register and
++ * raises the receive interrupt once, and a byte that left raises the send interrupt once.
++ *
++ * Without the other console the port acts as in the core without this file: a byte sent is taken
++ * and lost, its interrupt comes at once, and nothing is ever received.
++ *
++ * Nothing here goes in a save state: a state cannot be loaded while a session is open. */
++
++#include <string.h>
++
++#include "interrupt.h"
++#include "lume_serial_link.h"
++#include "mem.h"
++#include "system.h"
++
++/* 19200 baud, which the BIOS leaves in the port (registers 0x51 to 0x53): start, 8 bits, parity and
++ * stop. The CPU runs at 6.144 MHz: 320 cycles per bit. */
++#define BYTE_TICKS	(11 * 320)
++
++/* A game sends again until the other one answers: what waited longer than this for a port that does
++ * not take bytes (RTS off) is of no use, and would hold the other console's send buffer full. */
++#define RTS_OFF_FRAMES	60
++
++/* The game uses the port for link-want: at least USED_FRAMES frames that send or ask for bytes,
++ * never USED_GAP frames apart. */
++#define USED_FRAMES	8
++#define USED_GAP	30
++
++struct buffer
++{
++   uint8_t at[256];
++   uint8_t head;		/* wraps by itself */
++   uint16_t count;
++};
++
++bool comms_active;
++
++static struct buffer send_buf, receive_buf;
++static bool sending;		/* a byte is leaving the port */
++static int32_t send_wait, receive_wait;	/* CPU cycles until the port is free */
++static unsigned generation;
++static unsigned rts_off_frames;
++static bool used;		/* in this frame */
++static unsigned used_frames, unused_frames;
++
++static bool put(struct buffer *b, uint8_t data)
++{
++   if (b->count == sizeof(b->at))
++      return false;
++   b->at[(uint8_t)(b->head + b->count)] = data;
++   b->count++;
++   return true;
++}
++
++static uint8_t take(struct buffer *b)
++{
++   b->count--;
++   return b->at[b->head++];
++}
++
++static void clear(struct buffer *b)
++{
++   b->head  = 0;
++   b->count = 0;
++}
++
++bool system_comms_connected(void)
++{
++   return lsl_status() == LSL_UP;
++}
++
++bool system_comms_write(uint8_t data)
++{
++   used = true;
++   if (!system_comms_connected())
++      return true;		/* taken, and lost: no cable */
++   return put(&send_buf, data);
++}
++
++bool system_comms_read(uint8_t *buffer)
++{
++   used = true;
++   if (!receive_buf.count)
++      return false;
++   if (buffer)
++      *buffer = take(&receive_buf);
++   return true;
++}
++
++unsigned system_comms_received(void)
++{
++   used = true;
++   return receive_buf.count;
++}
++
++unsigned system_comms_unsent(void)
++{
++   return send_buf.count;
++}
++
++void system_comms_init(void)
++{
++   clear(&send_buf);
++   clear(&receive_buf);
++   /* With RTS off the other console still holds its bytes: they come after this */
++   if (!(COMMStatus & 1))
++      lsl_rx_clear();
++}
++
++void system_comms_reset(void)
++{
++   clear(&send_buf);
++   clear(&receive_buf);
++   lsl_rx_clear();
++   sending        = false;
++   send_wait      = 0;
++   receive_wait   = 0;
++   rts_off_frames = 0;
++   used           = false;
++}
++
++/* The time of one scanline passes. A free port keeps less than one scanline of credit, so that the
++ * bytes of a burst are BYTE_TICKS apart on average. */
++static int32_t pass(int32_t wait)
++{
++   wait -= TIMER_HINT_RATE;
++   return wait > -TIMER_HINT_RATE ? wait : 1 - TIMER_HINT_RATE;
++}
++
++void system_comms_scanline(void)
++{
++   struct lsl_byte b;
++
++   send_wait    = pass(send_wait);
++   receive_wait = pass(receive_wait);
++
++   if (sending && send_wait <= 0)
++   {
++      sending = false;
++      TestIntHDMA(11, 0x18);	/* the game may send the next one here */
++   }
++   /* The link has room for much more than a console that is stopped should find later */
++   if (!sending && send_wait <= 0 && send_buf.count
++         && (!system_comms_connected() || lsl_tx_free() > LSL_QUEUE - sizeof(send_buf.at)))
++   {
++      lsl_write(0, take(&send_buf), 0);
++      sending    = true;
++      send_wait += BYTE_TICKS;
++   }
++
++   if (!(COMMStatus & 1) && receive_wait <= 0 && lsl_read(&b))
++   {
++      receive_wait += BYTE_TICKS;
++      put(&receive_buf, b.value);	/* full: lost, as in the console */
++      serial_receive(b.value);
++      TestIntHDMA(12, 0x19);
++   }
++}
++
++void system_comms_frame_start(void)
++{
++   if (generation != lsl_generation())
++   {
++      /* Another console, or the same one again */
++      generation = lsl_generation();
++      clear(&send_buf);
++      clear(&receive_buf);
++   }
++   comms_active = system_comms_connected() || lsl_rx_count() || send_buf.count || sending;
++}
++
++void system_comms_frame_end(void)
++{
++   if (!(COMMStatus & 1))
++      rts_off_frames = 0;
++   else if (rts_off_frames < RTS_OFF_FRAMES)
++      rts_off_frames++;
++   else
++      lsl_rx_clear();
++
++   if (used)
++   {
++      unused_frames = 0;
++      if (used_frames < USED_FRAMES)
++         used_frames++;
++   }
++   else if (unused_frames < USED_GAP)
++      unused_frames++;
++   else
++      used_frames = 0;
++
++   lsl_frame(used && used_frames == USED_FRAMES);
++   used = false;
++}
+diff --git a/mednafen/ngp/system.c b/mednafen/ngp/system.c
+index 42b1410..8efe34e 100644
+--- a/mednafen/ngp/system.c
++++ b/mednafen/ngp/system.c
+@@ -16,10 +16,6 @@
+ 
+ extern retro_log_printf_t log_cb;
+ 
+-bool system_comms_read(uint8_t* buffer) { return 0; }
+-bool system_comms_poll(uint8_t* buffer) { return 0; }
+-void system_comms_write(uint8_t data) { }
+-
+ bool system_io_flash_read(uint8_t *s, uint32_t len)
+ {
+    bool ok;
+diff --git a/mednafen/ngp/system.h b/mednafen/ngp/system.h
+index 25e5c35..13dc919 100644
+--- a/mednafen/ngp/system.h
++++ b/mednafen/ngp/system.h
+@@ -30,16 +30,30 @@ extern "C" {
+ 	If buffer is NULL, then no data is read, only status is returned */
+ bool system_comms_read(uint8_t* buffer);
+ 
++/*! Writes a byte to the other system. FALSE if the send buffer is full.
++	Without the other system the byte is taken and lost. */
++bool system_comms_write(uint8_t data);
+ 
+-/*! Peeks at any data from the other system. If no data is available or
+-	no high-level communications have been established, then return FALSE.
+-	If buffer is NULL, then no data is read, only status is returned */
+-bool system_comms_poll(uint8_t* buffer);
++/* Lume: the rest of the serial port, serial.c */
++
++/*! Is there a console at the other end of the cable? */
++bool system_comms_connected(void);
++
++/*! Bytes in the receive buffer and in the send buffer */
++unsigned system_comms_received(void);
++unsigned system_comms_unsent(void);
++
++/*! The game initialises the port; the console is reset (or a state was loaded) */
++void system_comms_init(void);
++void system_comms_reset(void);
+ 
++/*! Once per scanline, only while comms_active */
++extern bool comms_active;
++void system_comms_scanline(void);
+ 
+-/*! Writes a byte from the other system. This function should block until
+-	the data is written. USE RELIABLE COMMS! Data cannot be re-requested. */
+-void system_comms_write(uint8_t data);
++/*! Around the emulation of each frame */
++void system_comms_frame_start(void);
++void system_comms_frame_end(void);
+ 
+ 
+ /*! Reads as much of the file specified by 'filename' into the given, 

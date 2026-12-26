@@ -15,16 +15,19 @@
 # (mednafen_ngp_libretro.info).
 # 0001-lume-flash-save.patch (D3): the save of the cartridge (.flash) is written about 2 s after
 # the last write to it, not only when the game is closed, through a temporary file; same format.
+# 0002-lume-link-cable.patch (D5): the serial port exchanges bytes with the core of the other
+# console, through aports/_lume_shared/serial-link (copied in the patch); without a session the
+# core acts as before.
 pkgname=libretro-mednafen-ngp-lume
 pkgver=0_git20260614
-pkgrel=1
+pkgrel=2
 _commit="a50d5ac288a81f2104ddf43195a4efdd15c72227"
 pkgdesc="Neo Geo Pocket and Neo Geo Pocket Color core for libretro (Beetle NeoPop) (Lume build)"
 url="https://github.com/libretro/beetle-ngp-libretro"
 arch="all"
 license="GPL-2.0-or-later"
 makedepends="libretro-core-info binutils"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-ngp-libretro/archive/$_commit.tar.gz 0001-lume-flash-save.patch"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-ngp-libretro/archive/$_commit.tar.gz 0001-lume-flash-save.patch 0002-lume-link-cable.patch"
 builddir="$srcdir/beetle-ngp-libretro-$_commit"
 options="!check" # tests/ngp/run_tests.sh builds it and runs a cartridge of its own
 
@@ -91,4 +94,5 @@ package() {
 sha512sums="
 310b5f919a3a6b83bb694a6ac87fe2b61d3fbf23d9e6fb1cc6f7f6a2b805848ec2030e877600e9dcbf7350b8c3d61c4b83621402b6fa4b5c509749783335a0d9  libretro-mednafen-ngp-lume-a50d5ac288a81f2104ddf43195a4efdd15c72227.tar.gz
 a980b21ebfa4deede6a92f879beabe6b6562aa10d1ba9bdca6302bcbf92adbd7ca1744abc937a157ab8d2910454dc0006bc9600eedb717f301482392b79432c6  0001-lume-flash-save.patch
+4cbe7c4a8e4fcaa84377bde83087068d5c13393983bbdc56bb63969977f9b0ce1d7ba3a4f0301576605baf0d216d3a92fe4af5ccad44fba27857a818c31178cc  0002-lume-link-cable.patch
 "

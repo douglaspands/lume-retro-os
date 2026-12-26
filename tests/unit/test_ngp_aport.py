@@ -1,4 +1,4 @@
-"""neogeo-pocket-core 1.1 and 1.2 (D1, D3): the shape of the Beetle NeoPop aport.
+"""neogeo-pocket-core 1.1, 1.2 and 4.2 (D1, D3, D5): the shape of the Beetle NeoPop aport.
 
 The compiled core is tested by tests/ngp/run_tests.sh in the builder.
 """
@@ -16,7 +16,7 @@ from lume_tool.targets import get_target
 APORT = REPO_ROOT / "aports/libretro-mednafen-ngp"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "a50d5ac288a81f2104ddf43195a4efdd15c72227"
-PATCHES = ["0001-lume-flash-save.patch"]
+PATCHES = ["0001-lume-flash-save.patch", "0002-lume-link-cable.patch"]
 CORE = "mednafen_ngp_libretro.so"
 
 
