@@ -57,7 +57,7 @@ Janelas de aparelho:
 
 - [ ] 2.1 Sistema `msx` no `systems.json` (D2) e o campo opcional `extensions` nos itens de `bios` (D6), com leitura e testes no Python e no `lume-core`. Verificação: `test_catalog.py` e `cargo test` do `lume-core` passam, e os outros sistemas são lidos igual a antes.
 - [ ] 2.2 `LEIA-ME.txt` (pasta, extensões, a BIOS original e a reserva, os arquivos de cada geração e que vão em `bios/`), `docs/CATALOG.md` com o mapa dos botões e nota na P-24. **Tema do Lume (D9, pedido do usuário em 2026-12-26):** `[systems.msx]` nos temas `lume` e `lume-marcas`, com a fonte e o contraste anotados; o mesmo no protótipo (`src/data.js`, `temas/lume.js`, `temas/lume-marcas.js`) e nas tabelas de `docs/lume-launcher/design-das-telas.md`. Verificação: testes do `leiame` e `test_lume_theme_system_colors.py` passam, contraste de pelo menos 3:1 no normal e no foco. O logo no cartão e a foto do Dock ficam na 4.1.
-- [ ] 2.3 Tela "Faltam arquivos do MSX" no protótipo, em pt, en e es, com a lista, a pasta e o OK. Verificação: medida a 640x480 com a régua, e o **usuário aprova a tela**.
+- [x] 2.3 (**aprovada pelo usuário em 2026-12-26**; telas `msx-bios`, `msx-bios-fita` e `msx-bios-um`, medidas nos quatro temas e nos três idiomas) Tela "Faltam arquivos do MSX" no protótipo, em pt, en e es, com a lista, a pasta e o OK. Verificação: medida a 640x480 com a régua, e o **usuário aprova a tela**.
 - [ ] 2.4 Aviso no `lume-ui` (D6): confere as BIOS pela extensão antes de abrir, inclusive a de dentro do `.zip`, e fecha de volta no mesmo jogo. Verificação: testes do `lume-ui` com e sem BIOS, para cartucho, disquete, fita e `.zip`; teste de régua contra o protótipo.
 
 ## 3. Build e otimização
