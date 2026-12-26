@@ -26,6 +26,7 @@ class FakeConsole:
 
     def __init__(self, lines=(), processes=()):
         self.lines = list(lines)
+        self.rotated = []            # the events.1.log content
         self.pending = []             # the RAM events.pending content
         self.processes = set(processes)
         self.cmds = []
@@ -43,6 +44,8 @@ class FakeConsole:
         m = re.search(r"-v s=(\d+)", cmd)
         if m:
             skip = int(m.group(1))
+            if dev_run.EVENTS_ROTATED in cmd:
+                return "\n".join(self.rotated[skip:] + [f"{dev_run.COUNT_MARK}{len(self.rotated)}"])
             return "\n".join(self.lines[skip:] + [f"{dev_run.COUNT_MARK}{len(self.lines)}"])
         m = re.match(r"pidof (\S+) ", cmd)
         if m:
@@ -174,6 +177,21 @@ type = "wait_event"
 pattern = "{pattern}"
 timeout = {timeout}
 {cat}''')
+
+
+def test_the_last_lines_before_a_rotation_are_seen():
+    """The end of the game went to the old file, and the log rotated before the next poll."""
+    old = [f"2026-11-09T21:00:0{n} 3 usb OK line {n}" for n in range(4)]
+
+    class Rotating(FakeConsole):
+        def __call__(self, cmd):
+            if "awk" in cmd and not self.rotated and "events.log" in cmd:
+                self.rotated = [*self.lines, "2026-11-09T21:10:00 4 game OK ngpc end=quit-combo"]
+                self.lines = ["2026-11-09T21:10:01 4 power OK new file"]
+            return super().__call__(cmd)
+
+    script, ctx, _, _ = make(_wait(r"ngpc .*end="), console=Rotating(lines=old))
+    assert dev_run.run_script(script, ctx, "ga36") == 0
 
 
 def test_event_only_in_pending_is_seen_and_cut(capsys):

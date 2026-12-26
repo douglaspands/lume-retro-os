@@ -50,6 +50,7 @@ from pathlib import Path
 from lume_tool import dev, dev_game, lovepack, scripts
 
 EVENTS_LOG = "/storage/logs/events.log"
+EVENTS_ROTATED = "/storage/logs/events.1.log"
 POLL_S = 1.0
 COUNT_MARK = "@@count "
 GAME_CATEGORY = "game"
@@ -91,13 +92,13 @@ def cut_content(line: str) -> str:
     return re.sub(r"\s*content=.*", "", line)
 
 
-def events_command(skip: int) -> str:
+def events_command(skip: int, log: str = EVENTS_LOG) -> str:
     """Remote command: the events.log lines after the first `skip`, cut at ` content=` on the
     console, then a closing `@@count <total lines>` marker. A log that is gone for a moment
     (rotated to events.1.log between two polls, GA36 2026-11-20) reads as nothing new: no
     marker, so the offset stays and the next poll sees the new file."""
     return (f"awk -v s={int(skip)} 'NR > s {{ sub(/ ?content=.*/, \"\"); print }} "
-            f"END {{ print \"{COUNT_MARK}\" NR }}' {EVENTS_LOG} 2>/dev/null || true")
+            f"END {{ print \"{COUNT_MARK}\" NR }}' {log} 2>/dev/null || true")
 
 
 def pending_command() -> str:
@@ -271,14 +272,21 @@ def read_new_events(ctx: Context) -> list[str]:
     full cut line, which carries a timestamp and the boot number."""
     out = ctx.run(events_command(ctx.seen))
     lines = [cut_content(ln) for ln in out.splitlines()]
+    rotated = []
     if lines and lines[-1].startswith(COUNT_MARK):
         try:
             total = int(lines.pop().removeprefix(COUNT_MARK))
         except ValueError:
             total = ctx.seen
-        ctx.seen = total if total >= ctx.seen else 0     # the log rotated: start over
+        if total < ctx.seen:
+            # the log rotated: the last lines of the old file may not have been read yet (R36S,
+            # 2026-12-26: the end of a game was missed), then the new file from its start
+            old = ctx.run(events_command(ctx.seen, EVENTS_ROTATED))
+            rotated = [cut_content(ln) for ln in old.splitlines() if not ln.startswith(COUNT_MARK)]
+            total = 0
+        ctx.seen = total
     fresh = []
-    for ln in lines + read_pending(ctx):
+    for ln in rotated + lines + read_pending(ctx):
         if not ln.strip() or ln in ctx.seen_lines:
             continue
         ctx.seen_lines.add(ln)
