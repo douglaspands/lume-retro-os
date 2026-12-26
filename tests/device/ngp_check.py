@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from msx_check import HOSTS, RUN_S, Check, speed_ok  # noqa: E402
+from msx_check import HOSTS, RUN_S, Check, chosen, names, speed_ok  # noqa: E402
 
 SYSTEMS = ("ngp", "ngpc")
 DARK = 12          # of 255: nothing on the screen, whatever the panel does to black
@@ -58,11 +58,11 @@ class NgpCheck(Check):
                 (self.shots / f"{self.console}-{what}.png").write_bytes(png.read_bytes())
             return has_picture(png)
 
-    def every_ngp_game(self, system: str, count: int, core: str) -> None:
-        total = len(self.games(system))
-        n = min(count or total, total)
+    def every_ngp_game(self, system: str, count: int, core: str, only: set[str] | None = None) -> None:
+        positions = chosen(self.games(system), count, only)
+        n = len(positions)
         opened = right = fast = drawn = closed = saved = 0
-        for pos in range(1, n + 1):
+        for pos in positions:
             before = self.written(system)
             if not self.open(system, pos):
                 continue
@@ -102,6 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--systems", nargs="+", default=list(SYSTEMS),
                     help="other systems of one core, with its --core (game-integrity-effects: gamegear)")
     ap.add_argument("--shots", type=Path)
+    ap.add_argument("--only", type=Path, help="a private file with one game per line (its file name without the ending)")
     args = ap.parse_args(argv)
     NgpCheck.systems = tuple(args.systems)
     c = NgpCheck(args.console, args.host or HOSTS[args.console], args.shots)
@@ -110,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for system in args.systems:
             c.shortcuts(system)
-            c.every_ngp_game(system, args.games, args.core)
+            c.every_ngp_game(system, args.games, args.core, names(args.only))
     finally:
         c.clean()
     print(f"{args.console}: {c.passed} passed, {c.failed} failed")

@@ -41,6 +41,15 @@ def test_full_speed(fps, nominal, ok):
     assert msx_check.speed_ok(fps, nominal) is ok
 
 
+def test_the_games_to_open():
+    games = ["/storage/roms/x/One.zip", "Two - Part 2.zip", "Mr. Three!.zip"]
+    assert msx_check.chosen(games, 0, None) == [1, 2, 3]
+    assert msx_check.chosen(games, 2, None) == [1, 2]
+    assert msx_check.chosen(games, 9, None) == [1, 2, 3]
+    assert msx_check.chosen(games, 1, {"Mr. Three!", "Two - Part 2", "Absent"}) == [2, 3]
+    assert msx_check.chosen([], 0, None) == []
+
+
 def test_the_bios_files_go_aside_and_come_back(tmp_path, monkeypatch):
     monkeypatch.setattr(msx_check, "BIOS", str(tmp_path))
     monkeypatch.setattr(msx_check, "ASIDE", f"{tmp_path}/.aside")

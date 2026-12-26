@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from msx_check import HOSTS, RUN_S, STATES, Check, speed_ok  # noqa: E402
+from msx_check import HOSTS, RUN_S, STATES, Check, chosen, names, speed_ok  # noqa: E402
 
 SYSTEM = "wonderswan"
 DARK = 12          # of 255: a band is black, whatever the panel does to it
@@ -65,12 +65,11 @@ class WswanCheck(Check):
                 (self.shots / f"{self.console}-{what}.png").write_bytes(png.read_bytes())
             return orientation(png)
 
-    def every_wswan_game(self, count: int, core: str) -> list[str]:
-        total = len(self.games(SYSTEM))
-        n = min(count or total, total)
+    def every_wswan_game(self, positions: list[int], core: str) -> list[str]:
+        n = len(positions)
         opened = right = fast = closed = 0
         seen = []
-        for pos in range(1, n + 1):
+        for pos in positions:
             if not self.open(SYSTEM, pos):
                 seen.append("closed")
                 continue
@@ -130,15 +129,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--core", default="mednafen_wswan_lume")
     ap.add_argument("--games", type=int, default=0, help="games to open (0: all of them)")
     ap.add_argument("--shots", type=Path)
+    ap.add_argument("--only", type=Path, help="a private file with one game per line (its file name without the ending)")
     args = ap.parse_args(argv)
     c = WswanCheck(args.console, args.host or HOSTS[args.console], args.shots)
     if c.running():
         raise SystemExit(f"{args.console}: a game is open: nothing was done")
     try:
-        seen = c.every_wswan_game(args.games, args.core)
+        positions = chosen(c.games(SYSTEM), args.games, names(args.only))
+        seen = c.every_wswan_game(positions, args.core)
         for first in ("wide", "tall"):
             if first in seen:
-                c.turns(seen.index(first) + 1, first)
+                c.turns(positions[seen.index(first)], first)
             else:
                 print(f"     no {first} game: Select was not tried on one")
     finally:
