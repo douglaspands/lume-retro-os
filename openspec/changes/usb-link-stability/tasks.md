@@ -22,7 +22,7 @@ Outras changes ativas no branch, que dividem esses recursos: `neogeo-pocket-core
 | 4.1 | 3.3 | GA36, R36S, USUARIO | PR | — | 6 |
 | 4.2 | 4.1 | — | PR | — | 7 |
 
-Modelos: propostos, aguardando aprovação do usuário.
+Modelos aprovados pelo usuário em 2026-12-26: opus em 1.1, 1.2, 3.1 e 3.2.
 
 ```
 1.1 (coletor) ─┬─> 2.1 (R36S) ─┬──────────────> 3.2 (recuperação) ─┐
