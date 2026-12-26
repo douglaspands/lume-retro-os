@@ -114,6 +114,26 @@ palavra, que no Alpine passa pelas conferências dos cabeçalhos "fortify" (da p
 de tela inteira caiu de 1,72 milhão para 714 mil no armv7); e não filtrar o quadro que o RetroArch refaz sem mostrar (partida a dois).
 NEON ficou de fora: o caso comum já é pequeno.
 
+### Água, vidro e degradê ralo (2.6 e 2.7)
+
+O filtro da 2.3 deixava de fora as colunas fortes, a malha sobre cenário e o degradê de um ponto em quatro ou em
+oito. A regra ampliada pega os três e, por decisão do usuário (2026-12-26), mantém **metade** do desenho nas cores
+fortes: o jogo continua com a aparência dele. Só o degradê, de cores próximas, fica liso.
+
+Tempo no GA36, por quadro, medido no aparelho com cinco imagens de jogo e antes do ajuste da metade (cada quadro
+dispõe de 16,7 ms):
+
+| Cena | trechos (2.3 e 2.6) | colunas e malhas (2.7) |
+|---|---|---|
+| comum | 0,3 ms | 0,8 ms |
+| malha | 0,5 ms | 1,1 ms |
+| tubo de vidro | 0,5 ms | 2,6 ms |
+| cachoeira | 0,6 ms | 3,7 ms |
+| água na tela inteira | 0,8 ms | 3,7 ms |
+
+A primeira versão das colunas levava 7 ms na cachoeira; com um bit por ponto, 32 pontos por palavra, caiu para 3,7.
+Em 910 cenas no PC a média foi de 83 µs e o pior caso, 228 µs.
+
 ### Alternância
 
 19,5% dos quadros têm alternância de 16 pontos ou mais. O número é um teto: na revisão dos maiores
@@ -224,6 +244,20 @@ O que resolve o caso de dois quadros está em "Transparência firme", abaixo.
 - **Game Gear:** 17% da amostra não chegou a jogo (parou nos menus) e não entra nos números.
 - A amostra do Neo Geo Pocket monocromático é mínima: o número dele só indica a direção.
 - Resto de rolagem ainda pode contar como piscar, sobretudo em jogo de poucas cores.
+
+## Atari 2600: o objeto que se reveza (tarefa 2.5)
+
+Um jogo com quatro objetos e um só desenho mostra cada um em um quadro de quatro. A regra (D11) segura esse objeto,
+cheio, em todos os quadros. Com cartuchos feitos pelo teste, no PC:
+
+| Cena | sem o efeito | com o efeito |
+|---|---|---|
+| quatro objetos parados | 512 pontos piscam | 0 |
+| quatro objetos que andam um ponto a cada 12 quadros | um dos quatro aceso por vez | pelo menos 464 dos 512 pontos acesos |
+| objetos que se cruzam em alta velocidade | — | até 3 pontos por quadro diferem da mistura |
+
+Custo no PC, por quadro: 496 µs, contra 458 µs só com a mistura e 426 µs sem nada. O objeto que muda de lugar leva
+um ciclo (quatro quadros) para firmar no lugar novo, então a borda dele ainda oscila enquanto anda.
 
 ## Transparência firme: o valor `steady` (tarefa 2.4)
 
@@ -509,7 +543,8 @@ Do mais barato ao mais caro:
    Advance, "double field" do Mega Drive.
 3. Filtro que já existe e pode ser estendido: pontilhado no Master System; com a regra ampliada, CPS-2 e
    Neo Geo.
-4. Filtro novo: mistura seletiva no `fbalpha2012_lume`, para Neo Geo e CPS-2.
+4. Filtro novo: mistura seletiva no `fbalpha2012_lume`, para Neo Geo e CPS-2. **Feito na 2.8**: 13 µs por quadro
+   no PC, numa imagem de 320x224.
 
 ### O que falta
 
