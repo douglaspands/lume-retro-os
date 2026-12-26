@@ -97,6 +97,19 @@ nesses dois. Se ele aprovar, a implementação entra como tarefas novas.
 sempre por invencibilidade ou revezamento de sprites, e a mistura dá contorno duplo na rolagem. No Super
 Nintendo, nenhum quadro de jogo da amostra usou as 512 colunas, e o core já mistura o "pseudo 512".
 
+### D9. O piscar de dois quadros sim, dois não também entra (usuário, 2026-12-26)
+A 1.1 mostrou que misturar só o quadro anterior não junta o piscar A A B B, quase todo o piscar visto no Neo Geo
+Pocket Color e no WonderSwan. A dúvida era quanto a tela original o suavizava; o usuário decidiu que isso não
+importa: se o jogo simula a transparência, ela é entregue. A versão nova mistura com o quadro de dois atrás só
+nos pontos que se repetem a cada quatro quadros, para não deixar rastro no que se move. Fica atrás de uma opção e
+só passa a valer de fábrica depois das fotos (um piscar de aviso, como o do personagem atingido, também fica
+firme) e da medição de FPS (D8). *Alternativa:* média dos quatro últimos quadros; mais simples, com mais rastro.
+
+### D10. Procurar o mesmo truque nos outros sistemas (usuário, 2026-12-26)
+"Se tiver mais filtros nesse cenario eu quero que eles sejam simulados." O medidor da 1.1 roda também nos
+sistemas que ainda não foram olhados: arcade (CPS1, CPS2, Neo Geo), PC Engine, Master System e PlayStation. Só
+entra filtro onde a medição mostrar o truque. O NES e o Super Nintendo seguem como na D6.
+
 ### D7. Partida a dois e save state
 O efeito trabalha numa cópia da imagem e nunca escreve na memória do jogo. No Game Gear o filtro lê o buffer
 de imagem, que não entra no estado; o teste confere que o estado é igual com e sem o efeito.

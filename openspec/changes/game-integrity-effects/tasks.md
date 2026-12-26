@@ -13,13 +13,16 @@ não divide a janela com as provas dele.
 | Nó | Depende de | Recursos | Executor | Modelo | Onda |
 |---|---|---|---|---|---|
 | 1.1 | — | — | AG | opus | 1 |
+| 1.2 | 1.1 | — | AG | opus (a aprovar) | 2 |
 | 2.1 | — | — | AG | sonnet | 1 |
 | 2.2 | — | — | AG | opus | 1 |
 | 2.3 | 1.1, 2.1 | — | AG | opus | 2 |
+| 2.4 | 1.1 | — | AG | opus | 3 |
 | 3.1 | 2.1, 2.2, 2.3 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR | — | 3 |
 | 3.2 | 3.1 | GA36, R36S | PR | — | 4 |
 | 4.1 | 1.1 | USUARIO | PR | — | 2 |
-| 4.2 | 3.2 | GA36, R36S, USUARIO | PR | — | 5 |
+| 3.3 | 2.4, 3.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 5 |
+| 4.2 | 3.2, 3.3 | GA36, R36S, USUARIO | PR | — | 6 |
 
 Modelos aprovados pelo usuário em 2026-12-26.
 
@@ -30,12 +33,16 @@ Modelos aprovados pelo usuário em 2026-12-26.
 2.2 (Atari 2600) ──────────────────────────────────┘
 ```
 
-Caminho crítico: 1.1 → 2.3 → 3.1 → 3.2 → 4.2.
+A 2.4 (piscar de dois em dois quadros) sai da 1.1, corre junto com a 3.1 e a 3.2 e entra no build da 3.3. A 1.2
+só mede; um filtro que ela pedir vira tarefa nova.
+
+Caminho crítico: 1.1 → 2.3 → 3.1 → 3.2 → 3.3 → 4.2.
 
 Ondas:
 - 1: 1.1, 2.1 e 2.2 em paralelo (só PC).
 - 2: 2.3; a 4.1 pode ser respondida enquanto isso.
-- 3 a 5: 3.1, 3.2 e 4.2, um de cada vez.
+- 2 também: 1.2, quando o modelo for aprovado.
+- 3 a 6: 3.1, 3.2, 3.3 e 4.2, um de cada vez; a 2.4 em paralelo com a 3.1 e a 3.2.
 
 A 2.1 e a 2.3 mexem no mesmo core (`genesis-plus-gx`): patches separados, e a 2.3 parte do resultado da 2.1.
 
@@ -46,17 +53,20 @@ Janelas de aparelho:
 ## 1. Medição
 
 - [x] 1.1 Medidor no PC em `tests/effects/` (D5): alternância entre quadros, pontos alternados na linha e modo de 512 colunas, provado com imagens geradas de resultado conhecido; depois, a medição do NES, do Super Nintendo e do Mega Drive com o conjunto de teste, agregada por sistema em `docs/tuning/screen-effects.md`. Verificação: os testes do medidor passam, o relatório traz a parte dos jogos que usa cada truque e nenhum nome de jogo ou caminho aparece nele.
+- [ ] 1.2 Procurar o mesmo truque nos outros sistemas (D10): CPS1, CPS2, Neo Geo, PC Engine, Master System e PlayStation, só com os jogos mais prováveis, com o medidor da 1.1. Verificação: tabela agregada em `docs/tuning/screen-effects.md` e, por sistema, a indicação de filtro ou não.
 
 ## 2. Efeitos
 
 - [ ] 2.1 Game Gear (D2): patch do Genesis Plus GX que limita `lcd_filter` ao Game Gear e aceita a mistura de meio a meio, opção de fábrica ligada, texto em inglês, português e espanhol. Verificação: teste em C com cartucho gerado mostra o sprite alternado como a média; Mega Drive e Master System saem iguais ponto a ponto; estado igual com e sem o efeito; testes dos aports passam.
 - [ ] 2.2 Atari 2600 (D3): patch do Stella que usa a detecção de alternância no modo `auto` para o cartucho fora da tabela. Verificação: teste com cartuchos gerados, um que alterna (liga) e um que não alterna (imagem igual à do `off`); cartucho da tabela continua ligado desde o início; estado igual; custo medido no PC.
 - [ ] 2.3 Mega Drive, Sega CD e 32X (D4): `lume_dither.h` igual no Genesis Plus GX e no PicoDrive, com opção ligada de fábrica e a regra fechada pela 1.1 (7 pontos ou mais, com fase oposta na linha vizinha ou cores próximas). Verificação: teste em C com xadrez, colunas, texto, degradê e borda de tela; ponto fora do padrão não muda; os dois arquivos são idênticos (teste de unidade); estado igual; perfil PGO do `picodrive_lume` conferido; custo por quadro medido no PC, com o pior caso (D8).
+- [ ] 2.4 Piscar de dois quadros sim, dois não (D9): Neo Geo Pocket e Color, WonderSwan, Game Gear e MSX, atrás de uma opção que não é a de fábrica. Verificação: teste em C com A A B B gerado sai firme, o que se move não ganha rastro novo, estado igual com e sem; o medidor mostra o que sobra e o rastro antes e depois; custo no PC; fotos para o usuário.
 
 ## 3. Build e prova
 
 - [ ] 3.1 Merge e build dos dois consoles, com `docs/CATALOG.md` atualizado. Verificação: build sem erro, suíte de unidade inteira passa e os cores abrem nas duas arquiteturas.
 - [ ] 3.2 Prova automática curta nos dois consoles, só com os jogos mais exigentes de cada sistema (D8): Game Gear, Neo Geo Pocket Color, WonderSwan, MSX, ColecoVision, Atari 2600, Mega Drive, Sega CD e 32X com o efeito ligado e desligado. Verificação: velocidade cheia e os mesmos quadros desenhados nos dois casos, sem falha de som a mais, clock médio anotado em `docs/tuning/`; Atari no GA36 medido primeiro.
+- [ ] 3.3 Merge da 2.4, build e a mesma prova da 3.2 nos sistemas dela. Verificação: velocidade cheia com o efeito novo nos dois consoles; se custar quadros, fica desligado e o usuário é avisado.
 
 ## 4. Usuário
 
