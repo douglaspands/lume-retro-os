@@ -22,7 +22,7 @@ Fontes de que os jogos usavam a tela:
 |---|---|---|
 | Atari 2600 | objetos em quadros alternados | [AtariAge](https://forums.atariage.com/topic/195260-multiplexing-and-modern-flat-panel-tvs/); a própria tabela do Stella |
 | Mega Drive | pontos ou colunas alternadas, juntados pelo vídeo composto | [Raster Scroll](https://rasterscroll.com/mdgraphics/graphical-effects/transparency/) |
-| Game Gear | tela lenta | texto da opção do próprio Genesis Plus GX; pedido do usuário |
+| Game Gear | tela lenta; jogos piscavam cores ou sprites contando com ela | [SMS Power](https://www.smspower.org/forums/20164-OpenSourceGameGearScreenReplacementPicoGGLCD); [RetroBat](https://wiki.retrobat.org/systems-and-emulators/supported-game-systems/portable-game-consoles/sega-portable-game-consoles/game-gear) |
 | NES | sprites que piscam para parecer transparentes | [TASVideos](https://tasvideos.org/Forum/Posts/285960) |
 | Super Nintendo | modo de 512 colunas em poucos jogos | [fórum do libretro](https://forums.libretro.com/t/a-better-snes-hi-res-blend-shader/1800) |
 
