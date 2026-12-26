@@ -98,13 +98,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--host")
     ap.add_argument("--core", default="mednafen_ngp_lto_lume")
     ap.add_argument("--games", type=int, default=4, help="games to open (0: all of them)")
+    ap.add_argument("--systems", nargs="+", default=list(SYSTEMS),
+                    help="other systems of one core, with its --core (game-integrity-effects: gamegear)")
     ap.add_argument("--shots", type=Path)
     args = ap.parse_args(argv)
+    NgpCheck.systems = tuple(args.systems)
     c = NgpCheck(args.console, args.host or HOSTS[args.console], args.shots)
     if c.running():
         raise SystemExit(f"{args.console}: a game is open: nothing was done")
     try:
-        for system in SYSTEMS:
+        for system in args.systems:
             c.shortcuts(system)
             c.every_ngp_game(system, args.games, args.core)
     finally:
