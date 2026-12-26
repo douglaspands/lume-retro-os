@@ -1,0 +1,15 @@
+# Lume Retro OS: the "Sharp" picture smoothing in two passes (picture-smoothing D3): the picture
+# doubled without a filter, then the GPU's bilinear. Kept for the comparison on the consoles.
+# The mixed band is half a game pixel wide at any scale, so it equals the one-pass form only at
+# exactly 2x. Every filter is explicit, so video_smooth changes nothing here.
+shaders = "2"
+
+shader0 = "lume-sharp-2pass-double.glsl"
+filter_linear0 = "false"
+wrap_mode0 = "clamp_to_edge"
+scale_type0 = "source"
+scale0 = "2.0"
+
+shader1 = "lume-sharp-2pass-scale.glsl"
+filter_linear1 = "true"
+wrap_mode1 = "clamp_to_edge"
