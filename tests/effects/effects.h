@@ -3,8 +3,8 @@
  *
  * Alternation: a pixel that goes A B A B... for ALT_FRAMES frames. One flash or the edge of
  * something that moves gives A B A once, so it is not enough; and a striped background that
- * scrolls does alternate on a fixed pixel, so a pixel whose neighbourhood is explained by the same
- * small shift in the last two steps is counted apart, as motion.
+ * scrolls does alternate on a fixed pixel, so a pixel whose neighbourhood was near it in the last two
+ * steps is counted apart, as motion. So is a screen that shakes.
  *
  * Pairs: the same with every picture shown twice (A A B B), what a game that thinks at half of the
  * rate gives. Mixing one frame with the one before does not join these.
@@ -21,16 +21,16 @@
 #define MAX_W 720
 #define MAX_H 576
 #define MAX_PIXELS (MAX_W * MAX_H)
-#define RING 5
+#define RING 7
 #define ALT_FRAMES 4		/* times in a row f[n]==f[n-2] && f[n]!=f[n-1]: 6 frames, A B A B A B */
 #define PAIR_FRAMES 8		/* the same for A A B B: 12 frames */
 #define ALT_SMALL 16		/* pixels: less than this is not a sprite */
 #define ALT_SPRITE 64		/* pixels: an 8x8 sprite */
-#define SHIFT 8			/* the largest shift, in pixels a frame, taken as motion */
+#define SHIFT 16		/* the largest shift, in pixels a frame, taken as motion */
 #define MAX_RUN 64		/* the last bar of the histogram: this long or longer */
 
-/* What is above or below the middle of the run: the same two colours in the opposite phase (a
- * chequered area), in the same phase (columns), or something else */
+/* What is above or below the run, along all of it (but for its two ends, from 5 on): the same two
+ * colours in the opposite phase (a chequered area), in the same phase (columns), or something else */
 enum { KIND_CHECKER, KIND_COLUMNS, KIND_ALONE, KINDS };
 /* How different the two colours are, by the sum of the differences of R, G and B (0 to 765) */
 enum { CONTRAST_LOW, CONTRAST_HIGH, CONTRASTS };
@@ -47,6 +47,7 @@ struct counts {
 	uint64_t runs[KINDS][CONTRASTS][MAX_RUN + 1];
 	uint64_t mesh[MAX_RUN + 1];	/* one pixel yes, one no of ONE colour over a picture */
 	uint64_t run_frames_with[MAX_RUN + 1];	/* frames with ALT_SPRITE pixels in runs this long or longer */
+	uint64_t checker_frames_with[MAX_RUN + 1];	/* the same, only the ones of KIND_CHECKER */
 };
 
 struct effects {
@@ -63,28 +64,26 @@ static inline const uint32_t *effects_frame(const struct effects *e, unsigned ba
 	return e->ring[(e->at + RING - back) % RING];
 }
 
-/* Is the block around x,y in `now` the one of `before` moved, and that one the one of `earlier`
- * moved by the same? */
-static bool effects_motion(const struct effects *e, const uint32_t *now, const uint32_t *before,
-			   const uint32_t *earlier, int x, int y)
+/* Is the block around x,y in the picture `now` somewhere near, but not in the same place, in the
+ * picture `step` frames before? */
+static bool effects_moved(const struct effects *e, unsigned now, unsigned step, int x, int y)
 {
-	int dx, dy, bx, by;
+	const uint32_t *f0 = effects_frame(e, now), *f1 = effects_frame(e, now + step);
+	int bx, by, dx, dy, w = e->w, h = e->h;
 
 	for (dy = -SHIFT; dy <= SHIFT; dy++) {
 		for (dx = -SHIFT; dx <= SHIFT; dx++) {
-			unsigned seen = 0;
+			int seen = 0;
 			bool same = dx || dy;
 
 			for (by = y - 2; same && by <= y + 2; by++) {
 				for (bx = x - 3; same && bx <= x + 3; bx++) {
-					int x2 = bx + 2 * dx, y2 = by + 2 * dy;
+					int x1 = bx + dx, y1 = by + dy;
 
-					if (bx < 0 || by < 0 || bx >= (int)e->w || by >= (int)e->h ||
-					    x2 < 0 || y2 < 0 || x2 >= (int)e->w || y2 >= (int)e->h)
+					if (bx < 0 || by < 0 || bx >= w || by >= h || x1 < 0 || y1 < 0 || x1 >= w || y1 >= h)
 						continue;
 					seen++;
-					same = now[by * e->w + bx] == before[(by + dy) * e->w + bx + dx] &&
-					       before[(by + dy) * e->w + bx + dx] == earlier[y2 * e->w + x2];
+					same = f0[by * w + bx] == f1[y1 * w + x1];
 				}
 			}
 			if (same && seen >= 12)		/* what is left of the block in a corner */
@@ -92,6 +91,15 @@ static bool effects_motion(const struct effects *e, const uint32_t *now, const u
 		}
 	}
 	return false;
+}
+
+/* Motion explains the pixel: what is there now was near it before, and so was what was there before.
+ * Asked of two pictures in a row, because where something blinks over a plain background the picture
+ * without it is plain and any shift explains it. The two shifts may differ: a speed of one pixel and a
+ * half is 1, 2, 1, 2, and a screen that shakes goes and comes back. */
+static bool effects_motion(const struct effects *e, unsigned step, int x, int y)
+{
+	return effects_moved(e, 0, step, x, y) && effects_moved(e, step, step, x, y);
 }
 
 static unsigned effects_difference(uint32_t a, uint32_t b)
@@ -104,7 +112,7 @@ static unsigned effects_difference(uint32_t a, uint32_t b)
 static void effects_runs(const uint32_t *p, unsigned w, unsigned h, struct counts *c)
 {
 	static uint16_t start[MAX_PIXELS];	/* 1 + where the run over this pixel starts; 0: none */
-	unsigned x, y, end, n, in_runs[MAX_RUN + 1] = { 0 };
+	unsigned x, y, end, n, in_runs[MAX_RUN + 1] = { 0 }, in_checkers[MAX_RUN + 1] = { 0 };
 
 	memset(start, 0, w * h * sizeof(*start));
 	for (y = 0; y < h; y++) {
@@ -134,7 +142,7 @@ static void effects_runs(const uint32_t *p, unsigned w, unsigned h, struct count
 	}
 	for (y = 0; y < h; y++) {
 		for (x = 0; x < w; x = end) {
-			unsigned length, middle, kind = KIND_ALONE, contrast;
+			unsigned length, kind = KIND_ALONE, contrast;
 			int side;
 
 			end = x + 1;
@@ -143,29 +151,37 @@ static void effects_runs(const uint32_t *p, unsigned w, unsigned h, struct count
 			while (end < w && start[y * w + end] == start[y * w + x])
 				end++;
 			length = end - (start[y * w + x] - 1u);
-			middle = x + (end - x - 1) / 2;		/* never the last: there are 2 or more */
 			for (side = -1; side <= 1; side += 2) {
-				const uint32_t *l = p + y * w + middle, *o = l + side * (int)w;
+				const uint32_t *l = p + y * w, *o = l + side * (int)w;
+				bool opposite = true, same = true;
+				unsigned first = end - length, ends = length >= 5;
 
-				if ((!y && side < 0) || (y == h - 1 && side > 0) ||
-				    !start[(y + side) * w + middle])
+				if ((!y && side < 0) || (y == h - 1 && side > 0))
 					continue;
-				if (o[0] == l[1] && o[1] == l[0])
+				for (n = first + ends; n < end - ends; n++) {
+					opposite = opposite && o[n] == l[first + !((n - first) & 1)];
+					same = same && o[n] == l[n];
+				}
+				if (opposite)
 					kind = KIND_CHECKER;
-				else if (kind != KIND_CHECKER && o[0] == l[0] && o[1] == l[1])
+				else if (kind != KIND_CHECKER && same)
 					kind = KIND_COLUMNS;
 			}
 			contrast = effects_difference(p[y * w + x], p[y * w + x + 1]);
 			length = length > MAX_RUN ? MAX_RUN : length;
 			c->runs[kind][contrast >= CONTRAST_LIMIT][length]++;
-			for (n = 3; n <= length; n++)
+			for (n = 3; n <= length; n++) {
 				in_runs[n] += end - x;
+				in_checkers[n] += kind == KIND_CHECKER ? end - x : 0;
+			}
 		}
 	}
 	c->run_frames++;
 	c->run_pixels_read += w * h;
-	for (n = 3; n <= MAX_RUN; n++)
+	for (n = 3; n <= MAX_RUN; n++) {
 		c->run_frames_with[n] += in_runs[n] >= ALT_SPRITE;
+		c->checker_frames_with[n] += in_checkers[n] >= ALT_SPRITE;
+	}
 }
 
 /* Forget the frames before: the size changed, or the game jumped */
@@ -210,10 +226,10 @@ static void effects_add(struct effects *e, const uint32_t *pixels, unsigned w, u
 		e->alt[n] = now ? e->alt[n] + (e->alt[n] < 255) : 0;
 		e->pair[n] = two ? e->pair[n] + (e->pair[n] < 255) : 0;
 		if (e->alt[n] >= ALT_FRAMES) {
-			is_alt = !effects_motion(e, f0, f1, f2, n % w, n / w);
+			is_alt = !effects_motion(e, 1, n % w, n / w);
 			alt += is_alt;
 			motion += !is_alt;
-		} else if (e->pair[n] >= PAIR_FRAMES && !effects_motion(e, f0, f2, f4, n % w, n / w)) {
+		} else if (e->pair[n] >= PAIR_FRAMES && !effects_motion(e, 2, n % w, n / w)) {
 			pair++;
 		}
 		if (e->valid >= 2 && f0[n] != f1[n]) {

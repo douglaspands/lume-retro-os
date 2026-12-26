@@ -3,10 +3,15 @@
  *   effects_host <core> <game> <output prefix> <seed> <frames> [option=value]...
  *
  * The player: Start, A and B until the picture answers to the pad, then a player that prefers to
- * walk right, jumps and fires. Every SEGMENT frames the host tries the pad on a copy of the state
- * (left against right): when the pictures differ, the segment counts as "play", else as "other"
+ * walk right, jumps and fires. Every SEGMENT frames of play, and after every button of the titles,
+ * the host tries the pad on a copy of the state (left against right): when the pictures differ, the
+ * next frames count as "play", else as "other"
  * (titles, stories, attract mode, black screens). A menu that answers to left and right also passes,
- * so the pictures saved on the way have to be looked at.
+ * so the pictures saved on the way have to be looked at. For a game that does not get into play:
+ * player.script=START,-,A,... (one button every PRESS frames, first of all), player.mash=... (the
+ * buttons of the titles), player.keys=... (the ones of play), player.hold=<button> and
+ * player.blind=1 (never try on a copy of the state: after the script it is all "play").
+ * player.start=0: no Start in play when the pad changes little, which may be a menu.
  *
  * Writes <prefix>.json and some pictures (PPM): <prefix>-pNNNNNN or -oNNNNNN every SNAPSHOT frames
  * (play or other), -alt1, -alt2 (the two frames of the largest alternation that is not a flash) and
@@ -43,7 +48,10 @@ static struct {
 } core;
 
 #define SEGMENT 300
+#define PRESS 40
 #define TRY_FRAMES 45
+#define ANSWER 100		/* pixels that depend on the pad: less than half of a small sprite is chance */
+#define SMALL_ANSWER 1200
 #define SNAPSHOT 1200
 #define RUNS_EVERY 20
 #define PAD(name) (1u << RETRO_DEVICE_ID_JOYPAD_##name)
@@ -168,7 +176,7 @@ static void picture(const char *prefix, const uint32_t *p, unsigned w, unsigned 
 }
 
 /* Does the picture depend on the pad? Tried on a copy of the state, which comes back at the end. */
-static bool answers(void)
+static unsigned answers(void)
 {
 	static uint32_t kept[MAX_PIXELS];
 	unsigned n, w = shown_w, h = shown_h, before = pad, differ = 0;
@@ -179,7 +187,7 @@ static bool answers(void)
 	memcpy(kept, shown, sizeof(kept));
 	if (!state || !size || !core.serialize(state, size)) {
 		free(state);
-		return false;
+		return 0;
 	}
 	pad = PAD(RIGHT);
 	for (n = 0; n < TRY_FRAMES; n++)
@@ -199,17 +207,64 @@ static bool answers(void)
 	shown_w = w;
 	shown_h = h;
 	pad = before;
-	return differ > w * h / 200;
+	return differ;
+}
+
+/* The value of an option of the player, "player.<name>=...", or the default */
+static const char *player_option(const char *name, const char *value)
+{
+	size_t length = strlen(name);
+	int n;
+
+	for (n = 0; n < option_count; n++)
+		if (!strncmp(options[n], "player.", 7) && !strncmp(options[n] + 7, name, length) &&
+		    options[n][7 + length] == '=')
+			value = options[n] + 8 + length;
+	return value;
+}
+
+/* The next button of a list "START,A,B"; *list goes to the one after it. "-" is no button. */
+static unsigned next_button(const char **list)
+{
+	static const struct { const char *name; unsigned bit; } buttons[] = {
+		{ "START", PAD(START) }, { "SELECT", PAD(SELECT) }, { "A", PAD(A) }, { "B", PAD(B) },
+		{ "X", PAD(X) }, { "Y", PAD(Y) }, { "L", PAD(L) }, { "R", PAD(R) }, { "UP", PAD(UP) },
+		{ "DOWN", PAD(DOWN) }, { "LEFT", PAD(LEFT) }, { "RIGHT", PAD(RIGHT) }, { "-", 0 },
+	};
+	size_t length = strcspn(*list, ","), n;
+	unsigned bit = 0;
+
+	for (n = 0; n < sizeof(buttons) / sizeof(*buttons); n++)
+		if (strlen(buttons[n].name) == length && !strncmp(buttons[n].name, *list, length))
+			bit = buttons[n].bit;
+	*list += length + ((*list)[length] == ',');
+	return bit;
+}
+
+static unsigned mash[16], keys[16], mash_count, key_count, hold;
+static const char *script;
+
+static void read_player(void)
+{
+	const char *list = player_option("mash", "START,B,START,A,START,Y");
+
+	while (*list && mash_count < 16)
+		mash[mash_count++] = next_button(&list);
+	list = player_option("keys", "A,B,Y,X,B,Y,-,-");
+	while (*list && key_count < 16)
+		keys[key_count++] = next_button(&list);
+	list = player_option("hold", "-");
+	hold = next_button(&list);
+	script = player_option("script", "");
 }
 
 static void press(int phase, unsigned frame)
 {
-	static unsigned way, action;
+	static unsigned way, action, at;
 
 	if (phase == OTHER) {
-		static const unsigned turn[] = { PAD(START), PAD(B), PAD(START), PAD(A), PAD(START), PAD(Y) };
-
-		pad = frame % 40 < 6 ? turn[frame / 40 % 6] : 0;
+		at += frame == 0;
+		pad = frame < 6 ? mash[at % mash_count] : 0;
 		return;
 	}
 	if (frame % 24 == 0) {
@@ -218,12 +273,9 @@ static void press(int phase, unsigned frame)
 		way = n < 11 ? PAD(RIGHT) : n < 14 ? PAD(LEFT) : n < 16 ? PAD(UP) :
 		      n < 18 ? PAD(DOWN) : n < 19 ? PAD(RIGHT) | PAD(UP) : 0;
 	}
-	if (frame % 8 == 0) {
-		static const unsigned buttons[] = { PAD(A), PAD(B), PAD(Y), PAD(X), PAD(B), PAD(Y), 0, 0 };
-
-		action = buttons[roll(8)];
-	}
-	pad = way | (frame % 8 < 6 ? action : 0);
+	if (frame % 8 == 0)
+		action = keys[roll(key_count)];
+	pad = way | hold | (frame % 8 < 6 ? action : 0);
 }
 
 static void write_histogram(FILE *f, const uint64_t *bars)
@@ -270,6 +322,8 @@ static void write_json(const char *prefix, unsigned seed)
 		write_histogram(f, c->mesh);
 		fputs(",\n\"run_frames_with\": ", f);
 		write_histogram(f, c->run_frames_with);
+		fputs(",\n\"checker_frames_with\": ", f);
+		write_histogram(f, c->checker_frames_with);
 		fputs("}", f);
 	}
 	fputs("}\n", f);
@@ -279,8 +333,9 @@ static void write_json(const char *prefix, unsigned seed)
 int main(int argc, char **argv)
 {
 	struct retro_game_info game = { NULL, NULL, 0, NULL };
-	unsigned n, seed, frames;
+	unsigned n, seed, frames, next = 0, since = 0, script_button = 0;
 	int phase = OTHER;
+	bool try_start = false, blind, start_in_play;
 	unsigned (*probe)(void);
 	const char *prefix;
 	void *handle, *data;
@@ -306,6 +361,9 @@ int main(int argc, char **argv)
 	options = argv + 6;
 	option_count = argc - 6;
 	noise = seed * 2654435761u | 1;
+	read_player();
+	blind = *player_option("blind", "0") == '1';
+	start_in_play = *player_option("start", "1") == '1';
 
 	f = fopen(argv[2], "rb");
 	if (!f || fseek(f, 0, SEEK_END) || (size = ftell(f)) <= 0)
@@ -333,9 +391,28 @@ int main(int argc, char **argv)
 	core.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
 
 	for (n = 0; n < frames; n++) {
-		if (n && n % SEGMENT == 0)
-			phase = answers() ? PLAY : OTHER;
-		press(phase, n);
+		if (n >= next && *script) {
+			/* the way in that this game asks for: one button after the other, untried */
+			script_button = next_button(&script);
+			next = n + PRESS;
+			since = n;
+		} else if (n >= next) {
+			/* after every button of the titles: a Start more would pause the game that began */
+			unsigned differ = !n ? 0 : blind ? shown_w * shown_h : answers();
+
+			script_button = 0;
+			phase = differ >= ANSWER ? PLAY : OTHER;
+			/* so small a change may be the cursor of a menu: sometimes try to go on */
+			try_start = phase == PLAY && differ < SMALL_ANSWER && roll(4) == 0 && start_in_play;
+			next = n + (phase == PLAY && !try_start ? SEGMENT : PRESS);
+			since = n;
+		}
+		if (script_button || *script)
+			pad = n - since < 6 ? script_button : 0;
+		else if (try_start)
+			pad = n - since < 6 ? PAD(START) : 0;
+		else
+			press(phase, n - since);
 		core.run();
 		if (!shown_w)
 			continue;

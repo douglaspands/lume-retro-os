@@ -18,6 +18,7 @@ def phase(frames, **values):
             counts[f"{kind}_{contrast}"] = [0] * BARS
     counts["mesh"] = [0] * BARS
     counts["run_frames_with"] = [0] * BARS
+    counts["checker_frames_with"] = [0] * BARS
     counts.update(values)
     return counts
 
@@ -85,3 +86,20 @@ def test_half_and_pairs():
     wide[:, 0::2] = 200
     assert (report.pair_average(wide) == 100).all()
     assert report.pair_average(wide).shape == wide.shape
+
+
+def test_text_runs():
+    glyphs = np.zeros((128, 2, 8), np.uint8)
+    glyphs[ord("M"), 0] = [1, 0, 1, 0, 1, 0, 1, 0]
+    assert report.text_runs(glyphs, "MM") == [(17, False)]    # and the plain pixel before it
+    glyphs[ord("M"), 1] = [0, 1, 0, 1, 0, 1, 0, 1]
+    assert [checker for _, checker in report.text_runs(glyphs, "MM")] == [True, True]
+
+
+def test_a_checker_needs_the_whole_run():
+    line = np.array([1, 2, 1, 2, 1, 2, 1])
+    assert report.is_checker(np.array([line, 3 - line]), 0, 0, 7)
+    broken = 3 - line
+    broken[1] = 2
+    assert not report.is_checker(np.array([line, broken]), 0, 0, 7)
+    assert not report.is_checker(np.array([line, line]), 0, 0, 7)

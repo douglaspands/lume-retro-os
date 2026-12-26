@@ -95,6 +95,22 @@ static void test_alternation(void)
 	check(!c.alt_px && c.motion_px > (uint64_t)settled * W * H * 9 / 10,
 	      "stripes that scroll one pixel a frame are motion");
 
+	/* tiles of 3 pixels at one pixel and a half a frame: 1, 2, 1, 2 */
+	restart();
+	for (n = 0; n < FRAMES; n++) {
+		for (unsigned i = 0; i < W * H; i++)
+			frame[i] = (i % W + n * 3 / 2) % 3 ? BLUE : WHITE;
+		add(false);
+	}
+	check(!c.alt_px && c.motion_px, "tiles that scroll one pixel and a half a frame are motion");
+
+	restart();
+	for (n = 0; n < FRAMES; n++) {
+		draw_scenery(0, n & 1 ? 2 : 0);
+		add(false);
+	}
+	check(c.alt_px < c.motion_px / 100, "a screen that shakes is motion");
+
 	restart();
 	for (n = 0; n < FRAMES; n++) {
 		draw_scenery(0, 0);
@@ -106,6 +122,15 @@ static void test_alternation(void)
 	check(c.alt_px == 256 * settled, "a 16x16 sprite, one frame yes, one no: every pixel, every frame");
 	check(c.alt_frames_sprite == settled && !c.alt_frames_flash, "and every frame of it has a sprite that alternates");
 	check(!c.moved_px || c.moved_px == 256 * (ALT_FRAMES), "and nothing else moved");
+
+	restart();
+	for (n = 0; n < FRAMES; n++) {
+		box(0, 0, W, H, BLUE);
+		if (n & 1)
+			box(100, 80, 16, 16, WHITE);
+		add(false);
+	}
+	check(c.alt_px == 256 * settled && !c.motion_px, "and over a plain background too");
 
 	restart();
 	for (n = 0; n < FRAMES; n++) {
@@ -230,6 +255,10 @@ static void test_runs(void)
 	/* 1010101 0 1010101 0 ...: four letters of 7 columns with one column between them */
 	check(runs_of(KIND_ALONE, 33) + runs_of(KIND_COLUMNS, 33) == 1,
 	      "letters M of 7 columns side by side join in one long run");
+
+	/* the letter alone: its lines are not a chequered area, though they touch it here and there */
+	check(!runs_of(KIND_CHECKER, 5) && !runs_of(KIND_CHECKER, 7) && !runs_of(KIND_CHECKER, 9) &&
+	      !runs_of(KIND_CHECKER, 33), "and letters M are not taken for a chequered area");
 
 	restart();
 	box(0, 0, W, H, BLUE);

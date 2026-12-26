@@ -2,10 +2,13 @@
 
     report.py table <out>                      the numbers of each system, no game apart
     report.py sheet <out>/<system> <png>       one line of pictures a game: did it get into play?
-    report.py runs <out>/<system> <png> <shortest> <longest>
-                                               the A B A B runs of that length, enlarged
+    report.py runs <out>/<system> <png> <shortest> <longest> [text|checker]
+                                               the A B A B runs of that length, enlarged; only the
+                                               ones of far colours, without or with the opposite
+                                               phase above or below
     report.py mix <alt1.ppm> <alt2.ppm> <png>  the two frames and half of each
     report.py pair <wide.ppm> <png>            512 columns and the average of each pair
+    report.py fonts <text> <font.psf.gz>...    the A B A B runs of a text in fonts of 8 columns
 
 The table names no game and gives shares, not how many games were measured. The pictures are
 private: they stay in cache/.
@@ -13,6 +16,7 @@ private: they stay in cache/.
 
 from __future__ import annotations
 
+import gzip
 import json
 import sys
 from pathlib import Path
@@ -22,7 +26,7 @@ from PIL import Image, ImageDraw
 
 KINDS = ("checker", "columns", "alone")
 CONTRASTS = ("low", "high")
-LENGTHS = (3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 24, 32, 64)
+LENGTHS = (3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 18, 24, 32, 64)
 # A game "uses" a trick when it is on the screen in this part of the frames of play
 USES = (0.01, 0.05, 0.20)
 
@@ -96,16 +100,18 @@ def summary(folder: Path) -> list[str]:
         uses = ", ".join(f"{using(limit, 'alt_frames_sprite', least):.0%} (>={least:.0%})" for least in USES)
         out.append(f"without the limit, alternation of 64 pixels: games: {uses}")
     out.append("runs of a line, in play:")
-    out.append("| from | checker | columns | alone | high contrast | pixels kept | games with it in 1% of the frames |")
-    out.append("|---|---|---|---|---|---|---|")
-    pixels = run_pixels(games, 3)
+    out.append("| from | checker | columns | alone | high contrast | pixels kept | pixels of checkers kept | games with it in 5% of the frames | games with checkers in 5% |")
+    out.append("|---|---|---|---|---|---|---|---|---|")
+    pixels, checkers = run_pixels(games, 3), run_pixels(games, 3, ("checker",))
     for n in LENGTHS:
         every = runs_from(games, n)
         kinds = " | ".join(f"{share(runs_from(games, n, (k,)), every):.0%}" for k in KINDS)
-        with_it = share(sum(share(g["play"]["run_frames_with"][n], g["play"]["run_frames"]) >= 0.01
-                            for g in games), len(games))
+        with_it, with_checkers = (
+            share(sum(share(g["play"][key][n], g["play"]["run_frames"]) >= 0.05 for g in games), len(games))
+            for key in ("run_frames_with", "checker_frames_with"))
         out.append(f"| {n} | {kinds} | {share(runs_from(games, n, contrasts=('high',)), every):.0%} | "
-                   f"{share(run_pixels(games, n), pixels):.1%} | {with_it:.0%} |")
+                   f"{share(run_pixels(games, n), pixels):.1%} | "
+                   f"{share(run_pixels(games, n, ('checker',)), checkers):.1%} | {with_it:.0%} | {with_checkers:.0%} |")
     mesh = sum(n * sum(g["play"]["mesh"][n] for g in games) for n in range(7, 65))
     out.append(f"one colour over a picture, pixels against the ones of A B A B runs from 7: "
                f"{share(mesh, run_pixels(games, 7)):.0%}")
@@ -161,8 +167,24 @@ def sheet(folder: Path, out: Path, columns: int = 12) -> None:
     image.save(out)
 
 
-def run_crops(folder: Path, out: Path, shortest: int, longest: int, columns: int = 12, rows: int = 10) -> None:
-    """Different places with a run of that length, a few of each picture, 40x20 pixels each."""
+def is_checker(colours: np.ndarray, y: int, start: int, length: int) -> bool:
+    """The line above or the one below has the opposite phase along the run (but for its ends, from 5 on)."""
+    ends = 1 if length >= 5 else 0
+    first, last = start + ends, start + length - ends
+    a, b = colours[y, start], colours[y, start + 1]
+    opposite = np.where((np.arange(first, last) - start) % 2, a, b)
+    return any(0 <= o < len(colours) and (colours[o, first:last] == opposite).all() for o in (y - 1, y + 1))
+
+
+def is_high_contrast(picture: np.ndarray, y: int, start: int) -> bool:
+    return int(np.abs(picture[y, start].astype(int) - picture[y, start + 1]).sum()) >= 192
+
+
+def run_crops(folder: Path, out: Path, shortest: int, longest: int, only: str = "",
+              columns: int = 12, rows: int = 10) -> None:
+    """Different places with a run of that length, a few of each picture, 40x20 pixels each. `only`:
+    "text", what letters may give (colours far apart, no opposite phase above or below), or "checker",
+    colours far apart with the opposite phase."""
     found: list[tuple[np.ndarray, int, str]] = []
     seen = set()
     for path in sorted(folder.glob("*-s*-[op]*.ppm"), key=lambda p: (p.stem[-6:], p.name)):
@@ -172,6 +194,9 @@ def run_crops(folder: Path, out: Path, shortest: int, longest: int, columns: int
         for y in range(0, colours.shape[0]):
             for start, length in line_runs(colours[y]):
                 if not shortest <= length <= longest or taken >= 3:
+                    continue
+                if only and not (is_high_contrast(picture, y, start) and
+                                 is_checker(colours, y, start, length) == (only == "checker")):
                     continue
                 key = (path.name[:3], colours[y, start:start + length + 3].tobytes())
                 if key in seen:
@@ -191,6 +216,49 @@ def run_crops(folder: Path, out: Path, shortest: int, longest: int, columns: int
     image.save(out)
 
 
+def read_psf(path: Path) -> np.ndarray | None:
+    """The first 128 glyphs of a console font 8 pixels wide, as [glyph, line, column] of 0 and 1."""
+    data = gzip.decompress(path.read_bytes())
+    if data[:2] == b"\x36\x04":
+        height, start = data[3], 4
+    elif data[:4] == b"\x72\xb5\x4a\x86":
+        start, height, width = (int.from_bytes(data[at:at + 4], "little") for at in (8, 24, 28))
+        if width != 8:
+            return None
+    elif len(data) == 2048:
+        height, start = 8, 0
+    else:
+        return None
+    glyphs = np.frombuffer(data[start:start + 128 * height], np.uint8).reshape(128, height)
+    return np.unpackbits(glyphs, axis=1).reshape(128, height, 8)
+
+
+def text_runs(glyphs: np.ndarray, text: str, columns: int = 40) -> list[tuple[int, bool]]:
+    """(length, chequered) of the A B A B runs of a text written in lines of 40 letters."""
+    codes = np.array([ord(c) for c in " ".join(text.split()) if 32 <= ord(c) < 127])
+    runs = []
+    for at in range(0, len(codes), columns):
+        page = np.pad(np.concatenate(glyphs[codes[at:at + columns]], axis=1), 1)
+        for y, line in enumerate(page):
+            runs += [(length, is_checker(page, y, start, length)) for start, length in line_runs(line)]
+    return runs
+
+
+def fonts(text: str, paths: list[Path]) -> list[str]:
+    """How long the runs of plain text get, in every font given."""
+    out = ["| from | runs in 1000 letters, mean of the fonts | worst font | chequered, mean | chequered, worst |",
+           "|---|---|---|---|---|"]
+    letters = len(" ".join(text.split()))
+    every = [text_runs(g, text) for g in map(read_psf, paths) if g is not None]
+    for n in LENGTHS[:9]:
+        rates = [1000 * sum(length >= n for length, _ in runs) / letters for runs in every]
+        checkers = [1000 * sum(length >= n and checker for length, checker in runs) / letters for runs in every]
+        out.append(f"| {n} | {np.mean(rates):.2f} | {max(rates):.2f} | {np.mean(checkers):.2f} | {max(checkers):.2f} |")
+    longest = max(length for runs in every for length, _ in runs)
+    out.append(f"the longest run: {longest}; fonts: {len(every)}")
+    return out
+
+
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
         print(__doc__)
@@ -202,13 +270,17 @@ def main(argv: list[str]) -> int:
     elif command == "sheet":
         sheet(first, Path(argv[2]))
     elif command == "runs":
-        run_crops(first, Path(argv[2]), int(argv[3]), int(argv[4]))
+        run_crops(first, Path(argv[2]), int(argv[3]), int(argv[4]), *argv[5:6])
     elif command == "mix":
         a, b = read_picture(first), read_picture(Path(argv[2]))
         side_by_side([a, b, half(a, b)], Path(argv[3]))
     elif command == "pair":
         wide = read_picture(first)
         side_by_side([wide, pair_average(wide)], Path(argv[2]), 1 if wide.shape[0] > 300 else 2)
+    elif command == "fonts":
+        text = first.read_text()
+        for name, words in (("as written", text), ("capitals", text.upper())):
+            print(name, *fonts(words, [Path(p) for p in argv[2:]]), sep="\n", end="\n\n")
     else:
         print(__doc__)
         return 2
