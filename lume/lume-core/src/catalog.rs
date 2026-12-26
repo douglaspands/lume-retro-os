@@ -185,28 +185,36 @@ pub struct System {
     /// square pixels, the picture keeps its own shape (handhelds, ports)
     #[serde(default)]
     pub screen_aspect: Option<String>,
+    /// the BIOS the system takes, in the catalog's order
+    #[serde(default)]
+    pub bios: Vec<Bios>,
     /// BIOS files of the folder itself (neogeo.zip in roms/neogeo/): not games
     #[serde(skip)]
     pub folder_bios: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
-struct RawBios {
-    files: Vec<String>,
-}
+/// Archive extensions: never a game type of a `bios` item (lume_tool.catalog.ARCHIVES).
+pub const ARCHIVES: [&str; 2] = ["zip", "7z"];
 
-#[derive(Debug, Deserialize)]
-struct RawSystem {
-    #[serde(flatten)]
-    system: System,
+/// One `bios` item of a system: any one of its `files` satisfies it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Bios {
+    pub files: Vec<String>,
     #[serde(default)]
-    bios: Vec<RawBios>,
+    pub required: bool,
+    /// the game types that need it (msx-core D6); empty = nothing is checked before a launch
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    /// alternative groups: the items of one set are needed together and one complete set is
+    /// enough (MSX2+, MSX2 or MSX); items without a set are all needed
+    #[serde(default)]
+    pub set: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct RawCatalog {
     schema: u32,
-    systems: Vec<RawSystem>,
+    systems: Vec<System>,
     cores: BTreeMap<String, Core>,
     #[serde(default)]
     runner_links: BTreeMap<String, Vec<LinkMode>>,
@@ -258,6 +266,37 @@ impl System {
         let (w, h) = self.screen_aspect.as_deref()?.split_once(':')?;
         let (w, h): (u32, u32) = (w.parse().ok()?, h.parse().ok()?);
         ((1..=100).contains(&w) && (1..=100).contains(&h)).then_some((w, h))
+    }
+
+    /// The BIOS files a game of type `ext` lacks in all of `bios_dirs` (msx-core D6); an empty
+    /// list = it can open. Only required items that name `ext` count. With alternative sets and
+    /// none complete, the files of the first set (the preferred one) are listed.
+    ///
+    /// `None` for an archive (`ARCHIVES`): it is not a game type and says nothing about the
+    /// BIOS; ask again with the extension of the game inside it.
+    pub fn missing_bios(&self, ext: &str, bios_dirs: &[PathBuf]) -> Option<Vec<String>> {
+        let ext = ext.to_lowercase();
+        if ARCHIVES.contains(&ext.as_str()) {
+            return None;
+        }
+        let needed: Vec<&Bios> = self.bios.iter().filter(|b| b.required && b.extensions.iter().any(|e| *e == ext)).collect();
+        let missing = |set: Option<&str>| -> Vec<String> {
+            needed
+                .iter()
+                .filter(|b| b.set.as_deref() == set)
+                .filter(|b| !b.files.iter().any(|f| bios_dirs.iter().any(|d| d.join(f).is_file())))
+                // any one of the files would do: name the first
+                .filter_map(|b| b.files.first().cloned())
+                .collect()
+        };
+        let mut out = missing(None);
+        let sets: Vec<&str> = needed.iter().filter_map(|b| b.set.as_deref()).collect();
+        if let Some(first) = sets.first() {
+            if sets.iter().all(|s| !missing(Some(s)).is_empty()) {
+                out.extend(missing(Some(first)));
+            }
+        }
+        Some(out)
     }
 
     /// Default libretro core on `arch`.
@@ -313,10 +352,9 @@ impl Catalog {
         let systems = raw
             .systems
             .into_iter()
-            .map(|r| {
-                let mut s = r.system;
+            .map(|mut s| {
                 // BIOS listed for a system and found in its own folder (neogeo.zip)
-                s.folder_bios = r
+                s.folder_bios = s
                     .bios
                     .iter()
                     .flat_map(|b| b.files.iter())
@@ -442,6 +480,7 @@ impl Catalog {
                 romset: None,
                 scan_depth: None,
                 screen_aspect: None,
+                bios: Vec::new(),
                 folder_bios: Vec::new(),
             });
         }
@@ -713,6 +752,82 @@ mod tests {
         assert!(!nes.accepts("notes.txt"));
         assert!(!nes.accepts("._Game.nes"));
         assert!(!nes.accepts("noext"));
+    }
+
+    #[test]
+    fn msx_is_one_system_on_the_bluemsx_core() {
+        let cat = image_catalog();
+        let msx = cat.system("msx").unwrap();
+        assert_eq!((msx.name.as_str(), msx.abbr.as_str()), ("MSX", "MSX"));
+        assert_eq!(msx.extensions, ["rom", "mx1", "mx2", "dsk", "cas", "m3u", "zip", "7z"]);
+        assert!(msx.accepts("game.zip") && msx.accepts("game.7z"));
+        for arch in ["armv7", "aarch64"] {
+            assert_eq!(msx.emulators(arch), vec![Emulator::libretro("bluemsx_lume")]);
+        }
+        assert!(msx.accepts("Game.DSK") && msx.accepts("game.rom"));
+        assert!(msx.folder_bios.is_empty());
+    }
+
+    #[test]
+    fn msx_disk_and_tape_need_one_complete_original_bios() {
+        let cat = image_catalog();
+        let msx = cat.system("msx").unwrap();
+        let d = crate::testdir::TestDir::create("lume-catalog-msx-bios");
+        let sub = d.join("Machines/Shared Roms");
+        std::fs::create_dir_all(&sub).unwrap();
+        let dirs = [d.to_path_buf(), sub.clone()];
+        let missing = |ext: &str, dirs: &[PathBuf]| msx.missing_bios(ext, dirs).unwrap();
+        // cartridges open with the free C-BIOS
+        for ext in ["rom", "mx1", "mx2"] {
+            assert!(missing(ext, &dirs).is_empty(), "{ext}");
+        }
+        // an archive answers nothing: the type is that of the file inside
+        for ext in ["zip", "7z", "ZIP"] {
+            assert_eq!(msx.missing_bios(ext, &dirs), None, "{ext}");
+        }
+        // nothing on the card: the files of the preferred generation
+        assert_eq!(missing("dsk", &dirs), ["MSX2P.rom", "MSX2PEXT.rom", "PANASONICDISK.rom"]);
+        assert_eq!(missing("M3U", &dirs), missing("dsk", &dirs));
+        assert_eq!(missing("cas", &dirs), ["MSX2P.rom", "MSX2PEXT.rom"]);
+        let put = |dir: &Path, name: &str| std::fs::write(dir.join(name), [0u8; 16]).unwrap();
+        // files of two generations do not make one
+        put(&d, "MSX2P.rom");
+        put(&d, "MSX2EXT.rom");
+        assert_eq!(missing("cas", &dirs), ["MSX2PEXT.rom"]);
+        // a complete MSX2 is enough, loose or in the blueMSX folder
+        put(&sub, "MSX2.rom");
+        assert!(missing("cas", &dirs).is_empty());
+        // no set is complete for a disk yet: the preferred one's files
+        assert_eq!(missing("dsk", &dirs), ["MSX2PEXT.rom", "PANASONICDISK.rom"]);
+        put(&sub, "PHILIPSDISK.rom");
+        assert!(missing("dsk", &dirs).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+
+        // MSX alone
+        let d = crate::testdir::TestDir::create("lume-catalog-msx1-bios");
+        let dirs = [d.to_path_buf()];
+        put(&d, "MSX.rom");
+        assert!(missing("cas", &dirs).is_empty());
+        assert!(!missing("dsk", &dirs).is_empty());
+        put(&d, "PHILIPSDISK.rom");
+        assert!(missing("dsk", &dirs).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn bios_without_extensions_is_not_checked_before_a_launch() {
+        let cat = image_catalog();
+        let none = [PathBuf::from("/nonexistent")];
+        for s in cat.systems.iter().filter(|s| s.id != "msx") {
+            assert!(s.bios.iter().all(|b| b.extensions.is_empty() && b.set.is_none()), "{}", s.id);
+            for ext in &s.extensions {
+                assert!(s.missing_bios(ext, &none).unwrap_or_default().is_empty(), "{} {ext}", s.id);
+            }
+        }
+        // the other readings of `bios` stay as before
+        let neo = cat.system("neogeo").unwrap();
+        assert_eq!(neo.folder_bios, ["neogeo.zip"]);
+        assert_eq!(cat.system("segacd").unwrap().bios[0].files.len(), 3);
     }
 
     #[test]

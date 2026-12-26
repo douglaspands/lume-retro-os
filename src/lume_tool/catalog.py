@@ -36,6 +36,14 @@ LIBRETRO_RUNNER = "retroarch"
 # System fields that may be absent: scan_depth (default 8) and screen_aspect (absent = square
 # pixels; "4:3" on the TV consoles, used to draw the save state pictures)
 OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect"}
+# A `bios` item of a system: any one of its `files` satisfies it. Optional (msx-core D5, D6):
+# `extensions`, the game types that need it (the launcher checks before opening them; without it
+# nothing is checked), and `set`, for alternative groups: the items of one set are needed
+# together, one complete set is enough (MSX2+, MSX2 or MSX); items without `set` are all needed.
+BIOS_FIELDS = {"files", "required", "note"}
+BIOS_OPTIONAL = {"extensions", "set"}
+# Archive extensions: not a game type (lume-core catalog.rs ARCHIVES)
+ARCHIVES = {"zip", "7z"}
 _ASPECT = re.compile(r"^([0-9]{1,3}):([0-9]{1,3})$")
 # Link modes of a core (lume-link D5): `link` in a core entry, a list of modes
 LINK_HOWS = {"input", "netpacket", "core_options"}
@@ -227,8 +235,7 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
                 errs.append(f"{sid}: unknown architecture in core_by_arch")
         errs += _validate_emulators(sid, s["emulators"], runners, cores)
         for b in s["bios"]:
-            if set(b) != {"files", "required", "note"} or not b["files"]:
-                errs.append(f"{sid}: malformed bios")
+            errs += _bios_errors(sid, b, s["extensions"])
         romset = s["romset"]
         if romset is not None and (not isinstance(romset, str) or not romset.strip()):
             errs.append(f"{sid}: romset must be null or a non-empty text")
@@ -245,6 +252,22 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
                      and name in core_refs(s)}
             errs += link_errors(name, c["link"], users)
     errs += _runner_links_errors(cat.get("runner_links", {}), systems, runners, cores)
+    return errs
+
+
+def _bios_errors(sid: str, b: dict, extensions: list) -> list[str]:
+    """Errors of one `bios` item of a system (see BIOS_FIELDS)."""
+    if not BIOS_FIELDS <= set(b) <= BIOS_FIELDS | BIOS_OPTIONAL or not b["files"]:
+        return [f"{sid}: malformed bios"]
+    errs = []
+    if "extensions" in b:
+        exts = b["extensions"]
+        if (not isinstance(exts, list) or not exts or not all(isinstance(e, str) for e in exts)
+                or len(set(exts)) != len(exts) or not set(exts) <= set(extensions) - ARCHIVES):
+            errs.append(f"{sid}: bios extensions must be a list of game types of the system "
+                        "(never an archive: the type is that of the file inside)")
+    if "set" in b and (not isinstance(b["set"], str) or not b["set"].strip() or "extensions" not in b):
+        errs.append(f"{sid}: bios set must be a name, on an item with extensions")
     return errs
 
 
