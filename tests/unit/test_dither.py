@@ -61,10 +61,12 @@ def test_on_by_default_with_text_in_three_languages(aport):
 
 def test_picodrive_edits_keep_the_profile():
     # GCC finds the profile of a static function by its line and drops the one of a function whose
-    # flow changed: libretro.c gets one line for each line it loses, and no branch in retro_run
+    # flow changed: libretro.c gets one line for each line it loses, and retro_run keeps its flow
     part = _files(_patch("libretro-picodrive"))["platform/libretro/libretro.c"]
     hunks = re.findall(r"^@@ -(\d+),(\d+) \+(\d+),(\d+) @@", part, re.M)
     assert hunks and all(old == new and a == b for old, a, new, b in hunks)
     added = [line[1:].strip() for line in part.split("\n") if re.match(r"\+(?!\+\+)", line)]
-    assert len(added) == 3 and not any(re.match(r"(if|for|while|switch)\b", line) for line in added)
-    assert "noinline" in _header("libretro-picodrive")
+    assert len(added) == 4 and not any(re.match(r"(if|for|while|switch)\b", line) for line in added)
+    # one call for one call: a call more is one more arc in the flow
+    assert "-   video_cb((short *)buff, vout_width, vout_height, vout_width * 2);\n" in part
+    assert "__attribute__((noinline))\nstatic void lume_dither_show(" in _header("libretro-picodrive")

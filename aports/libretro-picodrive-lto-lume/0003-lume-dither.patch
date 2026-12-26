@@ -1,11 +1,11 @@
 Lume: picodrive_dither_blend, on by default: the mesh that Mega Drive, Sega CD and 32X games
 drew as a transparency is joined, as the cable of the TV did (game-integrity-effects 2.3;
 lume_dither.h is the same file in Genesis Plus GX).
-The edits of libretro.c keep every line where it was and add no branch to retro_run: the
+The edits of libretro.c keep every line where it was and the flow of retro_run as it was: the
 PGO profile (aports/_pgo) finds the static functions by their line and checks the flow.
 
 diff --git a/platform/libretro/libretro.c b/platform/libretro/libretro.c
-index 207350d..d11c992 100644
+index 207350d..a6dc15a 100644
 --- a/platform/libretro/libretro.c
 +++ b/platform/libretro/libretro.c
 @@ -122,7 +122,7 @@ static void *vout_buf, *vout_ghosting_buf;
@@ -26,15 +26,17 @@ index 207350d..d11c992 100644
     /* setup video if required */
     if (vout_format != old_vout_format)
     {
-@@ -2568,7 +2568,7 @@ void retro_run(void)
+@@ -2568,8 +2568,8 @@ void retro_run(void)
  
     buff = (char*)vout_buf + vout_offset;
  #endif
 -
-+   buff = (void *)lume_dither_frame(environ_cb, buff, vout_width, vout_height, vout_width, !(PicoIn.AHW & (PAHW_8BIT|PAHW_PICO|PAHW_VGM)));
-    video_cb((short *)buff, vout_width, vout_height, vout_width * 2);
+-   video_cb((short *)buff, vout_width, vout_height, vout_width * 2);
++   lume_dither_show(video_cb, environ_cb, buff, vout_width, vout_height, vout_width,
++         !(PicoIn.AHW & (PAHW_8BIT|PAHW_PICO|PAHW_VGM)));
  }
  
+ void retro_init(void)
 diff --git a/platform/libretro/libretro_core_options.h b/platform/libretro/libretro_core_options.h
 index aa5e859..94e354f 100644
 --- a/platform/libretro/libretro_core_options.h
@@ -150,10 +152,10 @@ index c598673..ac7e6c3 100644
  /* RETRO_LANGUAGE_RUSSIAN */
 diff --git a/platform/libretro/lume_dither.h b/platform/libretro/lume_dither.h
 new file mode 100644
-index 0000000..f98385a
+index 0000000..8d0b03e
 --- /dev/null
 +++ b/platform/libretro/lume_dither.h
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,196 @@
 +#ifndef LUME_DITHER_H
 +#define LUME_DITHER_H
 +
@@ -324,13 +326,9 @@ index 0000000..f98385a
 +         strcmp(var.value, "disabled") != 0;
 +}
 +
-+/* The frame for the video callback. `tv`: the picture is from a system whose games counted
-+ * on the TV, with one pixel of the game for each pixel. A frame that the frontend runs without
-+ * showing it (netplay replays, run-ahead) costs nothing. Out of line, so that the profile of
-+ * the function that calls it (PGO) still fits. */
-+#if defined(__GNUC__)
-+__attribute__((noinline))
-+#endif
++/* The frame to show. `tv`: the picture is from a system whose games counted on the TV, with
++ * one pixel of the game for each pixel. A frame that the frontend runs without showing it
++ * (netplay replays, run-ahead) costs nothing. */
 +static const void *lume_dither_frame(retro_environment_t environ_cb, const void *picture,
 +      unsigned width, unsigned height, unsigned stride, bool tv)
 +{
@@ -341,6 +339,16 @@ index 0000000..f98385a
 +   if (environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &enabled) && !(enabled & 1))
 +      return picture;
 +   return lume_dither((const uint16_t*)picture, width, height, stride);
++}
++
++/* In place of the call of the video callback: one call for one call, out of line, so that the
++ * profile of the function that calls it (PGO of PicoDrive) still fits. */
++__attribute__((noinline))
++static void lume_dither_show(retro_video_refresh_t video_cb, retro_environment_t environ_cb,
++      const void *picture, unsigned width, unsigned height, unsigned stride, bool tv)
++{
++   video_cb(lume_dither_frame(environ_cb, picture, width, height, stride, tv),
++         width, height, stride * sizeof(uint16_t));
 +}
 +
 +#endif

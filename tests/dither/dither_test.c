@@ -266,25 +266,42 @@ static bool environment(unsigned cmd, void *data)
 	return false;
 }
 
+static const void *got;
+static bool right_size;
+
+static void video(const void *data, unsigned w, unsigned h, size_t pitch)
+{
+	got = data;
+	right_size = w == W && h == H && pitch == W * 2;
+}
+
+/* What reaches the video callback of the frontend for this frame */
+static const void *given(const void *picture, bool tv)
+{
+	got = &got;
+	lume_dither_show(video, environment, picture, W, H, W, tv);
+	return right_size ? got : &got;
+}
+
 static void frames(void)
 {
 	draw();
 	lume_dither_option(environment, "x");
-	check(lume_dither_frame(environment, in, W, H, W, true) == lume_dither_shown, "on when nobody set the option");
-	check(lume_dither_frame(environment, in, W, H, W, false) == in, "another system: the picture itself");
-	check(!lume_dither_frame(environment, NULL, W, H, W, true), "a frame that was not drawn stays NULL");
+	check(given(in, true) == lume_dither_shown, "on when nobody set the option");
+	check(given(in, false) == in, "another system: the picture itself");
+	check(!given(NULL, true), "a frame that was not drawn stays NULL");
 	enabled = 2;
-	check(lume_dither_frame(environment, in, W, H, W, true) == in, "video off (a replay): no work");
+	check(given(in, true) == in, "video off (a replay): no work");
 	knows_enable = false;
-	check(lume_dither_frame(environment, in, W, H, W, true) == lume_dither_shown, "a frontend that does not say");
+	check(given(in, true) == lume_dither_shown, "a frontend that does not say");
 	knows_enable = true;
 	enabled = 3;
 	option = "disabled";
 	lume_dither_option(environment, "x");
-	check(lume_dither_frame(environment, in, W, H, W, true) == in, "off: the picture itself");
+	check(given(in, true) == in, "off: the picture itself");
 	option = "enabled";
 	lume_dither_option(environment, "x");
-	check(lume_dither_frame(environment, in, W, H, W, true) == lume_dither_shown, "on again");
+	check(given(in, true) == lume_dither_shown, "on again");
 	check(lume_dither(in, 720, 577, 720) == in && lume_dither(in, 0, 0, 0) == in && lume_dither(in, 9, 9, 8) == in,
 	      "a size that does not fit: the picture itself");
 	for (int i = 0; i < 720 * 576; i++)

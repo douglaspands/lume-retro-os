@@ -3,7 +3,7 @@ games drew as a transparency is joined, as the cable of the TV did
 (game-integrity-effects 2.3; lume_dither.h is the same file in PicoDrive)
 
 diff --git a/libretro/libretro.c b/libretro/libretro.c
-index 4b04e5e..e7a6b96 100644
+index 4b04e5e..84004e8 100644
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
 @@ -213,6 +213,7 @@ static unsigned frameskip_threshold        = 0;
@@ -23,16 +23,17 @@ index 4b04e5e..e7a6b96 100644
    var.key = "genesis_plus_gx_overscan";
    environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var);
    {
-@@ -4020,6 +4023,9 @@ void retro_run(void)
+@@ -4020,7 +4023,9 @@ void retro_run(void)
           picture = lume_gg_lcd_mix((const uint16_t*)picture, vwidth - vwoffset, vheight);
        else
           lume_gg_lcd_width = 0;
+-      video_cb(picture, vwidth - vwoffset, vheight, 720 * 2);
 +      /* the NTSC filter already draws what the cable did, at another width */
-+      picture = lume_dither_frame(environ_cb, picture, vwidth - vwoffset, vheight, 720,
++      lume_dither_show(video_cb, environ_cb, picture, vwidth - vwoffset, vheight, 720,
 +            (system_hw == SYSTEM_MD || system_hw == SYSTEM_MCD) && !config.ntsc);
-       video_cb(picture, vwidth - vwoffset, vheight, 720 * 2);
     }
     else
+       video_cb(NULL, vwidth - vwoffset, vheight, 720 * 2);
 diff --git a/libretro/libretro_core_options.h b/libretro/libretro_core_options.h
 index 94a4d35..2792014 100644
 --- a/libretro/libretro_core_options.h
@@ -106,10 +107,10 @@ index 303c855..9480948 100644
        GENESIS_PLUS_GX_RENDER_LABEL_PT_BR,
 diff --git a/libretro/lume_dither.h b/libretro/lume_dither.h
 new file mode 100644
-index 0000000..f98385a
+index 0000000..8d0b03e
 --- /dev/null
 +++ b/libretro/lume_dither.h
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,196 @@
 +#ifndef LUME_DITHER_H
 +#define LUME_DITHER_H
 +
@@ -280,13 +281,9 @@ index 0000000..f98385a
 +         strcmp(var.value, "disabled") != 0;
 +}
 +
-+/* The frame for the video callback. `tv`: the picture is from a system whose games counted
-+ * on the TV, with one pixel of the game for each pixel. A frame that the frontend runs without
-+ * showing it (netplay replays, run-ahead) costs nothing. Out of line, so that the profile of
-+ * the function that calls it (PGO) still fits. */
-+#if defined(__GNUC__)
-+__attribute__((noinline))
-+#endif
++/* The frame to show. `tv`: the picture is from a system whose games counted on the TV, with
++ * one pixel of the game for each pixel. A frame that the frontend runs without showing it
++ * (netplay replays, run-ahead) costs nothing. */
 +static const void *lume_dither_frame(retro_environment_t environ_cb, const void *picture,
 +      unsigned width, unsigned height, unsigned stride, bool tv)
 +{
@@ -297,6 +294,16 @@ index 0000000..f98385a
 +   if (environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &enabled) && !(enabled & 1))
 +      return picture;
 +   return lume_dither((const uint16_t*)picture, width, height, stride);
++}
++
++/* In place of the call of the video callback: one call for one call, out of line, so that the
++ * profile of the function that calls it (PGO of PicoDrive) still fits. */
++__attribute__((noinline))
++static void lume_dither_show(retro_video_refresh_t video_cb, retro_environment_t environ_cb,
++      const void *picture, unsigned width, unsigned height, unsigned stride, bool tv)
++{
++   video_cb(lume_dither_frame(environ_cb, picture, width, height, stride, tv),
++         width, height, stride * sizeof(uint16_t));
 +}
 +
 +#endif
