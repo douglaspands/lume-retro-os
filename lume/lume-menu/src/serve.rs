@@ -6,6 +6,7 @@
 //!
 //! ```text
 //! stdin   menu TITLE|ITEM|...|FOCUS   open the menu (the game already stopped) or redraw it
+//!         keys LIST|GRID...           the Controls screens over the open menu (keys.rs)
 //!         menu -                      give the screen back to the game
 //!         bar TEXT | bar -            the status bar, renewed every second, or off
 //!         hint TEXT | hint -          the chord hint ("Fn+B\tName|..."), or off
@@ -28,6 +29,7 @@
 
 use crate::bar;
 use crate::draw::{self, Fonts, Image};
+use crate::keys::{self, Keys};
 use crate::note;
 use crate::drm::{self, Buffer, Card, FbCmd2, GameFile, PlaneSet};
 use std::time::{Duration, Instant};
@@ -185,7 +187,7 @@ pub struct Server<G: Gpu> {
     menu_front: Option<usize>,
     bar_front: Option<usize>,
     hint_front: Option<usize>,
-    base_key: Option<(String, Vec<String>)>,
+    base_key: Option<String>,
     /// the last failure logged for each overlay (a new line only when it changes)
     last_err: [Option<String>; 2],
     /// the hint's text while it shows (drawn again when the level line comes or goes)
@@ -194,6 +196,23 @@ pub struct Server<G: Gpu> {
     level: Option<LevelLine>,
     /// the save state notice while it shows (12.3), on the hint's plane too
     note: Option<note::Note>,
+}
+
+/// A picture that covers the stopped game: the menu, or the Controls screens over it.
+enum Picture {
+    Menu(draw::MenuState),
+    Keys(Keys),
+}
+
+impl Picture {
+    /// What the base drawn once depends on. A sheet of the call (lume-link 5.4) may keep the title
+    /// and change its line under it.
+    fn base_key(&self) -> String {
+        match self {
+            Picture::Menu(st) => format!("{}\t{}|{}", st.title, st.sub.as_deref().unwrap_or(""), st.items.join("|")),
+            Picture::Keys(k) => k.base_key(),
+        }
+    }
 }
 
 fn other(i: Option<usize>) -> usize {
@@ -324,6 +343,10 @@ impl<G: Gpu> Server<G> {
         self.fonts.cover(arg);
         match cmd {
             "menu" => self.menu(arg, out),
+            "keys" => match keys::parse(arg) {
+                Some(k) if self.menu_open => self.paint(&Picture::Keys(k), out),
+                _ => eprintln!("lume-menu: keys line not drawn (broken, or no menu open)"),
+            },
             "bar" => self.bar(arg),
             "hint" => self.hint(arg),
             "level" => self.level(arg, Instant::now()),
@@ -366,6 +389,11 @@ impl<G: Gpu> Server<G> {
             }
             return;
         };
+        self.paint(&Picture::Menu(st), out);
+    }
+
+    /// A picture over the game, which the first one takes the screen from.
+    fn paint(&mut self, pic: &Picture, out: &mut dyn FnMut(&str)) {
         let t = Instant::now();
         let first = !self.menu_open;
         let (w, h) = if first {
@@ -391,17 +419,22 @@ impl<G: Gpu> Server<G> {
             let (w, h) = self.size.expect("open menu has buffers");
             (w as usize, h as usize)
         };
-        // a sheet of the call (lume-link 5.4) may keep the title and change its line under it
-        let key = (format!("{}\t{}", st.title, st.sub.as_deref().unwrap_or("")), st.items.clone());
+        let key = pic.base_key();
         if self.base_key.as_ref() != Some(&key) {
             self.base.copy_from_slice(&self.frame);
             let mut img = Image { px: &mut self.base, w, h, pitch: w * 4 };
-            draw::draw_base(&mut img, &self.fonts, &st);
+            match pic {
+                Picture::Menu(st) => draw::draw_base(&mut img, &self.fonts, st),
+                Picture::Keys(k) => k.draw_base(&mut img, &self.fonts),
+            }
             self.base_key = Some(key);
         }
         self.next.copy_from_slice(&self.base);
         let mut img = Image { px: &mut self.next, w, h, pitch: w * 4 };
-        draw::draw_items(&mut img, &self.fonts, &st, (&self.hints.0, &self.hints.1), self.warn.as_deref());
+        match pic {
+            Picture::Menu(st) => draw::draw_items(&mut img, &self.fonts, st, (&self.hints.0, &self.hints.1), self.warn.as_deref()),
+            Picture::Keys(k) => k.draw_over(&mut img, &self.fonts),
+        }
         // the first picture fades in over a few frames (the user asked for a smoother
         // appearance, J2 on the GA36); later ones are drawn off the screen and swapped in
         let steps: &[u32] = if first { &[72, 140, 200, 256] } else { &[256] };
@@ -878,6 +911,36 @@ mod tests {
             run(&mut s, t);
         }
         assert_eq!(s.gpu.allocs, 4);
+    }
+
+    #[test]
+    fn the_controls_screens_are_drawn_over_the_open_menu() {
+        let Some(mut s) = server(Some((640, 480))) else { return };
+        let list = "keys list Controls\tThis game only|B\tBack\tA\tChange|A\tButton 1\t|Back to default\t\to|0";
+        let grid = "keys board Key for A\tQ|B\tBack|4sQ\t4cW";
+        // no menu open: nothing to draw over, the screen stays the game's
+        assert!(run(&mut s, list).is_empty());
+        assert_eq!((s.gpu.takes, s.gpu.shown.len()), (0, 0));
+        run(&mut s, MENU);
+        let n = s.gpu.shown.len();
+        let front = |s: &Server<Fake>| s.gpu.bufs[*s.gpu.shown.last().unwrap()].clone();
+        let mut seen = vec![front(&s)];
+        for line in [list, grid, "keys board Key for A\tW|B\tBack|4.Q\t4bW"] {
+            assert!(run(&mut s, line).is_empty());
+            assert!(!seen.contains(&front(&s)), "{line}");
+            seen.push(front(&s));
+        }
+        // back to a screen drawn before: the same picture, nothing left of the others
+        run(&mut s, list);
+        assert!(front(&s) == seen[1]);
+        run(&mut s, MENU);
+        assert!(front(&s) == seen[0]);
+        assert_eq!(s.gpu.shown.len(), n + 5);
+        // a broken line changes nothing
+        run(&mut s, "keys board Key");
+        assert_eq!(s.gpu.shown.len(), n + 5);
+        assert_eq!(s.gpu.allocs, 4, "nothing new allocated");
+        assert_eq!(run(&mut s, "menu -"), ["menu closed"]);
     }
 
     #[test]

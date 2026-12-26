@@ -87,12 +87,24 @@ fn rows(n: usize) -> (f32, f32, f32) {
     }
 }
 
-/// ◀ and ▶ (the slot row, the hint of Fn+◀▶, the notice): drawn as triangles when the font
-/// has no glyph for them (Roboto has none, as for ★ in lume-ui's glyphs.rs).
-fn triangle_of(c: char) -> Option<bool> {
+/// Where a drawn triangle points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// ◀ and ▶ (the slot row, the hint of Fn+◀▶, the notice), ▲ and ▼ (the Controls screens): drawn as
+/// triangles when the font has no glyph for them (Roboto has none, as for ★ in lume-ui's
+/// glyphs.rs).
+fn triangle_of(c: char) -> Option<Way> {
     match c {
-        '◀' => Some(true),
-        '▶' => Some(false),
+        '◀' => Some(Way::Left),
+        '▶' => Some(Way::Right),
+        '▲' => Some(Way::Up),
+        '▼' => Some(Way::Down),
         _ => None,
     }
 }
@@ -102,9 +114,9 @@ fn triangle_advance(size: f32) -> f32 {
     (0.55 * size).round() + 0.2 * size
 }
 
-/// A filled triangle pointing left or right, as a glyph: its bitmap sits on the middle of the
+/// A filled triangle, as a glyph: its bitmap sits on the middle of the
 /// lower-case letters (4x4 supersampled).
-fn triangle(left: bool, size: f32) -> (fontdue::Metrics, Vec<u8>) {
+fn triangle(way: Way, size: f32) -> (fontdue::Metrics, Vec<u8>) {
     let (w, h) = ((0.55 * size).round().max(3.0) as usize, (0.62 * size).round().max(3.0) as usize);
     let mut bitmap = Vec::with_capacity(w * h);
     for y in 0..h {
@@ -115,8 +127,13 @@ fn triangle(left: bool, size: f32) -> (fontdue::Metrics, Vec<u8>) {
                     let fx = (x as f32 + (sx as f32 + 0.5) / 4.0) / w as f32;
                     let fy = (y as f32 + (sy as f32 + 0.5) / 4.0) / h as f32;
                     // the point's distance along the arrow, 0 at the base, 1 at the tip
-                    let along = if left { 1.0 - fx } else { fx };
-                    hits += ((fy - 0.5).abs() <= 0.5 * (1.0 - along)) as u32;
+                    let (along, across) = match way {
+                        Way::Left => (1.0 - fx, fy),
+                        Way::Right => (fx, fy),
+                        Way::Up => (1.0 - fy, fx),
+                        Way::Down => (fy, fx),
+                    };
+                    hits += ((across - 0.5).abs() <= 0.5 * (1.0 - along)) as u32;
                 }
             }
             bitmap.push((hits * 255 / 16) as u8);
@@ -300,7 +317,7 @@ impl Fonts {
         let key = (font as *const fontdue::Font as usize, c, (size * 8.0).round() as u32);
         let mut cache = self.cache.borrow_mut();
         let (m, bitmap) = cache.entry(key).or_insert_with(|| match triangle_of(c) {
-            Some(left) if font.lookup_glyph_index(c) == 0 => triangle(left, size),
+            Some(way) if font.lookup_glyph_index(c) == 0 => triangle(way, size),
             _ => font.rasterize(c, size),
         });
         f(m, bitmap)
@@ -519,7 +536,7 @@ pub fn draw_items(img: &mut Image, fonts: &Fonts, st: &MenuState, hints: (&str, 
             img.text(fonts, &fonts.regular, v, vs, vx, ry, row_h * s, if focused { ACCENT_FG } else { MUTED });
         }
     }
-    draw_hints(img, fonts, footer(first, hints.1));
+    draw_hints(img, fonts, &footer(first, hints.1));
 }
 
 /// The footer's two hints in the Nintendo layout's order (launcher-adjustments 15.8): B left
@@ -533,8 +550,8 @@ fn footer<'a>(first: (&'a str, &'a str), back: &'a str) -> [(&'a str, &'a str); 
 }
 
 /// The footer hints at the bottom, like the launcher's: a round badge with the button's
-/// letter, or a pill with ◀▶, then the word.
-fn draw_hints(img: &mut Image, fonts: &Fonts, hints: [(&str, &str); 2]) {
+/// letter, or a pill with the arrows, then the word.
+pub(crate) fn draw_hints(img: &mut Image, fonts: &Fonts, hints: &[(&str, &str)]) {
     let (w, h) = (img.w as f32, img.h as f32);
     let s = h / 480.0;
     let size = px::HINT_SIZE * s;
@@ -543,10 +560,10 @@ fn draw_hints(img: &mut Image, fonts: &Fonts, hints: [(&str, &str); 2]) {
     let space = 1.2 * 16.0 * s;
     let key_size = size * 0.85;
     let badge_w = |key: &str| (text_width(&fonts.bold, key, key_size) + 0.5 * badge).max(badge);
-    let total: f32 = hints.iter().map(|(k, word)| badge_w(k) + gap + text_width(&fonts.regular, word, size)).sum::<f32>() + space;
+    let total: f32 = hints.iter().map(|(k, word)| badge_w(k) + gap + text_width(&fonts.regular, word, size)).sum::<f32>() + space * hints.len().saturating_sub(1) as f32;
     let mut pen = (w - total) / 2.0;
     let top = px::HINT_Y * s;
-    for (key, word) in hints {
+    for &(key, word) in hints {
         let bw = badge_w(key);
         img.round_rect(pen, top, bw, badge, badge / 2.0, ACCENT, 1.0);
         let lw = text_width(&fonts.bold, key, key_size);
@@ -749,7 +766,7 @@ mod tests {
 
     #[test]
     fn the_arrows_are_drawn_when_the_font_has_none() {
-        let (m, b) = triangle(true, 20.0);
+        let (m, b) = triangle(Way::Left, 20.0);
         assert_eq!((m.width, m.height), (11, 12));
         assert_eq!(b.len(), 11 * 12);
         // pointing left: the tip on the left edge's middle, the base on the right
@@ -757,9 +774,14 @@ mod tests {
         assert!(at(10, 2) == 255 && at(10, 9) == 255, "the base, full height on the right");
         assert!(at(0, 0) == 0 && at(0, 11) == 0, "the corners left of the tip are empty");
         assert!(at(1, 6) > 0, "the tip");
-        let (_, r) = triangle(false, 20.0);
+        let (_, r) = triangle(Way::Right, 20.0);
         assert!(r[2 * 11] == 255 && r[10] == 0, "▶ mirrors it");
         assert!((triangle_advance(20.0) - 15.0).abs() < 0.01);
+        let (_, u) = triangle(Way::Up, 20.0);
+        let (_, d) = triangle(Way::Down, 20.0);
+        let row = |b: &[u8], y: usize| b[y * 11..(y + 1) * 11].iter().map(|p| u32::from(*p)).sum::<u32>();
+        assert!(row(&u, 11) > row(&u, 6) && row(&u, 6) > row(&u, 0), "▲: the base below");
+        assert!(row(&d, 0) > row(&d, 6) && row(&d, 6) > row(&d, 11), "▼ mirrors it");
     }
 
     #[test]
