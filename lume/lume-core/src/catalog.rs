@@ -43,6 +43,36 @@ impl Emulator {
     }
 }
 
+/// How the picture of a game is smoothed when it is scaled to the screen (picture-smoothing D1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Smooth {
+    #[default]
+    Off,
+    /// only the seam between two dots is blended (D3)
+    Sharp,
+    /// the bilinear filter of the GPU (D2)
+    Soft,
+}
+
+impl Smooth {
+    /// In the order of the menu.
+    pub const ALL: [Smooth; 3] = [Smooth::Off, Smooth::Sharp, Smooth::Soft];
+
+    /// The form used in the options files and in the catalog.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Smooth::Off => "off",
+            Smooth::Sharp => "sharp",
+            Smooth::Soft => "soft",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Smooth> {
+        Smooth::ALL.into_iter().find(|v| v.as_str() == s)
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Core {
     pub package: String,
@@ -207,6 +237,10 @@ pub struct System {
     /// square pixels, the picture keeps its own shape (handhelds, ports)
     #[serde(default)]
     pub screen_aspect: Option<String>,
+    /// The factory default of the picture smoothing (picture-smoothing D5); absent = off. An
+    /// invalid value refuses the catalog
+    #[serde(default)]
+    pub smooth: Smooth,
     /// the BIOS the system takes, in the catalog's order
     #[serde(default)]
     pub bios: Vec<Bios>,
@@ -555,6 +589,7 @@ impl Catalog {
                 romset: None,
                 scan_depth: None,
                 screen_aspect: None,
+                smooth: Smooth::Off,
                 bios: Vec::new(),
                 folder_bios: Vec::new(),
             });
@@ -639,6 +674,38 @@ mod tests {
             s.screen_aspect = Some(bad.into());
             assert_eq!(s.screen_aspect(), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn smoothing_defaults_of_the_systems() {
+        let cat = image_catalog();
+        for s in &cat.systems {
+            let want = match s.id.as_str() {
+                "cps1" | "cps2" | "snes" | "gba" | "wonderswan" => Smooth::Sharp,
+                "doom" => Smooth::Soft,
+                _ => Smooth::Off,
+            };
+            assert_eq!(s.smooth, want, "{}", s.id);
+        }
+    }
+
+    #[test]
+    fn smoothing_field_valid_absent_and_invalid() {
+        let catalog = |field: &str| {
+            Catalog::parse(&format!(
+                r#"{{"schema": 3, "cores": {{}}, "systems": [{{"id": "a", "name": "A", "abbr": "A", "extensions": ["a"], "core": null{field}}}]}}"#
+            ))
+        };
+        assert_eq!(catalog("").unwrap().systems[0].smooth, Smooth::Off);
+        for v in Smooth::ALL {
+            let cat = catalog(&format!(r#", "smooth": "{}""#, v.as_str())).unwrap();
+            assert_eq!(cat.systems[0].smooth, v);
+            assert_eq!(Smooth::parse(v.as_str()), Some(v));
+        }
+        for bad in [r#", "smooth": "blurry""#, r#", "smooth": "Sharp""#, r#", "smooth": true"#, r#", "smooth": null"#] {
+            assert!(catalog(bad).is_err(), "{bad}");
+        }
+        assert_eq!(Smooth::parse("blurry"), None);
     }
 
     #[test]

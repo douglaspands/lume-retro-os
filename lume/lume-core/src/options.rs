@@ -1,5 +1,6 @@
-//! Emulator, aspect and shader in 3 layers (lume-launcher D6): the game's choice, then the
-//! console default, then the catalog default (first emulator, core aspect, no shader).
+//! Emulator, aspect, shader and smoothing in 3 layers (lume-launcher D6, picture-smoothing D1):
+//! the game's choice, then the console default, then the catalog default (first emulator, core
+//! aspect, no shader, the smoothing of the system).
 //!
 //! ```text
 //! ROMS/system/lume/systems/<id>.toml   console default
@@ -8,18 +9,20 @@
 //!
 //! A game keeps only what differs. "Default" removes the field from the game; an empty game
 //! entry is removed, and an empty games file is deleted. Every write is atomic.
+//!
+//! A field or a smoothing value this version does not know (written by a newer one) is ignored;
+//! the rest of the file counts.
 
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::atomic;
-use crate::catalog::{Emulator, System};
+use crate::catalog::{Emulator, Smooth, System};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Layer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emulator: Option<Emulator>,
@@ -27,11 +30,18 @@ pub struct Layer {
     pub aspect: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shader: Option<String>,
+    #[serde(default, deserialize_with = "known_smooth", skip_serializing_if = "Option::is_none")]
+    pub smooth: Option<Smooth>,
+}
+
+/// An unknown value reads as no choice, instead of refusing the file.
+fn known_smooth<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Smooth>, D::Error> {
+    Ok(toml::Value::deserialize(d)?.as_str().and_then(Smooth::parse))
 }
 
 impl Layer {
     pub fn is_empty(&self) -> bool {
-        self.emulator.is_none() && self.aspect.is_none() && self.shader.is_none()
+        self.emulator.is_none() && self.aspect.is_none() && self.shader.is_none() && self.smooth.is_none()
     }
 }
 
@@ -40,6 +50,7 @@ pub enum Field {
     Emulator,
     Aspect,
     Shader,
+    Smooth,
 }
 
 /// Where an effective value came from.
@@ -58,6 +69,7 @@ pub struct Effective {
     pub aspect: Option<String>,
     /// `None` is no shader
     pub shader: Option<String>,
+    pub smooth: Smooth,
     /// The game has at least one exception (badge on the grid)
     pub has_game_options: bool,
 }
@@ -95,7 +107,10 @@ impl Options {
     }
 
     pub fn games(&self, id: &str) -> BTreeMap<String, Layer> {
-        read_toml(&self.games_file(id))
+        let mut games: BTreeMap<String, Layer> = read_toml(&self.games_file(id));
+        // an entry with only what this version does not know is no exception
+        games.retain(|_, layer| !layer.is_empty());
+        games
     }
 
     pub fn game(&self, id: &str, path: &str) -> Layer {
@@ -133,6 +148,9 @@ impl Options {
         if keep.shader == fallback.shader {
             keep.shader = None;
         }
+        if keep.smooth == Some(fallback.smooth) {
+            keep.smooth = None;
+        }
         let mut games = self.games(&system.id);
         if keep.is_empty() {
             games.remove(path);
@@ -150,6 +168,7 @@ impl Options {
                 Field::Emulator => layer.emulator = None,
                 Field::Aspect => layer.aspect = None,
                 Field::Shader => layer.shader = None,
+                Field::Smooth => layer.smooth = None,
             }
             if layer.is_empty() {
                 games.remove(path);
@@ -185,6 +204,7 @@ impl Options {
             emulator_from,
             aspect: game.aspect.clone().or_else(|| console.aspect.clone()),
             shader: game.shader.clone().or_else(|| console.shader.clone()),
+            smooth: game.smooth.or(console.smooth).unwrap_or(system.smooth),
             has_game_options: !game.is_empty(),
         }
     }
@@ -218,7 +238,7 @@ mod tests {
         assert_eq!(e.emulator_from, Source::Catalog);
         assert_eq!((e.aspect, e.shader), (None, None));
 
-        o.set_system("snes", &Layer { emulator: Some(Emulator::libretro("snes9x")), aspect: Some("4:3".into()), shader: None }).unwrap();
+        o.set_system("snes", &Layer { emulator: Some(Emulator::libretro("snes9x")), aspect: Some("4:3".into()), ..Default::default() }).unwrap();
         o.set_game(&s, "aarch64", "./b.sfc", Layer { emulator: Some(Emulator::libretro("bsnes")), ..Default::default() }).unwrap();
         // the console default applies to every game without an exception
         let a = o.resolve(&s, "aarch64", "./a.sfc");
@@ -232,6 +252,104 @@ mod tests {
         assert_eq!(b.emulator_from, Source::Game);
         assert_eq!(b.aspect.as_deref(), Some("4:3"));
         assert!(b.has_game_options);
+    }
+
+    #[test]
+    fn smoothing_game_then_console_then_catalog() {
+        let (o, _d) = tmp("smooth");
+        let s = snes();
+        let of = |path: &str| o.resolve(&s, "aarch64", path).smooth;
+        assert_eq!(of("./a.sfc"), Smooth::Sharp);
+        o.set_system("snes", &Layer { smooth: Some(Smooth::Soft), ..Default::default() }).unwrap();
+        o.set_game(&s, "aarch64", "./b.sfc", Layer { smooth: Some(Smooth::Off), ..Default::default() }).unwrap();
+        assert_eq!((of("./a.sfc"), of("./b.sfc")), (Smooth::Soft, Smooth::Off));
+        assert!(!o.resolve(&s, "aarch64", "./a.sfc").has_game_options);
+        assert!(o.resolve(&s, "aarch64", "./b.sfc").has_game_options);
+        let text = std::fs::read_to_string(o.games_file("snes")).unwrap();
+        assert!(text.contains(r#"smooth = "off""#), "{text}");
+        // the value the game would have anyway is not kept
+        o.set_game(&s, "aarch64", "./b.sfc", Layer { smooth: Some(Smooth::Soft), ..Default::default() }).unwrap();
+        assert!(!o.games_file("snes").exists());
+        // the console's choice differs from the catalog, so the catalog's value is an exception
+        o.set_game(&s, "aarch64", "./b.sfc", Layer { smooth: Some(Smooth::Sharp), ..Default::default() }).unwrap();
+        assert_eq!(of("./b.sfc"), Smooth::Sharp);
+    }
+
+    #[test]
+    fn clearing_the_smoothing() {
+        let (o, _d) = tmp("smooth-clear");
+        let s = snes();
+        let layer = Layer { aspect: Some("16:9".into()), smooth: Some(Smooth::Soft), ..Default::default() };
+        o.set_game(&s, "aarch64", "./a.sfc", layer).unwrap();
+        o.clear_game_field("snes", "./a.sfc", Field::Smooth).unwrap();
+        assert_eq!(o.game("snes", "./a.sfc"), Layer { aspect: Some("16:9".into()), ..Default::default() });
+        o.clear_games("snes").unwrap();
+        o.set_game(&s, "aarch64", "./a.sfc", Layer { smooth: Some(Smooth::Soft), ..Default::default() }).unwrap();
+        o.clear_game_field("snes", "./a.sfc", Field::Smooth).unwrap();
+        assert!(!o.games_file("snes").exists());
+        o.set_game(&s, "aarch64", "./a.sfc", Layer { smooth: Some(Smooth::Off), ..Default::default() }).unwrap();
+        o.clear_games("snes").unwrap();
+        assert_eq!(o.resolve(&s, "aarch64", "./a.sfc").smooth, Smooth::Sharp);
+    }
+
+    fn write(path: PathBuf, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn file_without_the_smoothing_field() {
+        let (o, _d) = tmp("smooth-old");
+        let s = snes();
+        write(o.system_file("snes"), r#"aspect = "4:3""#);
+        write(
+            o.games_file("snes"),
+            r#"
+["./a.sfc"]
+shader = "crt.glslp"
+"#,
+        );
+        let e = o.resolve(&s, "aarch64", "./a.sfc");
+        assert_eq!((e.aspect.as_deref(), e.shader.as_deref()), (Some("4:3"), Some("crt.glslp")));
+        assert_eq!(e.smooth, Smooth::Sharp);
+    }
+
+    #[test]
+    fn unknown_values_and_keys_of_a_newer_version_are_ignored() {
+        let (o, _d) = tmp("smooth-newer");
+        let s = snes();
+        write(
+            o.system_file("snes"),
+            r#"
+aspect = "4:3"
+smooth = "xbr"
+later = 1
+"#,
+        );
+        write(
+            o.games_file("snes"),
+            r#"
+["./a.sfc"]
+shader = "crt.glslp"
+smooth = 2
+later = "x"
+["./b.sfc"]
+smooth = "soft"
+["./c.sfc"]
+smooth = "xbr"
+"#,
+        );
+        let a = o.resolve(&s, "aarch64", "./a.sfc");
+        assert_eq!((a.aspect.as_deref(), a.shader.as_deref(), a.smooth), (Some("4:3"), Some("crt.glslp"), Smooth::Sharp));
+        assert_eq!(o.resolve(&s, "aarch64", "./b.sfc").smooth, Smooth::Soft);
+        // nothing known in the entry: no exception, no badge
+        assert!(!o.games("snes").contains_key("./c.sfc"));
+        // a write of another game keeps the rest
+        o.set_game(&s, "aarch64", "./d.sfc", Layer { aspect: Some("16:9".into()), ..Default::default() }).unwrap();
+        let games = o.games("snes");
+        assert_eq!(games["./a.sfc"].shader.as_deref(), Some("crt.glslp"));
+        assert_eq!(games["./b.sfc"].smooth, Some(Smooth::Soft));
+        assert_eq!(games.len(), 3);
     }
 
     #[test]

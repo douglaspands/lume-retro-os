@@ -17,6 +17,7 @@
     {
       "id": "snes",
       "screen_aspect": "4:3",
+      "smooth": "sharp",
       "name": "Super Nintendo",
       "abbr": "SNES",
       "extensions": ["sfc", "smc", "fig", "swc", "zip", "7z"],
@@ -134,6 +135,7 @@
     },
     {
       "id": "gba",
+      "smooth": "sharp",
       "name": "Game Boy Advance",
       "abbr": "GBA",
       "extensions": ["gba", "zip", "7z"],
@@ -146,6 +148,7 @@
     },
     {
       "id": "wonderswan",
+      "smooth": "sharp",
       "name": "WonderSwan",
       "abbr": "WS",
       "extensions": ["ws", "wsc", "zip", "7z"],
@@ -237,6 +240,7 @@
     },
     {
       "id": "cps1",
+      "smooth": "sharp",
       "name": "CPS-1",
       "abbr": "CPS1",
       "extensions": ["zip"],
@@ -249,6 +253,7 @@
     },
     {
       "id": "cps2",
+      "smooth": "sharp",
       "name": "CPS-2",
       "abbr": "CPS2",
       "extensions": ["zip"],
@@ -332,6 +337,7 @@
     {
       "id": "doom",
       "screen_aspect": "4:3",
+      "smooth": "soft",
       "name": "Doom",
       "abbr": "DOOM",
       "extensions": ["wad"],

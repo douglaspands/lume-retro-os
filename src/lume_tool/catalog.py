@@ -35,7 +35,9 @@ OVERLAYS = {"retroarch"}
 LIBRETRO_RUNNER = "retroarch"
 # System fields that may be absent: scan_depth (default 8) and screen_aspect (absent = square
 # pixels; "4:3" on the TV consoles, used to draw the save state pictures)
-OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect"}
+OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect", "smooth"}
+# the picture smoothing of a system (picture-smoothing D5); absent = off
+SMOOTH_VALUES = ("off", "sharp", "soft")
 # A `bios` item of a system: any one of its `files` satisfies it. Optional (msx-core D5, D6):
 # `extensions`, the game types that need it (the launcher checks before opening them; without it
 # nothing is checked), and `set`, for alternative groups: the items of one set are needed
@@ -215,6 +217,8 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
             errs.append(f"{sid}: scan_depth must be an integer from 0 to 8")
         if "screen_aspect" in s and not _valid_aspect(s["screen_aspect"]):
             errs.append(f"{sid}: screen_aspect must be \"W:H\" with W and H from 1 to 100")
+        if "smooth" in s and s["smooth"] not in SMOOTH_VALUES:
+            errs.append(f"{sid}: smooth must be one of {', '.join(SMOOTH_VALUES)}")
         if not _ID.match(sid):
             errs.append(f"{sid}: id must be [a-z0-9]+")
         if sid in seen_ids or s["name"] in seen_names:

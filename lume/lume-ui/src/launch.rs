@@ -251,6 +251,7 @@ mod tests {
             emulator_from: Source::Catalog,
             aspect: aspect.map(Into::into),
             shader: shader.map(Into::into),
+            smooth: Default::default(),
             has_game_options: false,
         }
     }
