@@ -74,7 +74,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `core_by_arch` | objeto `{arch: core}` | core padrão numa arquitetura (`x86_64`, `aarch64`, `armv7`) |
 | `alt_cores` | lista de cores | cores alternativos instalados; **só o arcade** (`arcade`, `cps1` a `cps3`, `neogeo`) tem alternativos, porque algumas placas só abrem num core. Todo outro sistema tem `[]`: a imagem leva só o core escolhido (decisão do usuário, 2026-12-21). Um arquivo do cartão que ainda nomeie um core que saiu da imagem cai no core padrão (`options::resolve_layers`) |
 | `emulators` | lista de `{runner, core?}` | emuladores que não são cores do RetroArch, depois dos cores (ver abaixo) |
-| `bios` | lista de `{files, required, note}` | BIOS aceitas em `ROMS/bios/` (a do Neo Geo, `neogeo.zip`, vai em `roms/neogeo/`, como diz a `note`); `files` são nomes alternativos |
+| `bios` | lista de `{files, required, note, extensions?, set?}` | BIOS aceitas em `ROMS/bios/` (a do Neo Geo, `neogeo.zip`, vai em `roms/neogeo/`, como diz a `note`); `files` são nomes alternativos. `extensions` (opcional; `msx-core` D6): os tipos de jogo que precisam do item, sem `zip` nem `7z` (num pacote vale o arquivo de dentro); sem o campo, nada é conferido antes de abrir. `set` (opcional, só com `extensions`): conjuntos alternativos; os itens do mesmo conjunto são todos necessários e basta um conjunto completo |
 | `romset` | texto ou `null` | `null` nos sistemas comuns; nos de arcade, o romset que o core padrão aceita (o `LEIA-ME.txt` o imprime) |
 | `scan_depth` | inteiro de 0 a 8, **opcional** | quantos níveis de subpasta o indexador entra abaixo de `roms/<id>/` (0 = só a própria pasta); sem o campo, 8. Só o `ports` usa `0`: os `.sh` auxiliares de cada port e a pasta `PortMaster/` não viram jogos |
 | `screen_aspect` | texto `"L:A"` (1 a 100), **opcional** | formato da tela do console, usado para desenhar as imagens que o core grava no tamanho cru (a imagem do save state: 160x228 no Atari 2600); `"4:3"` nos consoles de TV (inclui o `n64`); sem o campo, a imagem mantém o formato do arquivo: portáteis (pixel quadrado, inclui o `psp`), `love`, `ports` e os sistemas de arcade (`arcade`, `cps1` a `cps3`, `neogeo`), porque um jogo vertical não cabe num 4:3 fixo e o arcade horizontal (320x224) fica perto de 4:3 |
@@ -153,6 +153,54 @@ Regras:
   são do WAD (a letra sem acento entra quando a fonte não a tem). **Controle:** o layout
   "Gamepad Modern" de dois analógicos (R1 atira, R2 usa, L1 corre) vem do remap de fábrica
   `remaps/PrBoom/PrBoom.rmp`, semeado uma vez pelo frontend.
+
+- **MSX e ColecoVision** (`msx-core`; pedido do usuário, 2026-12-26): os dois usam o core
+  `bluemsx_lume`, do aport local `aports/libretro-bluemsx` (commit fixo), nos dois consoles. O
+  build que fica na imagem sai do A/B da change. O que depende dos patches de controle e de BIOS
+  (tarefas 1.2 e 1.4) ainda não está pronto nem provado nos consoles.
+  - `msx` ("MSX", `MSX`, `4:3`): um sistema só para MSX, MSX2 e MSX2+; `.rom`, `.mx1`, `.mx2`,
+    `.dsk`, `.cas`, `.m3u`, `.zip`, `.7z`. **BIOS:** a original do usuário vale primeiro (a geração
+    completa mais nova: MSX2+, MSX2, MSX); sem ela, o cartucho abre com a C-BIOS, livre, que vem na
+    imagem. Disquete e fita precisam da original. No `systems.json`: MSX2+ = `MSX2P.rom` e
+    `MSX2PEXT.rom` (disquete: também `PANASONICDISK.rom`); MSX2 = `MSX2.rom` e `MSX2EXT.rom`
+    (disquete: `PHILIPSDISK.rom`); MSX = `MSX.rom` (disquete: `PHILIPSDISK.rom`);
+    `MSX2PMUS.rom` é opcional (som FM). Os arquivos vão soltos em `bios/`.
+  - `colecovision` ("ColecoVision", `COL`, `4:3`): `.col`, `.zip`, `.7z`. **BIOS:** `coleco.rom`,
+    solta em `bios/`, obrigatória para todo jogo; não há uma livre.
+  - **Nenhuma BIOS proprietária** vai na imagem: o `package()` do aport tem uma lista fechada.
+
+**Botões do MSX** (`msx-core` D3, perfil de fábrica `both`: o mesmo botão aciona o joystick e a
+tecla). **A confirmar na prova com o usuário (tarefa 4.2).**
+
+| Botão | Joystick | Tecla do MSX | Para quê |
+|---|---|---|---|
+| Direção | direção | setas | andar e menus |
+| A | botão 1 | espaço | tiro, começar |
+| B | botão 2 | — | segunda ação |
+| X | — | M | segunda ação nos jogos só de teclado |
+| Y | — | N | terceira ação nos jogos só de teclado |
+| Start | — | F1 | pausa em muitos jogos |
+| L1 | — | 1 | escolha de menu |
+| R1 | — | F5 | continuar |
+| L2 | — | Esc | sair, voltar |
+| R2 | — | Enter | confirmar |
+| Select | — | — | teclado na tela |
+
+Os outros dois perfis da opção `bluemsx_lume_pad`, escolhidos por jogo: `joystick` (a direção e o
+A só no joystick) e `keyboard` (a direção e o A só nas teclas, e o B no Graph).
+
+**Botões do ColecoVision** (`msx-core` D10). **A confirmar na prova com o usuário (tarefa 4.2).**
+
+| Botão | ColecoVision |
+|---|---|
+| Direção | direção |
+| A, B | botão 1, botão 2 |
+| Start | 1 (começa no primeiro nível) |
+| X, Y, L1 | 2, 3, 4 |
+| Select | `*` (repetir o jogo, em muitos) |
+| R1 | `#` (voltar às opções, em muitos) |
+| L2, R2 | 5, 6 |
+| Analógico direito, onde houver | 7, 8, 9, 0 |
 
 ## Emuladores do launcher
 
