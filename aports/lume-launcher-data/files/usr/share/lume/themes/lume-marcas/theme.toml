@@ -260,7 +260,8 @@ icon_fg = "#db0b17"
 icon_sel_bg = "#4DB3FF"
 icon_sel_fg = "#b70913"
 
-# brand: black and white (the Lume theme's tile for msx, source there)
+# brand: #000000 (the Lume theme's tile for msx, source there), a black and white logo
+# derived: lightened from #000000 for 3:1 on the Lume tile, to the white of the logo
 # contrast: 15.56:1 on the tile, 9.21:1 on the focus
 [systems.msx]
 icon_bg = "#1A252F"
