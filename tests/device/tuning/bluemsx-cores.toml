@@ -1,0 +1,31 @@
+# The blueMSX build of the image (msx-core D7, task 3.2): bluemsx_lume (the default, CPU flags of
+# each console, the A runs) against bluemsx (upstream build) and bluemsx_lto_lume (CPU flags and
+# link-time optimization), as A, B, A per game, on the first games of the `msx` and `colecovision`
+# folders (position in the launcher's grid order). Only bluemsx_lume is in the image: the other two
+# are copied into the console's RAM layer for the test. No game names nor paths.
+# Run: .venv/bin/python tests/device/tuning_ab.py bluemsx-cores --console ga36 [--dry-run]
+#      [--warmup 30] [--measure 60]
+description = "bluemsx_lume against bluemsx and bluemsx_lto_lume, MSX and ColecoVision"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "bluemsx_lume"
+system = "msx"
+positions = [1, 2, 3, 4]
+
+[[core.variant]]
+core = "bluemsx"
+
+[[core.variant]]
+core = "bluemsx_lto_lume"
+
+[[core]]
+core = "bluemsx_lume"
+system = "colecovision"
+positions = [1, 2]
+
+[[core.variant]]
+core = "bluemsx"
+
+[[core.variant]]
+core = "bluemsx_lto_lume"

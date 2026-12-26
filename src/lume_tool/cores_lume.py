@@ -256,6 +256,8 @@ CORES = (
     "libretro-mupen64plus-next",
     # Doom (doom-core)
     "libretro-prboom",
+    # MSX and ColecoVision (msx-core)
+    "libretro-bluemsx",
 )
 
 VARIANTS = tuple(Variant(c) for c in CORES) + (
@@ -315,6 +317,9 @@ ADOPTED = (
     # state patch, whose info file says deterministic, so the system's own core plays in a match;
     # even with the upstream build on the GA36 (11.3, 2026-11-20)
     "libretro-fbalpha2012-lume",
+    # MSX and ColecoVision (msx-core D7): the CPU-flag build is the core of both systems until
+    # the A/B of the three builds decides
+    "libretro-bluemsx-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the
