@@ -190,6 +190,11 @@ libretro-stella-lume
 # prboom.wad of the bios seed
 libretro-prboom-lto-lume
 
+# MSX and ColecoVision (msx-core D7): blueMSX in its CPU-flag build until the A/B of the three
+# builds decides; it ships the C-BIOS machines, our machine files and the databases of the bios
+# seed (a closed list, no proprietary BIOS)
+libretro-bluemsx-lume
+
 # Nintendo 64 and PSP (psp-n64-portmaster D1, the user, 2026-12-02 and 2026-12-03): only the
 # CPU-flag builds ship; the N64 runs on parallel_n64 with Glide64 on both consoles (faster than
 # mupen64plus_next on the R36S too, measured 2026-12-03); mupen64plus_next (GLideN64) left the

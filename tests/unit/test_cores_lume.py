@@ -70,8 +70,8 @@ def test_every_core_of_the_image_has_a_lume_build():
     # the 16 cores of the image (12 local aports and the 4 that come from Alpine) plus Stella
     # (the Atari 2600, in the image since 16.3), parallel_n64 (N64, psp-n64-portmaster 2.3) and
     # mupen64plus_next (N64 of the R36S); PPSSPP left with the libretro PSP core (D9); prboom
-    # (Doom, doom-core)
-    assert len(PLAIN) == 20
+    # (Doom, doom-core) and bluemsx (MSX and ColecoVision, msx-core)
+    assert len(PLAIN) == 21
     image = [p for p in _lines(REPO_ROOT / "rootfs/packages.txt")
              if p.startswith("libretro-") and p != "libretro-core-info"]
     # each core of the image in one build only: the upstream one or its adopted _lume (Stella
@@ -342,11 +342,11 @@ def _fake_profiles(tmp_path, v):
         (d / "a.gcda").write_bytes(b"x")
 
 
-def _run_build(tmp_path, apkbuild, carch):
+def _run_build(tmp_path, apkbuild, carch, distro=DISTRO):
     """Source an APKBUILD for CARCH and run build() with a fake make on PATH; returns the
     CFLAGS, CXXFLAGS and arguments of the last make call. The FFmpeg copy PPSSPP builds first
     is skipped (test_aports.test_ppsspp_ffmpeg_configure covers it)."""
-    script = (f'CFLAGS="{DISTRO}"\nCXXFLAGS="{DISTRO}"\nexport CFLAGS CXXFLAGS\n. "$1"\n'
+    script = (f'CFLAGS="{distro}"\nCXXFLAGS="{distro}"\nexport CFLAGS CXXFLAGS\n. "$1"\n'
               "_ffmpeg_build() { :; }\nbuild\n")
     out = subprocess.run(["sh", "-c", script, "sh", str(apkbuild)],
                          env={"CARCH": carch, "srcdir": str(tmp_path / "src"),
@@ -371,8 +371,10 @@ def test_flags_reach_make_and_nothing_else_changes(tmp_path, v, carch, flags):
         assert not [f for f in rest if f.startswith(("-O", "-flto", "-march", "-mtune", "-mfpu", "-mcpu"))]
         assert sum(f.startswith("-mcpu") for f in got) == (1 if expected else 0)
     # the make command line is the one of the upstream aport, plus the recompiler variables of
-    # the RECOMPILERS cores (lume-gpu 5.11) and nothing else
-    assert args == _run_build(tmp_path, cl.upstream_path(v.upstream), carch)[2] + \
+    # the RECOMPILERS cores (lume-gpu 5.11) and nothing else; an aport that passes CFLAGS on the
+    # command line (blueMSX) gets there the same flags the upstream build would with them
+    assert args == _run_build(tmp_path, cl.upstream_path(v.upstream), carch,
+                              " ".join([DISTRO, flags]).strip())[2] + \
         RECOMPILER_ARGS.get(v.upstream, {}).get(carch, [])
     assert not [a for a in args if a.startswith(("CFLAGS=", "CXXFLAGS=", "USE_CYCLONE", "USE_DRZ80", "ARM="))]
 
@@ -634,7 +636,8 @@ def test_lto_variant_adds_lto_and_nothing_else(tmp_path, v, carch, flags):
     for key, want in (("CFLAGS", want_c), ("CXXFLAGS", want_cxx)):
         assert got[key].split() == want[:at] + added + want[at:], key
         assert sum(f.startswith("-flto") for f in got[key].split()) == 1, key
-    assert got["ARGS"].split() == want_args
+    # an aport that passes CFLAGS on the command line (blueMSX) has the LTO flag there too
+    assert [a for a in got["ARGS"].split() if a not in added] == want_args
 
 
 @pytest.mark.parametrize("v", LTO, ids=LTO_IDS)

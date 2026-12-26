@@ -3,7 +3,9 @@
 # commit is pinned. Upstream build (platform unix, -O2 of the Makefile), no per-CPU flags. The
 # Makefile assigns CFLAGS and CXXFLAGS with `:=`, which drops the ones of the environment, so
 # they go in through PLATFORM_DEFINES, which it adds to both; the _lume builds need that too.
-# The info file comes from libretro-core-info (bluemsx_libretro.info).
+# The info file comes from libretro-core-info (bluemsx_libretro.info). The three builds
+# (upstream, _lume, LTO) ship the same seed files and each one replaces the others in them, so
+# any two install together for the A/B.
 #
 # The upstream tree carries PROPRIETARY BIOS files (Machines/Shared Roms/ and most machine
 # folders). None may be in the package: the seed of ROMS/bios/ (/usr/share/lume/bios-seed,
@@ -30,6 +32,7 @@ pkgdesc="MSX, MSX2, MSX2+ and ColecoVision core for libretro (blueMSX)"
 url="https://github.com/libretro/blueMSX-libretro"
 arch="all"
 license="GPL-2.0-or-later AND BSD-2-Clause"
+replaces="libretro-bluemsx-lume libretro-bluemsx-lto-lume"
 source="$pkgname-$_commit.tar.gz::https://github.com/libretro/blueMSX-libretro/archive/$_commit.tar.gz 0001-lume-gamepad.patch 0002-lume-machine.patch machine-msx2p.ini machine-msx2.ini machine-msx.ini machine-coleco.ini"
 builddir="$srcdir/blueMSX-libretro-$_commit"
 options="!check" # no upstream test suite for the core

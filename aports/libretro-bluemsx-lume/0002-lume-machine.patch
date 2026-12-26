@@ -1,0 +1,583 @@
+diff --git a/Src/Board/Coleco.c b/Src/Board/Coleco.c
+index eab98a2..e36f811 100644
+--- a/Src/Board/Coleco.c
++++ b/Src/Board/Coleco.c
+@@ -199,6 +199,7 @@ static void colecoJoyIoLoadState(void* dummy)
+     sliderVal[0] = (UInt8)saveStateGet(state, "sliderVal0", 0);
+     sliderVal[1] = (UInt8)saveStateGet(state, "sliderVal1", 0);
+     joyIntState  =        saveStateGet(state, "joyIntState", 0);
++    joyMode      =        saveStateGet(state, "joyMode", joyMode); /* Lume */
+     saveStateClose(state);
+ 
+     if (joyDevice[0] != NULL && joyDevice[0]->loadState != NULL) {
+@@ -215,6 +216,7 @@ static void colecoJoyIoSaveState(void* dummy)
+     saveStateSet(state, "sliderVal0", sliderVal[0]);
+     saveStateSet(state, "sliderVal1", sliderVal[1]);
+     saveStateSet(state, "joyIntState", joyIntState);
++    saveStateSet(state, "joyMode", joyMode); /* Lume: which half of the controller is read */
+     saveStateClose(state);
+ 
+     if (joyDevice[0] != NULL && joyDevice[0]->saveState != NULL) {
+diff --git a/Src/Board/Machine.c b/Src/Board/Machine.c
+index a48bf87..d8ff4ac 100644
+--- a/Src/Board/Machine.c
++++ b/Src/Board/Machine.c
+@@ -173,6 +173,83 @@ UInt8* g_mainRam=NULL;
+ UInt32 g_mainRamSize=0;
+ static char machinesDir[PROP_MAXPATH]  = "";
+ 
++/* Lume: the running machine, for the save states: its name and a sum of its slots and ROMs */
++static char   runningName[64] = "";
++static UInt32 runningId = 0;
++
++static void runningIdAdd(UInt32 value)
++{
++    runningId = (runningId ^ value) * 16777619;
++}
++
++/* Lume: ROMs whose absence only takes a feature away: disk, FM, MoonSound, Kanji and the 0x4000
++ * extensions (Kanji BASIC, X-BASIC). Without the file, the machine has no such slot. */
++static int isDiskRom(RomType type)
++{
++    return type == ROM_TC8566AF || type == ROM_PHILIPSFDC;
++}
++
++static int isOptionalRom(RomType type)
++{
++    return isDiskRom(type) || type == ROM_MSXMUSIC || type == ROM_MOONSOUND ||
++           type == ROM_KANJI || type == ROM_0x4000;
++}
++
++static int romFileExists(const char* name)
++{
++    FILE* file = fopen(name, "rb");
++    int size;
++
++    if (file == NULL)
++        return 0;
++    fseek(file, 0, SEEK_END);
++    size = ftell(file);
++    fclose(file);
++    return size > 0;
++}
++
++/* Lume: the folders whose files may be in any of them or loose in bios/, as in the launcher (the
++ * C-BIOS files never are) */
++static const char* const romDirs[] = { "Shared Roms", "COL - ColecoVision" };
++#define ROM_DIRS (sizeof(romDirs) / sizeof(romDirs[0]))
++
++/* The file name, or NULL. `name` starts after "Machines/". */
++static const char* looseRomName(const char* name)
++{
++    unsigned i;
++
++    for (i = 0; i < ROM_DIRS; i++) {
++        size_t len = strlen(romDirs[i]);
++        if (0 == strncmp(name, romDirs[i], len) && (name[len] == '/' || name[len] == '\\'))
++            return name + len + 1;
++    }
++    return NULL;
++}
++
++/* `name` starts after "Machines/". Loose in bios/, the folder above Machines/, comes first, then
++ * the folder that the config.ini names, then the other one. */
++static void expandRomPath(char* path, size_t size, const char* name)
++{
++    const char* loose = looseRomName(name);
++    const char* slash = strrchr(machinesDir, '/');
++    unsigned i;
++
++    if (loose != NULL && slash != NULL) {
++        snprintf(path, size, "%.*s/%s", (int)(slash - machinesDir), machinesDir, loose);
++        if (romFileExists(path))
++            return;
++    }
++    snprintf(path, size, "%s/%s", machinesDir, name);
++    if (loose == NULL || romFileExists(path))
++        return;
++    for (i = 0; i < ROM_DIRS; i++) {
++        snprintf(path, size, "%s/%s/%s", machinesDir, romDirs[i], loose);
++        if (romFileExists(path))
++            return;
++    }
++    snprintf(path, size, "%s/%s", machinesDir, name);
++}
++
+ int toint(char* buffer) 
+ {
+     int i;
+@@ -453,8 +530,8 @@ static int readMachine(Machine* machine, const char* machineName, const char* fi
+             if (strcasestr(machine->slotInfo[i].name, "Machines/") == machine->slotInfo[i].name ||
+                 strcasestr(machine->slotInfo[i].name, "Machines\\") == machine->slotInfo[i].name)
+             {
+-                char expandedPath[1024];
+-                sprintf(expandedPath, "%s/%s", machinesDir, machine->slotInfo[i].name + 9);
++                char expandedPath[sizeof(machine->slotInfo[i].name)];
++                expandRomPath(expandedPath, sizeof(expandedPath), machine->slotInfo[i].name + 9);
+                 strcpy(machine->slotInfo[i].name, expandedPath);
+             }
+         }
+@@ -620,14 +697,16 @@ void addSunriseIde(Machine* machine)
+ }
+ #endif
+ 
+-Machine* machineCreate(const char* machineName)
++/* Lume: the machine as its config.ini asks for it, with the missing optional ROMs */
++static Machine* machineRead(const char* machineName)
+ {
+     char configIni[512];
+     Machine* machine;
+     int success;
+     FILE *file;
+-    
+-    machine = (Machine *)malloc(sizeof(Machine));
++
++    /* zeroed: the unused slots go into the save state too */
++    machine = (Machine *)calloc(1, sizeof(Machine));
+     if (machine == NULL)
+         return NULL;
+     
+@@ -675,10 +754,111 @@ Machine* machineCreate(const char* machineName)
+ #endif
+     
+     machineUpdate(machine);
+-    
++
++    return machine;
++}
++
++Machine* machineCreate(const char* machineName)
++{
++    Machine* machine = machineRead(machineName);
++    int i, count = 0;
++
++    if (machine == NULL || machine->isZipped)
++        return machine;
++
++    /* Lume: take the slots of the missing optional ROMs out */
++    for (i = 0; i < machine->slotInfoCount; i++) {
++        SlotInfo* slot = &machine->slotInfo[i];
++        if (slot->name[0] && isOptionalRom(slot->romType) && !romFileExists(slot->name))
++            continue;
++        if (count != i)
++            machine->slotInfo[count] = *slot;
++        count++;
++    }
++    if (count != machine->slotInfoCount) {
++        memset(&machine->slotInfo[count], 0, (machine->slotInfoCount - count) * sizeof(SlotInfo));
++        machine->slotInfoCount = count;
++        machineUpdate(machine);
++    }
+     return machine;
+ }
+ 
++/* Lume: can this machine open this media, and which files does it still need? */
++MachineFit machineCheck(const char* machineName, MachineMedia media, char* missing, int size)
++{
++    Machine* machine = machineRead(machineName);
++    size_t dirLen = strlen(machinesDir) + 1;
++    MachineFit fit = MACHINE_READY;
++    int i;
++
++    missing[0] = 0;
++    if (machine == NULL) {
++        snprintf(missing, size, "Machines/%s/config.ini", machineName);
++        return MACHINE_INCOMPLETE;
++    }
++    if ((media != MACHINE_CARTRIDGE && strstr(machineName, "C-BIOS") != NULL) ||
++        (media == MACHINE_DISK && (!machine->fdc.enabled || machine->fdc.count == 0)))
++        fit = MACHINE_UNFIT; /* C-BIOS has no BASIC, so no tape either */
++    else if (machine->isZipped) {
++        if (!machineIsValid(machineName, 1)) {
++            snprintf(missing, size, "Machines/%s.zip", machineName);
++            fit = MACHINE_INCOMPLETE;
++        }
++    }
++    else {
++        for (i = 0; i < machine->slotInfoCount; i++) {
++            SlotInfo* slot = &machine->slotInfo[i];
++            const char* loose;
++            int len = strlen(missing);
++
++            /* the IDE interface starts without its ROM */
++            if (!slot->name[0] || slot->romType == ROM_SUNRISEIDE || romFileExists(slot->name))
++                continue;
++            if (isOptionalRom(slot->romType) && !(media == MACHINE_DISK && isDiskRom(slot->romType)))
++                continue;
++            fit = MACHINE_INCOMPLETE;
++            loose = strlen(slot->name) > dirLen ? looseRomName(slot->name + dirLen) : NULL;
++            snprintf(missing + len, size - len, "%s%s%s", len ? ", " : "", loose ? "" : "Machines/",
++                     loose ? loose : slot->name + dirLen);
++        }
++    }
++    machineDestroy(machine);
++    return fit;
++}
++
++/* Lume: the refresh rate the machine starts with. On an MSX2 or later the BIOS sets it, from
++ * bit 7 of the byte 0x2B of the main ROM; C-BIOS always sets 60 Hz. */
++int machineIsPal(const char* machineName)
++{
++    Machine* machine = machineCreate(machineName);
++    int isPal = -1;
++    int i;
++
++    if (machine == NULL)
++        return -1;
++    if ((machine->board.type & BOARD_MASK) == BOARD_MSX) {
++        isPal = machine->video.vdpVersion == VDP_TMS9929A;
++        if ((machine->video.vdpVersion == VDP_V9938 || machine->video.vdpVersion == VDP_V9958) &&
++            strstr(machineName, "C-BIOS") == NULL) {
++            for (i = 0; i < machine->slotInfoCount; i++) {
++                SlotInfo* slot = &machine->slotInfo[i];
++                UInt8* rom;
++                int size = 0;
++
++                if (slot->slot || slot->subslot || slot->startPage || !slot->pageCount || !slot->name[0])
++                    continue;
++                rom = romLoad(slot->name, slot->inZipName, &size);
++                if (rom != NULL && size > 0x2b)
++                    isPal = rom[0x2b] >> 7;
++                free(rom);
++                break;
++            }
++        }
++    }
++    machineDestroy(machine);
++    return isPal;
++}
++
+ void machineDestroy(Machine* machine)
+ {
+     if (machine->zipFile)
+@@ -951,6 +1131,20 @@ void machineUpdate(Machine* machine)
+ }
+ 
+ 
++/* Lume: was the state that is open for reading made on the running machine? The same name is not
++ * enough: the BIOS files may have changed, and the state has addresses inside them. */
++int machineStateIsOurs(void)
++{
++    SaveState* state = saveStateOpenForRead("machine");
++    char name[sizeof(runningName)] = "";
++    UInt32 id;
++
++    saveStateGetBuffer(state, "name", name, sizeof(name));
++    id = saveStateGet(state, "lumeBios", 0);
++    saveStateClose(state);
++    return 0 == strncmp(name, runningName, sizeof(name)) && id == runningId;
++}
++
+ void machineLoadState(Machine* machine)
+ {
+     SaveState* state = saveStateOpenForRead("machine");
+@@ -1034,6 +1228,7 @@ void machineSaveState(Machine* machine)
+     int i;
+ 
+     saveStateSetBuffer(state, "name", machine->name, sizeof(machine->name));
++    saveStateSet(state, "lumeBios",          runningId);
+ 
+     saveStateSet(state, "boardType",         machine->board.type);
+ 
+@@ -1116,6 +1311,26 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
+     int size;
+     int i;
+ 
++    /* Lume: the hardware; each ROM is added where it is read, below */
++    strcpy(runningName, machine->name);
++    runningId = 2166136261u;
++    runningIdAdd(machine->board.type);
++    runningIdAdd(machine->video.vdpVersion);
++    runningIdAdd(machine->video.vramSize);
++    for (i = 0; i < 4; i++)
++        runningIdAdd(machine->slot[i].subslotted);
++    for (i = 0; i < 2; i++) {
++        runningIdAdd(machine->cart[i].slot);
++        runningIdAdd(machine->cart[i].subslot);
++    }
++    for (i = 0; i < machine->slotInfoCount; i++) {
++        runningIdAdd(machine->slotInfo[i].romType);
++        runningIdAdd(machine->slotInfo[i].slot);
++        runningIdAdd(machine->slotInfo[i].subslot);
++        runningIdAdd(machine->slotInfo[i].startPage);
++        runningIdAdd(machine->slotInfo[i].pageCount);
++    }
++
+     // Prioritize 1kB Mirrored ram as main ram (works good with coleco style
+     // systems with expansion ram but maybe main ram type should be an arg instead?).
+     for (i = 0; i < machine->slotInfoCount; i++) {
+@@ -1468,7 +1683,8 @@ int machineInitialize(Machine* machine, UInt8** mainRam, UInt32* mainRamSize, UI
+ #ifdef __LIBRETRO__
+         /* Patch for COLECOVISION ROM - fast boot */
+         else
+-        {   
++        {
++            runningIdAdd(calcCrc32(buf, size));
+             /* https://forums.atariage.com/topic/322048-skip-startup-screen-bios-game-compatiblity */
+             if (patch_coleco_rom && calcCrc32(buf, size) == 0x3aa93ef3) 
+                 buf[0x196a] = 6;
+diff --git a/Src/Board/Machine.h b/Src/Board/Machine.h
+index 08a9ad8..40bbb2f 100644
+--- a/Src/Board/Machine.h
++++ b/Src/Board/Machine.h
+@@ -111,6 +111,17 @@ void machineFillAvailable(ArrayList *list, int checkRoms);
+ 
+ int machineIsValid(const char* machineName, int checkRoms);
+ 
++/* Lume (0002-lume-machine.patch) */
++typedef enum { MACHINE_CARTRIDGE, MACHINE_TAPE, MACHINE_DISK } MachineMedia;
++typedef enum {
++    MACHINE_READY,      /* every file it needs is there */
++    MACHINE_INCOMPLETE, /* `missing` has the files, as the user must name them in bios/ */
++    MACHINE_UNFIT       /* no file makes it open this media */
++} MachineFit;
++MachineFit machineCheck(const char* machineName, MachineMedia media, char* missing, int size);
++int machineIsPal(const char* machineName); /* -1: not an MSX */
++int machineStateIsOurs(void);
++
+ void machineUpdate(Machine* machine);
+ 
+ void machineSave(Machine* machine);
+diff --git a/libretro.c b/libretro.c
+index ae7be8c..2d251ba 100644
+--- a/libretro.c
++++ b/libretro.c
+@@ -1315,6 +1315,108 @@ static void reevaluate_variables_io_sound(bool setToMixer)
+       mixerEnableChannelType(mixer, MIXER_CHANNEL_IO, properties->sound.mixerChannel[MIXER_CHANNEL_IO].enable);
+ }
+ 
++/* Lume: a message on the screen and in the log, in the language of the system: lume-run puts LANG
++ * in the environment of every game. `detail` goes where the text has %s. */
++enum { LUME_MSG_MISSING, LUME_MSG_MISSING_MANY, LUME_MSG_UNFIT, LUME_MSG_BIOS_FAILED, LUME_MSG_OTHER_STATE };
++
++static void lume_message(int id, const char *detail)
++{
++   static const char* const texts[][3] = {
++      { "Missing in bios/: %s", "Falta em bios/: %s", "Falta en bios/: %s" },
++      { "Missing in bios/: %s", "Faltam em bios/: %s", "Faltan en bios/: %s" },
++      { "The chosen machine does not open this file", "A máquina escolhida não abre este arquivo",
++        "La máquina elegida no abre este archivo" },
++      { "The BIOS in bios/ does not start", "A BIOS em bios/ não inicia", "La BIOS en bios/ no inicia" },
++      { "Not loaded: this state is from another BIOS", "Não carregado: este estado é de outra BIOS",
++        "No cargado: este estado es de otra BIOS" },
++   };
++   const char *lang = getenv("LANG");
++   int column = !lang ? 0 : !strncmp(lang, "pt", 2) ? 1 : !strncmp(lang, "es", 2) ? 2 : 0;
++   unsigned version = 0;
++   char text[512];
++
++   snprintf(text, sizeof(text), texts[id][column], detail);
++   if (log_cb)
++   {
++      log_cb(RETRO_LOG_ERROR, "[blueMSX]: ");
++      log_cb(RETRO_LOG_ERROR, texts[id][0], detail);
++      log_cb(RETRO_LOG_ERROR, "\n");
++   }
++   if (environ_cb(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION, &version) && version >= 1)
++   {
++      struct retro_message_ext msg = { text, 5000, 3, RETRO_LOG_ERROR,
++         RETRO_MESSAGE_TARGET_OSD, RETRO_MESSAGE_TYPE_NOTIFICATION, -1 };
++      environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &msg);
++   }
++   else
++   {
++      struct retro_message msg = { text, 300 };
++      environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
++   }
++}
++
++/* Lume: 1 for 50 Hz, 0 for 60 Hz, -1 when the machine is not an MSX */
++static int lume_pal = -1;
++
++/* Lume: settle msx_type before anything is created. An MSX that the core picks is the newest
++ * original one with every file in bios/, then a C-BIOS one, which opens only cartridges. Another
++ * machine, or one that the user chose, is taken as it is. False when it cannot open the game. */
++static bool lume_pick_machine(int media_type)
++{
++   static const char* const machines[] = {
++      "MSX2+", "MSX2", "MSX", "MSX2+ - C-BIOS", "MSX2 - C-BIOS", "MSX - C-BIOS"
++   };
++   MachineMedia media = MACHINE_CARTRIDGE;
++   MachineFit fit;
++   char missing[400];
++   unsigned n;
++
++   if (media_type == MEDIA_TYPE_TAPE)
++      media = MACHINE_TAPE;
++   else if (media_type == MEDIA_TYPE_DISK || media_type == MEDIA_TYPE_DISK_BUNDLE)
++      /* the IDE interface has its own ROM: only the BASIC of the original BIOS is needed */
++      media = sunriseide_enable ? MACHINE_TAPE : MACHINE_DISK;
++
++   fit = machineCheck(msx_type, media, missing, sizeof(missing));
++   if (is_auto && (lume_is_msx() || (media_type == MEDIA_NOT_AVAILABLE && fit != MACHINE_READY)))
++   {
++      const char *wanted = machines[0];
++
++      for (n = 0; n < sizeof(machines) / sizeof(machines[0]); n++)
++      {
++         fit = machineCheck(machines[n], media, missing, sizeof(missing));
++         if (fit == MACHINE_READY)
++         {
++            strlcpy(msx_type, machines[n], sizeof(msx_type));
++            break;
++         }
++      }
++      if (fit != MACHINE_READY)
++      {
++         /* a complete BIOS that lacks only the disk ROM: ask for that file */
++         for (n = 0; n < 3 && media == MACHINE_DISK; n++)
++            if (machineCheck(machines[n], MACHINE_TAPE, missing, sizeof(missing)) == MACHINE_READY)
++            {
++               wanted = machines[n];
++               break;
++            }
++         fit = machineCheck(wanted, media, missing, sizeof(missing));
++      }
++   }
++   if (fit == MACHINE_READY)
++   {
++      lume_pal = machineIsPal(msx_type);
++      if (log_cb)
++         log_cb(RETRO_LOG_INFO, "[blueMSX]: machine '%s'\n", msx_type);
++      return true;
++   }
++   if (fit == MACHINE_UNFIT)
++      lume_message(LUME_MSG_UNFIT, "");
++   else
++      lume_message(strchr(missing, ',') ? LUME_MSG_MISSING_MANY : LUME_MSG_MISSING, missing);
++   return false;
++}
++
+ bool retro_load_game(const struct retro_game_info *info)
+ {
+    const char *save_dir = NULL;
+@@ -1385,6 +1487,12 @@ bool retro_load_game(const struct retro_game_info *info)
+    else
+       media_type = MEDIA_NOT_AVAILABLE;
+ 
++   if (!lume_pick_machine(media_type))
++   {
++      retro_unload_game();
++      return false;
++   }
++
+    if (is_coleco)
+    {
+       strcpy(properties->joy1.type, "coleco joystick");
+@@ -1571,43 +1679,8 @@ bool retro_load_game(const struct retro_game_info *info)
+       insertCartridge(properties, first_free_slot, msx_additional_cart, NULL, mediaDbStringToType(msx_additional_cart), -1);
+ 
+    {
+-      /*
+-       * C-BIOS fallback. A machine picked from the file extension rather than by
+-       * the user can name a system whose BIOS ROMs are proprietary and absent, so
+-       * fall back to the C-BIOS variants, whose ROMs ship with the core.
+-       *
+-       * machineIsValid() is what answers the question: machineCreate() only reads
+-       * config.ini and succeeds whether or not the ROMs it names are on disk.
+-       *
+-       * Only for a machine this core chose (is_auto) - an explicit choice is left
+-       * to fail visibly rather than silently becoming a different machine. Disk
+-       * media is left alone too: no C-BIOS variant carries a disk ROM, so falling
+-       * back would produce a machine that cannot read the image it was given.
+-       */
+-      Machine* machine;
+-
+-      if (is_auto && media_type != MEDIA_TYPE_DISK && media_type != MEDIA_TYPE_DISK_BUNDLE
+-            && !machineIsValid(properties->emulation.machineName, 1))
+-      {
+-         static const char* const cbios[] = {
+-            "MSX2+ - C-BIOS", "MSX2 - C-BIOS", "MSX - C-BIOS"
+-         };
+-         unsigned n;
+-
+-         for (n = 0; n < sizeof(cbios) / sizeof(cbios[0]); n++)
+-         {
+-            if (!machineIsValid(cbios[n], 1))
+-               continue;
+-            if (log_cb)
+-               log_cb(RETRO_LOG_INFO, "[blueMSX]: '%s' is incomplete, falling back to '%s'.\n",
+-                     properties->emulation.machineName, cbios[n]);
+-            strlcpy(properties->emulation.machineName, cbios[n],
+-                  sizeof(properties->emulation.machineName));
+-            break;
+-         }
+-      }
+-
+-      machine = machineCreate(properties->emulation.machineName);
++      /* Lume: lume_pick_machine() has chosen it, with the C-BIOS fallback of the upstream */
++      Machine* machine = machineCreate(properties->emulation.machineName);
+       if (!machine)
+          return false;
+       boardSetMachine(machine);
+@@ -1623,6 +1696,12 @@ bool retro_load_game(const struct retro_game_info *info)
+    init_input_descriptors(input_devices[0]); /* the system is known only now */
+ 
+    emulatorStart(NULL);
++   if (emulatorGetState() == EMU_STOPPED) /* Lume: a BIOS file of a wrong size, for example */
++   {
++      lume_message(LUME_MSG_BIOS_FAILED, "");
++      retro_unload_game();
++      return false;
++   }
+    return true;
+ }
+ 
+@@ -2057,7 +2136,7 @@ unsigned retro_get_region(void)
+    switch (msx_vdp_synctype)
+    {
+       case P_VDP_SYNCAUTO:
+-         if (!strcmp(msx_type, "MSX") || !strcmp(msx_type, "MSX2") || is_spectra)
++         if (lume_pal > 0 || is_spectra) /* Lume: from the machine that runs, not from its name */
+             return RETRO_REGION_PAL;
+          return RETRO_REGION_NTSC;
+       case P_VDP_SYNC50HZ:
+@@ -2162,9 +2241,31 @@ bool retro_serialize(void *data, size_t size)
+ bool retro_unserialize(const void *data, size_t size)
+ {
+    int c;
+-   int sz, count = * (int *) data;
++   int sz, count;
+    char  * filename;
+-   data = (char*)data + sizeof(int); 
++   const char *entry = (const char*)data;
++   size_t left = size, head = sizeof(((MemFile*)0)->filename) + sizeof(int);
++
++   /* Lume: walk the whole state before it touches the running machine */
++   if (left < sizeof(int))
++      return false;
++   memcpy(&count, entry, sizeof(int));
++   entry += sizeof(int);
++   left  -= sizeof(int);
++   if (count < 1 || count > MAX_FILES_IN_ZIP)
++      return false;
++   for (c = 0; c < count; c++)
++   {
++      if (left < head || !memchr(entry, 0, head - sizeof(int)))
++         return false;
++      memcpy(&sz, entry + head - sizeof(int), sizeof(int));
++      if (sz < 0 || (size_t)sz > left - head)
++         return false;
++      entry += head + sz;
++      left  -= head + sz;
++   }
++
++   data = (char*)data + sizeof(int);
+    for (c = 0; c < count; c++)
+    {
+       filename = (char *)data;
+@@ -2175,6 +2276,14 @@ bool retro_unserialize(const void *data, size_t size)
+       data     = (char*)data + sz;
+    } 
+    saveStateCreateForRead("mem0");
++   if (!machineStateIsOurs())
++   {
++      saveStateDestroy();
++      memZipFileDestroy(memZipFileFind("mem0"));
++      lume_message(LUME_MSG_OTHER_STATE, "");
++      return false;
++   }
++   saveStateCreateForRead("mem0"); /* from the start again: each section is counted as it opens */
+    boardInfo.loadState();
+    boardOnLoadState();
+    memZipFileDestroy(memZipFileFind("mem0"));
