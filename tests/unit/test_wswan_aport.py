@@ -18,7 +18,7 @@ APORT = REPO_ROOT / "aports/libretro-mednafen-wswan"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "77d26500ac23f7d30ecfd4014a9ce2bdcbe67963"
 CORE = "mednafen_wswan_libretro.so"
-PATCHES = ["0001-lume-orientation.patch", "0003-lume-lcd-ghosting.patch"]
+PATCHES = ["0001-lume-orientation.patch", "0002-lume-link-cable.patch", "0003-lume-lcd-ghosting.patch"]
 
 
 def _run(body, *args):
@@ -48,6 +48,19 @@ def test_the_folder_holds_the_aport_and_its_patches_in_order():
     source = re.search(r'^source="([^"]*)"$', APKBUILD, re.M).group(1).split()
     assert source[1:] == PATCHES
     assert sorted(p.name for p in APORT.iterdir()) == sorted(["APKBUILD", *PATCHES])
+
+
+def test_the_cable_is_the_shared_module():
+    # test_serial_link.py compares the copies with the source; here, that there are copies at all
+    patch = (APORT / PATCHES[1]).read_text()
+    for name in ("lume_serial_link.h", "lume_serial_link.c"):
+        assert f"+++ b/mednafen/wswan/{name}\n" in patch
+    assert "+\t$(CORE_EMU_DIR)/lume_serial_link.c \\\n" in patch
+    added = "".join(line for part in patch.split("diff --git ")[1:] if "lume_serial_link." not in part.split("\n")[0]
+                    for line in part.splitlines(True) if line.startswith("+"))
+    # both consoles compare this text: nothing in it may depend on the architecture or the variant
+    assert '"mednafen_wswan", "ws-sio/1", MEDNAFEN_CORE_VERSION GIT_VERSION' in added
+    assert "NETPACKET" not in added  # the module is the only one to set the interface
 
 
 def test_the_version_is_the_pinned_commit():

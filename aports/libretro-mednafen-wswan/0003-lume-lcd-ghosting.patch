@@ -1,10 +1,10 @@
 Lume: wswan_lcd_ghosting, the slow screen of the handheld (each picture is half of the frame before it)
 
 diff --git a/libretro.c b/libretro.c
-index d34a8a1..3831782 100644
+index 92f83fa..b13c0eb 100644
 --- a/libretro.c
 +++ b/libretro.c
-@@ -91,6 +91,9 @@ static uint16_t *frame_buf = NULL;
+@@ -95,6 +95,9 @@ static uint16_t *frame_buf = NULL;
   * the one frames are drawn to. */
  static unsigned frame_buf_index = 0;
  
@@ -14,7 +14,7 @@ index d34a8a1..3831782 100644
  #define RETRO_60HZ_FPS         ((4.0 * MEDNAFEN_CORE_TIMING_FPS) / 5.0)
  #define RETRO_60HZ_CYCLE_INDEX 4
  
-@@ -987,6 +990,18 @@ static void check_depth(void)
+@@ -997,6 +1000,18 @@ static void check_depth(void)
  #endif
  }
  
@@ -33,7 +33,7 @@ index d34a8a1..3831782 100644
  static void rotate_display(void)
  {
     /* A frame in progress has been drawn the other way round */
-@@ -1267,6 +1282,13 @@ static void check_variables(int startup)
+@@ -1277,6 +1292,13 @@ static void check_variables(int startup)
     if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
        frameskip_threshold = strtol(var.value, NULL, 10);
  
@@ -47,15 +47,15 @@ index d34a8a1..3831782 100644
     var.key = "wswan_60hz_mode";
     var.value = NULL;
  
-@@ -1427,6 +1449,7 @@ bool retro_load_game(const struct retro_game_info *info)
-    else
-       sram_seed_pending = false;
+@@ -1446,6 +1468,7 @@ bool retro_load_game(const struct retro_game_info *info)
+       lsl_init(environ_cb, &lume_link);
+    }
     frame_buf_index = 0;
 +   lume_lcd_row    = 0;
  
  #if defined(_3DS)
     frame_buf = (uint16_t*)linearMemAlign(frame_buf_size, 128);
-@@ -1593,6 +1616,7 @@ void retro_run(void)
+@@ -1614,6 +1637,7 @@ void retro_run(void)
     int32_t frames_to_read;
     size_t pitch;
     void *frame;
@@ -63,7 +63,7 @@ index d34a8a1..3831782 100644
     MDFN_Surface surface;
     EmulateSpecStruct spec;
     bool updated   = false;
-@@ -1650,7 +1674,7 @@ void retro_run(void)
+@@ -1678,7 +1702,7 @@ void retro_run(void)
      * reinitialised by SET_SYSTEM_AV_INFO below, nor this retro_run. Only
      * with the link port attached can a frame take more than one. */
     frame        = frame_acquire(&surface,
@@ -72,7 +72,7 @@ index d34a8a1..3831782 100644
           (!Comm_LinkAttached() || wsAtFrameStart()), &pitch);
     spec.surface = &surface;
  
-@@ -1664,8 +1688,15 @@ void retro_run(void)
+@@ -1692,8 +1716,15 @@ void retro_run(void)
        /* Emulate 'force skipped frame' */
        if (retro_60hz_counter == 0)
        {
@@ -89,7 +89,7 @@ index d34a8a1..3831782 100644
        }
  
        /* Run 'regular' frame */
-@@ -1685,10 +1716,12 @@ void retro_run(void)
+@@ -1716,10 +1747,12 @@ void retro_run(void)
        update_video = false;
     }
  
