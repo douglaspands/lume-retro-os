@@ -104,13 +104,13 @@ opções de compilação do `_lume`; tempo no PC (x86_64), sem relação direta 
 
 **Ordem de grandeza no GA36, estimada e não medida:** a 1,2 GHz um quadro de 1/60 s tem 20 milhões de ciclos.
 Com um ciclo por instrução, o filtro usa cerca de 1% do quadro na imagem comum, 3,6% no xadrez de tela inteira
-e 9% no pior caso, que nenhum jogo desenha por inteiro. A espera pela memória soma a isso. O tempo de verdade
-vem da 3.2.
+e 9% no pior caso, uma imagem feita para isso. É uma conta otimista: a espera pela memória soma a ela. O tempo
+de verdade vem da 3.2.
 
 O que baixou o custo: olhar um ponto em cada cinco (um trecho de 7 não escapa); devolver a própria imagem do
 core, sem cópia, quando não há trecho; comparar e pintar dois ou quatro pontos por vez; não usar `memcpy` por
-palavra, que no Alpine passa pelas conferências dos cabeçalhos "fortify" (o xadrez de tela inteira caiu de
-2,0 milhões para 714 mil no armv7); e não filtrar o quadro que o RetroArch refaz sem mostrar (partida a dois).
+palavra, que no Alpine passa pelas conferências dos cabeçalhos "fortify" (da primeira versão à final, o xadrez
+de tela inteira caiu de 1,72 milhão para 714 mil no armv7); e não filtrar o quadro que o RetroArch refaz sem mostrar (partida a dois).
 NEON ficou de fora: o caso comum já é pequeno.
 
 ### Alternância
