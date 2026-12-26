@@ -30,7 +30,7 @@ da `msx-core` com a 4.1 dela concluída.
 | 6.3 | 6.2 | GA36, R36S, USUARIO | PR | — | 9 |
 | 6.4 | 6.3 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S | PR | — | 10 |
 
-Modelos: propostos, aguardando aprovação do usuário.
+Modelos aprovados pelo usuário em 2026-12-26.
 
 ```
 1.1 (aport) ─> 1.2 (save) ─┬─> 1.3 (variantes) ─> 3.1 (build) ─> 3.2 (A/B) ─> 3.3 (prova) ──────┐
