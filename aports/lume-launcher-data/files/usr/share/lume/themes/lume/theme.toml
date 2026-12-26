@@ -135,10 +135,10 @@ icon_fg = "#ffffff"
 icon_sel_bg = "#ffffff"
 icon_sel_fg = "#13007c"
 
-# source: the Bandai red of the company logo on www.bandai.co.jp (images/renew/common/
-# logo_bandai.png, raster, sampled: #e60012 with white letters; wonderswan-core D7). No official
-# WonderSwan logo file with a color value was read, so the maker's color is used, as for the
-# GAME BOY logo; the value is also the Nintendo red. No logo file comes into the repository.
+# source: the Bandai red of the company logo in the header of www.bandai.co.jp (raster,
+# sampled: #e60012 with white letters; wonderswan-core D7). No official WonderSwan logo file
+# with a color value was read, so the maker's color is used, as for the GAME BOY logo; the
+# value is also the Nintendo red. No logo file comes into the repository.
 [systems.wonderswan]
 icon_bg = "#e60012"
 icon_fg = "#ffffff"
