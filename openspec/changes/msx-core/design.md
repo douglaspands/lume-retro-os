@@ -38,6 +38,18 @@ O core escolhe a máquina sozinho e o MSX2+ abre a grande maioria dos jogos das 
 Duas pastas (`msx` e `msx2`) obrigariam o usuário a separar os jogos sem ganho. Um jogo que só abra
 em outra máquina é resolvido pela opção `bluemsx_msxtype` por jogo.
 
+### D2b. Jogos zipados
+Os jogos devem abrir zipados, sem extrair (2026-12-26). O core pede o caminho do arquivo e não bloqueia a
+extração (`need_fullpath`, `block_extract = false`), então o RetroArch extrai o jogo e entrega o arquivo
+de dentro. Lido no código, a provar no console:
+
+- outro arquivo no pacote (um `.html`, um texto) não pode ser escolhido no lugar do jogo;
+- a gravação em disquete vai para a pasta de saves, não para a cópia extraída, que some;
+- os saves e o save state têm o mesmo nome a cada abertura.
+
+**Vários disquetes:** o RetroArch abre um arquivo só de cada pacote. A 1.4 confere se um `.m3u` pode
+apontar para disquetes zipados; se não puder, o `LEIA-ME` diz que esses ficam soltos, com o `.m3u`.
+
 ### D3. Perfil combinado, num patch do core
 Um remap do RetroArch não resolve: ele liga um botão a um só destino, e aqui o mesmo botão precisa
 acionar o joystick **e** a tecla. O patch `0001-lume-gamepad.patch` acrescenta a opção

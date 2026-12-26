@@ -15,7 +15,7 @@ vem do upstream, o controle só entrega a direção e dois botões, e o Start n�
   numerados) e os builds `_lume` e `_lto_lume` com as flags de CPU de cada console. O A/B nos dois
   consoles escolhe **um** build, e só ele entra na imagem.
 - Sistema novo `msx` no catálogo ("MSX", um só para MSX, MSX2 e MSX2+): pasta `roms/msx/`, extensões
-  `rom`, `mx1`, `mx2`, `dsk`, `cas`, `m3u` e `zip`.
+  `rom`, `mx1`, `mx2`, `dsk`, `cas`, `m3u`, `zip` e `7z`. O uso normal é com os jogos zipados (usuário, 2026-12-26).
 - **Controle pronto para jogar:** um perfil novo no core em que o mesmo botão aciona o joystick e a
   tecla equivalente do MSX (direção e setas, A e espaço), com as teclas mais usadas nos outros
   botões. O teclado na tela, que o core já tem, continua no Select. Dois perfis alternativos, só

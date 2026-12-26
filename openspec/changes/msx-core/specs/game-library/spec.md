@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Sistema MSX no RetroArch
-A distro MUST ter o sistema MSX, único para MSX, MSX2 e MSX2+, com a pasta `roms/msx/` e as extensões `.rom`, `.mx1`, `.mx2`, `.dsk`, `.cas`, `.m3u` e `.zip`, aberto pelo core `bluemsx` com as flags de CPU do console, nos dois consoles. A imagem MUST ter um só build desse core. A pasta MUST ser criada no boot, e o sistema MUST NOT aparecer no launcher sem nenhum jogo.
+A distro MUST ter o sistema MSX, único para MSX, MSX2 e MSX2+, com a pasta `roms/msx/` e as extensões `.rom`, `.mx1`, `.mx2`, `.dsk`, `.cas`, `.m3u`, `.zip` e `.7z`, aberto pelo core `bluemsx` com as flags de CPU do console, nos dois consoles. A imagem MUST ter um só build desse core. A pasta MUST ser criada no boot, e o sistema MUST NOT aparecer no launcher sem nenhum jogo.
 
 #### Scenario: Cartucho do usuário
 - **WHEN** o usuário põe um cartucho de MSX ou MSX2 em `roms/msx/`
@@ -26,6 +26,17 @@ Um cartucho de MSX MUST abrir pronto para jogar só com o arquivo do jogo em `ro
 #### Scenario: Primeiro jogo num cartão novo
 - **WHEN** o usuário só copia um cartucho para `roms/msx/` e o abre
 - **THEN** o jogo inicia e responde ao controle, sem nenhuma pergunta nem configuração
+
+### Requirement: Jogos de MSX zipados
+Um cartucho, disquete ou fita de MSX dentro de um `.zip` ou `.7z` MUST abrir direto, sem o usuário extrair nada, com o mesmo controle, saves e save states do arquivo solto. Outros arquivos dentro do pacote, como um texto, MUST NOT impedir o jogo de abrir. O que o jogo grava MUST voltar na abertura seguinte e MUST NOT alterar o `.zip`.
+
+#### Scenario: Cartucho zipado com um texto junto
+- **WHEN** o usuário abre um `.zip` com um cartucho e um arquivo de texto
+- **THEN** o cartucho inicia
+
+#### Scenario: Disquete zipado que grava
+- **WHEN** um jogo de um disquete zipado grava, o usuário fecha pelo menu e o abre de novo
+- **THEN** a gravação está lá, e o `.zip` continua igual
 
 ### Requirement: BIOS original do MSX primeiro, a livre como reserva
 O console MUST usar a BIOS original do MSX quando os arquivos dela estiverem em `bios/`, como nos outros sistemas. Com só parte dos arquivos, MUST usar a geração mais nova que estiver completa (MSX2+, MSX2, MSX). Sem nenhuma completa, MUST abrir o cartucho com a C-BIOS que vem da imagem. O boot MUST NOT sobrescrever um arquivo do usuário.
