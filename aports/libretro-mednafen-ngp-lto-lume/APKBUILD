@@ -23,16 +23,18 @@
 # core acts as before.
 # 0003-lume-lcd-ghosting.patch: the option ngp_lcd_ghosting, on by default (the user, 2026-12-26):
 # each picture is half of the frame before it, as on the slow screen of the handheld.
+# 0004-lume-steady-transparency.patch (game-integrity-effects 2.4): the value "steady" of that option,
+# not the default: what is shown for two frames and hidden for two becomes one steady colour too.
 pkgname=libretro-mednafen-ngp-lto-lume
 pkgver=0_git20260614
-pkgrel=3
+pkgrel=4
 _commit="a50d5ac288a81f2104ddf43195a4efdd15c72227"
 pkgdesc="Neo Geo Pocket and Neo Geo Pocket Color core for libretro (Beetle NeoPop) (Lume, LTO build)"
 url="https://github.com/libretro/beetle-ngp-libretro"
 arch="all"
 license="GPL-2.0-or-later"
 makedepends="libretro-core-info binutils"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-ngp-libretro/archive/$_commit.tar.gz 0001-lume-flash-save.patch 0002-lume-link-cable.patch 0003-lume-lcd-ghosting.patch"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-ngp-libretro/archive/$_commit.tar.gz 0001-lume-flash-save.patch 0002-lume-link-cable.patch 0003-lume-lcd-ghosting.patch 0004-lume-steady-transparency.patch"
 builddir="$srcdir/beetle-ngp-libretro-$_commit"
 options="!check" # tests/ngp/run_tests.sh builds it and runs a cartridge of its own
 
@@ -111,4 +113,5 @@ sha512sums="
 a980b21ebfa4deede6a92f879beabe6b6562aa10d1ba9bdca6302bcbf92adbd7ca1744abc937a157ab8d2910454dc0006bc9600eedb717f301482392b79432c6  0001-lume-flash-save.patch
 4cbe7c4a8e4fcaa84377bde83087068d5c13393983bbdc56bb63969977f9b0ce1d7ba3a4f0301576605baf0d216d3a92fe4af5ccad44fba27857a818c31178cc  0002-lume-link-cable.patch
 1f311f46f68780ad03cc16f152fa69132b8a04761052124deaadc896bfc4402a5e4081142196f43ea917304b56d35c1cedc0ce650d6bb3e974472da0eed439fa  0003-lume-lcd-ghosting.patch
+c9179d143def87648bc229acf3f7df41e8280478a73c5bf28e8ecf0df66cc843329285487904edf89cbab51e1dbd9e6f351fa2bed4298e1d9eb3be31b8df5541  0004-lume-steady-transparency.patch
 "

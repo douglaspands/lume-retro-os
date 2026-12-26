@@ -11,8 +11,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "libretro.h"
+
+#include "../flicker/reference.h"
 
 /* at 0x4010: white on white, black border, screen mode at 0x4080, then rest */
 static const unsigned char msx_code[] = {
@@ -25,7 +31,16 @@ static const unsigned char msx_code[] = {
 	0x18, 0xFE,			/* jr $ */
 };
 #define MODE_OFFSET 0x80
+#define STATE_LIMIT (4 << 20)
 #define WHITE_LIMIT 0xE71C	/* the top bits of each channel in RGB565 */
+
+/* The clock of the core and the date in its save state: one time for every run */
+time_t time(time_t *now)
+{
+	if (now)
+		*now = 1000000000;
+	return 1000000000;
+}
 
 static const char *system_dir, *work_dir, *overscan, *persistence;
 static uint16_t frame[272 * 240];	/* the last one, if it is this small */
@@ -241,6 +256,84 @@ static void tv_persistence(void)
 	persistence = overscan = NULL;
 }
 
+/* 0009-lume-steady-transparency.patch: the border is white for two frames and black for two; with
+ * "steady" it is one colour. The state is the one of the same frames without the effect. */
+static void steady_transparency(void)
+{
+	static const unsigned char code[] = {
+		0x3E, 0x05, 0xCD, 0x5F, 0x00,	/* ld a,5 ; call CHGMOD */
+		0xFB,				/* ei */
+		0x76, 0x04,			/* loop: halt ; inc b */
+		0x3E, 0x01, 0xCB, 0x48,		/* ld a,1 ; bit 1,b */
+		0x28, 0x02, 0x3E, 0x0F,		/* jr z,+2 ; ld a,15 */
+		0xF3, 0xD3, 0x99,		/* di ; out (99h),a */
+		0x3E, 0x87, 0xD3, 0x99, 0xFB,	/* ld a,87h ; out (99h),a ; ei: the border */
+		0x18, 0xEC,			/* jr loop */
+	};
+	static unsigned char rom[0x4000];
+	unsigned run, n, k, value, wrong = 0, joined = 0, jumps = 0, other_states = 0;
+	struct run {
+		uint16_t frames[60][272 * 240];
+		size_t size;
+		unsigned char states[60][STATE_LIMIT];
+	} *runs = mmap(NULL, 2 * sizeof(*runs), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+	char path[512];
+
+	memset(rom, 0, sizeof(rom));
+	memcpy(rom, "AB\x10\x40", 4);
+	memcpy(rom + 0x10, code, sizeof(code));
+	snprintf(path, sizeof(path), "%s/steady.rom", work_dir);
+	write_file(path, rom, sizeof(rom));
+	overscan = "disabled";
+	/* each in a child of its own: a game leaves things in the memory of the core */
+	for (value = 0; value < 2; value++) {
+		int status = 1;
+		pid_t child;
+
+		fflush(stdout);
+		child = fork();
+		if (!child) {
+			persistence = value ? "steady" : "disabled";
+			start(path);
+			frames(840);
+			for (run = 0; run < 60; run++) {
+				frames(1);
+				memcpy(runs[value].frames[run], frame, sizeof(frame));
+				runs[value].size = retro_serialize_size();
+				if (!runs[value].size || runs[value].size > STATE_LIMIT ||
+				    !retro_serialize(runs[value].states[run], runs[value].size))
+					_exit(1);
+			}
+			_exit(0);
+		}
+		waitpid(child, &status, 0);
+		check(!status, "steady", "the core runs and gives its state");
+	}
+	for (run = 0; run < 60; run++) {
+		other_states += runs[0].size != runs[1].size ||
+				memcmp(runs[0].states[run], runs[1].states[run], runs[0].size);
+		for (n = 0; run >= REFERENCE_PAST && n < 272 * 240; n++) {
+			uint32_t f[REFERENCE_PAST];
+			uint16_t shown = runs[1].frames[run][n];
+
+			for (k = 0; k < REFERENCE_PAST; k++)
+				f[k] = runs[0].frames[run - k][n];
+			wrong += shown != reference_steady(f, 16);
+			joined += shown != reference_half(f[0], f[1], 16);
+			/* a line may get its new colour a frame later: not two and two there */
+			if (f[0] != f[2] && f[0] == f[4] && f[1] == f[5] && f[2] == f[6] && f[1] != f[3])
+				jumps += shown != reference_half(f[0], f[2], 16);
+		}
+	}
+	printf("steady: %u wrong pixels, %u joined, %u jump, %u states of %zu bytes differ\n", wrong, joined, jumps,
+	       other_states, runs[0].size);
+	check(joined > 100000 && !wrong, "steady", "every pixel follows the rule");
+	check(!jumps, "steady", "two frames yes, two no: half of each, on every frame");
+	check(!other_states, "steady", "the save state is the same with and without the effect");
+	munmap(runs, 2 * sizeof(*runs));
+	overscan = NULL;
+}
+
 static void coleco(void)
 {
 	static unsigned char bios[0x2000] = { 0xF3, 0x18, 0xFE }, game[0x4000] = { 0x55, 0xAA };
@@ -274,6 +367,7 @@ int main(int argc, char **argv)
 		msx_mode(8, 1);
 		msx_mode(7, 2);
 		tv_persistence();
+		steady_transparency();
 	} else {
 		coleco();
 	}

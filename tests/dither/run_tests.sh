@@ -27,11 +27,12 @@ unpack() {
 	tar -xzf "$DIST/$1" -C "$2" --strip-components=1
 }
 
-# patches APORT TREE [LEFT OUT]: apply the patches of source=, in order, without fuzz
+# patches APORT TREE [LEFT OUT...]: apply the patches of source=, in order, without fuzz
 patches() {
 	for p in $(sed -n '/^source="/,/^[[:space:]]*"$/p' "$REPO/aports/$1/APKBUILD" |
 			sed -n 's/^[[:space:]]*\([0-9a-z-]*\.patch\)$/\1/p'); do
-		[ "$p" = "${3:-}" ] || patch -s -F0 -d "$2" -p1 < "$REPO/aports/$1/$p"
+		case " ${3:-} " in *" $p "*) continue ;; esac
+		patch -s -F0 -d "$2" -p1 < "$REPO/aports/$1/$p"
 	done
 }
 
@@ -83,7 +84,8 @@ patches $pico "$work/upstream-pico"
 echo "ok   the patches of the upstream aports apply without fuzz"
 
 unpack "$gpgx-$gpgx_commit.tar.gz" "$work/gpgx-plain"
-patches $gpgx-lume "$work/gpgx-plain" 0005-lume-dither.patch
+# the patch of the steady transparency is made over the dither one
+patches $gpgx-lume "$work/gpgx-plain" "0005-lume-dither.patch 0006-lume-steady-transparency.patch"
 unpack_pico "$work/pico-plain"
 patches $pico-lume "$work/pico-plain" 0003-lume-dither.patch
 [ ! -f "$work/gpgx-plain/libretro/lume_dither.h" ]

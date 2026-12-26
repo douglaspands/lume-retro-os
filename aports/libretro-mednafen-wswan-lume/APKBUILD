@@ -24,16 +24,18 @@
 # 0003-lume-lcd-ghosting.patch: the option wswan_lcd_ghosting, on by default (the user, 2026-12-26):
 # each picture is half of the frame before it, as on the slow screen of the handheld. The frame that
 # the 60 Hz mode does not show is mixed too.
+# 0004-lume-steady-transparency.patch (game-integrity-effects 2.4): the value "steady" of that option,
+# not the default: what is shown for two frames and hidden for two becomes one steady colour too.
 pkgname=libretro-mednafen-wswan-lume
 pkgver=0_git20261225
-pkgrel=2
+pkgrel=3
 _commit="77d26500ac23f7d30ecfd4014a9ce2bdcbe67963"
 pkgdesc="WonderSwan and WonderSwan Color core for libretro (Beetle WonderSwan) (Lume build)"
 url="https://github.com/libretro/beetle-wswan-libretro"
 arch="all"
 license="GPL-2.0-or-later"
 makedepends="libretro-core-info binutils"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-wswan-libretro/archive/$_commit.tar.gz 0001-lume-orientation.patch 0002-lume-link-cable.patch 0003-lume-lcd-ghosting.patch"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-wswan-libretro/archive/$_commit.tar.gz 0001-lume-orientation.patch 0002-lume-link-cable.patch 0003-lume-lcd-ghosting.patch 0004-lume-steady-transparency.patch"
 builddir="$srcdir/beetle-wswan-libretro-$_commit"
 options="!check" # tests/wswan/run_tests.sh runs the upstream tests and ours
 
@@ -102,4 +104,5 @@ sha512sums="
 c8ff0967b6ef8bda76e52cd272d3ff82178139271141ab09adb423855e42a0ac884ac2e9bbd64fe88a3775d6fcc534885135bbf9e8863e3dc6cfe1359b0b3a4a  0001-lume-orientation.patch
 2f0f28cb4f4024f2bcdcd29e52c3278640ec3ba21d425dc139d530b19917efc873ecc25d39ea35c3706f9d8274580d22f157648407d256a3bc67e7d6052a301d  0002-lume-link-cable.patch
 041aa997a5412dc462b79c9b783c56428f277639305a523629f38c482d01f6e39a29da2981828c6d12947ef97e01a1cfef21db58c07a755f90e004a949c2d416  0003-lume-lcd-ghosting.patch
+dd87052dac6b2dc200b5db76be79239661ba51e89ee6493079c4468cebe0eda22a2d9de0f5d53266e08b3035e361ea4be116a6b38ed8d8e0ecb69582ac65693f  0004-lume-steady-transparency.patch
 "

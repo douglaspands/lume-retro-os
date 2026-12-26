@@ -35,10 +35,10 @@ for system in $SYSTEMS; do
 	mkdir -p "$OUT/$system" "$work/$system"
 	eval "core=\$${system}_core"
 	case $system in
-	gamegear) options="player.effect=genesis_plus_gx_lcd_filter:disabled:blend:enabled" ;;
-	ngp | ngpc) options="player.effect=ngp_lcd_ghosting:disabled:enabled" ;;
-	wonderswan) options="player.effect=wswan_lcd_ghosting:disabled:enabled" ;;
-	msx) options="player.effect=bluemsx_tv_persistence:disabled:enabled player.system=$msx_system" ;;
+	gamegear) options="player.effect=genesis_plus_gx_lcd_filter:disabled:blend:enabled:steady" ;;
+	ngp | ngpc) options="player.effect=ngp_lcd_ghosting:disabled:enabled:steady" ;;
+	wonderswan) options="player.effect=wswan_lcd_ghosting:disabled:enabled:steady" ;;
+	msx) options="player.effect=bluemsx_tv_persistence:disabled:enabled:steady player.system=$msx_system" ;;
 	esac
 	number=0
 	while IFS= read -r name; do

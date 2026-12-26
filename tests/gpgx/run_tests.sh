@@ -1,7 +1,7 @@
 #!/bin/sh
 # game-integrity-effects 2.1: build the pinned Genesis Plus GX as the image does (the patches of
-# the generated Lume aport, in its order) and once without the Game Gear LCD patch (nor the dither
-# one, made over it and tested in tests/dither), and run
+# the generated Lume aport, in its order) and once without the Game Gear LCD patch (nor the ones made
+# over it: the dither one, tested in tests/dither, and the one of the steady transparency), and run
 # tests/gpgx/gpgx_lcd_test.c on both. Also checks that the patch applies alone, as the upstream
 # aport does. Run inside the builder image, with the repository at /repo and the folder of the
 # pinned tarballs at DIST (default .cache/distfiles):
@@ -44,12 +44,13 @@ unpack lume
 for p in $patches; do
 	patch -s -F0 -d "$work/lume/Genesis-Plus-GX-$commit" -p1 < "$aport/$p"
 	[ "$p" = "$patch_name" ] || [ "$p" = 0005-lume-dither.patch ] ||
+		[ "$p" = 0006-lume-steady-transparency.patch ] ||
 		patch -s -F0 -d "$work/plain/Genesis-Plus-GX-$commit" -p1 < "$aport/$p"
 done
 [ -f "$work/lume/Genesis-Plus-GX-$commit/libretro/lume_gg_lcd.h" ]
 build plain
 build lume
-grep -A6 'lume_gg_lcd.*warning:' "$work/lume.log" || true
+grep -A6 'lume_\(gg_lcd\|flicker\).*warning:' "$work/lume.log" || true
 cp "$work/lume.so" "$work/copy.so"
 
 gcc -std=gnu99 -O1 -g -Wall -Wextra \
