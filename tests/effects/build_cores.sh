@@ -2,11 +2,12 @@
 # cores of the image with the patches of the project, and the host. Needs REPO, DIST and work.
 
 # build_core <aport with the patches> <name of the tarball> <folder in it> <make arguments>...
+# `sub`: where in that folder the sources are (patches and make)
 build_core() {
 	aport=$REPO/aports/$1
 	commit=$(sed -n 's/^_commit="\(.*\)"$/\1/p' "$aport/APKBUILD")
 	name=$2-$commit.tar.gz
-	src=$work/$3-$commit
+	src=$work/$3-$commit${sub:+/$sub}
 	shift 3
 	cp "$DIST/$name" "$work/$name"
 	(cd "$work" && grep "  $name\$" "$aport/APKBUILD" | sha512sum -c - >/dev/null)
@@ -76,6 +77,25 @@ build_msx() {
 	cp "$aport/machine-msx.ini" "$msx_system/Machines/MSX/config.ini"
 	cp "$aport/machine-msx2.ini" "$msx_system/Machines/MSX2/config.ini"
 	cp "$aport/machine-msx2p.ini" "$msx_system/Machines/MSX2+/config.ini"
+}
+
+# The arcade boards: one core for CPS-1, CPS-2 and Neo Geo
+build_fbalpha() {
+	sub=svn-current/trunk
+	build_core libretro-fbalpha2012-lume libretro-fbalpha2012-lume fbalpha2012 -f makefile.libretro
+	sub=
+	fbalpha_core=$src/fbalpha2012_libretro.so
+}
+
+build_pcengine() {
+	build_core libretro-mednafen-pce-fast libretro-mednafen-pce-fast beetle-pce-fast-libretro -f Makefile
+	pcengine_core=$src/mednafen_pce_fast_libretro.so
+}
+
+# On the PC the core picks the same renderer as on both consoles (gpu_neon)
+build_psx() {
+	build_core libretro-pcsx-rearmed-lume libretro-pcsx-rearmed-lume pcsx_rearmed -f Makefile.libretro
+	psx_core=$src/pcsx_rearmed_libretro.so
 }
 
 build_host() {	# after build_snes, whose libretro.h it uses

@@ -305,7 +305,7 @@ static void test_wide(void)
 	check(c.wide == 2 && c.frames == 3, "320 columns are not wide");
 }
 
-enum { MIX, FADE };
+enum { MIX, FADE, EVERY, PICKED };	/* the two last: effects_mix */
 
 static int skip;		/* one frame of so many is drawn and not shown */
 
@@ -339,7 +339,9 @@ static struct comparison compare_box(int cycle, int on, int kind)
 		}
 		shown++;
 		effects_add(&raw, drawn, W, H, false, &c);
-		for (i = 0; i < W * H && n; i++) {
+		if (kind >= EVERY)
+			effects_mix(&raw, kind == PICKED, frame);
+		for (i = 0; i < W * H && n && kind < EVERY; i++) {
 			int shift;
 
 			if (kind == MIX) {
@@ -352,7 +354,7 @@ static struct comparison compare_box(int cycle, int on, int kind)
 				frame[i] |= (now > old ? now : old) << shift;
 			}
 		}
-		memcpy(before, kind == MIX ? drawn : frame, sizeof(before));
+		memcpy(before, kind != FADE ? drawn : frame, sizeof(before));
 		effects_add(&after, frame, W, H, false, &c);
 		flicker = effects_flicker(&raw, mask);
 		comparison_add(&result, &raw, mask, flicker, &after, effects_flicker(&after, mask_after));
@@ -394,6 +396,16 @@ static void test_compare(void)
 	check(!r.flicker_frames && r.calm_frames == FRAMES, "a box that walks does not flicker");
 	/* 2 columns that it leaves and 2 that it takes, 16 lines; the first frame has none before it */
 	check(r.trail_px == 64 * (FRAMES - 1) && !r.late_px, "and the mix changes only the edges that moved, for one frame");
+	r = compare_box(0, 0, EVERY);
+	check(r.trail_px == 64 * (FRAMES - 1) && !r.late_px, "the mix made by effects_mix does the same");
+	r = compare_box(2, 1, EVERY);
+	check(r.flicker[CYCLE_2] && !r.left[CYCLE_2] && !r.after_frames, "and joins one frame yes, one no");
+	r = compare_box(2, 1, PICKED);
+	check(r.flicker[CYCLE_2] && !r.left[CYCLE_2] && !r.after_frames, "so does the one of chosen pixels");
+	r = compare_box(4, 2, PICKED);
+	check(left(&r, CYCLE_4) == 100, "which does nothing to two frames yes, two no");
+	r = compare_box(0, 0, PICKED);
+	check(!r.trail_px, "nor to a box that walks");
 	r = compare_box(0, 0, FADE);
 	check(r.late_px > 0, "a slow fade stays for more than one frame");
 }

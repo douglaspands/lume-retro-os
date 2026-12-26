@@ -18,6 +18,10 @@
  * player does. The pad is then tried on one more copy, so nothing disturbs the ones compared. Adds
  * "compare" to the JSON (compare.h) and the pictures -flick-<value>-1, -2 (the largest flicker
  * of a scene that does not scroll), -left-<value>-1, -2 (where the last value leaves the most of it) and -trail-<value>.
+ * player.mix=1 is the same for a core without such an option: the pictures compared are made here
+ * from the ones of the core (effects_mix): "mixed", every pixel, and "picked", only the ones that
+ * alternate. Adds the pictures -sNNNNNN-1, -2 (two frames in a row with flicker, one pair every
+ * SAMPLE frames at most), to see what it is that flickers.
  * player.system=<folder>: the system folder of the core.
  *
  * Writes <prefix>.json and some pictures (PPM): <prefix>-pNNNNNN or -oNNNNNN every SNAPSHOT frames
@@ -74,6 +78,7 @@ static struct instance {
 #define ANSWER 100		/* pixels that depend on the pad: less than half of a small sprite is chance */
 #define SMALL_ANSWER 1200
 #define SNAPSHOT 1200
+#define SAMPLE 900
 #define RUNS_EVERY 20
 #define PAD(name) (1u << RETRO_DEVICE_ID_JOYPAD_##name)
 
@@ -90,7 +95,7 @@ static char **options;
 static int option_count;
 static const char *system_folder;
 static char effect[256];		/* the option compared, or nothing */
-static unsigned values;
+static unsigned values, copies;	/* of the option; and of the core, but for the first */
 static struct effects after[MAX_VALUES];	/* the pictures with each of the other values */
 static struct comparison compared[MAX_VALUES];
 
@@ -218,8 +223,8 @@ static unsigned answers(void)
 		free(state);
 		return 0;
 	}
-	if (values) {
-		now = &instances[values];
+	if (copies) {
+		now = &instances[copies];
 		core.unserialize(state, size);
 	}
 	pad = PAD(RIGHT);
@@ -234,7 +239,7 @@ static unsigned answers(void)
 	same_size = same_size && shown_w == w && shown_h == h;
 	for (n = 0; same_size && n < w * h; n++)
 		differ += shown[n] != right[n];
-	if (values) {
+	if (copies) {
 		now = instances;
 	} else {
 		core.unserialize(state, size);
@@ -385,12 +390,18 @@ static void read_effect(void)
 
 	snprintf(list, sizeof(list), "%s", player_option("effect", ""));
 	part = strtok(list, ":");
+	if (!part && *player_option("mix", "0") == '1') {
+		instances[values++].value = "disabled";
+		instances[values++].value = "mixed";
+		instances[values++].value = "picked";
+	}
 	if (!part)
 		return;
 	snprintf(effect, sizeof(effect), "%s", part);
 	while ((part = strtok(NULL, ":")) && values < MAX_VALUES)
 		instances[values++].value = part;
 	instances[values].value = instances[0].value;
+	copies = values;
 }
 
 /* A copy of the core of its own (the same file twice would be one core) with its own folder */
@@ -453,10 +464,10 @@ static void picture_pairs(const char *prefix, const char *name)
 }
 
 /* The same frame on the other copies, and what their effect does to it */
-static void compare(const char *prefix, bool play)
+static void compare(const char *prefix, bool play, unsigned frame)
 {
 	static uint8_t mask[MAX_PIXELS], mask_after[MAX_VALUES][MAX_PIXELS];
-	static unsigned most, most_left, most_trail;
+	static unsigned most, most_left, most_trail, sampled;
 	static struct counts unused;
 	unsigned n, flicker = 0, trail = 0, changed = 0, jumps = 0, size = instances[0].w * instances[0].h;
 
@@ -468,7 +479,13 @@ static void compare(const char *prefix, bool play)
 	}
 	for (n = 1; n < values; n++) {
 		now = &instances[n];
-		core.run();
+		if (copies) {
+			core.run();
+		} else {
+			effects_mix(&effects, n == 2, shown);
+			shown_w = effects.w;
+			shown_h = effects.h;
+		}
 		effects_add(&after[n], shown, shown_w, shown_h, false, &unused);
 		if (play)
 			trail = comparison_add(&compared[n], &effects, mask, flicker, &after[n],
@@ -477,6 +494,11 @@ static void compare(const char *prefix, bool play)
 	now = instances;
 	if (!play || flicker > size / 2)
 		return;
+	if (!copies && flicker >= ALT_SPRITE && (!sampled || frame - sampled >= SAMPLE)) {
+		sampled = frame;
+		picture(prefix, effects_frame(&effects, 1), effects.w, effects.h, "s%06u-1", frame);
+		picture(prefix, effects_frame(&effects, 0), effects.w, effects.h, "s%06u-2", frame);
+	}
 	/* a scene where most of what changes is the flicker, not one that scrolls */
 	for (n = 0; flicker && n < size; n++) {
 		if (effects_frame(&effects, 0)[n] != effects_frame(&effects, 1)[n]) {
@@ -538,7 +560,7 @@ int main(int argc, char **argv)
 	game.data = data;
 	game.size = size;
 
-	for (now = instances; now <= &instances[values]; now++) {
+	for (now = instances; now <= &instances[copies]; now++) {
 		if (!open_core(argv[1], &game)) {
 			fprintf(stderr, "%s: the game does not load\n", prefix);
 			return 1;
@@ -581,7 +603,7 @@ int main(int argc, char **argv)
 		}
 		effects_add(&effects, shown, shown_w, shown_h, n % RUNS_EVERY == 0, &counts[phase]);
 		if (values)
-			compare(prefix, phase == PLAY);
+			compare(prefix, phase == PLAY, n);
 		if (effects.last_alt > best_alt && !effects.last_flash) {
 			best_alt = effects.last_alt;
 			alt_w = shown_w;
@@ -604,7 +626,7 @@ int main(int argc, char **argv)
 	if (best_wide)
 		picture(prefix, wide_best, 512, wide_h, "wide");
 	write_json(prefix, seed);
-	for (now = instances; now <= &instances[values]; now++) {
+	for (now = instances; now <= &instances[copies]; now++) {
 		core.unload_game();
 		core.deinit();
 	}
