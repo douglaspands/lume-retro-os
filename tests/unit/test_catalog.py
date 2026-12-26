@@ -20,7 +20,7 @@ def test_systems_match_design_table():
     ids = [s["id"] for s in CAT["systems"]]
     assert ids == ["nes", "snes", "mastersystem", "gamegear", "sg1000", "megadrive", "segacd",
                    "sega32x", "gb", "gbc", "gba", "wonderswan", "ngp",
-                   "pcengine","pcenginecd", "atari2600",
+                   "pcengine", "pcenginecd", "atari2600",
                    "arcade", "cps1",
                    "cps2", "cps3", "neogeo", "psx", "n64", "psp", "doom", "msx",
                    "colecovision", "love", "ports"]
@@ -243,7 +243,7 @@ def test_vm_core_tests_cover_what_has_a_free_rom():
 
     tests = testdata.core_tests(CAT)
     assert tests["fbneo"] == ("arcade", "roms/arcade/gridlee.zip")
-    assert tests["mednafen_ngp_lume"] == ("ngp", "roms/ngp/Stargunner.ngc")
+    assert tests["mednafen_ngp_lume"] == ("ngp", "roms/ngp/Test Neo Geo Pocket.ngc")
     assert "picodrive" not in tests    # the upstream picodrive left the image (2026-12-21)
     assert tests["genesis_plus_gx_lume"][0] in ("mastersystem", "megadrive")
     assert not any(core.startswith(("fbalpha2012", "mame")) for core in tests)

@@ -57,13 +57,13 @@ Janelas de aparelho:
 
 ## 1. Core do Neo Geo Pocket
 
-- [ ] 1.1 Aport `aports/libretro-mednafen-ngp/` (D1): commit fixo com o sha512 do tarball, licença e só o core no pacote. Verificação: os testes de forma dos aports passam, o core compila num container no PC, abre um cartucho gerado pelo teste, e as flags de CPU chegam às linhas do compilador.
+- [x] 1.1 Aport `aports/libretro-mednafen-ngp/` (D1): commit fixo com o sha512 do tarball, licença e só o core no pacote. Verificação: os testes de forma dos aports passam, o core compila num container no PC, abre um cartucho gerado pelo teste, e as flags de CPU chegam às linhas do compilador.
 - [ ] 1.2 Patch `0001-lume-flash-save.patch` (D3). Verificação: teste em C no molde de `tests/bluemsx/`: o save sai cerca de 2 segundos depois da escrita, sem escrita não há acesso ao arquivo, uma falha no meio mantém o save anterior, um save do upstream abre e um save state volta com o mesmo conteúdo do cartucho.
 - [ ] 1.3 Builds `_lume` e `_lto_lume` pelo `cores_lume.py`, `rootfs/packages.txt`, nomes dos cores nos testes e plano de A/B em `tests/device/tuning/`. Verificação: a suíte de unidade inteira passa e o gerador não acha nada desatualizado.
 
 ## 2. Catálogo e tema
 
-- [ ] 2.1 Sistema `ngp` (D2, D9): `systems.json`, `LEIA-ME.txt`, `testdata.py` com jogos livres de fonte e licença anotadas, cor nos temas `lume` e `lume-marcas`, no protótipo e em `docs/lume-launcher/design-das-telas.md`, `docs/CATALOG.md` com o mapa dos botões e nota na P-24. Verificação: testes do catálogo, do `leiame` e de contraste passam (os que pedem o pacote do core passam na 1.3).
+- [x] 2.1 Sistema `ngp` (D2, D9): `systems.json`, `LEIA-ME.txt`, `testdata.py` com jogos livres de fonte e licença anotadas, cor nos temas `lume` e `lume-marcas`, no protótipo e em `docs/lume-launcher/design-das-telas.md`, `docs/CATALOG.md` com o mapa dos botões e nota na P-24. Verificação: testes do catálogo, do `leiame` e de contraste passam (os que pedem o pacote do core passam na 1.3).
 
 ## 3. Build e medição
 

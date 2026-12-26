@@ -42,7 +42,7 @@ FORBIDDEN_KEYS = ("game", "rom", "path", "content", "title")
 ROM_EXTENSIONS = (
     ".zip", ".7z", ".gba", ".gb", ".gbc", ".nes", ".sfc", ".smc", ".md", ".gen", ".sms",
     ".gg", ".pce", ".n64", ".z64", ".v64", ".nds", ".iso", ".bin", ".cue", ".chd", ".cso",
-    ".pbp", ".a26", ".a78", ".lnx", ".ws", ".wsc", ".ngp", ".ngc", ".col", ".sg", ".fds",
+    ".pbp", ".a26", ".a78", ".lnx", ".ws", ".wsc", ".ngp", ".ngc", ".ngpc", ".npc", ".col", ".sg", ".fds",
 )
 
 SUSPEND_TIMEOUT_MARGIN = 60

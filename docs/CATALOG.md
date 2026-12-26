@@ -237,9 +237,8 @@ O Select gira ao ser solto, para que um Fn+Select não gire a tela.
   commit fixo); o build que fica na imagem sai do A/B da change. **Não precisa de BIOS** (o core a
   emula). No Dock, a sigla `NGP`: o logo é marca registrada e não entra no repositório nem na
   imagem. O aport, o patch do save do cartucho e os builds (tarefas 1.1 a 1.3) e a prova nos
-  consoles vêm depois do catálogo. O disco de teste da `vm` leva o Stargunner, um demo homebrew
-  de licença MIT (`github.com/Tixul/Stargunner`, commit fixo em `src/lume_tool/testdata.py`),
-  baixado no build.
+  consoles vêm depois do catálogo. O disco de teste
+  da `vm` leva um cartucho gerado pelo próprio projeto (`src/lume_tool/testroms.py`).
 
 **Botões do Neo Geo Pocket** (`neogeo-pocket-core` D9; mapa lido no `libretro.c` do core).
 

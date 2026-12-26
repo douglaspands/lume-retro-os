@@ -22,7 +22,7 @@
     megadrive: ['Genesis Plus GX', 'PicoDrive*'], pcengine: ['Beetle PCE Fast'], psx: ['PCSX-ReARMed'],
     n64: ['Mupen64Plus GLES2', 'ParaLLEl N64*'], neogeo: ['FB Alpha 2012', 'FinalBurn Neo*'],
     cps1: ['FinalBurn Neo', 'FB Alpha 2012*'], cps2: ['FB Alpha 2012', 'FinalBurn Neo*'], fbneo: ['FinalBurn Neo', 'FB Alpha 2012*'],
-    sega32x: ['PicoDrive'], psp: ['PPSSPP'], msx: ['blueMSX'], colecovision: ['blueMSX'], wonderswan: ['Beetle WonderSwan'], ngp: ['Beetle NeoPop'],nds: ['melonDS*', 'DeSmuME*'], love: ['LÖVE']
+    sega32x: ['PicoDrive'], psp: ['PPSSPP'], msx: ['blueMSX'], colecovision: ['blueMSX'], wonderswan: ['Beetle WonderSwan'], ngp: ['Beetle NeoPop'], nds: ['melonDS*', 'DeSmuME*'], love: ['LÖVE']
   };
   let CONSOLES, gamesOf;
 
