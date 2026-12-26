@@ -21,7 +21,7 @@
       'toast-bg': '#1F3040', 'toast-fg': '#F2F5F7'
     },
     /* [systems.*] of theme.toml (sources in its comments; snes is "source: unconfirmed").
-       Every catalog system has a table; arcade and ports take colors of the Lume palette (task 14.1). */
+       Every catalog system has a table; arcade, colecovision and ports take colors of the Lume palette. */
     systems: {
       nes: { 'icon-bg': '#e60012', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e60012' },
       snes: { 'icon-bg': '#4f43ae', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#4f43ae' },
@@ -38,6 +38,9 @@
       /* psp-n64-portmaster 2.8: the maker's colors, as gb (Nintendo red) and the Sega systems (one blue) */
       n64: { 'icon-bg': '#e60012', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e60012' },
       psp: { 'icon-bg': '#0070d1', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#0070d1' },
+      /* msx-core D9, D10: the red of the colored MSX2 logo; the Lume amber for ColecoVision */
+      msx: { 'icon-bg': '#da0b17', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#da0b17' },
+      colecovision: { 'icon-bg': '#ffb74d', 'icon-fg': '#0F171E', 'icon-sel-bg': '#F2F5F7', 'icon-sel-fg': '#0F171E' },
       love: { 'icon-bg': '#e74a99', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e74a99' },
       ports: { 'icon-bg': '#AEB9C2', 'icon-fg': '#0F171E', 'icon-sel-bg': '#F2F5F7', 'icon-sel-fg': '#0F171E' }
     }
