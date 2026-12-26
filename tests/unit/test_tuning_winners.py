@@ -20,14 +20,6 @@ CONSOLES = ("ga36", "r36s")
 
 # Non-performance baseline entries shipped for UI lock (device-fixes 9.9), crash stability
 # (game-governor / 11.5), or official BIOS bootlogo (game-experience-tuning 1.5).
-STABILITY_CORE_KEYS = {
-    # not a tuning result but the look the user asked for (doom-core, 2026-12-14): the GPU's
-    # bilinear filter on the Doom picture, at no CPU cost
-    ("prboom", "video_smooth", "true"),
-    ("prboom_lume", "video_smooth", "true"),
-    ("prboom_lto_lume", "video_smooth", "true"),
-}
-
 BIOS_FACTORY_OPTIONS = {
     ("Gambatte", "gambatte_gb_bootloader"),
     ("gpSP", "gpsp_bios"),
@@ -147,8 +139,6 @@ def test_core_keys_tuning_entries_have_accepted_report_rows():
         # the Quick Menu lock's hidden items (launcher-adjustments 8.2: "lock" lines)
         if who == "lock" and (key.startswith("menu_show_") or key.startswith("content_show_")):
             continue
-        if (who, key, value) in STABILITY_CORE_KEYS:
-            continue
         assert key not in EXCLUDED_KEYS and value not in EXCLUDED_KEYS, (who, key, value)
         token = f"ra:{key}={value}"
         if ":" in who:
@@ -160,6 +150,12 @@ def test_core_keys_tuning_entries_have_accepted_report_rows():
             cores = None if who == "*" else {who}
             for console in CONSOLES:
                 assert _has_accepted(accepted, console, cores, token), (console, who, token)
+
+
+def test_the_smoothing_is_no_rule_of_a_core():
+    # picture-smoothing D6: the launcher's smoothing option (catalog, console, game) decides,
+    # Doom included; a core rule would override the user's choice
+    assert not [e for e in _parse_core_keys() if e[1] == "video_smooth"]
 
 
 def test_factory_opt_tuning_entries_have_accepted_report_rows():
