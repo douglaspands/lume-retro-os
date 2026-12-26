@@ -25,6 +25,7 @@ use crate::theme::{IconFile, Theme, Themes};
 
 /// The About item of the Settings and the package list (launcher-adjustments 17.3).
 mod about_panel;
+mod bios_sheet;
 mod control;
 pub use about_panel::{PackageList, ROWS as PACKAGE_ROWS};
 /// The Bluetooth panel of the Settings (launcher-adjustments 7.3).
@@ -541,6 +542,8 @@ enum Overlay {
     /// states"; `ask`: the question of going back to the focused one (0 yes, 1 no)
     Copies { game: GameRef, focus: usize, ask: Option<usize> },
     Keyboard { focus: usize },
+    /// the BIOS files a game lacks, in place of the game (msx-core 2.4)
+    Bios(bios_sheet::BiosSheet),
 }
 
 /// The system menu layer of the Fn button (device-fixes D19): above any screen or sheet,
@@ -2446,8 +2449,7 @@ impl<S: SystemAdapter> App<S> {
                     }
                     Action::A => match rows[focus] {
                         Row::Start => {
-                            self.launch(game.unwrap(), None);
-                            return None;
+                            return self.launch(game.unwrap(), None);
                         }
                         Row::Link => {
                             // the game menu gives way to the invitation's sheet
@@ -2500,8 +2502,7 @@ impl<S: SystemAdapter> App<S> {
                         return Some(Overlay::Menu { sys: game.sys, game: Some(game), focus: at, sub: false });
                     }
                     Outcome::Start(slot) => {
-                        self.launch(game, Some(slot));
-                        return None;
+                        return self.launch(game, Some(slot));
                     }
                     Outcome::Delete(key) => self.delete_slot(&mut list, &key),
                     Outcome::Copies => return Some(Overlay::Copies { game, focus: 0, ask: None }),
@@ -2509,6 +2510,7 @@ impl<S: SystemAdapter> App<S> {
                 Some(Overlay::Slots(list))
             }
             Overlay::Copies { game, focus, ask } => self.copies_input(game, focus, ask, a),
+            Overlay::Bios(sheet) => (!matches!(a, Action::A | Action::B)).then_some(Overlay::Bios(sheet)),
             Overlay::Keyboard { mut focus } => {
                 let row_len = |r: usize| if r < KEYS.len() { KEYS[r].chars().count() } else { KEY_ACTIONS };
                 let (mut r, mut c) = (focus / 16, focus % 16);
@@ -2564,11 +2566,16 @@ impl<S: SystemAdapter> App<S> {
         self.reload_library();
     }
 
-    fn launch(&mut self, g: GameRef, slot: Option<Slot>) {
+    /// Opens a game alone: the game menu and its save states end here, from any list. Returns the
+    /// sheet to show when the game lacks its BIOS (msx-core D6): nothing is started then.
+    fn launch(&mut self, g: GameRef, slot: Option<Slot>) -> Option<Overlay> {
+        if let Some(sheet) = self.missing_bios(g) {
+            return Some(Overlay::Bios(sheet));
+        }
         let eff = self.effective(g.sys, Some(g));
         let Some(runner) = self.runner_of(&eff.emulator).cloned() else {
             lume_core::log::line("lume-ui", &format!("runner {} missing", eff.emulator.runner));
-            return;
+            return None;
         };
         let id = self.lib.systems[g.sys].id.clone();
         let req = launch::game(&self.dirs, &self.catalog, &runner, &id, self.lib.path(g), &eff, slot);
@@ -2579,12 +2586,18 @@ impl<S: SystemAdapter> App<S> {
             }
             Err(e) => lume_core::log::line("lume-ui", &format!("launch file not written: {e}")),
         }
+        None
     }
 
     /// The game opened as part of a match (lume-link 5.2, 6.1): the launch of a game alone, from
     /// its current save (no state loaded), with the `link=` line lume-run opens the match by.
-    /// False when the launch file was not written.
+    /// False when the launch file was not written, or when the game lacks its BIOS (msx-core D6):
+    /// the match ends as one that did not start, with the sheet of the files under its notice.
     fn launch_linked(&mut self, g: GameRef, link: String) -> bool {
+        if let Some(sheet) = self.missing_bios(g) {
+            self.overlay = Some(Overlay::Bios(sheet));
+            return false;
+        }
         // the core of the match: the game's own when it links, else the system's
         let eff = self.link_effective(g).unwrap_or_else(|| self.effective(g.sys, Some(g)));
         let Some(runner) = self.runner_of(&eff.emulator).cloned() else {
@@ -3361,6 +3374,7 @@ impl<S: SystemAdapter> App<S> {
                 Overlay::Slots(list) => Overlay::Slots(list.clone()),
                 Overlay::Copies { game, focus, ask } => Overlay::Copies { game: *game, focus: *focus, ask: *ask },
                 Overlay::Keyboard { focus } => Overlay::Keyboard { focus: *focus },
+                Overlay::Bios(sheet) => Overlay::Bios(sheet.clone()),
             };
             self.draw_overlay(c, &ov, w, h);
             // the battery stays in its spot and undimmed over the menus (the search draws it
@@ -4357,6 +4371,7 @@ impl<S: SystemAdapter> App<S> {
             Overlay::Slots(list) => self.draw_slots(c, list, w, h),
             Overlay::Copies { game, focus, ask } => self.draw_copies(c, *game, *focus, *ask, w, h),
             Overlay::Keyboard { .. } => {}
+            Overlay::Bios(sheet) => self.draw_bios(c, sheet, w, h),
         }
     }
 

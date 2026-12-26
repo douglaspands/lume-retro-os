@@ -181,10 +181,20 @@ pub fn warn_color(fg: Color) -> Color {
 }
 
 /// A piece of a sheet's text: bold (a name) or not, and kept on one line (a date).
-struct Seg {
-    text: String,
-    bold: bool,
-    nowrap: bool,
+pub(super) struct Seg {
+    pub text: String,
+    pub bold: bool,
+    pub nowrap: bool,
+}
+
+/// What a sheet of this look shows between its text and its rows.
+#[derive(Clone, Copy)]
+pub(super) enum Middle<'a> {
+    Nothing,
+    /// the three dots of a wait
+    Dots,
+    /// a list of file names (the missing BIOS files, msx-core 2.4)
+    Files(&'a [String]),
 }
 
 /// How well a game of this console (its name in the list, its file) is the game `title` of an
@@ -289,10 +299,13 @@ fn layout(c: &mut dyn Canvas, segs: &[Seg], px: f32, max_w: i32) -> Vec<Vec<Run>
                         }
                         r.0.push_str(&t);
                     }
-                    _ => {
-                        // a run starting after a space begins at its word's left edge
-                        runs.push((t, b, x));
+                    Some(r) => {
+                        // right after the run before it as it is drawn: the widths of its words,
+                        // each rounded up, would leave a wider space
+                        let end = r.2 + width(c, &r.0, r.1);
+                        runs.push((t, b, end + if k == 0 { gap } else { 0 }));
                     }
+                    None => runs.push((t, b, x)),
                 }
             }
             runs
@@ -1106,7 +1119,7 @@ impl<S: SystemAdapter> App<S> {
             let lines = [self.tr("link_rst_yes"), self.tr("no")];
             let title = self.tr("link_rst_t");
             let text = self.tr("link_rst_x");
-            self.draw_link_body(c, w, h, &title, &segments(&text, "", &name, &date, true), false, false, &lines, choice);
+            self.draw_link_body(c, w, h, &title, &segments(&text, "", &name, &date, true), false, Middle::Nothing, &lines, choice);
         }
     }
 
@@ -1123,7 +1136,8 @@ impl<S: SystemAdapter> App<S> {
         let text = segments(&text_t, &s.other, &s.title, "", true);
         let lines: Vec<String> = self.link_lines(&s).into_iter().map(|l| l.0).collect();
         let wait = matches!(s.step, LinkStep::Waiting | LinkStep::Copying) || s.step.searching();
-        self.draw_link_body(c, w, h, &title, &text, s.step.warn(), wait, &lines, s.focus);
+        let middle = if wait { Middle::Dots } else { Middle::Nothing };
+        self.draw_link_body(c, w, h, &title, &text, s.step.warn(), middle, &lines, s.focus);
     }
 
     /// The link sheet as the approved prototype draws it at 640x480 (1 em = 16 px; the CSS of
@@ -1135,23 +1149,35 @@ impl<S: SystemAdapter> App<S> {
     /// 0.4 em apart, and 0.9 em under them, when it waits; then the rows of the sheets (2.45 em,
     /// the label 1.25 em at (1 em, 0.475 em), the focused one a `sel_bg` pill). More rows than
     /// fit (the Pick step): the list scrolls to keep the focus in sight.
+    ///
+    /// With a list of files (`.sbody.bios`, msx-core 2.3): 0.3 of the text's size under the text,
+    /// the names in that size, bold in the text color, 1 of it from the left, after an accent
+    /// bullet at 0.2; 0.6 of it lower the rows, 2.6375 em tall as measured on the prototype.
     #[allow(clippy::too_many_arguments)]
-    fn draw_link_body(&mut self, c: &mut dyn Canvas, w: i32, h: i32, title: &str, text: &[Seg], warn: bool, wait: bool, lines: &[String], focus: usize) {
+    pub(super) fn draw_link_body(&mut self, c: &mut dyn Canvas, w: i32, h: i32, title: &str, text: &[Seg], warn: bool, middle: Middle, lines: &[String], focus: usize) {
         let th = self.theme.clone();
         let em = w as f32 / 40.0;
         let ef = |v: f32| v * em;
         let r_ = |x: f32, y: f32, rw: f32, rh: f32| Rect::new(x.round() as i32, y.round() as i32, (x + rw).round() as i32 - x.round() as i32, (y + rh).round() as i32 - y.round() as i32);
-        let (pad, row_h) = (ef(0.9), ef(2.45));
+        let files: &[String] = if let Middle::Files(f) = middle { f } else { &[] };
+        // the row's height and its label's place in it
+        let (row_h, label_y) = if files.is_empty() { (ef(2.45), ef(0.475)) } else { (ef(2.6375), ef(0.56875)) };
+        let pad = ef(0.9);
         let sw = (w as f32 * 0.94).min(ef(28.0));
         let sx = (w as f32 - sw) / 2.0;
         let (bx, bw) = (sx + pad, sw - 2.0 * pad);
         let (title_px, text_px) = (ef(1.75), ef(1.4));
         let (title_line, text_line) = (title_px * 1.15, text_px * 1.35);
-        let (gap1, gap2) = ((title_px * 0.1).max(text_px * 0.3), text_px * 0.8);
+        let (gap1, gap2) = ((title_px * 0.1).max(text_px * 0.3), text_px * if files.is_empty() { 0.8 } else { 0.3 });
         let (dot, dot_gap, dots_after) = (ef(0.5), ef(0.4), ef(0.9));
+        let middle_h = match middle {
+            Middle::Nothing => 0.0,
+            Middle::Dots => dot + dots_after,
+            Middle::Files(f) => f.len() as f32 * text_line + text_px * 0.6,
+        };
         let title_runs = layout(c, &[Seg { text: title.to_string(), bold: true, nowrap: false }], title_px, bw as i32);
         let text_runs = layout(c, text, text_px, bw as i32);
-        let head = title_runs.len() as f32 * title_line + gap1 + text_runs.len() as f32 * text_line + gap2 + if wait { dot + dots_after } else { 0.0 };
+        let head = title_runs.len() as f32 * title_line + gap1 + text_runs.len() as f32 * text_line + gap2 + middle_h;
         // the sheet keeps clear of the status bar and of the hints, as the other sheets
         let room = ((h as f32 - ef(6.0) - 2.0 * pad - head) / row_h).floor().max(1.0) as usize;
         let visible = lines.len().min(room);
@@ -1184,12 +1210,17 @@ impl<S: SystemAdapter> App<S> {
             y += text_line;
         }
         y += gap2;
-        if wait {
+        if matches!(middle, Middle::Dots) {
             for i in 0..3 {
                 c.fill(r_(bx + i as f32 * (dot + dot_gap), y, dot, dot), (dot / 2.0).round() as i32, accent);
             }
-            y += dot + dots_after;
         }
+        for (i, name) in files.iter().enumerate() {
+            let ty = top(y + i as f32 * text_line, text_line, text_px);
+            c.text_bold("•", (bx + text_px * 0.2).round() as i32, ty, text_px, accent, Align::Left, text_px as i32);
+            c.text_bold(name, (bx + text_px).round() as i32, ty, text_px, fg, Align::Left, (bw - text_px) as i32);
+        }
+        y += middle_h;
         for (j, label) in lines.iter().enumerate().skip(first).take(visible) {
             let rr = r_(bx, y + (j - first) as f32 * row_h, bw, row_h);
             let sel = j == focus;
@@ -1197,7 +1228,7 @@ impl<S: SystemAdapter> App<S> {
                 c.fill(rr, rr.h / 2, th.color("sel_bg"));
             }
             let col = if sel { th.color("sel_fg") } else { fg };
-            c.text(label, rr.x + ef(1.0).round() as i32, rr.y + ef(0.475).round() as i32, ef(1.25), col, Align::Left, rr.w - 2 * ef(1.0).round() as i32);
+            c.text(label, rr.x + ef(1.0).round() as i32, rr.y + label_y.round() as i32, ef(1.25), col, Align::Left, rr.w - 2 * ef(1.0).round() as i32);
         }
     }
 }

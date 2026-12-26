@@ -211,6 +211,24 @@ pub struct Bios {
     pub set: Option<String>,
 }
 
+/// Where the BIOS files of a blueMSX folder the user already has are, under `bios/` (msx-core D5,
+/// D10).
+const BLUEMSX_DIRS: [&str; 2] = ["Machines/Shared Roms", "Machines/COL - ColecoVision"];
+
+/// The folders a BIOS file counts in: `bios` itself, then the ones of blueMSX.
+fn bios_dirs(bios: &Path) -> Vec<PathBuf> {
+    std::iter::once(bios.to_path_buf()).chain(BLUEMSX_DIRS.iter().map(|d| bios.join(d))).collect()
+}
+
+/// The BIOS files a game lacks ([`System::missing_for`]); never empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingBios {
+    /// the game's type: the one inside an archive, or the archive's own when every type of the
+    /// system lacks the same files
+    pub ext: String,
+    pub files: Vec<String>,
+}
+
 #[derive(Debug, Deserialize)]
 struct RawCatalog {
     schema: u32,
@@ -297,6 +315,38 @@ impl System {
             }
         }
         Some(out)
+    }
+
+    /// What the game file `game` lacks to open (msx-core D6, D10), with the card's BIOS folder
+    /// `bios`; `None` = it can open, or nothing is known about it.
+    ///
+    /// Asked once per launch. A system whose BIOS items name no game type answers without touching
+    /// the card. When every type of the system lacks the same files (or none), that is the answer
+    /// for an archive too; only when it depends on the type are the names inside a `.zip` read
+    /// ([`crate::zipnames`]): the first game of the system in it counts. The names inside a `.7z`
+    /// are not read: such a game opens unchecked.
+    pub fn missing_for(&self, game: &Path, bios: &Path) -> Option<MissingBios> {
+        if self.bios.iter().all(|b| b.extensions.is_empty()) {
+            return None;
+        }
+        let dirs = bios_dirs(bios);
+        let ext_of = |p: &Path| p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let found = |ext: String, files: Vec<String>| (!files.is_empty()).then_some(MissingBios { ext, files });
+        let ext = ext_of(game);
+        if let Some(files) = self.missing_bios(&ext, &dirs) {
+            return found(ext, files);
+        }
+        let mut types: Vec<(&String, Vec<String>)> = self.extensions.iter().filter_map(|e| Some((e, self.missing_bios(e, &dirs)?))).collect();
+        if types.windows(2).all(|w| w[0].1 == w[1].1) {
+            return found(ext, types.pop()?.1);
+        }
+        if ext != "zip" {
+            return None;
+        }
+        let names = crate::zipnames::list(game)?;
+        let inside = names.iter().map(|n| ext_of(Path::new(n))).find(|e| types.iter().any(|(t, _)| *t == e))?;
+        let at = types.iter().position(|(t, _)| **t == inside)?;
+        found(inside, types.swap_remove(at).1)
     }
 
     /// Default libretro core on `arch`.
@@ -827,17 +877,80 @@ mod tests {
         assert!(col.accepts("Game.col") && col.accepts("game.zip") && !col.accepts("coleco.rom"));
         let [bios] = col.bios.as_slice() else { panic!("{:?}", col.bios) };
         assert_eq!(bios.files, ["coleco.rom"]);
-        // required, with no limit to some game types: there is no free fallback
-        assert!(bios.required && bios.extensions.is_empty() && bios.set.is_none());
+        // required by its only game type: there is no free fallback
+        assert!(bios.required && bios.set.is_none());
+        assert_eq!(bios.extensions, ["col"]);
+    }
+
+    #[test]
+    fn a_game_file_lacks_the_bios_of_its_type_or_of_the_type_in_its_zip() {
+        let cat = image_catalog();
+        let msx = cat.system("msx").unwrap();
+        let d = crate::testdir::TestDir::create("lume-catalog-missing-for");
+        let bios = d.join("bios");
+        let shared = bios.join("Machines/Shared Roms");
+        std::fs::create_dir_all(&shared).unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            std::fs::write(d.join(name), bytes).unwrap();
+            d.join(name)
+        };
+        let zip = |name: &str, inside: &[&str]| file(name, &crate::zipnames::fake(inside, ""));
+        let disk = ["MSX2P.rom", "MSX2PEXT.rom", "PANASONICDISK.rom"];
+        let asks = |p: &Path| msx.missing_for(p, &bios).map(|m| (m.ext, m.files));
+        let some = |ext: &str, files: &[&str]| Some((ext.to_string(), files.iter().map(|f| f.to_string()).collect::<Vec<_>>()));
+        assert_eq!(asks(Path::new("a.dsk")), some("dsk", &disk));
+        assert_eq!(asks(Path::new("a.M3U")), some("m3u", &disk));
+        assert_eq!(asks(Path::new("a.cas")), some("cas", &disk[..2]));
+        assert_eq!(asks(Path::new("a.rom")), None);
+        // the type inside the zip, past a text and a folder
+        assert_eq!(asks(&zip("d.zip", &["read.txt", "x/", "x/A.DSK"])), some("dsk", &disk));
+        assert_eq!(asks(&zip("t.zip", &["a.cas", "read.txt"])), some("cas", &disk[..2]));
+        assert_eq!(asks(&zip("m.zip", &["a.m3u"])), some("m3u", &disk));
+        assert_eq!(asks(&zip("r.zip", &["read.html", "a.rom"])), None);
+        // the first game counts
+        assert_eq!(asks(&zip("two.zip", &["a.rom", "b.dsk"])), None);
+        // nothing known: it opens
+        assert_eq!(asks(&zip("none.zip", &["read.txt"])), None);
+        assert_eq!(asks(&file("bad.zip", b"not a zip")), None);
+        assert_eq!(asks(&file("a.7z", b"7z")), None);
+        // a complete generation, in the blueMSX folder: every type opens
+        for f in ["MSX2.rom", "MSX2EXT.rom", "PHILIPSDISK.rom"] {
+            std::fs::write(shared.join(f), b"x").unwrap();
+        }
+        for p in ["d.zip", "t.zip", "m.zip", "a.dsk", "a.cas"] {
+            assert_eq!(asks(&d.join(p)), None, "{p}");
+        }
+    }
+
+    #[test]
+    fn every_colecovision_game_lacks_coleco_rom_in_an_archive_too() {
+        let cat = image_catalog();
+        let col = cat.system("colecovision").unwrap();
+        let d = crate::testdir::TestDir::create("lume-catalog-missing-col");
+        let own = d.join("Machines/COL - ColecoVision");
+        std::fs::create_dir_all(&own).unwrap();
+        // one BIOS for every game: an archive is not even opened (these files do not exist)
+        let games = ["a.col", "a.zip", "a.7z"];
+        for p in games {
+            assert_eq!(col.missing_for(Path::new(p), &d).unwrap().files, ["coleco.rom"], "{p}");
+        }
+        for dir in [own.as_path(), d.path()] {
+            std::fs::write(dir.join("coleco.rom"), b"x").unwrap();
+            for p in games {
+                assert_eq!(col.missing_for(Path::new(p), &d), None, "{p}");
+            }
+            std::fs::remove_file(dir.join("coleco.rom")).unwrap();
+        }
     }
 
     #[test]
     fn bios_without_extensions_is_not_checked_before_a_launch() {
         let cat = image_catalog();
         let none = [PathBuf::from("/nonexistent")];
-        for s in cat.systems.iter().filter(|s| s.id != "msx") {
+        for s in cat.systems.iter().filter(|s| s.id != "msx" && s.id != "colecovision") {
             assert!(s.bios.iter().all(|b| b.extensions.is_empty() && b.set.is_none()), "{}", s.id);
             for ext in &s.extensions {
+                assert_eq!(s.missing_for(Path::new(&format!("a.{ext}")), &none[0]), None, "{} {ext}", s.id);
                 assert!(s.missing_bios(ext, &none).unwrap_or_default().is_empty(), "{} {ext}", s.id);
             }
         }

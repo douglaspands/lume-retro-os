@@ -42,3 +42,4 @@ pub mod time;
 pub mod ui;
 pub mod usb;
 pub mod wifi;
+pub mod zipnames;
