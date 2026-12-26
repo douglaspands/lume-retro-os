@@ -231,8 +231,10 @@ presas e atualiza os nomes dos botões. Um arquivo ilegível é ignorado, com um
 
 **Mapas prontos.** Uma tabela na imagem, do conteúdo do jogo para os botões que mudam. Os códigos vêm da
 base pública de jogos que o próprio blueMSX traz, e as teclas, de manuais e guias públicos, com a fonte
-anotada ao lado de cada entrada. Sem fonte, o jogo não entra e fica no padrão. Começa pelos mais
-conhecidos dos três sistemas. O perfil do D3 (`joystick`, `keyboard`) também pode vir da tabela.
+anotada ao lado de cada entrada. Sem fonte, o jogo fica no padrão. Começa pelos mais
+conhecidos dos três sistemas. Um arquivo que a base não conhece, como um jogo traduzido, pode ter o mapa
+numa segunda tabela, no cartão (`/storage/system/lume/keys/table.txt`, mesmo formato), que vence a da
+imagem e perde para a escolha feita na tela. O perfil do D3 (`joystick`, `keyboard`) também pode vir da tabela.
 
 **Partida entre dois consoles.** Hoje viajam os botões, e cada console os traduz com o próprio mapa. Com
 mapas diferentes, as duas máquinas emuladas se separariam. O mapa passa a ser aplicado **antes** do envio:
