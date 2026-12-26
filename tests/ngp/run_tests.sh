@@ -1,8 +1,8 @@
 #!/bin/sh
-# neogeo-pocket-core 1.1: build the pinned Beetle NeoPop source with the build() of the aport,
-# check that the CPU flags of the environment reach the compiler lines and then run
-# tests/ngp/load_test.c. Run inside the builder image, with the repository at /repo; the pinned
-# tarball comes from .cache/distfiles or from TARBALL:
+# neogeo-pocket-core 1.1 and 1.2: build the pinned Beetle NeoPop source, with the Lume patches,
+# with the build() of the aport, check that the CPU flags of the environment reach the compiler
+# lines and then run tests/ngp/load_test.c and flash_test.c. Run inside the builder image, with the
+# repository at /repo; the pinned tarball comes from .cache/distfiles or from TARBALL:
 #   podman run --rm --network=none -v "$PWD":/repo:ro,z localhost/lume-builder:3.25-x86_64 \
 #     sh /repo/tests/ngp/run_tests.sh
 set -eu
@@ -18,6 +18,11 @@ cp "$tarball" "$work/$name"
 (cd "$work" && grep "  $name\$" "$APORT/APKBUILD" | sha512sum -c -)
 tar -xzf "$work/$name" -C "$work"
 src=$work/beetle-ngp-libretro-$commit
+cp -a "$src" "$work/pristine"
+for p in "$APORT"/*.patch; do
+	(cd "$APORT" && grep "  ${p##*/}\$" APKBUILD | sha512sum -c -)
+	patch -s -F0 -d "$src" -p1 < "$p"
+done
 
 # Every compiler line of $1 has the flags $2, and its last -O is -O2; the link line has them too.
 check_flags() {
@@ -59,6 +64,19 @@ grep -i -A6 'warning:' "$work/build.log" || true
 check_flags "$work/build.log" -DLUME_CPU_FLAG
 [ "$(find "$src" -name '*libretro.so')" = "$src/mednafen_ngp_libretro.so" ]
 
-gcc -std=gnu99 -O1 -g -Wall -Wextra -I"$src/libretro-common/include" -o "$work/load_test" \
-	"$REPO/tests/ngp/load_test.c"
+# The core without the patches, to compare: only the files they change are built again.
+cp -a "$src" "$work/upstream"
+sed -n 's/^--- a\///p' "$APORT"/*.patch | sort -u | while read -r f; do
+	cp "$work/pristine/$f" "$work/upstream/$f"
+done
+make -C "$work/upstream" platform=unix GIT_VERSION='" test"' > "$work/upstream.log" 2>&1 ||
+	{ cat "$work/upstream.log"; exit 1; }
+
+for t in load_test flash_test; do
+	gcc -std=gnu99 -O1 -g -Wall -Wextra -rdynamic -I"$src/libretro-common/include" \
+		-o "$work/$t" "$REPO/tests/ngp/$t.c"
+done
 "$work/load_test" "$src/mednafen_ngp_libretro.so"
+mkdir "$work/saves"
+"$work/flash_test" "$src/mednafen_ngp_libretro.so" "$work/upstream/mednafen_ngp_libretro.so" \
+	"$work/saves"

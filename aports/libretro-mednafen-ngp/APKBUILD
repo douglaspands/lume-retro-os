@@ -7,15 +7,17 @@
 # of the repository around the build: GIT_VERSION is given instead. The BIOS is emulated by the
 # core (biosHLE.c): no BIOS file. The info file comes from libretro-core-info
 # (mednafen_ngp_libretro.info).
+# 0001-lume-flash-save.patch (D3): the save of the cartridge (.flash) is written about 2 s after
+# the last write to it, not only when the game is closed, through a temporary file; same format.
 pkgname=libretro-mednafen-ngp
 pkgver=0_git20260614
-pkgrel=0
+pkgrel=1
 _commit="a50d5ac288a81f2104ddf43195a4efdd15c72227"
 pkgdesc="Neo Geo Pocket and Neo Geo Pocket Color core for libretro (Beetle NeoPop)"
 url="https://github.com/libretro/beetle-ngp-libretro"
 arch="all"
 license="GPL-2.0-or-later"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-ngp-libretro/archive/$_commit.tar.gz"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-ngp-libretro/archive/$_commit.tar.gz 0001-lume-flash-save.patch"
 builddir="$srcdir/beetle-ngp-libretro-$_commit"
 options="!check" # tests/ngp/run_tests.sh builds it and runs a cartridge of its own
 
@@ -28,4 +30,5 @@ package() {
 }
 sha512sums="
 310b5f919a3a6b83bb694a6ac87fe2b61d3fbf23d9e6fb1cc6f7f6a2b805848ec2030e877600e9dcbf7350b8c3d61c4b83621402b6fa4b5c509749783335a0d9  libretro-mednafen-ngp-a50d5ac288a81f2104ddf43195a4efdd15c72227.tar.gz
+a980b21ebfa4deede6a92f879beabe6b6562aa10d1ba9bdca6302bcbf92adbd7ca1744abc937a157ab8d2910454dc0006bc9600eedb717f301482392b79432c6  0001-lume-flash-save.patch
 "
