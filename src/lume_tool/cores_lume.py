@@ -260,6 +260,8 @@ CORES = (
     "libretro-bluemsx",
     # WonderSwan and WonderSwan Color (wonderswan-core)
     "libretro-mednafen-wswan",
+    # Neo Geo Pocket and Neo Geo Pocket Color (neogeo-pocket-core)
+    "libretro-mednafen-ngp",
 )
 
 VARIANTS = tuple(Variant(c) for c in CORES) + (
@@ -326,6 +328,8 @@ ADOPTED = (
     # WonderSwan (wonderswan-core D5): the only core of the system until the A/B of the three
     # builds (task 3.2) decides
     "libretro-mednafen-wswan-lume",
+    # Neo Geo Pocket (neogeo-pocket-core D9): the same, until its A/B (task 3.2)
+    "libretro-mednafen-ngp-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the

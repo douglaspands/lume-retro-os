@@ -71,8 +71,8 @@ def test_every_core_of_the_image_has_a_lume_build():
     # (the Atari 2600, in the image since 16.3), parallel_n64 (N64, psp-n64-portmaster 2.3) and
     # mupen64plus_next (N64 of the R36S); PPSSPP left with the libretro PSP core (D9); prboom
     # (Doom, doom-core), bluemsx (MSX and ColecoVision, msx-core) and mednafen_wswan
-    # (WonderSwan, wonderswan-core)
-    assert len(PLAIN) == 22
+    # (WonderSwan, wonderswan-core) and mednafen_ngp (Neo Geo Pocket, neogeo-pocket-core)
+    assert len(PLAIN) == 23
     image = [p for p in _lines(REPO_ROOT / "rootfs/packages.txt")
              if p.startswith("libretro-") and p != "libretro-core-info"]
     # each core of the image in one build only: the upstream one or its adopted _lume (Stella

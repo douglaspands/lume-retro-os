@@ -199,6 +199,10 @@ libretro-bluemsx-lto-lume
 # each console, the only core of the system; no BIOS file
 libretro-mednafen-wswan-lume
 
+# Neo Geo Pocket and Neo Geo Pocket Color (neogeo-pocket-core): Beetle NeoPop with the CPU
+# flags of each console, the only core of the system; no BIOS file
+libretro-mednafen-ngp-lume
+
 # Nintendo 64 and PSP (psp-n64-portmaster D1, the user, 2026-12-02 and 2026-12-03): only the
 # CPU-flag builds ship; the N64 runs on parallel_n64 with Glide64 on both consoles (faster than
 # mupen64plus_next on the R36S too, measured 2026-12-03); mupen64plus_next (GLideN64) left the
