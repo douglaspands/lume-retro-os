@@ -1,7 +1,7 @@
 #!/bin/sh
-# neogeo-pocket-core 1.1 and 1.2: build the pinned Beetle NeoPop source, with the Lume patches,
+# neogeo-pocket-core 1.1, 1.2 and 4.2: build the pinned Beetle NeoPop source, with the Lume patches,
 # with the build() of the aport, check that the CPU flags of the environment reach the compiler
-# lines and then run tests/ngp/load_test.c and flash_test.c. Run inside the builder image, with the
+# lines and then run tests/ngp/load_test.c, flash_test.c and link_test.c. Run inside the builder image, with the
 # repository at /repo; the pinned tarball comes from .cache/distfiles or from TARBALL:
 #   podman run --rm --network=none -v "$PWD":/repo:ro,z localhost/lume-builder:3.25-x86_64 \
 #     sh /repo/tests/ngp/run_tests.sh
@@ -21,6 +21,7 @@ src=$work/beetle-ngp-libretro-$commit
 cp -a "$src" "$work/pristine"
 for p in "$APORT"/*.patch; do
 	(cd "$APORT" && grep "  ${p##*/}\$" APKBUILD | sha512sum -c -)
+	case $p in */0002-*) cp -a "$src" "$work/before" ;; esac
 	patch -s -F0 -d "$src" -p1 < "$p"
 done
 
@@ -64,19 +65,32 @@ grep -i -A6 'warning:' "$work/build.log" || true
 check_flags "$work/build.log" -DLUME_CPU_FLAG
 [ "$(find "$src" -name '*libretro.so')" = "$src/mednafen_ngp_libretro.so" ]
 
-# The core without the patches, to compare: only the files they change are built again.
-cp -a "$src" "$work/upstream"
-sed -n 's/^--- a\///p' "$APORT"/*.patch | sort -u | while read -r f; do
-	cp "$work/pristine/$f" "$work/upstream/$f"
-done
-make -C "$work/upstream" platform=unix GIT_VERSION='" test"' > "$work/upstream.log" 2>&1 ||
-	{ cat "$work/upstream.log"; exit 1; }
+# Other cores to compare: only the files that differ are built again.
+# build_other <name> <version> <sources> <patches that the sources do not have...>
+build_other() {
+	name=$1 version=$2 from=$3
+	shift 3
+	cp -a "$src" "$work/$name-core"
+	[ $# = 0 ] || sed -n 's/^--- a\///p' "$@" | sort -u | while read -r f; do
+		cp "$from/$f" "$work/$name-core/$f"
+	done
+	touch "$work/$name-core/libretro.c"
+	make -C "$work/$name-core" platform=unix GIT_VERSION="\" $version\"" > "$work/$name.log" 2>&1 ||
+		{ cat "$work/$name.log"; exit 1; }
+}
+build_other upstream test "$work/pristine" "$APORT"/*.patch
+build_other before test "$work/before" "$APORT"/0002-*.patch
+build_other version other "$src"
 
-for t in load_test flash_test; do
+for t in load_test flash_test link_test; do
 	gcc -std=gnu99 -O1 -g -Wall -Wextra -rdynamic -I"$src/libretro-common/include" \
 		-o "$work/$t" "$REPO/tests/ngp/$t.c"
 done
 "$work/load_test" "$src/mednafen_ngp_libretro.so"
 mkdir "$work/saves"
-"$work/flash_test" "$src/mednafen_ngp_libretro.so" "$work/upstream/mednafen_ngp_libretro.so" \
+"$work/flash_test" "$src/mednafen_ngp_libretro.so" "$work/upstream-core/mednafen_ngp_libretro.so" \
 	"$work/saves"
+mkdir "$work/link"
+"$work/link_test" "$src/mednafen_ngp_libretro.so" "$work/version-core/mednafen_ngp_libretro.so" \
+	"$work/before-core/mednafen_ngp_libretro.so" "$work/link" 2> "$work/link.log" ||
+	{ cat "$work/link.log"; exit 1; }
