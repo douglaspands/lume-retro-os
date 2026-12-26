@@ -13,6 +13,24 @@ A distro MUST ter o sistema MSX, único para MSX, MSX2 e MSX2+, com a pasta `rom
 - **WHEN** um cartão gravado antes desta versão inicia com a versão nova
 - **THEN** `roms/msx/` passa a existir vazia, o MSX não aparece no launcher e nada das outras pastas muda
 
+### Requirement: Sistema ColecoVision
+A distro MUST ter o sistema ColecoVision, com a pasta `roms/colecovision/` e as extensões `.col`, `.zip` e `.7z`, aberto pelo mesmo core do MSX nos dois consoles, com cor própria nos temas coloridos, save state e desempenho iguais aos exigidos do MSX. A BIOS do usuário, `coleco.rom` em `bios/`, é obrigatória e MUST NOT vir na imagem. Sem ela, o launcher MUST dizer qual arquivo falta e onde colocar, e MUST NOT abrir o jogo.
+
+#### Scenario: Jogo zipado com a BIOS no cartão
+- **WHEN** `coleco.rom` está em `bios/` e o usuário abre um `.zip` de ColecoVision
+- **THEN** o jogo inicia, sem nenhuma configuração
+
+#### Scenario: Sem a BIOS
+- **WHEN** `coleco.rom` não está em `bios/` e o usuário abre um jogo de ColecoVision
+- **THEN** o aviso mostra o nome do arquivo e a pasta, e fechar volta ao mesmo jogo
+
+### Requirement: Controle do ColecoVision pronto para jogar
+O controle MUST acionar a direção, os dois botões e o teclado numérico do ColecoVision. O Start MUST começar o jogo no primeiro nível de dificuldade nos jogos que o pedem pelo número 1. De um conjunto de pelo menos 20 jogos, pelo menos 90% MUST começar e ser jogados só com os botões do console.
+
+#### Scenario: Escolha da dificuldade
+- **WHEN** um jogo pede o nível pelo teclado numérico e o usuário aperta Start
+- **THEN** o jogo começa no nível 1
+
 ### Requirement: MSX no tema do Lume
 O sistema MSX MUST ter cores próprias nos temas coloridos do Lume, com contraste de pelo menos 3:1 no estado normal e no foco. A imagem MUST NOT trazer o logo da marca: sem um logo no cartão, o Dock MUST mostrar a sigla `MSX`.
 

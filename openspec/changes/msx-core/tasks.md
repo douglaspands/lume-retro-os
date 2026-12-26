@@ -46,6 +46,12 @@ Janelas de aparelho:
 - **Sem o usuário, os dois consoles no cabo:** 3.2, 3.3 e 4.1.
 - **Com o usuário:** 4.2 (jogar e avaliar os botões); pode juntar-se às partidas do `lume-link`.
 
+**ColecoVision (D10, usuário, 2026-12-26):** entra nos mesmos nós, com os mesmos modelos. Cada tarefa abaixo
+vale também para ele: 1.1 (`config.ini` e `colecodb.xml`), 1.2 (o mapa do D10, com teste de cada botão),
+1.4 (`coleco.rom` solta em `bios/`), 2.1 (sistema `colecovision`), 2.2 (LEIA-ME, cor, catálogo), 2.4 (o
+aviso, para todo jogo dele), 3.2 e 3.3 (medir também um jogo dele), 4.1 (roteiro, logo e fotos do Dock) e
+4.2 (pelo menos 20 jogos, 90%). Uma tarefa só é marcada com os dois sistemas prontos.
+
 ## 1. Core e controle
 
 - [ ] 1.1 Aport `aports/libretro-bluemsx/` (D1, D5): commit fixo com o sha512 do tarball; `package()` instala o core e, em `/usr/share/lume/bios-seed/`, só a lista fechada (as três C-BIOS com a licença, as nossas `config.ini` e os `Databases/` do MSX), e falha com qualquer outro arquivo de BIOS. Conferir que o `persist` semeia pastas com espaço e `+` no nome. Verificação: testes de forma dos aports passam; um teste novo recusa um pacote com um arquivo de BIOS a mais; um teste do `persist` semeia a árvore e preserva um arquivo do usuário.

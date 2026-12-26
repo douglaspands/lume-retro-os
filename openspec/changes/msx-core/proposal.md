@@ -31,7 +31,11 @@ vem do upstream, o controle só entrega a direção e dois botões, e o Start n�
 - Opções de fábrica escolhidas por medição, cor do sistema nos temas, `LEIA-ME.txt` e
   `docs/CATALOG.md`.
 
-Fora do escopo: ColecoVision, SVI e SC-3000 (o mesmo core os abre, mas seriam sistemas novos); o
+- **ColecoVision com o mesmo core** (pedido do usuário, 2026-12-26): sistema novo `colecovision`, pasta
+  `roms/colecovision/`, extensões `col`, `zip` e `7z`, com mapa de botões, cor no tema e aviso de BIOS
+  próprios. A BIOS `coleco.rom` é do usuário e obrigatória: não há uma livre de reserva.
+
+Fora do escopo: SVI e SC-3000 (o mesmo core os abre, mas seriam sistemas novos); o
 SG-1000, que continua no Genesis Plus GX; MSX turbo R; discos rígidos (`SUNRISEIDE`); mouse e
 pistola; e a partida de MSX pelo `lume-link`, que fica para depois da prova deste core.
 
@@ -43,7 +47,7 @@ pistola; e a partida de MSX pelo `lume-link`, que fica para depois da prova dest
 
 ### Modified Capabilities
 
-- `game-library`: requisitos novos do sistema MSX (pasta, extensões, core, BIOS livre, aviso de BIOS
+- `game-library`: requisitos novos dos sistemas MSX e ColecoVision (pasta, extensões, core, BIOS livre, aviso de BIOS
   faltando, controle, teclado na tela, desempenho e saves). Entram como ADDED, como na `doom-core`.
 
 ## Impact

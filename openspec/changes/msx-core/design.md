@@ -23,7 +23,7 @@ Lido no código do `libretro/blueMSX-libretro` em 2026-12-26 (commit
 **Goals:** abrir cartuchos sem o usuário configurar nada; jogar a grande maioria sem teclado;
 velocidade cheia nos dois consoles no menor clock possível; nenhuma BIOS proprietária distribuída.
 
-**Non-Goals:** os outros computadores e consoles que o core abre; ser um MSX para programar; partida
+**Non-Goals:** os outros computadores e consoles que o core abre, menos o ColecoVision (D10); ser um MSX para programar; partida
 pelo `lume-link`.
 
 ## Decisions
@@ -107,6 +107,11 @@ emular o Moonsound, o que também tira custo de som. A do MSX2+:
 Os dois últimos são opcionais: sem eles, o cartucho continua com a BIOS original. O som FM pode vir da
 `cbios_music.rom`; se isso funciona junto da BIOS original se confere na 1.4.
 
+**Achados da 1.1 no código, para a 1.4:** uma pasta completa do blueMSX que o usuário já tenha guarda a
+`config.ini` dela, então Moonsound, Kanji e X-BASIC também precisam ser opcionais no patch; uma fita hoje
+cai para a C-BIOS, o que o patch proíbe; a frequência (50 ou 60 Hz) sai do tipo pedido e não da máquina
+escolhida, e o patch corrige; o save state já guarda o nome da máquina, mas ninguém o confere ao carregar.
+
 **Lugar.** O usuário põe os arquivos soltos em `bios/`, como nos outros sistemas. O core os espera em
 `bios/Machines/Shared Roms/`; o patch procura primeiro em `bios/` e aceita também a pasta do blueMSX,
 para quem já a tem pronta.
@@ -159,6 +164,35 @@ com o valor, ele vence; se não, o comentário diz de onde a cor veio, como no D
 
 O logo é marca registrada: fica **só no cartão** do usuário, na mesma medida dos outros (640x256, sem
 cortar as margens), nunca no repositório nem na imagem. Sem ele, o Dock mostra a sigla `MSX`.
+
+### D10. ColecoVision, um segundo sistema no mesmo core
+Pedido do usuário (2026-12-26). No código, o `.col` já escolhe a máquina `COL - ColecoVision`, com
+joystick próprio e o teclado numérico em botões. O core, o pacote e o A/B são os do MSX; muda isto:
+
+- **Catálogo:** sistema `colecovision`, pasta `roms/colecovision/`, `col`, `zip` e `7z`.
+- **BIOS:** `coleco.rom`, solta em `bios/`, obrigatória para todo jogo. O core a espera dentro da pasta da
+  máquina; o patch da 1.4 procura em `bios/` primeiro. A imagem leva só a `config.ini` e o `colecodb.xml`.
+- **Aviso:** a mesma folha aprovada na 2.3, com o nome do sistema: "Falta um arquivo do ColecoVision" /
+  "O ColecoVision precisa da BIOS original. Copie este arquivo para a pasta **bios/** do cartão:".
+- **Tema:** o logo colorido do cartão é preto e branco. A cor do Dock sai de uma fonte oficial; sem uma,
+  da paleta do Lume, com o comentário que o diz.
+- **Teclado na tela:** o core o desliga neste sistema, então o Select fica livre.
+
+Quase todo jogo começa pedindo a dificuldade no teclado numérico. O mapa do upstream deixa o 1 no X e o
+Start no `#`; o proposto põe o começo no Start, a confirmar na 4.2:
+
+| Botão | ColecoVision |
+|---|---|
+| Direção | direção |
+| A, B | botão 1, botão 2 |
+| Start | 1 (começa no primeiro nível) |
+| X, Y, L1 | 2, 3, 4 |
+| Select | `*` (repetir o jogo, em muitos) |
+| R1 | `#` (voltar às opções, em muitos) |
+| L2, R2 | 5, 6 |
+| Analógico direito, onde houver | 7, 8, 9, 0 |
+
+O significado do `*` e do `#` vem do conhecimento geral dos jogos, não de medição.
 
 ## Risks / Trade-offs
 
