@@ -20,7 +20,8 @@ def test_systems_match_design_table():
     ids = [s["id"] for s in CAT["systems"]]
     assert ids == ["nes", "snes", "mastersystem", "gamegear", "sg1000", "megadrive", "segacd",
                    "sega32x", "gb", "gbc", "gba", "pcengine", "pcenginecd", "atari2600", "arcade", "cps1",
-                   "cps2", "cps3", "neogeo", "psx", "n64", "psp", "doom", "love", "ports"]
+                   "cps2", "cps3", "neogeo", "psx", "n64", "psp", "doom", "msx",
+                   "colecovision", "love", "ports"]
     by_id = {s["id"]: s for s in CAT["systems"]}
     # SNES (game-governor D15): snes9x2005_plus everywhere, no alternatives, no per-arch swap;
     # its CPU-flag build since game-experience-tuning 11.5 (the user, 2026-11-20)
@@ -126,6 +127,23 @@ def test_systems_match_design_table():
     assert doom["bios"] == [] and doom["romset"] is None and doom["core_by_arch"] == {}
     assert CAT["cores"]["prboom_lto_lume"] == {
         "package": "libretro-prboom-lto-lume", "file": "prboom_lto_lume_libretro.so"}
+    # MSX (msx-core D2): one system for MSX, MSX2 and MSX2+, on the blueMSX _lume build
+    msx = by_id["msx"]
+    assert (msx["name"], msx["abbr"], msx["screen_aspect"]) == ("MSX", "MSX", "4:3")
+    assert msx["extensions"] == ["rom", "mx1", "mx2", "dsk", "cas", "m3u", "zip", "7z"]
+    assert msx["core"] == "bluemsx_lume" and msx["alt_cores"] == []
+    assert msx["romset"] is None and msx["core_by_arch"] == {}
+    assert CAT["cores"]["bluemsx_lume"] == {
+        "package": "libretro-bluemsx-lume", "file": "bluemsx_lume_libretro.so"}
+    # ColecoVision (msx-core): the same core; coleco.rom is required by every game (no free
+    # fallback), so its item is not limited to some game types
+    col = by_id["colecovision"]
+    assert (col["name"], col["abbr"], col["screen_aspect"]) == ("ColecoVision", "COL", "4:3")
+    assert col["extensions"] == ["col", "zip", "7z"]
+    assert col["core"] == "bluemsx_lume" and col["alt_cores"] == []
+    assert col["romset"] is None and col["core_by_arch"] == {}
+    assert [(b["files"], b["required"], "extensions" in b) for b in col["bios"]] == [
+        (["coleco.rom"], True, False)]
     # GBA: one core only (lume-link, the user, 2026-12-21), the gpsp build with the ARM
     # recompiler on every target (lume-gpu 5.11) and the link cable patch
     for arch in ("x86_64", "aarch64", "armv7"):
@@ -223,6 +241,53 @@ def test_validator_catches_errors():
     assert any("snes: extensions" in e for e in errs)
     assert any("architecture" in e for e in errs)
     assert any(e.startswith(f"{bad['systems'][3]['id']}:") for e in errs)
+
+
+def test_msx_bios_by_game_type():
+    # msx-core D5, D6: cartridges need none (the free C-BIOS), disk and tape one complete
+    # original generation, the disk ROM for disks only
+    items = next(s for s in CAT["systems"] if s["id"] == "msx")["bios"]
+    sets = {}
+    for b in items:
+        if b["required"]:
+            assert not {"rom", "mx1", "mx2", "zip", "7z"} & set(b["extensions"])
+            sets.setdefault(b["set"], {})[b["files"][0]] = b["extensions"]
+    tape, disk = ["dsk", "cas", "m3u"], ["dsk", "m3u"]
+    assert sets == {
+        "MSX2+": {"MSX2P.rom": tape, "MSX2PEXT.rom": tape, "PANASONICDISK.rom": disk},
+        "MSX2": {"MSX2.rom": tape, "MSX2EXT.rom": tape, "PHILIPSDISK.rom": disk},
+        "MSX": {"MSX.rom": tape, "PHILIPSDISK.rom": disk},
+    }
+    assert list(sets) == ["MSX2+", "MSX2", "MSX"]   # the preferred generation first
+    [fm] = [b for b in items if not b["required"]]
+    assert fm["files"] == ["MSX2PMUS.rom"] and "extensions" not in fm
+
+
+def test_other_systems_bios_have_no_new_field():
+    for s in CAT["systems"]:
+        if s["id"] != "msx":
+            for b in s["bios"]:
+                assert set(b) == {"files", "required", "note"}, s["id"]
+
+
+def test_validator_checks_the_bios_items():
+    def errors(**item):
+        bad = copy.deepcopy(CAT)
+        nes = bad["systems"][0]
+        nes["bios"] = [{"files": ["a.rom"], "required": True, "note": "n", **item}]
+        return [e for e in catalog.validate(bad) if e.startswith("nes:")]
+
+    assert errors() == []
+    assert errors(extensions=["fds"]) == []
+    assert errors(extensions=["fds"], set="x") == []
+    # zip and 7z are archives of the system, never the type of a game
+    for exts in ([], ["dsk"], "fds", ["fds", "fds"], [1], ["zip"], ["fds", "7z"]):
+        assert any("bios extensions" in e for e in errors(extensions=exts)), exts
+    for name in ("", 1):
+        assert any("bios set" in e for e in errors(extensions=["fds"], set=name)), name
+    assert any("bios set" in e for e in errors(set="x"))
+    assert any("malformed bios" in e for e in errors(other=1))
+    assert any("malformed bios" in e for e in errors(files=[]))
 
 
 def test_validator_refuses_arcade_core_by_arch():
@@ -379,8 +444,9 @@ def test_new_folders_created_without_deleting(tmp_path):
     assert (tmp_path / "roms/love").is_dir() and (tmp_path / "roms/ports").is_dir()
     # psp-n64-portmaster 2.4: the new systems get their folders the same way
     assert (tmp_path / "roms/n64").is_dir() and (tmp_path / "roms/psp").is_dir()
-    # doom-core: the Doom folder too
-    assert (tmp_path / "roms/doom").is_dir()
+    # doom-core: the Doom folder too; msx-core: the MSX and ColecoVision ones
+    assert (tmp_path / "roms/doom").is_dir() and (tmp_path / "roms/msx").is_dir()
+    assert (tmp_path / "roms/colecovision").is_dir()
     assert (old / "game.md").read_bytes() == b"x"
 
 

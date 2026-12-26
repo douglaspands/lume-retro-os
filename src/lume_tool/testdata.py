@@ -30,9 +30,10 @@ CORE_SYSTEM_OVERRIDE: dict[str, str] = {}
 # tests/cores/load_cores.sh), and CPS-3 shares fbneo with the arcade folder. The Atari 2600
 # has no generated ROM either (the stella cores are proved on the devices with the user's ROMs),
 # nor the Nintendo 64 and the PSP (psp-n64-portmaster: proved on the devices), nor Doom (an
-# IWAD is ~28 MB; doom-core proves the prboom cores on the devices with Freedoom).
+# IWAD is ~28 MB; doom-core proves the prboom cores on the devices with Freedoom), nor the MSX
+# and ColecoVision (no generated cartridge yet; msx-core proves bluemsx on the devices).
 NO_TEST_ROM = {"segacd", "sega32x", "cps1", "cps2", "cps3", "neogeo", "gamegear", "sg1000",
-               "pcengine", "pcenginecd", "atari2600", "n64", "psp", "doom"}
+               "pcengine", "pcenginecd", "atari2600", "n64", "psp", "doom", "msx", "colecovision"}
 # Arcade cores with no verified free romset: Gridlee is checked on fbneo only, so the full FB
 # Alpha 2012 and MAME 2003-Plus (game-experience-tuning 10.5) are only loaded with no content
 # (tests/cores/load_cores.sh); the PGO build of MAME 2003-Plus (lume-gpu 5.8) too
