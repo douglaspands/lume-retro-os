@@ -7,6 +7,7 @@ console and the vm), the catalog has the system, and every target still builds b
 (the upstream one is the model of the generator).
 """
 
+import hashlib
 import re
 
 from lume_tool import catalog
@@ -15,6 +16,7 @@ from lume_tool.paths import REPO_ROOT
 from lume_tool.targets import get_target
 
 PACKAGES = ("libretro-stella", "libretro-stella-lume")
+PHOSPHOR = "0001-lume-auto-phosphor.patch"
 
 
 def test_only_the_stella_lume_package_is_in_the_common_list():
@@ -40,3 +42,15 @@ def test_stella_aports_exist_for_every_arch_and_every_target_builds_them():
     for t in ("vm", "r36s", "ga36"):
         names = local_aports(get_target(t))
         assert all(p in names for p in PACKAGES), t
+
+
+def test_the_phosphor_patch_is_in_every_stella_build():
+    # game-integrity-effects 2.2; what it does is proved by tests/stella/run_tests.sh
+    for pkg in (*PACKAGES, "libretro-stella-lto-lume"):
+        folder = REPO_ROOT / "aports" / pkg
+        text = (folder / "APKBUILD").read_text()
+        digest = hashlib.sha512((folder / PHOSPHOR).read_bytes()).hexdigest()
+        assert re.search(rf'^source="[^"]*\s{PHOSPHOR}"$', text, re.M), pkg
+        assert f"{digest}  {PHOSPHOR}\n" in text, pkg
+        # the patch names files from the root of the source, and abuild applies it in builddir
+        assert 'builddir="$srcdir/stella-$_commit"\n' in text, pkg

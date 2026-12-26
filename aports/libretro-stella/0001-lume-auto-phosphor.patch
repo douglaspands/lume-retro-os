@@ -1,0 +1,344 @@
+Lume: the option stella_phosphor at auto finds the games that alternate objects between frames.
+
+At auto the core only had the phosphor on the cartridges that the property table marks. It keeps
+that, and on any other cartridge it now uses the flicker detection of Stella, which this port did
+not reach. The effect works on a copy of the picture: nothing in the save state, the sound or the
+game changes.
+
+The detection looks at the positions of the objects, also of the ones nobody sees, so it now also
+asks for pixels that change for one frame only. When pixels have two colors in turn for 9 or 10
+frames in a row, they are enough alone: a player that blinks or changes its shape in its place, a
+missile. The phosphor stays for a second after the last alternation.
+
+The detection counts again when it is turned on, and the port puts the phosphor off on a reset: it
+stayed off, or on, for good.
+
+off at the start now turns the phosphor off on a marked cartridge too (it stayed on), and a game
+started with on can go back to auto.
+
+No frame is to be lost for this: the detection only looks at every second line and there at what
+changes, eight pixels at a time, and at the positions only when the picture asks for it. The
+phosphor only blends the groups of eight where a color changes.
+
+--- a/src/emucore/tia/TIA.cxx
++++ b/src/emucore/tia/TIA.cxx
+@@ -187,6 +187,9 @@
+   myBackBuffer.fill(0);
+   myFrontBuffer.fill(0);
+   myFramebuffer.fill(0);
++  myOlderBuffer.fill(0);
++  myPulses.fill(0);
++  myStillFrames.fill(0);
+ 
+   // Prepare variables for auto-phosphor
+   memset(&myPosP0, 0, sizeof(ObjectPos));
+@@ -951,6 +954,7 @@
+     in.getByteArray(myFramebuffer.data(), myFramebuffer.size());
+     in.getByteArray(myBackBuffer.data(), myBackBuffer.size());
+     in.getByteArray(myFrontBuffer.data(), myFrontBuffer.size());
++    myStillFrames.fill(0); // Lume: the lines are not the ones it knows
+     myFramesSinceLastRender = in.getInt();
+   }
+   catch(...)
+@@ -1049,6 +1053,7 @@
+ {
+   myFramebuffer.fill(0);
+   myFrontBuffer.fill(0);
++  myStillFrames.fill(0);
+ }
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+@@ -1422,6 +1427,8 @@
+       static_cast<size_t>(TIAConstants::H_PIXEL * myFrameManager->getY()),
+       missingScanlines * TIAConstants::H_PIXEL, 0);
+ 
++  const Flicker seen = myAutoPhosphorEnabled ? pictureFlicker() : Flicker::None;
++
+   myFrontBuffer = myBackBuffer;
+ 
+   myFrontBufferScanlines = scanlinesLastFrame();
+@@ -1435,11 +1442,15 @@
+     static constexpr int MAX_FLICKER_DELTA = TIAConstants::H_PIXEL - MIN_FLICKER_DELTA;
+     static constexpr int MIN_DIFF = 4;
+     static constexpr int PHOSPHOR_FRAMES = 8;
++    // Lume: a second. Games only alternate while too many objects share a line, and going off
++    // takes the trails of what moves with it, so it does not go off between two of those moments
++    static constexpr int HOLD_FRAMES = 60;
+ 
+-    int diffCount[FLICKER_FRAMES - 1];
++    int diffCount[FLICKER_FRAMES - 1]{};
+ 
+     //cerr << missingScanlines << ", " << myFrameEnd << " | ";
+     //cerr << myFlickerFrame << ": ";
++    if(seen == Flicker::Pulses) // Lume: else nobody asks for the result
+     for(int frame = 0; frame < FLICKER_FRAMES - 1; ++frame)
+     {
+       const int otherFrame = (myFlickerFrame + frame + 1) % FLICKER_FRAMES;
+@@ -1469,16 +1480,23 @@
+     //cerr << ": ";
+     //for(int i = 0; i < FLICKER_FRAMES - 1; ++i)
+     //  cerr << diffCount[i] << ", ";
+-    if(diffCount[0] > MIN_DIFF &&
+-      (diffCount[0] > diffCount[1] * 1.1 ||
+-       diffCount[0] > diffCount[2] * 1.2 ||
+-       diffCount[0] > diffCount[3] * 1.3))
++    // Lume: the positions also alternate when nobody sees it (an empty shape, an object behind
++    // another), so the picture has to flicker too. It is enough alone when it is steady: the
++    // positions do not tell of a player that blinks or changes its shape, nor of a missile
++    if(seen == Flicker::Steady ||
++      (seen == Flicker::Pulses && diffCount[0] > MIN_DIFF &&
++       (diffCount[0] > diffCount[1] * 1.1 ||
++        diffCount[0] > diffCount[2] * 1.2 ||
++        diffCount[0] > diffCount[3] * 1.3)))
+     {
+-      if(myFlickerCount < PHOSPHOR_FRAMES)
++      if(myAutoPhosphorActive)
++        myFlickerCount = HOLD_FRAMES;
++      else
+       {
+         myFlickerCount += 2; // enabled phosphor twice as fast
+-        if(myFlickerCount >= PHOSPHOR_FRAMES && !myAutoPhosphorActive)
++        if(myFlickerCount >= PHOSPHOR_FRAMES)
+         {
++          myFlickerCount = HOLD_FRAMES;
+           myAutoPhosphorActive = true;
+           myPhosphorCallback(true);
+           // If auto-on, disable phosphor automatic (phosphor stays enabled)
+@@ -1508,6 +1526,76 @@
+ }
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++TIA::Flicker TIA::pictureFlicker()
++{
++  // A pulse is a pixel that is back to what it was before the last frame. It adds PULSE to the
++  // pixel; a frame without one takes 1 and all that is above REST. So only a pixel with a pulse on
++  // every frame, 9 or 10 in a row, gets to STEADY. A player that moves along the line does not do
++  // that to a pixel: its 8 bits make 7 pulses in a row at the most.
++  static constexpr uInt8 PULSE = 4, REST = 8, STEADY = 40;
++  static constexpr uInt8 TWICE = PULSE + 1; // what is left of a pulse, and another
++
++  // Every second line is enough for an object, at half the time; so half of MIN_DIFF is the least
++  static constexpr uInt32 LINES = 2, MIN_PIXELS = 2;
++
++  // Eight pixels at a time, one in each byte. The masks have the top bit of each byte; the values
++  // of myPulses stay below 0x80, so no sum goes over to the next byte
++  static constexpr uInt64 ONES = 0x0101010101010101ULL, TOPS = ONES * 0x80;
++  const auto load = [](const uInt8* from) { uInt64 v; memcpy(&v, from, sizeof(v)); return v; };
++  const auto notZero = [](uInt64 v) { return (((v & ~TOPS) + ~TOPS) | v) & TOPS; };
++  const auto atLeast = [](uInt64 v, uInt8 least) { return (v + ONES * (0x80 - least)) & TOPS; };
++  const auto bytes = [](uInt64 mask) { return (mask << 1) - (mask >> 7); }; // 0x80 to 0xff
++  const auto count = [](uInt64 mask) { return static_cast<uInt32>(((mask >> 7) * ONES) >> 56); };
++
++  uInt32 twice = 0, steady = 0;
++
++  for(uInt32 y = 0; y < TIAConstants::frameBufferHeight; y += LINES)
++  {
++    const size_t line = static_cast<size_t>(y) * TIAConstants::H_PIXEL;
++    const uInt8* now = myBackBuffer.data() + line;
++    const uInt8* last = myFrontBuffer.data() + line;
++    uInt8* older = myOlderBuffer.data() + line;
++    uInt8* pulses = myPulses.data() + line;
++
++    // Most lines do not change, and after REST frames of that nothing is left to take from them.
++    // Not memcmp: the one of musl goes byte by byte
++    uInt64 lineChange = 0;
++    for(uInt32 x = 0; x < TIAConstants::H_PIXEL; x += sizeof(uInt64))
++      lineChange |= load(now + x) ^ load(last + x);
++    if(lineChange != 0)
++      myStillFrames[y] = 0;
++    else if(myStillFrames[y] >= REST)
++      continue;
++    else
++      ++myStillFrames[y];
++
++    for(uInt32 x = 0; x < TIAConstants::H_PIXEL; x += sizeof(uInt64))
++    {
++      const uInt64 before = load(pulses + x), color = load(now + x), change = color ^ load(last + x);
++      if((before | change) == 0)
++        continue;
++
++      const uInt64 pulse = notZero(change) & ~notZero(color ^ load(older + x));
++      if((before | pulse) == 0)
++        continue;
++
++      const uInt64 more = before + (~bytes(atLeast(before, STEADY)) & (ONES * PULSE));
++      const uInt64 high = bytes(atLeast(before, REST));
++      const uInt64 rest = (high & (ONES * REST)) | (~high & before);
++      const uInt64 less = rest - (notZero(rest) >> 7);
++      const uInt64 value = (bytes(pulse) & more) | (~bytes(pulse) & less);
++
++      memcpy(pulses + x, &value, sizeof(value));
++      twice += count(atLeast(value, TWICE));
++      steady += count(atLeast(value, STEADY));
++    }
++    memcpy(older, last, TIAConstants::H_PIXEL);
++  }
++  return steady > MIN_PIXELS ? Flicker::Steady
++       : twice > MIN_PIXELS ? Flicker::Pulses : Flicker::None;
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ void TIA::onHalt()
+ {
+   mySubClock += (TIAConstants::H_CLOCKS - myHctr) % TIAConstants::H_CLOCKS;
+--- a/src/emucore/tia/TIA.hxx
++++ b/src/emucore/tia/TIA.hxx
+@@ -308,6 +308,10 @@
+       myAutoPhosphorEnabled = enabled;
+       myAutoPhosphorAutoOn = autoOn;
+       myAutoPhosphorActive = false;
++      // Lume: count again, else a detection turned off while active never comes back
++      myFlickerCount = 0;
++      myPulses.fill(0);
++      myStillFrames.fill(0);
+     }
+ 
+     /**
+@@ -1018,6 +1022,22 @@
+     uInt32 myFrameEnd{0};
+     onPhosphorCallback myPhosphorCallback;
+ 
++    // Lume: the flicker that is seen in the picture, only followed by the auto-phosphor
++    enum class Flicker: uInt8 {
++      None,
++      Pulses,   // pixels that changed for one frame only, twice within four frames
++      Steady    // pixels that had two colors in turn, frame by frame, for long enough
++    };
++    std::array<uInt8, static_cast<size_t>(TIAConstants::H_PIXEL * TIAConstants::frameBufferHeight)> myOlderBuffer{};
++    std::array<uInt8, static_cast<size_t>(TIAConstants::H_PIXEL * TIAConstants::frameBufferHeight)> myPulses{};
++    std::array<uInt8, TIAConstants::frameBufferHeight> myStillFrames{};
++
++    /**
++      Lume: compares the new frame (myBackBuffer) with the last one (myFrontBuffer)
++      and the one before (myOlderBuffer), which it then moves on by a frame.
++    */
++    Flicker pictureFlicker();
++
+   #ifdef DEBUGGER_SUPPORT
+     /**
+      * System cycles at the end of the previous frame / beginning of next frame.
+--- a/src/emucore/TIASurface.cxx
++++ b/src/emucore/TIASurface.cxx
+@@ -561,11 +561,26 @@
+         uInt32 pos = screenofsY;
+         for(uInt32 x = width / 2; x ; --x)
+         {
++          out[pos++] = myPalette[tiaIn[bufofs++]];
++          out[pos++] = myPalette[tiaIn[bufofs++]];
++        }
++
++        // Lume: eight pixels that keep their colors, as most do, need no blend: it gives the same
++        static constexpr uInt32 GROUP = 8;
++        static_assert(TIAConstants::H_PIXEL % GROUP == 0);
++        for(uInt32 x = 0; x < width; x += GROUP)
++        {
++          uInt32* color = out + screenofsY + x;
++          uInt32* shown = rgbIn + bufofs - width + x;
++          uInt32 change = 0;
++          for(uInt32 i = 0; i < GROUP; ++i)
++            change |= color[i] ^ shown[i];
++          if(change == 0)
++            continue;
++
+           // Store back into displayed frame buffer (for next frame)
+-          rgbIn[bufofs] = out[pos++] = PhosphorHandler::getPixel(myPalette[tiaIn[bufofs]], rgbIn[bufofs]);
+-          ++bufofs;
+-          rgbIn[bufofs] = out[pos++] = PhosphorHandler::getPixel(myPalette[tiaIn[bufofs]], rgbIn[bufofs]);
+-          ++bufofs;
++          for(uInt32 i = 0; i < GROUP; ++i)
++            shown[i] = color[i] = PhosphorHandler::getPixel(color[i], shown[i]);
+         }
+         screenofsY += outPitch;
+       }
+--- a/src/os/libretro/StellaLIBRETRO.cxx
++++ b/src/os/libretro/StellaLIBRETRO.cxx
+@@ -100,9 +100,11 @@
+   // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ 
+   console_timing = myOSystem->console().timing();
+-  phosphor_default = myOSystem->frameBuffer().tiaSurface().phosphorEnabled();
++  // Lume: the mark of the cartridge in the property table, not what the option made of it
++  phosphor_default = myOSystem->console().properties().get(PropType::Display_Phosphor) == "YES";
+ 
+-  if(video_phosphor == "never") setVideoPhosphor(1, video_phosphor_blend);
++  // A marked cartridge in "auto" already has its phosphor, with the blend of the table
++  if(video_phosphor != "byrom" || !phosphor_default) applyVideoPhosphor();
+ 
+   // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ 
+@@ -125,6 +127,15 @@
+ }
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++void StellaLIBRETRO::reset()
++{
++  myOSystem->console().system().reset();
++
++  // Lume: the reset makes the TIA forget that its detection turned the phosphor on
++  if(video_phosphor == "byrom" && !phosphor_default) applyVideoPhosphor();
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ void StellaLIBRETRO::runFrame()
+ {
+   // write ram updates
+@@ -378,18 +389,27 @@
+   video_phosphor_blend = blend;
+ 
+   if (system_ready)
+-  {
+-    myOSystem->settings().setValue("tv.phosphor", video_phosphor);
+-    myOSystem->settings().setValue("tv.phosblend", blend);
++    applyVideoPhosphor();
++}
+ 
+-    switch (mode)
+-    {
+-      case 0: myOSystem->frameBuffer().tiaSurface().enablePhosphor(phosphor_default, blend); break;
+-      case 1: myOSystem->frameBuffer().tiaSurface().enablePhosphor(false, blend); break;
+-      case 2: myOSystem->frameBuffer().tiaSurface().enablePhosphor(true, blend); break;
+-      default:  break;
+-    }
+-  }
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++void StellaLIBRETRO::applyVideoPhosphor()
++{
++  TIASurface& surface = myOSystem->frameBuffer().tiaSurface();
++
++  // Lume: a cartridge that the property table does not mark uses the flicker detection of the TIA
++  const bool detect = video_phosphor == "byrom" && !phosphor_default;
++  const bool enable = video_phosphor == "always" || (video_phosphor == "byrom" && phosphor_default);
++
++  // The TIA reads the mode again on every reset
++  myOSystem->settings().setValue("tv.phosphor", detect ? "auto" : video_phosphor);
++  myOSystem->settings().setValue("tv.phosblend", video_phosphor_blend);
++
++  // The blend only changes while the phosphor is on, and the detection turns it on without one
++  surface.enablePhosphor(true, video_phosphor_blend);
++  if(!enable) surface.enablePhosphor(false, video_phosphor_blend);
++
++  myOSystem->console().tia().enableAutoPhosphor(detect);
+ }
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+--- a/src/os/libretro/StellaLIBRETRO.hxx
++++ b/src/os/libretro/StellaLIBRETRO.hxx
+@@ -48,7 +48,7 @@
+ 
+     bool create(bool logging);
+     void destroy();
+-    void reset() { myOSystem->console().system().reset(); }
++    void reset();
+ 
+     void runFrame();
+ 
+@@ -155,6 +155,9 @@
+     }
+ 
+   protected:
++    // Lume: the phosphor of video_phosphor on the running console
++    void   applyVideoPhosphor();
++
+     void   updateInput();
+     void   updateVideo();
+     void   updateAudio();
