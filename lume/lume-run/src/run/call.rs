@@ -10,14 +10,16 @@ use crate::{game_title, link_state_mark, linkcall, linkrun, log, slots, Overlay,
 
 impl Run {
     /// What a game alone offers for a call: a RetroArch game whose core has a link mode in the
-    /// catalog. None for a game opened in a match, the RetroArch menu and every other runner.
+    /// catalog, or a native runner's with its own (LÖVE, 13.2: the runner's id stands for the
+    /// core). None for a game opened in a match, the RetroArch menu and every other runner.
     pub(crate) fn call_game_of(&self, l: &Launch) -> Option<linkcall::CallGame> {
-        if l.menu || l.runner != "retroarch" || self.link.is_some() {
+        if l.menu || self.link.is_some() {
             return None;
         }
         let catalog = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok()?;
         let rom = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
-        linkcall::CallGame::of(&catalog, &l.system, &l.core, &rom, &l.path, &game_title(l))
+        let key = if l.runner == "retroarch" { &l.core } else { &l.runner };
+        linkcall::CallGame::of(&catalog, &l.system, key, &rom, &l.path, &game_title(l))
     }
 
     /// The menu's line of the call from lume-link's state (read here when not given). True when
@@ -155,6 +157,9 @@ impl Run {
                     } else {
                         log(&format!("link: call: invitation {invite}: no link address to host on: no match"));
                         lume_core::link::send(&Request::End { invite, reason: lume_core::link::Reason::StartFailed });
+                        ov.call = None;
+                        self.call_sheet(ov, pid, Sheet::Lost);
+                        break;
                     }
                 }
                 Step::Ready { invite } => {
@@ -165,11 +170,20 @@ impl Run {
                     let other = ov.call.as_ref().map(|c| c.other.clone()).unwrap_or_default();
                     self.close_overlays(l, pid, input, ov);
                     log(&format!("link: call: invitation {invite}: the game reopens as {link}"));
-                    self.relink_start(ov, l, pid, invite, link, &other);
+                    if l.runner == "retroarch" {
+                        self.relink_start(ov, l, pid, invite, link, &other);
+                    } else {
+                        // a native game has no state to come back to: it opens again in the match
+                        ov.restart = Some((invite, link));
+                    }
                 }
                 Step::Linked { other } => {
                     log(&format!("link: call: the match with the {other} began, hosted here"));
+                    // the waiting sheet, or a menu opened again since, would keep the game paused
+                    self.close_overlays(l, pid, input, ov);
+                    ov.call = None;
                     ov.call_match = true;
+                    ov.link_end_sent = false;
                     ov.menu.set_linked(true);
                     let mut w = linkrun::Watch::default();
                     w.observe(st.as_ref());

@@ -166,6 +166,8 @@ enum End {
     Session,
     /// closed to reopen as a member of an automatic match (lume-link 5.5)
     Relink,
+    /// closed for another console's invitation, accepted over it (run/invited.rs)
+    Invited,
 }
 
 impl End {
@@ -178,6 +180,7 @@ impl End {
             End::Killed => "killed",
             End::Session => "session",
             End::Relink => "relink",
+            End::Invited => "invited",
         }
     }
 }
@@ -245,6 +248,13 @@ struct Overlay {
     call_copied: bool,
     call_match: bool,
     search: Option<Instant>,
+    /// a native game called and closes to open again in the match: the invitation, its `link=`
+    restart: Option<(u32, String)>,
+    /// another console's invitation on the screen over this game, the last one shown, and the
+    /// state of lume-link changed since the last look (run/invited.rs)
+    invited: Option<u32>,
+    invite_seen: Option<u32>,
+    invite_look: bool,
     /// the low battery notice over the game (lowbat.rs): the battery read every 30 s
     lowbat: lowbat::LowBattery,
 }
@@ -591,15 +601,21 @@ impl Run {
             call_copied: false,
             call_match: false,
             search: None,
+            restart: None,
+            invited: None,
+            invite_seen: None,
+            invite_look: true,
             // its first look after the game has had time to open (lume-menu draws then)
             lowbat: lowbat::LowBattery::new(std::path::Path::new("/"), &lume_core::powerstate::state_path(), Instant::now() + LOWBAT_FIRST),
         };
-        // a game that links by itself (5.5): lume-link told now; the flag usb-gadget probes the
+        // the invitations of the other consoles (run/invited.rs), over any game
+        let link_state = run::invited::StateWatch::new(&lume_core::link::state_path());
+        // a game that links by itself (5.5): lume-link told of it; the flag usb-gadget probes the
         // cable by follows the game's link menu (5.7, link_rules_tick); any other game is busy
         // for the invitations (D15)
-        if ov.auto.is_some() {
-            self.auto_tick(&mut ov, l, child.pid);
-        } else if !l.menu && self.link.is_none() {
+        // (a game that links by itself is told at its first frame, in the loop: RetroArch answers
+        // no command before it, and a match begun then failed, 2026-12-24)
+        if ov.auto.is_none() && !l.menu && self.link.is_none() {
             self.link_busy(true);
         }
         // a game opened as a match: the performance mode from its start (5.7)
@@ -634,11 +650,20 @@ impl Run {
                 if !l.menu {
                     lume_core::power::notify(&lume_core::power::Message::Loading(false));
                 }
+                self.auto_tick(&mut ov, l, child.pid);
+            }
+            if loaded && ov.invite_look && deadline.is_none() && quit_pending.is_none() {
+                ov.invite_look = false;
+                self.invited_look(&mut ov, l, child.pid, input.as_ref().map(|i| i.as_raw_fd()));
             }
             let mut fds = vec![child.pidfd.as_raw_fd(), self.sig.as_raw_fd()];
             if let Some(i) = &input {
                 fds.push(i.as_raw_fd());
             }
+            let link_idx = link_state.as_ref().map(|w| {
+                fds.push(w.fd());
+                fds.len() - 1
+            });
             // the replies of RetroArch while the game starts (loading.rs), always last
             let load_idx = load.as_ref().and_then(|w| w.fd()).map(|fd| {
                 fds.push(fd);
@@ -694,13 +719,17 @@ impl Run {
                 }
                 w.tick(Instant::now());
             }
+            if let (Some(w), true) = (&link_state, link_idx.is_some_and(|i| r[i])) {
+                w.drain();
+                ov.invite_look = true;
+            }
             if input.is_some() && r.get(2) == Some(&true) {
                 let fd = input.as_ref().map(|i| i.as_raw_fd());
                 match fd.and_then(proc::read_message) {
                     Some(m) => match lume_core::input::parse(&m) {
                         Some(msg) if deadline.is_none() && quit_pending.is_none() => {
                             match self.on_message(msg, l, child.pid, fd, &mut ov) {
-                                Some(e @ (End::QuitCombo | End::MenuQuit)) => {
+                                Some(e @ (End::QuitCombo | End::MenuQuit | End::Invited)) => {
                                     end = e;
                                     quit = true;
                                 }
@@ -733,7 +762,7 @@ impl Run {
                 // 5.8: RetroArch's answer to the join in the running game
                 self.join_work(&mut ov, l, child.pid);
                 // 5.5: the state of the reopen is on the card: the game closes to reopen
-                if self.relink_work(&mut ov, child.pid) {
+                if self.relink_work(&mut ov, child.pid) || ov.restart.is_some() {
                     end = End::Relink;
                     quit = true;
                 }
@@ -779,14 +808,20 @@ impl Run {
             if Instant::now() >= next_tick {
                 self.tick(&mut ov, child.pid, input.as_ref().map(|i| i.as_raw_fd()));
                 if !quit && deadline.is_none() && quit_pending.is_none() {
-                    self.auto_tick(&mut ov, l, child.pid);
+                    if loaded {
+                        self.auto_tick(&mut ov, l, child.pid);
+                    }
                     self.link_rules_tick(&mut ov, child.pid);
                     self.call_tick(&mut ov, l, child.pid, input.as_ref().map(|i| i.as_raw_fd()));
                 }
                 next_tick = Instant::now() + TICK;
             }
         };
-        lume_core::signals::clear_auto(&self.runtime);
+        if end == End::Invited {
+            self.invited_hold();
+        } else {
+            lume_core::signals::clear_auto(&self.runtime);
+        }
         // the core's cable of an automatic match (8.3) goes with the game
         linkrun::remove_cable(&self.runtime);
         // a call or a search of the menu (5.3, 5.4) still going on ends with the game
@@ -804,6 +839,11 @@ impl Run {
                 log(&format!("link: automatic match {}: reopening as {} from slot {}", r.invite, r.link, r.slot + 1));
                 self.reopen = Some(next);
                 self.resume_slot = Some((r.state, r.picture));
+            } else if let Some((invite, link)) = ov.restart.take() {
+                let mut next = l.clone();
+                log(&format!("link: call: invitation {invite}: opening again as {link}"));
+                next.link = Some(link);
+                self.reopen = Some(next);
             }
         } else {
             // the match ends for the others too (a player ended it, D8); after a suspension it
@@ -874,7 +914,7 @@ impl Run {
         }
         sync_storage();
         let secs = started.elapsed().as_secs();
-        let ok = matches!(exit, Exit::Code(0)) || matches!(end, End::QuitCombo | End::MenuQuit | End::Relink);
+        let ok = matches!(exit, Exit::Code(0)) || matches!(end, End::QuitCombo | End::MenuQuit | End::Relink | End::Invited);
         self.events.game(ok, l, end.as_str(), &exit.describe(), secs);
         if !l.menu && !l.path.is_empty() {
             self.touch(l, &states::changed(&l.states, &before));
@@ -908,6 +948,9 @@ impl Run {
     fn on_message(&self, msg: Message, l: &Launch, pid: libc::pid_t, input: Option<RawFd>, ov: &mut Overlay) -> Option<End> {
         match msg {
             Message::Action(Action::Quit) => return Some(End::QuitCombo),
+            // the question of another console waits for its answer; only the volume, the
+            // brightness and the end of the game go on over it
+            Message::Action(_) if self.invited(ov) => {}
             Message::Action(Action::Hud) => {
                 // any runner: the system draws the bar (lume-menu --hud)
                 self.hide_hint(ov);
@@ -1009,6 +1052,7 @@ impl Run {
                 if let Some(p) = ov.sleep_paused.take() {
                     actions::resume(p, self.ra_port, pid);
                 }
+                ov.invite_look = true;
             }
             Message::Sleep(_) => {}
         }
@@ -1028,7 +1072,8 @@ impl Run {
                 ov.menu.set_clock((settings.show_clock && lume_core::clock::clock_was_set()).then(slots::clock_now));
                 // the line of the call to another console (lume-link 5.3, 5.4)
                 self.refresh_call_row(ov, None);
-                if self.in_a_match(ov) {
+                // (an invitation over a game whose match is over: lume-link has no match here)
+                if self.in_a_match(ov) && !self.invited(ov) {
                     // a match (D8): one side stopped drops the other, so no pause and no
                     // SIGSTOP; lume-menu draws only over a stopped game (it takes the game's
                     // plane), so RetroArch's widget draws the menu in the running game. The
@@ -1102,6 +1147,12 @@ impl Run {
             Effect::Call => self.call_start(ov, pid),
             Effect::CallCancel => self.call_cancel(ov),
             Effect::Find => self.find_start(ov, pid),
+            Effect::InviteRefuse => self.invited_refuse(ov),
+            Effect::InviteAccept => {
+                self.invited_accept(ov);
+                self.menu_effect(Effect::Close, l, pid, input, ov);
+                self.pending_end.set(Some(End::Invited));
+            }
             Effect::FindCancel => {
                 ov.search = None;
                 linkcall::end_search(&self.runtime);

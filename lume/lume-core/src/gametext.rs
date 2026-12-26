@@ -78,6 +78,13 @@ pub enum Text {
     SearchNoPowerX,
     NotFoundT,
     NotFoundX,
+    /// another console invites over the open game: the title (its model in `app`), the line
+    /// under it (the invited game in `app`: last, so a long name is what gets cut) and the
+    /// two answers, the launcher's words
+    InvitedT,
+    InvitedX,
+    Accept,
+    Decline,
     /// the line under "Linked with the ..." when a call from the menu begins: the same words for
     /// every way of linking (user, 2026-12-21: screens never say how the consoles link)
     PlayingTogether,
@@ -165,6 +172,10 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             SearchNoPowerX => "Este console não alimenta o cabo: no outro, abra o menu do jogo e procure também.",
             NotFoundT => "Nenhum console no cabo",
             NotFoundX => "Confira o cabo e se o outro console está ligado.",
+            InvitedT => return format!("O {app} quer jogar com você"),
+            InvitedX => return format!("Se aceitar, este jogo fecha e abre {app}."),
+            Accept => "Aceitar",
+            Decline => "Recusar",
             PlayingTogether => "Jogando com outro console",
             TheConsole => "console",
             LowBattery => return format!("Bateria fraca {app}%"),
@@ -228,6 +239,10 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             SearchNoPowerX => "Esta consola no alimenta el cable: en la otra, abre el menú del juego y busca también.",
             NotFoundT => "Ninguna consola en el cable",
             NotFoundX => "Revisa el cable y que la otra consola esté encendida.",
+            InvitedT => return format!("La {app} quiere jugar contigo"),
+            InvitedX => return format!("Si aceptas, este juego se cierra y se abre {app}."),
+            Accept => "Aceptar",
+            Decline => "Rechazar",
             PlayingTogether => "Jugando con otra consola",
             TheConsole => "consola",
             LowBattery => return format!("Batería baja {app}%"),
@@ -291,6 +306,10 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             SearchNoPowerX => "This console does not power the cable: on the other one, open the game menu and look too.",
             NotFoundT => "No console on the cable",
             NotFoundX => "Check the cable and that the other console is on.",
+            InvitedT => return format!("The {app} wants to play with you"),
+            InvitedX => return format!("If you accept, this game closes and opens {app}."),
+            Accept => "Accept",
+            Decline => "Decline",
             PlayingTogether => "Playing with another console",
             TheConsole => "console",
             LowBattery => return format!("Low battery {app}%"),
@@ -318,7 +337,7 @@ mod tests {
                    LinkLost, LinkGoesOn, LinkEnded, NotInMatch, NoMenuInMatch, EndsWithStart, LinkLinked, LinkCableOn, LinkLinking, LinkReopens,
                    CallOther, FindOther, Cancel, Ok, CallAgain, CallWaitT, CallWaitX, CallRefusedT, CallRefusedX,
                    CallBusyT, CallBusyX, CallNoModeT, CallNoModeX, CardFullT, CardFullX, CopyFailT, CopyFailX,
-                   CallLostX, SearchT, SearchX, SearchNoPowerX, NotFoundT, NotFoundX, PlayingTogether,
+                   CallLostX, SearchT, SearchX, SearchNoPowerX, NotFoundT, NotFoundX, InvitedT, InvitedX, Accept, Decline, PlayingTogether,
                    LowBattery, ConnectCharger];
         for lang in crate::settings::LANGUAGES {
             for t in all {

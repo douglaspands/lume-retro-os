@@ -78,6 +78,17 @@ impl UsbState {
     }
 }
 
+/// The kernel's USB role switches (LUME_USB_ROLE_CLASS replaces the folder in the tests).
+pub fn role_class() -> PathBuf {
+    std::env::var_os("LUME_USB_ROLE_CLASS").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/sys/class/usb_role"))
+}
+
+/// This console gives the cable VBUS (the R36S: a USB role switch in `class`); the GA36 does
+/// not (P-54).
+pub fn powers_cable(class: &Path) -> bool {
+    std::fs::read_dir(class).is_ok_and(|mut d| d.next().is_some())
+}
+
 /// One reader for the process: an unknown version is logged once, however often the launcher
 /// draws the line that shows the address.
 static READER: Mutex<Option<Reader>> = Mutex::new(None);

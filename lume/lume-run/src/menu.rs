@@ -78,6 +78,10 @@ pub enum Effect {
     Find,
     /// Cancel (or B) on the search sheet
     FindCancel,
+    /// Accept on another console's invitation: this game closes for the invited one
+    InviteAccept,
+    /// Decline (or B, or the Fn tap) on it
+    InviteRefuse,
 }
 
 pub struct Menu {
@@ -101,6 +105,10 @@ pub struct Menu {
     call_row: Option<CallRow>,
     /// the other console as the sheets name it (its model)
     other: String,
+    /// the game of another console's invitation
+    invited_to: String,
+    /// what the invitation covers: the menu, when it was open
+    under: Option<State>,
     lang: String,
     app: String,
     title: String,
@@ -121,6 +129,8 @@ impl Menu {
             linked: false,
             call_row: None,
             other: String::new(),
+            invited_to: String::new(),
+            under: None,
             lang: lang.into(),
             app: app.into(),
             title: title.into(),
@@ -212,9 +222,26 @@ impl Menu {
         if self.state == State::Closed {
             return false;
         }
-        let focus = if sheet == Sheet::Refused { 1 } else { 0 };
+        let focus = if matches!(sheet, Sheet::Refused | Sheet::Invited) { 1 } else { 0 };
         self.state = State::Sheet { sheet, focus };
         true
+    }
+
+    /// Another console's invitation to the game `title`, over the game or over the open menu.
+    pub fn show_invited(&mut self, other: &str, title: &str) {
+        self.back_to_list();
+        self.under = self.is_open().then_some(self.state);
+        self.set_other(other);
+        self.invited_to = title.into();
+        self.state = State::Sheet { sheet: Sheet::Invited, focus: 1 };
+    }
+
+    /// The invitation leaves the screen: what was under it. True when that is the open menu.
+    pub fn leave_invited(&mut self) -> bool {
+        if self.sheet() == Some(Sheet::Invited) {
+            self.state = self.under.take().unwrap_or(State::Closed);
+        }
+        self.is_open()
     }
 
     /// Back to the list from a sheet, on the line of the call (or the first item).
@@ -233,7 +260,10 @@ impl Menu {
             Sheet::Waiting => vec![(Text::Cancel, Some(Effect::CallCancel))],
             Sheet::Search { .. } => vec![(Text::Cancel, Some(Effect::FindCancel))],
             // the affirmative on top, the focus on the negative (confirm-yes-on-top)
-            Sheet::Refused => vec![(Text::CallAgain, Some(Effect::Call)), (Text::Ok, None)],
+            Sheet::Refused => vec![(Text::CallAgain, Some(Effect::Call)), (Text::Ok, Some(Effect::Close))],
+            Sheet::Invited => vec![(Text::Accept, Some(Effect::InviteAccept)), (Text::Decline, Some(Effect::InviteRefuse))],
+            // the call ended without a match: read, the game goes on (user, 2026-12-24)
+            Sheet::Busy | Sheet::NoMode | Sheet::Lost => vec![(Text::Ok, Some(Effect::Close))],
             _ => vec![(Text::Ok, None)],
         }
     }
@@ -256,6 +286,7 @@ impl Menu {
             Sheet::Lost => (t(Text::LinkLost), t(Text::CallLostX)),
             Sheet::Search { power } => (t(Text::SearchT), t(if power { Text::SearchX } else { Text::SearchNoPowerX })),
             Sheet::NotFound => (t(Text::NotFoundT), t(Text::NotFoundX)),
+            Sheet::Invited => (t(Text::InvitedT), text(&self.lang, Text::InvitedX, &self.invited_to)),
         }
     }
 
@@ -312,6 +343,12 @@ impl Menu {
     /// The Fn tap: opens (on the item it last closed on, else the first), or closes from any
     /// state.
     pub fn tap(&mut self) -> Vec<Effect> {
+        if self.sheet() == Some(Sheet::Invited) {
+            // out of the question is no answer to it: declined, back to the game
+            self.under = None;
+            self.state = State::Closed;
+            return vec![Effect::InviteRefuse, Effect::Close];
+        }
         if let Some(item) = self.focused() {
             self.close_on(item);
             vec![Effect::Close]
@@ -386,16 +423,28 @@ impl Menu {
                     Nav::Up => self.state = State::Sheet { sheet, focus: focus.saturating_sub(1) },
                     Nav::Down => self.state = State::Sheet { sheet, focus: (focus + 1).min(last) },
                     Nav::Left | Nav::Right => {}
+                    Nav::A | Nav::B if sheet == Sheet::Invited => {
+                        if n == Nav::A && focus == 0 {
+                            self.under = None;
+                            self.state = State::Closed;
+                            return vec![Effect::InviteAccept];
+                        }
+                        return if self.leave_invited() { vec![Effect::InviteRefuse] } else { vec![Effect::InviteRefuse, Effect::Close] };
+                    }
                     Nav::A | Nav::B => {
                         let act = match (n, sheet) {
                             (Nav::B, Sheet::Waiting) => Some(Effect::CallCancel),
                             (Nav::B, Sheet::Search { .. }) => Some(Effect::FindCancel),
+                            (Nav::B, Sheet::Refused | Sheet::Busy | Sheet::NoMode | Sheet::Lost) => Some(Effect::Close),
                             (Nav::B, _) => None,
                             _ => lines[focus.min(last)].1,
                         };
                         // Call again keeps the sheet for lume-run to put the wait up
                         if act != Some(Effect::Call) {
                             self.back_to_list();
+                        }
+                        if act == Some(Effect::Close) {
+                            self.close_on(self.focused().unwrap_or(Item::End));
                         }
                         return act.into_iter().collect();
                     }
@@ -612,6 +661,35 @@ mod tests {
         m.nav(Nav::Right);
         assert_eq!(m.state, State::Confirm { item: Item::End, yes: true }, "Yes stays Yes");
         assert_eq!(m.nav(Nav::A), [Effect::Quit]);
+    }
+
+    #[test]
+    fn an_invitation_over_the_game_asks_with_decline_in_focus() {
+        let mut m = Menu::new("pt", "RetroArch", "Alpha", true);
+        m.show_invited("R36S", "Beta|x");
+        assert_eq!(m.draw_text(), "O R36S quer jogar com você\t\tSe aceitar, este jogo fecha e abre Beta x.|Aceitar|Recusar|1");
+        // A as it opens, B and the Fn tap: declined, back to the game
+        assert_eq!(m.nav(Nav::A), [Effect::InviteRefuse, Effect::Close]);
+        m.show_invited("R36S", "Beta");
+        assert_eq!(m.nav(Nav::B), [Effect::InviteRefuse, Effect::Close]);
+        m.show_invited("R36S", "Beta");
+        assert_eq!(m.tap(), [Effect::InviteRefuse, Effect::Close]);
+        assert_eq!(m.state, State::Closed);
+        // Accept is on top
+        m.show_invited("R36S", "Beta");
+        m.nav(Nav::Up);
+        assert_eq!(m.nav(Nav::A), [Effect::InviteAccept]);
+        assert_eq!(m.state, State::Closed);
+        // over the open menu: declined or withdrawn, the menu is where it was
+        m.tap();
+        m.nav(Nav::Down);
+        let at = m.state;
+        m.show_invited("R36S", "Beta");
+        assert_eq!(m.nav(Nav::B), [Effect::InviteRefuse]);
+        assert_eq!(m.state, at);
+        m.show_invited("R36S", "Beta");
+        assert!(m.leave_invited());
+        assert_eq!(m.state, at);
     }
 
     #[test]
@@ -931,8 +1009,11 @@ mod tests {
             m.tap();
             m.show_sheet(Sheet::Refused);
             assert_eq!(m.draw_text(), line);
-            // A without moving: OK, back to the list
-            assert!(m.nav(Nav::A).is_empty());
+            // A without moving: OK, back to the game (user, 2026-12-24); the menu opens again
+            // on the line of the call
+            assert_eq!(m.nav(Nav::A), [Effect::Close]);
+            assert_eq!(m.state, State::Closed);
+            m.tap();
             assert_eq!(m.state, State::List { focus: 2 });
             // Up reaches Call again, which calls again from the sheet
             m.show_sheet(Sheet::Refused);

@@ -2475,8 +2475,11 @@ fn a_refused_call_shows_call_again_over_ok_and_cancel_goes_back_to_the_list() {
     call_state(&e, "session", 1, None, Some("refused"));
     let refused = wait_menu(&e, |l| l.contains("não aceitou"));
     assert_eq!(refused, "menu O GA36 não aceitou\t\tO convite foi recusado ou ninguém respondeu.|Chamar de novo|OK|1");
-    // OK: back to the list, on the call line
+    // OK: read, the game goes on where it was (user, 2026-12-24); the menu opens again on the
+    // call line
     d.send("nav a");
+    assert_eq!(menu_lines(&e).last().unwrap(), "menu -");
+    d.send("fn_tap");
     let list = wait_menu(&e, |l| l.contains("Chamar outro console"));
     assert!(list.ends_with("|2"), "{list}");
     // a new call, then Cancel: the invitation is cancelled
@@ -2489,6 +2492,187 @@ fn a_refused_call_shows_call_again_over_ok_and_cancel_goes_back_to_the_list() {
     assert_eq!(r[3], Request::Cancel { invite: 16777218 });
     wait_menu(&e, |l| l.contains("Chamar outro console") && l.ends_with("|2"));
     d.send("nav b");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+#[test]
+fn a_match_that_begins_between_two_looks_still_hosts_and_keeps_the_cable() {
+    // the user's test of 2026-12-24: accept and match in the same second; the waiting sheet
+    // stayed, RetroArch did not host and the probe flag went, taking the link with it
+    use lume_core::link::{Reason, Request};
+    let e = setup("call-fast", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    auto_game(&e, &fe);
+    fake_lume_menu(&e, "ok");
+    let cat = auto_catalog(&e);
+    let mut fifo = auto_fifo(&e);
+    let mut acc = String::new();
+    let flag = e.dir.join("xdg/lume/link-auto");
+    let want = e.dir.join("xdg/lume/link-want");
+    call_state(&e, "session", 1, None, None);
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string()), ("LUME_LINK_WANT_GRACE_MS", "300")]);
+    let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    wait_requests(&mut fifo, &mut acc, 1);
+    fs::write(&want, format!("{pid}\n")).unwrap();
+    wait_file(&flag, Some(&format!("{pid}\n")));
+    d.send("fn_tap");
+    wait_menu(&e, |l| l.starts_with("menu "));
+    for n in ["nav down", "nav down", "nav a"] {
+        d.send(n);
+    }
+    wait_requests(&mut fifo, &mut acc, 2);
+    // the game leaves its link menu while the call waits: the flag stays
+    fs::remove_file(&want).unwrap();
+    call_state(&e, "invite", 1, Some((16777217, 1, None)), None);
+    std::thread::sleep(Duration::from_millis(2200));
+    assert!(flag.exists(), "the link lives while the call waits");
+    call_state(&e, "match", 1, Some((16777217, 1, Some(("1,2", "10.55.8.214:55435")))), None);
+    ra.wait_for("NETPLAY_HOST_TOGGLE");
+    assert_eq!(wait_notes(&e, 1)[0], "note ok 5000 Linked with the GA36|Playing with another console|");
+    assert_eq!(menu_lines(&e).iter().rfind(|l| l.starts_with("menu ")).unwrap(), "menu -", "the waiting sheet went");
+    std::thread::sleep(Duration::from_millis(2200));
+    assert!(flag.exists(), "and during the match");
+    assert_ne!(proc_state(pid), 'T');
+    // the other leaves: a game alone again, which may call again
+    call_state(&e, "session", 1, None, Some("quit"));
+    wait_notes(&e, 2);
+    std::thread::sleep(Duration::from_millis(1200));
+    d.send("fn_tap");
+    let list = wait_menu(&e, |l| l.starts_with("menu a|"));
+    assert!(list.contains("Call another console\tGA36") && list.contains("Load state"), "{list}");
+    d.send("nav b");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    let r = requests(&mut fifo, &mut acc);
+    assert!(!r.iter().any(|q| matches!(q, Request::End { reason: Reason::Quit, .. })), "the match was over already: {r:?}");
+    assert_eq!(ra.plain().iter().filter(|c| *c == "NETPLAY_HOST_TOGGLE").count(), 1);
+}
+
+#[test]
+fn an_invitation_comes_over_a_game_of_any_runner_and_a_refusal_changes_nothing() {
+    use lume_core::link::Request;
+    let e = setup("invited-refuse", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    // a port: no RetroArch, no link mode, no action of its own
+    waiting_game(&e, "sigterm", "");
+    fake_lume_menu(&e, "ok");
+    let mut fifo = auto_fifo(&e);
+    let mut acc = String::new();
+    call_state(&e, "session", 2, None, None);
+    let mut run = spawn_logged(&e, ra.port);
+    let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    wait_requests(&mut fifo, &mut acc, 1);
+    call_state(&e, "invite", 2, Some((16777217, 1, None)), None);
+    let ask = "menu The R36S wants to play with you\t\tIf you accept, this game closes and opens T.|Accept|Decline|1";
+    assert_eq!(wait_menu(&e, |l| l.contains("wants to play")), ask);
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(proc_state(pid), 'T', "the game waits under the question");
+    // a chord does nothing under it
+    d.send("save_state");
+    assert_eq!(menu_lines(&e).last().unwrap(), ask);
+    d.send("nav a");
+    assert_eq!(wait_requests(&mut fifo, &mut acc, 2)[1], Request::Refuse { invite: 16777217 });
+    assert_eq!(menu_lines(&e).last().unwrap(), "menu -");
+    assert!(alive(pid) && proc_state(pid) != 'T', "the game goes on");
+    // the same invitation never asks twice; a new one does, and goes when it is withdrawn
+    call_state(&e, "session", 2, None, Some("refused"));
+    call_state(&e, "invite", 2, Some((16777218, 1, None)), None);
+    wait_menu(&e, |l| l == ask);
+    call_state(&e, "session", 2, None, Some("cancelled"));
+    wait_menu(&e, |l| l == "menu -");
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(alive(pid) && proc_state(pid) != 'T');
+    assert_eq!(requests(&mut fifo, &mut acc).len(), 2, "nothing to answer");
+    assert!(!e.dir.join("xdg/lume/link-accept").exists());
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+#[test]
+fn an_accepted_invitation_closes_the_game_and_leaves_word_for_the_launcher() {
+    use lume_core::link::Request;
+    let e = setup("invited-accept", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let d_ = e.dir.display().to_string();
+    // a game that ends at its SIGTERM, as a port does
+    let game = format!("trap 'exit 0' TERM; echo $$ > \"{d_}/game\"; while :; do sleep 0.05; done");
+    e.step(1, 64, &launch("ports", "sigterm", 3, &["/bin/sh", "-c", &game]));
+    e.step(2, 0, "");
+    fake_lume_menu(&e, "ok");
+    let mut fifo = auto_fifo(&e);
+    let mut acc = String::new();
+    // the R36S on the cable its probe found: usb-gadget keeps the link while the flag lives
+    fs::create_dir_all(e.dir.join("xdg/lume")).unwrap();
+    fs::write(e.dir.join("xdg/lume/link-auto"), "1\n").unwrap();
+    let mut run = spawn_logged(&e, ra.port);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    call_state(&e, "invite", 2, Some((16777219, 1, None)), None);
+    wait_menu(&e, |l| l.contains("wants to play"));
+    d.send("nav up");
+    d.send("nav a");
+    let me = run.id();
+    assert_eq!(wait(&mut run, Duration::from_secs(6)), 0, "the launcher came back (step 2)");
+    assert_eq!(fs::read_to_string(e.dir.join("xdg/lume/link-accept")).unwrap(), "16777219\n");
+    assert_eq!(fs::read_to_string(e.dir.join("xdg/lume/link-auto")).unwrap(), format!("{me}\n"), "the link is held");
+    assert!(e.events().contains("end=invited"), "{}", e.events());
+    let r = requests(&mut fifo, &mut acc);
+    assert!(!r.iter().any(|q| matches!(q, Request::Refuse { .. })), "{r:?}");
+}
+
+#[test]
+fn a_love_game_calls_from_its_menu_and_opens_again_as_the_server() {
+    // the user, 2026-12-25: no way to invite from Lume Tennis
+    use lume_core::link::Request;
+    let e = setup("call-love", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let d_ = e.dir.display().to_string();
+    let game = format!("trap 'exit 0' TERM; echo $$ > \"{d_}/game\"; echo \"role=$LUME_LINK_ROLE\" >> \"{d_}/runs\"; while [ ! -f \"{d_}/exit\" ]; do sleep 0.05; done");
+    e.step(1, 64, &format!("kind=game\nsystem=love\nrunner=love\ncore=\nquit=sigterm\ntimeout=2\npath=Court.love\narg=/bin/sh\narg=-c\narg={game}\narg=/storage/roms/love/Court.love\n"));
+    e.step(2, 0, "");
+    fake_lume_menu(&e, "ok");
+    let mut fifo = auto_fifo(&e);
+    let mut acc = String::new();
+    let play = |phase: &str, start: &str| {
+        let text = format!(
+            "{{\"v\":1,\"phase\":\"{phase}\",\"pid\":1,\"me\":1,\"session\":\"s1\",\"members\":[\
+             {{\"n\":1,\"name\":\"Lume R36S\",\"model\":\"r36s\",\"build\":\"1\"}},{{\"n\":2,\"name\":\"Lume GA36\",\"model\":\"ga36\",\"build\":\"1\"}}],\
+             \"play\":{{\"invite\":16777217,\"from\":1,\"system\":\"love\",\"core\":\"love\",\"core_version\":\"unknown\",\
+             \"modes\":[{{\"id\":\"lan\",\"max\":4}}],\"game\":\"Court\",\"title\":\"Court\"{start}}}}}\n"
+        );
+        assert!(lume_core::link::LinkState::parse(&text).is_some(), "{text}");
+        fs::write(e.dir.join("run/link/state.tmp"), text).unwrap();
+        fs::rename(e.dir.join("run/link/state.tmp"), e.dir.join("run/link/state")).unwrap();
+    };
+    call_state(&e, "session", 1, None, None);
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &repo_catalog())]);
+    let first = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    d.send("fn_tap");
+    let open = wait_menu(&e, |l| l.starts_with("menu "));
+    assert!(open.starts_with("menu Court|End game|Call another console\tGA36"), "{open}");
+    d.send("nav down");
+    d.send("nav a");
+    let r = wait_requests(&mut fifo, &mut acc, 2);
+    assert!(matches!(&r[1], Request::Invite { offer, port: None } if offer.core == "love" && offer.modes[0].id == "lan"), "{r:?}");
+    play("invite", "");
+    play("starting", ",\"start\":{\"mode\":\"lan\",\"players\":[1,2],\"server\":\"10.55.8.214:0\"}");
+    let end = Instant::now() + Duration::from_secs(8);
+    while fs::read_to_string(e.dir.join("runs")).unwrap_or_default().lines().count() < 2 {
+        assert!(Instant::now() < end, "it did not open again: {}", stderr(&e));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_ne!(read_pid(&e.dir.join("game"), Duration::from_secs(5)), first);
+    assert!(wait_requests(&mut fifo, &mut acc, 3).contains(&Request::Ready { invite: 16777217 }));
+    assert!(stderr(&e).contains("link: center of a lan match"), "{}", stderr(&e));
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
 }

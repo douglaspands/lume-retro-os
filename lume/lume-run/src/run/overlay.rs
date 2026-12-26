@@ -279,6 +279,11 @@ impl Run {
                 log(&format!("link: {ev:?}"));
                 let n = linkrun::event_notice(&ov.lang, &ev);
                 self.notice(ov, pid, &n);
+                if ov.call_match {
+                    // the match of a call is over: a game alone again, which may call again
+                    ov.call_match = false;
+                    ov.link_watch = None;
+                }
             }
         }
     }

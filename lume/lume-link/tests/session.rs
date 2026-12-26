@@ -265,19 +265,30 @@ fn an_invitation_nobody_answers_times_out() {
 }
 
 #[test]
-fn a_console_in_a_game_is_busy_and_its_game_goes_on() {
+fn a_console_in_a_game_gets_the_invitation_and_its_answer_counts() {
+    // the user's rule of 2026-12-24: the player is asked over the open game (lume-run)
     let (c, m) = pair("busy", &[]);
     m.send(Request::Busy { on: true, auto: None });
     std::thread::sleep(Duration::from_millis(200));
     c.send(Request::Invite { offer: gba(), port: None });
-    c.wait("busy", |s| s.phase == Phase::Session && s.reason == Some(Reason::Busy));
-    let s = m.state().unwrap();
-    assert!(s.phase == Phase::Session && s.play.is_none(), "the busy console never shows the invitation");
-    // its game closed: invitations come again
+    let invite = m.phase(Phase::Invite).play.unwrap().invite;
+    // declined: only the message there, both sessions go on
+    m.send(Request::Refuse { invite });
+    c.wait("refused", |s| s.phase == Phase::Session && s.reason == Some(Reason::Refused));
+    // accepted: the game closes first (busy off), which does not end the invitation
+    c.send(Request::Invite { offer: gba(), port: None });
+    let invite = m.wait("again", |s| s.phase == Phase::Invite && s.play.as_ref().is_some_and(|p| p.invite != invite)).play.unwrap().invite;
     m.send(Request::Busy { on: false, auto: None });
     std::thread::sleep(Duration::from_millis(200));
-    c.send(Request::Invite { offer: gba(), port: None });
-    m.phase(Phase::Invite);
+    m.send(Request::Accept { invite, offer: gba() });
+    c.phase(Phase::Starting);
+    // the same towards the center, with a game that links by itself open there
+    c.send(Request::End { invite, reason: Reason::Cancelled });
+    m.wait("over", |s| s.phase == Phase::Session);
+    c.send(Request::Busy { on: true, auto: None });
+    std::thread::sleep(Duration::from_millis(200));
+    m.send(Request::Invite { offer: gba(), port: None });
+    c.phase(Phase::Invite);
 }
 
 // ---- task 5.5: a game that links by itself on the direct cable ----

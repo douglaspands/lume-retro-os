@@ -53,6 +53,27 @@ pub enum Sheet {
     /// looking for a console on the direct cable; `power`: this console gives the cable VBUS
     Search { power: bool },
     NotFound,
+    /// another console invites over this game: Accept over Decline, the focus on Decline
+    /// (run/invited.rs)
+    Invited,
+}
+
+/// An invitation of another console waiting for this one's answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invitation {
+    pub invite: u32,
+    /// who invites, as the screens name it
+    pub other: String,
+    /// the game it invites to
+    pub title: String,
+}
+
+/// The invitation in lume-link's state that the player must answer: another console's, never
+/// an automatic one (5.5: lume-link answers those).
+pub fn invitation(st: Option<&LinkState>) -> Option<Invitation> {
+    let s = st.filter(|s| s.phase == Phase::Invite)?;
+    let p = s.play.as_ref().filter(|p| !p.auto && p.from != s.me)?;
+    Some(Invitation { invite: p.invite, other: s.other_model(Some(p.from)).unwrap_or_default(), title: p.offer.title.clone() })
 }
 
 /// The menu line of the call, when the game can link.
@@ -215,6 +236,11 @@ impl Call {
             (Phase::Match, Some(p)) => {
                 self.invite = Some(p.invite);
                 if self.in_place {
+                    // the start may pass between two looks (lume-link counts the caller ready
+                    // and serving already): RetroArch still has to host
+                    if self.stage == Stage::Asked {
+                        out.push(Step::HostInPlace { invite: p.invite });
+                    }
                     self.stage = Stage::Matched;
                     out.push(Step::Linked { other: self.other.clone() });
                 } else if self.stage != Stage::Reopening {
@@ -278,8 +304,7 @@ pub fn end_search(runtime: &Path) {
 
 /// This console gives the cable VBUS (the R36S: a USB role switch); the GA36 does not (P-54).
 pub fn has_role_switch() -> bool {
-    let class = std::env::var_os("LUME_USB_ROLE_CLASS").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/sys/class/usb_role"));
-    std::fs::read_dir(class).is_ok_and(|mut d| d.next().is_some())
+    lume_core::usb::powers_cable(&lume_core::usb::role_class())
 }
 
 #[cfg(test)]
@@ -353,6 +378,30 @@ mod tests {
         assert!(c.in_match());
         // from there the watch of the match (linkrun::Watch) follows it
         assert!(c.observe(None, true, W, &g).is_empty());
+    }
+
+    #[test]
+    fn a_match_seen_without_its_start_still_hosts() {
+        // the user's test of 2026-12-24: accept and match within one second, the start never
+        // seen, and RetroArch did not host
+        let g = game(true);
+        let mut c = Call::new(true, "GA36");
+        assert!(c.observe(Some(&st(Phase::Invite, 1, Some((16777217, 1, None)), None)), true, W, &g).is_empty());
+        let m = st(Phase::Match, 1, Some((16777217, 1, Some((&[1, 2], "10.55.8.214:55435")))), None);
+        assert_eq!(c.observe(Some(&m), true, W, &g), [Step::HostInPlace { invite: 16777217 }, Step::Linked { other: "GA36".into() }]);
+        assert!(c.observe(Some(&m), true, W, &g).is_empty());
+    }
+
+    #[test]
+    fn only_another_consoles_open_invitation_is_asked() {
+        let s = st(Phase::Invite, 2, Some((16777217, 1, None)), None);
+        assert_eq!(invitation(Some(&s)), Some(Invitation { invite: 16777217, other: "R36S".into(), title: "A".into() }));
+        assert_eq!(invitation(Some(&st(Phase::Invite, 1, Some((16777217, 1, None)), None))), None, "its own");
+        assert_eq!(invitation(Some(&st(Phase::Starting, 2, Some((16777217, 1, None)), None))), None);
+        assert_eq!(invitation(None), None);
+        let mut auto = s;
+        auto.play.as_mut().unwrap().auto = true;
+        assert_eq!(invitation(Some(&auto)), None);
     }
 
     #[test]

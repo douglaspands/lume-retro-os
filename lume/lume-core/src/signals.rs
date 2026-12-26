@@ -9,6 +9,7 @@
 //! link-cable   lume-run   "server|client <ip> <port>\n"  the core's own cable (gambatte, 8.3)
 //! link-search  lume-run   "<pid>\n"  look for another console on the direct cable (5.4)
 //! link-notice  lume-run   "<word>\n" a start lume-run refused, for the launcher (P-150)
+//! link-accept  lume-run   "<invite>\n"  an invitation accepted over a game, for the launcher
 //! ```
 //!
 //! They stay in the user's folder and out of the line contract of `/run/lume/<service>/`
@@ -56,6 +57,11 @@ pub const SEARCH_FLAG: &str = crate::paths::LINK_SEARCH.name;
 /// The file lume-run leaves for the launcher when it did not open a game it was asked to (one
 /// word and an end of line: `no_bios`); the launcher shows its sheet and removes the file.
 pub const NOTICE_FILE: &str = crate::paths::LINK_NOTICE.name;
+
+/// The file lume-run leaves for the launcher when the player accepted an invitation over an
+/// open game (its number and an end of line): the launcher, which comes back as that game
+/// closes, answers it and opens the game with no more questions, and removes the file.
+pub const ACCEPT_FILE: &str = crate::paths::LINK_ACCEPT.name;
 
 /// The flag at `path` holds the pid of a living process (a file a crashed process left, or
 /// garbage, does not count; a process of another user does: EPERM).
@@ -134,6 +140,20 @@ pub fn take_notice(dir: &Path) -> Option<String> {
     Some(text)
 }
 
+/// Leaves the launcher the invitation accepted over a game, in `dir`.
+pub fn write_accept(dir: &Path, invite: u32) -> io::Result<()> {
+    crate::atomic::replace(&dir.join(ACCEPT_FILE), format!("{invite}\n").as_bytes())
+}
+
+/// The invitation of [`ACCEPT_FILE`] in `dir`, once: the file is removed. None without one
+/// (or with something else in it).
+pub fn take_accept(dir: &Path) -> Option<u32> {
+    let path = dir.join(ACCEPT_FILE);
+    let text = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    text.trim().parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,6 +173,12 @@ mod tests {
         write_notice(&d, "no_bios").unwrap();
         assert_eq!(take_notice(&d).as_deref(), Some("no_bios\n"));
         assert!(!d.join(NOTICE_FILE).exists());
+        assert_eq!(take_accept(&d), None);
+        write_accept(&d, 16777219).unwrap();
+        assert_eq!(std::fs::read_to_string(d.join("link-accept")).unwrap(), "16777219\n");
+        assert_eq!((take_accept(&d), take_accept(&d)), (Some(16777219), None), "once");
+        std::fs::write(d.join(ACCEPT_FILE), "x\n").unwrap();
+        assert_eq!(take_accept(&d), None);
     }
 
     #[test]

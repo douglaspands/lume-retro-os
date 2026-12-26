@@ -180,6 +180,8 @@ pub const LINK_BIND: Channel = Channel::runtime("link-bind");
 pub const LINK_SEARCH: Channel = Channel::runtime("link-search");
 /// A start lume-run refused, for the launcher ([`crate::signals`]).
 pub const LINK_NOTICE: Channel = Channel::runtime("link-notice");
+/// The invitation accepted over a game, for the launcher ([`crate::signals`]).
+pub const LINK_ACCEPT: Channel = Channel::runtime("link-accept");
 /// The core options of a match ([`crate::rundir`]).
 pub const LINK_CORE_OPTIONS: Channel = Channel::runtime("link-core-options.opt");
 /// The saves of a match without the game, discarded ([`crate::rundir`]).
@@ -225,6 +227,7 @@ pub const CHANNELS: &[Channel] = &[
     LINK_BIND,
     LINK_SEARCH,
     LINK_NOTICE,
+    LINK_ACCEPT,
     LINK_CORE_OPTIONS,
     SINGLE_PAK,
     STATE_INFO,

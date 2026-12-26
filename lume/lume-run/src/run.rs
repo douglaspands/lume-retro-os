@@ -8,6 +8,7 @@
 //! - `slots`: the save state slots of the running game
 
 mod call;
+pub(crate) mod invited;
 mod link;
 mod overlay;
 mod slots;

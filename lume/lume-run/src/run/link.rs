@@ -294,7 +294,9 @@ impl Run {
     /// found goes on), and the performance mode while a match lasts (any mode, both roles).
     pub(crate) fn link_rules_tick(&self, ov: &mut Overlay, pid: libc::pid_t) {
         if ov.auto.is_some() {
-            let hosting = ov.auto.as_ref().is_some_and(|a| a.hosting_a_match());
+            // the flag going away ends the link of the cable: never under a match, nor under
+            // an invitation that waits for its answer on either side (seen 2026-12-24)
+            let hosting = ov.auto.as_ref().is_some_and(|a| a.hosting_a_match()) || ov.call.is_some() || ov.call_match || self.invited(ov);
             match ov.auto_flag.step(linkrun::link_wanted(&self.runtime), hosting, lume_core::signals::auto_set(&self.runtime), Instant::now()) {
                 Some(true) => match lume_core::signals::set_auto(&self.runtime, pid) {
                     Ok(()) => log("link: the game waits for a link: the cable may be probed"),

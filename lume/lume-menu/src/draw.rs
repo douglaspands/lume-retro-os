@@ -826,6 +826,8 @@ mod tests {
             ("Convite enviado\t\tEsperando o GA36 aceitar. O jogo continua de onde parou.|Cancelar|0", 1usize),
             ("O GA36 não aceitou\t\tO convite foi recusado ou ninguém respondeu.|Chamar de novo|OK|1", 2),
             ("Procurando pelo cabo\t\tLigue o cabo USB-C nos dois consoles. Leva até 20 segundos.|Cancelar|0", 1),
+            // lume-link 5.10, ?tela=link-invited: the question over a game, with a long name
+            ("La R36S quiere jugar contigo\t\tSi aceptas, este juego se cierra y se abre Un Juego de Nombre Largo.|Aceptar|Rechazar|1", 2),
             ("Nenhuma consola en el cable\t\tRevisa el cable y que la otra consola esté encendida.|OK|0", 1),
         ] {
             let st = parse(line).unwrap();

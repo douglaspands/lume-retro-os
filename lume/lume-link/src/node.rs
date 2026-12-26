@@ -535,19 +535,26 @@ impl Node {
 
     /// A member invites: only the center can play with it (there is no forwarding between the
     /// members, spec usb-otg), so the invitation goes to the center alone.
+    /// A game open here outside a match does not refuse it: lume-run asks the player over the
+    /// game (the user's rule of 2026-12-24). Only an invitation or a match going on is busy.
     fn member_invites(&mut self, n: u8, invite: u32, offer: Offer, port: Option<u16>) {
-        if self.play.is_some() || self.busy {
+        if self.play.is_some() {
             event(true, &format!("invite {invite} from member {n} refused: busy"));
             self.write(n, &Message::new(CENTER, Body::Refuse { invite, reason: Reason::Busy }));
             return;
         }
-        event(true, &format!("invite {invite} from member {n}: {} {} {} modes {}{}", offer.system, offer.core, offer.core_version, modes(&offer), port.map_or_else(String::new, |p| format!(", already serving on {p}"))));
+        event(true, &format!("invite {invite} from member {n}: {} {} {} modes {}{}{}", offer.system, offer.core, offer.core_version, modes(&offer), port.map_or_else(String::new, |p| format!(", already serving on {p}")), self.over_game()));
         let mut p = Pending::new(invite, n, offer, port);
         p.invitees = vec![CENTER];
         p.deadline = Some(Instant::now() + self.cfg.timing.answer);
         self.play = Some(p);
         self.phase = Phase::Invite;
         self.reason = None;
+    }
+
+    /// The words of an invitation that arrives with a game open here, for the log.
+    fn over_game(&self) -> &'static str {
+        if self.busy { ", asked over the open game" } else { "" }
     }
 
     /// A member with a game open that links by itself (task 5.5): the center accepts at once
@@ -941,12 +948,12 @@ impl Node {
             Body::Members { members } => self.members = members,
             Body::Invite { invite, offer, port, auto: true } if self.me != NO_MEMBER => self.auto_invited(id, m.from, invite, offer, port),
             Body::Invite { invite, offer, port, .. } if self.me != NO_MEMBER => {
-                if self.phase != Phase::Session || self.busy || self.play.is_some() {
+                if self.phase != Phase::Session || self.play.is_some() {
                     event(true, &format!("invite {invite} from member {} refused: busy", m.from));
                     self.write_id(id, &Message::new(self.me, Body::Refuse { invite, reason: Reason::Busy }));
                     return;
                 }
-                event(true, &format!("invite {invite} from member {}: {} {} {} modes {}", m.from, offer.system, offer.core, offer.core_version, modes(&offer)));
+                event(true, &format!("invite {invite} from member {}: {} {} {} modes {}{}", m.from, offer.system, offer.core, offer.core_version, modes(&offer), self.over_game()));
                 self.play = Some(Pending::new(invite, m.from, offer, port));
                 self.phase = Phase::Invite;
                 self.reason = None;
