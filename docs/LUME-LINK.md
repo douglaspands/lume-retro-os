@@ -104,7 +104,7 @@ Formato congelado em `lume/lume-core/src/link.rs` (`VERSION` = 1). Mudar uma lin
 
 **Oferta:** `system`, `core`, `core_version`, `modes` (lista de `id` e `max`, o preferido primeiro), `game` (código do cabeçalho da ROM) e `title` (para a tela do outro; nunca vai a um log). O centro escolhe o primeiro modo do convite que todos os jogadores têm. É assim que um jogo só com cabo força o modo de cabo nos dois.
 
-**Motivos (`reason`):** `refused`, `timeout`, `busy`, `cancelled`, `full`, `core_version`, `no_mode`, `save_copy`, `start_failed`, `quit`, `sleep`, `link_lost`, `other`. Um motivo desconhecido é lido como `other`.
+**Motivos (`reason`):** `refused`, `timeout`, `busy`, `cancelled`, `full`, `core_version`, `no_mode`, `bios`, `options`, `save_copy`, `start_failed`, `quit`, `sleep`, `link_lost`, `other`. Um motivo desconhecido é lido como `other`.
 
 **Servidor da partida:** fica no endereço que a conexão da sessão já usa, na porta do `start`. Assim a partida também passa pelo `lume link-proxy`. O primeiro de `players` hospeda: o centro, ou o membro que convidou com `port` (ver "Contrato do `lume-link`").
 
@@ -119,6 +119,8 @@ Formato congelado em `lume/lume-core/src/link.rs` (`VERSION` = 1). Mudar uma lin
 {"v":1,"from":1,"type":"host","invite":33554433,"mode":"single-pak","players":[2,1]}
 {"v":1,"from":2,"type":"serving","invite":33554433,"port":55435}
 ```
+
+**Acréscimos da `neogeo-pocket-core` 4.4** (nenhuma linha congelada muda): `bios` e `options` na oferta, um resumo de 16 letras cada, só quando um modo dela os pede (`bios_same` e `options_same` no catálogo), e os motivos `bios` e `options`. Nenhum nome ou conteúdo de arquivo vai no convite. Ver "O convite de MSX e ColecoVision (4.4)".
 
 **Exemplo:** o membro 2 convida, com três consoles na sessão, e o jogo é para dois.
 
@@ -843,7 +845,7 @@ Os consoles de verdade; as BIOS originais; MoonSound, MSX-AUDIO e as outras expa
 
 ## Partida de MSX e ColecoVision (5.2)
 
-`aports/libretro-bluemsx/0007-lume-link-lockstep.patch`: o desenho do N64 (acima) para dois consoles. Quem hospeda é o jogador 1 e manda a máquina uma vez, também no meio do jogo; depois só os controles viajam, 2 quadros adiantados. `lume_link.c` é a sessão, `lume_link_core.c` o que ela precisa do core. **Feito só no PC; nos consoles falta a prova (6.2) e o catálogo (4.4).**
+`aports/libretro-bluemsx/0007-lume-link-lockstep.patch`: o desenho do N64 (acima) para dois consoles. Quem hospeda é o jogador 1 e manda a máquina uma vez, também no meio do jogo; depois só os controles viajam, 2 quadros adiantados. `lume_link.c` é a sessão, `lume_link_core.c` o que ela precisa do core. **Feito só no PC; falta a prova nos consoles (6.2), e até lá o modo está pausado no catálogo.**
 
 ### O que viaja
 
@@ -909,11 +911,26 @@ Dois processos com o core, ligados por um `netpacket` falso com atraso e variaç
 
 **Não coberto:** os consoles de verdade e a velocidade do GA36; as BIOS originais; fita; os mapeadores além dos do teste; trapaças e avanço rápido durante a partida, que só foram conferidos no código. Os valores de cada campo de uma máquina recebida (o número de um banco, por exemplo) não são conferidos um a um: o teste com máquinas estragadas não achou acesso fora da memória, mas não prova que não haja.
 
-### O que a 4.4 precisa
+### O convite de MSX e ColecoVision (4.4)
 
-- **Catálogo:** no `bluemsx_lto_lume` (e em qualquer outra variante do core), modo `pads`, `max` 2, `how` `netpacket`, `same` com `core_version` e `game`, sistemas do MSX e do ColecoVision, `paused` até a 6.2. Nenhuma opção do core liga a partida: basta a sessão `netpacket`.
+Código em `lume/lume-core/src/linkfit.rs` (os resumos) e `lume/lume-link/src/compat.rs` (a regra). Tudo no PC, com testes; nos consoles, nada.
+
+| O que se compara | Como | Diferente |
+|---|---|---|
+| Jogo | CRC-32 e tamanho dos bytes. Num `.zip`, os que o próprio arquivo guarda, do jogo que o RetroArch abre: o jogo solto e o compactado são iguais. Num `.m3u`, todos os discos, na ordem. Um `.7z` só é igual a outro `.7z` igual | `no_mode`, "Estes jogos não se ligam" |
+| BIOS | os 12 arquivos que as máquinas do core usam, no MSX; `coleco.rom`, no ColecoVision. Um que falta nos dois é igual | `bios`, "BIOS diferentes" |
+| Opções | as 11 que mudam a máquina (`options_same`), no arquivo que o RetroArch usaria: o do jogo, senão o da pasta, senão o do core | `options`, "Opções diferentes" |
+
+- A comparação sai na ordem da tabela, no aceite, **antes** de copiar o save e de abrir os jogos. Os dois consoles veem o motivo, no launcher e no menu do Lume, nas folhas que já existiam.
+- **O core decide por último**, com os hashes dele. O convite pode deixar passar o que ele recusa: o mesmo arquivo de BIOS com conteúdos diferentes em duas pastas do cartão, por exemplo.
+- **Só na partida:** `savestate_auto_save`, `run_ahead_enabled` e `preemptive_frames_enable` em `false`. O RetroArch só lê isso ao abrir, então quem chama com o jogo aberto também o reabre, no mesmo ponto, como nos sistemas de dois controles.
+- **Não se liga sozinho pelo cabo:** é preciso convidar.
+
+### O que o core pede
+
+- **Catálogo:** no `bluemsx_lto_lume` (e em qualquer outra variante do core), modo `pads`, `max` 2, `how` `netpacket`, `same` com `core_version` e `game`, sistemas do MSX e do ColecoVision, `paused` até a 6.2 (feito na 4.4). Nenhuma opção do core liga a partida: basta a sessão `netpacket`.
 - **RetroArch:** `savestate_auto_save` desligado na partida (o campo `retroarch` do modo), pelo motivo acima. `run_ahead_enabled` e `preemptive_frames_enable` também: os dois carregam estado, e o core recusa.
-- **BIOS e opções:** a oferta do convite pode avisar antes (D7), mas quem decide é o core. Uma recusa não fecha o jogo: sai o aviso na tela e a linha no log, e a sessão do RetroArch continua aberta até alguém a encerrar.
+- **BIOS e opções:** a oferta do convite avisa antes (D7, acima), mas quem decide é o core. Uma recusa não fecha o jogo: sai o aviso na tela e a linha no log, e a sessão do RetroArch continua aberta até alguém a encerrar.
 - **Log** (`[bluemsx] link: ...`, na saída de erro): `session started as player N`, `player 2 joined`, `sync N: ...`, `match refused: <motivo>`, `desync: ...`, `match over on frame F of sync N: <motivo>; the game goes on alone`, `session ended (player N)` e, a cada 60 quadros, `player N: 60 frames, K shown twice, waited ... ms (longest ... ms), D desyncs, sync E`.
 
 ## Cabo serial comum dos cores (Neo Geo Pocket e WonderSwan)
@@ -937,7 +954,9 @@ Dois processos com o core, ligados por um `netpacket` falso com atraso e variaç
 
 **No log** (`[<core>] link: ...`): início e fim da sessão, quem entrou e saiu, cabo ligado ou recusado e, uma vez por segundo com o cabo em uso, bytes enviados, recebidos e recusados, esperas esgotadas e a ida e volta (que inclui a espera pelo quadro de cada lado).
 
-**Provado só no PC** (2026-12-26, `tools/serial-link-harness`): os testes do banco passaram em x86_64 com ASan e UBSan, e com o anfitrião em aarch64 e o convidado em armv7 pela QEMU. Nenhum core usa a peça ainda e nada rodou nos consoles.
+**Provado só no PC** (2026-12-26, `tools/serial-link-harness`): os testes do banco passaram em x86_64 com ASan e UBSan, e com o anfitrião em aarch64 e o convidado em armv7 pela QEMU. O Neo Geo Pocket (4.2) e o WonderSwan (4.3) já a usam; nada rodou nos consoles.
+
+**No catálogo (4.4)** os dois têm o modo `cable`, para 2 consoles, pausado até a prova (6.2). Só a versão do core tem de ser igual. O Neo Geo Pocket e o Color se ligam entre si. Sem a pausa, os dois se ligam **sozinhos** pelo cabo direto quando o jogo entra no menu de ligação (`link-want`), como no GBA: hospedar e entrar acontecem no jogo aberto. Os nomes dos protocolos (`ngp-sio/1`, `ws-sio/1` e, no MSX, `lume-msx-lockstep-1`) ficam só nos cores: o convite compara a versão do core, que já os cobre.
 
 ### Neo Geo Pocket: a porta serial do `mednafen_ngp` (4.2)
 
@@ -1008,12 +1027,16 @@ link=<papel> <ip:porta> <modo>        link=member 10.55.8.214:55435 pads
 **Cópia do save antes da partida (D7, 6.2).** `lume/lume-core/src/savecopy.rs`, para o launcher (5.2, ao aceitar) e para o `lume-run` (5.3, antes da primeira chamada com o jogo aberto):
 
 ```text
-/storage/saves/<pasta do conteúdo>/<nome>.srm (e .rtc)     o save do RetroArch
+/storage/saves/<pasta do conteúdo>/<nome>.srm (e .rtc)     o save do RetroArch (e do WonderSwan)
+/storage/saves/<pasta do conteúdo>/<nome>.flash            Neo Geo Pocket
+/storage/saves/<pasta do conteúdo>/<nome>.sram, <nome>.dsk.sav   MSX: cartucho e o que o jogo gravou no disquete
+/storage/saves/<pasta do conteúdo>/*.cmos, S1985.sram      MSX: relógio e memória da máquina, de todos os jogos da pasta
 /storage/saves/.link-copies/<pasta>/<nome>/000007-20261220-164000/   uma cópia
 /storage/saves/.link-copies/<pasta>/<nome>/000008-....part/          cópia cortada: nunca listada
 ```
 
 - `backup` lê o save, grava cada arquivo numa pasta `.part` com `fsync`, **lê de volta e compara** (o leitor USB da bancada já escreveu lixo em gravações pequenas), só então renomeia e apaga as mais antigas que as 5 últimas. Cartão cheio dá `NoSpace` (a tela "Cartão cheio" e a partida não abre); outra falha, `Io`; leitura diferente, `Mismatch`. Em qualquer falha a pasta `.part` some e as cópias de antes ficam. Jogo sem save: `NoSave`, a partida pode abrir.
+- **Limites no MSX e no Neo Geo Pocket:** esses cores dão ao save o nome do arquivo que abrem. Num `.zip` cujo jogo tem outro nome, e nos discos de um `.m3u`, o save fica fora da cópia. No MSX a partida não o altera, porque o core guarda os saves do convidado. Voltar a uma cópia do MSX devolve também o relógio e a memória da máquina, que os outros jogos da pasta dividem.
 - O número ordena as cópias mesmo com o relógio errado; a data e a hora (`date()`, `time()`) são o que a tela mostra.
 - `restore` (o usuário no launcher, sem jogo aberto): lê a cópia escolhida, guarda o save atual como uma cópia nova (a restauração se desfaz) e troca cada arquivo inteiro (gravação atômica) conferindo a leitura. A mais antiga das cinco também volta, mesmo saindo da lista pela cópia nova.
 
@@ -1033,7 +1056,7 @@ Código em `lume/lume-ui/src/app/link_panel.rs`, telas do protótipo aprovado na
 
 - **Leitura do estado:** uma thread com `inotify` na pasta `/run/lume/link/` manda ao laço o arquivo lido a cada troca (`Ev::Link`). Sem cabo a pasta não existe e a thread só confere a pasta a cada 5 s; o laço não acorda. Nenhuma folha tem timer: os três pontos da espera ficam parados (o "lite" do protótipo).
 - **Linha "Jogar com outro console":** depois de Iniciar, com o modelo do outro console como valor; só em sessão com outro console, ou nas fases `version` e `no_power` (as folhas "precisa ser atualizado" e "cabo sem energia"), e só para jogo de core libretro com modo no catálogo. Some na busca e sem `lume-link`.
-- **Convite enviado:** `invite` com a oferta do jogo (`lume_core::linkmatch::offer_of`: modos do catálogo, versão do core do `.info`, código do cabeçalho da ROM ou `unknown`, título). Folha de espera com Cancelar (`cancel`, ou `end` com `cancelled` depois do aceite). O fim do convite em `session` dá a folha: `refused` e `timeout` "não aceitou" (Convidar de novo em cima, foco em Voltar), `busy` e `full` "em outro jogo", `no_mode` e `core_version` "não se ligam", `link_lost` e a sessão perdida fecham a folha com o aviso "O GA36 desconectou".
+- **Convite enviado:** `invite` com a oferta do jogo (`lume_core::linkmatch::offer_of`: modos do catálogo, versão do core do `.info`, código do cabeçalho da ROM ou `unknown`, título). Folha de espera com Cancelar (`cancel`, ou `end` com `cancelled` depois do aceite). O fim do convite em `session` dá a folha: `refused` e `timeout` "não aceitou" (Convidar de novo em cima, foco em Voltar), `busy` e `full` "em outro jogo", `no_mode` e `core_version` "não se ligam", `bios` "BIOS diferentes", `options` "Opções diferentes", `link_lost` e a sessão perdida fecham a folha com o aviso "O GA36 desconectou".
 - **Convite recebido:** sobre qualquer tela (fecha o menu de sistema, acende a tela apagada), foco em Recusar; B também recusa; mostrado uma vez por número de convite; um `play` com `auto` (5.5) nunca aparece. Aceitar com o mesmo jogo neste console entra direto nele, sem lista, e segue para a cópia do save (regra do usuário de 2026-12-23). O jogo é procurado pelo nome da lista **e pelo nome do arquivo**, porque um convite feito de dentro do jogo leva o nome do arquivo: primeiro o igual, depois o igual sem região entre parênteses, pontuação e acentos (`lume_core::text::same_game`); com dois iguais (duas regiões), o de mesmo código no cabeçalho, senão o primeiro. Só sem um jogo de mesmo nome, Aceitar abre "Com qual jogo?": os jogos deste console no core da oferta, nos sistemas com um modo em comum, os de nome parecido primeiro, e Recusar por último; ▲ no primeiro vai ao último jogo. Sem nenhum jogo assim, o aceite vira recusa (linha no log).
 - **Início:** na fase `starting` o launcher copia o save do jogo (6.2) e manda `ready`; cópia que falha manda `end` com `save_copy` e mostra "Cartão cheio" ou "Não foi possível copiar o save". Quem hospeda (o centro, num convite sem porta) abre o jogo já no `starting` com `link=center <ip da ligação>:55435 <modo>` (`MatchInput::to_serve`), e o `lume-run` dele manda `serving` no primeiro segundo do jogo rodando (`linkrun::serve_request`); os outros abrem na fase `match` com `MatchInput::from_state`. O arquivo de lançamento é o de um jogo sozinho, mais a linha `link=`.
 - **Cópias do save:** a última linha de "Save states" (que passa a abrir com cópias mesmo sem estados), com a data da mais nova; A abre a lista (capa, data e hora, a mais nova em cima), A numa cópia pergunta "Voltar a esta cópia?" (afirmativa em cima, foco em Não) e `SaveSet::restore` troca o save, guardando o atual como cópia.
@@ -1042,7 +1065,7 @@ Código em `lume/lume-ui/src/app/link_panel.rs`, telas do protótipo aprovado na
 - **Cabo sem energia (`no_power`, 2026-12-24):** num console sem *role switch* (GA36), com o adaptador no lugar (pino ID baixo), o PMIC sem VBUS e nenhum aparelho USB visto por 5 s (`NOPOWER_AFTER`), o `usb-gadget` inicia `lume-link no-power`, que só escreve essa fase até ser encerrado; ela sai quando a energia ou um aparelho aparece, ou quando o adaptador sai. O R36S alimenta o cabo e nunca chega a ela. Provado só na suíte do PC.
 - **Orientação sozinha (3.3):** quando o estado entra em `version` ou `no_power`, a folha ("O GA36 precisa ser atualizado", "O cabo está sem energia") aparece sem a pessoa abrir o menu, sobre qualquer tela menos um convite em curso, uma vez por `lume-link` (pid) e fase; um cabo novo mostra de novo. Evento `link FAIL guidance: the other console speaks protocol <v>, this one 1: <quem> needs an update` ou `link FAIL guidance: this console is the host of the cable and gives it no power (no_power)` no `events.log`. **Falta quem escreva `no_power`:** o `lume-link` ainda não sabe que o papel host está sem 5 V (depende da 1.4 e do `usb-gadget`); a tela está pronta para quando ele souber.
 - **`serving` com o servidor de pé (2026-12-24):** o `lume-run` do centro só o manda quando a porta da partida já escuta (`/proc/net/tcp` e `udp`), porque o `--connect` do membro tenta uma vez; sem ver a porta em 20 s, manda assim mesmo e o registra (`not seen listening`).
-- **Pontos abertos:** um `session` alheio que chegue entre o `invite` mandado e o primeiro estado dele seria lido como o fim desse convite; o código do cabeçalho só existe para o GBA, então os modos com `game` em `same` dos outros sistemas comparam `unknown` com `unknown`.
+- **Pontos abertos:** um `session` alheio que chegue entre o `invite` mandado e o primeiro estado dele seria lido como o fim desse convite; o código do cabeçalho só existe para o GBA, então os modos com `game` em `same` dos outros sistemas comparam `unknown` com `unknown` (menos MSX e ColecoVision, que desde a 4.4 comparam os bytes do jogo).
 
 ### Chamar o outro console com o jogo aberto (preparação da 5.3)
 
@@ -1055,7 +1078,7 @@ Lido no RetroArch 1.22.2 (`retroarch.c`, `runloop.c`, `command.h`, `tasks/task_n
   - `core_options` (GB e GBC): o comando não serve; as opções do cabo só valem quando o core abre (não há comando de rede que mude opções do core).
 - **Quem entra no meio recebe o estado:** quando um cliente conecta, o host marca `force_send_savestate` e manda o save state inteiro (`NETPLAY_CMD_LOAD_SAVESTATE`); o cliente começa dele. Então, uma vez hospedando, o outro console entra no ponto do jogo do centro.
 - **As configurações do netplay são as do início:** a interface de comandos só tem `GET_CONFIG_PARAM`, sem escrita. Um jogo aberto sozinho que depois vira centro usaria o anúncio no lobby público e o pedido de porta ao roteador do padrão. Por isso o `lume-run` dá a um jogo RetroArch aberto sozinho cujo core tem um modo `netpacket` as configurações do netplay da partida e a porta 55435 só para aquela execução (`standby_keys`); desde a 5.5 também sem sessão, porque o cabo pode entrar com o jogo aberto. O `lume-link` tem de usar essa porta numa partida começada assim.
-- **No `lume-run`** (`linkrun.rs`): `HOST_COMMAND`, `ask_host(porta)` (manda o comando; teste com o texto que chega à porta) e `host_way(how)`: `InPlace` para `netpacket`, `Reopen` para `input` e `core_options`. Para `Reopen`, a 5.3 faz o que a tarefa já prevê: grava um save state, fecha o RetroArch e reabre o mesmo jogo como partida (`link=` com o papel de centro) a partir desse estado, com aviso. Num patch do RetroArch, o caminho do `netpacket` (iniciar o netplay no jogo aberto) poderia valer também para o `input` (o cliente recebe o estado na conexão de qualquer jeito), mas isso muda o ponto em que o netplay começa a guardar estados e não foi provado; fica descrito, sem patch.
+- **No `lume-run`** (`linkrun.rs`): `HOST_COMMAND`, `ask_host(porta)` (manda o comando; teste com o texto que chega à porta) e `host_way(how)`: `InPlace` para `netpacket`, `Reopen` para `input` e `core_options` (desde a 4.4 da `neogeo-pocket-core` quem decide é `LinkMode::in_running_game()`: um `netpacket` com chaves em `retroarch`, MSX e ColecoVision, também reabre). Para `Reopen`, a 5.3 faz o que a tarefa já prevê: grava um save state, fecha o RetroArch e reabre o mesmo jogo como partida (`link=` com o papel de centro) a partir desse estado, com aviso. Num patch do RetroArch, o caminho do `netpacket` (iniciar o netplay no jogo aberto) poderia valer também para o `input` (o cliente recebe o estado na conexão de qualquer jeito), mas isso muda o ponto em que o netplay começa a guardar estados e não foi provado; fica descrito, sem patch.
 
 ### O convite com um jogo aberto, e a procura pelo launcher (5.10)
 
@@ -1069,9 +1092,9 @@ Lido no RetroArch 1.22.2 (`retroarch.c`, `runloop.c`, `command.h`, `tasks/task_n
 Código e testes de 2026-12-21, sem aparelho; as telas da 5.4 esperam a aprovação do usuário no console. O estado do menu é do `lume-run` (`menu.rs`, e `linkcall.rs`, separado do `linkrun.rs`); quem desenha é o `lume-menu`, que ganhou uma linha embaixo do título para as folhas (`título\t\tlinha|opção|...|foco`; o widget do RetroArch recebe só título e opções).
 
 - **A linha:** depois de Reiniciar, antes dos itens de save state, em todo jogo RetroArch (e, desde a 5.10, LÖVE) aberto sozinho cujo core tem um modo de ligação no catálogo, qualquer que seja o modo (regra "um jeito de jogar"). Em sessão com outro console: "Chamar outro console", com o modelo do outro à direita. Sem sessão (sem `lume-link`, ou na busca): "Procurar outro console". Nenhuma das duas numa partida, no widget do RetroArch ou com o aplicativo sem resposta. O estado do `lume-link` é lido ao abrir o menu e a cada segundo com ele aberto.
-- **Chamar:** a cópia do save (6.2) uma vez por jogo (cartão cheio ou falha: a folha, e nada sai), depois o `invite`. Core com modo `netpacket` (GBA): só os modos `netpacket` e `port` 55435; aceito (fase `starting` do próprio convite), o menu fecha e o RetroArch hospeda no jogo aberto (`NETPLAY_HOST_TOGGLE`, uma vez); o `lume-link` já conta quem convida como pronto e servindo. Na fase `match`: aviso "Ligado ao R36S / Jogando com outro console", e as regras da partida (D8: menu sem pausa, sem Reiniciar nem Carregar estado, fim avisado ao outro). Os outros modos, sem porta: `ready` na fase `starting`; o centro reabre o jogo como servidor (`MatchInput::to_serve`) e o membro, na fase `match`, como membro (`from_state`), os dois pelo save state no slot atual (o caminho da 5.5, slot do usuário guardado e devolvido).
+- **Chamar:** a cópia do save (6.2) uma vez por jogo (cartão cheio ou falha: a folha, e nada sai), depois o `invite`. Core com modo `netpacket` sem chaves em `retroarch` (GBA, Neo Geo Pocket, WonderSwan): só os modos `netpacket` e `port` 55435; aceito (fase `starting` do próprio convite), o menu fecha e o RetroArch hospeda no jogo aberto (`NETPLAY_HOST_TOGGLE`, uma vez); o `lume-link` já conta quem convida como pronto e servindo. Na fase `match`: aviso "Ligado ao R36S / Jogando com outro console", e as regras da partida (D8: menu sem pausa, sem Reiniciar nem Carregar estado, fim avisado ao outro). Os outros modos, sem porta: `ready` na fase `starting`; o centro reabre o jogo como servidor (`MatchInput::to_serve`) e o membro, na fase `match`, como membro (`from_state`), os dois pelo save state no slot atual (o caminho da 5.5, slot do usuário guardado e devolvido).
 - **O outro console** recebe o convite no launcher (5.2). `MatchInput::from_state` passou a dar o papel pelo primeiro jogador: um membro que convida com porta hospeda, e o centro conecta nele.
-- **Folhas:** espera ("Convite enviado", Cancelar; B também cancela, com `cancel` ou `end`); fim pelo motivo, como no launcher: `refused`/`timeout` "não aceitou" ("Chamar de novo" em cima, foco em OK), `busy`/`full` "em outro jogo", `no_mode`/`core_version` "não se ligam", `link_lost` ou cabo fora "desconectou"; um convite que o `lume-link` não mostra em 5 s conta como desconectado. Um `session` com o motivo de um convite antigo só vale como fim se o arquivo de estado mudou depois da chamada. O Fn fecha o menu com a chamada em curso; o resultado vira um aviso.
+- **Folhas:** espera ("Convite enviado", Cancelar; B também cancela, com `cancel` ou `end`); fim pelo motivo, como no launcher: `refused`/`timeout` "não aceitou" ("Chamar de novo" em cima, foco em OK), `busy`/`full` "em outro jogo", `no_mode`/`core_version` "não se ligam", `bios` "BIOS diferentes", `options` "Opções diferentes", `link_lost` ou cabo fora "desconectou"; um convite que o `lume-link` não mostra em 5 s conta como desconectado. Um `session` com o motivo de um convite antigo só vale como fim se o arquivo de estado mudou depois da chamada. O Fn fecha o menu com a chamada em curso; o resultado vira um aviso.
 - **Procurar:** o `lume-run` (usuário `game`, sem root) grava `link-search` com o pid do jogo na pasta dele (`/run/user/1000/lume/`, como o `link-auto`). O `usb-gadget` lê o arquivo a cada volta (um `read` que falha quando não existe, sem processo) e o apaga: com a rede do gadget de pé (outro console dá energia), o `lume-link` membro procura o centro de novo (ele desiste em 30 s e não volta sozinho); no R36S (*role switch*) o papel host (`console-host`) com a espera inteira e os logs; no GA36 sem rede, só o evento. Eventos: `usb OK link search: asked from the game menu, ...`. A folha espera uma sessão por 25 s: achou, a linha vira "Chamar outro console"; não achou, "Nenhum console no cabo".
 - **Pontos abertos:** no `input` com o chamador membro, o centro hospeda e o estado dele vence na conexão: o ponto do jogo de quem chamou se perde na partida (o save está copiado); para o chamador hospedar sempre, o convite teria de levar porta e o reabrir correr contra o `--connect` do outro (ver "Membro antes do host"). O aviso "O jogo reabre no mesmo ponto" (texto da 5.5) é cortado nos 384 px do cartão em en e es. Nada disso foi visto no aparelho.
 
@@ -1081,7 +1104,7 @@ Pedido do usuário (2026-12-21): com um jogo de GBA aberto, ligar um cabo USB-C 
 
 **Por que o R36S sonda.** Num cabo C-C nenhum lado vê o outro: o R36S não sente VBUS e nenhum dos dois tem controlador CC; o GA36 não fornece VBUS (P-54). Mas o GA36 vira device sozinho quando recebe VBUS, como num PC (a rede do gadget sobe e o `lume-usb` inicia o `lume-link` membro). Então só o R36S pode procurar, ligando o papel host por um instante.
 
-**Quem conta como "jogo que se liga sozinho".** Um jogo RetroArch cujo core tem, no catálogo, um modo de ligação com `how = "netpacket"` para o sistema (o GBA no `gpsp_lume`, modo `cable`; o pacote com o patch do cabo, 10.3, entra na imagem no build da 9.1) ou, desde a 8.3, com `how = "core_options"` (o GB e o GBC no `gambatte_lume`: o cabo do próprio core, ligado com o jogo aberto pelo arquivo `link-cable`; ver "Ligação automática do GB e do GBC (8.3)"). O `lume-run` decide ao abrir o jogo, pelo catálogo, e:
+**Quem conta como "jogo que se liga sozinho".** Um jogo RetroArch cujo core tem, no catálogo, um modo de ligação com `how = "netpacket"` e sem chaves em `retroarch` para o sistema (o GBA no `gpsp_lume`, modo `cable`; o pacote com o patch do cabo, 10.3, entra na imagem no build da 9.1) ou, desde a 8.3, com `how = "core_options"` (o GB e o GBC no `gambatte_lume`: o cabo do próprio core, ligado com o jogo aberto pelo arquivo `link-cable`; ver "Ligação automática do GB e do GBC (8.3)"). O `lume-run` decide ao abrir o jogo, pelo catálogo, e:
 
 - escreve `link-auto` na pasta de execução dele (`/run/user/1000/lume/link-auto`, em RAM) com o pid do jogo, e apaga ao fechar; desde a 5.7, só enquanto o jogo está no menu de ligação (o `link-want` do core, ver "Regras do primeiro teste com o cabo (5.7)");
 - dá ao jogo as configurações de netplay da partida e a porta 55435 só para essa execução (`standby_keys`), mesmo sem sessão (só no modo `netpacket`: o cabo do `gambatte` não usa o netplay);
