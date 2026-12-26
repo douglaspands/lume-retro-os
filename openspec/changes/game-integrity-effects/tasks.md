@@ -51,12 +51,12 @@ Janelas de aparelho:
 
 - [ ] 2.1 Game Gear (D2): patch do Genesis Plus GX que limita `lcd_filter` ao Game Gear e aceita a mistura de meio a meio, opção de fábrica ligada, texto em inglês, português e espanhol. Verificação: teste em C com cartucho gerado mostra o sprite alternado como a média; Mega Drive e Master System saem iguais ponto a ponto; estado igual com e sem o efeito; testes dos aports passam.
 - [ ] 2.2 Atari 2600 (D3): patch do Stella que usa a detecção de alternância no modo `auto` para o cartucho fora da tabela. Verificação: teste com cartuchos gerados, um que alterna (liga) e um que não alterna (imagem igual à do `off`); cartucho da tabela continua ligado desde o início; estado igual; custo medido no PC.
-- [ ] 2.3 Mega Drive, Sega CD e 32X (D4): `lume_dither.h` igual no Genesis Plus GX e no PicoDrive, com opção ligada de fábrica e comprimento mínimo fechado pela 1.1. Verificação: teste em C com xadrez, colunas, texto, degradê e borda de tela; ponto fora do padrão não muda; os dois arquivos são idênticos (teste de unidade); estado igual; perfil PGO do `picodrive_lume` conferido.
+- [ ] 2.3 Mega Drive, Sega CD e 32X (D4): `lume_dither.h` igual no Genesis Plus GX e no PicoDrive, com opção ligada de fábrica e a regra fechada pela 1.1 (7 pontos ou mais, com fase oposta na linha vizinha ou cores próximas). Verificação: teste em C com xadrez, colunas, texto, degradê e borda de tela; ponto fora do padrão não muda; os dois arquivos são idênticos (teste de unidade); estado igual; perfil PGO do `picodrive_lume` conferido; custo por quadro medido no PC, com o pior caso (D8).
 
 ## 3. Build e prova
 
 - [ ] 3.1 Merge e build dos dois consoles, com `docs/CATALOG.md` atualizado. Verificação: build sem erro, suíte de unidade inteira passa e os cores abrem nas duas arquiteturas.
-- [ ] 3.2 Prova automática curta nos dois consoles: Game Gear, Atari 2600, Mega Drive, Sega CD e 32X com o efeito ligado e desligado. Verificação: velocidade cheia nos dois casos, sem falha de som a mais, clock médio anotado em `docs/tuning/`; Atari no GA36 medido primeiro.
+- [ ] 3.2 Prova automática curta nos dois consoles, só com os jogos mais exigentes de cada sistema (D8): Game Gear, Neo Geo Pocket Color, WonderSwan, MSX, ColecoVision, Atari 2600, Mega Drive, Sega CD e 32X com o efeito ligado e desligado. Verificação: velocidade cheia e os mesmos quadros desenhados nos dois casos, sem falha de som a mais, clock médio anotado em `docs/tuning/`; Atari no GA36 medido primeiro.
 
 ## 4. Usuário
 

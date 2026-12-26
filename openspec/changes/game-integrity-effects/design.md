@@ -61,13 +61,26 @@ O Stella já pede um clock alto no GA36 (P-114): o custo é medido lá primeiro.
 ### D4. Mega Drive, Sega CD e 32X: só o padrão alternado
 Um ponto só muda quando faz parte de um trecho que alterna duas cores na horizontal (A B A B…) com um
 comprimento mínimo; ele recebe a média das duas. É o que o cabo de vídeo fazia, porque dois pontos vizinhos
-cabiam no mesmo trecho do sinal. Cobre o xadrez e as colunas. O comprimento mínimo protege letras e contornos
-e é fechado com os números da 1.1.
+cabiam no mesmo trecho do sinal. Cobre o xadrez e as colunas.
+
+Regra fechada com a medição da 1.1 (`docs/tuning/screen-effects.md`): o trecho tem **7 pontos ou mais** e, além
+disso, a linha de cima **ou** a de baixo tem a fase oposta (fora as duas pontas), **ou** as duas cores são
+próximas (soma das diferenças de R, G e B abaixo de 192, em 8 bits por canal). Só o comprimento não protege as
+letras, que chegam a 21 pontos, nem os medidores de barrinhas. A regra cobre 95% dos pontos em trechos de 7 ou
+mais; colunas de contraste alto sem fase oposta continuam listradas.
 
 O código fica num arquivo só, copiado igual para os dois cores (`lume_dither.h`), e trabalha sobre a imagem
-pronta antes de ela ir para a tela. Como é um passo por linha, ele não pode ler o próprio resultado.
+pronta antes de ela ir para a tela. Ele lê também as linhas vizinhas, sempre da imagem original, nunca do
+próprio resultado.
 
 O filtro NTSC do core foi descartado: borra a imagem toda, inclusive as letras.
+
+### D8. O efeito não pode custar FPS (usuário, 2026-12-26)
+Cada efeito é medido nos dois consoles com o A/B do projeto (`tests/device/tuning_ab.py`): ligado contra
+desligado, nos jogos mais exigentes do sistema. Ele só fica ligado de fábrica num console se, com ele, a
+velocidade continua cheia, os quadros desenhados não caem e o som não falha a mais. O clock e o uso da CPU a mais
+são anotados em `docs/tuning/`. Se não passar, o efeito é otimizado; se ainda assim não passar, sai desligado
+naquele console, com a opção no menu, e o usuário é avisado.
 
 ### D5. Medir no PC
 Um programa no PC abre o core, roda cenas e conta, por quadro, os pontos em que `f[n] = f[n-2]` e
@@ -105,7 +118,7 @@ apagar o que o usuário mudou. Para voltar atrás, a opção desligada devolve a
 | Decisão | Por quê | Onde mudar |
 |---|---|---|
 | Atari 2600: em auto, o core também percebe a alternância pela própria imagem, além da detecção do Stella (muda a D3) | a detecção do Stella só olha a posição dos jogadores e o fundo; nos testes ela perdeu o sprite que pisca no mesmo lugar, a forma que troca e o míssil que alterna, que são o caso da regra do projeto | patch do aport libretro-stella |
-| Os testes nos consoles abriram todos os jogos dos sistemas com o efeito, não uma amostra | pedido do usuário de automatizar tudo, com ele fora | tests/device/ngp_check.py --games |
+| Mega Drive: a regra lê as linhas vizinhas e o contraste, não só o comprimento do trecho (muda a D4) | a medição mostrou letras com trechos de até 21 pontos | `lume_dither.h` |
 
 ## Open Questions
 
