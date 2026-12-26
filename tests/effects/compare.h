@@ -76,6 +76,22 @@ static unsigned effects_flicker(const struct effects *e, uint8_t *mask)
 	return count;
 }
 
+/* The effects that a core could have, made here from the pictures as drawn, to know what they would give
+ * before any is written: half of the last picture and half of the one before, in every pixel, or only
+ * where the pixel is back to what it was two frames ago (`picked`), which leaves alone most of what
+ * moves. */
+static inline void effects_mix(const struct effects *e, bool picked, uint32_t *to)
+{
+	const uint32_t *f0 = effects_frame(e, 0), *f1 = effects_frame(e, 1), *f2 = effects_frame(e, 2);
+	unsigned n, size = e->w * e->h;
+
+	for (n = 0; n < size; n++) {
+		bool mixed = picked ? e->valid >= 3 && f0[n] == f2[n] : e->valid >= 2;
+
+		to[n] = mixed ? (f0[n] & f1[n]) + ((f0[n] ^ f1[n]) >> 1 & 0x7f7f7f) : f0[n];
+	}
+}
+
 /* The last frame: as drawn, with its mask and count of flicker, and as shown with its count. Returns
  * the pixels of the trail. */
 static unsigned comparison_add(struct comparison *c, const struct effects *raw, const uint8_t *mask,

@@ -205,7 +205,20 @@ static void effects_reset(struct effects *e)
 	memset(e->pair, 0, sizeof(e->pair));
 }
 
-/* The next frame, w x h pixels of 0xRRGGBB. `read_runs`: also read the lines. */
+/* The next frame, w x h pixels of 0xRRGGBB, only kept: enough for effects_flicker */
+static void effects_keep(struct effects *e, const uint32_t *pixels, unsigned w, unsigned h)
+{
+	if (w != e->w || h != e->h) {
+		e->w = w;
+		e->h = h;
+		effects_reset(e);
+	}
+	e->at = (e->at + 1) % RING;
+	memcpy(e->ring[e->at], pixels, w * h * sizeof(*pixels));
+	e->valid += e->valid < RING;
+}
+
+/* The next frame, kept and counted. `read_runs`: also read the lines. */
 static void effects_add(struct effects *e, const uint32_t *pixels, unsigned w, unsigned h,
 			bool read_runs, struct counts *c)
 {
@@ -213,14 +226,7 @@ static void effects_add(struct effects *e, const uint32_t *pixels, unsigned w, u
 	unsigned n, size = w * h, changed = 0, alt = 0, pair = 0, motion = 0;
 	bool blank = true;
 
-	if (w != e->w || h != e->h) {
-		e->w = w;
-		e->h = h;
-		effects_reset(e);
-	}
-	e->at = (e->at + 1) % RING;
-	memcpy(e->ring[e->at], pixels, size * sizeof(*pixels));
-	e->valid += e->valid < RING;
+	effects_keep(e, pixels, w, h);
 	f0 = effects_frame(e, 0);
 	f1 = effects_frame(e, 1);
 	f2 = effects_frame(e, 2);

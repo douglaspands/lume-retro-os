@@ -235,3 +235,237 @@ fonte que diga quanto a tela original juntava nesse ritmo: antes de mudar, é de
 - O jogador automático vê os primeiros minutos. Em parte da amostra ele repete a mesma tela, e um menu
   que responde ao controle também conta como jogo.
 - A medição diz o que a imagem faz, não a velocidade: o custo do filtro é medido nos consoles (3.2).
+
+## Parte 3: os outros sistemas e o inventário de todos
+
+Tarefa 1.2. Duas partes: a medição dos sistemas cujo core não tem efeito nenhum e o inventário de todos os
+efeitos que dependiam da tela, em todos os sistemas da imagem.
+
+Nenhum filtro foi escrito nesta tarefa. O Master System ficou sem medição válida (ver "O que falta").
+
+### Método
+
+`tests/effects/measure_candidates.sh` roda poucos jogos, escolhidos por serem os mais prováveis. Como esses
+cores não têm opção de mistura, o medidor simula duas sobre as imagens que o core entregou:
+
+- **inteira:** a média dos dois últimos quadros, em todos os pontos;
+- **seletiva:** a mesma média, só nos pontos iguais aos de dois quadros antes e diferentes do anterior. O que
+  se move quase não se repete assim, e por isso quase não ganha rastro.
+
+Uma rodada de 14.400 quadros (4 minutos) por jogo. Os números só incluem o que chegou a jogo, conferido por
+imagem.
+
+### Piscar
+
+| Medida | Neo Geo | CPS-2 | CPS-1 | PC Engine | PlayStation |
+|---|---|---|---|---|---|
+| quadros de jogo | 77% | 84% | 81% | 57% | 66% |
+| alternância de 16 pontos ou mais | **61,4%** | 24,9% | 14,2% | 7,7% | 16,7% |
+| alternância de 64 pontos ou mais | **53,0%** | 16,1% | 9,5% | 3,3% | 10,5% |
+| pares A A B B | 13,9% | 13,6% | 1,2% | 1,2% | 2,1% |
+
+O que cada mistura faria. A coluna "piscam" é um teto: inclui animação, tremor de tela e textura em movimento.
+
+| Sistema | piscam | mistura | sobra, ciclo de 2 | sobra, ciclo de 4 | sobra, tudo | rastro | quadros com rastro em 5% da tela |
+|---|---|---|---|---|---|---|---|
+| Neo Geo | 71,2% | inteira | 0% | 94% | 28,0% | 14,8% | 44% |
+| Neo Geo | 71,2% | **seletiva** | 0% | 98% | 29,4% | **1,7%** | 12% |
+| CPS-2 | 50,7% | inteira | 0% | 77% | 33,6% | 15,9% | 58% |
+| CPS-2 | 50,7% | **seletiva** | 0% | 99% | 52,1% | **1,9%** | 13% |
+| CPS-1 | 17,7% | inteira | 0% | 69% | 14,0% | 8,9% | 40% |
+| CPS-1 | 17,7% | seletiva | 0% | 98% | 21,4% | 0,8% | 4% |
+| PC Engine | 10,8% | inteira | 0% | 77% | 35,0% | 3,9% | 14% |
+| PC Engine | 10,8% | seletiva | 0% | 99% | 54,0% | 0,4% | 1% |
+| PlayStation | 49,9% | inteira | 0% | 78% | 51,6% | 13,7% | 34% |
+| PlayStation | 49,9% | seletiva | 0% | 97% | 72,4% | 0,2% | 1% |
+
+**O que as imagens mostram:**
+
+- **Neo Geo: o truque existe e é transparência.** Em todos os jogos de luta medidos a sombra dos lutadores é
+  preta, cheia e desenhada quadro sim, quadro não; num deles, a de um lutador num quadro e a do outro no
+  seguinte. A mistura a deixa meio transparente, como as fontes descrevem. No ciclo de 4 o que se viu foi
+  inimigo que clareia ao ser atingido: aviso, não transparência.
+- **CPS-2: o truque existe em parte da amostra.** Letreiros grandes em xadrez trocam a fase do xadrez a cada
+  quadro: os pontos cheios de um são os vazios do outro, e a média dá uma transparência exata. O resto é clarão
+  de golpe, fundo que pisca num golpe especial e troca de quadro da animação.
+- **CPS-1: nenhuma transparência confirmada.** O que pisca é corpo vencido que some, item, personagem invencível
+  e personagem queimado, que alterna silhueta preta e fogo.
+- **PC Engine: nenhuma transparência confirmada.** Personagem atingido que some e volta, nave que renasce, o
+  mesmo personagem queimado, e resto de rolagem.
+- **PlayStation: não é truque.** São pontos soltos de textura que trocam de cor quando a câmera se move.
+
+### Pontilhado
+
+Trechos de 7 pontos ou mais, em parte da tela, e os dois casos que a regra da 2.3 não vê, procurados nas
+imagens salvas (doze pontos seguidos ou mais; é um localizador, conta textura também):
+
+| Sistema | trechos A B A B, a partir de 7 | um ponto diferente em cada quatro | alternância sobre fundo que muda |
+|---|---|---|---|
+| PlayStation, como sai de fábrica | 0,91% | 1,21% | 1,45% |
+| PlayStation, `pcsx_rearmed_dithering` desligado | **0,03%** | **0,01%** | **0,01%** |
+| CPS-2 | 0,32% | 0,63% | 0,45% |
+| Neo Geo | 0,22% | 0,54% | 0,43% |
+| CPS-1 | 0,14% | 0,31% | 0,28% |
+| PC Engine | 0,12% | 0,02% | 0,06% |
+
+- **PlayStation:** o pontilhado é quase todo do console, não do jogo. Ele segue uma matriz de quatro por quatro
+  pontos, por isso cai nos dois casos que a regra da 2.3 perde: o filtro pegaria menos da metade. A opção que já
+  existe tira os três de uma vez. Lado a lado, sem ela a superfície fica lisa e aparecem manchas leves de cor,
+  sem faixas fortes nas cenas vistas. O que sobra é textura pontilhada do próprio jogo, em parte da amostra.
+- **CPS-2:** os dois casos existem e são efeito do jogo. O fundo dos medidores é uma malha diagonal, um ponto
+  escuro em cada quatro, sobre o cenário (vidro escuro); o céu usa um ponto em quatro no degradê.
+- **Neo Geo:** um ponto em quatro em degradês de céu. A alternância sobre fundo que muda, aqui, é **calça
+  listrada, medidor em barrinhas e trama de roupa**: desenho que tem de ficar.
+- **CPS-1:** o mesmo degradê no céu; o resto é **janela de prédio, papel de parede e grade**.
+- **PC Engine:** quase nada; pedra, tijolo e cabelo.
+- **Master System:** na única cena vista há xadrez na sombra e na rede, e pontos soltos na grama. Sem número.
+
+**Para quem for ampliar a regra da 2.3:** "um em quatro" de cores próximas parece seguro nas imagens vistas.
+"Alternância sobre fundo que muda" também descreve listras de roupa, janelas e medidores; só o vaivém de claro e
+escuro ao longo da linha não os separa da transparência.
+
+### Recomendação por sistema
+
+| Sistema | Recomendação | Risco | Base |
+|---|---|---|---|
+| Neo Geo | **filtro**: mistura seletiva no `fbalpha2012_lume` | aviso que pisca a cada quadro fica meio transparente; sombra em movimento deixa uma borda | medição, imagem e fonte |
+| CPS-2 | **filtro**: o mesmo; a malha dos medidores fica para a regra ampliada da 2.3 | o mesmo | medição e imagem |
+| CPS-1 | **nenhum**: desligar a mistura nesta placa, que usa o mesmo core | perder um caso que a amostra não mostrou | medição e imagem |
+| PC Engine | **nenhum** | o mesmo | medição e imagem, amostra pequena |
+| PlayStation | **nenhum filtro**: mostrar ao usuário `pcsx_rearmed_dithering` ligado e desligado; a medição favorece desligado | manchas leves de cor em degradê | medição e imagem |
+| Master System | candidato: estender o filtro de pontilhado da 2.3 | letras de um ponto | fonte e uma cena; falta medir |
+
+A mistura seletiva apaga o mesmo piscar de ciclo 2 que a inteira, com cerca de um décimo do rastro. Ela não
+resolve o ciclo de 4. Nem o `fbalpha2012` nem o `fbneo` tem opção parecida hoje. **O custo nos consoles não foi
+medido**, e nenhum efeito pode custar quadros: ele decide se o filtro sai ligado de fábrica.
+
+### Inventário
+
+Marcas: **F** fonte publicada; **M** medido neste documento; **C** lido no código do core fixado ou na
+configuração de fábrica; **P** palpite, sem fonte achada. "Hoje" é sempre C, salvo aviso.
+
+#### Transparência e sombra por piscar, e objeto que se reveza
+
+| Sistema | Os jogos contam com isso? | Hoje | Recomendação | Risco para a nitidez |
+|---|---|---|---|---|
+| Game Boy e Color | sim, F: [persistência e abuso do LCD][nerdly], [IPS que pisca][hackaday], [análise de um caso][zladx] | `gambatte_mix_frames` existe e está **desligado** (o padrão do core; a fábrica não o muda) | **ligar a opção que já existe** (`mix`); decisão do usuário, porque a change deixou estes sistemas de fora | rastro de um quadro na rolagem |
+| Game Boy Advance | sim, F: [a mesma lista][nerdly], [lista por jogo][gba] | `gpsp_frame_mixing` ligado de fábrica | nada | o mesmo |
+| Game Gear | sim, M | `genesis_plus_gx_lcd_filter=blend` | nada além da 2.4 | medido acima |
+| Neo Geo Pocket, Color e WonderSwan | sim, M; quase todo em pares A A B B | `ngp_lcd_ghosting` e `wswan_lcd_ghosting` ligados | 2.4 | medido acima |
+| MSX | sim, M; quatro sprites por linha, F: [TMS9918][tms] | `bluemsx_tv_persistence` ligado | nada além da 2.4 | medido acima |
+| ColecoVision | provável: mesmo chip de vídeo, F; jogos não medidos | o mesmo core e opção | nada | o mesmo do MSX |
+| SG-1000 | provável: mesmo chip, F; jogos P | nada: o filtro do core só vale no Game Gear | medir; se confirmar, liberar a mistura que já existe | rastro de um quadro |
+| Master System | revezamento de sprites, F: [fórum][smsflick]; transparência P | nada; `no_sprite_limit` desligado | medir antes | rastro; avisos firmes |
+| Atari 2600 | sim, F: [revezamento e telas planas][a26] | `stella_phosphor` automático | nada além da 2.2 | só no jogo detectado |
+| NES | sim, M | nada | **recusado pelo usuário** (4.1) | rastro |
+| Super Nintendo | não sustentado, M | nada | recusado pelo usuário (4.1) | — |
+| Mega Drive, Sega CD e 32X | piscar existe, M (teto); transparência por piscar P | nada | nada por enquanto | — |
+| Neo Geo | sim, M e F: [wiki de desenvolvimento][neodev], [relato no MAME][haze], [fórum][samsho] | nada | **filtro** (acima) | baixo com a mistura seletiva |
+| CPS-2 | em parte, M | nada | **filtro** (acima) | o mesmo |
+| CPS-1 | não confirmado, M | nada | nenhum | — |
+| Outras placas (`arcade`) | ao menos uma, F secundária: [sombra em quadros alternados][s1943] | nada | a mesma opção do Neo Geo, depois de medir | o mesmo |
+| CPS-3 | não achado, P | nada (`fbneo`) | medir se houver queixa | — |
+| PC Engine e CD | não confirmado, M; o CD não foi medido | nada; `nospritelimit` desligado | nada | — |
+| PlayStation | não, M: o console tem transparência própria | nada | nada | — |
+| Nintendo 64 e PSP | não achado, P: transparência própria | nada | nada | — |
+
+#### Cor nova e degradê por pontos alternados
+
+| Sistema | Os jogos contam com isso? | Hoje | Recomendação | Risco para a nitidez |
+|---|---|---|---|---|
+| Mega Drive | sim, M e F: [guia de gráficos][rasterscroll], [relatos de criadores][crtdb] | `genesis_plus_gx_dither_blend` ligado (2.3) | nada além da 2.3 | medido acima |
+| Sega CD e 32X | provável; não medido | o mesmo filtro no Genesis Plus GX e no PicoDrive, ligado | nada além da 2.3 | o mesmo |
+| Master System | sim, F: [fórum do core][smsdither]; uma cena vista | **nada**: o filtro só vale para Mega Drive e Sega CD | medir e, se confirmar, **estender o filtro** | letras de um ponto |
+| PC Engine e CD | a TV misturava as cores, F: [relato de criador][crtdb]; trechos longos quase não há, M | nada; o core não tem opção | nada | tijolo e pedra mudariam |
+| PlayStation | sim, M e F: [pontilhado previsto pela Sony][crtdb], [projeto que o remove][undither] | `pcsx_rearmed_dithering` ligado: desenha o pontilhado do console, sem juntá-lo | **opção que já existe**, com fotos (acima) | manchas leves de cor |
+| Neo Geo | sim, F: malha de um ponto em dois, [wiki][neodev]; degradê de um em quatro, M | nada | esperar a regra ampliada da 2.3 | listras, trama e medidores |
+| CPS-2 | sim, M: malha dos medidores e degradê de um em quatro | nada | esperar a regra ampliada da 2.3 | o mesmo |
+| CPS-1 | degradê, M; o resto é textura | nada | nada | janelas, papel de parede |
+| Super Nintendo, 512 colunas | sim em poucos jogos, F: [lista][snesmodes] | o core já junta o "pseudo 512", M | nada | — |
+| NES | arte pensada para a TV, F: [relatos][crtdb]; sem caso medido | `fceumm_ntsc_filter` desligado | nada: esse filtro borra a tela toda | — |
+| MSX, ColecoVision e SG-1000 | P: só fonte fraca | nada | nada | — |
+| Nintendo 64 | o console pontilha e desfaz na saída de vídeo, F: [manual][n64vi], [análise][n64filter] | o Glide64 não desenha esse pontilhado | nada | — |
+| Atari 2600 | não, segundo fórum da área | — | nada | — |
+| Portáteis | não achado, P | — | nada | — |
+
+#### Sujeira de borda que a TV escondia
+
+| Sistema | Os jogos contam com isso? | Hoje | Recomendação | Risco |
+|---|---|---|---|---|
+| NES | sim, F: [área visível][nesover], [colunas com defeito na rolagem][nesmirror] | corta 8 linhas em cima e embaixo; **nada nos lados** | testar `fceumm_overscan_h_left` e `_h_right` em 8, com fotos | perde 8 colunas de desenho útil em cada lado |
+| Master System | sim, coluna da esquerda, F: [fórum][smsbar] | `genesis_plus_gx_left_border` **desligado** | **ligar a opção que já existe** (`left border`), com fotos: ela só corta quando o jogo apaga a coluna | a imagem fica 8 colunas mais estreita |
+| PC Engine e CD | sim, F: [fórum][pceover]; o Mednafen mostra as [linhas 4 a 235][pcedoc] | linhas 3 a 242 | testar o corte de 4 a 235 pelas opções que já existem | jogo que usa a altura toda perde linhas |
+| Neo Geo | sim, F: [304 de 320 colunas][neoedge], [relato no MAME][neoedge2] | a maioria dos jogos já sai em 304 colunas; os outros em 320 | nada; conferir os de 320 | — |
+| Atari 2600 | barras pretas à esquerda, F: [fórum][hmove] | `stella_crop_hoverscan` desligado | nada: a barra também aparecia na TV | — |
+| MSX e ColecoVision | borda sem desenho | `bluemsx_overscan` automático, patch do projeto | nada | — |
+| PlayStation | P | `show_overscan` desligado, centralização automática | nada | — |
+| Mega Drive e Super Nintendo | não achado, P | `overscan` desligado; o Super Nintendo sem opção | nada | — |
+
+#### Outros
+
+| Efeito | Sistemas | Os jogos contam com isso? | Hoje | Recomendação |
+|---|---|---|---|---|
+| Ponto que não é quadrado | consoles de mesa | sim, F: [o caso do CPS-1][sf2]; o valor exato é [discutido][par] | `screen_aspect` 4:3 nos sistemas de mesa; a proporção do jogo nas placas | nada |
+| Entrelaçado de altura dobrada | Mega Drive (raro), F: [tela de dois jogadores][sonic2] | sim, poucos | `render` em "single field": metade das linhas por quadro | comparar com "double field" por imagem |
+| Entrelaçado | PlayStation, Super Nintendo | no PlayStation, parte da amostra joga em 480 linhas, M; no Super Nintendo nenhum quadro, M | automático no PlayStation | nada |
+| Cor exagerada para LCD escuro | Game Boy Advance | sim, F: [emulação de cor][near] | `gpsp_color_correction` existe e está **desligado** | mostrar fotos ao usuário e deixar que ele escolha: a correção escurece a imagem |
+| A mesma coisa | Game Boy Color | a tela misturava os tons, F: [emulação de cor][near] | `gambatte_gbc_color_correction` ligado | nada |
+| A mesma coisa | Neo Geo Pocket Color, WonderSwan Color e Game Gear | P: a [mesma fonte][near] diz que não há filtro bom para os dois primeiros | nada | nada |
+| Troca rápida de cores que contava com tela lenta | todos | não achado, P | a mistura, onde existe, já suaviza | nada |
+| LCD lento | PSP | não achado, P | nada | nada |
+| Doom, LÖVE e ports | — | feitos para monitor ou para o próprio console, P | — | nada |
+
+### Por onde começar
+
+Do mais barato ao mais caro:
+
+1. Opções que já existem: `gambatte_mix_frames` (Game Boy e Color) e a borda esquerda do Master System.
+2. Opções que pedem fotos antes: `pcsx_rearmed_dithering`, bordas do NES e do PC Engine, cor do Game Boy
+   Advance, "double field" do Mega Drive.
+3. Filtro que já existe e pode ser estendido: pontilhado no Master System; com a regra ampliada, CPS-2 e
+   Neo Geo.
+4. Filtro novo: mistura seletiva no `fbalpha2012_lume`, para Neo Geo e CPS-2.
+
+### O que falta
+
+- **Master System:** a amostra é mínima e o jogador automático não chegou a jogo. Os números dela foram
+  descartados.
+- **Neo Geo:** parte da amostra não abriu no PC (`VIDEO RAM ERROR` na partida, ou o core encerrado por instrução
+  inválida), sem causa conhecida. Não se sabe se acontece nos consoles.
+- **PC Engine:** metade da amostra ficou de fora: tela branca na partida, ou o jogador automático preso.
+- **CPS-1:** um candidato travou no meio e está fora dos números; as imagens dele foram vistas.
+- O custo da mistura seletiva nos consoles e a conferência do usuário.
+- Uma rodada só, por poucos minutos, com poucos jogos escolhidos: descreve a amostra, não a biblioteca.
+- Uma fonte de fórum mostra que alguém viu o efeito, não quantos jogos o usam. As buscas sem resultado estão
+  marcadas P: não provam que o truque não existe.
+
+[nerdly]: https://nerdlypleasures.blogspot.com/2019/05/screen-persistence-and-gba-lcd-abuse.html
+[hackaday]: https://hackaday.com/2023/10/27/why-game-boy-ips-screens-flicker
+[zladx]: https://zladx.github.io/posts/links-awakening-partial-translucency
+[gba]: https://docs.libretro.com/library/compatibility/gba
+[tms]: https://en.wikipedia.org/wiki/TMS9918
+[smsflick]: https://racketboy.com/forum/viewtopic.php?p=1158382
+[a26]: https://forums.atariage.com/topic/195260-multiplexing-and-modern-flat-panel-tvs/
+[neodev]: https://wiki.neogeodev.org/index.php/Transparency_effects
+[haze]: https://mametesters.org/view.php?id=3813
+[samsho]: https://retropie.org.uk/forum/post/194899
+[s1943]: https://engineered.at/articles/1943-retro-shadows
+[rasterscroll]: https://rasterscroll.com/mdgraphics/graphical-effects/transparency/
+[crtdb]: https://crtdatabase.com/articles/art-design
+[smsdither]: https://forums.libretro.com/t/genesis-plus-gx-internal-composite-filter-vs-artifact-colors/25502
+[undither]: https://alex-free.github.io/psx-undither
+[snesmodes]: https://snes.nesdev.org/wiki/Uncommon_graphics_mode_games
+[n64vi]: https://ultra64.ca/files/documentation/online-manuals/functions_reference_manual_2.0i/os/osViSetSpecialFeatures.html
+[n64filter]: https://filthypants.blogspot.com/2017/10/n64-vi-filter.html
+[nesover]: https://www.nesdev.org/wiki/Overscan
+[nesmirror]: https://nesdev.org/wiki/Mirroring
+[smsbar]: https://www.smspower.org/forums/9222-BarOnTheLeftSideOfTheScreen
+[pceover]: https://forums.libretro.com/t/mednafen-pce-fast-with-overscan-visibility/4510
+[pcedoc]: https://mednafen.github.io/documentation/pce_fast.html
+[neoedge]: https://github.com/MiSTer-devel/NeoGeo_MiSTer/issues/65
+[neoedge2]: https://mametesters.org/view.php?id=4494
+[hmove]: https://atariage.com/forums/topic/83289-the-hmove-artifacts/
+[sf2]: https://fabiensanglard.net/sf2_sheets/
+[par]: https://forums.libretro.com/t/correct-geometry-aspect-ratio-for-different-systems/1502
+[sonic2]: https://tcrf.net/Notes:Sonic_the_Hedgehog_2_(Genesis)
+[near]: https://archive.ares-emu.net/near.sh/articles/video/color-emulation.html
