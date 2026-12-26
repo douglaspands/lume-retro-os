@@ -13,6 +13,13 @@
  * player.blind=1 (never try on a copy of the state: after the script it is all "play").
  * player.start=0: no Start in play when the pad changes little, which may be a menu.
  *
+ * player.effect=<option>:<off>:<on>[:<on>] compares the values of an option of the core: the core is
+ * loaded once for each, all get the same buttons, and only the picture of the first decides what the
+ * player does. The pad is then tried on one more copy, so nothing disturbs the ones compared. Adds
+ * "compare" to the JSON (compare.h) and the pictures -flick-<value>-1, -2 (the largest flicker that is
+ * not a flash), -left-<value>-1, -2 (where the last value leaves the most of it) and -trail-<value>.
+ * player.system=<folder>: the system folder of the core.
+ *
  * Writes <prefix>.json and some pictures (PPM): <prefix>-pNNNNNN or -oNNNNNN every SNAPSHOT frames
  * (play or other), -alt1, -alt2 (the two frames of the largest alternation that is not a flash) and
  * -wide (the frame of 512 columns with the most detail). The JSON has no name of the game. */
@@ -23,6 +30,8 @@
 #include "libretro.h"
 
 #include "effects.h"
+
+#include "compare.h"
 
 #define CORE_FUNCTIONS(F) \
 	F(void, set_environment, (retro_environment_t)) \
@@ -41,11 +50,23 @@
 	F(bool, load_game, (const struct retro_game_info *)) \
 	F(void, unload_game, (void))
 
-static struct {
+#define MAX_VALUES 4
+
+/* A copy of the core: the first one shows the picture as drawn */
+static struct instance {
 #define F(type, name, args) type (*name) args;
 	CORE_FUNCTIONS(F)
 #undef F
-} core;
+	const char *value;		/* of the option compared */
+	char folder[64];
+	uint32_t picture[MAX_PIXELS];
+	unsigned w, h;
+	enum retro_pixel_format format;
+} instances[MAX_VALUES + 1], *now = instances;	/* the last one used: to try the pad */
+#define core (*now)
+#define shown now->picture
+#define shown_w now->w
+#define shown_h now->h
 
 #define SEGMENT 300
 #define PRESS 40
@@ -60,24 +81,30 @@ enum { OTHER, PLAY, PHASES };
 
 static struct effects effects;
 static struct counts counts[PHASES];
-static uint32_t shown[MAX_PIXELS], right[MAX_PIXELS], alt_pair[2][MAX_PIXELS], wide_best[MAX_PIXELS];
-static unsigned shown_w, shown_h, alt_w, alt_h, wide_h, best_alt, best_wide;
-static enum retro_pixel_format format = RETRO_PIXEL_FORMAT_0RGB1555;
+static uint32_t right[MAX_PIXELS], alt_pair[2][MAX_PIXELS], wide_best[MAX_PIXELS];
+static unsigned alt_w, alt_h, wide_h, best_alt, best_wide;
 static unsigned pad, probe_frames[3];
 static uint32_t noise;
+static unsigned (*probe)(void);
 static char **options;
 static int option_count;
-static const char *folder = "/tmp";
+static const char *system_folder;
+static char effect[256];		/* the option compared, or nothing */
+static unsigned values;
+static struct effects after[MAX_VALUES];	/* the pictures with each of the other values */
+static struct comparison compared[MAX_VALUES];
 
 static bool environment(unsigned cmd, void *data)
 {
 	switch (cmd) {
 	case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
-		format = *(const enum retro_pixel_format *)data;
+		now->format = *(const enum retro_pixel_format *)data;
 		return true;
 	case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+		*(const char **)data = system_folder ? system_folder : now->folder;
+		return true;
 	case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
-		*(const char **)data = folder;
+		*(const char **)data = now->folder;
 		return true;
 	case RETRO_ENVIRONMENT_GET_VARIABLE: {
 		struct retro_variable *var = data;
@@ -90,6 +117,8 @@ static bool environment(unsigned cmd, void *data)
 			if (!strncmp(options[n], var->key, length) && options[n][length] == '=')
 				var->value = options[n] + length + 1;
 		}
+		if (now->value && !strcmp(var->key, effect))
+			var->value = now->value;
 		return var->value != NULL;
 	}
 	}
@@ -111,12 +140,12 @@ static void video(const void *data, unsigned w, unsigned h, size_t pitch)
 		for (x = 0; x < w; x++) {
 			unsigned p, r, g, b;
 
-			if (format == RETRO_PIXEL_FORMAT_XRGB8888) {
+			if (now->format == RETRO_PIXEL_FORMAT_XRGB8888) {
 				to[x] = ((const uint32_t *)line)[x] & 0xffffff;
 				continue;
 			}
 			p = ((const uint16_t *)line)[x];
-			if (format == RETRO_PIXEL_FORMAT_RGB565) {
+			if (now->format == RETRO_PIXEL_FORMAT_RGB565) {
 				r = p >> 11;
 				g = p >> 5 & 63;
 				g = g << 2 | g >> 4;
@@ -189,6 +218,10 @@ static unsigned answers(void)
 		free(state);
 		return 0;
 	}
+	if (values) {
+		now = &instances[values];
+		core.unserialize(state, size);
+	}
 	pad = PAD(RIGHT);
 	for (n = 0; n < TRY_FRAMES; n++)
 		core.run();
@@ -201,11 +234,15 @@ static unsigned answers(void)
 	same_size = same_size && shown_w == w && shown_h == h;
 	for (n = 0; same_size && n < w * h; n++)
 		differ += shown[n] != right[n];
-	core.unserialize(state, size);
+	if (values) {
+		now = instances;
+	} else {
+		core.unserialize(state, size);
+		memcpy(shown, kept, sizeof(kept));
+		shown_w = w;
+		shown_h = h;
+	}
 	free(state);
-	memcpy(shown, kept, sizeof(shown));
-	shown_w = w;
-	shown_h = h;
 	pad = before;
 	return differ;
 }
@@ -326,8 +363,133 @@ static void write_json(const char *prefix, unsigned seed)
 		write_histogram(f, c->checker_frames_with);
 		fputs("}", f);
 	}
+	if (values) {
+		unsigned n;
+
+		fputs(",\n\"compare\": {", f);
+		for (n = 1; n < values; n++) {
+			fprintf(f, "%s\n\"%s\": ", n > 1 ? "," : "", instances[n].value);
+			comparison_write(f, &compared[n]);
+		}
+		fputs("}", f);
+	}
 	fputs("}\n", f);
 	fclose(f);
+}
+
+/* player.effect=<option>:<off>:<on>...: how many copies, and the value of each */
+static void read_effect(void)
+{
+	static char list[256];
+	char *part;
+
+	snprintf(list, sizeof(list), "%s", player_option("effect", ""));
+	part = strtok(list, ":");
+	if (!part)
+		return;
+	snprintf(effect, sizeof(effect), "%s", part);
+	while ((part = strtok(NULL, ":")) && values < MAX_VALUES)
+		instances[values++].value = part;
+	instances[values].value = instances[0].value;
+}
+
+/* A copy of the core of its own (the same file twice would be one core) with its own folder */
+static bool open_core(const char *path, const struct retro_game_info *game)
+{
+	char name[96];
+	static char buffer[1 << 16];
+	size_t length;
+	void *handle;
+	FILE *from, *to;
+
+	strcpy(now->folder, "/tmp/effects-XXXXXX");
+	if (!mkdtemp(now->folder))
+		return false;
+	snprintf(name, sizeof(name), "%s/core.so", now->folder);
+	from = fopen(path, "rb");
+	to = fopen(name, "wb");
+	if (!from || !to)
+		return false;
+	while ((length = fread(buffer, 1, sizeof(buffer), from)) > 0)
+		fwrite(buffer, 1, length, to);
+	fclose(from);
+	if (fclose(to))
+		return false;
+	handle = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+	if (!handle) {
+		fprintf(stderr, "%s\n", dlerror());
+		return false;
+	}
+#define F(type, name, args) *(void **)&core.name = dlsym(handle, "retro_" #name);
+	CORE_FUNCTIONS(F)
+#undef F
+	if (now == instances)
+		*(void **)&probe = dlsym(handle, "retro_lume_probe");	/* only in the build of measure.sh */
+	now->format = RETRO_PIXEL_FORMAT_0RGB1555;
+	core.set_environment(environment);
+	core.set_video_refresh(video);
+	core.set_audio_sample(audio);
+	core.set_audio_sample_batch(audio_batch);
+	core.set_input_poll(poll_input);
+	core.set_input_state(input);
+	core.init();
+	if (!core.load_game(game))
+		return false;
+	core.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+	return true;
+}
+
+/* The two last pictures of every value */
+static void picture_pairs(const char *prefix, const char *name)
+{
+	unsigned n;
+
+	for (n = 0; n < values; n++) {
+		const struct effects *e = n ? &after[n] : &effects;
+
+		picture(prefix, effects_frame(e, 1), e->w, e->h, "%s-%s-1", name, instances[n].value);
+		picture(prefix, effects_frame(e, 0), e->w, e->h, "%s-%s-2", name, instances[n].value);
+	}
+}
+
+/* The same frame on the other copies, and what their effect does to it */
+static void compare(const char *prefix, bool play)
+{
+	static uint8_t mask[MAX_PIXELS], mask_after[MAX_VALUES][MAX_PIXELS];
+	static unsigned most, most_left, most_trail;
+	static struct counts unused;
+	unsigned n, flicker = 0, trail = 0, size = instances[0].w * instances[0].h;
+
+	if (play) {
+		flicker = effects_flicker(&effects, mask);
+	} else {
+		memset(mask, 0, sizeof(mask));
+		memset(mask_after, 0, sizeof(mask_after));
+	}
+	for (n = 1; n < values; n++) {
+		now = &instances[n];
+		core.run();
+		effects_add(&after[n], shown, shown_w, shown_h, false, &unused);
+		if (play)
+			trail = comparison_add(&compared[n], &effects, mask, flicker, &after[n],
+					       effects_flicker(&after[n], mask_after[n]));
+	}
+	now = instances;
+	if (!play || flicker > size / 2)
+		return;
+	if (flicker > most && flicker >= ALT_SPRITE) {
+		most = flicker;
+		picture_pairs(prefix, "flick");
+	}
+	if (compared[values - 1].last_left > most_left && flicker >= ALT_SPRITE) {
+		most_left = compared[values - 1].last_left;
+		picture_pairs(prefix, "left");
+	}
+	if (trail > most_trail && trail < size / 2) {
+		most_trail = trail;
+		for (n = 0; n < values; n++)
+			picture(prefix, instances[n].picture, shown_w, shown_h, "trail-%s", instances[n].value);
+	}
 }
 
 int main(int argc, char **argv)
@@ -336,9 +498,8 @@ int main(int argc, char **argv)
 	unsigned n, seed, frames, next = 0, since = 0, script_button = 0;
 	int phase = OTHER;
 	bool try_start = false, blind, start_in_play;
-	unsigned (*probe)(void);
 	const char *prefix;
-	void *handle, *data;
+	void *data;
 	long size;
 	FILE *f;
 
@@ -346,15 +507,6 @@ int main(int argc, char **argv)
 		fprintf(stderr, "usage: effects_host <core> <game> <prefix> <seed> <frames> [option=value]...\n");
 		return 2;
 	}
-	handle = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
-	if (!handle) {
-		fprintf(stderr, "%s\n", dlerror());
-		return 2;
-	}
-#define F(type, name, args) *(void **)&core.name = dlsym(handle, "retro_" #name);
-	CORE_FUNCTIONS(F)
-#undef F
-	*(void **)&probe = dlsym(handle, "retro_lume_probe");	/* only in the build of measure.sh */
 	prefix = argv[3];
 	seed = atoi(argv[4]);
 	frames = atoi(argv[5]);
@@ -364,6 +516,8 @@ int main(int argc, char **argv)
 	read_player();
 	blind = *player_option("blind", "0") == '1';
 	start_in_play = *player_option("start", "1") == '1';
+	system_folder = player_option("system", NULL);
+	read_effect();
 
 	f = fopen(argv[2], "rb");
 	if (!f || fseek(f, 0, SEEK_END) || (size = ftell(f)) <= 0)
@@ -377,18 +531,13 @@ int main(int argc, char **argv)
 	game.data = data;
 	game.size = size;
 
-	core.set_environment(environment);
-	core.set_video_refresh(video);
-	core.set_audio_sample(audio);
-	core.set_audio_sample_batch(audio_batch);
-	core.set_input_poll(poll_input);
-	core.set_input_state(input);
-	core.init();
-	if (!core.load_game(&game)) {
-		fprintf(stderr, "%s: the game does not load\n", prefix);
-		return 1;
+	for (now = instances; now <= &instances[values]; now++) {
+		if (!open_core(argv[1], &game)) {
+			fprintf(stderr, "%s: the game does not load\n", prefix);
+			return 1;
+		}
 	}
-	core.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+	now = instances;
 
 	for (n = 0; n < frames; n++) {
 		if (n >= next && *script) {
@@ -424,6 +573,8 @@ int main(int argc, char **argv)
 			probe_frames[2] += bits >> 2 & 1;
 		}
 		effects_add(&effects, shown, shown_w, shown_h, n % RUNS_EVERY == 0, &counts[phase]);
+		if (values)
+			compare(prefix, phase == PLAY);
 		if (effects.last_alt > best_alt && !effects.last_flash) {
 			best_alt = effects.last_alt;
 			alt_w = shown_w;
@@ -446,7 +597,9 @@ int main(int argc, char **argv)
 	if (best_wide)
 		picture(prefix, wide_best, 512, wide_h, "wide");
 	write_json(prefix, seed);
-	core.unload_game();
-	core.deinit();
+	for (now = instances; now <= &instances[values]; now++) {
+		core.unload_game();
+		core.deinit();
+	}
 	return 0;
 }
