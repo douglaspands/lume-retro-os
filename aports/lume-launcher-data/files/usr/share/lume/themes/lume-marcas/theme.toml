@@ -116,6 +116,15 @@ icon_fg = "#694eff"
 icon_sel_bg = "#4DB3FF"
 icon_sel_fg = "#13007c"
 
+# brand: #e60012 (the Lume theme's tile for wonderswan, source there)
+# derived: darkened from #e60012 for 3:1 on the Lume focus
+# contrast: 3.24:1 on the tile, 3.02:1 on the focus
+[systems.wonderswan]
+icon_bg = "#1A252F"
+icon_fg = "#e60012"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#b8000e"
+
 # brand: #ee3c20 (the Lume theme's tile for pcengine, source there)
 # derived: darkened from #ee3c20 for 3:1 on the Lume focus
 # contrast: 3.93:1 on the tile, 3.00:1 on the focus
