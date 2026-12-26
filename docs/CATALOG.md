@@ -200,7 +200,8 @@ A só no joystick) e `keyboard` (a direção e o A só nas teclas, e o B no Grap
 | Select | `*` (repetir o jogo, em muitos) |
 | R1 | `#` (voltar às opções, em muitos) |
 | L2, R2 | 5, 6 |
-| Analógico direito, onde houver | 7, 8, 9, 0 |
+| Analógico direito: cima, baixo, esquerda, direita | 7, 8, 9, 0 |
+| L3, R3 | botões 3 e 4 do Super Action Controller |
 
 ## Emuladores do launcher
 
