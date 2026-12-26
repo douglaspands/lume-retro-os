@@ -5,7 +5,8 @@ Método da medição A/B da change `game-experience-tuning` (D6). Os relatórios
 (otimização por compilação) estão no fim deste arquivo (tarefa 8.1). O aprendizado do melhor
 core por jogo fica só no cartão ([`aprendizado-cores.md`](aprendizado-cores.md)). Estudos de
 troca de core com medidas no PC antes do console: [`picodrive-ab.md`](picodrive-ab.md) (um core
-para os Sega de 8 e 16 bits, P-149).
+para os Sega de 8 e 16 bits, P-149). O que os jogos desenham contando com a tela da época:
+[`screen-effects.md`](screen-effects.md).
 
 ## Como rodar
 
