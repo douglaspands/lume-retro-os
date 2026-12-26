@@ -16,6 +16,10 @@ stayed off, or on, for good.
 off at the start now turns the phosphor off on a marked cartridge too (it stayed on), and a game
 started with on can go back to auto.
 
+No frame is to be lost for this: the detection only looks at every second line and there at what
+changes, eight pixels at a time, and at the positions only when the picture asks for it. The
+phosphor only blends the groups of eight where a color changes.
+
 --- a/src/emucore/tia/TIA.cxx
 +++ b/src/emucore/tia/TIA.cxx
 @@ -187,6 +187,9 @@
@@ -28,21 +32,32 @@ started with on can go back to auto.
  
    // Prepare variables for auto-phosphor
    memset(&myPosP0, 0, sizeof(ObjectPos));
-@@ -1422,6 +1425,13 @@
+@@ -951,6 +954,7 @@
+     in.getByteArray(myFramebuffer.data(), myFramebuffer.size());
+     in.getByteArray(myBackBuffer.data(), myBackBuffer.size());
+     in.getByteArray(myFrontBuffer.data(), myFrontBuffer.size());
++    myStillFrames.fill(0); // Lume: the lines are not the ones it knows
+     myFramesSinceLastRender = in.getInt();
+   }
+   catch(...)
+@@ -1049,6 +1053,7 @@
+ {
+   myFramebuffer.fill(0);
+   myFrontBuffer.fill(0);
++  myStillFrames.fill(0);
+ }
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+@@ -1422,6 +1427,8 @@
        static_cast<size_t>(TIAConstants::H_PIXEL * myFrameManager->getY()),
        missingScanlines * TIAConstants::H_PIXEL, 0);
  
-+  Flicker seen = Flicker::None;
-+  if(myAutoPhosphorEnabled)
-+  {
-+    seen = pictureFlicker();
-+    myOlderBuffer = myFrontBuffer;
-+  }
++  const Flicker seen = myAutoPhosphorEnabled ? pictureFlicker() : Flicker::None;
 +
    myFrontBuffer = myBackBuffer;
  
    myFrontBufferScanlines = scanlinesLastFrame();
-@@ -1435,6 +1445,9 @@
+@@ -1435,11 +1442,15 @@
      static constexpr int MAX_FLICKER_DELTA = TIAConstants::H_PIXEL - MIN_FLICKER_DELTA;
      static constexpr int MIN_DIFF = 4;
      static constexpr int PHOSPHOR_FRAMES = 8;
@@ -50,9 +65,16 @@ started with on can go back to auto.
 +    // takes the trails of what moves with it, so it does not go off between two of those moments
 +    static constexpr int HOLD_FRAMES = 60;
  
-     int diffCount[FLICKER_FRAMES - 1];
+-    int diffCount[FLICKER_FRAMES - 1];
++    int diffCount[FLICKER_FRAMES - 1]{};
  
-@@ -1469,16 +1482,23 @@
+     //cerr << missingScanlines << ", " << myFrameEnd << " | ";
+     //cerr << myFlickerFrame << ": ";
++    if(seen == Flicker::Pulses) // Lume: else nobody asks for the result
+     for(int frame = 0; frame < FLICKER_FRAMES - 1; ++frame)
+     {
+       const int otherFrame = (myFlickerFrame + frame + 1) % FLICKER_FRAMES;
+@@ -1469,16 +1480,23 @@
      //cerr << ": ";
      //for(int i = 0; i < FLICKER_FRAMES - 1; ++i)
      //  cerr << diffCount[i] << ", ";
@@ -82,7 +104,7 @@ started with on can go back to auto.
            myAutoPhosphorActive = true;
            myPhosphorCallback(true);
            // If auto-on, disable phosphor automatic (phosphor stays enabled)
-@@ -1508,6 +1528,55 @@
+@@ -1508,6 +1526,76 @@
  }
  
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -94,41 +116,62 @@ started with on can go back to auto.
 +  // that to a pixel: its 8 bits make 7 pulses in a row at the most.
 +  static constexpr uInt8 PULSE = 4, REST = 8, STEADY = 40;
 +  static constexpr uInt8 TWICE = PULSE + 1; // what is left of a pulse, and another
-+  static constexpr uInt32 MIN_PIXELS = 4;   // as MIN_DIFF: less is not an object
++
++  // Every second line is enough for an object, at half the time; so half of MIN_DIFF is the least
++  static constexpr uInt32 LINES = 2, MIN_PIXELS = 2;
++
++  // Eight pixels at a time, one in each byte. The masks have the top bit of each byte; the values
++  // of myPulses stay below 0x80, so no sum goes over to the next byte
++  static constexpr uInt64 ONES = 0x0101010101010101ULL, TOPS = ONES * 0x80;
++  const auto load = [](const uInt8* from) { uInt64 v; memcpy(&v, from, sizeof(v)); return v; };
++  const auto notZero = [](uInt64 v) { return (((v & ~TOPS) + ~TOPS) | v) & TOPS; };
++  const auto atLeast = [](uInt64 v, uInt8 least) { return (v + ONES * (0x80 - least)) & TOPS; };
++  const auto bytes = [](uInt64 mask) { return (mask << 1) - (mask >> 7); }; // 0x80 to 0xff
++  const auto count = [](uInt64 mask) { return static_cast<uInt32>(((mask >> 7) * ONES) >> 56); };
++
 +  uInt32 twice = 0, steady = 0;
 +
-+  for(uInt32 y = 0; y < TIAConstants::frameBufferHeight; ++y)
++  for(uInt32 y = 0; y < TIAConstants::frameBufferHeight; y += LINES)
 +  {
 +    const size_t line = static_cast<size_t>(y) * TIAConstants::H_PIXEL;
 +    const uInt8* now = myBackBuffer.data() + line;
 +    const uInt8* last = myFrontBuffer.data() + line;
++    uInt8* older = myOlderBuffer.data() + line;
++    uInt8* pulses = myPulses.data() + line;
 +
-+    // Most lines do not change, and after REST frames of that nothing is left to take from them
-+    if(memcmp(now, last, TIAConstants::H_PIXEL) != 0)
++    // Most lines do not change, and after REST frames of that nothing is left to take from them.
++    // Not memcmp: the one of musl goes byte by byte
++    uInt64 lineChange = 0;
++    for(uInt32 x = 0; x < TIAConstants::H_PIXEL; x += sizeof(uInt64))
++      lineChange |= load(now + x) ^ load(last + x);
++    if(lineChange != 0)
 +      myStillFrames[y] = 0;
 +    else if(myStillFrames[y] >= REST)
 +      continue;
 +    else
 +      ++myStillFrames[y];
 +
-+    const uInt8* older = myOlderBuffer.data() + line;
-+    uInt8* pulses = myPulses.data() + line;
-+    uInt8 lineTwice = 0, lineSteady = 0; // at most H_PIXEL (160)
-+
-+    for(uInt32 x = 0; x < TIAConstants::H_PIXEL; ++x)
++    for(uInt32 x = 0; x < TIAConstants::H_PIXEL; x += sizeof(uInt64))
 +    {
-+      const uInt8 before = pulses[x];
-+      const uInt8 more = before >= STEADY ? before : before + PULSE;
-+      const uInt8 rest = before > REST ? REST : before;
-+      const uInt8 less = rest > 0 ? rest - 1 : 0;
-+      const uInt8 value = ((now[x] != last[x]) & (now[x] == older[x])) ? more : less;
++      const uInt64 before = load(pulses + x), color = load(now + x), change = color ^ load(last + x);
++      if((before | change) == 0)
++        continue;
 +
-+      pulses[x] = value;
-+      lineTwice += value >= TWICE;
-+      lineSteady += value >= STEADY;
++      const uInt64 pulse = notZero(change) & ~notZero(color ^ load(older + x));
++      if((before | pulse) == 0)
++        continue;
++
++      const uInt64 more = before + (~bytes(atLeast(before, STEADY)) & (ONES * PULSE));
++      const uInt64 high = bytes(atLeast(before, REST));
++      const uInt64 rest = (high & (ONES * REST)) | (~high & before);
++      const uInt64 less = rest - (notZero(rest) >> 7);
++      const uInt64 value = (bytes(pulse) & more) | (~bytes(pulse) & less);
++
++      memcpy(pulses + x, &value, sizeof(value));
++      twice += count(atLeast(value, TWICE));
++      steady += count(atLeast(value, STEADY));
 +    }
-+    twice += lineTwice;
-+    steady += lineSteady;
++    memcpy(older, last, TIAConstants::H_PIXEL);
 +  }
 +  return steady > MIN_PIXELS ? Flicker::Steady
 +       : twice > MIN_PIXELS ? Flicker::Pulses : Flicker::None;
@@ -167,13 +210,46 @@ started with on can go back to auto.
 +
 +    /**
 +      Lume: compares the new frame (myBackBuffer) with the last one (myFrontBuffer)
-+      and the one before (myOlderBuffer).
++      and the one before (myOlderBuffer), which it then moves on by a frame.
 +    */
 +    Flicker pictureFlicker();
 +
    #ifdef DEBUGGER_SUPPORT
      /**
       * System cycles at the end of the previous frame / beginning of next frame.
+--- a/src/emucore/TIASurface.cxx
++++ b/src/emucore/TIASurface.cxx
+@@ -561,11 +561,26 @@
+         uInt32 pos = screenofsY;
+         for(uInt32 x = width / 2; x ; --x)
+         {
++          out[pos++] = myPalette[tiaIn[bufofs++]];
++          out[pos++] = myPalette[tiaIn[bufofs++]];
++        }
++
++        // Lume: eight pixels that keep their colors, as most do, need no blend: it gives the same
++        static constexpr uInt32 GROUP = 8;
++        static_assert(TIAConstants::H_PIXEL % GROUP == 0);
++        for(uInt32 x = 0; x < width; x += GROUP)
++        {
++          uInt32* color = out + screenofsY + x;
++          uInt32* shown = rgbIn + bufofs - width + x;
++          uInt32 change = 0;
++          for(uInt32 i = 0; i < GROUP; ++i)
++            change |= color[i] ^ shown[i];
++          if(change == 0)
++            continue;
++
+           // Store back into displayed frame buffer (for next frame)
+-          rgbIn[bufofs] = out[pos++] = PhosphorHandler::getPixel(myPalette[tiaIn[bufofs]], rgbIn[bufofs]);
+-          ++bufofs;
+-          rgbIn[bufofs] = out[pos++] = PhosphorHandler::getPixel(myPalette[tiaIn[bufofs]], rgbIn[bufofs]);
+-          ++bufofs;
++          for(uInt32 i = 0; i < GROUP; ++i)
++            shown[i] = color[i] = PhosphorHandler::getPixel(color[i], shown[i]);
+         }
+         screenofsY += outPitch;
+       }
 --- a/src/os/libretro/StellaLIBRETRO.cxx
 +++ b/src/os/libretro/StellaLIBRETRO.cxx
 @@ -100,9 +100,11 @@
