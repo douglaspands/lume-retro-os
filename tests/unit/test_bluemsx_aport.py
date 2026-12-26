@@ -22,7 +22,7 @@ COMMIT = "75de53a3c851e1e951f09add6b59314cdf06b46b"
 SEED = "usr/share/lume/bios-seed"
 MACHINES = {"MSX2+": "machine-msx2p.ini", "MSX2": "machine-msx2.ini", "MSX": "machine-msx.ini",
             "COL - ColecoVision": "machine-coleco.ini"}
-PATCHES = ["0001-lume-gamepad.patch"]
+PATCHES = ["0001-lume-gamepad.patch", "0002-lume-machine.patch"]
 
 CBIOS = {
     "MSX - C-BIOS": ["cbios_logo_msx1.rom", "cbios_main_msx1.rom"],
@@ -87,7 +87,7 @@ def test_sources_are_pinned_by_their_checksum():
 
 def test_the_patches_are_applied_in_order():
     # abuild applies the patches of source= in its order; their behaviour is tested in C
-    # (tests/bluemsx/pad_test.c, run by tests/bluemsx/run_pad_test.sh in the builder)
+    # (pad_test.c and machine_test.c, run by tests/bluemsx/run_pad_test.sh in the builder)
     source = re.search(r'^source="([^"]*)"$', APKBUILD, re.M).group(1).split()
     assert [s for s in source if s.endswith(".patch")] == PATCHES
     assert sorted(p.name for p in APORT.glob("*.patch")) == PATCHES
