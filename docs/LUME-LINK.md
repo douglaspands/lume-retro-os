@@ -786,6 +786,20 @@ Numa rodada anterior, com o envio do estado preso 23 s porque o banco mandava ta
 
 **Provado só no PC** (2026-12-26, `tools/serial-link-harness`): os testes do banco passaram em x86_64 com ASan e UBSan, e com o anfitrião em aarch64 e o convidado em armv7 pela QEMU. Nenhum core usa a peça ainda e nada rodou nos consoles.
 
+### WonderSwan (4.3)
+
+Patch `aports/libretro-mednafen-wswan/0002-lume-link-cable.patch`, protocolo `ws-sio/1`. O `comm.c` continua com a porta; os dois consoles correm **livres**, sem esperar um pelo outro (números e motivo no D6 do design da `neogeo-pocket-core`).
+
+- **Enviar:** o byte vai para a fila quando o jogo o escreve, com a velocidade no bit 0 das marcas; "pronto para enviar" volta depois de 3.200 ciclos (9.600) ou 800 (38.400). Com a fila cheia (o outro parado) a porta fica ocupada por até 1 s emulado; depois o jogo segue e os bytes se perdem, como num fio.
+- **Receber:** cada byte leva o tempo de um byte para entrar, contado de quando foi achado na fila ou do byte anterior, então uma rajada da rede não atropela o jogo. Byte por ler, *overrun* e interrupções são os de sempre. Com a porta desligada os bytes saem da fila no mesmo ritmo e se perdem.
+- **Rede:** o core envia e consulta a cada 40 linhas com a porta ligada, e envia antes de esperar a tela e o som.
+- **`link-want`:** porta ligada **e** em uso no quadro: o jogo leu ou escreveu a porta, ou espera uma interrupção dela. Porta só esquecida ligada não conta.
+- **Save state:** recusado com sessão aberta, mesmo antes de o outro chegar. O formato não muda, e os estados abrem nos dois sentidos entre o core com e sem o patch.
+- **SRAM:** um cartucho trava na batalha se quatro bytes da SRAM nunca foram escritos; o upstream os preenche com o cabo ligado, e aqui isso acontece a cada ligação, só se estiverem zerados.
+- **Chamada 109:** o core ainda a pede primeiro. O RetroArch 1.22.2 recusa, e só então a peça comum é usada.
+
+Provado só no PC (`tests/wswan/link_test.c`, pelo `run_tests.sh`): dois cores em dois processos com 0, 2 e 10 ms de ida, nas duas velocidades. Nada rodou nos consoles.
+
 ## Partida no `lume-run` (6.1)
 
 **Entrada.** O `lume-run` abre um jogo como parte de uma partida quando o arquivo de lançamento tem a linha `link=`:
