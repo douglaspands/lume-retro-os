@@ -22,6 +22,7 @@ COMMIT = "75de53a3c851e1e951f09add6b59314cdf06b46b"
 SEED = "usr/share/lume/bios-seed"
 MACHINES = {"MSX2+": "machine-msx2p.ini", "MSX2": "machine-msx2.ini", "MSX": "machine-msx.ini",
             "COL - ColecoVision": "machine-coleco.ini"}
+PATCHES = ["0001-lume-gamepad.patch"]
 
 CBIOS = {
     "MSX - C-BIOS": ["cbios_logo_msx1.rom", "cbios_main_msx1.rom"],
@@ -78,14 +79,30 @@ def test_aport_is_pinned_and_built_for_every_target():
 
 def test_sources_are_pinned_by_their_checksum():
     sums = {n: h for h, n in re.findall(r"^([0-9a-f]{128})  (\S+)$", APKBUILD, re.M)}
-    assert sorted(sums) == sorted([f"libretro-bluemsx-{COMMIT}.tar.gz", *MACHINES.values()])
-    for name in MACHINES.values():
+    local = PATCHES + list(MACHINES.values())
+    assert sorted(sums) == sorted([f"libretro-bluemsx-{COMMIT}.tar.gz", *local])
+    for name in local:
         assert hashlib.sha512((APORT / name).read_bytes()).hexdigest() == sums[name], name
 
 
+def test_the_patches_are_applied_in_order():
+    # abuild applies the patches of source= in its order; their behaviour is tested in C
+    # (tests/bluemsx/pad_test.c, run by tests/bluemsx/run_pad_test.sh in the builder)
+    source = re.search(r'^source="([^"]*)"$', APKBUILD, re.M).group(1).split()
+    assert [s for s in source if s.endswith(".patch")] == PATCHES
+    assert sorted(p.name for p in APORT.glob("*.patch")) == PATCHES
+
+
+def test_the_gamepad_profile_is_in_both_option_lists():
+    # RetroArch reads the v2 list, an older frontend the v1 one
+    patch = (APORT / PATCHES[0]).read_text()
+    assert patch.count('+      "bluemsx_lume_pad",\n') == 2
+    assert patch.count('+      "both"\n') == 2
+
+
 def test_no_bios_file_in_the_repository_folder():
-    assert sorted(p.name for p in APORT.iterdir() if p.suffix != ".patch") == sorted(
-        ["APKBUILD", *MACHINES.values()])
+    assert sorted(p.name for p in APORT.iterdir()) == sorted(
+        ["APKBUILD", *PATCHES, *MACHINES.values()])
 
 
 def test_the_flags_of_the_environment_reach_both_compilers():
