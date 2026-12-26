@@ -1,0 +1,267 @@
+Lume: the same emulation with about 14% less work, for the 32-bit console.
+
+Measured over two games: 607 to 523 and 593 to 512 microseconds a frame on the PC. The pictures, the
+sound and the save states are the same, frame by frame (neogeo-pocket-core 2.4).
+
+- memory: the work RAM, most of the reads, is looked up before the address goes through the cartridge
+  mapping, which it never uses; the Z80 reaches its 4 KB without the way around.
+- timers: until the first timer or the end of the line has something to do, only the clocks move; they
+  are brought up to date before anyone reads or changes a timer, and before a save state.
+- drawing: a row of transparent pixels of a tile draws nothing, and a row ends at its last pixel.
+
+--- a/mednafen/ngp/Z80_interface.c
++++ b/mednafen/ngp/Z80_interface.c
+@@ -24,6 +24,8 @@
+ 
+ #include "../state.h"
+ 
++extern uint8_t CPUExRAM[16384];
++
+ static uint8_t CommByte;
+ static bool Z80Enabled;
+ 
+@@ -88,7 +90,7 @@
+ static uint8_t NGP_z80_readbyte(uint16_t address)
+ {
+    if (address <= 0xFFF)
+-      return loadB(0x7000 + address);
++      return CPUExRAM[0x3000 + address];
+    else if (address == 0x8000)
+          return CommByte;
+    return 0;
+@@ -98,7 +100,7 @@
+ {
+    if (address <= 0x0FFF)
+    {
+-      storeB(0x7000 + address, value);
++      CPUExRAM[0x3000 + address] = value;
+       return;
+    }
+ 
+--- a/mednafen/ngp/gfx.c
++++ b/mednafen/ngp/gfx.c
+@@ -69,6 +69,7 @@
+ {
+    uint16_t *ptr16;
+ 	int index, left, right, highmark, xx;
++	const uint16_t negative = gfx->negative ? 0xffff : 0;
+ 	int x = screenx;
+ 	if (x > 0xf8)
+ 		x -= 256;
+@@ -83,6 +84,10 @@
+    index = *ptr16;
+ #endif
+ 
++	/* lume: a row of transparent pixels draws nothing */
++	if (!index)
++		return;
++
+ 	/* Horizontal Flip */
+ 	if (mirror)
+ 		index = mirrored[(index & 0xff00)>>8] | (mirrored[(index & 0xff)] << 8);
+@@ -99,12 +104,12 @@
+       right = highmark;
+    }
+ 
+-	for (xx = right; xx>=left; --xx,index>>=2)
++	for (xx = right; index && xx>=left; --xx,index>>=2)
+    {
+       uint16_t data16;
+       uint16_t *scan = &cfb_scanline[xx];
+       uint8_t *zbuf = &zbuffer[xx];
+-		if (depth <= *zbuf || (index&3)==0) 
++		if ((index&3)==0 || depth <= *zbuf)
+ 			continue;
+ 		*zbuf = depth;
+ 
+@@ -116,10 +121,7 @@
+ #else
+ 		data16 = *ptr16;
+ #endif
+-		if (gfx->negative)
+-         data16 = ~data16;
+-
+-      *scan = data16;
++      *scan = data16 ^ negative;
+ 	}
+ }
+ 
+--- a/mednafen/ngp/interrupt.c
++++ b/mednafen/ngp/interrupt.c
+@@ -45,6 +45,56 @@
+ static int32_t IntPrio[0xB]; /* 0070-007a */
+ static bool h_int, timer0, timer2;
+ 
++/* lume: how many ticks may pass before a timer or the end of the line has something to do, and
++ * the ticks since the clocks of the four timers were last brought up to date. */
++static uint32_t quiet_ticks, late_ticks;
++
++static void timers_catch_up(void)
++{
++   unsigned i;
++
++   for (i = 0; i < 4; i++)
++      timer_clock[i] += late_ticks;
++   late_ticks  = 0;
++   quiet_ticks = 0;
++}
++
++static uint32_t ticks_until(uint32_t now, uint32_t ticks, uint32_t rate)
++{
++   if (now >= rate)
++      return 0;
++   return (ticks < rate - 1 - now) ? ticks : rate - 1 - now;
++}
++
++static uint32_t find_quiet_ticks(void)
++{
++   static const uint32_t rate_low[4]   = { 0, TIMER_T1_RATE, TIMER_T4_RATE, TIMER_T16_RATE };
++   static const uint32_t rate_low2[4]  = { 0, TIMER_T1_RATE / 2, TIMER_T4_RATE, TIMER_T16_RATE };
++   static const uint32_t rate_high[4]  = { 0, TIMER_T1_RATE, TIMER_T16_RATE, TIMER_T256_RATE };
++   uint32_t rate[4];
++   uint32_t ticks = ticks_until(timer_hint, 0xffffffff, TIMER_HINT_RATE);
++   unsigned i;
++
++   /* The next call has these to clear, or to use */
++   if (timer0 || timer2 || (h_int && (TRUN & 1) && !(T01MOD & 3)))
++      return 0;
++
++   rate[0] = rate_low[T01MOD & 3];
++   rate[1] = rate_high[(T01MOD >> 2) & 3];
++   rate[2] = rate_low2[T23MOD & 3];
++   rate[3] = rate_high[(T23MOD >> 2) & 3];
++   for (i = 0; i < 4; i++)
++   {
++      if (!(TRUN & (1 << i)))
++         continue;
++      if (timer_threshold[i] && timer[i] >= timer_threshold[i])
++         return 0;
++      if (rate[i])
++         ticks = ticks_until(timer_clock[i], ticks, rate[i]);
++   }
++   return ticks;
++}
++
+ /* The way interrupt processing is set up is still written towards BIOS HLE emulation, which assumes
+  * that the interrupt handler will immediately call DI, clear the interrupt latch(so the interrupt won't happen again when interrupts are re-enabled),
+  * and then call the game's interrupt handler.
+@@ -260,8 +310,29 @@
+ 
+ extern int32_t ngpc_soundTS;
+ 
++static bool run_timers(void *data, int cputicks);
++
+ bool updateTimers(void *data, int cputicks)
+ {
++   bool ret;
++
++   if ((uint32_t)cputicks <= quiet_ticks)
++   {
++      quiet_ticks  -= cputicks;
++      late_ticks   += cputicks;
++      ngpc_soundTS += cputicks;
++      timer_hint   += cputicks;
++      return false;
++   }
++
++   timers_catch_up();
++   ret         = run_timers(data, cputicks);
++   quiet_ticks = find_quiet_ticks();
++   return ret;
++}
++
++static bool run_timers(void *data, int cputicks)
++{
+    bool ret = false;
+ 
+    ngpc_soundTS += cputicks;
+@@ -484,6 +555,7 @@
+ void reset_timers(void)
+ {
+    timer_hint = 0;
++   late_ticks = quiet_ticks = 0;
+ 
+    memset(timer, 0, sizeof(timer));
+    memset(timer_clock, 0, sizeof(timer_clock));
+@@ -495,6 +567,7 @@
+ 
+ void reset_int(void)
+ {
++   timers_catch_up();
+    TRUN = 0;
+    T01MOD = 0;
+    T23MOD = 0;
+@@ -510,6 +583,7 @@
+ 
+ void timer_write8(uint32_t address, uint8_t data)
+ {
++   timers_catch_up();
+    switch(address)
+    {
+       case 0x20:
+@@ -584,6 +658,8 @@
+       { &(timer2), 1, MDFNSTATE_RLSB | MDFNSTATE_BOOL, "timer2" },
+       { 0, 0, 0, 0 }
+    };
++
++   timers_catch_up();
+    if(!MDFNSS_StateAction(data, load, data_only, StateRegs, "INTT", false))
+       return 0;
+ 
+--- a/mednafen/ngp/mem.c
++++ b/mednafen/ngp/mem.c
+@@ -209,6 +209,10 @@
+    if(FastReadMap[address >> 16])
+       return(FastReadMap[address >> 16][address]);
+ 
++   /* The work RAM before the rest: it is most of the reads, and never the cartridge */
++   if(address >= 0x4000 && address <= 0x7fff)
++      return(*(uint8_t *)(CPUExRAM + address - 0x4000));
++
+    ptr = (uint8_t*)translate_address_read(address);
+ 
+    if (ptr)
+@@ -217,9 +221,6 @@
+    if(address >= 0x8000 && address <= 0xbfff)
+       return(ngpgfx_read8(NGPGfx, address));
+ 
+-   if(address >= 0x4000 && address <= 0x7fff)
+-      return(*(uint8_t *)(CPUExRAM + address - 0x4000));
+-
+    if(address >= 0x70 && address <= 0x7F)
+       return(int_read8(address));
+ 
+@@ -263,6 +264,16 @@
+ #endif
+    }
+ 
++   if(address >= 0x4000 && address <= 0x7fff)
++   {
++      uint16_t *ptr16 = (uint16_t *)(CPUExRAM + address - 0x4000);
++#ifdef MSB_FIRST
++      return LoadU16_RBO(ptr16);
++#else
++      return *ptr16;
++#endif
++   }
++
+    ptr = (uint16_t*)translate_address_read(address);
+    if(ptr)
+    {
+@@ -276,16 +287,6 @@
+    if(address >= 0x8000 && address <= 0xbfff)
+       return(ngpgfx_read16(NGPGfx, address));
+ 
+-   if(address >= 0x4000 && address <= 0x7fff)
+-   {
+-      uint16_t *ptr16 = (uint16_t *)(CPUExRAM + address - 0x4000);
+-#ifdef MSB_FIRST
+-      return LoadU16_RBO(ptr16);
+-#else
+-      return *ptr16;
+-#endif
+-   }
+-
+    if(address == 0x50)
+       return SC0BUF;
+ 

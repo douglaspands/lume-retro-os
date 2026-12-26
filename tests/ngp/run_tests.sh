@@ -1,7 +1,7 @@
 #!/bin/sh
 # neogeo-pocket-core 1.1, 1.2 and 4.2: build the pinned Beetle NeoPop source, with the Lume patches,
 # with the build() of the aport, check that the CPU flags of the environment reach the compiler
-# lines and then run tests/ngp/load_test.c, flash_test.c and link_test.c. Run inside the builder image, with the
+# lines and then run tests/ngp/load_test.c, flash_test.c, link_test.c and speed_test.c. Run inside the builder image, with the
 # repository at /repo; the pinned tarball comes from .cache/distfiles or from TARBALL:
 #   podman run --rm --network=none -v "$PWD":/repo:ro,z localhost/lume-builder:3.25-x86_64 \
 #     sh /repo/tests/ngp/run_tests.sh
@@ -82,7 +82,12 @@ build_other upstream test "$work/pristine" "$APORT"/*.patch
 build_other before test "$work/before" "$APORT"/0002-*.patch
 build_other version other "$src"
 
-for t in load_test flash_test link_test; do
+speed_patch=$APORT/0005-lume-speed.patch
+cp -a "$src" "$work/slow"
+patch -s -R -F0 -d "$work/slow" -p1 < "$speed_patch"
+build_other slow test "$work/slow" "$speed_patch"
+
+for t in load_test flash_test link_test speed_test; do
 	gcc -std=gnu99 -O1 -g -Wall -Wextra -rdynamic -I"$src/libretro-common/include" \
 		-o "$work/$t" "$REPO/tests/ngp/$t.c"
 done
@@ -94,3 +99,11 @@ mkdir "$work/link"
 "$work/link_test" "$src/mednafen_ngp_libretro.so" "$work/version-core/mednafen_ngp_libretro.so" \
 	"$work/before-core/mednafen_ngp_libretro.so" "$work/link" 2> "$work/link.log" ||
 	{ cat "$work/link.log"; exit 1; }
+
+# The speed patch changes only the time: the same pictures, sound and states, from many random moments.
+for seed in 1 2; do
+	"$work/speed_test" "$src/mednafen_ngp_libretro.so" "$work/fast.$seed" "$seed"
+	"$work/speed_test" "$work/slow-core/mednafen_ngp_libretro.so" "$work/slow.$seed" "$seed"
+	cmp "$work/fast.$seed" "$work/slow.$seed"
+	echo "ok   the speed patch: seed $seed, $(od -An -v -tx8 -w8 "$work/slow.$seed" | sort -u | wc -l) different frames, the same with and without it"
+done

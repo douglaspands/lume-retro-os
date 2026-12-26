@@ -15,6 +15,7 @@ da `msx-core` com a 4.1 dela concluída.
 | 1.1 | — | — | AG | sonnet | 1 |
 | 2.1 | — | — | AG | sonnet | 1 |
 | 2.2 | 2.1 | — | PR | — | 5 |
+| 2.4 | 1.3 | — | PR | — | 6 |
 | 4.1 | — | — | AG | opus | 1 |
 | 5.1 | — | — | AG | opus | 1 |
 | 1.2 | 1.1 | — | AG | opus | 2 |
@@ -67,6 +68,7 @@ Janelas de aparelho:
 - [x] 2.1 Sistema `ngp` (D2, D9): `systems.json`, `LEIA-ME.txt`, `testdata.py` com jogos livres de fonte e licença anotadas, cor nos temas `lume` e `lume-marcas`, no protótipo e em `docs/lume-launcher/design-das-telas.md`, `docs/CATALOG.md` com o mapa dos botões e nota na P-24. Verificação: testes do catálogo, do `leiame` e de contraste passam (os que pedem o pacote do core passam na 1.3).
 - [ ] 2.2 Separar o Neo Geo Pocket Color num sistema próprio, `ngpc` (D2, pedido do usuário em 2026-12-26): catálogo, cor nos temas e no protótipo, `LEIA-ME.txt`, documentação e roteiros de teste. Verificação: testes do catálogo, do `leiame`, das cores e da `lume-core` passam, e os dois sistemas aparecem no Dock dos dois consoles, cada um com a sua lista.
 - [ ] 2.3 Tela lenta dos portáteis (D11, pedido do usuário em 2026-12-26): patch `0003-lume-lcd-ghosting.patch` no `mednafen_ngp` e no `mednafen_wswan`, com a opção ligada de fábrica. Verificação: `tests/lcd/run_tests.sh` passa (cada imagem é a metade do quadro anterior, também no quadro que o modo de 60 Hz não mostra; desligada, a imagem é a do core), os testes dos dois cores seguem passando, os jogos seguem em velocidade cheia nos dois consoles e o usuário confere a imagem.
+- [ ] 2.4 Velocidade no GA36 (pedido do usuário em 2026-12-26): patch `0005-lume-speed.patch`, com menos trabalho na memória, nos temporizadores e no desenho. Verificação: `tests/ngp/speed_test.c`, que parte de 400 estados sorteados por semente, dá a mesma imagem, som e estado com e sem o patch; no GA36 o clock médio cai, com velocidade cheia.
 
 ## 3. Build e medição
 
