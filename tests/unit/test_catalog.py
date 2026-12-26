@@ -265,7 +265,7 @@ def test_msx_bios_by_game_type():
 
 def test_other_systems_bios_have_no_new_field():
     for s in CAT["systems"]:
-        if s["id"] != "msx":
+        if s["id"] not in ("msx", "colecovision"):
             for b in s["bios"]:
                 assert set(b) == {"files", "required", "note"}, s["id"]
 
