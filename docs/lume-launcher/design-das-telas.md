@@ -1516,6 +1516,15 @@ Google Chrome headless pelo protocolo DevTools (script de apoio fora do git, `ca
 | Nome da tecla em foco | 22,4 px, peso 700 | `accent` |
 | Texto da confirmação | 17 px (o das folhas do menu) | `muted` |
 
+**A tela real (tarefa 5.3, 2026-12-26)** segue estas medidas (testes de régua no `lume-menu/src/keys.rs`) e difere do protótipo em:
+
+- **Partida entre dois consoles:** a linha não aparece. Ali o menu é desenhado pelo RetroArch, que não sabe desenhar estas telas. O mapa escolhido antes vale na partida.
+- **Jogo em `.7z`:** a linha não aparece. O core dá ao jogo o código do arquivo de dentro, que o menu não conhece, e a escolha se perderia.
+- **A troca vale na hora:** o arquivo é gravado a cada A ou X, não ao fechar a tela.
+- **Confirmação:** usa a folha que o menu já tem, cerca de 7 px mais alta.
+- **Fonte e tema:** Roboto (a tecla trocada em negrito, sem o peso 600) e a paleta única do menu do Fn, sem os quatro temas.
+- **Avisos que o protótipo não tinha:** a troca não gravada (cartão cheio ou só de leitura) e "Não foi possível ler o jogo".
+
 Menor contraste dos textos do painel: 6,29 em `lume` e `lume-marcas`, 7,19 no Material escuro, 5,26 no Material claro; anel, traço e barra de rolagem, 5,26 ou mais. **Fora desta tarefa, já era assim em todo o menu do Fn:** no Material claro as dicas do rodapé ficam escuras sobre o jogo escurecido, difíceis de ler, e nos dois Material o fundo da linha em foco se distingue pouco do painel.
 
 | Aprovação do usuário | **pendente** |
