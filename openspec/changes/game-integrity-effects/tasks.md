@@ -45,7 +45,7 @@ Janelas de aparelho:
 
 ## 1. Medição
 
-- [ ] 1.1 Medidor no PC em `tests/effects/` (D5): alternância entre quadros, pontos alternados na linha e modo de 512 colunas, provado com imagens geradas de resultado conhecido; depois, a medição do NES, do Super Nintendo e do Mega Drive com o conjunto de teste, agregada por sistema em `docs/tuning/screen-effects.md`. Verificação: os testes do medidor passam, o relatório traz a parte dos jogos que usa cada truque e nenhum nome de jogo ou caminho aparece nele.
+- [x] 1.1 Medidor no PC em `tests/effects/` (D5): alternância entre quadros, pontos alternados na linha e modo de 512 colunas, provado com imagens geradas de resultado conhecido; depois, a medição do NES, do Super Nintendo e do Mega Drive com o conjunto de teste, agregada por sistema em `docs/tuning/screen-effects.md`. Verificação: os testes do medidor passam, o relatório traz a parte dos jogos que usa cada truque e nenhum nome de jogo ou caminho aparece nele.
 
 ## 2. Efeitos
 
@@ -60,5 +60,5 @@ Janelas de aparelho:
 
 ## 4. Usuário
 
-- [ ] 4.1 Decisão do NES e do Super Nintendo (D6) com o número da 1.1 e fotos do antes e do depois. Verificação: a resposta fica no `design.md`; se for sim, as tarefas de implementação entram neste arquivo antes da 3.1.
+- [x] 4.1 Decisão do NES e do Super Nintendo (D6) com o número da 1.1 e fotos do antes e do depois. Verificação: a resposta fica no `design.md`; se for sim, as tarefas de implementação entram neste arquivo antes da 3.1.
 - [ ] 4.2 O usuário confere a imagem nos dois consoles, escolhe a mistura do Game Gear e aprova ou desliga cada efeito. Verificação: as escolhas estão nas opções de fábrica e as fotos com jogos foram apagadas.

@@ -93,6 +93,10 @@ O NES pisca tanto por escolha do jogo quanto pelo limite de sprites por linha, e
 a mistura pode deixar rastro. A medição mostra o antes e o depois; sem a decisão do usuário nada muda
 nesses dois. Se ele aprovar, a implementação entra como tarefas novas.
 
+**Decisão do usuário (2026-12-26): nenhum filtro nos dois.** No NES, 6,0% dos quadros de jogo alternam, quase
+sempre por invencibilidade ou revezamento de sprites, e a mistura dá contorno duplo na rolagem. No Super
+Nintendo, nenhum quadro de jogo da amostra usou as 512 colunas, e o core já mistura o "pseudo 512".
+
 ### D7. Partida a dois e save state
 O efeito trabalha numa cópia da imagem e nunca escreve na memória do jogo. No Game Gear o filtro lê o buffer
 de imagem, que não entra no estado; o teste confere que o estado é igual com e sem o efeito.
@@ -122,5 +126,4 @@ apagar o que o usuário mudou. Para voltar atrás, a opção desligada devolve a
 
 ## Open Questions
 
-Nenhuma que mude o que será feito. O valor da mistura do Game Gear (D2) e o destino do NES e do Super
-Nintendo (D6) são decididos pelo usuário com as fotos, dentro das tarefas.
+Nenhuma que mude o que será feito. O valor da mistura do Game Gear (D2) é decidido pelo usuário na 4.2.
