@@ -1,0 +1,20 @@
+# The WonderSwan build of the image (wonderswan-core D5, task 3.2): mednafen_wswan_lume (the
+# default, CPU flags of each console, the A runs) against mednafen_wswan (upstream build) and
+# mednafen_wswan_lto_lume (CPU flags and link-time optimization), as A, B, A per game, on the first
+# games of the `wonderswan` folder (position in the launcher's grid order). The two that are not
+# in the image are copied into the console's RAM layer for the test. No game names nor paths.
+# Run: .venv/bin/python tests/device/tuning_ab.py wswan-cores --console ga36 [--dry-run]
+#      [--warmup 30] [--measure 60]
+description = "mednafen_wswan_lume against mednafen_wswan and mednafen_wswan_lto_lume"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "mednafen_wswan_lume"
+system = "wonderswan"
+positions = [1, 2, 3, 4]
+
+[[core.variant]]
+core = "mednafen_wswan"
+
+[[core.variant]]
+core = "mednafen_wswan_lto_lume"

@@ -258,6 +258,8 @@ CORES = (
     "libretro-prboom",
     # MSX and ColecoVision (msx-core)
     "libretro-bluemsx",
+    # WonderSwan and WonderSwan Color (wonderswan-core)
+    "libretro-mednafen-wswan",
 )
 
 VARIANTS = tuple(Variant(c) for c in CORES) + (
@@ -321,6 +323,9 @@ ADOPTED = (
     # consoles; the LTO one asks for the lowest clock (GA36: 636 MHz against 654 of _lume and
     # 659 of upstream, R36S: 775 against 782 and 773)
     "libretro-bluemsx-lto-lume",
+    # WonderSwan (wonderswan-core D5): the only core of the system until the A/B of the three
+    # builds (task 3.2) decides
+    "libretro-mednafen-wswan-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the
