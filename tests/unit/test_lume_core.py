@@ -213,6 +213,7 @@ ADDED_AFTER_MOVE = {
     "etc/udev/rules.d/92-lume-bluetooth.rules",
     # the arcade titles by romset (lume-games)
     "usr/share/lume/arcade-titles.tsv",
+    "usr/share/lume/bluemsx-keys.txt",  # msx-core 5.4: the ready-made button maps
 }
 
 # files of the base commit removed on purpose after the move
