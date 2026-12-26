@@ -21,7 +21,7 @@ não divide a janela com as provas dele.
 | 4.1 | 1.1 | USUARIO | PR | — | 2 |
 | 4.2 | 3.2 | GA36, R36S, USUARIO | PR | — | 5 |
 
-Modelos: propostos, aguardando aprovação do usuário.
+Modelos aprovados pelo usuário em 2026-12-26.
 
 ```
 1.1 (medição) ─┬─> 2.3 (Mega Drive, Sega CD, 32X) ─┐
