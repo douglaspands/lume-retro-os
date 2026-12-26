@@ -63,6 +63,30 @@ check "deleted file: copied again" '[ "$(cat "$BIOS/PPSSPP/flash0/font/ltn0.pgf"
 check "changed file: kept" '[ "$(cat "$BIOS/PPSSPP/flash0/font/jpn0.pgf")" = "user font" ]'
 check "deleted file: logs one copy" 'grep -q "bios: 1 factory files copied" "$W/run3.out"'
 
+# msx-core 1.1: the tree of the blueMSX core, folders with spaces and "+" in the name; the
+# user's own config.ini and original BIOS files stay
+BIOS_SEED="$W/seed-msx"
+M="$BIOS/Machines"
+mkdir -p "$BIOS_SEED/Machines/MSX2+ - C-BIOS" "$BIOS_SEED/Machines/MSX2+" "$BIOS_SEED/Machines/MSX2" \
+	"$BIOS_SEED/Databases" "$M/MSX2+" "$M/Shared Roms"
+echo main > "$BIOS_SEED/Machines/MSX2+ - C-BIOS/cbios_main_msx2+.rom"
+echo license > "$BIOS_SEED/Machines/MSX2+ - C-BIOS/cbios.txt"
+echo lume2p > "$BIOS_SEED/Machines/MSX2+/config.ini"
+echo lume2 > "$BIOS_SEED/Machines/MSX2/config.ini"
+echo db > "$BIOS_SEED/Databases/msxromdb.xml"
+echo "user machine" > "$M/MSX2+/config.ini"
+echo "user bios" > "$M/Shared Roms/MSX2P.rom"
+echo "user loose bios" > "$BIOS/MSX2P.rom"
+seed_bios > "$W/msx1.out" 2>&1
+check "msx: folders with spaces and + seeded" '[ "$(cat "$M/MSX2+ - C-BIOS/cbios_main_msx2+.rom")" = main ] && [ "$(cat "$M/MSX2+ - C-BIOS/cbios.txt")" = license ] && [ "$(cat "$M/MSX2/config.ini")" = lume2 ] && [ "$(cat "$BIOS/Databases/msxromdb.xml")" = db ]'
+check "msx: the user's machine file is not overwritten" '[ "$(cat "$M/MSX2+/config.ini")" = "user machine" ]'
+check "msx: the user's BIOS files are kept" '[ "$(cat "$M/Shared Roms/MSX2P.rom")" = "user bios" ] && [ "$(cat "$BIOS/MSX2P.rom")" = "user loose bios" ]'
+check "msx: logs the four files" 'grep -q "bios: 4 factory files copied to $BIOS" "$W/msx1.out"'
+snapshot > "$W/sum3"
+seed_bios > "$W/msx2.out" 2>&1
+snapshot > "$W/sum4"
+check "msx: second run changes and logs nothing" 'cmp -s "$W/sum3" "$W/sum4" && [ ! -s "$W/msx2.out" ]'
+
 # no seed folder (an image without these cores): nothing happens
 BIOS_SEED="$W/none"
 seed_bios > "$W/run4.out" 2>&1
