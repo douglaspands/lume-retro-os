@@ -1410,4 +1410,48 @@ Na `lume-ui` as folhas seguem a régua aprovada da 5.1 (`draw_link_body`: 448 de
 | Aprovação do usuário | **pendente** |
 | :--- | :--- |
 
+## Faltam arquivos do MSX (change `msx-core`, tarefa 2.3, D6)
+
+Folha que aparece **no lugar do jogo** quando o usuário abre um disquete (`.dsk`, `.m3u`) ou uma fita (`.cas`) de MSX sem a BIOS original em `bios/`. Cartucho nunca a mostra, porque abre com a C-BIOS. Qualquer geração completa basta para abrir o jogo; a folha pede um conjunto só, o do MSX2+: `MSX2P.rom` e `MSX2PEXT.rom`, mais `PANASONICDISK.rom` no disquete. Lista **só o que falta**; com um arquivo só, o título e o texto ficam no singular.
+
+É a folha de aviso do `lume-link` (`.sbody.lk.warn`, a de `link-sem-jogo-bios`) com a lista entre o texto e o OK. Um só botão, OK, já com o foco: A ou B fecham e voltam ao mesmo jogo na lista. As dicas são as da lista, escurecidas atrás da folha, como nas outras folhas (ordem Y, X, B, A).
+
+Código: `src/bios.js`, `link.css`, chaves `ms*` do `i18n.js`. Telas: `index.html?tela=msx-bios` (disquete, faltam os três), `msx-bios-fita` (faltam dois), `msx-bios-um` (disquete, falta só o do disco); na `revisao.html`, o grupo "msx-core 2.3". As três usam dados de demonstração com um sistema `msx` de exemplo criado só ali: na lista, o 1º jogo é disquete, o 2º é fita e o 3º é cartucho, que abre.
+
+| Chave | pt | en | es |
+| :--- | :--- | :--- | :--- |
+| `msT` | Faltam arquivos do MSX | MSX files are missing | Faltan archivos del MSX |
+| `msT1` | Falta um arquivo do MSX | An MSX file is missing | Falta un archivo del MSX |
+| `msDisk` | Jogos em disquete precisam da BIOS original. | Disk games need the original BIOS. | Los juegos en disquete necesitan la BIOS original. |
+| `msTape` | Jogos em fita precisam da BIOS original. | Tape games need the original BIOS. | Los juegos en cinta necesitan la BIOS original. |
+| `msCopy` | Copie estes arquivos para a pasta **bios/** do cartão: | Copy these files to the **bios/** folder of the card: | Copia estos archivos en la carpeta **bios/** de la tarjeta: |
+| `msCopy1` | Copie este arquivo para a pasta **bios/** do cartão: | Copy this file to the **bios/** folder of the card: | Copia este archivo en la carpeta **bios/** de la tarjeta: |
+| `msOk` | OK | OK | OK |
+
+O texto é `msDisk` ou `msTape`, um espaço e `msCopy` ou `msCopy1`, num parágrafo só.
+
+### Régua a 640x480 (2026-12-26)
+
+Google Chrome headless pelo protocolo DevTools (script de apoio fora do git, `cache/tmp/msx-sheet/ruler.mjs`), escala 1, retângulos do DOM relativos ao `#stage`: 3 telas × 4 temas × 3 idiomas = 36 telas, nenhum erro de script, nenhum texto cortado, nada fora da folha. Os retângulos são iguais nos quatro temas e nos três idiomas (o texto sempre ocupa 3 linhas). Valores em px: x; y; largura × altura.
+
+| Elemento | `msx-bios` | `msx-bios-fita` | `msx-bios-um` |
+| :--- | :--- | :--- | :--- |
+| Folha | 96; 84,3; 448 × 311,4 | 96; 99,4; 448 × 281,2 | 96; 114,5; 448 × 251,0 |
+| Título, 1 linha | 110,4; 98,7; 419,2 × 32,2 | y 113,8 | y 128,9 |
+| Texto, 3 linhas | 110,4; 137,6; 419,2 × 90,7 | y 152,7 | y 167,8 |
+| Arquivos, 30,2 cada | y 235,0, 265,2 e 295,5 | y 250,1 e 280,3 | y 265,2 |
+| OK (foco) | 110,4; 339,1; 419,2 × 42,2 | y 324,0 | y 308,9 |
+
+| Elemento | Fonte | Cor |
+| :--- | :--- | :--- |
+| Título | 28 px (1,75 em), peso 600, linha 1,15 | vermelho de aviso: `#f0503f` a 70% com `fg` |
+| Texto | 22,4 px (1,4 em), linha 1,35 | `muted`; "bios/" em `fg`, peso 600, sem quebrar |
+| Arquivos | 22,4 px, peso 600, linha 1,35; nome a 22,4 px da borda do texto (x 132,8) | `fg`; marcador "•" em `accent`, a 4,5 px da borda (x 114,9) |
+| OK | 20 px (1,25 em) | `sel_fg` sobre `sel_bg` |
+
+Espaços verticais: 14,4 de margem da folha; 6,7 entre título e texto; 6,7 entre texto e lista; 13,4 entre lista e OK.
+
+| Aprovação do usuário | **pendente** |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)
