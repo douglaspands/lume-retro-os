@@ -243,6 +243,12 @@ A só no joystick) e `keyboard` (a direção e o A só nas teclas, e o B no Grap
 | Analógico direito: cima, baixo, esquerda, direita | 7, 8, 9, 0 |
 | L3, R3 | botões 3 e 4 do Super Action Controller |
 
+**Mapas prontos por jogo** (`msx-core` D11): `/usr/share/lume/bluemsx-keys.txt` traz mapas de jogos
+conhecidos de MSX, MSX2 e ColecoVision. Cada entrada tem o título, a fonte pública (manual ou guia),
+uma ou mais seções `[sha1:<hash>]` (os hashes vêm das bases de jogos do próprio blueMSX) e linhas
+`botão = tecla` só para o que muda em relação ao padrão. Sem linhas, o jogo usa o padrão; sem
+fonte, também, e a entrada diz isso. `tests/unit/test_bluemsx_keys.py` valida o formato.
+
 - **WonderSwan** (`wonderswan-core`; pedido do usuário, 2026-12-26): `wonderswan` ("WonderSwan",
   `WS`; `.ws`, `.wsc`, `.zip`, `.7z`), um sistema só para o WonderSwan e o WonderSwan Color, nos
   dois consoles, sem `screen_aspect` (é um portátil). Core `mednafen_wswan_lume`, do aport local
