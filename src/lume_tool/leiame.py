@@ -142,6 +142,10 @@ def render(cat: dict | None = None) -> str:
             # wonderswan-core D2, D3: one folder for both models, no BIOS, a screen that turns
             out.append("  Uma pasta só para o WonderSwan e o WonderSwan Color. Não precisa de BIOS.\n"
                        "  Há jogos deitados e em pé: o Select gira a tela.\n")
+        if s["id"] == "ngp":
+            # neogeo-pocket-core D2, D9: one folder for both models, no BIOS, Start is Option
+            out.append("  Uma pasta só para o Neo Geo Pocket e o Neo Geo Pocket Color. Não precisa de\n"
+                       "  BIOS. Os botões A e B são os do console, e o Start é o Option.\n")
         if s["id"] == "love":
             out.append("  Jogos LÖVE (11.5) em arquivo .love. Fn+Start fecha o jogo.\n")
         if s["id"] == "ports":

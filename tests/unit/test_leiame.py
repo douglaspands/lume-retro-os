@@ -124,6 +124,16 @@ def test_wonderswan_in_leiame():
     assert "o Select gira a tela" in ws and "BIOS (" not in ws
 
 
+def test_neo_geo_pocket_in_leiame():
+    # neogeo-pocket-core D2, D9: one folder for both models, no BIOS, Start is Option
+    text = leiame.render()
+    assert ("Neo Geo Pocket\n  pasta:      roms/ngp/\n"
+            "  extensões:  .ngp, .ngc, .ngpc, .npc, .zip, .7z\n") in text
+    ngp = _section(text, "ngp")
+    assert "Neo Geo Pocket Color" in ngp and "Não precisa de\n  BIOS" in ngp
+    assert "o Start é o Option" in ngp and "BIOS (" not in ngp
+
+
 def test_factory_reset_explained():
     assert "Apague esta pasta" in leiame.render()
 

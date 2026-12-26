@@ -883,6 +883,20 @@ mod tests {
     }
 
     #[test]
+    fn neo_geo_pocket_is_one_handheld_system_with_no_bios() {
+        let cat = image_catalog();
+        let ngp = cat.system("ngp").unwrap();
+        assert_eq!((ngp.name.as_str(), ngp.abbr.as_str()), ("Neo Geo Pocket", "NGP"));
+        assert_eq!(ngp.extensions, ["ngp", "ngc", "ngpc", "npc", "zip", "7z"]);
+        assert!(ngp.accepts("Game.ngp") && ngp.accepts("game.NGC") && ngp.accepts("game.zip"));
+        assert_eq!(ngp.screen_aspect(), None);
+        for arch in ["armv7", "aarch64"] {
+            assert_eq!(ngp.emulators(arch), vec![Emulator::libretro("mednafen_ngp_lume")]);
+        }
+        assert!(ngp.bios.is_empty() && ngp.folder_bios.is_empty());
+    }
+
+    #[test]
     fn colecovision_runs_on_the_msx_core_and_takes_one_bios_for_every_game() {
         let cat = image_catalog();
         let col = cat.system("colecovision").unwrap();
