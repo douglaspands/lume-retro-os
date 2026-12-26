@@ -348,6 +348,7 @@
     {
       "id": "msx",
       "screen_aspect": "4:3",
+      "key_map": "msx",
       "name": "MSX",
       "abbr": "MSX",
       "extensions": ["rom", "mx1", "dsk", "cas", "m3u", "zip", "7z"],
@@ -380,6 +381,7 @@
     {
       "id": "msx2",
       "screen_aspect": "4:3",
+      "key_map": "msx",
       "name": "MSX2",
       "abbr": "MSX2",
       "extensions": ["rom", "mx2", "dsk", "cas", "m3u", "zip", "7z"],
@@ -408,6 +410,7 @@
     {
       "id": "colecovision",
       "screen_aspect": "4:3",
+      "key_map": "colecovision",
       "name": "ColecoVision",
       "abbr": "COL",
       "extensions": ["col", "zip", "7z"],
