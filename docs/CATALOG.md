@@ -122,6 +122,13 @@ Regras:
   RetroPad (o rotulado B no GA36 e no R36S) para o disparo (`A` é o segundo disparo, só do
   controle de Mega Drive); L/R e L2/R2 são as chaves de dificuldade e L3/R3 as de cor e
   preto-e-branco. Nenhuma autoconfiguração nem remapeamento é necessário.
+  **Fósforo da TV** (`game-integrity-effects` D3, patch `0001-lume-auto-phosphor`): a opção
+  `stella_phosphor` do core já vem em `auto`. O jogo marcado na tabela do Stella tem o efeito desde
+  o começo; nos outros, o core o liga sozinho enquanto um sprite alterna de lugar, ou o
+  cenário de desenho, entre os quadros, e desliga quando para. `on` e `off` forçam. A detecção não
+  vê o sprite que pisca ou troca de desenho no mesmo lugar, nem os mísseis: nesses jogos, use `on`. O efeito
+  não entra no save state nem no som. Teste no PC: `tests/stella/run_tests.sh`; falta a prova nos
+  consoles.
 - **Nintendo 64 e PSP** (`psp-n64-portmaster` D1 e D2; decisões do usuário, 2026-12-02): `n64`
   ("Nintendo 64", `N64`, `.z64`, `.n64`, `.v64`, `.zip`; `screen_aspect` `4:3`) usa o
   `parallel_n64_lume`, com o renderizador Rice nas opções de fábrica
