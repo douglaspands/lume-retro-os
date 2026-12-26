@@ -108,7 +108,10 @@ firme) e da medição de FPS (D8). *Alternativa:* média dos quatro últimos qua
 ### D10. Procurar o mesmo truque nos outros sistemas (usuário, 2026-12-26)
 "Se tiver mais filtros nesse cenario eu quero que eles sejam simulados." O medidor da 1.1 roda também nos
 sistemas que ainda não foram olhados: arcade (CPS1, CPS2, Neo Geo), PC Engine, Master System e PlayStation. Só
-entra filtro onde a medição mostrar o truque. O NES e o Super Nintendo seguem como na D6.
+entra filtro onde a medição mostrar o truque. A busca não é só de transparência: a 1.2 faz também o inventário, por
+sistema da imagem, dos outros efeitos que os jogos criavam contando com a tela da época (cor e degradê por
+pontilhado, borda que a TV escondia, entrelaçamento, cor compensada para tela escura, proporção do ponto), com fonte
+e com o que o core já faz. O resto da imagem continua nítido. O NES e o Super Nintendo seguem como na D6.
 
 ### D7. Partida a dois e save state
 O efeito trabalha numa cópia da imagem e nunca escreve na memória do jogo. No Game Gear o filtro lê o buffer

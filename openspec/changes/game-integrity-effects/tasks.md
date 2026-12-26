@@ -53,7 +53,7 @@ Janelas de aparelho:
 ## 1. Medição
 
 - [x] 1.1 Medidor no PC em `tests/effects/` (D5): alternância entre quadros, pontos alternados na linha e modo de 512 colunas, provado com imagens geradas de resultado conhecido; depois, a medição do NES, do Super Nintendo e do Mega Drive com o conjunto de teste, agregada por sistema em `docs/tuning/screen-effects.md`. Verificação: os testes do medidor passam, o relatório traz a parte dos jogos que usa cada truque e nenhum nome de jogo ou caminho aparece nele.
-- [ ] 1.2 Procurar o mesmo truque nos outros sistemas (D10): CPS1, CPS2, Neo Geo, PC Engine, Master System e PlayStation, só com os jogos mais prováveis, com o medidor da 1.1. Verificação: tabela agregada em `docs/tuning/screen-effects.md` e, por sistema, a indicação de filtro ou não.
+- [ ] 1.2 Procurar o mesmo truque nos outros sistemas (D10): CPS1, CPS2, Neo Geo, PC Engine, Master System e PlayStation, só com os jogos mais prováveis, com o medidor da 1.1; e o inventário, com fontes, dos outros efeitos que dependiam da tela em todos os sistemas da imagem. Verificação: tabela agregada em `docs/tuning/screen-effects.md` e, por sistema, a indicação de filtro ou não.
 
 ## 2. Efeitos
 

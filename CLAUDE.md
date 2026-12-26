@@ -95,6 +95,11 @@ O guardrail (`scripts/guardrail.py`, regras em `policy.toml`) aplica as decisõe
   tela da época nem provar quanto ela misturava: basta mostrar, por fonte ou medição, que os jogos
   usam o truque. Anotar isso no `design.md` da change. O core não ter a opção não prova que os jogos
   não precisavam; se outro sistema tiver o mesmo caso, ele também entra.
+- **Todo efeito desse tipo, não só a transparência** (usuário, 2026-12-26): cor nova formada por pontos
+  alternados, degradê, sombra, objeto que pisca para parecer sólido, sujeira de borda que a TV escondia
+  e o que mais os jogos tiverem usado.
+- **O resto da imagem fica nítido:** o filtro muda só o que o jogo precisava; fora disso, a melhor
+  qualidade que o LCD do console mostra.
 - **Enfeite não entra de fábrica:** linhas de varredura, grade de LCD, tubo curvo, borrão e cor
   envelhecida só como escolha do usuário.
 - Vale para core novo e para os que já estão na imagem. O efeito é provado no PC pixel a pixel e
