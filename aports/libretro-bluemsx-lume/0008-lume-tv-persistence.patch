@@ -1,10 +1,10 @@
 Lume: bluemsx_tv_persistence, the tube TV (each picture is half of the frame before it)
 
 diff --git a/libretro.c b/libretro.c
-index 65fa5fd..018949a 100644
+index d9eb3b8..4fc727f 100644
 --- a/libretro.c
 +++ b/libretro.c
-@@ -61,6 +61,10 @@ static Video* video;
+@@ -63,6 +63,10 @@ static Video* video;
  static Mixer* mixer;
  
  static uint16_t* image_buffer;
@@ -15,7 +15,7 @@ index 65fa5fd..018949a 100644
  static unsigned image_buffer_base_width;
  static unsigned image_buffer_current_width;
  static unsigned image_buffer_height;
-@@ -1156,6 +1160,13 @@ static void check_variables(bool can_change_machine_type)
+@@ -1180,6 +1184,13 @@ static void check_variables(bool can_change_machine_type)
           geometry_update = true;
     }
  
@@ -29,7 +29,7 @@ index 65fa5fd..018949a 100644
     var.key = "bluemsx_vdp_synctype";
     var.value = NULL;
  
-@@ -1460,6 +1471,7 @@ bool retro_load_game(const struct retro_game_info *info)
+@@ -1500,6 +1511,7 @@ bool retro_load_game(const struct retro_game_info *info)
  
     image_buffer               =  (uint16_t*)malloc(FB_MAX_LINE_WIDTH*FB_MAX_LINES*sizeof(uint16_t));
     image_buffer_base_width    =  272;
@@ -37,39 +37,44 @@ index 65fa5fd..018949a 100644
     image_buffer_current_width =  image_buffer_base_width;
     image_buffer_height        =  240;
     double_width = 0;
-@@ -1741,6 +1753,18 @@ UInt8 archJoystickGetState(int joystickNo)
-          (eventMap[EC_JOY1_BUTTON4] << 7));
- }
+@@ -1822,6 +1834,23 @@ static void osk_take_keys(int *keys)
  
-+/* The rows are 256, 272, 512 or 544 pixels of 16 bits: a multiple of 8 bytes */
-+static void show_picture(const uint16_t *picture, unsigned width, unsigned height, size_t pitch)
+ #include "lume_link_core.c"
+ 
++/* The rows are 256, 272, 512 or 544 pixels of 16 bits: a multiple of 8 bytes.
++ * again: the frame is the one of the last call, already mixed; mixing it with
++ * itself would undo the effect while a match waits for the other console. */
++static void show_frame(bool again, const uint16_t *picture, unsigned width, unsigned height, size_t pitch)
 +{
 +   if (lume_tv_on)
 +   {
-+      picture = (const uint16_t*)lume_tv_mix(picture, width * sizeof(uint16_t), height, pitch,
-+            lume_tv_mask(16));
-+      pitch   = width * sizeof(uint16_t);
++      if (again && lume_tv_row == width * sizeof(uint16_t))
++         picture = (const uint16_t*)lume_tv_shown;
++      else
++         picture = (const uint16_t*)lume_tv_mix(picture, width * sizeof(uint16_t), height, pitch,
++               lume_tv_mask(16));
++      pitch = width * sizeof(uint16_t);
 +   }
 +   video_cb(picture, width, height, pitch);
 +}
 +
- void retro_run(void)
+ /* again: the same picture once more, with the keyboard already in it */
+ static void show_picture(bool again)
  {
-    int i,j;
-@@ -2027,11 +2051,11 @@ void retro_run(void)
+@@ -1846,11 +1875,11 @@ static void show_picture(bool again)
     if (!use_overscan)
     {
        unsigned border = double_width ? 16 : 8; /* Lume: twice the pixels in the 512-pixel modes */
 -      video_cb(image_buffer + border + image_buffer_current_width * (24 - msx2_dif),
-+      show_picture(image_buffer + border + image_buffer_current_width * (24 - msx2_dif),
++      show_frame(again, image_buffer + border + image_buffer_current_width * (24 - msx2_dif),
           image_buffer_current_width - 2 * border, image_buffer_height - 48 + (msx2_dif * 2), image_buffer_current_width * sizeof(uint16_t));
     }
     else
 -      video_cb(image_buffer, image_buffer_current_width, image_buffer_height, image_buffer_current_width * sizeof(uint16_t));
-+      show_picture(image_buffer, image_buffer_current_width, image_buffer_height, image_buffer_current_width * sizeof(uint16_t));
++      show_frame(again, image_buffer, image_buffer_current_width, image_buffer_height, image_buffer_current_width * sizeof(uint16_t));
+ }
  
-    if (overlayTimer >= 0)
-    {
+ void retro_run(void)
 diff --git a/libretro_core_options.h b/libretro_core_options.h
 index ef68335..060a7c6 100644
 --- a/libretro_core_options.h
