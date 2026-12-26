@@ -139,6 +139,15 @@ O roteiro abre os jogos pela posição na lista do launcher, sem saber quais sã
 jogo de licença livre, a escolher conferindo a licença. Os documentos registram só se o roteiro passou:
 nem nomes de jogos, nem contagens, nem resultados por jogo.
 
+### D9. O MSX no tema do Lume
+Pedido do usuário (2026-12-26). Os temas `lume` e `lume-marcas` têm uma cor por sistema, e um sistema
+novo sem ela falha no teste; os `material-*` usam as cores gerais e não mudam. Cor proposta: o vermelho
+`#da0b17` do logo colorido do MSX2 no tema do cartão, com branco. Se houver um arquivo oficial da marca
+com o valor, ele vence; se não, o comentário diz de onde a cor veio, como no Doom.
+
+O logo é marca registrada: fica **só no cartão** do usuário, na mesma medida dos outros (640x256, sem
+cortar as margens), nunca no repositório nem na imagem. Sem ele, o Dock mostra a sigla `MSX`.
+
 ## Risks / Trade-offs
 
 - **[Teclado e joystick são jogadores diferentes em alguns jogos]** → no perfil combinado o controle

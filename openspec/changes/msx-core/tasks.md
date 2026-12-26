@@ -25,7 +25,7 @@ Outras changes ativas no branch, que dividem esses recursos: `lume-link`, `relea
 | 4.3 | 4.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S | PR | — | 10 |
 | 4.4 | 4.3 | — | PR | — | 11 |
 
-Modelos: propostos, aguardando aprovação do usuário.
+Modelos aprovados pelo usuário em 2026-12-26.
 
 ```
 1.1 (aport) ─> 1.2 (controle) ─> 1.4 (BIOS, save state) ─> 1.3 (variantes) ─┐
@@ -56,7 +56,7 @@ Janelas de aparelho:
 ## 2. Catálogo, textos e aviso
 
 - [ ] 2.1 Sistema `msx` no `systems.json` (D2) e o campo opcional `extensions` nos itens de `bios` (D6), com leitura e testes no Python e no `lume-core`. Verificação: `test_catalog.py` e `cargo test` do `lume-core` passam, e os outros sistemas são lidos igual a antes.
-- [ ] 2.2 `LEIA-ME.txt` (pasta, extensões, a BIOS original e a reserva, os arquivos de cada geração e que vão em `bios/`), cor do sistema nos dois temas com a fonte e o contraste anotados, `docs/CATALOG.md` com o mapa dos botões e nota na P-24. Verificação: testes do `leiame` e dos temas passam.
+- [ ] 2.2 `LEIA-ME.txt` (pasta, extensões, a BIOS original e a reserva, os arquivos de cada geração e que vão em `bios/`), `docs/CATALOG.md` com o mapa dos botões e nota na P-24. **Tema do Lume (D9, pedido do usuário em 2026-12-26):** `[systems.msx]` nos temas `lume` e `lume-marcas`, com a fonte e o contraste anotados; o mesmo no protótipo (`src/data.js`, `temas/lume.js`, `temas/lume-marcas.js`) e nas tabelas de `docs/lume-launcher/design-das-telas.md`. Verificação: testes do `leiame` e `test_lume_theme_system_colors.py` passam, contraste de pelo menos 3:1 no normal e no foco. O logo no cartão e a foto do Dock ficam na 4.1.
 - [ ] 2.3 Tela "Faltam arquivos do MSX" no protótipo, em pt, en e es, com a lista, a pasta e o OK. Verificação: medida a 640x480 com a régua, e o **usuário aprova a tela**.
 - [ ] 2.4 Aviso no `lume-ui` (D6): confere as BIOS pela extensão antes de abrir, inclusive a de dentro do `.zip`, e fecha de volta no mesmo jogo. Verificação: testes do `lume-ui` com e sem BIOS, para cartucho, disquete, fita e `.zip`; teste de régua contra o protótipo.
 
@@ -68,7 +68,7 @@ Janelas de aparelho:
 
 ## 4. Provas nos consoles
 
-- [ ] 4.1 Prova automática nos dois consoles por um roteiro em `tests/device/`: abrir e fechar, os botões nos três perfis, o teclado na tela, as combinações do Fn, save state pelos atalhos, pelo menu do Fn e pelo launcher (com o tempo de salvar), a BIOS original e a reserva, gravação que volta depois de fechar pelo menu e o aviso de BIOS faltando. Verificação: o roteiro termina sem falha no GA36 e no R36S.
+- [ ] 4.1 Prova automática nos dois consoles por um roteiro em `tests/device/`: abrir e fechar, os botões nos três perfis, o teclado na tela, as combinações do Fn, save state pelos atalhos, pelo menu do Fn e pelo launcher (com o tempo de salvar), a BIOS original e a reserva, gravação que volta depois de fechar pelo menu e o aviso de BIOS faltando. Pôr o logo do MSX no cartão dos dois consoles, como os dos outros sistemas (D9). Verificação: o roteiro termina sem falha no GA36 e no R36S, e fotos do Dock nos quatro temas mostram o MSX legível, no normal e no foco, do tamanho dos vizinhos.
 - [ ] 4.2 Prova do controle com o usuário (D3, D8): pelo menos 20 cartuchos variados, contando quantos começam, jogam e pausam sem teclado na tela nem troca de opção, e quantos abrem só com a C-BIOS. Verificação: pelo menos 90% nos dois consoles; abaixo disso, ajustar o mapa e repetir, ou levar ao usuário o mapa por jogo.
 - [ ] 4.3 Build final com o mapa ajustado e só o build vencedor na imagem, instalado nos dois consoles. Verificação: 5 minutos de um jogo pesado em velocidade cheia em cada console, sem falha de som, e a 4.1 repetida sem falha.
 - [ ] 4.4 Registro: `docs/CATALOG.md`, `docs/tuning/` e a P-24 com o resultado final, só com contagens. Verificação: `openspec validate msx-core` sem erro e nenhum nome de jogo nos arquivos da change.

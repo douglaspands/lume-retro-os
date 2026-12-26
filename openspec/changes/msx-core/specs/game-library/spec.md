@@ -13,6 +13,13 @@ A distro MUST ter o sistema MSX, único para MSX, MSX2 e MSX2+, com a pasta `rom
 - **WHEN** um cartão gravado antes desta versão inicia com a versão nova
 - **THEN** `roms/msx/` passa a existir vazia, o MSX não aparece no launcher e nada das outras pastas muda
 
+### Requirement: MSX no tema do Lume
+O sistema MSX MUST ter cores próprias nos temas coloridos do Lume, com contraste de pelo menos 3:1 no estado normal e no foco. A imagem MUST NOT trazer o logo da marca: sem um logo no cartão, o Dock MUST mostrar a sigla `MSX`.
+
+#### Scenario: MSX no Dock
+- **WHEN** há um jogo em `roms/msx/` e o tema é o `lume` ou o `lume-marcas`
+- **THEN** o MSX aparece no Dock com a cor dele, legível com e sem o foco
+
 ### Requirement: MSX pronto só com os jogos
 Um cartucho de MSX MUST abrir pronto para jogar só com o arquivo do jogo em `roms/msx/`: máquina, tipo de cartucho, controle, imagem e som MUST vir configurados de fábrica, sem o usuário abrir nenhum menu.
 
