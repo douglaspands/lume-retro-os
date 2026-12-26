@@ -766,8 +766,9 @@ static void test_want(const char *folder)
 	ram[GO] = BUSY;
 	frames(2);
 	check(wanted(folder), "used again");
-	stop();
+	core->unload_game();
 	check(!wanted(folder), "closing the game takes it back");
+	core->deinit();
 
 	make_interrupts(0, 0, 10);
 	start();
