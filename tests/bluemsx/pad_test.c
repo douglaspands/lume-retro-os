@@ -282,7 +282,7 @@ static void check_texts(const char *name, const struct text *want, unsigned coun
 /* the hardware matrix of the MSX (international), and the joystick ports as rows 11 and 12 */
 static const struct { const char *name; int row, bit; } lines[] = {
 	{ "1", 0, 1 }, { "M", 4, 2 }, { "N", 4, 3 }, { "Q", 4, 6 }, { "GRAPH", 6, 2 }, { "F1", 6, 5 },
-	{ "F5", 7, 1 }, { "ESC", 7, 2 }, { "ENTER", 7, 7 }, { "SPACE", 8, 0 }, { "LEFT", 8, 4 },
+	{ "F2", 6, 6 }, { "F3", 6, 7 }, { "F4", 7, 0 }, { "F5", 7, 1 }, { "ESC", 7, 2 }, { "ENTER", 7, 7 }, { "SPACE", 8, 0 }, { "LEFT", 8, 4 },
 	{ "UP", 8, 5 }, { "DOWN", 8, 6 }, { "RIGHT", 8, 7 },
 	{ "J1U", MSX_JOY1, 0 }, { "J1D", MSX_JOY1, 1 }, { "J1L", MSX_JOY1, 2 }, { "J1R", MSX_JOY1, 3 },
 	{ "J1A", MSX_JOY1, 4 }, { "J1B", MSX_JOY1, 5 },
@@ -334,9 +334,9 @@ static const char *const msx_map[BUTTONS][3] = {
 	{ "J1U UP", "J1U", "UP" }, { "J1D DOWN", "J1D", "DOWN" },
 	{ "J1L LEFT", "J1L", "LEFT" }, { "J1R RIGHT", "J1R", "RIGHT" },
 	{ "J1A SPACE", "J1A", "SPACE" }, { "J1B", "J1B", "GRAPH" },
-	{ "M", "M", "M" }, { "N", "N", "N" }, { "F1", "F1", "F1" }, { "1", "1", "1" },
-	{ "F5", "F5", "F5" }, { "ESC", "ESC", "ESC" }, { "ENTER", "ENTER", "ENTER" },
-	{ "", "", "" }, { "", "", "" }, { "", "", "" },
+	{ "M", "M", "M" }, { "N", "N", "N" }, { "F1", "F1", "F1" }, { "F2", "F2", "F2" },
+	{ "F3", "F3", "F3" }, { "F4", "F4", "F4" }, { "F5", "F5", "F5" },
+	{ "1", "1", "1" }, { "ENTER", "ENTER", "ENTER" }, { "", "", "" },
 };
 static const char *const msx_map2[BUTTONS] = { "J2U", "J2D", "J2L", "J2R", "J2A", "J2B" };
 
@@ -502,14 +502,15 @@ static void msx_screen_keyboard(int p)
 #define JOY(id) 0, RETRO_DEVICE_JOYPAD, RETRO_DEVICE_ID_JOYPAD_##id
 #define JOY2(id) 1, RETRO_DEVICE_JOYPAD, RETRO_DEVICE_ID_JOYPAD_##id
 #define MSX_KEYS \
-	{ JOY(X), "Key M" }, { JOY(Y), "Key N" }, { JOY(START), "Key F1" }, { JOY(L), "Key 1" }, \
-	{ JOY(R), "Key F5" }, { JOY(L2), "Key Esc" }, { JOY(R2), "Key Enter" }, \
+	{ JOY(X), "Key M" }, { JOY(Y), "Key N" }, { JOY(START), "Key F1" }, { JOY(L), "Key F2" }, \
+	{ JOY(R), "Key F3" }, { JOY(L2), "Key F4" }, { JOY(R2), "Key F5" }, \
+	{ JOY(L3), "Key 1" }, { JOY(R3), "Key Enter" }, \
 	{ JOY(SELECT), "On-Screen Keyboard" }
 #define MSX_PLAYER2 \
 	{ JOY2(UP), "Joystick Up" }, { JOY2(DOWN), "Joystick Down" }, { JOY2(LEFT), "Joystick Left" }, \
 	{ JOY2(RIGHT), "Joystick Right" }, { JOY2(A), "Button 1" }, { JOY2(B), "Button 2" }
 
-static const struct text msx_texts[3][20] = {
+static const struct text msx_texts[3][22] = {
 	{ { JOY(UP), "Up" }, { JOY(DOWN), "Down" }, { JOY(LEFT), "Left" }, { JOY(RIGHT), "Right" },
 	  { JOY(A), "Button 1 + Space" }, { JOY(B), "Button 2" }, MSX_KEYS, MSX_PLAYER2 },
 	{ { JOY(UP), "Joystick Up" }, { JOY(DOWN), "Joystick Down" }, { JOY(LEFT), "Joystick Left" },
@@ -550,12 +551,12 @@ static void test_msx(void)
 	check_option();
 	msx_expect("", "nothing pressed");
 	/* no value from the frontend: the default profile */
-	check_texts("MSX, default", msx_texts[0], 20);
+	check_texts("MSX, default", msx_texts[0], 22);
 	msx_buttons(0);
 	for (p = 0; p < 3; p++) {
 		set_profile(profiles[p]);
 		frames(3);
-		check_texts(profiles[p], msx_texts[p], 20);
+		check_texts(profiles[p], msx_texts[p], 22);
 		msx_buttons(p);
 	}
 	msx_profile_change();
@@ -566,7 +567,7 @@ static void test_msx(void)
 	set_profile("both");
 	frames(3);
 	retro_set_controller_port_device(1, RETRO_DEVICE_KEYBOARD);
-	check_texts("MSX, one gamepad", msx_texts[0], 14);
+	check_texts("MSX, one gamepad", msx_texts[0], 16);
 }
 
 /* ---- ColecoVision -------------------------------------------------------- */

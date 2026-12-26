@@ -1,0 +1,21 @@
+--- a/libretro.c
++++ b/libretro.c
+@@ -776,10 +776,14 @@
+    { RETRO_DEVICE_ID_JOYPAD_X,      { EC_M,      EC_M,      EC_M },      { "Key M", "Key M", "Key M" } },
+    { RETRO_DEVICE_ID_JOYPAD_Y,      { EC_N,      EC_N,      EC_N },      { "Key N", "Key N", "Key N" } },
+    { RETRO_DEVICE_ID_JOYPAD_START,  { EC_F1,     EC_F1,     EC_F1 },     { "Key F1", "Key F1", "Key F1" } },
+-   { RETRO_DEVICE_ID_JOYPAD_L,      { EC_1,      EC_1,      EC_1 },      { "Key 1", "Key 1", "Key 1" } },
+-   { RETRO_DEVICE_ID_JOYPAD_R,      { EC_F5,     EC_F5,     EC_F5 },     { "Key F5", "Key F5", "Key F5" } },
+-   { RETRO_DEVICE_ID_JOYPAD_L2,     { EC_ESC,    EC_ESC,    EC_ESC },    { "Key Esc", "Key Esc", "Key Esc" } },
+-   { RETRO_DEVICE_ID_JOYPAD_R2,     { EC_RETURN, EC_RETURN, EC_RETURN }, { "Key Enter", "Key Enter", "Key Enter" } },
++   /* the function keys together: many games pause with F1, choose the weapon and the item with F2
++    * and F3, and continue with F5 */
++   { RETRO_DEVICE_ID_JOYPAD_L,      { EC_F2,     EC_F2,     EC_F2 },   { "Key F2", "Key F2", "Key F2" } },
++   { RETRO_DEVICE_ID_JOYPAD_R,      { EC_F3,     EC_F3,     EC_F3 },   { "Key F3", "Key F3", "Key F3" } },
++   { RETRO_DEVICE_ID_JOYPAD_L2,     { EC_F4,     EC_F4,     EC_F4 },   { "Key F4", "Key F4", "Key F4" } },
++   { RETRO_DEVICE_ID_JOYPAD_R2,     { EC_F5,     EC_F5,     EC_F5 },   { "Key F5", "Key F5", "Key F5" } },
++   { RETRO_DEVICE_ID_JOYPAD_L3,     { EC_1,      EC_1,      EC_1 },    { "Key 1", "Key 1", "Key 1" } },
++   { RETRO_DEVICE_ID_JOYPAD_R3,     { EC_RETURN, EC_RETURN, EC_RETURN },{ "Key Enter", "Key Enter", "Key Enter" } },
+    { RETRO_DEVICE_ID_JOYPAD_SELECT, { EC_NONE,   EC_NONE,   EC_NONE },   { "On-Screen Keyboard", "On-Screen Keyboard", "On-Screen Keyboard" } },
+ };
+ 
