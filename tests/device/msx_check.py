@@ -12,7 +12,7 @@ No game is named: games are positions in the launcher's list, and only counts ar
 pictures of --shots may show a game: they stay under cache/ and are for the eye only.
 
 What the check changes on the card it puts back in the end, also after a failure or Ctrl+C: the
-BIOS files, its own zip and the states and saves it created. A system that has states already
+BIOS files, the game lists (times played), its own zip and the states and saves it created. A system that has states already
 is left out of the state checks.
 
     .venv/bin/python tests/device/msx_check.py --console r36s [--games 3] [--shots cache/tmp/msx-shots]
@@ -23,6 +23,7 @@ import argparse
 import io
 import re
 import shlex
+import subprocess
 import sys
 import time
 import zipfile
@@ -81,6 +82,8 @@ def back_command() -> str:
 
 
 class Check:
+    systems = tuple(ORIGINAL)
+
     def __init__(self, console: str, host: str, shots: Path | None):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from link_match import Console
@@ -94,7 +97,8 @@ class Check:
         self.log = Console.__new__(Console)
         self.log.host, self.log.name, self.log.log_mark = host, console, 0
         self.driver = GameDriver(self.sh, self.keys)
-        self.before = {s: self.written(s) for s in ORIGINAL}     # the user's own files
+        self.before = {s: self.written(s) for s in self.systems}     # the user's own files
+        self.lists = {s: self.read_list(s) for s in self.systems}
 
     def sh(self, cmd: str) -> str:
         return self.dev.run_capture(self.host, cmd)
@@ -151,6 +155,18 @@ class Check:
     def written(self, system: str) -> set[str]:
         """The states and saves of the system."""
         return set(self.sh(f"find {STATES}/{system} {SAVES}/{system} -type f 2>/dev/null || true").splitlines())
+
+    def read_list(self, system: str) -> bytes | None:
+        """The gamelist.xml of the system: the launcher counts there every game the check opens."""
+        r = subprocess.run(self.dev.ssh_argv(self.host, f"cat /storage/roms/{system}/gamelist.xml"), capture_output=True)
+        return r.stdout if r.returncode == 0 else None
+
+    def lists_back(self) -> None:
+        for system, data in self.lists.items():
+            path = f"/storage/roms/{system}/gamelist.xml"
+            if data is not None:
+                subprocess.run(self.dev.ssh_argv(self.host, f"cat > {path}.lume-check && mv {path}.lume-check {path}"),
+                               input=data, check=True)
 
     # --- the checks -----------------------------------------------------------------------
 
@@ -227,8 +243,6 @@ class Check:
         self.result("colecovision: opens again with the BIOS", self.open("colecovision", 1) and self.close())
 
     def zipped_text(self) -> None:
-        import subprocess
-
         games = self.games("msx")
         first = games[0] if games[0].startswith("/") else f"/storage/roms/msx/{games[0]}"
         model = subprocess.run(self.dev.ssh_argv(self.host, f"cat {shlex.quote(first)}"), capture_output=True, check=True)
@@ -242,6 +256,7 @@ class Check:
         if self.running():
             self.close()
         self.sh(back_command())
+        self.lists_back()
         for system, before in self.before.items():
             for f in sorted(self.written(system) - before):
                 self.sh(f"rm -f {shlex.quote(f)}")
