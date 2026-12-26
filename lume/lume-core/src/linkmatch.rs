@@ -372,10 +372,8 @@ mod tests {
             std::fs::create_dir_all(d.join(n)).unwrap();
         }
         std::fs::write(d.join("a.rom"), b"123456789").unwrap();
-        let mut cat = Catalog::load(&crate::testdir::repo_catalog()).unwrap();
+        let cat = Catalog::load(&crate::testdir::repo_catalog()).unwrap();
         let of = |cat: &Catalog, system: &str| offer_of(cat, system, core, &d.join("a.rom"), &at(&d), "A", |_| true);
-        assert!(of(&cat, "msx").is_none(), "paused: no offer");
-        crate::testdir::unpause(&mut cat);
         let first = of(&cat, "msx").unwrap();
         assert_eq!(first.game, "cbf43926-9");
         assert!(!first.bios.is_empty() && !first.options.is_empty());

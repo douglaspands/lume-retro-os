@@ -33,10 +33,12 @@ Escolha do usuário pela licença. O `fmsx` tem um mapa de teclas pronto, mas s�
 comercial. O upstream não tem lançamento, então fica fixado num commit, como a regra dos cores prevê.
 O aport segue o do `prboom` e o `cores_lume.py` gera as variantes.
 
-### D2. Um sistema só, `msx`
-O core escolhe a máquina sozinho e o MSX2+ abre a grande maioria dos jogos das gerações anteriores.
-Duas pastas (`msx` e `msx2`) obrigariam o usuário a separar os jogos sem ganho. Um jogo que só abra
-em outra máquina é resolvido pela opção `bluemsx_msxtype` por jogo.
+### D2. Dois sistemas, `msx` e `msx2` (pedido do usuário, 2026-12-26)
+Uma lista para o MSX e outra para o MSX2, que leva também o MSX2+, como o Neo Geo Pocket e o Color. Quem
+define a lista é a pasta. O core e a escolha da máquina são os mesmos: o MSX2+ abre a grande maioria dos
+jogos das gerações anteriores, e um jogo que só abra em outra máquina é resolvido pela opção
+`bluemsx_msxtype` por jogo. No `msx2`, disquete e fita não aceitam a BIOS do MSX, que não abre esses jogos.
+*Antes:* um sistema só, `msx`.
 
 ### D2b. Jogos zipados
 Os jogos devem abrir zipados, sem extrair (2026-12-26). O core pede o caminho do arquivo e não bloqueia a
@@ -65,11 +67,17 @@ Mapa proposto do perfil `both`, a confirmar jogando (tarefa 4.2):
 | X | — | M | segunda ação nos jogos só de teclado |
 | Y | — | N | terceira ação nos jogos só de teclado |
 | Start | — | F1 | pausa em muitos jogos |
-| L1 | — | 1 | escolha de menu |
-| R1 | — | F5 | continuar |
-| L2 | — | Esc | sair, voltar |
-| R2 | — | Enter | confirmar |
+| L1 | — | F2 | escolher a arma, em muitos jogos |
+| R1 | — | F3 | escolher o equipamento, em muitos jogos |
+| L2 | — | F4 | rádio e outras telas do jogo |
+| R2 | — | F5 | continuar |
+| L3 | — | 1 | escolha de menu |
+| R3 | — | Enter | confirmar |
 | Select | — | — | teclado na tela |
+
+*Mudança do usuário (2026-12-26):* faltavam botões para F2, F3 e F4, que jogos de ação usam para arma, equipamento e
+rádio. Eles entram em L1, R1 e L2, com o F5 no R2 (`0010-lume-function-keys.patch`); o 1 e o Enter vão para L3 e R3, e
+o Esc fica só no teclado da tela.
 
 As funções de X, Y, L e R vêm do conhecimento geral dos jogos de MSX, **não de medição**. Só a direção,
 o A, o Start com função e o Select são requisito; o resto muda na prova sem alterar a spec.
@@ -163,12 +171,12 @@ nem nomes de jogos, nem contagens, nem resultados por jogo.
 
 ### D9. O MSX no tema do Lume
 Pedido do usuário (2026-12-26). Os temas `lume` e `lume-marcas` têm uma cor por sistema, e um sistema
-novo sem ela falha no teste; os `material-*` usam as cores gerais e não mudam. Cor proposta: o vermelho
-`#da0b17` do logo colorido do MSX2 no tema do cartão, com branco. Se houver um arquivo oficial da marca
+novo sem ela falha no teste; os `material-*` usam as cores gerais e não mudam. Cor do MSX2: o vermelho
+`#da0b17` do logo colorido dele no tema do cartão, com branco; o MSX leva o preto e branco do primeiro logo. Se houver um arquivo oficial da marca
 com o valor, ele vence; se não, o comentário diz de onde a cor veio, como no Doom.
 
 O logo é marca registrada: fica **só no cartão** do usuário, na mesma medida dos outros (640x256, sem
-cortar as margens), nunca no repositório nem na imagem. Sem ele, o Dock mostra a sigla `MSX`.
+cortar as margens), nunca no repositório nem na imagem. Sem ele, o Dock mostra a sigla `MSX` ou `MSX2`.
 
 ### D10. ColecoVision, um segundo sistema no mesmo core
 Pedido do usuário (2026-12-26). No código, o `.col` já escolhe a máquina `COL - ColecoVision`, com

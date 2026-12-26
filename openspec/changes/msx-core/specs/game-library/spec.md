@@ -3,15 +3,15 @@
 ## ADDED Requirements
 
 ### Requirement: Sistema MSX no RetroArch
-A distro MUST ter o sistema MSX, único para MSX, MSX2 e MSX2+, com a pasta `roms/msx/` e as extensões `.rom`, `.mx1`, `.mx2`, `.dsk`, `.cas`, `.m3u`, `.zip` e `.7z`, aberto pelo core `bluemsx` com as flags de CPU do console, nos dois consoles. A imagem MUST ter um só build desse core. A pasta MUST ser criada no boot, e o sistema MUST NOT aparecer no launcher sem nenhum jogo.
+A distro MUST ter dois sistemas: MSX, com a pasta `roms/msx/` e as extensões `.rom`, `.mx1`, `.dsk`, `.cas`, `.m3u`, `.zip` e `.7z`, e MSX2, também para o MSX2+, com a pasta `roms/msx2/` e as extensões `.rom`, `.mx2`, `.dsk`, `.cas`, `.m3u`, `.zip` e `.7z`, abertos pelo core `bluemsx` com as flags de CPU do console, nos dois consoles. A imagem MUST ter um só build desse core. A pasta MUST ser criada no boot, e o sistema MUST NOT aparecer no launcher sem nenhum jogo.
 
 #### Scenario: Cartucho do usuário
-- **WHEN** o usuário põe um cartucho de MSX ou MSX2 em `roms/msx/`
-- **THEN** o jogo aparece no launcher no sistema MSX e abre com imagem, som e controle
+- **WHEN** o usuário põe um cartucho em `roms/msx/` ou em `roms/msx2/`
+- **THEN** o jogo aparece no launcher no sistema daquela pasta e abre com imagem, som e controle
 
 #### Scenario: Cartão antigo ganha a pasta
 - **WHEN** um cartão gravado antes desta versão inicia com a versão nova
-- **THEN** `roms/msx/` passa a existir vazia, o MSX não aparece no launcher e nada das outras pastas muda
+- **THEN** `roms/msx/` e `roms/msx2/` passam a existir, um sistema sem jogos não aparece no launcher e nada das outras pastas muda
 
 ### Requirement: Sistema ColecoVision
 A distro MUST ter o sistema ColecoVision, com a pasta `roms/colecovision/` e as extensões `.col`, `.zip` e `.7z`, aberto pelo mesmo core do MSX nos dois consoles, com cor própria nos temas coloridos, save state e desempenho iguais aos exigidos do MSX. A BIOS do usuário, `coleco.rom` em `bios/`, é obrigatória e MUST NOT vir na imagem. Sem ela, o launcher MUST dizer qual arquivo falta e onde colocar, e MUST NOT abrir o jogo.
@@ -32,7 +32,7 @@ O controle MUST acionar a direção, os dois botões e o teclado numérico do Co
 - **THEN** o jogo começa no nível 1
 
 ### Requirement: MSX no tema do Lume
-O sistema MSX MUST ter cores próprias nos temas coloridos do Lume, com contraste de pelo menos 3:1 no estado normal e no foco. A imagem MUST NOT trazer o logo da marca: sem um logo no cartão, o Dock MUST mostrar a sigla `MSX`.
+Os sistemas MSX e MSX2 MUST ter cores próprias, diferentes entre si, nos temas coloridos do Lume, com contraste de pelo menos 3:1 no estado normal e no foco. A imagem MUST NOT trazer o logo da marca: sem um logo no cartão, o Dock MUST mostrar a sigla `MSX` ou `MSX2`.
 
 #### Scenario: MSX no Dock
 - **WHEN** há um jogo em `roms/msx/` e o tema é o `lume` ou o `lume-marcas`

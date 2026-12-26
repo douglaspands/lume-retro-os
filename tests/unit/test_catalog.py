@@ -1,5 +1,7 @@
 import copy
 
+import pytest
+
 from lume_tool import catalog, pkglists
 from lume_tool.paths import REPO_ROOT
 
@@ -22,7 +24,7 @@ def test_systems_match_design_table():
                    "sega32x", "gb", "gbc", "gba", "wonderswan", "ngp", "ngpc",
                    "pcengine", "pcenginecd", "atari2600",
                    "arcade", "cps1",
-                   "cps2", "cps3", "neogeo", "psx", "n64", "psp", "doom", "msx",
+                   "cps2", "cps3", "neogeo", "psx", "n64", "psp", "doom", "msx", "msx2",
                    "colecovision", "love", "ports"]
     by_id = {s["id"]: s for s in CAT["systems"]}
     # SNES (game-governor D15): snes9x2005_plus everywhere, no alternatives, no per-arch swap;
@@ -129,12 +131,13 @@ def test_systems_match_design_table():
     assert doom["bios"] == [] and doom["romset"] is None and doom["core_by_arch"] == {}
     assert CAT["cores"]["prboom_lto_lume"] == {
         "package": "libretro-prboom-lto-lume", "file": "prboom_lto_lume_libretro.so"}
-    # MSX (msx-core D2): one system for MSX, MSX2 and MSX2+, on the blueMSX _lume build
-    msx = by_id["msx"]
-    assert (msx["name"], msx["abbr"], msx["screen_aspect"]) == ("MSX", "MSX", "4:3")
-    assert msx["extensions"] == ["rom", "mx1", "mx2", "dsk", "cas", "m3u", "zip", "7z"]
-    assert msx["core"] == "bluemsx_lto_lume" and msx["alt_cores"] == []
-    assert msx["romset"] is None and msx["core_by_arch"] == {}
+    # MSX and MSX2 (msx-core D2): a list for each (MSX2+ in the second), on the same blueMSX build
+    for sid, name, cart in (("msx", "MSX", "mx1"), ("msx2", "MSX2", "mx2")):
+        msx = by_id[sid]
+        assert (msx["name"], msx["abbr"], msx["screen_aspect"]) == (name, name, "4:3")
+        assert msx["extensions"] == ["rom", cart, "dsk", "cas", "m3u", "zip", "7z"]
+        assert msx["core"] == "bluemsx_lto_lume" and msx["alt_cores"] == []
+        assert msx["romset"] is None and msx["core_by_arch"] == {}
     assert {k: v for k, v in CAT["cores"]["bluemsx_lto_lume"].items() if k != "link"} == {
         "package": "libretro-bluemsx-lto-lume", "file": "bluemsx_lto_lume_libretro.so"}
     # ColecoVision (msx-core): the same core; coleco.rom is required by every game (no free
@@ -266,29 +269,32 @@ def test_validator_catches_errors():
     assert any(e.startswith(f"{bad['systems'][3]['id']}:") for e in errs)
 
 
-def test_msx_bios_by_game_type():
+@pytest.mark.parametrize("sid", ["msx", "msx2"])
+def test_msx_bios_by_game_type(sid):
     # msx-core D5, D6: cartridges need none (the free C-BIOS), disk and tape one complete
     # original generation, the disk ROM for disks only
-    items = next(s for s in CAT["systems"] if s["id"] == "msx")["bios"]
+    items = next(s for s in CAT["systems"] if s["id"] == sid)["bios"]
     sets = {}
     for b in items:
         if b["required"]:
             assert not {"rom", "mx1", "mx2", "zip", "7z"} & set(b["extensions"])
             sets.setdefault(b["set"], {})[b["files"][0]] = b["extensions"]
     tape, disk = ["dsk", "cas", "m3u"], ["dsk", "m3u"]
-    assert sets == {
+    want = {
         "MSX2+": {"MSX2P.rom": tape, "MSX2PEXT.rom": tape, "PANASONICDISK.rom": disk},
         "MSX2": {"MSX2.rom": tape, "MSX2EXT.rom": tape, "PHILIPSDISK.rom": disk},
         "MSX": {"MSX.rom": tape, "PHILIPSDISK.rom": disk},
     }
-    assert list(sets) == ["MSX2+", "MSX2", "MSX"]   # the preferred generation first
+    if sid == "msx2":
+        del want["MSX"]    # the first MSX does not run an MSX2 game
+    assert sets == want and list(sets) == list(want)   # the preferred generation first
     [fm] = [b for b in items if not b["required"]]
     assert fm["files"] == ["MSX2PMUS.rom"] and "extensions" not in fm
 
 
 def test_other_systems_bios_have_no_new_field():
     for s in CAT["systems"]:
-        if s["id"] not in ("msx", "colecovision"):
+        if s["id"] not in ("msx", "msx2", "colecovision"):
             for b in s["bios"]:
                 assert set(b) == {"files", "required", "note"}, s["id"]
 
@@ -469,6 +475,7 @@ def test_new_folders_created_without_deleting(tmp_path):
     assert (tmp_path / "roms/n64").is_dir() and (tmp_path / "roms/psp").is_dir()
     # doom-core: the Doom folder too; msx-core: the MSX and ColecoVision ones
     assert (tmp_path / "roms/doom").is_dir() and (tmp_path / "roms/msx").is_dir()
+    assert (tmp_path / "roms/msx2").is_dir()
     assert (tmp_path / "roms/colecovision").is_dir()
     # wonderswan-core: and the WonderSwan one
     assert (tmp_path / "roms/wonderswan").is_dir()
@@ -583,7 +590,7 @@ def test_two_pad_systems_have_the_input_mode_on_their_cores():
                     m = modes[0]
                     same = ["core_version", "game"] + (["arch"] if e["core"] in SAME_ARCH else [])
                     assert (m["max"], m["how"], m["same"]) == (2, "input", same), (s["id"], e["core"])
-                elif s["id"] not in ("gba", "gb", "gbc") and e.get("core") != "parallel_n64_lume":
+                elif s["id"] not in ("gba", "gb", "gbc", *NEW_MATCHES) and e.get("core") != "parallel_n64_lume":
                     # gba (gpsp, netpacket) is task 7.3; gb and gbc have the cable (8.1); the
                     # N64 has the input lockstep of parallel_n64_lume (12.6)
                     assert modes == [], (s["id"], e["core"])
@@ -651,28 +658,23 @@ def test_a_paused_system_keeps_its_mode_and_is_offered_nowhere():
         assert any("paused must be" in e for e in errs), bad
 
 
-# neogeo-pocket-core 4.4: in the catalog and offered nowhere until the console proof (6.2)
+# neogeo-pocket-core 4.4: on since 2026-12-26 (the user)
 NEW_MATCHES = {"ngp": "mednafen_ngp_lto_lume", "ngpc": "mednafen_ngp_lto_lume",
                "wonderswan": "mednafen_wswan_lume",
-               "msx": "bluemsx_lto_lume", "colecovision": "bluemsx_lto_lume"}
+               "msx": "bluemsx_lto_lume", "msx2": "bluemsx_lto_lume",
+               "colecovision": "bluemsx_lto_lume"}
 
 
-def test_the_new_matches_are_paused_and_come_back_with_their_mode():
-    cat = copy.deepcopy(CAT)
+def test_the_new_matches_are_offered_with_their_mode():
     for sid, core in NEW_MATCHES.items():
-        assert catalog.link_modes(CAT, sid, core) == [], sid
-        [raw] = CAT["cores"][core]["link"]
-        assert set(raw["paused"]) == set(raw["systems"]), "every system of the mode"
-        cat["cores"][core]["link"][0].pop("paused", None)
-    for sid, core in NEW_MATCHES.items():
-        [m] = catalog.link_modes(cat, sid, core)
+        [m] = catalog.link_modes(CAT, sid, core)
         want = (("pads", ["core_version", "game"]) if core == "bluemsx_lto_lume"
                 else ("cable", ["core_version"]))
         assert (m["id"], m["same"], m["max"], m["how"]) == (*want, 2, "netpacket"), sid
     # one mode for both Neo Geo Pockets: the real cable joins them
-    assert catalog.link_modes(cat, "ngp", NEW_MATCHES["ngp"]) == catalog.link_modes(
-        cat, "ngpc", NEW_MATCHES["ngpc"])
-    [cable] = catalog.link_modes(cat, "ngp", NEW_MATCHES["ngp"])
+    assert catalog.link_modes(CAT, "ngp", NEW_MATCHES["ngp"]) == catalog.link_modes(
+        CAT, "ngpc", NEW_MATCHES["ngpc"])
+    [cable] = catalog.link_modes(CAT, "ngp", NEW_MATCHES["ngp"])
     assert catalog.retroarch_lines(cable) == [], "the running game links: no setting of its own"
 
 
@@ -684,7 +686,7 @@ def test_the_msx_match_wants_the_same_machine_and_no_state_of_retroarch():
     assert m["game_id"] == "content"
     # every BIOS file the systems name is compared
     for s in CAT["systems"]:
-        if s["id"] in ("msx", "colecovision"):
+        if s["id"] in ("msx", "msx2", "colecovision"):
             names = {f for b in s["bios"] for f in b["files"]}
             assert names <= set(m["bios_same"][s["id"]]), s["id"]
     assert {"bluemsx_msxtype", "bluemsx_cartmapper", "bluemsx_vdp_synctype"} <= set(m["options_same"])

@@ -689,7 +689,7 @@ Protótipo: `prototipo/index.html`. O tema `lume` do protótipo (`temas/lume.js`
 - **Sem logotipos:** o protótipo mostra a sigla do catálogo (`abbr` do `systems.json`); nenhum arquivo de logo entra no repositório. Com um `catalog.js` local que tenha logos, o `<img>` ainda usa o `logo-filter` do tema e não a cor do sistema (a máscara pintada com `icon_fg` é do `lume-ui`, D6).
 - **Validação no protótipo** (como D6): chave fora das quatro vira aviso no console e é ignorada; cor inválida vira erro e a chave cai para a herdada.
 
-**Parâmetros da URL** (somados aos de cima; não são gravados): `&consoles=catalogo` mostra os sistemas do catálogo (29 desde a `neogeo-pocket-core` 2.2; falta o `doom`) da imagem (`lume-games` `systems.json`: id, nome e sigla, sem jogos reais) no lugar dos 4 de demonstração; `&dock=<id do sistema>` abre o Dock com o foco nele. Exemplos (servir a pasta `prototipo/` por HTTP):
+**Parâmetros da URL** (somados aos de cima; não são gravados): `&consoles=catalogo` mostra os sistemas do catálogo (30 desde a `msx-core` 2.5; falta o `doom`) da imagem (`lume-games` `systems.json`: id, nome e sigla, sem jogos reais) no lugar dos 4 de demonstração; `&dock=<id do sistema>` abre o Dock com o foco nele. Exemplos (servir a pasta `prototipo/` por HTTP):
 - Lume: `index.html?res=640x480&tema=lume&consoles=catalogo&dock=snes&idioma=pt-BR` (trocar `dock=` por `nes`, `megadrive`, `cps1`, `neogeo`, `psx`, `love`, `gba`).
 - Material escuro (comparação, uma cor só): `index.html?res=640x480&tema=material-escuro&consoles=catalogo&dock=snes&idioma=pt-BR`.
 - Idiomas: `&idioma=en` e `&idioma=es` (só o nome em foco, "24 juegos" e as dicas mudam; as siglas e as cores não). Outras telas: `&res=854x480` e `&res=720x720`.
@@ -715,7 +715,8 @@ Contraste pela fórmula do WCAG 2.x, calculado no protótipo em 2026-11-30. "Fun
 | ngpc (NGPC) | `#0097e0` / `#ffffff` | `#ffffff` / `#0097e0` | 3,23 | 5,60 | azul da marca SNK no logo do Neo Geo Pocket Color do tema do cartão (arquivo vetorial; `neogeo-pocket-core` D2) |
 | pcengine (TG16), pcenginecd (TGCD) | `#ee3c20` / `#ffffff` | `#ffffff` / `#ee3c20` | 3,96 | 4,56 | logo PC Engine no site do PC Engine mini da Konami, dona atual da marca (www.konami.com/games/pcemini/, raster amostrado); o mesmo vermelho para o CD |
 | atari2600 (2600) | `#e41b23` / `#ffffff` | `#ffffff` / `#e41b23` | 4,69 | 3,86 | ícone do logo ATARI em atari-investisseurs.fr, site de investidores da Atari SA (raster amostrado; a folha de estilo do site usa `#e21c2b`); atari.com recusa leitura automática |
-| msx (MSX) | `#da0b17` / `#ffffff` | `#ffffff` / `#da0b17` | 5,20 | 3,48 | vermelho do logo colorido do MSX2 no tema do cartão (`msx-core` D9); nenhum arquivo oficial da marca com o valor foi lido |
+| msx (MSX) | `#000000` / `#ffffff` | `#ffffff` / `#000000` | 21,00 | 1,16 | preto e branco do primeiro logo do MSX no tema do cartão (`msx-core` D9) |
+| msx2 (MSX2) | `#da0b17` / `#ffffff` | `#ffffff` / `#da0b17` | 5,20 | 3,48 | vermelho do logo colorido do MSX2 no tema do cartão (`msx-core` D9); nenhum arquivo oficial da marca com o valor foi lido |
 | colecovision (COL) | `#ffb74d` / `#0F171E` | `#F2F5F7` / `#0F171E` | 10,44 (foco 16,51) | 10,44 | paleta Lume (`msx-core` D10): nenhuma cor publicada pela marca foi lida (coleco.com não traz logo nem cor do ColecoVision, 2026-12-26); âmbar `caution` como tile, sigla no `bg`, foco no `fg` |
 | arcade (ARC) | `#4DB3FF` / `#0F171E` | `#F2F5F7` / `#0F171E` | 7,93 (foco 16,51) | 7,93 | paleta Lume (sem logo de fabricante): `accent` como tile, sigla no `bg`, foco no `fg` |
 | ports (PORTS) | `#AEB9C2` / `#0F171E` | `#F2F5F7` / `#0F171E` | 9,05 (foco 16,51) | 9,05 | paleta Lume (sem logo de fabricante): `muted` como tile, sigla no `bg`, foco no `fg` |
@@ -783,7 +784,8 @@ Tema `lume-marcas` da imagem (en "Lume Brands", pt e es "Lume Marcas"; D12), ao 
 | neogeo (NEO) | `#0080bf` | `#0080bf` | 3,59 | `#005e8c` | 3,09 | foco escurecido |
 | psx (PS1) | `#0070d1` | `#0070d1` | 3,14 | `#005aa8` | 3,04 | foco escurecido |
 | love (LÖVE) | `#e74a99` | `#e74a99` | 4,33 | `#aa1761` | 3,06 | foco escurecido |
-| msx (MSX) | `#da0b17` | `#db0b17` | 3,02 | `#b70913` | 3,01 | sigla clareada e foco escurecido |
+| msx (MSX) | `#000000` | `#ffffff` | 15,56 | `#000000` | 9,21 | branco no normal, preto no foco |
+| msx2 (MSX2) | `#da0b17` | `#db0b17` | 3,02 | `#b70913` | 3,01 | sigla clareada e foco escurecido |
 | colecovision (COL) | sem marca | `#ffb74d` (`caution`) | 8,99 | `#0F171E` (`bg`) | 7,93 | paleta Lume |
 | arcade (ARC) | sem marca | `#4DB3FF` (`accent`) | 6,82 | `#0F171E` (`bg`) | 7,93 | paleta Lume |
 | ports (PORTS) | sem marca | `#AEB9C2` (`muted`) | 7,79 | `#0F171E` (`bg`) | 7,93 | paleta Lume |

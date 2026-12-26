@@ -421,11 +421,9 @@ mod tests {
         // neogeo-pocket-core 4.4: the guest has the machine of the host, and the core refuses
         // the states run ahead and preemptive frames load
         let d = tmp("msx");
-        let mut cat = catalog();
+        let cat = catalog();
         let rom = Path::new("/storage/roms/msx/a.rom");
         let run = |cat: &Catalog, v: &str| prepare(&input(v, "msx", "bluemsx_lto_lume"), cat, rom, &dirs(&d));
-        assert!(run(&cat, "center 10.55.237.17:55435 pads").unwrap_err().contains("no link mode pads"), "paused");
-        lume_core::testdir::unpause(&mut cat);
         for v in ["center 10.55.237.17:55435 pads", "member 10.55.8.214:55435 pads"] {
             let p = run(&cat, v).unwrap();
             assert_eq!(p.how, How::Netpacket);

@@ -79,7 +79,8 @@ def test_every_system_with_a_link_mode_in_the_catalog_is_in_the_suite():
     from lume_tool import catalog
 
     linking = link_suite.link_systems(catalog.load())
-    for sid in ("gba", "gb", "gbc", "nes", "snes", "megadrive", "n64", "sega32x"):
+    for sid in ("gba", "gb", "gbc", "nes", "snes", "megadrive", "n64", "sega32x", "ngp", "ngpc",
+                "wonderswan", "msx", "msx2", "colecovision"):
         assert sid in linking
     # paused in the catalog (lume-link 11.11): the consoles do not play them
     for sid in ("psx", "segacd"):

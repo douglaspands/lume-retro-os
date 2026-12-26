@@ -43,7 +43,7 @@ warn = "#ff8a80"
 # says "source: unconfirmed". Focus inverts the pair. Contrast of icon_fg on icon_bg (and
 # of the focus pair) is at least 3:1 (tests/unit/test_lume_theme_system_colors.py).
 # Every system of the catalog has a table (task 14.1, 2026-12-01; n64 and psp since
-# psp-n64-portmaster 2.8; doom since doom-core; msx and colecovision since msx-core; wonderswan
+# psp-n64-portmaster 2.8; doom since doom-core; msx, msx2 and colecovision since msx-core; wonderswan
 # since wonderswan-core; ngp and ngpc since neogeo-pocket-core). arcade and ports have no
 # maker logo, and no brand color was read for colecovision: they take colors of the
 # Lume palette above ("source: Lume palette"). A new catalog system needs a table here and
@@ -266,11 +266,19 @@ icon_sel_fg = "#e4000f"
 # source: the red of the colored MSX2 logo the card theme uses (fill #da0b17, msx-core D9). No
 # official file of the MSX brand with a color value was read; the logo itself stays on the
 # card only (launcher-adjustments D7).
-[systems.msx]
+[systems.msx2]
 icon_bg = "#da0b17"
 icon_fg = "#ffffff"
 icon_sel_bg = "#ffffff"
 icon_sel_fg = "#da0b17"
+
+# source: the black and white of the first MSX logo the card theme uses (fills #000000 and
+# #ffffff, msx-core D9). The logo itself stays on the card only.
+[systems.msx]
+icon_bg = "#000000"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#000000"
 
 # source: Lume palette (msx-core D10): no color value published by the brand was found and read
 # (coleco.com names no ColecoVision logo or color, 2026-12-26). The caution amber #ffb74d of the

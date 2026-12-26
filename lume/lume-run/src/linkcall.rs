@@ -498,12 +498,9 @@ mod tests {
     #[test]
     fn an_msx_call_reopens_the_game_and_a_cable_hosts_in_place() {
         // neogeo-pocket-core 4.4: the MSX match has settings RetroArch reads at its start
-        let mut cat = Catalog::load(&lume_core::testdir::repo_catalog()).unwrap();
+        let cat = Catalog::load(&lume_core::testdir::repo_catalog()).unwrap();
         let of = |cat: &Catalog, system: &str, core: &str| CallGame::of(cat, system, core, Path::new("/r/a.x"), "a.x", "A");
-        assert_eq!(of(&cat, "msx", "bluemsx_lto_lume"), None, "paused: no line in the menu");
-        assert_eq!(of(&cat, "ngp", "mednafen_ngp_lto_lume"), None);
-        lume_core::testdir::unpause(&mut cat);
-        for (system, core, port) in [("msx", "bluemsx_lto_lume", None), ("ngp", "mednafen_ngp_lto_lume", Some(55435)), ("wonderswan", "mednafen_wswan_lume", Some(55435))] {
+        for (system, core, port) in [("msx", "bluemsx_lto_lume", None), ("msx2", "bluemsx_lto_lume", None), ("colecovision", "bluemsx_lto_lume", None), ("ngpc", "mednafen_ngp_lto_lume", Some(55435)), ("ngp", "mednafen_ngp_lto_lume", Some(55435)), ("wonderswan", "mednafen_wswan_lume", Some(55435))] {
             let g = of(&cat, system, core).unwrap();
             let (o, p) = g.offer(&cat, &none()).unwrap();
             assert_eq!((g.in_place, p, o.modes.len()), (port.is_some(), port, 1), "{system}");

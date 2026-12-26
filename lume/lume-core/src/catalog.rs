@@ -805,14 +805,10 @@ mod tests {
     }
 
     #[test]
-    fn the_new_matches_are_offered_nowhere_until_the_pause_goes() {
-        // neogeo-pocket-core 4.4: released after the console proof
-        let mut cat = image_catalog();
-        let all = [("ngp", "mednafen_ngp_lto_lume"), ("ngpc", "mednafen_ngp_lto_lume"), ("wonderswan", "mednafen_wswan_lume"), ("msx", "bluemsx_lto_lume"), ("colecovision", "bluemsx_lto_lume")];
-        for (system, core) in all {
-            assert!(cat.link_modes(system, core).is_empty(), "{system}");
-        }
-        crate::testdir::unpause(&mut cat);
+    fn the_new_matches_are_offered_with_their_mode() {
+        // neogeo-pocket-core 4.4: on since 2026-12-26 (the user)
+        let cat = image_catalog();
+        let all = [("ngp", "mednafen_ngp_lto_lume"), ("ngpc", "mednafen_ngp_lto_lume"), ("wonderswan", "mednafen_wswan_lume"), ("msx", "bluemsx_lto_lume"), ("msx2", "bluemsx_lto_lume"), ("colecovision", "bluemsx_lto_lume")];
         for (system, core) in all {
             let modes = cat.link_modes(system, core);
             assert_eq!(modes.len(), 1, "{system}");
@@ -920,17 +916,28 @@ mod tests {
     }
 
     #[test]
-    fn msx_is_one_system_on_the_bluemsx_core() {
+    fn msx_and_msx2_are_two_systems_on_the_bluemsx_core() {
         let cat = image_catalog();
-        let msx = cat.system("msx").unwrap();
-        assert_eq!((msx.name.as_str(), msx.abbr.as_str()), ("MSX", "MSX"));
-        assert_eq!(msx.extensions, ["rom", "mx1", "mx2", "dsk", "cas", "m3u", "zip", "7z"]);
-        assert!(msx.accepts("game.zip") && msx.accepts("game.7z"));
-        for arch in ["armv7", "aarch64"] {
-            assert_eq!(msx.emulators(arch), vec![Emulator::libretro("bluemsx_lto_lume")]);
+        for (id, name, cart, other) in [("msx", "MSX", "mx1", "mx2"), ("msx2", "MSX2", "mx2", "mx1")] {
+            let s = cat.system(id).unwrap();
+            assert_eq!((s.name.as_str(), s.abbr.as_str()), (name, name));
+            assert_eq!(s.extensions, ["rom", cart, "dsk", "cas", "m3u", "zip", "7z"]);
+            assert!(!s.accepts(&format!("game.{other}")));
+            for arch in ["armv7", "aarch64"] {
+                assert_eq!(s.emulators(arch), vec![Emulator::libretro("bluemsx_lto_lume")]);
+            }
+            assert!(s.accepts("Game.DSK") && s.accepts("game.rom") && s.accepts("game.zip") && s.accepts("game.7z"));
+            assert!(s.folder_bios.is_empty());
         }
-        assert!(msx.accepts("Game.DSK") && msx.accepts("game.rom"));
-        assert!(msx.folder_bios.is_empty());
+        // a disk of the MSX2 does not run on the BIOS of the first MSX
+        let d = crate::testdir::TestDir::create("lume-catalog-msx2-bios");
+        for f in ["MSX.rom", "PHILIPSDISK.rom"] {
+            std::fs::write(d.join(f), b"x").unwrap();
+        }
+        let dirs = [d.to_path_buf()];
+        assert_eq!(cat.system("msx").unwrap().missing_bios("dsk", &dirs), Some(vec![]));
+        assert_eq!(cat.system("msx2").unwrap().missing_bios("dsk", &dirs).unwrap().len(), 3);
+        assert_eq!(cat.system("msx2").unwrap().missing_bios("rom", &dirs), Some(vec![]));
     }
 
     #[test]
@@ -1097,7 +1104,7 @@ mod tests {
     fn bios_without_extensions_is_not_checked_before_a_launch() {
         let cat = image_catalog();
         let none = [PathBuf::from("/nonexistent")];
-        for s in cat.systems.iter().filter(|s| s.id != "msx" && s.id != "colecovision") {
+        for s in cat.systems.iter().filter(|s| !["msx", "msx2", "colecovision"].contains(&s.id.as_str())) {
             assert!(s.bios.iter().all(|b| b.extensions.is_empty() && b.set.is_none()), "{}", s.id);
             for ext in &s.extensions {
                 assert_eq!(s.missing_for(Path::new(&format!("a.{ext}")), &none[0]), None, "{} {ext}", s.id);

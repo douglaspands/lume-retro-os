@@ -22,7 +22,7 @@
     megadrive: ['Genesis Plus GX', 'PicoDrive*'], pcengine: ['Beetle PCE Fast'], psx: ['PCSX-ReARMed'],
     n64: ['Mupen64Plus GLES2', 'ParaLLEl N64*'], neogeo: ['FB Alpha 2012', 'FinalBurn Neo*'],
     cps1: ['FinalBurn Neo', 'FB Alpha 2012*'], cps2: ['FB Alpha 2012', 'FinalBurn Neo*'], fbneo: ['FinalBurn Neo', 'FB Alpha 2012*'],
-    sega32x: ['PicoDrive'], psp: ['PPSSPP'], msx: ['blueMSX'], colecovision: ['blueMSX'], wonderswan: ['Beetle WonderSwan'], ngp: ['Beetle NeoPop'], ngpc: ['Beetle NeoPop'], nds: ['melonDS*', 'DeSmuME*'], love: ['LÖVE']
+    sega32x: ['PicoDrive'], psp: ['PPSSPP'], msx: ['blueMSX'], msx2: ['blueMSX'], colecovision: ['blueMSX'], wonderswan: ['Beetle WonderSwan'], ngp: ['Beetle NeoPop'], ngpc: ['Beetle NeoPop'], nds: ['melonDS*', 'DeSmuME*'], love: ['LÖVE']
   };
   let CONSOLES, gamesOf;
 
@@ -63,7 +63,7 @@
       ['pcenginecd', 'TGCD', 'TurboGrafx-CD'], ['atari2600', '2600', 'Atari 2600'], ['arcade', 'ARC', 'Arcade'], ['cps1', 'CPS1', 'CPS-1'],
       ['cps2', 'CPS2', 'CPS-2'], ['cps3', 'CPS3', 'CPS-3'], ['neogeo', 'NEO', 'Neo Geo'], ['psx', 'PS1', 'PlayStation'],
       ['n64', 'N64', 'Nintendo 64'], ['psp', 'PSP', 'PlayStation Portable'],   // psp-n64-portmaster 2.8
-      ['msx', 'MSX', 'MSX'], ['colecovision', 'COL', 'ColecoVision'],   // msx-core 2.2
+      ['msx', 'MSX', 'MSX'], ['msx2', 'MSX2', 'MSX2'], ['colecovision', 'COL', 'ColecoVision'],   // msx-core 2.2
       ['love', 'LÖVE', 'LÖVE'], ['ports', 'PORTS', 'Ports']
     ].map(([id, abbr, sub]) => ({ id, abbr, sub, hue: hash(id) % 360, cores: CORES[id] || ['Padrão'] }));
     const WA = ['Super', 'Turbo', 'Mega', 'Astro', 'Pixel', 'Ninja', 'Cosmic', 'Dragon', 'Shadow', 'Rocket', 'Golden', 'Crystal'];

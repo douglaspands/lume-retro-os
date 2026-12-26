@@ -104,6 +104,11 @@ def test_msx_in_leiame():
     assert "C-BIOS só abre cartucho" in msx and "primeiro a\n  BIOS original" in msx
     assert "vão soltos em bios/" in msx
     assert "zipados (.zip ou .7z)" in msx and "crie um .m3u" in msx
+    # a list for each (D2): the text says where the other games go
+    assert "MSX2 e MSX2+ ficam em msx2/" in msx and "MSX2\n  pasta:      roms/msx2/\n" in text
+    two = _section(text, "msx2")
+    assert "Jogos de MSX ficam em msx/" in two and ".mx2) abrem sem copiar BIOS" in two
+    assert "    MSX2: MSX2.rom, MSX2EXT.rom" in two and "    MSX: MSX.rom" not in two
 
 
 def test_colecovision_in_leiame():

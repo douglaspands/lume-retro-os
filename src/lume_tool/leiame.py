@@ -123,9 +123,12 @@ def render(cat: dict | None = None) -> str:
                        "  arquivo do motor, prboom.wad, vem de fábrica em bios/ e não precisa\n"
                        "  ser copiado. Um PWAD solto nesta pasta abre com o IWAD que o core\n"
                        "  achar.\n")
-        if s["id"] == "msx":
-            # msx-core D2b, D5: zipped games; the original BIOS first, the C-BIOS as fallback
-            out.append("  Cartuchos (.rom, .mx1, .mx2) abrem sem copiar BIOS. O console usa primeiro a\n"
+        if s["id"] in ("msx", "msx2"):
+            # msx-core D2, D2b, D5: a folder for each list; zipped games; the original BIOS first,
+            # the C-BIOS as fallback
+            one = s["id"] == "msx"
+            out.append(f"  Jogos de {'MSX2 e MSX2+ ficam em msx2/' if one else 'MSX ficam em msx/'}.\n"
+                       f"  Cartuchos (.rom, {'.mx1' if one else '.mx2'}) abrem sem copiar BIOS. O console usa primeiro a\n"
                        "  BIOS original, se ela estiver em bios/ (a geração completa mais nova: MSX2+,\n"
                        "  MSX2 ou MSX). Sem ela entra a C-BIOS, livre, que vem com o sistema.\n"
                        "  A C-BIOS só abre cartucho: disquete (.dsk, .m3u) e fita (.cas), soltos ou\n"

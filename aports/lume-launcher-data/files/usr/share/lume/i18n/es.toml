@@ -358,7 +358,7 @@ link_nobios_x = "Para entrar sin el juego, copia gba_bios.bin en la carpeta bios
 # the BIOS files an MSX or ColecoVision game lacks (msx-core 2.4)
 bios_t = "Faltan archivos del {s}"
 bios_t1 = "Falta un archivo del {s}"
-bios_t1_msx = "Falta un archivo del MSX"
+bios_t1_msx = "Falta un archivo del {s}"
 bios_disk = "Los juegos en disquete necesitan la BIOS original."
 bios_tape = "Los juegos en cinta necesitan la BIOS original."
 bios_all = "El {s} necesita la BIOS original."

@@ -35,7 +35,7 @@ impl<S: SystemAdapter> App<S> {
         let title = match (one, s.id.as_str()) {
             (false, _) => self.tr("bios_t"),
             // English: "An MSX file", "A ColecoVision file"
-            (true, "msx") => self.tr("bios_t1_msx"),
+            (true, "msx" | "msx2") => self.tr("bios_t1_msx"),
             (true, _) => self.tr("bios_t1"),
         };
         let why = match s.missing.ext.as_str() {

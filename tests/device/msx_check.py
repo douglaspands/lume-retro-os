@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Device check of the change msx-core, task 4.1: MSX and ColecoVision on one console.
+"""Device check of the change msx-core, task 4.1: MSX, MSX2 and ColecoVision on one console.
 
 Runs on whatever the card has: a check with no game or no BIOS file to use fails. For each system: every game (or the first --games) opens from the launcher
 in the expected core and machine, runs near full speed and closes; the state shortcuts save and
@@ -36,7 +36,7 @@ STATES = "/storage/states"
 SAVES = "/storage/saves"
 FRONTEND_LOG = "/var/log/frontend.log"
 CHECK_ZIP = "000 lume zip check.zip"        # sorts before every game: position 1
-ORIGINAL = {"msx": ("MSX2+", "MSX2", "MSX"), "colecovision": ("COL - ColecoVision",)}
+ORIGINAL = {"msx": ("MSX2+", "MSX2", "MSX"), "msx2": ("MSX2+", "MSX2"), "colecovision": ("COL - ColecoVision",)}
 BIOS_FILES = {
     "msx": ("MSX.rom", "MSX2.rom", "MSX2EXT.rom", "MSX2P.rom", "MSX2PEXT.rom", "MSX2PMUS.rom", "PANASONICDISK.rom",
             "PHILIPSDISK.rom"),

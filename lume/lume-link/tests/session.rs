@@ -388,9 +388,8 @@ fn another_core_version_or_no_common_mode_is_refused() {
 
 #[test]
 fn another_bios_or_other_options_are_told_to_both_and_the_same_machine_plays() {
-    // neogeo-pocket-core 4.4: the MSX match of the image, once its pause goes
-    let mut cat: serde_json::Value = serde_json::from_slice(&std::fs::read(lume_core::testdir::repo_catalog()).unwrap()).unwrap();
-    cat["cores"]["bluemsx_lto_lume"]["link"][0].as_object_mut().unwrap().remove("paused");
+    // neogeo-pocket-core 4.4: the MSX match of the image
+    let cat: serde_json::Value = serde_json::from_slice(&std::fs::read(lume_core::testdir::repo_catalog()).unwrap()).unwrap();
     let (c, m) = pair("machine", &[]);
     std::fs::write(c.dir.join("catalog.json"), cat.to_string()).unwrap();
     let msx = Offer { system: "msx".into(), core: "bluemsx_lto_lume".into(), bios: "b1".into(), options: "o1".into(), ..offer("1", "cbf43926-9", &[("pads", 2)]) };

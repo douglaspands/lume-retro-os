@@ -350,7 +350,7 @@
       "screen_aspect": "4:3",
       "name": "MSX",
       "abbr": "MSX",
-      "extensions": ["rom", "mx1", "mx2", "dsk", "cas", "m3u", "zip", "7z"],
+      "extensions": ["rom", "mx1", "dsk", "cas", "m3u", "zip", "7z"],
       "core": "bluemsx_lto_lume",
       "core_by_arch": {},
       "alt_cores": [],
@@ -372,6 +372,34 @@
          "note": "BIOS do MSX: serve no lugar das do MSX2+ e do MSX2."},
         {"files": ["PHILIPSDISK.rom"], "required": true, "set": "MSX", "extensions": ["dsk", "m3u"],
          "note": "ROM de disquete do MSX."},
+        {"files": ["MSX2PMUS.rom"], "required": false,
+         "note": "Opcional: som FM da BIOS original."}
+      ],
+      "romset": null
+    },
+    {
+      "id": "msx2",
+      "screen_aspect": "4:3",
+      "name": "MSX2",
+      "abbr": "MSX2",
+      "extensions": ["rom", "mx2", "dsk", "cas", "m3u", "zip", "7z"],
+      "core": "bluemsx_lto_lume",
+      "core_by_arch": {},
+      "alt_cores": [],
+      "emulators": [],
+      "bios": [
+        {"files": ["MSX2P.rom"], "required": true, "set": "MSX2+", "extensions": ["dsk", "cas", "m3u"],
+         "note": "BIOS do MSX2+: obrigatória para disquete e fita. Cartuchos abrem sem ela."},
+        {"files": ["MSX2PEXT.rom"], "required": true, "set": "MSX2+", "extensions": ["dsk", "cas", "m3u"],
+         "note": "BIOS do MSX2+ (ROM estendida): vai junto da MSX2P.rom."},
+        {"files": ["PANASONICDISK.rom"], "required": true, "set": "MSX2+", "extensions": ["dsk", "m3u"],
+         "note": "ROM de disquete do MSX2+."},
+        {"files": ["MSX2.rom"], "required": true, "set": "MSX2", "extensions": ["dsk", "cas", "m3u"],
+         "note": "BIOS do MSX2: serve no lugar da do MSX2+."},
+        {"files": ["MSX2EXT.rom"], "required": true, "set": "MSX2", "extensions": ["dsk", "cas", "m3u"],
+         "note": "BIOS do MSX2 (ROM estendida): vai junto da MSX2.rom."},
+        {"files": ["PHILIPSDISK.rom"], "required": true, "set": "MSX2", "extensions": ["dsk", "m3u"],
+         "note": "ROM de disquete do MSX2."},
         {"files": ["MSX2PMUS.rom"], "required": false,
          "note": "Opcional: som FM da BIOS original."}
       ],
@@ -476,17 +504,18 @@
       {"id": "pads", "max": 4, "how": "netpacket", "same": ["core_version", "game"], "systems": ["n64"]}]},
     "prboom_lto_lume": {"package": "libretro-prboom-lto-lume", "file": "prboom_lto_lume_libretro.so"},
     "bluemsx_lto_lume": {"package": "libretro-bluemsx-lto-lume", "file": "bluemsx_lto_lume_libretro.so", "link": [
-      {"id": "pads", "max": 2, "how": "netpacket", "same": ["core_version", "game"], "systems": ["msx", "colecovision"], "paused": ["msx", "colecovision"],
+      {"id": "pads", "max": 2, "how": "netpacket", "same": ["core_version", "game"], "systems": ["msx", "msx2", "colecovision"],
        "game_id": "content",
        "bios_same": {
         "msx": ["MSX2P.rom", "MSX2PEXT.rom", "MSX2PMUS.rom", "PANASONICDISK.rom", "KANJI.rom", "MSXKANJI.rom", "MOONSOUND.rom", "XBASIC2.rom", "MSX2.rom", "MSX2EXT.rom", "PHILIPSDISK.rom", "MSX.rom"],
+        "msx2": ["MSX2P.rom", "MSX2PEXT.rom", "MSX2PMUS.rom", "PANASONICDISK.rom", "KANJI.rom", "MSXKANJI.rom", "MOONSOUND.rom", "XBASIC2.rom", "MSX2.rom", "MSX2EXT.rom", "PHILIPSDISK.rom", "MSX.rom"],
         "colecovision": ["coleco.rom"]},
        "options_same": {"bluemsx_msxtype": "Auto", "bluemsx_cartmapper": "Auto", "bluemsx_nospritelimits": "OFF", "bluemsx_vdp_synctype": "Auto", "bluemsx_ym2413_enable": "enabled", "bluemsx_additional_cart": "disabled",
         "bluemsx_sound_io_enable": "disabled", "bluemsx_sunriseide_enable": "disabled", "bluemsx_lume_pad": "both", "use_keyboard_for_coleco": "disabled", "patch_coleco_rom": "disabled"},
        "retroarch": {"savestate_auto_save": "false", "run_ahead_enabled": "false", "preemptive_frames_enable": "false"}}]},
     "mednafen_wswan_lume": {"package": "libretro-mednafen-wswan-lume", "file": "mednafen_wswan_lume_libretro.so", "link": [
-      {"id": "cable", "max": 2, "how": "netpacket", "same": ["core_version"], "systems": ["wonderswan"], "paused": ["wonderswan"]}]},
+      {"id": "cable", "max": 2, "how": "netpacket", "same": ["core_version"], "systems": ["wonderswan"]}]},
     "mednafen_ngp_lto_lume": {"package": "libretro-mednafen-ngp-lto-lume", "file": "mednafen_ngp_lto_lume_libretro.so", "link": [
-      {"id": "cable", "max": 2, "how": "netpacket", "same": ["core_version"], "systems": ["ngp", "ngpc"], "paused": ["ngp", "ngpc"]}]}
+      {"id": "cable", "max": 2, "how": "netpacket", "same": ["core_version"], "systems": ["ngp", "ngpc"]}]}
   }
 }

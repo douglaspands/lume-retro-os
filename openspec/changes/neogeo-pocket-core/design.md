@@ -126,7 +126,8 @@ só as teclas viajam, e as dos dois se somam, porque o MSX tem um teclado só.
 | `bluemsx_*` | `pads` | `netpacket` | sim |
 
 O convite usa as telas atuais. Nos dois cabos, a ligação automática pelo `link-want` também vale, como no GBA.
-Cada modo nasce `paused` e só é liberado depois da 6.2.
+Cada modo nasceu `paused`. *Mudança do usuário (2026-12-26):* os modos entram ligados no build que vai
+para a prova 6.2; o que falhar nela volta para `paused`.
 
 ### D9. Opções de fábrica, imagem e tema
 Idioma do aparelho em inglês; o japonês fica como opção por jogo. Escala pela regra dos portáteis: inteira cabe

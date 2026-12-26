@@ -65,13 +65,14 @@ do GBC no `gambatte`". O endereço que preenche `{server_ip}` é, no centro, o d
 escuta) e, no membro, o endereço pelo qual alcança o centro (o PC, com o `lume link-proxy`):
 `catalog.core_option_lines()` no Python e `LinkMode::core_options_cfg()` no `lume-core`.
 
-**Partidas novas (`neogeo-pocket-core` 4.4), todas pausadas:**
+**Partidas novas (`neogeo-pocket-core` 4.4), ligadas em 2026-12-26 a pedido do usuário** (a prova entre os
+consoles é a tarefa 6.2; o modo que falhar nela volta para `paused`):
 
 | Core | Modo | Sistemas | `same` | Como começa |
 |---|---|---|---|---|
 | `mednafen_ngp_lto_lume` | `cable`, `netpacket`, 2 | `ngp` e `ngpc`, também um com o outro | `core_version` | no jogo aberto e sozinho pelo cabo, como no GBA |
 | `mednafen_wswan_lume` | `cable`, `netpacket`, 2 | `wonderswan` | `core_version` | igual |
-| `bluemsx_lto_lume` | `pads`, `netpacket`, 2 | `msx` e `colecovision` | `core_version` e `game`, mais `game_id`, `bios_same` e `options_same` | pelo convite; o jogo reabre |
+| `bluemsx_lto_lume` | `pads`, `netpacket`, 2 | `msx`, `msx2` e `colecovision` | `core_version` e `game`, mais `game_id`, `bios_same` e `options_same` | pelo convite; o jogo reabre |
 
 Um modo `netpacket` **com** chaves em `retroarch` nunca começa no jogo aberto, porque o RetroArch só
 as lê ao abrir (`LinkMode::in_running_game()`): o jogo reabre para a partida, no ponto em que estava, e
@@ -182,17 +183,21 @@ Regras:
   "Gamepad Modern" de dois analógicos (R1 atira, R2 usa, L1 corre) vem do remap de fábrica
   `remaps/PrBoom/PrBoom.rmp`, semeado uma vez pelo frontend.
 
-- **MSX e ColecoVision** (`msx-core`; pedido do usuário, 2026-12-26): os dois usam o core
+- **MSX, MSX2 e ColecoVision** (`msx-core`; pedido do usuário, 2026-12-26): os três usam o core
   `bluemsx_lto_lume` (o build com LTO, o de menor clock no A/B do GA36), do aport local `aports/libretro-bluemsx` (commit fixo), nos dois consoles. O
   build que fica na imagem sai do A/B da change. O que depende dos patches de controle e de BIOS
   (tarefas 1.2 e 1.4) ainda não está pronto nem provado nos consoles.
-  - `msx` ("MSX", `MSX`, `4:3`): um sistema só para MSX, MSX2 e MSX2+; `.rom`, `.mx1`, `.mx2`,
+  - `msx` ("MSX", `MSX`, `4:3`): `.rom`, `.mx1`,
     `.dsk`, `.cas`, `.m3u`, `.zip`, `.7z`. **BIOS:** a original do usuário vale primeiro (a geração
     completa mais nova: MSX2+, MSX2, MSX); sem ela, o cartucho abre com a C-BIOS, livre, que vem na
     imagem. Disquete e fita precisam da original. No `systems.json`: MSX2+ = `MSX2P.rom` e
     `MSX2PEXT.rom` (disquete: também `PANASONICDISK.rom`); MSX2 = `MSX2.rom` e `MSX2EXT.rom`
     (disquete: `PHILIPSDISK.rom`); MSX = `MSX.rom` (disquete: `PHILIPSDISK.rom`);
     `MSX2PMUS.rom` é opcional (som FM). Os arquivos vão soltos em `bios/`.
+  - `msx2` ("MSX2", `MSX2`, `4:3`): os jogos de MSX2 e MSX2+, em lista própria (pedido do usuário,
+    2026-12-26); `.rom`, `.mx2`, `.dsk`, `.cas`, `.m3u`, `.zip`, `.7z`. Quem define a lista é a pasta; o core
+    e a máquina são os mesmos do `msx`. Disquete e fita precisam da BIOS do MSX2+ ou do MSX2: a do
+    MSX não abre esses jogos.
   - `colecovision` ("ColecoVision", `COL`, `4:3`): `.col`, `.zip`, `.7z`. **BIOS:** `coleco.rom`,
     solta em `bios/`, obrigatória para todo jogo; não há uma livre.
   - **Nenhuma BIOS proprietária** vai na imagem: o `package()` do aport tem uma lista fechada.
@@ -213,10 +218,12 @@ tecla). **A confirmar na prova com o usuário (tarefa 4.2).**
 | X | — | M | segunda ação nos jogos só de teclado |
 | Y | — | N | terceira ação nos jogos só de teclado |
 | Start | — | F1 | pausa em muitos jogos |
-| L1 | — | 1 | escolha de menu |
-| R1 | — | F5 | continuar |
-| L2 | — | Esc | sair, voltar |
-| R2 | — | Enter | confirmar |
+| L1 | — | F2 | escolher a arma, em muitos jogos |
+| R1 | — | F3 | escolher o equipamento, em muitos jogos |
+| L2 | — | F4 | rádio e outras telas do jogo |
+| R2 | — | F5 | continuar |
+| L3 | — | 1 | escolha de menu |
+| R3 | — | Enter | confirmar |
 | Select | — | — | teclado na tela |
 
 Os outros dois perfis da opção `bluemsx_lume_pad`, escolhidos por jogo: `joystick` (a direção e o

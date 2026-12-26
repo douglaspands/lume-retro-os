@@ -357,22 +357,18 @@ mod tests {
 
     #[test]
     fn the_two_new_cables_link_by_themselves_and_the_msx_match_does_not() {
-        // neogeo-pocket-core 4.4: as the GBA, once the pause goes
+        // neogeo-pocket-core 4.4: as the GBA
         let d = tmp("new-cables");
-        let mut cat = catalog();
+        let cat = catalog();
         let offer = |cat: &Catalog, system: &str, core: &str| auto_offer(cat, system, core, &d.join("a.x"), &at(&d), "A");
         let cables = [("ngp", "mednafen_ngp_lto_lume"), ("ngpc", "mednafen_ngp_lto_lume"), ("wonderswan", "mednafen_wswan_lume")];
-        for (system, core) in cables {
-            assert!(offer(&cat, system, core).is_none() && auto_way(&cat, system, core).is_none(), "{system} is paused");
-        }
-        lume_core::testdir::unpause(&mut cat);
         for (system, core) in cables {
             let o = offer(&cat, system, core).unwrap();
             assert_eq!(o.modes, [lume_core::link::Mode { id: "cable".into(), max: 2 }], "{system}");
             assert!(o.bios.is_empty() && o.options.is_empty());
             assert_eq!(auto_way(&cat, system, core), Some(AutoWay::Netplay), "{system}");
         }
-        for system in ["msx", "colecovision"] {
+        for system in ["msx", "msx2", "colecovision"] {
             assert!(offer(&cat, system, "bluemsx_lto_lume").is_none() && auto_way(&cat, system, "bluemsx_lto_lume").is_none(), "{system}");
         }
         // the N64, a netpacket mode with no setting of its own, stays as it was

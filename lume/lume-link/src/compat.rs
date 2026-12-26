@@ -171,10 +171,9 @@ mod tests {
         assert!(choose(&[p(&u, "armv7"), p(&u, "armv7")], same_of(GBA)).is_ok());
     }
 
-    /// The rule of the image's catalog, with no mode paused.
+    /// The rule of the image's catalog.
     fn image(offer: &Offer, id: &str) -> Rule {
-        let mut cat = lume_core::catalog::Catalog::load(&lume_core::testdir::repo_catalog()).unwrap();
-        lume_core::testdir::unpause(&mut cat);
+        let cat = lume_core::catalog::Catalog::load(&lume_core::testdir::repo_catalog()).unwrap();
         cat.link_modes(&offer.system, &offer.core).into_iter().find(|m| m.id == id).map_or_else(Rule::unknown, |m| Rule::of(m, &offer.system))
     }
 

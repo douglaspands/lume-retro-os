@@ -845,7 +845,7 @@ Os consoles de verdade; as BIOS originais; MoonSound, MSX-AUDIO e as outras expa
 
 ## Partida de MSX e ColecoVision (5.2)
 
-`aports/libretro-bluemsx/0007-lume-link-lockstep.patch`: o desenho do N64 (acima) para dois consoles. Quem hospeda é o jogador 1 e manda a máquina uma vez, também no meio do jogo; depois só os controles viajam, 2 quadros adiantados. `lume_link.c` é a sessão, `lume_link_core.c` o que ela precisa do core. **Feito só no PC; falta a prova nos consoles (6.2), e até lá o modo está pausado no catálogo.**
+`aports/libretro-bluemsx/0007-lume-link-lockstep.patch`: o desenho do N64 (acima) para dois consoles. Quem hospeda é o jogador 1 e manda a máquina uma vez, também no meio do jogo; depois só os controles viajam, 2 quadros adiantados. `lume_link.c` é a sessão, `lume_link_core.c` o que ela precisa do core. **Feito só no PC; falta a prova nos consoles (6.2). O modo está ligado no catálogo desde 2026-12-26, a pedido do usuário.**
 
 ### O que viaja
 
@@ -928,7 +928,7 @@ Código em `lume/lume-core/src/linkfit.rs` (os resumos) e `lume/lume-link/src/co
 
 ### O que o core pede
 
-- **Catálogo:** no `bluemsx_lto_lume` (e em qualquer outra variante do core), modo `pads`, `max` 2, `how` `netpacket`, `same` com `core_version` e `game`, sistemas do MSX e do ColecoVision, `paused` até a 6.2 (feito na 4.4). Nenhuma opção do core liga a partida: basta a sessão `netpacket`.
+- **Catálogo:** no `bluemsx_lto_lume` (e em qualquer outra variante do core), modo `pads`, `max` 2, `how` `netpacket`, `same` com `core_version` e `game`, sistemas do MSX e do ColecoVision, ligados desde 2026-12-26 a pedido do usuário, com a prova na 6.2 (feito na 4.4). Nenhuma opção do core liga a partida: basta a sessão `netpacket`.
 - **RetroArch:** `savestate_auto_save` desligado na partida (o campo `retroarch` do modo), pelo motivo acima. `run_ahead_enabled` e `preemptive_frames_enable` também: os dois carregam estado, e o core recusa.
 - **BIOS e opções:** a oferta do convite avisa antes (D7, acima), mas quem decide é o core. Uma recusa não fecha o jogo: sai o aviso na tela e a linha no log, e a sessão do RetroArch continua aberta até alguém a encerrar.
 - **Log** (`[bluemsx] link: ...`, na saída de erro): `session started as player N`, `player 2 joined`, `sync N: ...`, `match refused: <motivo>`, `desync: ...`, `match over on frame F of sync N: <motivo>; the game goes on alone`, `session ended (player N)` e, a cada 60 quadros, `player N: 60 frames, K shown twice, waited ... ms (longest ... ms), D desyncs, sync E`.
@@ -956,7 +956,7 @@ Código em `lume/lume-core/src/linkfit.rs` (os resumos) e `lume/lume-link/src/co
 
 **Provado só no PC** (2026-12-26, `tools/serial-link-harness`): os testes do banco passaram em x86_64 com ASan e UBSan, e com o anfitrião em aarch64 e o convidado em armv7 pela QEMU. O Neo Geo Pocket (4.2) e o WonderSwan (4.3) já a usam; nada rodou nos consoles.
 
-**No catálogo (4.4)** os dois têm o modo `cable`, para 2 consoles, pausado até a prova (6.2). Só a versão do core tem de ser igual. O Neo Geo Pocket e o Color se ligam entre si. Sem a pausa, os dois se ligam **sozinhos** pelo cabo direto quando o jogo entra no menu de ligação (`link-want`), como no GBA: hospedar e entrar acontecem no jogo aberto. Os nomes dos protocolos (`ngp-sio/1`, `ws-sio/1` e, no MSX, `lume-msx-lockstep-1`) ficam só nos cores: o convite compara a versão do core, que já os cobre.
+**No catálogo (4.4)** os dois têm o modo `cable`, para 2 consoles, ligado desde 2026-12-26 a pedido do usuário (a prova nos consoles é a 6.2). Só a versão do core tem de ser igual. O Neo Geo Pocket e o Color se ligam entre si. Os dois se ligam **sozinhos** pelo cabo direto quando o jogo entra no menu de ligação (`link-want`), como no GBA: hospedar e entrar acontecem no jogo aberto. Os nomes dos protocolos (`ngp-sio/1`, `ws-sio/1` e, no MSX, `lume-msx-lockstep-1`) ficam só nos cores: o convite compara a versão do core, que já os cobre.
 
 ### Neo Geo Pocket: a porta serial do `mednafen_ngp` (4.2)
 

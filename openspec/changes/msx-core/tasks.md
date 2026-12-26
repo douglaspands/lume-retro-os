@@ -15,6 +15,8 @@ Outras changes ativas no branch, que dividem esses recursos: `lume-link`, `relea
 | 1.2 | 1.1 | — | AG | opus | 2 |
 | 2.2 | 2.1 | — | AG | sonnet | 2 |
 | 2.4 | 2.1, 2.3 | — | AG | opus | 2 |
+| 2.5 | 2.4 | — | PR | — | 5 |
+| 2.6 | 1.2 | USUARIO | PR | — | 5 |
 | 1.4 | 1.2 | — | AG | opus | 3 |
 | 1.3 | 1.4 | — | AG | sonnet | 4 |
 | 3.1 | 1.3, 2.2, 2.4 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR | — | 5 |
@@ -66,6 +68,8 @@ aviso, para todo jogo dele), 3.2 e 3.3 (medir também um jogo dele), 4.1 (roteir
 - [x] 2.2 (2026-12-26; MSX `#da0b17`, ColecoVision no âmbar do Lume, contraste de 3,01:1 ou mais) `LEIA-ME.txt` (pasta, extensões, a BIOS original e a reserva, os arquivos de cada geração e que vão em `bios/`), `docs/CATALOG.md` com o mapa dos botões e nota na P-24. **Tema do Lume (D9, pedido do usuário em 2026-12-26):** `[systems.msx]` nos temas `lume` e `lume-marcas`, com a fonte e o contraste anotados; o mesmo no protótipo (`src/data.js`, `temas/lume.js`, `temas/lume-marcas.js`) e nas tabelas de `docs/lume-launcher/design-das-telas.md`. Verificação: testes do `leiame` e `test_lume_theme_system_colors.py` passam, contraste de pelo menos 3:1 no normal e no foco. O logo no cartão e a foto do Dock ficam na 4.1.
 - [x] 2.3 (**aprovada pelo usuário em 2026-12-26**; telas `msx-bios`, `msx-bios-fita` e `msx-bios-um`, medidas nos quatro temas e nos três idiomas) Tela "Faltam arquivos do MSX" no protótipo, em pt, en e es, com a lista, a pasta e o OK. Verificação: medida a 640x480 com a régua, e o **usuário aprova a tela**.
 - [x] 2.4 (2026-12-26; régua a 1,1 px do protótipo, testes do `lume-ui` passam; no console, 4.1. Limite: disquete ou fita de MSX dentro de um `.7z` abre sem o aviso) Aviso no `lume-ui` (D6): confere as BIOS pela extensão antes de abrir, inclusive a de dentro do `.zip`, e fecha de volta no mesmo jogo. Verificação: testes do `lume-ui` com e sem BIOS, para cartucho, disquete, fita e `.zip`; teste de régua contra o protótipo.
+- [ ] 2.5 Separar o MSX2 num sistema próprio, `msx2` (D2, pedido do usuário em 2026-12-26): catálogo, cores nos temas e no protótipo, `LEIA-ME.txt`, aviso de BIOS, documentação e roteiros de teste. Verificação: testes do catálogo, do `leiame`, das cores, da `lume-core` e da `lume-ui` passam, e os dois sistemas aparecem no Dock dos dois consoles, cada um com a sua lista.
+- [ ] 2.6 Teclas de função no controle (D3, pedido do usuário em 2026-12-26): `0010-lume-function-keys.patch`, com F2 a F5 em L1, R1, L2 e R2, o 1 no L3 e o Enter no R3. Verificação: `tests/bluemsx/run_pad_test.sh` sem falhas, com cada botão lido pela máquina emulada, e o usuário confere os botões num jogo que use as teclas de função.
 
 ## 3. Build e otimização
 
