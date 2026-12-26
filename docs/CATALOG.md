@@ -241,6 +241,11 @@ O Select gira ao ser solto, para que um Fn+Select não gire a tela.
   consoles vêm depois do catálogo. O disco de teste
   da `vm` leva um cartucho gerado pelo próprio projeto (`src/lume_tool/testroms.py`).
 
+**Tela lenta** (pedido do usuário, 2026-12-26; `0003-lume-lcd-ghosting.patch`): no Neo Geo Pocket e no
+WonderSwan, cada imagem é metade do quadro anterior, como no GBA. É o que deixa transparentes os sprites que
+os jogos desenham quadro sim, quadro não. Ligada de fábrica; nas opções do core, "Persistência da tela LCD"
+(`ngp_lcd_ghosting`, `wswan_lcd_ghosting`) desliga.
+
 **Botões do Neo Geo Pocket** (`neogeo-pocket-core` D9; mapa lido no `libretro.c` do core).
 
 | Botão | Neo Geo Pocket |

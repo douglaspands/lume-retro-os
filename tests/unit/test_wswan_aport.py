@@ -18,7 +18,7 @@ APORT = REPO_ROOT / "aports/libretro-mednafen-wswan"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "77d26500ac23f7d30ecfd4014a9ce2bdcbe67963"
 CORE = "mednafen_wswan_libretro.so"
-PATCHES = ["0001-lume-orientation.patch"]
+PATCHES = ["0001-lume-orientation.patch", "0003-lume-lcd-ghosting.patch"]
 
 
 def _run(body, *args):

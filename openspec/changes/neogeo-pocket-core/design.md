@@ -117,6 +117,20 @@ O roteiro abre os jogos pela posição na lista, sem saber quais são. Os docume
 nomes, contagens nem origem dos jogos. Os testes no PC usam cartuchos gerados pelo próprio teste. Jogos livres
 para o conjunto de exemplo entram com a fonte e a licença anotadas (P-113).
 
+### D11. A tela lenta dos portáteis
+As telas do Neo Geo Pocket e do WonderSwan demoravam a trocar de imagem, e jogos contavam com isso: um sprite
+desenhado quadro sim, quadro não parecia transparente (pedido do usuário em 2026-12-26, com base no que ele leu
+sobre os aparelhos; não há medida nossa da tela original). O core mistura cada quadro com o anterior, meio a
+meio, como o `gpsp_frame_mixing` do GBA, por `ngp_lcd_ghosting` e `wswan_lcd_ghosting`, ligadas de fábrica e com
+texto em inglês, espanhol e português.
+
+O WonderSwan roda a 75 quadros por segundo e a tela a 60: o core pula um em cada cinco. Esse quadro também é
+desenhado e entra na mistura; sem ele, dois quadros da mesma fase se juntariam 15 vezes por segundo e o sprite
+piscaria.
+
+A mistura é feita no core, e não por um shader, para custar pouco e não depender do driver de vídeo. Ela só
+muda a imagem mostrada: o estado, o som e as partidas a dois ficam iguais.
+
 ## Risks / Trade-offs
 
 - **[Jogo que não aceita o atraso do cabo]** → modo em passo no WonderSwan; no Neo Geo Pocket, anotar que

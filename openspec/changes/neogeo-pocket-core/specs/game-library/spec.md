@@ -35,6 +35,17 @@ Os jogos MUST rodar em velocidade cheia nos dois consoles, sem falha de som, sem
 - **WHEN** o jogo grava no cartucho e o console perde a energia um minuto depois
 - **THEN** o save gravado está no cartão ao abrir o jogo de novo
 
+### Requirement: Tela lenta do Neo Geo Pocket e do WonderSwan
+Nos jogos de Neo Geo Pocket, Neo Geo Pocket Color e WonderSwan, cada imagem MUST ser misturada com o quadro anterior, de fábrica, inclusive com o quadro que a tela do console não mostra. O usuário MUST poder desligar pelas opções do core.
+
+#### Scenario: Sprite desenhado quadro sim, quadro não
+- **WHEN** um jogo desenha um sprite quadro sim, quadro não
+- **THEN** o sprite aparece meio transparente, sem piscar
+
+#### Scenario: Opção desligada
+- **WHEN** o usuário desliga a opção
+- **THEN** a imagem é a do jogo, sem mistura
+
 ### Requirement: Cabo link do Neo Geo Pocket e do WonderSwan
 Os jogos de Neo Geo Pocket e de WonderSwan com um modo de ligação provado MUST trocar dados entre dois consoles pelo `lume-link`, com cada jogador no próprio jogo, na própria tela e no próprio save. Sem ligação, o jogo MUST rodar como se o cabo não estivesse no aparelho, sem custo de velocidade. A queda da ligação MUST NOT travar o jogo.
 

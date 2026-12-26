@@ -17,16 +17,19 @@
 # (the footer of the cartridge, then the orientation icons of the game); Select rotates when it is
 # let go, alone; the right stick is the second cursor; the orientation is in the save state, in a
 # section of its own that the upstream core skips.
+# 0003-lume-lcd-ghosting.patch: the option wswan_lcd_ghosting, on by default (the user, 2026-12-26):
+# each picture is half of the frame before it, as on the slow screen of the handheld. The frame that
+# the 60 Hz mode does not show is mixed too.
 pkgname=libretro-mednafen-wswan-lume
 pkgver=0_git20261225
-pkgrel=0
+pkgrel=1
 _commit="77d26500ac23f7d30ecfd4014a9ce2bdcbe67963"
 pkgdesc="WonderSwan and WonderSwan Color core for libretro (Beetle WonderSwan) (Lume build)"
 url="https://github.com/libretro/beetle-wswan-libretro"
 arch="all"
 license="GPL-2.0-or-later"
 makedepends="libretro-core-info binutils"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-wswan-libretro/archive/$_commit.tar.gz 0001-lume-orientation.patch"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-wswan-libretro/archive/$_commit.tar.gz 0001-lume-orientation.patch 0003-lume-lcd-ghosting.patch"
 builddir="$srcdir/beetle-wswan-libretro-$_commit"
 options="!check" # tests/wswan/run_tests.sh runs the upstream tests and ours
 
@@ -93,4 +96,5 @@ package() {
 sha512sums="
 2d2f14c1e2712989a8cc0d18a27dfb2dae819c25b61c6a1425e04f8bae565ef7b8aeefbbb32f953a1ac42213b60982ea793ce73c942600936645b57920a81ce2  libretro-mednafen-wswan-lume-77d26500ac23f7d30ecfd4014a9ce2bdcbe67963.tar.gz
 c8ff0967b6ef8bda76e52cd272d3ff82178139271141ab09adb423855e42a0ac884ac2e9bbd64fe88a3775d6fcc534885135bbf9e8863e3dc6cfe1359b0b3a4a  0001-lume-orientation.patch
+cda04cba99fa254350aac535c3d1c60b747e909db98fa25eba4c7e1403459bfe1161e5c301d764722e71094512d7fcb7ed6178dec6763e66f5bdf435f5fbdfbb  0003-lume-lcd-ghosting.patch
 "

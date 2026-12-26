@@ -1,0 +1,230 @@
+Lume: ngp_lcd_ghosting, the slow screen of the handheld (each picture is half of the frame before it)
+
+diff --git a/libretro.c b/libretro.c
+index 5f86057..b50a956 100644
+--- a/libretro.c
++++ b/libretro.c
+@@ -348,6 +348,9 @@ static bool update_video = false;
+ #define FB_HEIGHT 152
+ #define FB_MAX_HEIGHT FB_HEIGHT
+ 
++#define LUME_LCD_BYTES (FB_WIDTH * FB_HEIGHT * 2)
++#include "lume_lcd.h"
++
+ static void check_system_specs(void)
+ {
+    unsigned level = 0;
+@@ -392,6 +395,13 @@ static void check_variables(void)
+       else if (!strcmp(var.value, "english"))
+          setting_ngp_language = 1;
+    }
++
++   var.key   = "ngp_lcd_ghosting";
++   var.value = NULL;
++   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++      lume_lcd_on = !strcmp(var.value, "enabled");
++   if (!lume_lcd_on)
++      lume_lcd_row = 0;
+ }
+ 
+ void retro_init(void)
+@@ -501,6 +511,7 @@ bool retro_load_game(const struct retro_game_info *info)
+ 
+    ngpgfx_set_pixel_format(NGPGfx, RETRO_PIX_DEPTH);
+    MDFNNGPC_SetSoundRate();
++   lume_lcd_row = 0;
+ 
+    update_video = false;
+ 
+@@ -603,7 +614,10 @@ void retro_run(void)
+    width  = spec.DisplayRect.w;
+    height = spec.DisplayRect.h;
+ 
+-   video_cb(surf->pixels, width, height, FB_WIDTH * 2);
++   video_cb(lume_lcd_on
++         ? lume_lcd_mix(surf->pixels, FB_WIDTH * 2, height, FB_WIDTH * 2,
++               lume_lcd_mask(RETRO_PIX_DEPTH))
++         : surf->pixels, width, height, FB_WIDTH * 2);
+ 
+    for (total = 0; total < spec.SoundBufSize; )
+       total += audio_batch_cb(sound_buf + total*2, spec.SoundBufSize - total);
+diff --git a/libretro_core_options.h b/libretro_core_options.h
+index a0dc3ec..67190a6 100644
+--- a/libretro_core_options.h
++++ b/libretro_core_options.h
+@@ -52,6 +52,20 @@ struct retro_core_option_v2_definition option_defs_us_v2[] = {
+       },
+       "english",
+    },
++   {
++      "ngp_lcd_ghosting",
++      "LCD Ghosting",
++      NULL,
++      "Mix each frame with the one before it, as the slow screen of the handheld did. Games that draw a sprite on every other frame to make it transparent look right and do not flicker.",
++      NULL,
++      NULL,
++      {
++         { "enabled",  NULL },
++         { "disabled", NULL },
++         { NULL, NULL },
++      },
++      "enabled",
++   },
+    { NULL, NULL, NULL, NULL, NULL, NULL, {{0}}, NULL },
+ };
+ 
+@@ -72,6 +86,17 @@ struct retro_core_option_definition option_defs_us[] = {
+       },
+       "english",
+    },
++   {
++      "ngp_lcd_ghosting",
++      "LCD Ghosting",
++      "Mix each frame with the one before it, as the slow screen of the handheld did. Games that draw a sprite on every other frame to make it transparent look right and do not flicker.",
++      {
++         { "enabled",  NULL },
++         { "disabled", NULL },
++         { NULL, NULL },
++      },
++      "enabled",
++   },
+    { NULL, NULL, NULL, { NULL, NULL }, NULL },
+ };
+ 
+@@ -81,6 +106,29 @@ struct retro_core_option_definition option_defs_us[] = {
+ 
+ /* RETRO_LANGUAGE_SPANISH */
+ 
++struct retro_core_option_v2_definition option_defs_es_v2[] = {
++   {
++      "ngp_lcd_ghosting",
++      "Persistencia de la pantalla LCD",
++      NULL,
++      "Mezcla cada fotograma con el anterior, como hacía la pantalla lenta de la consola. Los juegos que dibujan un sprite cada dos fotogramas para que parezca transparente se ven bien y no parpadean.",
++      NULL,
++      NULL,
++      {
++         { "enabled",  NULL },
++         { "disabled", NULL },
++         { NULL, NULL },
++      },
++      "enabled",
++   },
++   { NULL, NULL, NULL, NULL, NULL, NULL, {{0}}, NULL },
++};
++
++struct retro_core_options_v2 options_es = {
++   option_cats_us,
++   option_defs_es_v2
++};
++
+ /* RETRO_LANGUAGE_GERMAN */
+ 
+ /* RETRO_LANGUAGE_ITALIAN */
+@@ -89,6 +137,29 @@ struct retro_core_option_definition option_defs_us[] = {
+ 
+ /* RETRO_LANGUAGE_PORTUGUESE_BRAZIL */
+ 
++struct retro_core_option_v2_definition option_defs_pt_br_v2[] = {
++   {
++      "ngp_lcd_ghosting",
++      "Persistência da tela LCD",
++      NULL,
++      "Mistura cada quadro com o anterior, como a tela lenta do portátil fazia. Jogos que desenham um sprite a cada dois quadros para ele parecer transparente ficam corretos e não piscam.",
++      NULL,
++      NULL,
++      {
++         { "enabled",  NULL },
++         { "disabled", NULL },
++         { NULL, NULL },
++      },
++      "enabled",
++   },
++   { NULL, NULL, NULL, NULL, NULL, NULL, {{0}}, NULL },
++};
++
++struct retro_core_options_v2 options_pt_br = {
++   option_cats_us,
++   option_defs_pt_br_v2
++};
++
+ /* RETRO_LANGUAGE_PORTUGUESE_PORTUGAL */
+ 
+ /* RETRO_LANGUAGE_RUSSIAN */
+@@ -143,11 +214,11 @@ struct retro_core_options_v2 *options_intl[RETRO_LANGUAGE_LAST] = {
+    &options_us, /* RETRO_LANGUAGE_ENGLISH */
+    NULL,        /* RETRO_LANGUAGE_JAPANESE */
+    NULL,        /* RETRO_LANGUAGE_FRENCH */
+-   NULL,        /* RETRO_LANGUAGE_SPANISH */
++   &options_es, /* RETRO_LANGUAGE_SPANISH */
+    NULL,        /* RETRO_LANGUAGE_GERMAN */
+    NULL,        /* RETRO_LANGUAGE_ITALIAN */
+    NULL,        /* RETRO_LANGUAGE_DUTCH */
+-   NULL,        /* RETRO_LANGUAGE_PORTUGUESE_BRAZIL */
++   &options_pt_br, /* RETRO_LANGUAGE_PORTUGUESE_BRAZIL */
+    NULL,        /* RETRO_LANGUAGE_PORTUGUESE_PORTUGAL */
+    NULL,        /* RETRO_LANGUAGE_RUSSIAN */
+    NULL,        /* RETRO_LANGUAGE_KOREAN */
+diff --git a/lume_lcd.h b/lume_lcd.h
+new file mode 100644
+index 0000000..b934b56
+--- /dev/null
++++ b/lume_lcd.h
+@@ -0,0 +1,57 @@
++#ifndef LUME_LCD_H
++#define LUME_LCD_H
++
++/* The slow screen of the handheld: every picture shown is half of the frame
++ * before it, so a sprite drawn on every other frame looks transparent, as on
++ * the console, and does not flicker. Frames that do not change stay exact. */
++
++#include <stdint.h>
++#include <stddef.h>
++#include <string.h>
++
++#include <boolean.h>
++
++static bool lume_lcd_on = false;
++static uint64_t lume_lcd_last[LUME_LCD_BYTES / 8];  /* the last frame, as drawn */
++static uint64_t lume_lcd_shown[LUME_LCD_BYTES / 8]; /* the mixed picture */
++static size_t lume_lcd_row   = 0; /* bytes of a row of the last frame, 0: none */
++
++/* Mixes the frame with the one before it and keeps it for the next. Returns
++ * the picture to show, with rows of row bytes and no gap between them. The
++ * mask clears the lowest bit of each color of the pixels in 64 bits; row is a
++ * multiple of 8. */
++static const void *lume_lcd_mix(const void *frame, size_t row, unsigned rows,
++      size_t pitch, uint64_t mask)
++{
++   unsigned x, y;
++   unsigned words = (unsigned)(row / 8);
++   bool first     = lume_lcd_row != row;
++
++   for (y = 0; y < rows; y++)
++   {
++      const uint8_t *in = (const uint8_t*)frame + y * pitch;
++      uint64_t *last    = lume_lcd_last  + y * words;
++      uint64_t *shown   = lume_lcd_shown + y * words;
++
++      for (x = 0; x < words; x++)
++      {
++         uint64_t now, before;
++         memcpy(&now, in + x * 8, 8);
++         before   = first ? now : last[x];
++         last[x]  = now;
++         shown[x] = (now & before) + (((now ^ before) & mask) >> 1);
++      }
++   }
++
++   lume_lcd_row = row;
++   return lume_lcd_shown;
++}
++
++static uint64_t lume_lcd_mask(int depth)
++{
++   if (depth == 24)
++      return UINT64_C(0x00FEFEFE00FEFEFE);
++   return (depth == 16) ? UINT64_C(0xF7DEF7DEF7DEF7DE) : UINT64_C(0x7BDE7BDE7BDE7BDE);
++}
++
++#endif
