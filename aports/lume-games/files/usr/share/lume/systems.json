@@ -157,6 +157,18 @@
       "romset": null
     },
     {
+      "id": "ngp",
+      "name": "Neo Geo Pocket",
+      "abbr": "NGP",
+      "extensions": ["ngp", "ngc", "ngpc", "npc", "zip", "7z"],
+      "core": "mednafen_ngp_lume",
+      "core_by_arch": {},
+      "alt_cores": [],
+      "emulators": [],
+      "bios": [],
+      "romset": null
+    },
+    {
       "id": "pcengine",
       "screen_aspect": "4:3",
       "name": "TurboGrafx-16",
@@ -449,6 +461,7 @@
       {"id": "pads", "max": 4, "how": "netpacket", "same": ["core_version", "game"], "systems": ["n64"]}]},
     "prboom_lto_lume": {"package": "libretro-prboom-lto-lume", "file": "prboom_lto_lume_libretro.so"},
     "bluemsx_lto_lume": {"package": "libretro-bluemsx-lto-lume", "file": "bluemsx_lto_lume_libretro.so"},
-    "mednafen_wswan_lume": {"package": "libretro-mednafen-wswan-lume", "file": "mednafen_wswan_lume_libretro.so"}
+    "mednafen_wswan_lume": {"package": "libretro-mednafen-wswan-lume", "file": "mednafen_wswan_lume_libretro.so"},
+    "mednafen_ngp_lume": {"package": "libretro-mednafen-ngp-lume", "file": "mednafen_ngp_lume_libretro.so"}
   }
 }
