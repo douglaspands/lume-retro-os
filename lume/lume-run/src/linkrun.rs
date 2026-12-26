@@ -372,6 +372,26 @@ mod tests {
     }
 
     #[test]
+    fn a_match_keeps_the_smoothing_of_each_console() {
+        // picture-smoothing: the choice of the run stays in the argv of a match, and no link
+        // mode sets it (it is never something that has to be equal)
+        let cat = catalog();
+        let picture = ["video_smooth", "video_shader_enable"];
+        for m in cat.cores.values().flat_map(|c| &c.link).chain(cat.runner_links.values().flatten()) {
+            assert!(!picture.iter().any(|k| m.retroarch.contains_key(*k)), "{}", m.id);
+        }
+        assert!(!MATCH_KEYS.iter().chain(NETPLAY_KEYS).any(|(k, _)| picture.contains(k)));
+        let run = ["ra", "--lume-set", "video_smooth=false", "--lume-set", "video_shader_enable=true", "--set-shader", "/s/lume-sharp.glslp", "-L", "c.so", "/r/a.gba"];
+        let mut argv: Vec<String> = run.iter().map(|a| a.to_string()).collect();
+        let plan = Plan { how: How::Netpacket, set: vec![("a".into(), "1".into())], args: netplay_args(LinkRole::Center, Ipv4Addr::UNSPECIFIED, 55435), options: None };
+        apply(&mut argv, &plan);
+        assert_eq!(
+            argv,
+            ["ra", "--lume-set", "a=1", "--lume-set", "video_smooth=false", "--lume-set", "video_shader_enable=true", "--host", "--port", "55435", "--set-shader", "/s/lume-sharp.glslp", "-L", "c.so", "/r/a.gba"]
+        );
+    }
+
+    #[test]
     fn a_two_pad_match_hosts_and_connects_with_its_settings() {
         let d = tmp("pads");
         let cat = catalog();

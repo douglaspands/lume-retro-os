@@ -11,12 +11,13 @@
 | **Iniciar desde save state** | abre la lista de los estados guardados del juego, con la imagen de cada slot; ver [Estados guardados](es-Estados-guardados-y-copias-de-la-partida). "sin saves" cuando no hay ninguno; "N en otro core" cuando son de otro emulador |
 | **Emulador** | el emulador (core) de este juego |
 | **Aspecto** | la proporción de la imagen ("Del core" o 4:3) |
-| **Shader** | un filtro de imagen (Ninguno, Scanlines, CRT, LCD, Píxel nítido) |
+| **Suavizado** | cómo se amplía la imagen a la pantalla: **Desactivado** (cada punto como es), **Nítido** (solo se mezcla la unión entre dos puntos) o **Suave** (se suaviza toda la imagen). Algunas consolas empiezan en Nítido, Doom en Suave |
+| **Shader** | un filtro de imagen (Ninguno, Scanlines, CRT, LCD) |
 | **Overclock** | más velocidad para este juego, con más calor y menos batería |
 | **Rendimiento** | el procesador siempre al máximo en este juego (mucha menos batería) |
 | **Añadir a favoritos** | pone el juego en Favoritos (★ cuando ya está) |
 
-Cada opción muestra **Predet. (valor)** mientras el juego sigue a la consola, o el valor del juego, resaltado, cuando tiene elección propia. Volver a **Predet.** borra la elección del juego. Aspecto y Shader solo existen en los emuladores de RetroArch. Un estado guardado solo funciona en el emulador que lo guardó: cambiar el emulador cambia la lista.
+Cada opción muestra **Predet. (valor)** mientras el juego sigue a la consola, o el valor del juego, resaltado, cuando tiene elección propia. Volver a **Predet.** borra la elección del juego. Aspecto, Suavizado y Shader solo existen en los emuladores de RetroArch. Con un shader elegido, Nítido no se aplica. Un estado guardado solo funciona en el emulador que lo guardó: cambiar el emulador cambia la lista.
 
 ## Al abrir y al cerrar el juego
 

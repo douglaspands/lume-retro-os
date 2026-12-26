@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use lume_core::catalog::{Catalog, Emulator};
+use lume_core::catalog::{Catalog, Emulator, Smooth};
 use lume_core::options::{Field, Layer, Options};
 use lume_core::runner::{Kind, Runner};
 use lume_core::settings::Settings;
@@ -155,6 +155,8 @@ enum Row {
     Settings,
     Emulator,
     Aspect,
+    /// the smoothing of the picture (picture-smoothing), for a libretro core
+    Smooth,
     Shader,
     /// the overclock choice (Default, On, Off) of the game, or of the console in its options: any
     /// emulator, only on a console with a factory point to unlock
@@ -897,7 +899,7 @@ impl<S: SystemAdapter> App<S> {
             catalog,
             runners,
             lib,
-            dirs: Dirs { storage: p.storage, cores: p.cores },
+            dirs: Dirs { storage: p.storage, cores: p.cores, share: p.share },
             arch: arch.into(),
             sys,
             screen: Screen::Dock,
@@ -2158,7 +2160,7 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// Rows of a menu: the game menu (start, save states, settings, favorite), the game's
-    /// Settings submenu, or the console options. Aspect and shader only for a libretro core;
+    /// Settings submenu, or the console options. Aspect, smoothing and shader only for a libretro core;
     /// Overclock for any emulator, but only when the service published a factory point
     /// (`overclock_points`, read into `energy` when the sheet opens).
     fn menu_rows(&self, sys: usize, game: Option<GameRef>, sub: bool) -> Vec<Row> {
@@ -2174,7 +2176,7 @@ impl<S: SystemAdapter> App<S> {
         let libretro = self.runner_of(&eff.emulator).is_some_and(|r| r.kind == Kind::Libretro);
         let mut rows = vec![Row::Emulator];
         if libretro {
-            rows.extend([Row::Aspect, Row::Shader]);
+            rows.extend([Row::Aspect, Row::Smooth, Row::Shader]);
         }
         if self.energy.oc_point {
             rows.push(Row::Overclock);
@@ -2351,6 +2353,7 @@ impl<S: SystemAdapter> App<S> {
                 }
             }
             Row::Aspect => v.extend(ASPECTS.iter().map(|(n, _)| Some(n.to_string()))),
+            Row::Smooth => v.extend(Smooth::ALL.iter().map(|s| Some(s.as_str().to_string()))),
             Row::Shader => {
                 v.push(Some(String::new()));
                 v.extend(self.shaders().into_iter().map(Some));
@@ -2371,15 +2374,25 @@ impl<S: SystemAdapter> App<S> {
         match row {
             Row::Emulator => layer.emulator.as_ref().map(|e| format!("{}|{}", e.runner, e.core.clone().unwrap_or_default())),
             Row::Aspect => layer.aspect.clone(),
+            Row::Smooth => layer.smooth.map(|s| s.as_str().to_string()),
             Row::Shader => layer.shader.clone(),
             _ => None,
         }
     }
 
     fn cycle(&mut self, sys: usize, game: Option<GameRef>, row: Row, dir: i32) {
-        let values = self.row_values(sys, row);
+        let mut values = self.row_values(sys, row);
         let mut layer = self.layer(sys, game);
         let cur = self.row_current(&layer, row);
+        if game.is_some() {
+            // a game keeps only what differs: the value it would have anyway is "Default", and
+            // stepping on it would not leave "Default"
+            let s = self.system_of(sys);
+            let above = Options::resolve_layers(s, &self.arch, &self.options.system(&s.id), &Layer::default());
+            let above = Layer { emulator: Some(above.emulator), aspect: above.aspect, shader: above.shader, smooth: Some(above.smooth) };
+            let same = self.row_current(&above, row);
+            values.retain(|v| v.is_none() || *v == cur || *v != same);
+        }
         let i = values.iter().position(|v| *v == cur).unwrap_or(0) as i32;
         let next = values[((i + dir).rem_euclid(values.len() as i32)) as usize].clone();
         let id = self.lib.systems[sys].id.clone();
@@ -2391,6 +2404,7 @@ impl<S: SystemAdapter> App<S> {
                 })
             }
             Row::Aspect => layer.aspect = next,
+            Row::Smooth => layer.smooth = next.as_deref().and_then(Smooth::parse),
             Row::Shader => layer.shader = next,
             _ => return,
         }
@@ -2400,6 +2414,7 @@ impl<S: SystemAdapter> App<S> {
                 let field = match row {
                     Row::Emulator => Field::Emulator,
                     Row::Aspect => Field::Aspect,
+                    Row::Smooth => Field::Smooth,
                     _ => Field::Shader,
                 };
                 let is_default = self.row_current(&layer, row).is_none();
@@ -2439,7 +2454,7 @@ impl<S: SystemAdapter> App<S> {
                     Action::Down => focus = (focus + 1) % rows.len(),
                     Action::Left | Action::Right => {
                         let dir = if a == Action::Left { -1 } else { 1 };
-                        if matches!(rows[focus], Row::Emulator | Row::Aspect | Row::Shader) {
+                        if matches!(rows[focus], Row::Emulator | Row::Aspect | Row::Smooth | Row::Shader) {
                             self.cycle(sys, game, rows[focus], dir);
                         } else if rows[focus] == Row::Overclock {
                             self.cycle_overclock(sys, game, dir);
@@ -2484,7 +2499,7 @@ impl<S: SystemAdapter> App<S> {
                             }
                             return None;
                         }
-                        Row::Emulator | Row::Aspect | Row::Shader => self.cycle(sys, game, rows[focus], 1),
+                        Row::Emulator | Row::Aspect | Row::Smooth | Row::Shader => self.cycle(sys, game, rows[focus], 1),
                         Row::Overclock => self.cycle_overclock(sys, game, 1),
                         Row::Performance => self.cycle_performance(sys, game, 1),
                     },
@@ -2631,7 +2646,11 @@ impl<S: SystemAdapter> App<S> {
             lume_core::log::line("lume-ui", "runner retroarch missing");
             return false;
         };
-        let req = launch::no_game(&self.dirs, &self.catalog, &runner, system, core, link);
+        // no game, so no choice of a game: the console's smoothing
+        let smooth = self.catalog.system(system).map_or_else(Default::default, |s| {
+            Options::resolve_layers(s, &self.arch, &self.options.system(&s.id), &Layer::default()).smooth
+        });
+        let req = launch::no_game(&self.dirs, &self.catalog, &runner, system, core, smooth, link);
         match req.write(&self.runtime, false) {
             Ok(()) => {
                 self.link_sheet = None;
@@ -4275,6 +4294,11 @@ impl<S: SystemAdapter> App<S> {
                 Some("full") => self.tr("aspect_full"),
                 Some(a) => a.to_string(),
             },
+            Row::Smooth => self.tr(match eff.smooth {
+                Smooth::Off => "smooth_off",
+                Smooth::Sharp => "smooth_sharp",
+                Smooth::Soft => "smooth_soft",
+            }),
             Row::Shader => match eff.shader.as_deref() {
                 None | Some("") => self.tr("shader_none"),
                 Some(s) => std::path::Path::new(s).file_stem().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -4323,10 +4347,11 @@ impl<S: SystemAdapter> App<S> {
                             };
                             SheetRow { label: self.tr("start_state"), value: v, enabled: !s.usable.is_empty() || copies, cycle: false }
                         }
-                        Row::Emulator | Row::Aspect | Row::Shader => {
+                        Row::Emulator | Row::Aspect | Row::Smooth | Row::Shader => {
                             let key = match row {
                                 Row::Emulator => "emulator",
                                 Row::Aspect => "aspect",
+                                Row::Smooth => "smooth",
                                 _ => "shader",
                             };
                             SheetRow { label: self.tr(key), value: self.row_value(*sys, *game, *row), enabled: true, cycle: true }

@@ -1372,9 +1372,19 @@ fn game_menu_sheet_matches_the_prototype_ruler() {
     assert!(cv.has_text(&format!("{} · Settings", a.lib.systems[sys(&a, "snes")].abbr)));
     let focused = cv.texts.iter().filter(|(t, _)| t.starts_with("‹ Default (") && t.ends_with(") ›")).count();
     let others = cv.texts.iter().filter(|(t, _)| t.starts_with("Default (") && !t.contains('‹')).count();
-    assert_eq!((focused, others), (1, 3), "{:?}", cv.texts);
-    assert!(cv.has_text("Default (Core)") && cv.has_text("Default (None)") && cv.has_text("Default (Off)"));
-    // (four rows, Emulator, Aspect, Shader and Performance: the sheet stays centered)
+    assert_eq!((focused, others), (1, 4), "{:?}", cv.texts);
+    assert!(cv.has_text("Default (Core)") && cv.has_text("Default (Sharp)") && cv.has_text("Default (None)") && cv.has_text("Default (Off)"));
+    // (five rows, Emulator, Aspect, Smoothing, Shader and Performance: the sheet stays centered;
+    // horizontally as the prototype's `suave-jogo`: the labels at 236.8, the values ending at 577.6)
+    let sheet = panel(&a, &cv, 500);
+    assert!(near(sheet.x, 32.0) && near(sheet.w, 576.0) && (sheet.y + sheet.bottom() - 480).abs() <= 1, "{sheet:?}");
+    for (i, label) in ["Emulator", "Aspect", "Smoothing", "Shader", "Performance"].into_iter().enumerate() {
+        let l = text(&cv, label);
+        let first = text(&cv, "Emulator");
+        assert!(near(l.x, 236.8) && near(l.y, first.y as f32 + i as f32 * 39.2), "{label}: {l:?} {first:?}");
+    }
+    let smooth = text(&cv, "Default (Sharp)");
+    assert!(near(smooth.right(), 577.6) && near(smooth.y, text(&cv, "Smoothing").y as f32 + 2.0), "{smooth:?}");
     let title = cv.texts.iter().find(|(t, r)| *t == name && r.x > 200 && r.y < 300).map(|(_, r)| *r).unwrap();
     let value = cv.texts.iter().find(|(t, _)| t.starts_with("‹ Default")).map(|(_, r)| *r).unwrap();
     assert!(near(value.right(), 593.6 - 16.0) && near(value.h, 17.0) && near(value.y, title.y as f32 + 70.5 + 9.6), "{value:?} {title:?}");
@@ -1384,7 +1394,7 @@ fn game_menu_sheet_matches_the_prototype_ruler() {
     press(&mut a, Action::Up); // the focus off it: no arrows
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
-    assert!(!cv.has_text("Default (Core)") && cv.texts.iter().filter(|(t, _)| t.starts_with("Default (")).count() == 2, "{:?}", cv.texts);
+    assert!(!cv.has_text("Default (Core)") && cv.texts.iter().filter(|(t, _)| t.starts_with("Default (")).count() == 3, "{:?}", cv.texts);
     press(&mut a, Action::B); // the game menu
     press(&mut a, Action::B); // the grid
     assert!(!a.overlay_open());
@@ -2874,14 +2884,137 @@ fn native_runner_has_no_aspect_or_shader() {
     open_game_settings(&mut a);
     a.draw(&mut canvas);
     assert!(canvas.has_text("Emulator"));
-    assert!(!canvas.has_text("Aspect") && !canvas.has_text("Shader"));
-    // a RetroArch game shows both
+    assert!(!canvas.has_text("Aspect") && !canvas.has_text("Smoothing") && !canvas.has_text("Shader"));
+    // a RetroArch game shows the three
     go_back(&mut a);
     go_dock(&mut a, DockItem::System(0));
     press(&mut a, Action::A);
     open_game_settings(&mut a);
     a.draw(&mut canvas);
-    assert!(canvas.has_text("Aspect") && canvas.has_text("Shader"));
+    assert!(canvas.has_text("Aspect") && canvas.has_text("Smoothing") && canvas.has_text("Shader"));
+}
+
+/// picture-smoothing: the row cycles as Aspect does, in the console options and in the game's
+/// own, and the game is opened with the effective value.
+#[test]
+fn smoothing_row_in_both_sheets() {
+    let c = card("smooth", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    let system = c.root.join("storage/system/lume/systems/snes.toml");
+    let games = c.root.join("storage/system/lume/games/snes.toml");
+    let saved = |p: &Path| fs::read_to_string(p).unwrap_or_default();
+    go_system(&mut a, "snes");
+    press(&mut a, Action::A);
+    press(&mut a, Action::Y); // console options
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Down);
+    // the catalog's value, plainly; then Off, Sharp, Soft and "Default" again
+    assert!(draw_texts(&mut a).has_text("‹ Sharp ›"));
+    for (file, shown) in [("off", "‹ Off ›"), ("sharp", "‹ Sharp ›"), ("soft", "‹ Soft ›")] {
+        press(&mut a, Action::Right);
+        assert_eq!(saved(&system), format!("smooth = \"{file}\"\n"));
+        assert!(draw_texts(&mut a).has_text(shown), "{file}");
+    }
+    press(&mut a, Action::A); // A steps too
+    assert!(!system.exists());
+    press(&mut a, Action::Left); // Soft for the whole console
+    press(&mut a, Action::B);
+
+    // the game follows its console, then has its own choice
+    open_game_settings(&mut a);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Down);
+    assert!(draw_texts(&mut a).has_text("‹ Default (Soft) ›"));
+    // the value it would have anyway is "Default" itself: the steps are Off and Sharp
+    for (file, shown) in [("off", "‹ Off ›"), ("sharp", "‹ Sharp ›")] {
+        press(&mut a, Action::Right);
+        assert!(saved(&games).contains(&format!("smooth = \"{file}\"")), "{}", saved(&games));
+        assert!(draw_texts(&mut a).has_text(shown), "{file}");
+    }
+    press(&mut a, Action::Right);
+    assert!(!games.exists());
+    assert!(draw_texts(&mut a).has_text("‹ Default (Soft) ›"));
+    press(&mut a, Action::Left); // Sharp of its own
+    press(&mut a, Action::Left); // Off
+    press(&mut a, Action::B);
+    press(&mut a, Action::B);
+    press(&mut a, Action::A);
+    press(&mut a, Action::A); // Start
+    let launch = fs::read_to_string(c.root.join("run/launch")).unwrap();
+    assert!(launch.contains("arg=video_smooth=false\n") && !launch.contains("--set-shader"), "{launch}");
+}
+
+/// Sharp reaches RetroArch as the preset of the image.
+#[test]
+fn a_game_opens_with_the_preset_of_the_image() {
+    let c = card("smooth-preset", 1, false);
+    let share = c.root.join("share");
+    let preset = share.join("shaders/lume-sharp.glslp");
+    fs::create_dir_all(preset.parent().unwrap()).unwrap();
+    fs::write(&preset, "shaders = 1\n").unwrap();
+    std::os::unix::fs::symlink(repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), share.join("i18n")).unwrap();
+    let mut paths = common::paths(&c.root);
+    paths.share = share;
+    let mut a = App::new(paths, c.catalog.clone(), c.runners.clone(), "aarch64", FakeSystem::default());
+    go_system(&mut a, "snes");
+    press(&mut a, Action::A);
+    press(&mut a, Action::A);
+    press(&mut a, Action::A); // Start
+    let launch = fs::read_to_string(c.root.join("run/launch")).unwrap();
+    assert!(launch.contains(&format!("arg=--set-shader\narg={}\n", preset.display())), "{launch}");
+    assert!(launch.contains("arg=video_shader_enable=true\n") && launch.contains("arg=video_smooth=false\n"), "{launch}");
+}
+
+/// The texts of the row in the three languages, in both sheets, at the three screen shapes.
+#[test]
+fn smoothing_row_in_three_languages() {
+    let texts = |lang: &str| lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+    let mut roboto = lume_ui::font::Font::bundled();
+    for (w, h) in [(640, 480), (854, 480), (720, 720)] {
+        let c = card(&format!("smooth-lang-{w}x{h}"), 1, false);
+        let mut a = app(&c, FakeSystem::default());
+        go_system(&mut a, "snes");
+        press(&mut a, Action::A);
+        for game in [false, true] {
+            if game {
+                open_game_settings(&mut a);
+            } else {
+                press(&mut a, Action::Y);
+            }
+            press(&mut a, Action::Down);
+            press(&mut a, Action::Down);
+            for (lang, label, default, off, sharp, soft) in [
+                ("en", "Smoothing", "Default", "Off", "Sharp", "Soft"),
+                ("pt", "Suavizar", "Padrão", "Desligado", "Nítido", "Suave"),
+                ("es", "Suavizado", "Predet.", "Desactivado", "Nítido", "Suave"),
+            ] {
+                let tx = texts(lang);
+                assert_eq!(
+                    [tx.get("smooth"), tx.get("smooth_off"), tx.get("smooth_sharp"), tx.get("smooth_soft")],
+                    [label, off, sharp, soft],
+                    "{lang}"
+                );
+                a.settings.language = lang.into();
+                a.texts = tx;
+                let mut cv = FakeCanvas::new(w, h);
+                a.draw(&mut cv);
+                let value = if game { format!("‹ {default} ({sharp}) ›") } else { format!("‹ {sharp} ›") };
+                assert!(cv.has_text(label) && cv.has_text(&value), "{lang} {w}x{h}: {:?}", cv.texts);
+                assert!(!cv.clipped.iter().any(|t| t == label || *t == value), "cut in {lang} {w}x{h}: {:?}", cv.clipped);
+                if let (Some(f), true) = (roboto.as_mut(), (w, h) == (640, 480)) {
+                    // the widest value of the row beside the label, 340 px of the 372.8
+                    let widest = format!("‹ {default} ({off}) ›");
+                    let used = f.width(label, 20.0) + f.width(&widest, 17.0);
+                    assert!(used < 340, "{lang}: {used}");
+                }
+            }
+            a.settings.language = "en".into();
+            a.texts = texts("en");
+            if !game {
+                press(&mut a, Action::B); // the grid
+            }
+        }
+    }
 }
 
 #[test]
@@ -3641,11 +3774,11 @@ fn performance_mode_by_energy_console_and_game() {
     fs::write(&conf, "").unwrap();
     let _ = drain(&mut rd);
 
-    // the console options: Emulator, Aspect, Shader, Overclock, Performance, Clear
+    // the console options: Emulator, Aspect, Smoothing, Shader, Overclock, Performance, Clear
     go_system(&mut a, "snes"); // snes
     press(&mut a, Action::A);
     press(&mut a, Action::Y);
-    for _ in 0..4 {
+    for _ in 0..5 {
         press(&mut a, Action::Down);
     }
     assert!(draw_texts(&mut a).has_text("‹ Default (Off) ›"));
@@ -3657,8 +3790,8 @@ fn performance_mode_by_energy_console_and_game() {
 
     // the game follows its console, then has its own choice
     open_game_settings(&mut a);
-    for _ in 0..4 {
-        press(&mut a, Action::Down); // Emulator, Aspect, Shader, Overclock, Performance
+    for _ in 0..5 {
+        press(&mut a, Action::Down); // Emulator, Aspect, Smoothing, Shader, Overclock, Performance
     }
     let cv = draw_texts(&mut a);
     assert!(cv.has_text("Performance") && cv.has_text("‹ Default (On) ›"), "{:?}", cv.texts);
@@ -3682,7 +3815,7 @@ fn performance_mode_by_energy_console_and_game() {
     // the console back to "Default": the global mode published by the service applies
     publish("card on");
     press(&mut a, Action::Y);
-    for _ in 0..4 {
+    for _ in 0..5 {
         press(&mut a, Action::Down);
     }
     press(&mut a, Action::Left); // On -> Default
@@ -3817,10 +3950,10 @@ fn game_settings_overclock_row() {
     press(&mut a, Action::B);
     press(&mut a, Action::B);
 
-    // a point: the row is the fourth (Emulator, Aspect, Shader, Overclock), Default (Off)
+    // a point: the row is the fifth (Emulator, Aspect, Smoothing, Shader, Overclock), Default (Off)
     fs::write(&state, format!("{base}overclock default off\noverclock_points gpu=520000000\n")).unwrap();
     open_game_settings(&mut a);
-    for _ in 0..3 {
+    for _ in 0..4 {
         press(&mut a, Action::Down);
     }
     let mut cv = FakeCanvas::new(640, 480);
@@ -3853,7 +3986,7 @@ fn game_settings_overclock_row() {
     press(&mut a, Action::B);
     press(&mut a, Action::Right);
     open_game_settings(&mut a);
-    for _ in 0..3 {
+    for _ in 0..4 {
         press(&mut a, Action::Down);
     }
     let mut cv = FakeCanvas::new(640, 480);
@@ -3864,7 +3997,7 @@ fn game_settings_overclock_row() {
     press(&mut a, Action::B);
     fs::write(&state, format!("{base}overclock card on\noverclock_points gpu=520000000\n")).unwrap();
     open_game_settings(&mut a);
-    for _ in 0..3 {
+    for _ in 0..4 {
         press(&mut a, Action::Down);
     }
     let mut cv = FakeCanvas::new(640, 480);
@@ -3909,8 +4042,8 @@ fn console_overclock_row_follows_the_image_and_the_game_follows_it() {
     go_system(&mut a, "snes"); // snes: on in this image
     press(&mut a, Action::A);
     press(&mut a, Action::Y);
-    for _ in 0..3 {
-        press(&mut a, Action::Down); // Emulator, Aspect, Shader, Overclock
+    for _ in 0..4 {
+        press(&mut a, Action::Down); // Emulator, Aspect, Smoothing, Shader, Overclock
     }
     let cv = draw_texts(&mut a);
     assert!(cv.has_text("Overclock") && cv.has_text("‹ Default (On) ›"), "{:?}", cv.texts);
@@ -3923,21 +4056,21 @@ fn console_overclock_row_follows_the_image_and_the_game_follows_it() {
 
     // the game follows its console: off now, on again with the console back to "Default"
     open_game_settings(&mut a);
-    for _ in 0..3 {
+    for _ in 0..4 {
         press(&mut a, Action::Down);
     }
     assert!(draw_texts(&mut a).has_text("‹ Default (Off) ›"));
     press(&mut a, Action::B);
     press(&mut a, Action::B);
     press(&mut a, Action::Y);
-    for _ in 0..3 {
+    for _ in 0..4 {
         press(&mut a, Action::Down);
     }
     press(&mut a, Action::Right); // Off -> Default
     assert_eq!(saved(), "");
     press(&mut a, Action::B);
     open_game_settings(&mut a);
-    for _ in 0..3 {
+    for _ in 0..4 {
         press(&mut a, Action::Down);
     }
     assert!(draw_texts(&mut a).has_text("‹ Default (On) ›"));
@@ -3968,7 +4101,7 @@ fn game_settings_overclock_row_in_three_languages() {
     go_system(&mut a, "snes");
     press(&mut a, Action::A);
     open_game_settings(&mut a);
-    for _ in 0..3 {
+    for _ in 0..4 {
         press(&mut a, Action::Down);
     }
     let mut roboto = lume_ui::font::Font::bundled();
