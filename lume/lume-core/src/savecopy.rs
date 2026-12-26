@@ -8,6 +8,10 @@
 //! ```text
 //! /storage/saves/<content folder>/<stem>.srm             the save RetroArch reads and writes
 //! /storage/saves/<content folder>/<stem>.rtc             (the clock of the cartridge, if any)
+//! /storage/saves/<content folder>/<stem>.flash           (Neo Geo Pocket)
+//! /storage/saves/<content folder>/<stem>.sram            (MSX cartridge; <stem>.dsk.sav for a
+//!                                                        floppy, *.cmos and S1985.sram of the
+//!                                                        machine, shared by the folder)
 //! /storage/saves/.link-copies/<content folder>/<stem>/
 //!         000007-20261220-164000/<stem>.srm              one copy: number, then local time
 //!         000007-20261220-164000/<stem>.rtc
@@ -28,8 +32,17 @@ use std::path::{Path, PathBuf};
 pub const KEEP: usize = 5;
 /// The folder of the copies, in the saves folder (RetroArch never writes a dot folder there).
 pub const DIR_NAME: &str = ".link-copies";
-/// The files of a save: RetroArch's save RAM and the cartridge clock.
-pub const EXTENSIONS: &[&str] = &["srm", "rtc"];
+/// The files of a save: RetroArch's save RAM and the cartridge clock (WonderSwan too), the
+/// cartridge the Neo Geo Pocket core writes itself (`flash`), the cartridge memory blueMSX
+/// writes itself (`sram`).
+pub const EXTENSIONS: &[&str] = &["srm", "rtc", "flash", "sram"];
+/// What a game wrote on its floppy, by blueMSX: `<name of the disk image>.sav`, so
+/// `<stem>.dsk.sav`.
+const DISK_WRITES: &str = "sav";
+/// blueMSX: the memory of the MSX2 clock, one per machine (`MSX2+.cmos`), and of the S1985 chip.
+/// Every game of the folder shares them, and each copy has them as they were at that moment.
+const SHARED_CLOCK: &str = "cmos";
+const SHARED_S1985: &str = "S1985.sram";
 const PART: &str = ".part";
 
 /// Why a copy, or a restoration, did not happen.
@@ -163,9 +176,27 @@ impl SaveSet {
         SaveSet { dir: saves_root.join(folder), stem: stem.into(), copies: saves_root.join(DIR_NAME).join(folder).join(stem) }
     }
 
-    /// The save's files that exist.
+    /// The save's files that exist: the ones named after the game, then the ones blueMSX shares
+    /// between the games of a folder.
     pub fn files(&self) -> Vec<PathBuf> {
-        EXTENSIONS.iter().map(|e| self.dir.join(format!("{}.{e}", self.stem))).filter(|p| p.is_file()).collect()
+        let mut v: Vec<PathBuf> = EXTENSIONS.iter().map(|e| self.dir.join(format!("{}.{e}", self.stem))).filter(|p| p.is_file()).collect();
+        let mut more: Vec<PathBuf> = fs::read_dir(&self.dir)
+            .map(|rd| rd.filter_map(|e| e.ok()).filter(|e| e.file_name().to_str().is_some_and(|n| self.other_name(n))).map(|e| e.path()).filter(|p| p.is_file()).collect())
+            .unwrap_or_default();
+        more.sort();
+        v.extend(more);
+        v
+    }
+
+    /// A file of blueMSX that is not `<stem>.<extension>`: the floppy's writes of this game
+    /// (`<stem>.<type>.sav`), or a memory of the machine.
+    fn other_name(&self, name: &str) -> bool {
+        let Some((base, ext)) = name.rsplit_once('.') else { return false };
+        match ext {
+            DISK_WRITES => base.rsplit_once('.').is_some_and(|(stem, _)| stem == self.stem),
+            SHARED_CLOCK => !base.is_empty(),
+            _ => name == SHARED_S1985,
+        }
     }
 
     /// The complete copies, newest first.
@@ -324,6 +355,55 @@ mod tests {
         assert_eq!(fs::read(s.dir.join("Some Game (USA).srm")).unwrap(), b"sram");
         assert!(s.backup("yesterday").is_err());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    fn names(v: &[PathBuf]) -> Vec<String> {
+        v.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
+    }
+
+    #[test]
+    fn a_neo_geo_pocket_cartridge_is_copied_and_put_back() {
+        let d = tmp("flash");
+        let s = SaveSet::of_rom(&d.join("saves"), Path::new("/storage/roms/ngpc/Test Game.ngc"));
+        fs::create_dir_all(&s.dir).unwrap();
+        let save = s.dir.join("Test Game.flash");
+        fs::write(&save, b"before the match").unwrap();
+        // the file the core writes before it renames it is not the save
+        fs::write(s.dir.join("flash.tmp"), b"half").unwrap();
+        let Backup::Copied(c) = s.backup(&stamp(1)).unwrap() else { panic!("the flash is a save") };
+        assert_eq!(names(&c.files().unwrap()), ["Test Game.flash"]);
+        fs::write(&save, b"after the match").unwrap();
+        s.restore(&c, &stamp(2)).unwrap();
+        assert_eq!(fs::read(&save).unwrap(), b"before the match");
+        assert_eq!(fs::read(s.list()[0].dir.join("Test Game.flash")).unwrap(), b"after the match", "undo is possible");
+    }
+
+    #[test]
+    fn the_files_of_the_wonderswan_and_bluemsx_are_the_save() {
+        let d = tmp("cores");
+        let ws = SaveSet::of_rom(&d.join("saves"), Path::new("/storage/roms/wonderswan/W.wsc"));
+        fs::create_dir_all(&ws.dir).unwrap();
+        for n in ["W.srm", "W.rtc", "X.srm"] {
+            fs::write(ws.dir.join(n), n).unwrap();
+        }
+        assert_eq!(names(&ws.files()), ["W.srm", "W.rtc"]);
+        let m = SaveSet::of_rom(&d.join("saves"), Path::new("/storage/roms/msx/Game v1.1.dsk"));
+        fs::create_dir_all(&m.dir).unwrap();
+        let mine = ["Game v1.1.sram", "Game v1.1.dsk.sav", "MSX2+.cmos", "S1985.sram"];
+        for n in mine.iter().chain(&["Other.sram", "Other.dsk.sav", "Game v1.dsk.sav", ".cmos", "notes.txt"]) {
+            fs::write(m.dir.join(n), n).unwrap();
+        }
+        assert_eq!(names(&m.files()), mine);
+        // all of them come back
+        let Backup::Copied(c) = m.backup(&stamp(1)).unwrap() else { panic!() };
+        for n in mine {
+            fs::write(m.dir.join(n), b"the machine of the host").unwrap();
+        }
+        m.restore(&c, &stamp(2)).unwrap();
+        for n in mine {
+            assert_eq!(fs::read_to_string(m.dir.join(n)).unwrap(), n);
+        }
+        assert_eq!(fs::read_to_string(m.dir.join("Other.sram")).unwrap(), "Other.sram");
     }
 
     #[test]
