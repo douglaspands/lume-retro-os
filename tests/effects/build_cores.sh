@@ -94,6 +94,10 @@ build_pcengine() {
 
 # On the PC the core picks the same renderer as on both consoles (gpu_neon)
 build_psx() {
+	# the builder image has no kernel headers; without this one the core only does not punch holes in files
+	mkdir -p "$work/include/linux"
+	: > "$work/include/linux/falloc.h"
+	export C_INCLUDE_PATH="$work/include"
 	build_core libretro-pcsx-rearmed-lume libretro-pcsx-rearmed-lume pcsx_rearmed -f Makefile.libretro
 	psx_core=$src/pcsx_rearmed_libretro.so
 }
