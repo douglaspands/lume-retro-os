@@ -251,6 +251,12 @@ WonderSwan, cada imagem é metade do quadro anterior, como no GBA. É o que deix
 os jogos desenham quadro sim, quadro não. Ligada de fábrica; nas opções do core, "Persistência da tela LCD"
 (`ngp_lcd_ghosting`, `wswan_lcd_ghosting`) desliga.
 
+**Tela lenta do Game Gear** (`game-integrity-effects`; `0004-lume-game-gear-lcd.patch` do Genesis Plus GX):
+a opção do core `genesis_plus_gx_lcd_filter` passa a valer **só no Game Gear** (também num jogo de Master
+System rodando como Game Gear); no Mega Drive, Sega CD, Master System e SG-1000 ela não muda nada. De
+fábrica vem em `blend` (metade do quadro anterior); `enabled` é o filtro que o core já tinha (o ponto que
+escurece apaga devagar) e `disabled` desliga. Teste: `tests/gpgx/`.
+
 **Botões do Neo Geo Pocket** (`neogeo-pocket-core` D9; mapa lido no `libretro.c` do core).
 
 | Botão | Neo Geo Pocket |
