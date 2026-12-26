@@ -417,7 +417,8 @@ static void act(const char *what)
 
 		while (k + 0x100 <= size && memcmp(ram + k, MAGIC, 8))
 			k++;
-		ram[k + SEED] ^= 0x55;
+		ram[k + SEED] ^= 0x55;	/* the program may be about to write it again */
+		ram[k + 8] ^= 0x55;	/* nothing writes this one */
 	} else if (!strcmp(what, "osk"))
 		osk_from = run_number;
 	else if (!strncmp(what, "set ", 4))

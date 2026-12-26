@@ -54,6 +54,9 @@ class Console:
             if len(fields) == 5:
                 self.lines[int(fields[0]), int(fields[1])] = fields[2:]
         self.log = (folder / f"{number}.log").read_text(errors="replace")
+        # from the frame in which the match ended (the other side closed first) this side plays alone
+        for frame, sync in re.findall(r"match over on frame (\d+) of sync (\d+)", self.log):
+            self.lines = {k: v for k, v in self.lines.items() if k[0] != int(sync) or k[1] < int(frame)}
         self.work = folder / str(number) / "work"
         self.bios = folder / str(number) / "bios"
 
