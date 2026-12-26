@@ -72,7 +72,8 @@ class NgpCheck(Check):
             time.sleep(RUN_S)
             fps, nominal, _ = self.log.alone_speed(began)
             fast += speed_ok(fps, nominal)
-            drawn += self.picture(f"{system}-{pos}")
+            # a game fades to black between two scenes: only a screen that stays black is a fault
+            drawn += self.until(lambda shot=f"{system}-{pos}": self.picture(shot), 12)
             saved += bool(new_flash(before, self.written(system)))
             closed += self.close()
         self.result(f"{system}: every game opens", opened == n and n > 0, f"{opened} of {n}")
