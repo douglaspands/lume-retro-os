@@ -447,6 +447,26 @@ def test_the_newest_retroarch_is_watched_not_its_wrapper(exe, world):
     assert t and f"pid={new.pid} " in t[0] and f"pid={old.pid} " not in t[0], t
 
 
+def test_the_emulator_with_a_lower_pid_than_its_wrapper_is_the_one_watched(exe, world):
+    """the pid numbers start again after 32768: an emulator started right after that has a lower
+    number than its wrapper, which only waits and would be killed as hung"""
+    emulator = world.spawn("retroarch")
+    wrapper = world.spawn("retroarch")
+    assert emulator.pid < wrapper.pid
+    for p, start in ((emulator, 113400), (wrapper, 113300)):
+        link = world.scan / str(p.pid)
+        link.unlink()
+        link.mkdir()
+        fields = Path(f"/proc/{p.pid}/stat").read_text().rsplit(")", 1)
+        rest = fields[1].split()
+        rest[19] = str(start)
+        (link / "stat").write_text(f"{fields[0]}) {' '.join(rest)}\n")
+    world.fake_ra([("GET_STATUS CONTENTLESS", None)])
+    world.run(exe, 1, HANG_LIMIT=1000)
+    t = [x for x in world.trace() if x.startswith("fe=menu")]
+    assert t and f"pid={emulator.pid} " in t[0] and f"pid={wrapper.pid} " not in t[0], t
+
+
 def test_the_emulator_started_after_its_wrapper_is_found_in_the_next_sample(exe, world):
     """at the first sample only the frontend script (named retroarch) exists; the emulator it
     starts later is watched from the next sample on, not the script kept from before"""
