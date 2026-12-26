@@ -83,6 +83,20 @@ O guardrail (`scripts/guardrail.py`, regras em `policy.toml`) aplica as decisõe
 - **Cores sem lançamento:** um core libretro que só existe como `git` continua fixado num commit, como hoje.
 - **Troca de versão:** só por change com A/B medido nos consoles.
 
+## Integridade dos games: o efeito que o jogo usava faz parte dele (regra do projeto, usuário, 2026-12-26)
+
+- **O objetivo é a experiência completa do jogo, não um visual retrô.** Se o jogo contava com uma
+  característica do aparelho original para formar a imagem ou o som (a tela lenta de um portátil, o
+  fósforo da TV de tubo), o emulador reproduz essa característica, **ligada de fábrica** e com
+  opção para desligar. Exemplo: misturar o quadro anterior, para o sprite desenhado quadro sim,
+  quadro não ficar transparente em vez de piscar.
+- **Só quando o aparelho tinha e os jogos usavam.** Anotar a fonte no `design.md` da change; sem
+  fonte, perguntar ao usuário. O core não ter a opção não prova que os jogos não precisavam.
+- **Enfeite não entra de fábrica:** linhas de varredura, grade de LCD, tubo curvo, borrão e cor
+  envelhecida só como escolha do usuário.
+- Vale para core novo e para os que já estão na imagem. O efeito é provado no PC pixel a pixel e
+  medido nos dois consoles (velocidade cheia), e o usuário confere a imagem.
+
 ## Pendências (regra do projeto)
 
 - `docs/PENDENCIAS.md` lista **só o que exige uma change própria** (design novo, capacidade nova, refatoração grande ou fora do escopo da change ativa). Ao ser perguntado sobre pendências, ou antes de propor uma change, consultar esse arquivo.
