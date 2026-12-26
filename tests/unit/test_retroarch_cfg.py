@@ -908,6 +908,8 @@ def test_new_defaults_list_names_keys_of_the_factory_files():
         ("opt:Genesis Plus GX", "genesis_plus_gx_bios"),
         ("opt:PCSX-ReARMed", "pcsx_rearmed_bios"),
         ("opt:PCSX-ReARMed", "pcsx_rearmed_show_bios_bootlogo"),
+        # the slow screen of the Game Gear (game-integrity-effects 2.1)
+        ("opt:Genesis Plus GX", "genesis_plus_gx_lcd_filter"),
         # Doom at 640x400 over the four cores (the user, 2026-12-13, doom-core)
         ("opt:PrBoom", "prboom-resolution"), ("opt:PrBoom", "prboom-render_threads"),
         ("opt:PrBoom", "prboom-mmap_wads")]
@@ -1203,7 +1205,8 @@ def test_lume_core_uses_the_options_folder_of_its_upstream_core(tmp_path):
     _frontend(tmp_path, "ga36", "", args=GPGX_LUME, env_extra=env)
     # an old card (no record of this file): only the new-defaults keys win, once
     assert (cfg / "Genesis Plus GX/Genesis Plus GX.opt").read_text().splitlines() == [
-        'genesis_plus_gx_bram = "per game"', 'genesis_plus_gx_bios = "enabled"']
+        'genesis_plus_gx_bram = "per game"', 'genesis_plus_gx_bios = "enabled"',
+        'genesis_plus_gx_lcd_filter = "blend"']
     assert sorted(p.name for p in cfg.iterdir()) == ["Genesis Plus GX"]
     # the user turns it off again and it stays
     (cfg / "Genesis Plus GX/Genesis Plus GX.opt").write_text('genesis_plus_gx_bios = "disabled"\n')
