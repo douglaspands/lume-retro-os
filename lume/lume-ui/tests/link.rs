@@ -300,6 +300,31 @@ fn the_center_invites_copies_the_save_and_opens_as_the_host() {
 }
 
 #[test]
+fn a_match_of_a_game_that_lacks_its_bios_ends_and_says_the_files() {
+    // msx-core 2.4: no system that links asks for a BIOS today; the check holds for one that does
+    let mut c = card("bios", 1);
+    let snes = c.catalog.systems.iter_mut().find(|s| s.id == "snes").unwrap();
+    snes.bios.push(lume_core::catalog::Bios { files: vec!["needed.bin".into()], required: true, extensions: vec!["sfc".into()], set: None });
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(1))));
+    open_game_menu(&mut a);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    requests(&mut f);
+    a.handle(link(Some(LinkState { play: Some(Play { invite: 0x0100_0001, from: 1, offer: offer("Game 0000"), start: start("10.55.237.17:0"), auto: false }), ..LinkState { phase: Phase::Starting, ..session(1) } })));
+    assert_eq!(a.exit, None);
+    assert!(!c.root.join("run/launch").exists());
+    assert!(requests(&mut f).contains(&Request::End { invite: 0x0100_0001, reason: Reason::StartFailed }));
+    // the notice of the invitation first, then the files
+    assert_eq!(a.link_step(), Some(LinkStep::Refused));
+    press(&mut a, Action::B);
+    assert_eq!(a.link_step(), None);
+    assert!(draw(&mut a).has_text("needed.bin"));
+    press(&mut a, Action::B);
+    assert!(!a.overlay_open());
+}
+
+#[test]
 fn a_member_that_invites_waits_for_the_start_and_connects() {
     let c = card("member", 2);
     let (mut a, mut f) = app(&c, "en");
