@@ -29,6 +29,8 @@
       gb: { 'icon-bg': '#e60012', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e60012' },
       gbc: { 'icon-bg': '#009494', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#009494' },
       gba: { 'icon-bg': '#13007c', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#13007c' },
+      /* wonderswan-core D7: the Bandai red of the company logo */
+      wonderswan: { 'icon-bg': '#e60012', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e60012' },
       pcengine: pce, pcenginecd: pce,
       atari2600: { 'icon-bg': '#e41b23', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e41b23' },
       arcade: { 'icon-bg': '#4DB3FF', 'icon-fg': '#0F171E', 'icon-sel-bg': '#F2F5F7', 'icon-sel-fg': '#0F171E' },

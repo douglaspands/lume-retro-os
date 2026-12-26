@@ -203,6 +203,33 @@ A só no joystick) e `keyboard` (a direção e o A só nas teclas, e o B no Grap
 | Analógico direito: cima, baixo, esquerda, direita | 7, 8, 9, 0 |
 | L3, R3 | botões 3 e 4 do Super Action Controller |
 
+- **WonderSwan** (`wonderswan-core`; pedido do usuário, 2026-12-26): `wonderswan` ("WonderSwan",
+  `WS`; `.ws`, `.wsc`, `.zip`, `.7z`), um sistema só para o WonderSwan e o WonderSwan Color, nos
+  dois consoles, sem `screen_aspect` (é um portátil). Core `mednafen_wswan_lume`, do aport local
+  `aports/libretro-mednafen-wswan` (`libretro/beetle-wswan-libretro`, commit fixo); o build que
+  fica na imagem sai do A/B da change. **Não precisa de BIOS.** No Dock, a sigla `WS`: o logo é
+  marca registrada e não entra no repositório nem na imagem. O aport, os patches de orientação e
+  de controle e os builds (tarefas 1.1 a 1.3) e a prova nos consoles vêm depois do catálogo.
+
+**Botões do WonderSwan** (`wonderswan-core` D3, D4). O aparelho tem dois direcionais de quatro
+botões (X1 a X4 e Y1 a Y4), A, B e Start, e se joga deitado ou em pé. **A confirmar na prova com
+o usuário (tarefa 4.1).**
+
+| Botão | Jogo deitado | Jogo em pé |
+|---|---|---|
+| Direção | X1 a X4 | direção na imagem (Y1 a Y4) |
+| Analógico direito | segundo direcional (Y1 a Y4) | X1 a X4 |
+| L1 | Y4 | A |
+| R1 | Y2 | B |
+| L2 | Y3 | sem função |
+| R2 | Y1 | sem função |
+| A, B | A, B | X3, X4 |
+| X, Y | sem função | X2, X1 |
+| Start | Start | Start |
+| Select (ao soltar) | gira a tela | gira a tela |
+
+O Select gira ao ser solto, para que um Fn+Select não gire a tela.
+
 ## Emuladores do launcher
 
 A lista de emuladores de um sistema numa arquitetura (`lume_tool.catalog.emulators()`, e a mesma

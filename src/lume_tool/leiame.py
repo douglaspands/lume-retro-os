@@ -138,6 +138,10 @@ def render(cat: dict | None = None) -> str:
         if s["id"] == "colecovision":
             out.append("  Todo jogo precisa da coleco.rom, a BIOS original, solta em bios/: não há uma\n"
                        "  BIOS livre de reserva. Os jogos podem ficar zipados (.zip ou .7z).\n")
+        if s["id"] == "wonderswan":
+            # wonderswan-core D2, D3: one folder for both models, no BIOS, a screen that turns
+            out.append("  Uma pasta só para o WonderSwan e o WonderSwan Color. Não precisa de BIOS.\n"
+                       "  Há jogos deitados e em pé: o Select gira a tela.\n")
         if s["id"] == "love":
             out.append("  Jogos LÖVE (11.5) em arquivo .love. Fn+Start fecha o jogo.\n")
         if s["id"] == "ports":

@@ -19,6 +19,7 @@
       gb: nintendo,
       gbc: t('#009494', '#006161'),
       gba: t('#694eff', '#13007c'),
+      wonderswan: t('#e60012', '#b8000e'),   // wonderswan-core D7
       pcengine: pce, pcenginecd: pce,
       atari2600: t('#e41b23', '#b2151b'),
       arcade: t('#4DB3FF', '#0F171E'),

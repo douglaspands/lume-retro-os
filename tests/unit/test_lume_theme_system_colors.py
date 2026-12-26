@@ -85,7 +85,7 @@ def test_every_catalog_system_is_covered_by_every_theme(theme):
         assert not systems, (theme, sorted(systems))
 
 
-@pytest.mark.parametrize("system", ["n64", "psp", "doom", "msx", "colecovision"])
+@pytest.mark.parametrize("system", ["n64", "psp", "doom", "msx", "colecovision", "wonderswan"])
 def test_n64_and_psp_are_in_the_catalog_and_the_colored_themes(system):
     assert system in catalog_ids()
     assert system in system_tables()

@@ -19,7 +19,8 @@ def test_every_core_has_package_in_common_list():
 def test_systems_match_design_table():
     ids = [s["id"] for s in CAT["systems"]]
     assert ids == ["nes", "snes", "mastersystem", "gamegear", "sg1000", "megadrive", "segacd",
-                   "sega32x", "gb", "gbc", "gba", "pcengine", "pcenginecd", "atari2600", "arcade", "cps1",
+                   "sega32x", "gb", "gbc", "gba", "wonderswan", "pcengine", "pcenginecd", "atari2600",
+                   "arcade", "cps1",
                    "cps2", "cps3", "neogeo", "psx", "n64", "psp", "doom", "msx",
                    "colecovision", "love", "ports"]
     by_id = {s["id"]: s for s in CAT["systems"]}
@@ -144,6 +145,14 @@ def test_systems_match_design_table():
     assert col["romset"] is None and col["core_by_arch"] == {}
     assert [(b["files"], b["required"], b["extensions"]) for b in col["bios"]] == [
         (["coleco.rom"], True, ["col"])]
+    # WonderSwan (wonderswan-core D1, D2): one system for both models, on the Beetle core, no BIOS
+    ws = by_id["wonderswan"]
+    assert (ws["name"], ws["abbr"]) == ("WonderSwan", "WS") and "screen_aspect" not in ws
+    assert ws["extensions"] == ["ws", "wsc", "zip", "7z"]
+    assert ws["core"] == "mednafen_wswan_lume" and ws["alt_cores"] == []
+    assert ws["bios"] == [] and ws["romset"] is None and ws["core_by_arch"] == {}
+    assert CAT["cores"]["mednafen_wswan_lume"] == {
+        "package": "libretro-mednafen-wswan-lume", "file": "mednafen_wswan_lume_libretro.so"}
     # GBA: one core only (lume-link, the user, 2026-12-21), the gpsp build with the ARM
     # recompiler on every target (lume-gpu 5.11) and the link cable patch
     for arch in ("x86_64", "aarch64", "armv7"):
@@ -447,6 +456,8 @@ def test_new_folders_created_without_deleting(tmp_path):
     # doom-core: the Doom folder too; msx-core: the MSX and ColecoVision ones
     assert (tmp_path / "roms/doom").is_dir() and (tmp_path / "roms/msx").is_dir()
     assert (tmp_path / "roms/colecovision").is_dir()
+    # wonderswan-core: and the WonderSwan one
+    assert (tmp_path / "roms/wonderswan").is_dir()
     assert (old / "game.md").read_bytes() == b"x"
 
 
@@ -462,7 +473,7 @@ def test_scan_depth_only_on_ports_and_validated():
     assert any(e.startswith("nes:") and "scan_depth" in e for e in errs)
 
 
-HANDHELDS = {"gamegear", "gb", "gbc", "gba", "psp"}
+HANDHELDS = {"gamegear", "gb", "gbc", "gba", "psp", "wonderswan"}
 ARCADE = {"arcade", "cps1", "cps2", "cps3", "neogeo"}
 
 
