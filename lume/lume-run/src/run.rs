@@ -5,10 +5,12 @@
 //! - `call`: calling another console from the Lume menu, and the search on the cable
 //! - `overlay`: what the system draws over the game (bar, level line, menu, hint, notices,
 //!   Fn+Y) and the renewal of every second
+//! - `keys`: the Controls screen, the key of each button per game (msx-core 5.3)
 //! - `slots`: the save state slots of the running game
 
 mod call;
 pub(crate) mod invited;
+pub(crate) mod keys;
 mod link;
 mod overlay;
 mod slots;

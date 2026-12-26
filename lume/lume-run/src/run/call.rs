@@ -11,15 +11,11 @@ use crate::{game_title, link_state_mark, linkcall, linkrun, log, slots, Overlay,
 impl Run {
     /// What a game alone offers for a call: a RetroArch game whose core has a link mode in the
     /// catalog, or a native runner's with its own (LÖVE, 13.2: the runner's id stands for the
-    /// core). None for a game opened in a match, the RetroArch menu and every other runner.
-    pub(crate) fn call_game_of(&self, l: &Launch) -> Option<linkcall::CallGame> {
-        if l.menu || self.link.is_some() {
-            return None;
-        }
-        let catalog = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok()?;
+    /// core). Not asked for a game opened in a match nor for the RetroArch menu.
+    pub(crate) fn call_game_of(&self, catalog: &lume_core::catalog::Catalog, l: &Launch) -> Option<linkcall::CallGame> {
         let rom = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
         let key = if l.runner == "retroarch" { &l.core } else { &l.runner };
-        linkcall::CallGame::of(&catalog, &l.system, key, &rom, &l.path, &game_title(l))
+        linkcall::CallGame::of(catalog, &l.system, key, &rom, &l.path, &game_title(l))
     }
 
     /// The menu's line of the call from lume-link's state (read here when not given). True when
