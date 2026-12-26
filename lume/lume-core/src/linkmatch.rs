@@ -20,6 +20,11 @@ use std::path::Path;
 
 use crate::catalog::{Catalog, LinkMode, LinkRole};
 use crate::link::{LinkState, Offer, Phase};
+use crate::linkfit::{self, Dirs};
+
+/// The code of a game that says none: two of them compare equal, but in a mode that compares the
+/// game's bytes.
+pub const UNKNOWN_GAME: &str = "unknown";
 
 /// The key of the line in lume-run's launch file.
 pub const LAUNCH_KEY: &str = "link";
@@ -66,22 +71,35 @@ pub fn core_version(info_dir: &Path, core: &str) -> String {
 /// of the catalog that `keep` keeps (the preferred first), the core's version, the ROM's code
 /// and the title for the other screens. None when no mode is left, or the offer is out of the
 /// format (an odd id): what the format refuses is never sent.
-pub fn offer_of(catalog: &Catalog, system: &str, core: &str, rom: &Path, info_dir: &Path, title: &str, keep: impl Fn(&LinkMode) -> bool) -> Option<Offer> {
-    let modes: Vec<crate::link::Mode> = catalog.link_modes(system, core).into_iter().filter(|m| m.max >= 2 && keep(m)).map(LinkMode::offer).collect();
+///
+/// A mode that compares the machine too (neogeo-pocket-core 4.4: MSX and ColecoVision) has the
+/// game's bytes for its code, and the prints of the BIOS files and of the core options.
+pub fn offer_of(catalog: &Catalog, system: &str, core: &str, rom: &Path, dirs: &Dirs, title: &str, keep: impl Fn(&LinkMode) -> bool) -> Option<Offer> {
+    let modes: Vec<&LinkMode> = catalog.link_modes(system, core).into_iter().filter(|m| m.max >= 2 && keep(m)).collect();
     if modes.is_empty() {
         return None;
     }
     let title: String = title.chars().filter(|c| !c.is_control()).take(128).collect();
-    // a native runner's game (13.2, a .love) has no header code: its file name stands for it
-    let game = if catalog.runner_links.contains_key(core) { file_code(rom) } else { game_code(rom) };
+    let game = if catalog.runner_links.contains_key(core) {
+        // a native runner's game (13.2, a .love) has no header code: its file name stands for it
+        file_code(rom)
+    } else if modes.iter().any(|m| m.by_content()) {
+        linkfit::content_id(rom, catalog.system(system).map_or(&[], |s| s.extensions.as_slice()))
+    } else {
+        game_code(rom)
+    };
+    let bios = modes.iter().find_map(|m| m.bios_same.get(system)).map(|files| linkfit::bios_print(files, &crate::catalog::bios_dirs(&dirs.bios)));
+    let options = modes.iter().find(|m| !m.options_same.is_empty()).and_then(|m| linkfit::options_print(&m.options_same, dirs, core, rom));
     let offer = Offer {
         system: system.into(),
         core: core.into(),
-        core_version: core_version(info_dir, core),
-        modes,
-        game: game.unwrap_or_else(|| "unknown".into()),
+        core_version: core_version(&dirs.info, core),
+        modes: modes.into_iter().map(LinkMode::offer).collect(),
+        game: game.unwrap_or_else(|| UNKNOWN_GAME.into()),
         title: if title.trim().is_empty() { system.into() } else { title },
         no_game: false,
+        bios: bios.unwrap_or_default(),
+        options: options.unwrap_or_default(),
     };
     crate::link::Request::Invite { offer: offer.clone(), port: None }.encode().ok().map(|_| offer)
 }
@@ -246,6 +264,8 @@ mod tests {
                     game: "ABCD".into(),
                     title: "T".into(),
                     no_game: false,
+                    bios: String::new(),
+                    options: String::new(),
                 },
                 start: Some(Start { mode: "cable".into(), players, server: server.parse().unwrap() }),
                 auto: false,
@@ -324,6 +344,8 @@ mod tests {
             game: "ABCD".into(),
             title: "T".into(),
             no_game: false,
+            bios: String::new(),
+            options: String::new(),
         };
         let o = no_game_offer(&cat, &invite, &d).unwrap();
         assert!(o.no_game);
@@ -337,6 +359,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    fn at(d: &Path) -> Dirs {
+        Dirs { info: d.into(), bios: d.join("bios"), config: d.join("retroarch") }
+    }
+
+    #[test]
+    fn an_msx_offer_tells_the_game_the_bios_and_the_options() {
+        let d = crate::testdir::TestDir::create("lume-linkmatch-msx");
+        let core = "bluemsx_lto_lume";
+        std::fs::write(d.join("bluemsx_lto_lume_libretro.info"), "corename = \"blueMSX (LTO, lume)\"\ndisplay_version = \"1\"\n").unwrap();
+        for n in ["bios", "retroarch/config/blueMSX"] {
+            std::fs::create_dir_all(d.join(n)).unwrap();
+        }
+        std::fs::write(d.join("a.rom"), b"123456789").unwrap();
+        let mut cat = Catalog::load(&crate::testdir::repo_catalog()).unwrap();
+        let of = |cat: &Catalog, system: &str| offer_of(cat, system, core, &d.join("a.rom"), &at(&d), "A", |_| true);
+        assert!(of(&cat, "msx").is_none(), "paused: no offer");
+        crate::testdir::unpause(&mut cat);
+        let first = of(&cat, "msx").unwrap();
+        assert_eq!(first.game, "cbf43926-9");
+        assert!(!first.bios.is_empty() && !first.options.is_empty());
+        // a BIOS file of the MSX changes its print and not the ColecoVision's
+        let col = of(&cat, "colecovision").unwrap();
+        std::fs::write(d.join("bios/MSX.rom"), b"x").unwrap();
+        assert_ne!(of(&cat, "msx").unwrap().bios, first.bios);
+        assert_eq!(of(&cat, "colecovision").unwrap().bios, col.bios);
+        std::fs::write(d.join("retroarch/config/blueMSX/blueMSX.opt"), "bluemsx_msxtype = \"MSX2\"\n").unwrap();
+        assert_ne!(of(&cat, "msx").unwrap().options, first.options);
+        // no other mode tells them
+        let o = offer_of(&cat, "ngp", "mednafen_ngp_lto_lume", &d.join("a.rom"), &at(&d), "A", |_| true).unwrap();
+        assert_eq!((o.game.as_str(), o.bios.as_str(), o.options.as_str()), (UNKNOWN_GAME, "", ""));
+    }
+
     #[test]
     fn the_offer_of_a_game_comes_from_the_catalog_and_the_rom() {
         let d = crate::testdir::TestDir::create("lume-linkmatch-offer");
@@ -348,15 +402,15 @@ mod tests {
         let cat = Catalog::parse(r#"{"schema":3,"systems":[],"cores":{"pk":{"package":"p","file":"pk_libretro.so","link":[
             {"id":"wireless","max":4,"how":"netpacket","same":["core_version"]},{"id":"pads","max":2,"how":"input","same":["core_version","game"]}]}}}"#)
         .unwrap();
-        let o = offer_of(&cat, "gba", "pk", &d.join("a.gba"), &d, "A \u{7}game", |_| true).unwrap();
+        let o = offer_of(&cat, "gba", "pk", &d.join("a.gba"), &at(&d), "A \u{7}game", |_| true).unwrap();
         assert_eq!((o.core_version.as_str(), o.game.as_str(), o.title.as_str()), ("0.91--abc-", "BPEE", "A game"));
         assert_eq!(o.modes.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["wireless", "pads"]);
         // a filter keeps only some modes; no mode left, no offer
-        assert_eq!(offer_of(&cat, "gba", "pk", &d.join("a.gba"), &d, "A", |m| m.how == "input").unwrap().modes.len(), 1);
-        assert!(offer_of(&cat, "gba", "pk", &d.join("a.gba"), &d, "A", |m| m.how == "core_options").is_none());
-        assert!(offer_of(&cat, "gba", "other", &d.join("a.gba"), &d, "A", |_| true).is_none());
+        assert_eq!(offer_of(&cat, "gba", "pk", &d.join("a.gba"), &at(&d), "A", |m| m.how == "input").unwrap().modes.len(), 1);
+        assert!(offer_of(&cat, "gba", "pk", &d.join("a.gba"), &at(&d), "A", |m| m.how == "core_options").is_none());
+        assert!(offer_of(&cat, "gba", "other", &d.join("a.gba"), &at(&d), "A", |_| true).is_none());
         // no header, no .info: unknown; no title: the system's id
-        let o = offer_of(&cat, "gba", "pk", &d.join("b.gba"), &d.join("none"), " ", |_| true).unwrap();
+        let o = offer_of(&cat, "gba", "pk", &d.join("b.gba"), &at(&d.join("none")), " ", |_| true).unwrap();
         assert_eq!((o.core_version.as_str(), o.game.as_str(), o.title.as_str()), ("unknown", "unknown", "gba"));
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -369,7 +423,7 @@ mod tests {
         let cat = Catalog::parse(r#"{"schema":3,"systems":[],"cores":{},"runner_links":{"love":[
             {"id":"lan","max":4,"how":"game","same":["core_version","game"]}]}}"#)
         .unwrap();
-        let o = offer_of(&cat, "love", "love", &d.join("Link Pong!.love"), &d, "Link Pong", |_| true).unwrap();
+        let o = offer_of(&cat, "love", "love", &d.join("Link Pong!.love"), &at(&d), "Link Pong", |_| true).unwrap();
         assert_eq!((o.core.as_str(), o.game.as_str()), ("love", "Link-Pong-"));
         assert_eq!(o.modes, [crate::link::Mode { id: "lan".into(), max: 4 }]);
         assert_eq!(file_code(Path::new("/x/.love")), Some(".love".into()));

@@ -80,6 +80,7 @@ use std::path::{Path, PathBuf};
 use lume_core::catalog::{Catalog, LinkMode, LinkRole};
 use lume_core::input::Action;
 use lume_core::link::{Reason, Request};
+use lume_core::linkfit::{options_folder, user_options};
 use lume_core::linkmatch::MatchInput;
 
 /// RetroArch's settings of every match, whatever the mode (D8): no hotkey loads a state,
@@ -238,35 +239,6 @@ pub fn apply(argv: &mut Vec<String>, plan: &Plan) {
     argv.splice(i..i, plan.args.iter().cloned());
 }
 
-/// The folder of a core's options: the `corename` of its .info, without the " (<label>)" of a
-/// `_lume` build (the frontend script's `core_name`). None without a .info.
-pub fn options_folder(info_dir: &Path, core: &str) -> Option<String> {
-    let text = std::fs::read_to_string(info_dir.join(format!("{core}_libretro.info"))).ok()?;
-    let line = text.lines().find(|l| {
-        let l = l.trim_start();
-        l.starts_with("corename") && l["corename".len()..].trim_start().starts_with('=')
-    })?;
-    let v = line.split_once('=')?.1.trim().trim_matches('"').to_string();
-    let v = match (core.ends_with("_lume"), v.rfind(" (")) {
-        (true, Some(i)) if v.ends_with(')') => v[..i].to_string(),
-        _ => v,
-    };
-    (!v.is_empty()).then_some(v)
-}
-
-/// The user's options of the core for this content, as RetroArch would pick them: the game's
-/// file, else the content folder's, else the core's; empty when there is none.
-pub fn user_options(config: &Path, folder: &str, content: &Path) -> String {
-    let base = config.join("config").join(folder);
-    let stem = content.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let dir = content.parent().and_then(|p| p.file_name()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    [format!("{stem}.opt"), format!("{dir}.opt"), format!("{folder}.opt")]
-        .iter()
-        .filter(|n| n.len() > 4)
-        .find_map(|n| std::fs::read_to_string(base.join(n)).ok())
-        .unwrap_or_default()
-}
-
 /// A core options file: `old` without the keys of `lines`, then `lines`.
 pub fn options_text(old: &str, lines: &str) -> String {
     let key = |l: &str| l.split_once('=').map(|(k, _)| k.trim().to_string());
@@ -422,6 +394,25 @@ mod tests {
             assert!(p.options.is_none());
         }
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_msx_match_runs_with_no_state_loaded_or_written_by_retroarch() {
+        // neogeo-pocket-core 4.4: the guest has the machine of the host, and the core refuses
+        // the states run ahead and preemptive frames load
+        let d = tmp("msx");
+        let mut cat = catalog();
+        let rom = Path::new("/storage/roms/msx/a.rom");
+        let run = |cat: &Catalog, v: &str| prepare(&input(v, "msx", "bluemsx_lto_lume"), cat, rom, &dirs(&d));
+        assert!(run(&cat, "center 10.55.237.17:55435 pads").unwrap_err().contains("no link mode pads"), "paused");
+        lume_core::testdir::unpause(&mut cat);
+        for v in ["center 10.55.237.17:55435 pads", "member 10.55.8.214:55435 pads"] {
+            let p = run(&cat, v).unwrap();
+            assert_eq!(p.how, How::Netpacket);
+            for k in ["savestate_auto_save", "run_ahead_enabled", "preemptive_frames_enable", "netplay_public_announce"] {
+                assert!(p.set.iter().any(|(a, b)| a == k && b == "false"), "{v}: {k}");
+            }
+        }
     }
 
     #[test]

@@ -24,6 +24,8 @@ fn offer(core_version: &str, game: &str, modes: &[(&str, u8)]) -> Offer {
         game: game.into(),
         title: TITLE.into(),
         no_game: false,
+        bios: String::new(),
+        options: String::new(),
     }
 }
 
@@ -382,6 +384,35 @@ fn another_core_version_or_no_common_mode_is_refused() {
     m.send(Request::Accept { invite, offer: offer("1", "ABCD", &[("mul_poke", 2)]) });
     c.wait("no mode", |s| s.phase == Phase::Session && s.reason == Some(Reason::NoMode));
     m.wait("no mode there", |s| s.phase == Phase::Session && s.reason == Some(Reason::NoMode));
+}
+
+#[test]
+fn another_bios_or_other_options_are_told_to_both_and_the_same_machine_plays() {
+    // neogeo-pocket-core 4.4: the MSX match of the image, once its pause goes
+    let mut cat: serde_json::Value = serde_json::from_slice(&std::fs::read(lume_core::testdir::repo_catalog()).unwrap()).unwrap();
+    cat["cores"]["bluemsx_lto_lume"]["link"][0].as_object_mut().unwrap().remove("paused");
+    let (c, m) = pair("machine", &[]);
+    std::fs::write(c.dir.join("catalog.json"), cat.to_string()).unwrap();
+    let msx = Offer { system: "msx".into(), core: "bluemsx_lto_lume".into(), bios: "b1".into(), options: "o1".into(), ..offer("1", "cbf43926-9", &[("pads", 2)]) };
+    let mut last = 0;
+    let mut answer = |o: Offer| {
+        c.send(Request::Invite { offer: msx.clone(), port: None });
+        last = m.wait("a new invitation", |s| s.phase == Phase::Invite && s.play.as_ref().is_some_and(|p| p.invite != last)).play.unwrap().invite;
+        m.send(Request::Accept { invite: last, offer: o });
+    };
+    for (o, reason) in [
+        (Offer { bios: "b2".into(), ..msx.clone() }, Reason::Bios),
+        (Offer { options: "o2".into(), ..msx.clone() }, Reason::Options),
+        (Offer { game: "cbf43926-8".into(), ..msx.clone() }, Reason::NoMode),
+    ] {
+        answer(o);
+        for l in [&c, &m] {
+            l.wait("the reason", |s| s.phase == Phase::Session && s.reason == Some(reason));
+        }
+    }
+    answer(msx.clone());
+    c.phase(Phase::Starting);
+    m.phase(Phase::Starting);
 }
 
 #[test]

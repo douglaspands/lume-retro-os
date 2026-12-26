@@ -87,6 +87,17 @@ pub struct LinkMode {
     /// match that does not reach full speed yet, lume-link 11.11)
     #[serde(default)]
     pub paused: Vec<String>,
+    /// `content`: `game` in `same` compares the game's bytes, not the code of its header
+    /// (neogeo-pocket-core 4.4, a lockstep of the whole machine)
+    #[serde(default)]
+    pub game_id: String,
+    /// per system, the BIOS files that must be equal, or missing, on every console
+    #[serde(default)]
+    pub bios_same: BTreeMap<String, Vec<String>>,
+    /// the core options that must be equal on every console, each with the value of an options
+    /// file without it
+    #[serde(default)]
+    pub options_same: BTreeMap<String, String>,
 }
 
 fn content_all() -> String {
@@ -124,6 +135,17 @@ impl LinkMode {
     /// core with no content. An unknown value reads as `all`.
     pub fn host_only(&self) -> bool {
         self.content == "host"
+    }
+
+    /// The game is compared by its bytes (`game_id = "content"`).
+    pub fn by_content(&self) -> bool {
+        self.game_id == "content"
+    }
+
+    /// The match can begin in the running game: the core's own packets, and no RetroArch setting
+    /// of the mode, which only counts from the start of RetroArch.
+    pub fn in_running_game(&self) -> bool {
+        self.how == "netpacket" && self.retroarch.is_empty()
     }
 
     /// The BIOS files of the mode missing in `bios_dir` (a console without the game needs them).
@@ -216,7 +238,7 @@ pub struct Bios {
 const BLUEMSX_DIRS: [&str; 2] = ["Machines/Shared Roms", "Machines/COL - ColecoVision"];
 
 /// The folders a BIOS file counts in: `bios` itself, then the ones of blueMSX.
-fn bios_dirs(bios: &Path) -> Vec<PathBuf> {
+pub fn bios_dirs(bios: &Path) -> Vec<PathBuf> {
     std::iter::once(bios.to_path_buf()).chain(BLUEMSX_DIRS.iter().map(|d| bios.join(d))).collect()
 }
 
@@ -714,6 +736,30 @@ mod tests {
         assert!(!cat.link_modes("arcade", "fbalpha2012_lume").is_empty());
         assert!(cat.link_modes("arcade", "mame2003_plus").is_empty());
         assert!(cat.link_modes("doom", "prboom_lto_lume").is_empty());
+    }
+
+    #[test]
+    fn the_new_matches_are_offered_nowhere_until_the_pause_goes() {
+        // neogeo-pocket-core 4.4: released after the console proof
+        let mut cat = image_catalog();
+        let all = [("ngp", "mednafen_ngp_lto_lume"), ("ngpc", "mednafen_ngp_lto_lume"), ("wonderswan", "mednafen_wswan_lume"), ("msx", "bluemsx_lto_lume"), ("colecovision", "bluemsx_lto_lume")];
+        for (system, core) in all {
+            assert!(cat.link_modes(system, core).is_empty(), "{system}");
+        }
+        crate::testdir::unpause(&mut cat);
+        for (system, core) in all {
+            let modes = cat.link_modes(system, core);
+            assert_eq!(modes.len(), 1, "{system}");
+            let (m, msx) = (modes[0], core.starts_with("bluemsx"));
+            assert_eq!((m.id.as_str(), m.max, m.how.as_str()), (if msx { "pads" } else { "cable" }, 2, "netpacket"), "{system}");
+            // the cables begin in the running game; the MSX match has settings of RetroArch
+            assert_eq!(m.in_running_game(), !msx, "{system}");
+            assert_eq!((m.by_content(), m.bios_same.contains_key(system), !m.options_same.is_empty()), (msx, msx, msx), "{system}");
+        }
+        assert_eq!(cat.link_modes("ngp", all[0].1), cat.link_modes("ngpc", all[1].1), "one cable for both");
+        for key in ["savestate_auto_save", "run_ahead_enabled", "preemptive_frames_enable"] {
+            assert_eq!(cat.link_modes("msx", "bluemsx_lto_lume")[0].retroarch.get(key).map(String::as_str), Some("false"), "{key}");
+        }
     }
 
     #[test]

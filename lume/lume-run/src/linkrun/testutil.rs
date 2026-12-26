@@ -16,7 +16,7 @@ pub fn tmp(name: &str) -> lume_core::testdir::TestDir {
 pub fn auto_state(phase: Phase, me: u8, players: Option<(&[u8], &str)>) -> LinkState {
     use lume_core::link::{Console, Member, Mode, Offer, Play, Start};
     let c = |m: &str| Console { name: format!("Lume {m}"), model: m.into(), build: "1".into(), arch: String::new() };
-    let offer = Offer { system: "gba".into(), core: "gpsp_lume".into(), core_version: "1".into(), modes: vec![Mode { id: "wireless".into(), max: 2 }], game: "ABCD".into(), title: "T".into(), no_game: false };
+    let offer = Offer { system: "gba".into(), core: "gpsp_lume".into(), core_version: "1".into(), modes: vec![Mode { id: "wireless".into(), max: 2 }], game: "ABCD".into(), title: "T".into(), no_game: false, bios: String::new(), options: String::new() };
     let start = players.map(|(p, server)| Start { mode: "wireless".into(), players: p.to_vec(), server: server.parse().unwrap() });
     LinkState {
         me,

@@ -685,7 +685,7 @@ impl Node {
         let catalog = self.catalog.as_ref().and_then(Option::as_ref);
         compat::choose(&players, |offer, id| {
             catalog
-                .and_then(|c| c.link_modes(&offer.system, &offer.core).into_iter().find(|m| m.id == id).map(|m| compat::Rule { same: m.same.clone(), host_only: m.host_only() }))
+                .and_then(|c| c.link_modes(&offer.system, &offer.core).into_iter().find(|m| m.id == id).map(|m| compat::Rule::of(m, &offer.system)))
                 .unwrap_or_else(compat::Rule::unknown)
         })
     }

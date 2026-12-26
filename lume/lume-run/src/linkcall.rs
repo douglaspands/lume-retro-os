@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use lume_core::catalog::Catalog;
 use lume_core::link::{LinkState, Offer, Phase, Reason};
+use lume_core::linkfit::Dirs;
 use lume_core::linkmatch::{MatchInput, MATCH_PORT};
 
 // The flag of a search asked from the menu, in lume-run's runtime folder (in RAM), is
@@ -45,6 +46,9 @@ pub enum Sheet {
     Refused,
     Busy,
     NoMode,
+    /// the consoles have different BIOS files, or core options, for a match that needs them equal
+    OtherBios,
+    OtherOptions,
     /// the copy of the save before the call (6.2) found the card full
     CardFull,
     CopyFail,
@@ -95,7 +99,8 @@ pub struct CallGame {
     /// the path of the launch file (`path=`), the game of the match lines
     pub path: String,
     pub title: String,
-    /// a mode with `how = "netpacket"`: RetroArch hosts in the running game
+    /// a mode with `how = "netpacket"` and no RetroArch setting of its own: RetroArch hosts in
+    /// the running game. With settings (MSX, neogeo-pocket-core 4.4) the game reopens with them
     pub in_place: bool,
     /// a mode that links by cable (`netpacket` or `core_options`): the search line
     pub cable: bool,
@@ -108,16 +113,16 @@ impl CallGame {
         if modes.is_empty() {
             return None;
         }
-        let in_place = modes.iter().any(|m| m.how == "netpacket");
-        let cable = modes.iter().any(|m| m.how == "netpacket" || m.how == "core_options");
+        let in_place = modes.iter().any(|m| m.in_running_game());
+        let cable = modes.iter().any(|m| crate::linkrun::links_by_itself(m));
         Some(CallGame { system: system.into(), core: core.into(), rom: rom.into(), path: path.into(), title: title.into(), in_place, cable })
     }
 
-    /// The offer of the call and its port: only the `netpacket` modes, with the port the running
-    /// RetroArch hosts on, for a game that hosts in place; every mode and no port otherwise.
-    pub fn offer(&self, catalog: &Catalog, info_dir: &Path) -> Option<(Offer, Option<u16>)> {
-        let keep = |m: &lume_core::catalog::LinkMode| !self.in_place || m.how == "netpacket";
-        let o = lume_core::linkmatch::offer_of(catalog, &self.system, &self.core, &self.rom, info_dir, &self.title, keep)?;
+    /// The offer of the call and its port: only the modes that begin in the running game, with the
+    /// port its RetroArch hosts on, for a game that hosts in place; every mode and no port otherwise.
+    pub fn offer(&self, catalog: &Catalog, dirs: &Dirs) -> Option<(Offer, Option<u16>)> {
+        let keep = |m: &lume_core::catalog::LinkMode| !self.in_place || m.in_running_game();
+        let o = lume_core::linkmatch::offer_of(catalog, &self.system, &self.core, &self.rom, dirs, &self.title, keep)?;
         Some((o, self.in_place.then_some(crate::linkrun::STANDBY_PORT)))
     }
 }
@@ -286,6 +291,8 @@ impl Call {
 pub fn sheet_of(reason: Option<Reason>) -> Sheet {
     match reason {
         Some(Reason::NoMode | Reason::CoreVersion) => Sheet::NoMode,
+        Some(Reason::Bios) => Sheet::OtherBios,
+        Some(Reason::Options) => Sheet::OtherOptions,
         Some(Reason::Busy | Reason::Full) => Sheet::Busy,
         Some(Reason::LinkLost) => Sheet::Lost,
         _ => Sheet::Refused,
@@ -321,7 +328,7 @@ mod tests {
 
     fn st(phase: Phase, me: u8, play: TestPlay, reason: Option<Reason>) -> LinkState {
         let c = |m: &str| Console { name: format!("Lume {m}"), model: m.into(), build: "1".into(), arch: String::new() };
-        let offer = Offer { system: "gba".into(), core: "pk".into(), core_version: "1".into(), modes: vec![Mode { id: "wireless".into(), max: 2 }], game: "ABCD".into(), title: "A".into(), no_game: false };
+        let offer = Offer { system: "gba".into(), core: "pk".into(), core_version: "1".into(), modes: vec![Mode { id: "wireless".into(), max: 2 }], game: "ABCD".into(), title: "A".into(), no_game: false, bios: String::new(), options: String::new() };
         LinkState {
             me,
             pid: 9,
@@ -434,6 +441,8 @@ mod tests {
             (Some(Reason::Full), Some(Sheet::Busy)),
             (Some(Reason::NoMode), Some(Sheet::NoMode)),
             (Some(Reason::CoreVersion), Some(Sheet::NoMode)),
+            (Some(Reason::Bios), Some(Sheet::OtherBios)),
+            (Some(Reason::Options), Some(Sheet::OtherOptions)),
             (Some(Reason::LinkLost), Some(Sheet::Lost)),
             (Some(Reason::Cancelled), None),
         ] {
@@ -475,10 +484,30 @@ mod tests {
         assert_eq!(of("no"), None, "a game without a link mode has no line");
         // the offer of a game that hosts in place keeps its netpacket modes, with the port
         let g = CallGame::of(&cat, "gba", "pk", Path::new("/r/a.gba"), "a.gba", "A").unwrap();
-        let (o, port) = g.offer(&cat, Path::new("/none")).unwrap();
+        let (o, port) = g.offer(&cat, &none()).unwrap();
         assert_eq!((o.modes.len(), o.modes[0].id.as_str(), port), (1, "wireless", Some(55435)));
         let g = CallGame::of(&cat, "gb", "gb", Path::new("/r/a.gb"), "a.gb", "A").unwrap();
-        assert_eq!(g.offer(&cat, Path::new("/none")).unwrap().1, None);
+        assert_eq!(g.offer(&cat, &none()).unwrap().1, None);
+    }
+
+    fn none() -> Dirs {
+        let p = PathBuf::from("/none");
+        Dirs { info: p.clone(), bios: p.clone(), config: p }
+    }
+
+    #[test]
+    fn an_msx_call_reopens_the_game_and_a_cable_hosts_in_place() {
+        // neogeo-pocket-core 4.4: the MSX match has settings RetroArch reads at its start
+        let mut cat = Catalog::load(&lume_core::testdir::repo_catalog()).unwrap();
+        let of = |cat: &Catalog, system: &str, core: &str| CallGame::of(cat, system, core, Path::new("/r/a.x"), "a.x", "A");
+        assert_eq!(of(&cat, "msx", "bluemsx_lto_lume"), None, "paused: no line in the menu");
+        assert_eq!(of(&cat, "ngp", "mednafen_ngp_lto_lume"), None);
+        lume_core::testdir::unpause(&mut cat);
+        for (system, core, port) in [("msx", "bluemsx_lto_lume", None), ("ngp", "mednafen_ngp_lto_lume", Some(55435)), ("wonderswan", "mednafen_wswan_lume", Some(55435))] {
+            let g = of(&cat, system, core).unwrap();
+            let (o, p) = g.offer(&cat, &none()).unwrap();
+            assert_eq!((g.in_place, p, o.modes.len()), (port.is_some(), port, 1), "{system}");
+        }
     }
 
     #[test]
@@ -487,7 +516,7 @@ mod tests {
         // without the game may join its single-pak start
         let cat = Catalog::load(&lume_core::testdir::repo_catalog()).unwrap();
         let g = CallGame::of(&cat, "gba", "gpsp_lume", Path::new("/r/a.gba"), "a.gba", "A").unwrap();
-        let (o, port) = g.offer(&cat, Path::new("/none")).unwrap();
+        let (o, port) = g.offer(&cat, &none()).unwrap();
         assert_eq!(o.modes.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["cable", "single-pak"]);
         assert_eq!(port, Some(55435));
     }

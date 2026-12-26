@@ -63,6 +63,12 @@ pub fn repo_catalog() -> PathBuf {
     repo().join("aports/lume-games/files/usr/share/lume/systems.json")
 }
 
+/// Every link mode of `cat` offered on all its systems: the tests of a match that waits for its
+/// console proof (`paused`).
+pub fn unpause(cat: &mut crate::catalog::Catalog) {
+    cat.cores.values_mut().flat_map(|c| c.link.iter_mut()).for_each(|m| m.paused.clear());
+}
+
 /// The image's runners in the repository (`/usr/share/lume/runners.d` of lume-games).
 pub fn repo_runners() -> PathBuf {
     repo().join("aports/lume-games/files/usr/share/lume/runners.d")
