@@ -422,6 +422,25 @@
     }
   };
   for (const l in WF) Object.assign(dict[l], WF[l]);
+  /* msx-core 2.3 · the files an MSX disk or tape game needs (src/bios.js); {d} = the folder; one block so it merges cleanly */
+  const MS = {
+    'pt-BR': {
+      msT: 'Faltam arquivos do MSX', msT1: 'Falta um arquivo do MSX',
+      msDisk: 'Jogos em disquete precisam da BIOS original.', msTape: 'Jogos em fita precisam da BIOS original.',
+      msCopy: 'Copie estes arquivos para a pasta {d} do cartão:', msCopy1: 'Copie este arquivo para a pasta {d} do cartão:', msOk: 'OK'
+    },
+    'en': {
+      msT: 'MSX files are missing', msT1: 'An MSX file is missing',
+      msDisk: 'Disk games need the original BIOS.', msTape: 'Tape games need the original BIOS.',
+      msCopy: 'Copy these files to the {d} folder of the card:', msCopy1: 'Copy this file to the {d} folder of the card:', msOk: 'OK'
+    },
+    'es': {
+      msT: 'Faltan archivos del MSX', msT1: 'Falta un archivo del MSX',
+      msDisk: 'Los juegos en disquete necesitan la BIOS original.', msTape: 'Los juegos en cinta necesitan la BIOS original.',
+      msCopy: 'Copia estos archivos en la carpeta {d} de la tarjeta:', msCopy1: 'Copia este archivo en la carpeta {d} de la tarjeta:', msOk: 'OK'
+    }
+  };
+  for (const l in MS) Object.assign(dict[l], MS[l]);
   Lume.i18n = {
     langs: [['pt-BR', 'Português (Brasil)'], ['en', 'English'], ['es', 'Español']],
     dict,

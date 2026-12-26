@@ -151,7 +151,7 @@
         <div id="toast"></div><div id="launch"></div><div id="dim"></div>
       </div>
     </div></div>
-    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-sys|card-sys-ok|card-sys-fail|card-nospare|card-exp|card-exp-confirm|card-exp-ok|card-exp-fail (&expande=parte|0)|card2|card2-confirm|card2-ok|card2-fail (&motivo=small|mounted|system|nocard|write|verify|other)|card2-full|sobre|sobre-lista (&pacote=N)|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao · fotos (21.1): tela=dock-fotos|dock-sem-fotos|fotos|fotos-ver|fotos-apagar|fotos-ver-apagar|fotos-fim (&fotos=0|1|muitas|corrompida)</div>`;
+    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-sys|card-sys-ok|card-sys-fail|card-nospare|card-exp|card-exp-confirm|card-exp-ok|card-exp-fail (&expande=parte|0)|card2|card2-confirm|card2-ok|card2-fail (&motivo=small|mounted|system|nocard|write|verify|other)|card2-full|sobre|sobre-lista (&pacote=N)|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao · fotos (21.1): tela=dock-fotos|dock-sem-fotos|fotos|fotos-ver|fotos-apagar|fotos-ver-apagar|fotos-fim (&fotos=0|1|muitas|corrompida) · BIOS do MSX (msx-core 2.3): tela=msx-bios|msx-bios-fita|msx-bios-um</div>`;
   const $ = (s, r) => (r || document).querySelector(s);
   const stage = $('#stage'), box = $('#box');
   const cssv = n => getComputedStyle(stage).getPropertyValue(n).trim();
@@ -459,6 +459,7 @@
       return;
     }
     if (m.kind === 'link') { $('#o-menu .sheet').innerHTML = Lume.link.html(m, t, art); return; }   // lume-link 5.1 (src/link.js)
+    if (m.kind === 'bios') { $('#o-menu .sheet').innerHTML = Lume.bios.html(m, t); return; }   // msx-core 2.3 (src/bios.js)
     if (m.kind === 'power' || m.kind === 'reset' || m.kind === 'settime' || m.kind === 'optimize' || m.kind === 'expand' || m.kind === 'card2') {   // regra de toda confirmação (2026-11-17): a afirmativa em cima, Cancelar embaixo e com o foco; D8: só cima/baixo movem o foco
       const rs = m.kind === 'reset', st = m.kind === 'settime', op = m.kind === 'optimize', ex = m.kind === 'expand', c2 = m.kind === 'card2';   // 'reset' = Recomeçar o aprendizado (4.1, D12); 'settime' = Acertar a hora (3.1); 'optimize' = Otimizar agora (15.3); 'expand' = Expandir até o fim do cartão (15.10); 'card2' = Instalar no cartão 2 (20.1)
       m.opts = [{ k: 'yes', l: t(c2 ? 'c2Yes' : ex ? 'expandYes' : op ? 'optimizeYes' : st ? 'apply' : rs ? 'yesNo' : 'yes') }, { k: 'no', l: t('no') }];
@@ -506,6 +507,7 @@
       if (r) { closeMenu(); if (r === 'restored') toast(t('lkRstDone')); } else renderMenu();
       return;
     }
+    if (m.kind === 'bios') { if (k === 'A' || k === 'B') closeMenu(); return; }   // msx-core 2.3: one OK, back to the same game
     if (m.slots && window.Lume.slots) {                // 12.1: slot screen keys (src/slots.js)
       const r = window.Lume.slots.key(m, k);
       if (r === 'back') { if (m.sample) closeMenu(); else { m.slots = false; m.i = 1; renderMenu(); } }
@@ -560,6 +562,7 @@
     window.Lume.slots.afterRemove(m, 1 + (m.sample || savesOf(m.g, o.core)).length);   // rows = "New slot" + the saves left
   }
   function launch(g, slot, note) {                    // note (12.1): the caption of "start here" on an empty slot
+    if (Lume.bios.missing(g).length) { S.menu = Lume.bios.open(g); renderMenu(); $('#o-menu').classList.add('on'); return; }   // msx-core 2.3: the game does not open
     closeMenu(); S.launching = true;
     const el = $('#launch');
     const o = eff(g);                                  // o que o runner receberia: core, aspecto e, se for RetroArch, shader
@@ -1359,6 +1362,14 @@
       if (step === 'menu') { S.menu = { g, i: 0, slots: false, linkable: true }; renderMenu(); S.menu.i = 1; }
       else if (Lume.link.DEMO.includes(step)) S.menu = Lume.link.open(g, step);
       if (S.menu) { renderMenu(); $('#o-menu').classList.add('on'); }
+    }
+    /* msx-core 2.3 (demo data only): msx-bios = a disk with no file on the card, msx-bios-fita = a tape, msx-bios-um = a disk with
+       only the disk ROM missing; over the game list, opened as by Jogar. The third game of the list is a cartridge: it opens */
+    else if (Lume.bios.DEMO.includes(n) && !data.real) {
+      if (!CONSOLES.some(c => c.id === 'msx')) CONSOLES.push(Lume.bios.SAMPLE);
+      const i = Lume.bios.demo(n, gamesOf('msx'), t('ss_sample'));
+      buildDock(); S.dock = dockItems().findIndex(x => x.id === 'msx'); renderDock();
+      openGames(); S.g = i; renderGames(); launch(curGames()[i], null);
     }
     /* 12.1 · save state slots of a sample game ("Jogo de exemplo", drawn pictures), over the Dock: no catalog game on screen */
     else if (/^slots-lista/.test(n || '')) {
