@@ -73,7 +73,7 @@ Janelas de aparelho:
 
 ## 4. Cabo link: Neo Geo Pocket e WonderSwan
 
-- [ ] 4.1 Peça comum dos cabos (D4): fila de bytes sobre o `netpacket`, versão, queda e `link-want`, com a interface fixada num cabeçalho e um banco de testes no PC no molde de `tools/gb-link-harness`. Verificação: testes com dois processos: bytes na ordem nos dois sentidos, atraso e pausa simulados, queda no meio sem travar, versão diferente recusada, `link-want` escrito e apagado.
+- [x] 4.1 Peça comum dos cabos (D4): fila de bytes sobre o `netpacket`, versão, queda e `link-want`, com a interface fixada num cabeçalho e um banco de testes no PC no molde de `tools/gb-link-harness`. Verificação: testes com dois processos: bytes na ordem nos dois sentidos, atraso e pausa simulados, queda no meio sem travar, versão diferente recusada, `link-want` escrito e apagado.
 - [ ] 4.2 Cabo do Neo Geo Pocket (D5), patch `0002`. Verificação: dois cores no banco de testes com um cartucho gerado pelo teste trocam dados nos dois sentidos com 0, 2 e 10 ms de atraso; sem ligação, imagem, som e estado iguais aos de antes do patch.
 - [ ] 4.3 Cabo do WonderSwan (D6), patch `0002`: medir o modo livre e o em passo e escolher um, com o motivo no design. Verificação: o mesmo banco com cartuchos gerados, nas duas velocidades da porta; os testes do upstream e os da orientação seguem sem falha; os save states antigos abrem.
 - [ ] 4.4 Modos no catálogo (D8), todos `paused`: `systems.json`, oferta do convite com a BIOS e as opções no MSX, cópia dos saves antes da partida com o `.flash`, ligação automática pelo `link-want`, `docs/LUME-LINK.md`. Verificação: testes do `lume-core`, do `lume-run` e do `lume-link` passam, com casos de BIOS diferente e do save `.flash` copiado e restaurado.
