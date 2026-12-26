@@ -20,8 +20,8 @@
  * of a scene that does not scroll), -left-<value>-1, -2 (where the last value leaves the most of it) and -trail-<value>.
  * player.mix=1 is the same for a core without such an option: the pictures compared are made here
  * from the ones of the core (effects_mix): "mixed", every pixel, and "picked", only the ones that
- * alternate. Adds the pictures -sNNNNNN-1, -2 (two frames in a row with flicker, one pair every
- * SAMPLE frames at most), to see what it is that flickers.
+ * alternate. Adds the pictures -sNNNNNN-1, -2 and -m (two frames in a row with flicker and, in white,
+ * the pixels that flicker; one of these every SAMPLE frames at most), to see what it is that flickers.
  * player.system=<folder>: the system folder of the core.
  *
  * Writes <prefix>.json and some pictures (PPM): <prefix>-pNNNNNN or -oNNNNNN every SNAPSHOT frames
@@ -468,7 +468,6 @@ static void compare(const char *prefix, bool play, unsigned frame)
 {
 	static uint8_t mask[MAX_PIXELS], mask_after[MAX_VALUES][MAX_PIXELS];
 	static unsigned most, most_left, most_trail, sampled;
-	static struct counts unused;
 	unsigned n, flicker = 0, trail = 0, changed = 0, jumps = 0, size = instances[0].w * instances[0].h;
 
 	if (play) {
@@ -486,7 +485,7 @@ static void compare(const char *prefix, bool play, unsigned frame)
 			shown_w = effects.w;
 			shown_h = effects.h;
 		}
-		effects_add(&after[n], shown, shown_w, shown_h, false, &unused);
+		effects_keep(&after[n], shown, shown_w, shown_h);
 		if (play)
 			trail = comparison_add(&compared[n], &effects, mask, flicker, &after[n],
 					       effects_flicker(&after[n], mask_after[n]));
@@ -495,7 +494,12 @@ static void compare(const char *prefix, bool play, unsigned frame)
 	if (!play || flicker > size / 2)
 		return;
 	if (!copies && flicker >= ALT_SPRITE && (!sampled || frame - sampled >= SAMPLE)) {
+		static uint32_t marked[MAX_PIXELS];
+
 		sampled = frame;
+		for (n = 0; n < size; n++)
+			marked[n] = mask[n] ? 0xffffff : 0;
+		picture(prefix, marked, effects.w, effects.h, "s%06u-m", frame);
 		picture(prefix, effects_frame(&effects, 1), effects.w, effects.h, "s%06u-1", frame);
 		picture(prefix, effects_frame(&effects, 0), effects.w, effects.h, "s%06u-2", frame);
 	}

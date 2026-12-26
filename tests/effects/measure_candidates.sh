@@ -77,4 +77,10 @@ for system in $SYSTEMS; do
 		done
 	done < "$LIST"
 done
-nice xargs -P "$JOBS" -L 1 "$work/effects_host" < "$work/jobs" || echo "some games failed"
+# A game that crashes its core must not stop the others: xargs gives up when a command dies of a signal
+cat > "$work/one" <<'EOF'
+#!/bin/sh
+"${0%/*}/effects_host" "$@" || echo "failed with $?: $3"
+EOF
+chmod +x "$work/one"
+nice xargs -P "$JOBS" -L 1 "$work/one" < "$work/jobs"
