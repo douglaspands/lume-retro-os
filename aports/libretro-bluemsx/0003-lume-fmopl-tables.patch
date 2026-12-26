@@ -1,0 +1,18 @@
+The attack and decay tables of the MSX-AUDIO FM chip have 76 values (see tools/gen_tables.c), and
+init_timetables() writes all of them: with 75 places the last attack value landed on DR_TABLE[0]
+and the last decay value on FN_TABLE[0]. GCC reports it as undefined behavior in the loop.
+
+diff --git a/Src/SoundChips/Fmopl.h b/Src/SoundChips/Fmopl.h
+--- a/Src/SoundChips/Fmopl.h
++++ b/Src/SoundChips/Fmopl.h
+@@ -108,8 +108,8 @@
+ 	UINT8 portDirection;
+ 	UINT8 portLatch;
+ 	/* time tables */
+-	INT32 AR_TABLE[75];	/* atttack rate tables */
+-	INT32 DR_TABLE[75];	/* decay rate tables   */
++	INT32 AR_TABLE[76];	/* atttack rate tables */
++	INT32 DR_TABLE[76];	/* decay rate tables   */
+ 	UINT32 FN_TABLE[1024];  /* fnumber -> increment counter */
+ 	/* LFO */
+ 	int ams_table_idx;

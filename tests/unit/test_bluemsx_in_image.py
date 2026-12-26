@@ -72,7 +72,7 @@ def test_generated_aports_are_current_and_the_lume_build_adopted():
 
 
 @pytest.mark.parametrize("pkg", BUILDS)
-def test_every_build_has_both_patches_and_our_machine_files(pkg):
+def test_every_build_has_the_same_patches_and_our_machine_files(pkg):
     names = sorted(p.name for p in (REPO_ROOT / "aports" / pkg).iterdir())
     assert names == sorted(p.name for p in APORT.iterdir())
     for name in set(names) - {"APKBUILD"}:
