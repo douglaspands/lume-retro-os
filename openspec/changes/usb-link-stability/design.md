@@ -32,6 +32,20 @@ ao ligar e uma desconexão às 13:18:27, enquanto os cabos eram trocados: não d
 O GA36 também falhou na porta 4 do hub. A rodada sem queda mudou o cabo e a porta ao mesmo tempo, então não separa
 um do outro.
 
+**GA36, segunda queda (boot 559, porta direta do PC, com um jogo aberto e testes rodando):**
+
+| Hora | PC | Console |
+|---|---|---|
+| 15:05:49 | `USB disconnect`, quatro `Cannot enable`, `unable to enumerate USB device` | rede cai; `udc=default` com `vbus=1`; `disconnected` às 15:05:52 |
+| até 17:19 | nenhum sinal na porta | sistema vivo: o jogo seguiu aberto por mais de duas horas |
+| 17:19:07 a 17:19:12 | nenhum sinal | cabo tirado e recolocado (`vbus` 0 e 1), e o `udc` continua em `default` |
+| 17:20:36 | nenhum sinal | reinício limpo pelo launcher; às 17:21:02, sem cabo, `udc=not_attached` |
+| 17:21:14 | reconhece o console, no cabo do R36S e em outra porta | `configured`, rede no ar |
+
+O `udc` preso em `default` mesmo sem `vbus` sugere que o controlador do console travou, como no R36S, e não só um
+cabo ruim. **Não está provado:** o reinício e a troca do cabo e da porta vieram juntos. Falta ligar o cabo antigo,
+na porta antiga, com o console já reiniciado.
+
 **Antes da `fast-boot`:** os erros já existiam. Na mesma porta 1 do hub eles aparecem em 17 de dezembro, e o PC
 registrou 210 `Cannot enable` entre 19 e 21; a `fast-boot` começou no dia 23. As quedas subiram muito no dia 26, e
 o travamento do R36S só foi visto agora. No período também mudaram o kernel dos consoles (6.18.62 para 7.3.9, dia
