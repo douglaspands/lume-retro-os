@@ -209,6 +209,8 @@ conferir. Cada linha diz o que foi decidido, por quê e como desfazer.
 |---|---|---|
 | ColecoVision no âmbar da paleta do Lume | o logo é um arco-íris e não se achou cor oficial | `[systems.colecovision]` nos temas `lume` e `lume-marcas` |
 | 7, 8, 9 e 0 do ColecoVision no analógico direito; L3 e R3 nos botões 3 e 4 do Super Action | todos os números ao alcance | `0001-lume-gamepad.patch` |
+| Disquete e fita de MSX em `.7z` abrem sem o aviso de BIOS faltando (em `.zip` ele aparece) | ler `.7z` pediria uma biblioteca nova no launcher | acrescentar um leitor de `.7z` ao `lume-core` |
+| Título do aviso do ColecoVision em duas linhas | o nome não cabe em uma, com a letra aprovada | textos `ms*` do launcher |
 | MSX-AUDIO e Moonsound fora das máquinas | custo de CPU, e quase nenhum jogo usa | `machine-*.ini` do aport |
 
 ## Risks / Trade-offs
