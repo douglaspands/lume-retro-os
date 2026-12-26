@@ -763,6 +763,84 @@ Numa rodada anterior, com o envio do estado preso 23 s porque o banco mandava ta
 4. **12.6 Catálogo:** o modo `pads` com `how = "netpacket"` e até 4 consoles no `parallel_n64_lume`, e o `link_match.py` lendo o log do *lockstep*.
 5. **Três e quatro consoles:** pendência P-152.
 
+## MSX e ColecoVision: a emulação é igual em 32 e 64 bits?
+
+Estudo de 2026-12-26 (tarefa 5.1 da change `neogeo-pocket-core`, D7). Pergunta: o `bluemsx`, com os patches do projeto e as flags de CPU de cada console, emula **exatamente igual** no GA36 (armv7, Cortex-A7) e no R36S (aarch64, Cortex-A35)? Só assim uma partida pode mandar o estado uma vez e depois só os botões.
+
+**Veredito: segue, com patch.** O core como estava **não** servia. Com o `0006-lume-same-state.patch` (pequeno, em `aports/libretro-bluemsx/`), as duas arquiteturas dão a mesma imagem, o mesmo som e o mesmo estado em todos os quadros, e o estado de uma continua na outra com a mesma máquina e o mesmo som (no máximo um quadro solto de imagem diferente, logo depois da carga). A prova é no PC, com a QEMU em modo usuário; nos consoles ela ainda não foi feita. Jogo em **disquete** fica fora até a 5.2 tratar o conteúdo do disco (abaixo).
+
+### Método
+
+`tests/bluemsx/equal_test.py` compila o core como o pacote `lto_lume` (as flags da distribuição, a CPU do console e LTO) nas imagens de build armv7, aarch64 e x86_64 (referência) e roda o mesmo programa de teste nas três:
+
+```sh
+.venv/bin/python tests/bluemsx/equal_test.py --tarball .cache/distfiles/libretro-bluemsx-<commit>.tar.gz
+```
+
+- **O programa** (`equal_test.c`) gera os próprios cartuchos e a própria BIOS, sem nenhum arquivo proprietário; os casos `cbios-*` usam a C-BIOS, que é livre. É um passeio ao acaso pelo hardware: VDP (registradores, VRAM, status, comandos, paleta, interrupções de linha e de quadro, sprites), PSG, SCC, FM, som de 1 bit, relógio, chip S1985, as duas portas de controle, teclado e a CPU; no ColecoVision, o SN76489 e os dois controles; no caso do disco, a controladora. Cada valor lido de volta entra na semente do sorteio: **um bit diferente muda tudo o que vem depois**.
+- **Botões** fixos por número de quadro, diferentes para os dois jogadores.
+- **`run`:** 3.000 quadros (os mesmos casos também com 13.000, porque o relógio da emulação tem 32 bits e dá a volta perto do quadro 12.000). A cada quadro, um hash da imagem e um do som; a cada 10, um do estado.
+- **`cross`:** o estado do quadro 1.500 de cada arquitetura é carregado em cada uma, num processo que jogava outra coisa havia 5, 700, 1.501 ou 1.900 quadros, e os 1.500 quadros seguintes são comparados com os de quem nunca parou.
+- **`checks`** (só x86_64): tirar o estado não muda nada; a memória alocada e as variáveis locais começam com lixo de valores diferentes; o jogo e a BIOS em outra pasta.
+
+### Resultado
+
+Quadros diferentes entre armv7 e aarch64 (a x86_64 deu o mesmo que a aarch64) e, na carga cruzada, contra quem nunca parou:
+
+| Máquina (caso) | Antes: 3.000 quadros | Com o patch: 3.000 e 13.000 quadros | Antes: carga cruzada | Com o patch: carga cruzada |
+|---|---|---|---|---|
+| MSX (`msx`) | igual | igual | 4 quadros de som | igual |
+| MSX, C-BIOS (`cbios-msx`) | igual | igual | 8 quadros de som | igual |
+| MSX2 (`msx2`) | **diverge no quadro 839**: imagem 2.151, som 2.162, estado 217 de 300 | igual | diverge de vez (medido só na x86_64, 200 quadros) | máquina e som iguais; 1 imagem |
+| MSX2, C-BIOS (`cbios-msx2`) | só o estado (300 de 300) | igual | diverge de vez | igual |
+| MSX2+ (`msx2+`) | igual | igual | diverge de vez | máquina e som iguais; 1 imagem |
+| MSX2+, C-BIOS (`cbios-msx2+`) | igual | igual | diverge de vez | máquina e som iguais; 1 imagem |
+| ColecoVision (`coleco`) | igual | igual | igual, ou 1 imagem | igual, ou 1 imagem |
+| MSX com disco (`msx-disk`) | igual | igual | diverge (discos diferentes) | igual, com o mesmo disco nos dois |
+
+As colunas "Antes" são de uma versão anterior do programa, que ainda não exercitava o S1985.
+
+A carga cruzada de 13.000 quadros (6.500 depois da carga, passando pela volta do relógio) foi feita entre armv7 e aarch64, nos dois sentidos, com `cbios-msx`, `msx2`, `msx2+` e `coleco`: nenhuma diferença, nem de imagem. Os `checks` passaram nos oito casos; com lixo na memória, o som e a máquina não mudam, e a imagem muda só no quadro 1 e em mais um quadro do MSX2 e do MSX2+, mostrados antes do primeiro desenho completo.
+
+"Antes" é o core sem o patch 0006. A carga cruzada falhava igual de qualquer arquitetura para qualquer uma, até na própria: não era diferença entre 32 e 64 bits, era o estado incompleto.
+
+### O que estava errado e o patch 0006
+
+| Causa | Efeito | Correção |
+|---|---|---|
+| `RTC.c`: um programa que grava um mês inexistente faz o core ler fora da tabela de dias do mês | a data, e tudo o que depende dela, muda com o build: **a única diferença de emulação entre 32 e 64 bits** | a busca para no fim da tabela |
+| `sramMapperS1985.c`: cores e padrão usados sem valor inicial (MSX2 da C-BIOS) | estado diferente a cada build | começam em 0 |
+| `Common.h`: SCREEN 8, 10 e 12 do MSX2+ não recalculam a página quando a base muda no meio da linha (as SCREEN 5, 6 e 7 recalculam) e leem antes da memória de vídeo | uma linha da imagem diferente em 3 de 3.000 quadros; nunca volta para o jogo | recalculam também |
+| modo e memória do relógio e os 16 bytes do S1985 fora do estado | o jogo diverge depois da carga se usa o relógio | entram no estado |
+| máscaras de colisão de sprites do V9938/V9958 (`SpriteLine.h`) fora do estado | uma colisão pode sair diferente logo depois da carga (visto na leitura do código, não num teste) | entram no estado |
+| endereço, filtro e realimentação do FM, e o clique do teclado (`KeyClick.c`) fora do estado | alguns quadros de som diferentes depois da carga | entram no estado |
+
+Os campos novos ficam ao lado dos antigos, e um estado antigo continua abrindo: o que ele não tem fica como está, como antes. Conferido com estados do core sem o patch nos dois cores: 200 quadros depois, a mesma máquina, menos quando o programa grava um mês inexistente. **Muda para quem joga sozinho:** carregar um estado também devolve a memória do relógio do MSX2 daquele momento (antes ficava a do cartão).
+
+### O que o código mostra
+
+- **Relógio do console:** só o `rtcCreate` lê a hora, ao abrir a máquina; depois o relógio anda pelo tempo emulado e está no estado. A seção `date.txt` do estado guarda a hora do dia, só como informação.
+- **Sorteio, ponto flutuante e threads:** nenhum no caminho da emulação.
+- **`long` e ponteiros:** o estado não tem ponteiros e os campos têm 32 bits. O `long` muda de tamanho só em chips que as máquinas do Lume não têm (MoonSound, VLM5030).
+- **Nomes de arquivo:** o caminho do jogo, do disco e das ROMs vai dentro do estado, e a carga não o usa. Depois do nome de cada seção sobram bytes sem valor.
+
+### Tamanho do estado
+
+O core pede sempre 4 MB (`retro_serialize_size`) e usa pouco: 0,84 MB no ColecoVision, 0,91 MB no MSX e 1,37 a 1,39 MB no MSX2 e no MSX2+. Desses, 614 KB são a última imagem. Com zlib no nível 1 ficou entre 24 e 60 KB no teste; um jogo de verdade, com a RAM cheia, ocupa mais.
+
+### O que a 5.2 precisa respeitar
+
+1. **Mandar só a parte usada** do estado, e o próprio host também carrega os bytes que mandou, como no N64: assim fica igual até o que está fora do estado.
+2. **O hash de dessincronia** não pode ser do estado inteiro: ficam de fora `date.txt`, `framebuffer`, os caminhos e os bytes depois do nome de cada seção. RAM, VRAM e registradores bastam. O `diskDensity` da controladora de disco nunca recebe valor no MSX e também fica fora.
+3. **Iguais nos dois lados, ou a partida não abre:** a máquina e os arquivos da BIOS, o jogo, e as opções `bluemsx_msxtype`, `_cartmapper`, `_nospritelimits`, `_vdp_synctype`, `_ym2413_enable`, `_additional_cart`, `_sound_io_enable`, `_sunriseide_enable` e `_lume_pad`.
+4. **Teclado na tela:** o estado dele fica fora do save state. Desligar na partida, ou mandar as teclas em passo.
+5. **Disquete:** o conteúdo do disco e o que o jogo gravou nele (`.sav`) ficam fora do estado. Só com os dois discos iguais byte a byte a partida continua igual.
+6. **Memória do relógio do convidado:** ao fechar, o core grava no cartão a que está em uso, que na partida é a do host. A cópia do save antes da partida tem de cobrir o `.cmos` e o `S1985.SRAM`.
+
+### Não coberto
+
+Os consoles de verdade; as BIOS originais; MoonSound, MSX-AUDIO e as outras expansões; fita; a controladora de disco do MSX2+; os mapeadores de cartucho além do Konami com SCC e do ColecoVision comum; os controles especiais (volante, trackball, mouse). A linha da imagem que estava pela metade na hora da carga pode sair errada num quadro solto: o desenho de cada modo de tela guarda a posição fora do estado, e nenhum programa consegue ver isso.
+
 ## Partida no `lume-run` (6.1)
 
 **Entrada.** O `lume-run` abre um jogo como parte de uma partida quando o arquivo de lançamento tem a linha `link=`:
