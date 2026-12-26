@@ -48,6 +48,26 @@ static bool agrees(unsigned stride, int w, int h, unsigned *changed)
 	return true;
 }
 
+/* The same for both filters, one after the other. `touched` gets the pixels of the columns. */
+static bool both_agree(unsigned stride, int w, int h, unsigned *touched)
+{
+	const uint16_t *out;
+	unsigned n;
+
+	if (!agrees(stride, w, h, NULL))
+		return false;
+	n = reference_columns(expected, in, stride, w, h);
+	if (touched)
+		*touched = n;
+	out = lume_columns(lume_dither(in, w, h, stride), in, w, h, stride);
+	if (memcmp(before, in, stride * h * sizeof(*in)))
+		return false;
+	for (int y = 0; y < h; y++)
+		if (memcmp(out + y * stride, expected + y * w, w * sizeof(*in)))
+			return false;
+	return true;
+}
+
 static uint16_t rgb(int r, int g, int b)	/* 8 bits each */
 {
 	struct colour c = split(0);
@@ -75,7 +95,7 @@ static void draw(void)
 static void areas(void)
 {
 	static const struct { const char *name; int joined; } area[AREAS] = {
-		[AREA_CHECKER_HIGH] = { "checkerboard of black and white: all of it joined", 1 },
+		[AREA_CHECKER_HIGH] = { "checkerboard of black and white: half of the pattern stays", 3 },
 		[AREA_COLUMNS_LOW] = { "columns of close colours: all of it joined", 1 },
 		[AREA_COLUMNS_HIGH] = { "columns of strong colours: untouched", 0 },
 		[AREA_THIN_TEXT] = { "letters with strokes of one pixel: untouched", 0 },
@@ -99,7 +119,8 @@ static void areas(void)
 			uint16_t other = x + 1 < W && in[i + 1] != in[i] ? in[i + 1] : in[i ? i - 1 : 1];
 
 			same += out[i] == in[i];
-			mean += out[i] == average(in[i], other);
+			mean += out[i] == (area[a].joined == 3 ? average(in[i], average(in[i], other)) :
+					   average(in[i], other));
 			/* a step of the gradient may share its last pixel with the mesh */
 			if (area[a].joined == 2 && step & 1 && (x + 1) * 7 / W == step && x && (x - 1) * 7 / W == step)
 				bad += out[i] != average(in[i], other);
@@ -169,7 +190,7 @@ static void phase(void)
 			wrong += !agrees(20, 20, 3, &changed);
 			/* the other line has two shorter runs then, which change by themselves */
 			lume_dither(in, 20, 3, 20);
-			wrong += (lume_dither_shown[20] == average(a, b)) !=
+			wrong += (lume_dither_shown[20] == average(b, average(a, b))) !=
 				 (broken <= 0 || broken == 19);
 		}
 	check(!wrong, "the opposite phase along the run but for its two ends");
@@ -190,6 +211,35 @@ static void two_runs(void)
 	check(agrees(15, 15, 1, NULL), "two runs, only the second changes");
 	out = lume_dither(in, 15, 1, 15);
 	check(out[5] == in[5] && out[6] == average(d, in[7]), "and takes the shared pixel");
+}
+
+/* The lighter steps of a gradient: every length and place, one pixel in 4 and in 8 */
+static void sparse_runs(void)
+{
+	uint16_t a = rgb(80, 80, 80), b = rgb(120, 120, 120), white = rgb(255, 255, 255);
+	unsigned wrong = 0, changed;
+
+	for (int period = 4; period <= 8; period *= 2)
+		for (int length = 5 * period - 2; length < 6 * period + 4; length++)
+			for (int first = 0; first < 6; first++)
+				for (int phase = 0; phase < period; phase++)
+					for (int kind = 0; kind < 4; kind++) {
+						int w = first + length + (phase & 1 ? 3 : 0);
+
+						for (int i = 0; i < 3 * w; i++)
+							in[i] = PAPER + i % w * 2;	/* no pattern */
+						for (int x = 0; x < length; x++) {
+							bool spot = (x + phase) % period == 0;
+
+							in[w + first + x] = !spot ? a : kind == 3 ? white : b;
+							if (kind == 1 || kind == 2)	/* a grille: the same above or below */
+								in[(kind == 1 ? 0 : 2 * w) + first + x] = spot ? b : PAPER;
+						}
+						wrong += !agrees(w, w, 3, &changed);
+						wrong += changed != (kind || length < 5 * period + 2 ? 0 : (unsigned)length);
+					}
+	printf("     %u wrong\n", wrong);
+	check(!wrong, "one pixel in 4 and in 8, from 5 periods and 2 pixels, and no grille");
 }
 
 static unsigned next(void)	/* 16 random bits */
@@ -245,6 +295,86 @@ static void random_pictures(void)
 	}
 	printf("     %u of 60000 pictures change, %u wrong\n", some, wrong);
 	check(!wrong && some > 10000 && some < 59000, "random pictures: the same as the reference");
+}
+
+/* --- the columns --- */
+
+/* What is behind the water: a different colour in each block of 3 x 2 */
+static uint16_t behind(int x, int y)
+{
+	unsigned n = (x / 3 * 7 + y / 2 * 13) % 5;
+
+	return rgb(24 + n * 16, 40 + n * 8, 24);
+}
+
+/* A strip of water, `lines` lines high and `run` pixels wide, over that */
+static void water(int w, int h, int left, int top, int run, int lines, bool mesh)
+{
+	for (int i = 0; i < w * h; i++)
+		in[i] = behind(i % w, i / w);
+	for (int y = top; y < top + lines; y++)
+		for (int x = left; x < left + run; x++)
+			if (!((x + (mesh ? y : 0)) & 1))
+				in[y * w + x] = rgb(160, 200, 255);
+}
+
+static void columns(void)
+{
+	const uint16_t *out;
+	unsigned touched, wrong = 0, outside = 0;
+
+	water(64, 40, 10, 8, 40, 20, false);
+	check(both_agree(64, 64, 40, &touched) && touched > 38 * 19, "water over a background: all of it");
+	out = lume_columns(lume_dither(in, 64, 40, 64), in, 64, 40, 64);
+	for (int i = 0; i < 64 * 40; i++)
+		if (i % 64 < 9 || i % 64 > 50 || i / 64 < 8 || i / 64 > 27)
+			outside += out[i] != in[i];
+	check(!outside, "and nothing outside of it");
+	check(out[20 * 64 + 20] == average(in[20 * 64 + 20], average(in[20 * 64 + 20],
+	      average(in[20 * 64 + 19], in[20 * 64 + 21]))), "half of the pattern stays");
+	water(64, 40, 10, 8, 40, 20, true);
+	check(both_agree(64, 64, 40, &touched) && touched > 38 * 19, "a mesh over a background: all of it");
+	for (int mesh = 0; mesh < 2; mesh++)
+		for (int lines = 1; lines < 14; lines++)
+			for (int run = 1; run < 13; run++) {
+				water(40, 24, 9, 5, run, lines, mesh);
+				wrong += !both_agree(40, 40, 24, &touched);
+				if (lines < (mesh ? 4 : 10))
+					wrong += touched != 0;
+			}
+	check(!wrong, "columns of 10 lines, meshes of 4; not less");
+	water(64, 9, 0, 0, 64, 9, false);
+	check(both_agree(64, 64, 9, &touched) && !touched, "a gauge, 9 lines high, over a background: untouched");
+	for (int i = 0; i < 720 * 576; i++)
+		in[i] = i & 1 ? behind(i % 720, i / 720) : 0x7FFF;
+	check(both_agree(720, 720, 576, &touched) && touched > 718 * 570, "the largest picture");
+}
+
+static void random_columns(void)
+{
+	unsigned wrong = 0, touched, some = 0;
+
+	for (int n = 0; n < 20000; n++) {
+		int w = 5 + next() % 100, h = 1 + next() % 40, stride = w + n % 3, noise = next() % 12;
+
+		for (int i = 0; i < stride * h; i++)
+			in[i] = next() % 100 < (unsigned)noise ? rgb(next() & 255, next() & 255, next() & 255) :
+				behind(i % stride, i / stride);
+		for (int strips = next() % 4; strips; strips--) {
+			int left = next() % w, top = next() % h, run = next() % 50, lines = next() % 30;
+			bool mesh = next() & 1;
+			uint16_t c = rgb(next() & 255, next() & 255, next() & 255);
+
+			for (int y = top; y < top + lines && y < h; y++)
+				for (int x = left; x < left + run && x < w; x++)
+					if ((x + (mesh ? y : 0)) & 1 && next() % 100 >= (unsigned)noise)
+						in[y * stride + x] = c;
+		}
+		wrong += !both_agree(stride, w, h, &touched);
+		some += touched != 0;
+	}
+	printf("     %u of 20000 pictures change, %u wrong\n", some, wrong);
+	check(!wrong && some > 4000 && some < 19000, "random water and meshes: the same as the reference");
 }
 
 /* --- the frame function --- */
@@ -316,7 +446,7 @@ static const char *const bench_names[] = {
 	"flat", "smooth art (no two pixels alike)", "noise of 2 colours", "scene: art, 1/4 of it mesh",
 	"scene: the areas of the test", "mesh, whole screen", "columns of close colours, whole screen",
 	"strong columns, whole screen (nothing changes)", "strong runs of 6", "strong runs of 7",
-	"close runs of 7", "mesh of runs of 7",
+	"close runs of 7", "mesh of runs of 7", "water over a background, whole screen",
 };
 #define PICTURES (sizeof(bench_names) / sizeof(*bench_names))
 
@@ -346,6 +476,7 @@ static void bench_picture(unsigned kind)
 		case 9: in[i] = x % 8 == 7 ? PAPER : x & 1 ? white : 0; break;
 		case 10: in[i] = x % 8 == 7 ? white : x & 1 ? low : 0; break;
 		case 11: in[i] = x % 8 == 7 ? PAPER : mesh ? white : 0; break;
+		case 12: in[i] = x & 1 ? behind(x, y) : rgb(160, 200, 255); break;
 		}
 	}
 }
@@ -361,7 +492,7 @@ static void bench(void)
 
 			clock_gettime(CLOCK_MONOTONIC, &a);
 			for (int n = 0; n < 50; n++) {
-				lume_dither(in, W, H, W);
+				lume_columns(lume_dither(in, W, H, W), in, W, H, W);
 				__asm__ volatile("" ::: "memory");
 			}
 			clock_gettime(CLOCK_MONOTONIC, &b);
@@ -385,15 +516,18 @@ int main(int argc, char **argv)
 			return 1;
 		bench_picture(kind);
 		for (int n = atoi(argv[3]); n; n--)
-			lume_dither(in, W, H, W);
+			lume_columns(lume_dither(in, W, H, W), in, W, H, W);
 		return 0;
 	}
 	areas();
 	lengths();
 	phase();
 	two_runs();
+	sparse_runs();
 	contrast();
 	random_pictures();
+	columns();
+	random_columns();
 	frames();
 	printf("%d failures\n", failures);
 	return failures != 0;

@@ -449,6 +449,7 @@ static unsigned record(struct core *plain, const char *name)
 		plain->run();
 		reference_frames[n] = shown;
 		changed += reference(shown.px, shown.width, shown.width, shown.height, wanted.px, NULL);
+		changed += reference_columns(wanted.px, shown.px, shown.width, shown.width, shown.height);
 	}
 	stop(plain);
 	return changed;
@@ -461,9 +462,10 @@ static bool right(int n, bool joined)
 
 	if (!shown.drawn || shown.width != r->width || shown.height != r->height)
 		return false;
-	if (joined)
+	if (joined) {
 		reference(r->px, r->width, r->width, r->height, wanted.px, NULL);
-	else
+		reference_columns(wanted.px, r->px, r->width, r->width, r->height);
+	} else
 		memcpy(wanted.px, r->px, r->width * r->height * 2);
 	return !memcmp(wanted.px, shown.px, r->width * r->height * 2);
 }
