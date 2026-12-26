@@ -20,6 +20,10 @@ vem do upstream, o controle só entrega a direção e dois botões, e o Start n�
   tecla equivalente do MSX (direção e setas, A e espaço), com as teclas mais usadas nos outros
   botões. O teclado na tela, que o core já tem, continua no Select. Dois perfis alternativos, só
   joystick e só teclado, ficam nas opções do core, por jogo.
+- **Controles por jogo** (pedido do usuário, 2026-12-26), no MSX, no MSX2 e no ColecoVision: o menu do Fn
+  ganha a linha "Controles", em que o usuário escolhe a tecla de cada botão com o jogo aberto. A escolha
+  vale só para aquele jogo e tem "Voltar ao padrão". Jogos conhecidos já vêm com o mapa certo,
+  reconhecidos pelo conteúdo do arquivo.
 - **Pronto só com os jogos** (pedido do usuário, 2026-12-26): o usuário põe os cartuchos na pasta e joga,
   com máquina, controle, imagem e som configurados de fábrica.
 - **BIOS original primeiro:** se os arquivos dela estiverem em `bios/`, valem eles; sem eles, entra a
@@ -47,8 +51,8 @@ pistola; e a partida de MSX pelo `lume-link`, que fica para depois da prova dest
 
 ### Modified Capabilities
 
-- `game-library`: requisitos novos dos sistemas MSX e ColecoVision (pasta, extensões, core, BIOS livre, aviso de BIOS
-  faltando, controle, teclado na tela, desempenho e saves). Entram como ADDED, como na `doom-core`.
+- `game-library`: requisitos novos dos sistemas MSX, MSX2 e ColecoVision (pasta, extensões, core, BIOS livre, aviso de BIOS
+  faltando, controle, controles por jogo, teclado na tela, desempenho e saves). Entram como ADDED, como na `doom-core`.
 
 ## Impact
 
@@ -57,6 +61,8 @@ pistola; e a partida de MSX pelo `lume-link`, que fica para depois da prova dest
 - **Catálogo e dados:** `aports/lume-games/files/usr/share/lume/systems.json`, o semeador de `bios/`
   (`aports/lume-saves/files/usr/libexec/lume/persist`), `src/lume_tool/leiame.py`,
   `src/lume_tool/testdata.py`.
+- **Menu do Fn:** `lume-run` e `lume-menu` (linha e tela "Controles"), textos em en, pt e es, protótipo.
+- **Partidas do `lume-link`:** o mapa de cada jogador não pode mudar a máquina emulada (D11).
 - **RetroArch:** opções de fábrica do `blueMSX` em `aports/lume-retroarch-cfg/`.
 - **Launcher:** `lume-core` (catálogo: BIOS exigida por extensão), `lume-ui` (aviso), textos em en,
   pt e es, temas e protótipo.

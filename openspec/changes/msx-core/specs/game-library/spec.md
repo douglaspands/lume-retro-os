@@ -107,6 +107,39 @@ O usuário MUST poder escolher, por jogo, entre os perfis combinado (de fábrica
 - **WHEN** num jogo em que o teclado move um jogador e o joystick move o outro, o usuário escolhe o perfil só joystick
 - **THEN** o controle passa a mover só o jogador do joystick, e a escolha volta na próxima abertura desse jogo
 
+### Requirement: Controles por jogo no MSX, no MSX2 e no ColecoVision
+Com um jogo desses sistemas aberto, o menu do Fn MUST ter a linha "Controles", no idioma do sistema, que mostra a tecla de cada botão e deixa trocá-la: por qualquer tecla do MSX, um botão do joystick ou nenhuma, no MSX e no MSX2; por um número, `*`, `#`, um botão do controle ou nenhuma, no ColecoVision. A troca MUST valer sem fechar o jogo, só naquele jogo, e voltar nas próximas aberturas. "Voltar ao padrão" MUST desfazer todas as trocas do jogo. A direção, o Fn e o Select do MSX MUST NOT ser trocados. Os outros sistemas MUST NOT mostrar a linha.
+
+#### Scenario: Trocar uma tecla com o jogo aberto
+- **WHEN** o usuário escolhe outra tecla para um botão e fecha a tela
+- **THEN** o botão aciona a tecla nova no jogo, sem nenhuma tecla presa, e a escolha está lá na próxima abertura
+
+#### Scenario: Só naquele jogo
+- **WHEN** o usuário troca um botão num jogo e abre outro do mesmo sistema
+- **THEN** o outro jogo continua com o mapa dele
+
+#### Scenario: Voltar ao padrão
+- **WHEN** o usuário escolhe "Voltar ao padrão" e confirma
+- **THEN** o jogo volta ao mapa pronto dele, ou ao do sistema se não houver um
+
+#### Scenario: Jogo renomeado
+- **WHEN** o usuário renomeia o arquivo do jogo ou o põe num `.zip`
+- **THEN** os controles que ele escolheu continuam valendo
+
+### Requirement: Mapas prontos para jogos conhecidos
+A imagem MUST trazer mapas de controle para jogos conhecidos do MSX, do MSX2 e do ColecoVision, aplicados sozinhos pelo conteúdo do arquivo, sem pergunta. A escolha do usuário MUST vencer o mapa pronto, botão a botão. Um jogo fora da tabela MUST usar o mapa do sistema.
+
+#### Scenario: Jogo da tabela
+- **WHEN** o usuário abre pela primeira vez um jogo que tem mapa pronto
+- **THEN** os botões já acionam as teclas daquele jogo, e a tela "Controles" as mostra
+
+### Requirement: Partida com mapas diferentes
+Numa partida de MSX ou de ColecoVision entre dois consoles, cada jogador MUST usar os controles do seu console, e mapas diferentes MUST NOT separar as duas máquinas emuladas.
+
+#### Scenario: Dois mapas
+- **WHEN** os dois consoles têm mapas diferentes para o mesmo jogo e jogam uma partida
+- **THEN** a partida segue em sincronia e cada botão faz o que o mapa do seu jogador diz
+
 ### Requirement: Teclado do MSX na tela
 O Select MUST abrir e fechar um teclado do MSX na tela, com todas as teclas alcançáveis pelo controle. Com ele aberto, os botões MUST NOT chegar ao jogo. As combinações do Fn do sistema MUST continuar funcionando nos dois casos.
 

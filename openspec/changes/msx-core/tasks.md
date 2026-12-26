@@ -25,10 +25,17 @@ Outras changes ativas no branch, que dividem esses recursos: `lume-link`, `relea
 | 4.1 | 3.3 | GA36, R36S | PR | — | 8 |
 | 4.2 | 4.1 | GA36, R36S, USUARIO | PR | — | 9 |
 | 4.3 | 4.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S | PR | — | 10 |
-| 4.4 | 4.3 | — | PR | — | 11 |
+| 4.4 | 4.3, 5.6 | — | PR | — | 16 |
 | 3.4 | 3.3 | CPU, GA36, R36S, USUARIO | PR | — | 9 |
+| 5.1 | 2.6 | USUARIO | AG | opus | 12 |
+| 5.2 | 2.6 | — | AG | opus | 12 |
+| 5.4 | 5.2 | — | AG | sonnet | 13 |
+| 5.3 | 5.1, 5.2 | — | AG | opus | 13 |
+| 5.5 | 5.3, 5.4 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 14 |
+| 5.6 | 5.5 | GA36, R36S, USUARIO | PR | — | 15 |
 
-Modelos aprovados pelo usuário em 2026-12-26.
+Modelos dos grupos 1 a 4 aprovados pelo usuário em 2026-12-26. **Os do grupo 5 são uma proposta e esperam a
+aprovação dele.**
 
 ```
 1.1 (aport) ─> 1.2 (controle) ─> 1.4 (BIOS, save state) ─> 1.3 (variantes) ─┐
@@ -37,17 +44,19 @@ Modelos aprovados pelo usuário em 2026-12-26.
 2.3 (tela no protótipo) ─────┘
 ```
 
-Caminho crítico: 1.1 → 1.2 → 1.4 → 1.3 → 3.1 → 3.2 → 3.3 → 4.1 → 4.2 → 4.3 → 4.4.
+Caminho crítico: 1.1 → 1.2 → 1.4 → 1.3 → 3.1 → 3.2 → 3.3 → 4.1 → 4.2 → 4.3 → 4.4. Do que falta:
+5.2 → 5.3 (com a tela da 5.1 aprovada) → 5.5 → 5.6 → 4.4.
 
 Ondas:
 - 1: 1.1, 2.1 e 2.3 em paralelo.
 - 2: 1.2, 2.2 e 2.4 em paralelo.
 - 3 e 4: 1.4 e depois 1.3 (os dois patches mexem no mesmo arquivo, então não vão em paralelo).
-- 5 a 11: 3.1, 3.2, 3.3, 4.1, 4.2, 4.3 e 4.4, um de cada vez.
+- 5 a 10: 3.1, 3.2, 3.3, 4.1, 4.2 e 4.3, um de cada vez.
+- 12: 5.1 e 5.2 em paralelo. 13: 5.3 e 5.4 em paralelo. 14 a 16: 5.5, 5.6 e 4.4, um de cada vez.
 
 Janelas de aparelho:
 - **Sem o usuário, os dois consoles no cabo:** 3.2, 3.3 e 4.1.
-- **Com o usuário:** 4.2 (jogar e avaliar os botões); pode juntar-se às partidas do `lume-link`.
+- **Com o usuário:** 4.2 (jogar e avaliar os botões) e 5.6 (os controles por jogo); pode juntar-se às partidas do `lume-link`.
 
 **ColecoVision (D10, usuário, 2026-12-26):** entra nos mesmos nós, com os mesmos modelos. Cada tarefa abaixo
 vale também para ele: 1.1 (`config.ini` e `colecodb.xml`), 1.2 (o mapa do D10, com teste de cada botão),
@@ -81,6 +90,15 @@ aviso, para todo jogo dele), 3.2 e 3.3 (medir também um jogo dele), 4.1 (roteir
 ## 4. Provas nos consoles
 
 - [ ] 4.1 Prova automática nos dois consoles por um roteiro em `tests/device/`: abrir e fechar, jogos zipados (cartucho com um texto junto, disquete que grava e fita; D2b), os botões nos três perfis, o teclado na tela, as combinações do Fn, save state pelos atalhos, pelo menu do Fn e pelo launcher (com o tempo de salvar), a BIOS original e a reserva, gravação que volta depois de fechar pelo menu e o aviso de BIOS faltando. Pôr o logo do MSX no cartão dos dois consoles, como os dos outros sistemas (D9). Verificação: o roteiro termina sem falha no GA36 e no R36S, e fotos do Dock nos quatro temas mostram o MSX legível, no normal e no foco, do tamanho dos vizinhos.
-- [ ] 4.2 Prova do controle com o usuário (D3, D8): os jogos começam, jogam e pausam sem teclado na tela nem troca de opção. Verificação: a grande maioria, nos dois consoles; abaixo disso, ajustar o mapa e repetir, ou levar ao usuário o mapa por jogo.
+- [ ] 4.2 Prova do controle com o usuário (D3, D8): os jogos começam, jogam e pausam sem teclado na tela nem troca de opção. Verificação: a grande maioria, nos dois consoles; abaixo disso, ajustar o mapa e repetir; um jogo que peça outras teclas vai para a tabela da 5.4.
 - [x] 4.3 (2026-12-26; builds `20261226-033157` no R36S e `20261226-033500` no GA36, só com o `bluemsx_lto_lume`; 5 minutos em velocidade cheia em cada um, a 59 °C e 50 °C, e o roteiro da 4.1 sem falha; se a 4.2 mudar o mapa, repetir) Build final com o mapa ajustado e só o build vencedor na imagem, instalado nos dois consoles. Verificação: 5 minutos de um jogo pesado em velocidade cheia em cada console, sem falha de som, e a 4.1 repetida sem falha.
-- [ ] 4.4 Registro: `docs/CATALOG.md`, `docs/tuning/` e a P-24 com o resultado final, só com contagens. Verificação: `openspec validate msx-core` sem erro e nenhum nome de jogo nos arquivos da change.
+- [ ] 4.4 (por último, depois da 5.6) Registro: `docs/CATALOG.md`, `docs/tuning/` e a P-24 com o resultado final, só com contagens. Verificação: `openspec validate msx-core` sem erro e nenhum nome de jogo nos arquivos da change.
+
+## 5. Controles por jogo (D11, pedido do usuário em 2026-12-26)
+
+- [ ] 5.1 Protótipo da tela "Controles": a linha no menu do Fn, a lista dos botões, a escolha da tecla no MSX e no ColecoVision e a confirmação de "Voltar ao padrão", em pt, en e es, nos quatro temas. Verificação: medida a 640x480 com a régua, todas as teclas alcançáveis pelo direcional, e o **usuário aprova a tela**.
+- [ ] 5.2 Patch do core `0011-lume-key-map.patch`: as três camadas botão a botão, a leitura do arquivo do jogo e da tabela da imagem pelo conteúdo, a releitura com o jogo aberto sem tecla presa, os nomes dos botões e a tradução antes do envio na partida, com a versão do protocolo aumentada. Verificação: `tests/bluemsx/run_pad_test.sh` cobre cada botão com um mapa trocado, a troca com um botão apertado, um arquivo ilegível e o conteúdo num `.zip`; o teste da partida roda 10.000 quadros com mapas diferentes e o mesmo hash; sem arquivo nem tabela, os testes de hoje passam iguais.
+- [ ] 5.3 A tela no `lume-run` e no `lume-menu`: o campo no catálogo que liga a linha (só `msx`, `msx2` e `colecovision`), a gravação segura do arquivo do jogo, "Voltar ao padrão" e os textos. Verificação: testes do `lume-core`, do `lume-run` e do `lume-menu` passam, com a régua contra o protótipo; um sistema sem o campo não mostra a linha; cortar a energia durante a gravação deixa o arquivo antigo ou o novo, nunca um pela metade.
+- [ ] 5.4 Tabela de mapas prontos na imagem, com a fonte de cada entrada, e um teste que recusa código repetido, tecla desconhecida e entrada sem fonte. Verificação: o teste passa, os códigos existem na base pública do blueMSX e a tabela cobre jogos dos três sistemas.
+- [ ] 5.5 Build dos dois consoles e prova automática: trocar um botão pela tela, conferir o efeito, fechar e abrir de novo, "Voltar ao padrão", um segundo jogo que não muda e uma partida entre os consoles com mapas diferentes. Verificação: o roteiro termina sem falha nos dois consoles, com a velocidade de antes.
+- [ ] 5.6 Prova com o usuário: um jogo da tabela, um jogo ajustado por ele e um do ColecoVision. Verificação: o usuário aprova a tela e os botões nos dois consoles.

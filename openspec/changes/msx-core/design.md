@@ -86,8 +86,8 @@ Perfil `joystick`: o mapa acima, com a direção e o A só no joystick. Perfil `
 só nas teclas, e o B no Graph. O teclado físico e o da tela continuam somando às teclas do controle, e
 o segundo jogador fica no joystick da porta 2.
 
-Um mapa por jogo, escolhido pelo SHA-1 do cartucho, foi considerado e fica de fora: só vale o trabalho
-se a prova mostrar menos de 90% no perfil único. Nesse caso, a decisão volta ao usuário.
+Um mapa único não serve a todos os jogos: a mesma tecla é arma num e pausa em outro. O mapa por jogo, antes
+fora do escopo, entrou a pedido do usuário (2026-12-26) e está no D11. Este mapa continua o padrão.
 
 ### D4. Select e o Fn
 O Select abre o teclado ao ser apertado, então uma combinação Fn+Select poderia abri-lo por engano. O
@@ -208,6 +208,41 @@ Start no `#`; o proposto põe o começo no Start, a confirmar na 4.2:
 
 O significado do `*` e do `#` vem do conhecimento geral dos jogos, não de medição.
 
+### D11. Controles por jogo
+Pedido do usuário (2026-12-26), para o MSX, o MSX2 e o ColecoVision. O mapa que vale sai de três camadas, da
+mais forte para a mais fraca, **botão a botão**: o que o usuário escolheu naquele jogo, o mapa pronto do
+jogo e o padrão do sistema (D3 e D10).
+
+**A tela.** Uma linha "Controles" no menu do Fn, só nos sistemas que declaram isso no catálogo. A lista mostra
+os botões do console com a tecla de cada um; A abre a escolha, e no fim fica "Voltar ao padrão", que pede
+confirmação. No MSX e no MSX2 a escolha tem todas as teclas do teclado, os dois botões do joystick e
+"Nenhuma"; no ColecoVision, os números, o `*`, o `#`, os botões do controle e "Nenhuma". A direção, o Fn e
+o Select do MSX (que abre o teclado) não mudam: sem eles um mapa errado prenderia o usuário. A tela passa
+antes pelo protótipo, com a régua, e espera a aprovação do usuário.
+
+**Onde fica salvo.** Um arquivo de texto pequeno por jogo no cartão, só com os botões trocados, escrito
+pelo `lume-run` e lido pelo core. As opções do RetroArch não servem: ele só as lê ao abrir o jogo e as
+regrava ao fechar, por cima da mudança. O arquivo segue o **conteúdo** do jogo, não o nome, então
+sobrevive a renomear e a mover entre `msx` e `msx2`; dentro de um `.zip`, vale o arquivo de dentro.
+Apagar a escolha de um botão devolve o mapa pronto ou o padrão.
+
+**Quando vale.** Ao fechar a tela, com o jogo aberto. O core relê o arquivo quando ele muda, solta as teclas
+presas e atualiza os nomes dos botões. Um arquivo ilegível é ignorado, com uma linha no log.
+
+**Mapas prontos.** Uma tabela na imagem, do conteúdo do jogo para os botões que mudam. Os códigos vêm da
+base pública de jogos que o próprio blueMSX traz, e as teclas, de manuais e guias públicos, com a fonte
+anotada ao lado de cada entrada. Sem fonte, o jogo não entra e fica no padrão. Começa pelos mais
+conhecidos dos três sistemas. O perfil do D3 (`joystick`, `keyboard`) também pode vir da tabela.
+
+**Partida entre dois consoles.** Hoje viajam os botões, e cada console os traduz com o próprio mapa. Com
+mapas diferentes, as duas máquinas emuladas se separariam. O mapa passa a ser aplicado **antes** do envio:
+viajam as teclas e o estado do joystick já traduzidos, com a versão do protocolo aumentada, para que um
+console antigo recuse a partida em vez de sair de sincronia.
+
+**Alternativas recusadas:** o remapeamento do RetroArch, que liga um botão a outro botão e não a uma tecla, e
+fica num menu que o Lume esconde; e descobrir as teclas observando o que o jogo lê, porque a BIOS lê o
+teclado inteiro a cada quadro.
+
 ## Decisões tomadas sem o usuário (noite de 2026-12-26)
 
 O usuário autorizou decidir ajustes e melhorias durante a noite, com cada decisão anotada aqui para ele
@@ -250,4 +285,6 @@ deixa a pasta e os arquivos sem uso, sem afetar os outros sistemas.
 
 ## Open Questions
 
+- Se o `lume-run` consegue o código do conteúdo de um jogo num `.7z` sem custo na abertura; se não, o core
+  o escreve para o menu (5.3).
 - Os nomes dos três perfis nas opções do core: propostos em inglês, como as outras opções dos cores.
