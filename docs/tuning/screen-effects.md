@@ -11,7 +11,7 @@ Nintendo (4.1) e se o efeito dos sistemas que já o têm funciona. Os números s
 | Mega Drive: comprimento mínimo do trecho A B A B | **7**, e só quando a linha de cima ou a de baixo tem a fase oposta **ou** quando as duas cores são próximas (diferença abaixo de 192). Só o comprimento não protege as letras |
 | NES: piscar quadro sim, quadro não | existe: 6,0% dos quadros de jogo, em metade da amostra. A mistura junta os dois quadros, com rastro quando a tela rola |
 | Super Nintendo: 512 colunas | **nenhum quadro de jogo**; só apareceu fora do jogo (abertura) em 10% da amostra. A medição não sustenta um filtro |
-| Portáteis e MSX: o efeito que já existe | tira todo o piscar de quadro sim, quadro não; **quase não muda** o de dois quadros sim, dois não, que domina no Neo Geo Pocket Color e no WonderSwan |
+| Portáteis e MSX: o efeito que já existe | tira todo o piscar de quadro sim, quadro não; **quase não muda** o de dois quadros sim, dois não, que domina no Neo Geo Pocket Color e no WonderSwan. O valor novo, `steady`, junta esse caso (tarefa 2.4) |
 
 ## Método
 
@@ -214,10 +214,7 @@ De que ciclo é o piscar, sem o efeito:
   medidor reconhece só em parte (em geral como ciclo de 3). Por isso o 7,3% é um piso; o valor de 75
   quadros é o que descreve os jogos.
 
-**Ideia, não medida:** para juntar A A B B é preciso olhar mais longe que um quadro. A média dos quatro
-últimos quadros zeraria os ciclos 2 e 4, com rastro de três quadros. Outra saída é misturar com o quadro
-`n-2` só nos pontos em que `f[n] = f[n-4]` e `f[n] ≠ f[n-2]`, o que pouparia o que se move. Não foi achada
-fonte que diga quanto a tela original juntava nesse ritmo: antes de mudar, é decisão do usuário.
+O que resolve o caso de dois quadros está em "Transparência firme", abaixo.
 
 ### O que ficou de fora
 
@@ -227,6 +224,94 @@ fonte que diga quanto a tela original juntava nesse ritmo: antes de mudar, é de
 - **Game Gear:** 17% da amostra não chegou a jogo (parou nos menus) e não entra nos números.
 - A amostra do Neo Geo Pocket monocromático é mínima: o número dele só indica a direção.
 - Resto de rolagem ainda pode contar como piscar, sobretudo em jogo de poucas cores.
+
+## Transparência firme: o valor `steady` (tarefa 2.4)
+
+Valor novo da opção que já existe em cada core. **Não é o padrão:** o usuário vê as imagens antes.
+O mesmo `lume_flicker.h` está nos quatro cores.
+
+### A regra
+
+Cada ponto guarda a última cor, a cor de antes da última troca e em quais dos 6 últimos quadros mudou.
+
+1. Se o ponto **voltou para a cor de antes** e mudou **3 vezes nos últimos 6 quadros**, a mais recente
+   agora ou no quadro anterior, ele pisca: mostra a metade de cada uma das duas cores.
+2. Nos outros, faz o que o efeito atual faz: metade do quadro anterior.
+3. Uma cor nova, diferente das duas, zera a contagem. É o que protege o que se move.
+
+O piscar fica firme a partir do 4º quadro. Quando acaba, o último resto dura um quadro a mais. Um
+piscar de 3 quadros sim, 3 não, ou mais lento, sai igual ao efeito atual.
+
+### Alternativas comparadas
+
+As regras rodaram no PC, sobre as mesmas imagens sem efeito. A comparação foi **parcial**: um jogador,
+10.800 quadros, só com parte dos candidatos de Game Gear e Neo Geo Pocket. Parou ali para liberar o PC.
+
+| Regra | sobra, Game Gear | sobra, NGP | sobra, NGPC | rastro (GG / NGP / NGPC) | rastro além de 1 quadro |
+|---|---|---|---|---|---|
+| efeito atual | 27,1% | 90,1% | 100% | 3,8% / 1,9% / 2,3% | 0% |
+| média dos 4 últimos quadros | 5,2% | 0,1% | 0% | 8,1% / 5,2% / 6,2% | 3,3% a 4,3% |
+| `f[n] = f[n-4]` e `f[n] ≠ f[n-2]` | 9,3% | 8,8% | 0% | 4,1% / 2,1% / 2,5% | 0,2% a 0,3% |
+| volta à cor de antes, 2 trocas | 4,0% | 8,5% | 0% | 4,4% / 2,2% / 2,5% | 0,2% a 0,6% |
+| **volta à cor de antes, 3 trocas (escolhida)** | **4,0%** | **8,5%** | **0%** | **4,0% / 2,0% / 2,3%** | **0% a 0,2%** |
+| volta à cor de antes, 4 trocas | 8,7% | 28,2% | 17,4% | 3,9% / 1,9% / 2,3% | 0% a 0,1% |
+
+A média de quatro quadros junta tudo, mas mais que dobra o rastro. A escolhida junta quase o mesmo com
+o rastro do efeito atual, e ainda resolve o ciclo de 3 quadros e o irregular.
+
+### Antes e depois, com os cores de verdade
+
+Mesmos candidatos, botões e duração da tabela acima. As linhas dos valores antigos repetiram os números
+já publicados (diferença de até 0,3 ponto só no Neo Geo Pocket Color).
+
+| Sistema | sobra, ciclo de 2 | ciclo de 3 | ciclo de 4 | irregular | sobra, tudo | rastro | rastro além de 1 quadro |
+|---|---|---|---|---|---|---|---|
+| Game Gear | 0% → 0% | 45% → 14% | 92% → **6%** | 24% → 10% | 42,9% → **4,6%** | 8,5% → 8,8% | 0% → 0,3% |
+| Neo Geo Pocket | (quase não há) | 47% → 0% | 93% → **7%** | 21% → 10% | 92,5% → **6,8%** | 2,1% → 2,1% | 0% → 0% |
+| Neo Geo Pocket Color | 0% → 0% | 43% → 0% | 99% → **0%** | 21% → 15% | 95,6% → **0,4%** | 6,7% → 6,9% | 0% → 0,2% |
+| WonderSwan, 75 quadros | 0% → 0% | 45% → 19% | 88% → **19%** | 25% → 8% | 83,4% → **18,4%** | 3,1% → 3,2% | 0% → 0% |
+| WonderSwan, 60 quadros | 11% → 1% | 52% → 10% | 61% → 56% | 13% → 4% | 46,6% → **10,9%** | 4,6% → 4,8% | 0,1% → 0,2% |
+| MSX | 0% → 0% | 45% → 2% | 68% → **24%** | 33% → 4% | 31,1% → **6,9%** | 5,4% → 5,6% | 0% → 0,2% |
+
+Pela regra, sobra o começo de cada piscar, antes da terceira troca, e o que pisca enquanto se move; a
+divisão entre os dois não foi medida. No WonderSwan a 60 a sobra cai, mas a parte dos quadros em que
+ainda se vê algum piscar subiu de 2,3% para 3,8%; a causa não foi investigada.
+
+### O que o usuário precisa julgar
+
+A regra vê cores que vão e voltam; não sabe por que o jogo faz isso. Três casos ficam firmes sem serem
+transparência:
+
+- **personagem que pisca depois de um golpe**, ou o inimigo que pisca ao sumir: fica meio transparente;
+- **tela que treme com o golpe**, dois quadros para cada lado: vira uma imagem dupla parada, em vez do
+  tremor. O efeito atual já a mistura na metade dos quadros;
+- **desenho repetitivo que anda no mesmo ritmo**, como tiros em fila ou um trilho: vira uma faixa contínua
+  e apagada. Aqui o efeito atual mostra melhor.
+
+O medidor conta esses casos como piscar, então a queda da tabela **não é toda ganho**. Nas imagens vistas,
+o caso mais forte do WonderSwan era o de tiros em fila, e parte dos mais fortes do Neo Geo Pocket Color era
+tela que treme; outros eram golpes, magias e personagens que piscam. A divisão não foi medida.
+
+### Custo, medido no PC
+
+Instruções por quadro no armv7, contadas no `qemu-user`, e tempo no PC (x86_64). Efeito atual → `steady`.
+
+| Imagem | Neo Geo Pocket | WonderSwan | MSX, 512 colunas |
+|---|---|---|---|
+| parada, armv7 | 247 mil → 35 mil | 326 mil → 45 mil | 1,09 milhão → 137 mil |
+| um sprite se move, armv7 | 247 mil → 50 mil | 326 mil → 65 mil | 1,09 milhão → 184 mil |
+| tudo muda, armv7 | 247 mil → 106 mil | 326 mil → 137 mil | 1,09 milhão → 446 mil |
+| parada, PC | 8,5 → 2,6 µs | 10,7 → 3,3 µs | 37,7 → 10,4 µs |
+| tudo muda, PC | 7,8 → 9,7 µs | 10,7 → 12,8 µs | 37,5 → 45,9 µs |
+
+O `steady` compara 16 bytes por vez e pula a linha que não mudou; o efeito atual refaz a tela toda. Contar
+instruções não é medir tempo: as de 16 bytes custam mais no Cortex-A7, e com tudo mudando a memória lida e
+escrita é perto do dobro. **O tempo nos consoles não foi medido** (3.3), nem as instruções no aarch64.
+
+### O que não foi provado
+
+- ColecoVision: usa o mesmo core do MSX, sem medição própria.
+- WonderSwan em 24 bits: só o `lume_flicker.h` foi testado nessa profundidade.
 
 ## Limites que valem para todos
 

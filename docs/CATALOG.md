@@ -284,6 +284,11 @@ System rodando como Game Gear); no Mega Drive, Sega CD, Master System e SG-1000 
 fábrica vem em `blend` (metade do quadro anterior); `enabled` é o filtro que o core já tinha (o ponto que
 escurece apaga devagar) e `disabled` desliga. Teste: `tests/gpgx/`.
 
+**Transparência firme** (`game-integrity-effects` 2.4; `lume-steady-transparency.patch`): valor novo, `steady`,
+da mesma opção nos quatro cores (Neo Geo Pocket, WonderSwan, Game Gear, e MSX com o ColecoVision). Junta
+também o que aparece por dois quadros e some por dois, que hoje ainda pisca. **Não é o padrão:** espera o
+usuário ver as imagens. A regra e os números estão em `docs/tuning/screen-effects.md`. Teste: `tests/flicker/`.
+
 **Botões do Neo Geo Pocket** (`neogeo-pocket-core` D9; mapa lido no `libretro.c` do core).
 
 | Botão | Neo Geo Pocket |
