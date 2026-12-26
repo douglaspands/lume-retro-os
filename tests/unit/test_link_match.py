@@ -168,6 +168,10 @@ def test_n64_links_by_the_cores_lockstep_over_the_netpacket():
         # no netplay settings come from the mode, like the GBA's netpacket
         assert link_match.mode_keys("n64", arch) == link_match.EXTRA_KEYS
     assert not link_match.by_lockstep("gpsp_lume") and not link_match.by_lockstep(None)
+    # the MSX and the ColecoVision: the same log of the session, under the name of their core
+    assert link_match.by_lockstep("bluemsx_lto_lume")
+    bad = "[bluemsx] link: player 2: 60 frames, 0 shown twice, waited 9 ms (longest 2 ms), 1 desyncs, sync 1"
+    assert link_match.lockstep_trouble([bad]) == [bad] == link_match.lockstep_seconds([bad])
 
 
 LOCK = "[parallel-n64] link: "

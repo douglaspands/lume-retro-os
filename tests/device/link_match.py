@@ -81,8 +81,8 @@ OPTIONS = "/home/game/.config/retroarch/config"
 # the options folder of a core is the library_name it reports, which its _lume build keeps
 OPTIONS_FOLDER = {"gambatte_lume": "Gambatte", "parallel_n64_lume": "ParaLLEl N64"}
 # cores whose own input lockstep runs over the netpacket (lume-link 12): the log of the session
-LOCKSTEP_CORES = {"parallel_n64_lume"}
-LOCKSTEP_TAG = "[parallel-n64] link: "
+LOCKSTEP_CORES = {"parallel_n64_lume", "bluemsx_lto_lume"}
+LOCKSTEP_TAGS = ("[parallel-n64] link: ", "[bluemsx] link: ")
 EVENTS = "/storage/logs/events.log"
 FRONTEND_LOG = "/var/log/frontend.log"
 # the power service (aports/lume-power): its FIFO takes `match on|off` (lume_core::power, 5.7)
@@ -282,14 +282,15 @@ def match_kind(core: str | None, mode: dict | None) -> str:
 
 
 def by_lockstep(core: str | None) -> bool:
-    """The core is one with its own input lockstep over the netpacket (the N64's parallel_n64):
+    """The core is one with its own input lockstep over the netpacket (the N64's parallel_n64, the
+    MSX's bluemsx):
     its session is judged by its `link:` log lines, not by RetroArch's netplay lines."""
     return core in LOCKSTEP_CORES
 
 
 def lockstep_lines(lines: list[str]) -> list[str]:
     """The core's lockstep log lines (`[parallel-n64] link: ...`) of the frontend log."""
-    return [s for s in lines if LOCKSTEP_TAG in s]
+    return [s for s in lines if any(tag in s for tag in LOCKSTEP_TAGS)]
 
 
 def lockstep_trouble(lines: list[str]) -> list[str]:
@@ -298,7 +299,7 @@ def lockstep_trouble(lines: list[str]) -> list[str]:
     counts desyncs. The per-second lines always say `N desyncs`, so the bare word is not the test."""
     out = []
     for s in lockstep_lines(lines):
-        msg = s.split(LOCKSTEP_TAG, 1)[1]
+        msg = s.split("] link: ", 1)[1]
         counted = re.search(r"(\d+) desyncs", msg)
         if (msg.startswith("desync") or "refused" in msg or "expect a desync" in msg
                 or (counted and int(counted.group(1)) > 0)):
@@ -695,7 +696,7 @@ class Console:
 
     def lockstep_log(self) -> list[str]:
         """Every lockstep line of this match (`[parallel-n64] link: ...`)."""
-        return self.log_since_mark(f"grep -F '{LOCKSTEP_TAG.strip()}'")
+        return self.log_since_mark("grep -F " + " ".join(f"-e '{tag.strip()}'" for tag in LOCKSTEP_TAGS))
 
     def netplay_log(self) -> list[str]:
         """Every netplay line of this match: a desync of the system before is not this one's."""
