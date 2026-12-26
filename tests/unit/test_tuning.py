@@ -159,8 +159,10 @@ def test_baseline_plan_file_is_valid():
     # parallel_n64_lume (psp-n64-portmaster) is measured in its device windows J1/J2 (tasks
     # 4.2, 4.3), with the user's ROMs; prboom_lto_lume (doom-core 4.8) in its own A/B plans,
     # doom-cores and doom-alsathread; bluemsx_lume (msx-core) in its own A/B plan,
-    # bluemsx-cores (task 3.2)
-    own_plans = {"stella_lume", "parallel_n64_lume", "prboom_lto_lume", "bluemsx_lume"}
+    # bluemsx-cores (task 3.2); mednafen_wswan_lume (wonderswan-core) in its own A/B plan
+    # (tasks 1.3 and 3.2)
+    own_plans = {"stella_lume", "parallel_n64_lume", "prboom_lto_lume", "bluemsx_lume",
+                 "mednafen_wswan_lume"}
     assert defaults - own_plans <= tested, defaults - tested
 
 
