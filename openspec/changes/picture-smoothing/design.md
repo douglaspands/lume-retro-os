@@ -1,0 +1,81 @@
+# Design
+
+## Context
+
+O launcher já resolve emulador, aspecto e shader em três camadas (`lume_core::options`) e passa o resultado ao
+RetroArch só para aquela execução (`--lume-set`, `--set-shader`; `lume-ui/src/launch.rs`). O RetroArch amplia
+hoje sem filtro (`video_smooth` desligado), menos no Doom, que o liga em `retroarch-core.keys`. A linha Shader do
+menu existe, mas a imagem não traz nenhum shader (P-68).
+
+Ampliação na tela de 640x480, com o aspecto do core:
+
+| Sistema | Imagem | Ampliação (largura x altura) |
+|---|---|---|
+| CPS1, CPS2 | 384x224 | 1,67 x 2,14 |
+| SNES | 256x224 | 2,50 x 2,14 |
+| GBA | 240x160 | 2,67 x 2,67 |
+| WonderSwan | 224x144 | 2,86 x 2,85 |
+| Mega Drive, Neo Geo | 320x224 | 2,00 x 2,14 |
+| PlayStation em 320x240 | 320x240 | 2,00 x 2,00 |
+
+As fotos simuladas no PC (CPS2, GBA, SNES e WonderSwan) mostram: sem filtro, pontos de larguras diferentes e o
+pontilhado do CPS2 com manchas em grade; no Nítido, pontos iguais e contorno definido; no Suave, a imagem toda
+perde contorno.
+
+## Goals / Non-Goals
+
+**Goals:** o usuário escolhe por console e por jogo; um bom padrão de fábrica; nenhum quadro perdido.
+
+**Non-Goals:** scanlines, CRT e outros enfeites (P-68); filtros que redesenham os pontos (xBR, HQx); PSP e N64.
+
+## Decisions
+
+### D1. Três valores numa opção própria
+`off`, `sharp` e `soft`, num campo novo das camadas, separado do Shader. *Alternativa:* pôr o Nítido na lista de
+shaders; esconderia o Suave, que não é shader, e misturaria a escolha com enfeites.
+
+### D2. Suave é o filtro da GPU
+`soft` liga `video_smooth`; `off` o desliga. Não há passo a mais: a GPU já lê a textura uma vez por ponto da tela,
+e no Doom isso não custou CPU.
+
+### D3. Nítido é um shader próprio, com duas formas a medir
+1. **Um passo:** o shader calcula a posição dentro do ponto e mistura só na emenda. É o mais leve, mas a Mali-400
+   faz contas no fragmento com pouca precisão, e a posição pode errar em imagens largas.
+2. **Dois passos:** amplia 2x sem filtro e depois usa o bilinear. Não depende da precisão, mas gasta um passo e
+   memória de vídeo.
+
+A primeira que ficar correta e em velocidade cheia no GA36 vale para os dois consoles. Se nenhuma ficar, o Nítido
+não é oferecido no GA36.
+
+### D4. Um shader escolhido pelo usuário vence
+Com um shader na linha Shader, o Nítido não é aplicado: dois shaders ao mesmo tempo mudariam o resultado do que o
+usuário escolheu. O Desligado e o Suave continuam valendo para a última ampliação.
+
+### D5. Padrão de fábrica no catálogo
+Campo `smooth` por sistema em `systems.json`; ausente quer dizer `off`. A proposta que vai às fotos é `sharp` em
+CPS1, CPS2, SNES, GBA e WonderSwan, `soft` no Doom (como hoje) e `off` no resto. O sistema `arcade` mistura
+tamanhos de imagem e é decidido depois das medições.
+
+### D6. A regra do Doom sai do core
+As linhas `video_smooth=true` do `prboom` saem de `retroarch-core.keys`; senão venceriam a escolha do usuário ou
+seriam vencidas por ela sem ninguém saber.
+
+### D7. FPS manda
+Vale a mesma regra dos efeitos dos jogos: se o filtro custar quadros num console, ele sai desligado ali.
+
+## Risks / Trade-offs
+
+- [Precisão da Mali-400 deforma o Nítido de um passo] → comparar a captura do console com a imagem calculada no PC
+  antes de escolher a forma.
+- [Mais um passo de GPU gasta bateria] → medir o clock da GPU com e sem, nos jogos mais pesados.
+- [As fotos do PC não são a tela do console] → o usuário confirma nos dois aparelhos antes de fechar.
+- [Mais uma linha no menu] → medir a tela contra o protótipo em 640x480; o usuário aprova o protótipo antes.
+
+## Migration Plan
+
+Um cartão sem a opção usa o padrão do catálogo. Para voltar, basta o build anterior: o campo desconhecido é
+ignorado, o que um teste confere.
+
+## Open Questions
+
+- Quais sistemas saem com Nítido: resposta do usuário na tarefa 1.1.
