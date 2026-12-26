@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::keymap::KeyMap;
 use crate::runner::{Kind, Runner};
 
 /// The libretro runner the core fields expand to.
@@ -241,12 +242,21 @@ pub struct System {
     /// invalid value refuses the catalog
     #[serde(default)]
     pub smooth: Smooth,
+    /// The keys of the system's keyboard or keypad: the Lume menu has the Controls line (msx-core
+    /// 5.3); absent = no line. An invalid value refuses the catalog
+    #[serde(default, deserialize_with = "key_map")]
+    pub key_map: Option<KeyMap>,
     /// the BIOS the system takes, in the catalog's order
     #[serde(default)]
     pub bios: Vec<Bios>,
     /// BIOS files of the folder itself (neogeo.zip in roms/neogeo/): not games
     #[serde(skip)]
     pub folder_bios: Vec<String>,
+}
+
+/// A `key_map` that is there has a value: null is as wrong as an unknown one.
+fn key_map<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<KeyMap>, D::Error> {
+    KeyMap::deserialize(d).map(Some)
 }
 
 /// Archive extensions: never a game type of a `bios` item (lume_tool.catalog.ARCHIVES).
@@ -590,6 +600,7 @@ impl Catalog {
                 scan_depth: None,
                 screen_aspect: None,
                 smooth: Smooth::Off,
+                key_map: None,
                 bios: Vec::new(),
                 folder_bios: Vec::new(),
             });
@@ -685,6 +696,27 @@ mod tests {
                 _ => Smooth::Off,
             };
             assert_eq!(s.smooth, want, "{}", s.id);
+        }
+    }
+
+    #[test]
+    fn only_the_bluemsx_systems_have_a_map_of_keys() {
+        for s in &image_catalog().systems {
+            let want = match s.id.as_str() {
+                "msx" | "msx2" => Some(KeyMap::Msx),
+                "colecovision" => Some(KeyMap::ColecoVision),
+                _ => None,
+            };
+            assert_eq!(s.key_map, want, "{}", s.id);
+        }
+        let catalog = |value: &str| {
+            Catalog::parse(&format!(
+                r#"{{"schema": 3, "cores": {{}}, "systems": [{{"id": "a", "name": "A", "abbr": "A", "extensions": ["a"], "core": null, "key_map": {value}}}]}}"#
+            ))
+        };
+        assert_eq!(catalog("\"msx\"").unwrap().systems[0].key_map, Some(KeyMap::Msx));
+        for bad in ["\"MSX\"", "\"zx\"", "true", "null"] {
+            assert!(catalog(bad).is_err(), "{bad}");
         }
     }
 

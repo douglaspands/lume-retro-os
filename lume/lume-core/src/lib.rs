@@ -16,6 +16,8 @@ pub mod events;
 pub mod fifo;
 pub mod gametext;
 pub mod input;
+pub mod keymap;
+pub mod keyscreen;
 pub mod link;
 pub mod linkfit;
 pub mod linkmatch;

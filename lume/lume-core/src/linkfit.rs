@@ -51,6 +51,14 @@ fn id(crc: u32, size: u64) -> String {
     format!("{crc:08x}-{size}")
 }
 
+fn crc_add(crc: u32, data: &[u8]) -> u32 {
+    data.iter().fold(crc, |c, b| CRC[((c ^ u32::from(*b)) & 0xff) as usize] ^ (c >> 8))
+}
+
+pub(crate) fn crc32(data: &[u8]) -> u32 {
+    !crc_add(!0, data)
+}
+
 /// The CRC-32 (the one a `.zip` keeps) and the size of a file's bytes.
 fn file_id(path: &Path) -> Option<String> {
     let mut f = File::open(path).ok()?;
@@ -61,7 +69,7 @@ fn file_id(path: &Path) -> Option<String> {
         if n == 0 {
             return Some(id(!crc, size));
         }
-        crc = buf[..n].iter().fold(crc, |c, b| CRC[((c ^ u32::from(*b)) & 0xff) as usize] ^ (c >> 8));
+        crc = crc_add(crc, &buf[..n]);
         size += n as u64;
     }
 }
@@ -71,22 +79,52 @@ fn print_of(text: &str) -> String {
     format!("{:016x}", text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)))
 }
 
+fn ext_of(p: &Path) -> String {
+    p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// The game of a `.zip` that RetroArch opens: the first by its whole name (System::missing_for).
+fn game_in_zip(rom: &Path, extensions: &[String]) -> Option<crate::zipnames::Entry> {
+    let game = |n: &str| extensions.iter().any(|e| *e == ext_of(Path::new(n)) && !crate::catalog::ARCHIVES.contains(&e.as_str()));
+    crate::zipnames::entries(rom)?.into_iter().filter(|e| game(&e.name)).min_by_key(|e| e.name.to_ascii_lowercase())
+}
+
+/// Whether a `.zip` opens by a list of disks: RetroArch extracts the list alone.
+pub(crate) fn list_in_zip(rom: &Path, extensions: &[String]) -> bool {
+    ext_of(rom) == "zip" && game_in_zip(rom, extensions).is_some_and(|e| ext_of(Path::new(&e.name)) == "m3u")
+}
+
+/// The disks of an `.m3u`, in order.
+fn disks_of(list: &Path) -> Option<Vec<PathBuf>> {
+    let text = std::fs::read_to_string(list).ok()?;
+    let dir = list.parent().unwrap_or(Path::new(""));
+    Some(text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| dir.join(l)).collect())
+}
+
+/// The bytes that [`content_id`] names: a `.zip` unpacked, the disk of an `.m3u` of one. None for
+/// a list of several disks, and when they cannot be read.
+pub fn content_bytes(rom: &Path, extensions: &[String]) -> Option<Vec<u8>> {
+    match ext_of(rom).as_str() {
+        "zip" => crate::zipnames::read(rom, &game_in_zip(rom, extensions)?),
+        "m3u" => match disks_of(rom)?.as_slice() {
+            [disk] => std::fs::read(disk).ok(),
+            _ => None,
+        },
+        _ => std::fs::read(rom).ok(),
+    }
+}
+
 /// The game by its bytes: the same for a game alone and inside a `.zip` (whose directory has the
 /// CRC, so nothing is unpacked), for the disks of an `.m3u` all of them in order. A `.7z` counts
 /// by its own bytes. `extensions` are the system's game types. None when a file cannot be read.
 pub fn content_id(rom: &Path, extensions: &[String]) -> Option<String> {
-    let ext_of = |p: &Path| p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     match ext_of(rom).as_str() {
         "zip" => {
-            let game = |n: &str| extensions.iter().any(|e| *e == ext_of(Path::new(n)) && !crate::catalog::ARCHIVES.contains(&e.as_str()));
-            // the one RetroArch opens: the first by its whole name (System::missing_for)
-            let e = crate::zipnames::entries(rom)?.into_iter().filter(|e| game(&e.name)).min_by_key(|e| e.name.to_ascii_lowercase())?;
+            let e = game_in_zip(rom, extensions)?;
             Some(id(e.crc, e.size))
         }
         "m3u" => {
-            let text = std::fs::read_to_string(rom).ok()?;
-            let dir = rom.parent().unwrap_or(Path::new(""));
-            let mut disks: Vec<String> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| file_id(&dir.join(l))).collect::<Option<_>>()?;
+            let mut disks: Vec<String> = disks_of(rom)?.iter().map(|d| file_id(d)).collect::<Option<_>>()?;
             match disks.len() {
                 0 => None,
                 1 => disks.pop(),

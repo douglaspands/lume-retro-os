@@ -7,7 +7,7 @@
 //!                    slot_prev | slot_next
 //!                    fn_tap | fn_hold <button>=<action>... | fn_release
 //!                    volume [<pct>] | brightness [<pct>]
-//!                    nav up|down|left|right|a|b          (only to the capturing client)
+//!                    nav up|down|left|right|a|b|x        (only to the capturing client)
 //!                    power_tap | power_hold | suspend <seq> | resume <seq>   (sleep, D11)
 //! client -> daemon   tap KEY_<name> | capture on | capture off | suspend_ok <seq>
 //! ```
@@ -72,6 +72,7 @@ pub enum Nav {
     Right,
     A,
     B,
+    X,
 }
 
 /// One entry of the `fn_hold` table: the short name of the button (the glyph on the screen:
@@ -130,6 +131,7 @@ pub fn parse(msg: &str) -> Option<Message> {
             "right" => Nav::Right,
             "a" => Nav::A,
             "b" => Nav::B,
+            "x" => Nav::X,
             _ => return None,
         }),
         (w, "") => Message::Action(Action::parse(w)?),
@@ -246,6 +248,7 @@ mod tests {
         assert_eq!(parse("brightness 5"), Some(Message::Brightness(Some(5))));
         assert_eq!(parse("nav up"), Some(Message::Nav(Nav::Up)));
         assert_eq!(parse("nav b"), Some(Message::Nav(Nav::B)));
+        assert_eq!(parse("nav x"), Some(Message::Nav(Nav::X)));
     }
 
     #[test]
