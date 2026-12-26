@@ -6,6 +6,7 @@
 #     localhost/lume-builder:3.25-x86_64 sh /repo/tests/effects/measure.sh
 # A game that does not get into play by itself: its options player.* of effects_host in one line, in
 # OUT/players/<system>-<number>. ONLY=001 measures one number.
+# The filter of the dithering is off: what is counted is what the game draws.
 # ROMs in /roms/{nes,snes,megadrive}/*.zip or loose. SYSTEMS, SEEDS, FRAMES and JOBS change the run.
 set -eu
 REPO=${REPO:-/repo}
@@ -49,7 +50,7 @@ for system in $SYSTEMS; do
 		mv "$file" "$plain"
 		player=$(cat "$OUT/players/$system-$id" 2>/dev/null || true)
 		for seed in $SEEDS; do
-			echo "$core $plain $OUT/$system/$id-s$seed $seed $FRAMES${player:+ $player}" >> "$work/jobs"
+			echo "$core $plain $OUT/$system/$id-s$seed $seed $FRAMES genesis_plus_gx_dither_blend=disabled${player:+ $player}" >> "$work/jobs"
 			# the sprites over the limit of the console too: how much of the flicker is the limit
 			[ "$system" != nes ] ||
 				echo "$core $plain $OUT/$system/$id-n$seed $seed $FRAMES fceumm_nospritelimit=enabled${player:+ $player}" >> "$work/jobs"

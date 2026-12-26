@@ -90,6 +90,30 @@ convertido.
 texto sumindo aos poucos, por exemplo) seria alterado; não apareceu nos recortes, mas nada o impede. O
 Sega CD e o 32X não foram medidos.
 
+### Custo do filtro (2.3), medido no PC
+
+`lume_dither.h`, uma imagem de 320x224. Instruções contadas uma a uma no emulador (`qemu-user`), com as
+opções de compilação do `_lume`; tempo no PC (x86_64), sem relação direta com o tempo do console.
+
+| Imagem | armv7 | aarch64 | PC |
+|---|---|---|---|
+| lisa | 161 mil | 161 mil | 11 µs |
+| desenho sem pontos iguais | 118 mil | 119 mil | 5 µs |
+| desenho com 1/4 da tela em xadrez | 236 mil | 236 mil | 13 µs |
+| xadrez na tela inteira | 714 mil | 391 mil | 22 µs |
+| pior caso achado: só trechos de 7 pontos, em xadrez | 1,88 milhão | 1,92 milhão | 102 µs |
+
+**Ordem de grandeza no GA36, estimada e não medida:** a 1,2 GHz um quadro de 1/60 s tem 20 milhões de ciclos.
+Com um ciclo por instrução, o filtro usa cerca de 1% do quadro na imagem comum, 3,6% no xadrez de tela inteira
+e 9% no pior caso, uma imagem feita para isso. É uma conta otimista: a espera pela memória soma a ela. O tempo
+de verdade vem da 3.2.
+
+O que baixou o custo: olhar um ponto em cada cinco (um trecho de 7 não escapa); devolver a própria imagem do
+core, sem cópia, quando não há trecho; comparar e pintar dois ou quatro pontos por vez; não usar `memcpy` por
+palavra, que no Alpine passa pelas conferências dos cabeçalhos "fortify" (da primeira versão à final, o xadrez
+de tela inteira caiu de 1,72 milhão para 714 mil no armv7); e não filtrar o quadro que o RetroArch refaz sem mostrar (partida a dois).
+NEON ficou de fora: o caso comum já é pequeno.
+
 ### Alternância
 
 19,5% dos quadros têm alternância de 16 pontos ou mais. O número é um teto: na revisão dos maiores
