@@ -49,7 +49,7 @@ Janelas de aparelho:
 
 - [ ] 2.1 Campo `smooth` nas camadas de opções e no catálogo, com o padrão por sistema da 1.1, e a regra do Doom fora do core (D6). Verificação: testes das três camadas, de um arquivo antigo sem o campo e de um com valor desconhecido; `docs/CATALOG.md` atualizado.
 - [ ] 2.2 Linha no menu e abertura do jogo com o valor efetivo (D2 a D4). Verificação: testes da linha, dos argumentos nos três valores e com um shader escolhido; teste de régua contra o protótipo; página do menu do jogo da wiki atualizada.
-- [ ] 2.3 O Nítido desligado de fábrica até a medição (D7, usuário 2026-12-26): os cinco sistemas saem do `systems.json`, só o Doom fica com valor. Verificação: testes em Rust e em Python ajustados e passando, antes do build da 3.1.
+- [ ] 2.3 O Nítido desligado de fábrica até a medição (D7, usuário 2026-12-26): os cinco sistemas saem do `systems.json`; ficam com valor o Doom e, em Suave, o Neo Geo Pocket e o Color. Verificação: testes em Rust e em Python ajustados e passando, antes do build da 3.1.
 
 ## 3. Build e prova
 

@@ -1373,7 +1373,7 @@ fn game_menu_sheet_matches_the_prototype_ruler() {
     let focused = cv.texts.iter().filter(|(t, _)| t.starts_with("‹ Default (") && t.ends_with(") ›")).count();
     let others = cv.texts.iter().filter(|(t, _)| t.starts_with("Default (") && !t.contains('‹')).count();
     assert_eq!((focused, others), (1, 4), "{:?}", cv.texts);
-    assert!(cv.has_text("Default (Core)") && cv.has_text("Default (Sharp)") && cv.has_text("Default (None)") && cv.has_text("Default (Off)"));
+    assert!(cv.has_text("Default (Core)") && cv.has_text("Default (None)") && cv.has_text("Default (Off)"));
     // (five rows, Emulator, Aspect, Smoothing, Shader and Performance: the sheet stays centered;
     // horizontally as the prototype's `suave-jogo`: the labels at 236.8, the values ending at 577.6)
     let sheet = panel(&a, &cv, 500);
@@ -1383,8 +1383,8 @@ fn game_menu_sheet_matches_the_prototype_ruler() {
         let first = text(&cv, "Emulator");
         assert!(near(l.x, 236.8) && near(l.y, first.y as f32 + i as f32 * 39.2), "{label}: {l:?} {first:?}");
     }
-    let smooth = text(&cv, "Default (Sharp)");
-    assert!(near(smooth.right(), 577.6) && near(smooth.y, text(&cv, "Smoothing").y as f32 + 2.0), "{smooth:?}");
+    let at = text(&cv, "Smoothing").y as f32 + 2.0;
+    assert!(cv.texts.iter().any(|(t, r)| t == "Default (Off)" && near(r.right(), 577.6) && near(r.y, at)), "{:?}", cv.texts);
     let title = cv.texts.iter().find(|(t, r)| *t == name && r.x > 200 && r.y < 300).map(|(_, r)| *r).unwrap();
     let value = cv.texts.iter().find(|(t, _)| t.starts_with("‹ Default")).map(|(_, r)| *r).unwrap();
     assert!(near(value.right(), 593.6 - 16.0) && near(value.h, 17.0) && near(value.y, title.y as f32 + 70.5 + 9.6), "{value:?} {title:?}");
@@ -2909,7 +2909,7 @@ fn smoothing_row_in_both_sheets() {
     press(&mut a, Action::Down);
     press(&mut a, Action::Down);
     // the catalog's value, plainly; then Off, Sharp, Soft and "Default" again
-    assert!(draw_texts(&mut a).has_text("‹ Sharp ›"));
+    assert!(draw_texts(&mut a).has_text("‹ Off ›"));
     for (file, shown) in [("off", "‹ Off ›"), ("sharp", "‹ Sharp ›"), ("soft", "‹ Soft ›")] {
         press(&mut a, Action::Right);
         assert_eq!(saved(&system), format!("smooth = \"{file}\"\n"));
@@ -2956,6 +2956,9 @@ fn a_game_opens_with_the_preset_of_the_image() {
     let mut paths = common::paths(&c.root);
     paths.share = share;
     let mut a = App::new(paths, c.catalog.clone(), c.runners.clone(), "aarch64", FakeSystem::default());
+    let system = c.root.join("storage/system/lume/systems/snes.toml");
+    fs::create_dir_all(system.parent().unwrap()).unwrap();
+    fs::write(&system, "smooth = \"sharp\"\n").unwrap();
     go_system(&mut a, "snes");
     press(&mut a, Action::A);
     press(&mut a, Action::A);
@@ -2971,7 +2974,10 @@ fn smoothing_row_in_three_languages() {
     let texts = |lang: &str| lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
     let mut roboto = lume_ui::font::Font::bundled();
     for (w, h) in [(640, 480), (854, 480), (720, 720)] {
-        let c = card(&format!("smooth-lang-{w}x{h}"), 1, false);
+        let mut c = card(&format!("smooth-lang-{w}x{h}"), 1, false);
+        // a default to show; the widest value, Off, is measured below with the real font (the test
+        // canvas counts every letter as wide)
+        c.catalog.systems.iter_mut().find(|s| s.id == "snes").unwrap().smooth = lume_core::catalog::Smooth::Sharp;
         let mut a = app(&c, FakeSystem::default());
         go_system(&mut a, "snes");
         press(&mut a, Action::A);

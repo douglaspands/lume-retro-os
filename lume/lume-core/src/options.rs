@@ -220,6 +220,8 @@ mod tests {
         let mut cat = Catalog::load(&path).unwrap();
         let mut s = cat.systems.remove(cat.systems.iter().position(|s| s.id == "snes").unwrap());
         s.alt_cores = vec!["snes9x".into(), "bsnes".into()];
+        // a default that is not "off", so that a test sees whether it came from the catalog
+        s.smooth = Smooth::Sharp;
         s
     }
 

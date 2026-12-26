@@ -66,6 +66,13 @@ afetada." Ela é o contrário dos efeitos que os jogos usavam, que fazem parte d
 
 - **Fica desligada de fábrica até ser medida.** Os padrões escolhidos na 1.1 só entram no catálogo depois da
   3.2, e só no console em que passarem. O Doom continua Suave: já era assim, e não custou CPU.
+- **Medido no GA36** (2026-12-26), num dos jogos mais pesados do Neo Geo Pocket Color, com velocidade cheia e
+  sem falha de som em todos: sem suavização, 55,1 fps e GPU a 181 MHz em média; Suave, 55,1 fps e 182 MHz;
+  Nítido de duas passagens, 55,0 fps e 262 MHz; Nítido de uma, 54,7 fps e 405 MHz (97% do tempo no máximo,
+  408 MHz). A rodada sem filtro do Nítido não o tirou, então a referência é a da medição do Suave.
+- **Decidido com esses números** (o usuário deixou a decisão com o agente, 2026-12-26): o Nítido sai de fábrica
+  nos cinco sistemas e fica no menu; o Neo Geo Pocket e o Color ganham Suave, que alivia o serrilhado e o
+  degradê que o usuário notou, desde que o R36S também não mostre custo.
 - **Para passar**, nos jogos mais pesados do sistema, contra o mesmo jogo sem suavização: nenhum quadro a
   menos, velocidade cheia, nenhuma falha de som, clock da CPU sem aumento acima do ruído e GPU com folga
   para o HUD e os avisos por cima do jogo.

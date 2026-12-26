@@ -104,6 +104,10 @@ def _roots():
 
 # files created in a fragment after the move (they have no base commit entry)
 ADDED_AFTER_MOVE = {
+    # picture-smoothing 1.2: the shader of the Sharp smoothing (lume-retroarch-cfg)
+    "usr/share/lume/shaders/lume-sharp.glsl", "usr/share/lume/shaders/lume-sharp.glslp",
+    "usr/share/lume/shaders/lume-sharp-wave.png", "usr/share/lume/shaders/lume-sharp-2pass.glslp",
+    "usr/share/lume/shaders/lume-sharp-2pass-double.glsl", "usr/share/lume/shaders/lume-sharp-2pass-scale.glsl",
     "etc/init.d/lume-first-frame",   # fast-boot 4.2: the gate of what the launcher does not use
     "usr/libexec/lume/coldplug", "usr/libexec/lume/readahead",   # fast-boot 4.2 (D7): the devices in two parts
     "etc/init.d/lume-coldplug",   # fast-boot 4.2 (D7): the devices in two parts

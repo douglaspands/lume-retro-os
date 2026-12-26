@@ -509,10 +509,9 @@ def test_screen_aspect_on_the_tv_consoles_and_validated():
 
 
 def test_smoothing_defaults_of_the_systems():
-    # picture-smoothing D5: chosen by the user from the pictures; absent = off
+    # picture-smoothing D7: only what costs nothing on the consoles; absent = off
     assert {s["id"]: s["smooth"] for s in CAT["systems"] if "smooth" in s} == {
-        "cps1": "sharp", "cps2": "sharp", "snes": "sharp", "gba": "sharp", "wonderswan": "sharp",
-        "doom": "soft"}
+        "ngp": "soft", "ngpc": "soft", "doom": "soft"}
 
 
 def test_smoothing_valid_absent_and_invalid():

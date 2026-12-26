@@ -681,8 +681,7 @@ mod tests {
         let cat = image_catalog();
         for s in &cat.systems {
             let want = match s.id.as_str() {
-                "cps1" | "cps2" | "snes" | "gba" | "wonderswan" => Smooth::Sharp,
-                "doom" => Smooth::Soft,
+                "ngp" | "ngpc" | "doom" => Smooth::Soft,
                 _ => Smooth::Off,
             };
             assert_eq!(s.smooth, want, "{}", s.id);
