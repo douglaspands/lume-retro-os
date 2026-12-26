@@ -34,8 +34,8 @@ Outras changes ativas no branch, que dividem esses recursos: `lume-link`, `relea
 | 5.5 | 5.3, 5.4 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 14 |
 | 5.6 | 5.5 | GA36, R36S, USUARIO | PR | — | 15 |
 
-Modelos dos grupos 1 a 4 aprovados pelo usuário em 2026-12-26. **Os do grupo 5 são uma proposta e esperam a
-aprovação dele.**
+Modelos dos grupos 1 a 4 aprovados pelo usuário em 2026-12-26. Os do grupo 5
+também, em 2026-12-26.
 
 ```
 1.1 (aport) ─> 1.2 (controle) ─> 1.4 (BIOS, save state) ─> 1.3 (variantes) ─┐
