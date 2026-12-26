@@ -12,12 +12,69 @@ Read or saved before anything set them, or outside their table:
 Missing in the save state:
 - the mode and the memory of the clock chip, and the 16 bytes of the S1985;
 - the masks and the line that decide the collision of the sprites on the V9938 and the V9958;
-- the address, the filter and the feedback of the FM chip, and the key click.
+- the address, the filter and the feedback of the FM chip, and the key click;
+- the motor of the disk drive and its sound. Even with that sound off (the default), it decides
+  when the others are brought up to date, and their filters round there.
 
+diff --git a/Src/IoDevice/FdcAudio.c b/Src/IoDevice/FdcAudio.c
+index 23f93e4..0c837ae 100644
+--- a/Src/IoDevice/FdcAudio.c
++++ b/Src/IoDevice/FdcAudio.c
+@@ -3531,6 +3531,36 @@ void fdcAudioReset(FdcAudio* fdcAudio)
+     samplePlayerReset(fdcAudio->samplePlayer);
+ }
+ 
++void fdcAudioSaveState(FdcAudio* fdcAudio)
++{
++    SaveState* state = saveStateOpenForWrite("fdcAudio");
++
++    saveStateSet(state, "saved",   1);
++    saveStateSet(state, "motorOn", fdcAudio->motorOn != 0);
++    saveStateSet(state, "reading", samplePlayerGetAttackBuffer(fdcAudio->samplePlayer) == fdcAudio->readSamples);
++    samplePlayerSaveState(fdcAudio->samplePlayer, state);
++
++    saveStateClose(state);
++}
++
++/* a state without this section leaves the sound as it is */
++void fdcAudioLoadState(FdcAudio* fdcAudio)
++{
++    SaveState* state = saveStateOpenForRead("fdcAudio");
++
++    if (saveStateGet(state, "saved", 0)) {
++        int reading = saveStateGet(state, "reading", 0);
++
++        fdcAudio->motorOn = saveStateGet(state, "motorOn", 0) != 0;
++        samplePlayerLoadState(fdcAudio->samplePlayer, state,
++                              reading ? fdcAudio->readSamples : fdcAudio->motorSamples,
++                              reading ? fdcAudio->readCount : fdcAudio->motorCount,
++                              fdcAudio->motorSamples, fdcAudio->motorCount);
++    }
++
++    saveStateClose(state);
++}
++
+ void fdcAudioSetReadWrite(FdcAudio* fdcAudio)
+ {
+     if (fdcAudio->motorOn) {
+diff --git a/Src/IoDevice/FdcAudio.h b/Src/IoDevice/FdcAudio.h
+index 27e5803..fd46b23 100644
+--- a/Src/IoDevice/FdcAudio.h
++++ b/Src/IoDevice/FdcAudio.h
+@@ -37,6 +37,8 @@ typedef struct FdcAudio FdcAudio;
+ FdcAudio* fdcAudioCreate(FdcAudioType type);
+ void fdcAudioDestroy(FdcAudio* fdcAudio);
+ void fdcAudioReset(FdcAudio* fdcAudio);
++void fdcAudioSaveState(FdcAudio* fdcAudio);
++void fdcAudioLoadState(FdcAudio* fdcAudio);
+ void fdcAudioSetMotor(FdcAudio* fdcAudio, int motorOn);
+ void fdcAudioSetReadWrite(FdcAudio* fdcAudio);
+ 
 diff --git a/Src/IoDevice/MsxPPI.c b/Src/IoDevice/MsxPPI.c
+index 716cf74..b71f24a 100644
 --- a/Src/IoDevice/MsxPPI.c
 +++ b/Src/IoDevice/MsxPPI.c
-@@ -100,6 +100,7 @@
+@@ -100,6 +100,7 @@ static void loadState(MsxPPI* ppi)
      
      i8255LoadState(ppi->i8255);
      dacLoadState(ppi->dac, "ppiDac");
@@ -25,7 +82,7 @@ diff --git a/Src/IoDevice/MsxPPI.c b/Src/IoDevice/MsxPPI.c
  }
  
  static void saveState(MsxPPI* ppi)
-@@ -114,6 +115,7 @@
+@@ -114,6 +115,7 @@ static void saveState(MsxPPI* ppi)
  
      i8255SaveState(ppi->i8255);
      dacSaveState(ppi->dac, "ppiDac");
@@ -33,10 +90,32 @@ diff --git a/Src/IoDevice/MsxPPI.c b/Src/IoDevice/MsxPPI.c
  }
  
  static void writeA(MsxPPI* ppi, UInt8 value)
+diff --git a/Src/IoDevice/NEC765.c b/Src/IoDevice/NEC765.c
+index f731739..f3c578a 100644
+--- a/Src/IoDevice/NEC765.c
++++ b/Src/IoDevice/NEC765.c
+@@ -713,6 +713,8 @@ void nec765LoadState(NEC765* fdc)
+     saveStateGetBuffer(state, "sectorBuf", fdc->sectorBuf, 512);
+ 
+     saveStateClose(state);
++
++    fdcAudioLoadState(fdc->fdcAudio);
+ }
+ 
+ void nec765SaveState(NEC765* fdc)
+@@ -741,5 +743,7 @@ void nec765SaveState(NEC765* fdc)
+     saveStateSetBuffer(state, "sectorBuf", fdc->sectorBuf, 512);
+ 
+     saveStateClose(state);
++
++    fdcAudioSaveState(fdc->fdcAudio);
+ }
+ 
 diff --git a/Src/IoDevice/RTC.c b/Src/IoDevice/RTC.c
+index f3d5a77..11bb1ee 100644
 --- a/Src/IoDevice/RTC.c
 +++ b/Src/IoDevice/RTC.c
-@@ -106,6 +106,11 @@
+@@ -106,6 +106,11 @@ void rtcLoadState(RTC* rtc)
      rtc->years    =         saveStateGet(state, "years",    0);
      rtc->leapYear =         saveStateGet(state, "leapYear", 0);
      rtc->latch    = (UInt8) saveStateGet(state, "latch",    0);
@@ -48,7 +127,7 @@ diff --git a/Src/IoDevice/RTC.c b/Src/IoDevice/RTC.c
  
      saveStateClose(state);
  }
-@@ -126,6 +131,10 @@
+@@ -126,6 +131,10 @@ void rtcSaveState(RTC* rtc)
      saveStateSet(state, "years",    rtc->years);
      saveStateSet(state, "leapYear", rtc->leapYear);
      saveStateSet(state, "latch",    rtc->latch);
@@ -59,7 +138,7 @@ diff --git a/Src/IoDevice/RTC.c b/Src/IoDevice/RTC.c
  
      saveStateClose(state);
  }
-@@ -198,7 +207,9 @@
+@@ -198,7 +207,9 @@ static void rtcUpdateRegs(RTC* rtc)
      rtc->hours    %= 24;
      rtc->dayWeek   = (rtc->dayWeek + carryDays) % 7;
      
@@ -70,10 +149,52 @@ diff --git a/Src/IoDevice/RTC.c b/Src/IoDevice/RTC.c
          rtc->days -= daysInMonth[rtc->leapYear][rtc->months];
          rtc->months++;
      }
+diff --git a/Src/IoDevice/TC8566AF.c b/Src/IoDevice/TC8566AF.c
+index e4f948f..92002e5 100644
+--- a/Src/IoDevice/TC8566AF.c
++++ b/Src/IoDevice/TC8566AF.c
+@@ -665,6 +665,8 @@ void tc8566afLoadState(TC8566AF* tc)
+     saveStateGetBuffer(state, "sectorBuf", tc->sectorBuf, 512);
+ 
+     saveStateClose(state);
++
++    fdcAudioLoadState(tc->fdcAudio);
+ }
+ 
+ void tc8566afSaveState(TC8566AF* tc)
+@@ -693,4 +695,6 @@ void tc8566afSaveState(TC8566AF* tc)
+     saveStateSetBuffer(state, "sectorBuf", tc->sectorBuf, 512);
+ 
+     saveStateClose(state);
++
++    fdcAudioSaveState(tc->fdcAudio);
+ }
+diff --git a/Src/IoDevice/WD2793.c b/Src/IoDevice/WD2793.c
+index b3e2501..01eaeae 100644
+--- a/Src/IoDevice/WD2793.c
++++ b/Src/IoDevice/WD2793.c
+@@ -723,6 +723,8 @@ void wd2793LoadState(WD2793* wd)
+     saveStateGetBuffer(state, "sectorBuf", wd->sectorBuf, sizeof(wd->sectorBuf));
+ 
+     saveStateClose(state);
++
++    fdcAudioLoadState(wd->fdcAudio);
+ }
+ 
+ void wd2793SaveState(WD2793* wd)
+@@ -758,5 +760,7 @@ void wd2793SaveState(WD2793* wd)
+     saveStateSetBuffer(state, "sectorBuf", wd->sectorBuf, 512);
+ 
+     saveStateClose(state);
++
++    fdcAudioSaveState(wd->fdcAudio);
+ }
+ 
 diff --git a/Src/Memory/sramMapperS1985.c b/Src/Memory/sramMapperS1985.c
+index 1326c8a..5af0ba9 100644
 --- a/Src/Memory/sramMapperS1985.c
 +++ b/Src/Memory/sramMapperS1985.c
-@@ -57,6 +57,7 @@
+@@ -57,6 +57,7 @@ static void saveState(SramMapperS1985* rm)
      saveStateSet(state, "color1",  rm->color1);
      saveStateSet(state, "color2",  rm->color2);
      saveStateSet(state, "pattern", rm->pattern);
@@ -81,7 +202,7 @@ diff --git a/Src/Memory/sramMapperS1985.c b/Src/Memory/sramMapperS1985.c
      
      saveStateClose(state);
  }
-@@ -69,6 +70,7 @@
+@@ -69,6 +70,7 @@ static void loadState(SramMapperS1985* rm)
      rm->color1  = (UInt8)saveStateGet(state, "color1",  0);
      rm->color2  = (UInt8)saveStateGet(state, "color2",  0);
      rm->pattern = (UInt8)saveStateGet(state, "pattern", 0);
@@ -89,7 +210,7 @@ diff --git a/Src/Memory/sramMapperS1985.c b/Src/Memory/sramMapperS1985.c
  
      saveStateClose(state);
  }
-@@ -172,6 +174,9 @@
+@@ -172,6 +174,9 @@ int sramMapperS1985Create()
  
      memset(rm->sram, 0xff, 0x10);
      rm->address = 0;
@@ -100,6 +221,7 @@ diff --git a/Src/Memory/sramMapperS1985.c b/Src/Memory/sramMapperS1985.c
      sramLoad(sramCreateFilename("S1985.SRAM"), rm->sram, 0x10, NULL, 0);
  
 diff --git a/Src/SoundChips/KeyClick.c b/Src/SoundChips/KeyClick.c
+index a100c86..ae77aed 100644
 --- a/Src/SoundChips/KeyClick.c
 +++ b/Src/SoundChips/KeyClick.c
 @@ -26,6 +26,7 @@
@@ -110,7 +232,7 @@ diff --git a/Src/SoundChips/KeyClick.c b/Src/SoundChips/KeyClick.c
  #include <stdlib.h>
  #include <string.h>
  
-@@ -64,6 +65,35 @@
+@@ -64,6 +65,35 @@ void audioKeyClickDestroy(AudioKeyClick* keyClick)
      free(keyClick);
  }
  
@@ -147,9 +269,10 @@ diff --git a/Src/SoundChips/KeyClick.c b/Src/SoundChips/KeyClick.c
  {
      mixerSync(keyClick->mixer);
 diff --git a/Src/SoundChips/KeyClick.h b/Src/SoundChips/KeyClick.h
+index 1c86f22..99a82f6 100644
 --- a/Src/SoundChips/KeyClick.h
 +++ b/Src/SoundChips/KeyClick.h
-@@ -38,6 +38,9 @@
+@@ -38,6 +38,9 @@ typedef struct AudioKeyClick AudioKeyClick;
  AudioKeyClick* audioKeyClickCreate(Mixer* mixer);
  void audioKeyClickDestroy(AudioKeyClick* keyClick);
  
@@ -160,9 +283,10 @@ diff --git a/Src/SoundChips/KeyClick.h b/Src/SoundChips/KeyClick.h
  void audioKeyClick(AudioKeyClick* keyClick, UInt8 value);
  
 diff --git a/Src/SoundChips/OpenMsxYM2413_2.cpp b/Src/SoundChips/OpenMsxYM2413_2.cpp
+index 7807365..de965d0 100644
 --- a/Src/SoundChips/OpenMsxYM2413_2.cpp
 +++ b/Src/SoundChips/OpenMsxYM2413_2.cpp
-@@ -19,6 +19,7 @@
+@@ -19,6 +19,7 @@ extern "C" {
  #define assert(x)
  
  #include <stdio.h>
@@ -170,7 +294,7 @@ diff --git a/Src/SoundChips/OpenMsxYM2413_2.cpp b/Src/SoundChips/OpenMsxYM2413_2
  #include <math.h>
  
  using std::string;
-@@ -572,6 +573,7 @@
+@@ -572,6 +573,7 @@ OpenYM2413_2::OpenYM2413_2(const string& name_, short volume, const UINT32& time
  	for (int i = 0; i < 0x40; ++i) {
  		reg[i] = 0; // avoid UMR
  	}
@@ -178,7 +302,7 @@ diff --git a/Src/SoundChips/OpenMsxYM2413_2.cpp b/Src/SoundChips/OpenMsxYM2413_2
  
  	for (int i = 0; i < 9; ++i) {
  		// TODO cleanup
-@@ -1248,6 +1250,7 @@
+@@ -1248,6 +1250,7 @@ void OpenYM2413_2::loadState()
      am_phase   = saveStateGet(state, "am_phase",      0);
      lfo_am     = saveStateGet(state, "lfo_am",        0);
      noise_seed = saveStateGet(state, "noise_seed",    0);
@@ -186,7 +310,7 @@ diff --git a/Src/SoundChips/OpenMsxYM2413_2.cpp b/Src/SoundChips/OpenMsxYM2413_2
  
      for (i = 0; i < sizeof(patches) / sizeof(patches[0]); i++) {
          sprintf(tag, "AM%d", i);
-@@ -1299,6 +1302,9 @@
+@@ -1299,6 +1302,9 @@ void OpenYM2413_2::loadState()
          sprintf(tag, "mod.output0%d", i);
          ch[i].mod.output[0] = saveStateGet(state, tag, 0);
  
@@ -196,7 +320,7 @@ diff --git a/Src/SoundChips/OpenMsxYM2413_2.cpp b/Src/SoundChips/OpenMsxYM2413_2
          sprintf(tag, "mod.output1%d", i);
          ch[i].mod.output[1] = saveStateGet(state, tag, 0);
  
-@@ -1447,6 +1453,7 @@
+@@ -1447,6 +1453,7 @@ void OpenYM2413_2::saveState()
      saveStateSet(state, "am_phase",      am_phase);
      saveStateSet(state, "lfo_am",        lfo_am);
      saveStateSet(state, "noise_seed",    noise_seed);
@@ -204,7 +328,7 @@ diff --git a/Src/SoundChips/OpenMsxYM2413_2.cpp b/Src/SoundChips/OpenMsxYM2413_2
  
      for (i = 0; i < sizeof(patches) / sizeof(patches[0]); i++) {
          sprintf(tag, "AM%d", i);
-@@ -1496,6 +1503,9 @@
+@@ -1496,6 +1503,9 @@ void OpenYM2413_2::saveState()
          sprintf(tag, "mod.output0%d", i);
          saveStateSet(state, tag, ch[i].mod.output[0]);
  
@@ -214,10 +338,75 @@ diff --git a/Src/SoundChips/OpenMsxYM2413_2.cpp b/Src/SoundChips/OpenMsxYM2413_2
          sprintf(tag, "mod.output1%d", i);
          saveStateSet(state, tag, ch[i].mod.output[1]);
  
+diff --git a/Src/SoundChips/SamplePlayer.c b/Src/SoundChips/SamplePlayer.c
+index ddec017..11d50e1 100644
+--- a/Src/SoundChips/SamplePlayer.c
++++ b/Src/SoundChips/SamplePlayer.c
+@@ -88,6 +88,35 @@ void samplePlayerDestroy(SamplePlayer* samplePlayer)
+ }
+ 
+ 
++void samplePlayerSaveState(SamplePlayer* samplePlayer, SaveState* state)
++{
++    saveStateSet(state, "enabled",    samplePlayer->enabled);
++    saveStateSet(state, "stepCur",    samplePlayer->stepCur);
++    saveStateSet(state, "index",      samplePlayer->index);
++    saveStateSet(state, "playAttack", samplePlayer->playAttack);
++    saveStateSet(state, "stopCount",  samplePlayer->stopCount);
++    saveStateSet(state, "daVolume",   samplePlayer->daVolume);
++}
++
++void samplePlayerLoadState(SamplePlayer* samplePlayer, SaveState* state,
++                           const void* attackBuffer, UInt32 attackBufferSize,
++                           const void* loopBuffer, UInt32 loopBufferSize)
++{
++    UInt32 index = saveStateGet(state, "index", 0);
++
++    samplePlayer->attackBuffer     = attackBuffer;
++    samplePlayer->attackBufferSize = attackBufferSize;
++    samplePlayer->loopBuffer       = loopBuffer;
++    samplePlayer->loopBufferSize   = loopBufferSize;
++    samplePlayer->playAttack = saveStateGet(state, "playAttack", 0) != 0;
++    samplePlayer->stepCur    = saveStateGet(state, "stepCur", 0);
++    samplePlayer->stopCount  = saveStateGet(state, "stopCount", 0);
++    samplePlayer->daVolume   = saveStateGet(state, "daVolume", 0);
++    samplePlayer->index      = index;
++    samplePlayer->enabled    = saveStateGet(state, "enabled", 0) != 0
++        && index < (samplePlayer->playAttack ? attackBufferSize : loopBufferSize);
++}
++
+ void samplePlayerStopAfter(SamplePlayer* samplePlayer, int loops)
+ {
+     samplePlayer->stopCount = loops;
+diff --git a/Src/SoundChips/SamplePlayer.h b/Src/SoundChips/SamplePlayer.h
+index 0da9b05..56b08a2 100644
+--- a/Src/SoundChips/SamplePlayer.h
++++ b/Src/SoundChips/SamplePlayer.h
+@@ -32,6 +32,7 @@
+ 
+ #include "MsxTypes.h"
+ #include "AudioMixer.h"
++#include "SaveState.h"
+ 
+ /* Type definitions */
+ typedef struct SamplePlayer SamplePlayer;
+@@ -39,6 +40,11 @@ typedef struct SamplePlayer SamplePlayer;
+ /* Constructor and destructor */
+ SamplePlayer* samplePlayerCreate(Mixer* mixer, int mixerChannel, int bitDepth, int frequency);
+ void samplePlayerDestroy(SamplePlayer* samplePlayer);
++void samplePlayerSaveState(SamplePlayer* samplePlayer, SaveState* state);
++/* the samples are the ones it was playing, from the owner */
++void samplePlayerLoadState(SamplePlayer* samplePlayer, SaveState* state,
++                           const void* attackBuffer, UInt32 attackBufferSize,
++                           const void* loopBuffer, UInt32 loopBufferSize);
+ void samplePlayerReset(SamplePlayer* samplePlayer);
+ 
+ /* Register read/write methods */
 diff --git a/Src/SoundChips/YM2413.cpp b/Src/SoundChips/YM2413.cpp
+index 5ce7fb2..1f11bec 100644
 --- a/Src/SoundChips/YM2413.cpp
 +++ b/Src/SoundChips/YM2413.cpp
-@@ -50,6 +50,7 @@
+@@ -50,6 +50,7 @@ struct YM_2413 {
               ym2413 = new OpenYM2413_2("ym2413", 100, 0);
          }
          memset(defaultBuffer, 0, sizeof(defaultBuffer));
@@ -225,7 +414,7 @@ diff --git a/Src/SoundChips/YM2413.cpp b/Src/SoundChips/YM2413.cpp
      }
  
      ~YM_2413() {
-@@ -74,6 +75,7 @@
+@@ -74,6 +75,7 @@ void ym2413SaveState(YM_2413* ref)
      SaveState* state = saveStateOpenForWrite("msxmusic");
  
      saveStateSetBuffer(state, "regs", ym2413->registers, 256);
@@ -233,7 +422,7 @@ diff --git a/Src/SoundChips/YM2413.cpp b/Src/SoundChips/YM2413.cpp
  
      saveStateClose(state);
  
-@@ -86,6 +88,7 @@
+@@ -86,6 +88,7 @@ void ym2413LoadState(YM_2413* ref)
      SaveState* state = saveStateOpenForRead("msxmusic");
  
      saveStateGetBuffer(state, "regs", ym2413->registers, 256);
@@ -242,9 +431,10 @@ diff --git a/Src/SoundChips/YM2413.cpp b/Src/SoundChips/YM2413.cpp
      saveStateClose(state);
  
 diff --git a/Src/VideoChips/Common.h b/Src/VideoChips/Common.h
+index 1bf1fc3..0b2a0fa 100644
 --- a/Src/VideoChips/Common.h
 +++ b/Src/VideoChips/Common.h
-@@ -2405,6 +2405,7 @@
+@@ -2405,6 +2405,7 @@ static void RefreshLine8(VDP* vdp, int Y, int X, int X2)
          // Update vscroll if needed
          if (vscroll != vdpVScroll(vdp) || chrTabO != vdp->chrTabBase) {
              scroll = vdpHScroll(vdp) + X * 8;
@@ -252,7 +442,7 @@ diff --git a/Src/VideoChips/Common.h b/Src/VideoChips/Common.h
              jump   = jumpTable + hScroll512 * 2;
              vscroll = vdpVScroll(vdp);
              chrTabO = vdp->chrTabBase;
-@@ -2557,6 +2558,7 @@
+@@ -2557,6 +2558,7 @@ rightBorder = X2 == 33;
          if (vscroll != vdpVScroll(vdp) || chrTabO != vdp->chrTabBase) {
              hscroll = vdpHScroll(vdp);
              scroll = (hscroll & ~3) + X * 8;
@@ -260,7 +450,7 @@ diff --git a/Src/VideoChips/Common.h b/Src/VideoChips/Common.h
              jump   = jumpTable + hScroll512 * 2;
              vscroll = vdpVScroll(vdp);
              chrTabO  = vdp->chrTabBase;
-@@ -2737,6 +2739,7 @@
+@@ -2737,6 +2739,7 @@ static void RefreshLine12(VDP* vdp, int Y, int X, int X2)
          if (vscroll != vdpVScroll(vdp) || chrTabO != vdp->chrTabBase) {
              hscroll = vdpHScroll(vdp);
              scroll = (hscroll & ~3) + X * 8;
@@ -269,9 +459,10 @@ diff --git a/Src/VideoChips/Common.h b/Src/VideoChips/Common.h
              vscroll = vdpVScroll(vdp);
              chrTabO  = vdp->chrTabBase;
 diff --git a/Src/VideoChips/SpriteLine.h b/Src/VideoChips/SpriteLine.h
+index 5f4e68f..566c245 100644
 --- a/Src/VideoChips/SpriteLine.h
 +++ b/Src/VideoChips/SpriteLine.h
-@@ -59,6 +59,9 @@
+@@ -59,6 +59,9 @@ static UInt8 lineBuffer[2][384];
  static UInt8* lineBufs[2] = { nullSpritesLine(), nullSpritesLine() };
  static UInt8* lineBuf = nullSpritesLine();
  static int nonVisibleLine = -1;
@@ -281,7 +472,7 @@ diff --git a/Src/VideoChips/SpriteLine.h b/Src/VideoChips/SpriteLine.h
  
  
  UInt8* spritesLine(VDP* vdp, int line) {
-@@ -336,8 +339,6 @@
+@@ -336,8 +339,6 @@ UInt8* colorSpritesLine(VDP* vdp, int line, int scr6) {
      int   visibleCnt;
      int   collision;
      int   idx;
@@ -291,9 +482,10 @@ diff --git a/Src/VideoChips/SpriteLine.h b/Src/VideoChips/SpriteLine.h
      idx = line;
  
 diff --git a/Src/VideoChips/VDP.c b/Src/VideoChips/VDP.c
+index 8e5400d..f1ce8c0 100644
 --- a/Src/VideoChips/VDP.c
 +++ b/Src/VideoChips/VDP.c
-@@ -1681,6 +1681,10 @@
+@@ -1681,6 +1681,10 @@ static void saveState(VDP* vdp)
  
      saveStateSetBuffer(state, "vram", vdp->vram, sizeof(vdp->vram));
  
@@ -304,7 +496,7 @@ diff --git a/Src/VideoChips/VDP.c b/Src/VideoChips/VDP.c
      saveStateClose(state);
  
      vdpCmdSaveState(vdp->cmdEngine);
-@@ -1774,6 +1778,10 @@
+@@ -1774,6 +1778,10 @@ static void loadState(VDP* vdp)
  
      saveStateGetBuffer(state, "vram", vdp->vram, sizeof(vdp->vram));
  
