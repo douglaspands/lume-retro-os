@@ -89,6 +89,32 @@ def test_doom_in_leiame():
     assert "BIOS (" not in doom
 
 
+def test_msx_in_leiame():
+    # msx-core D2b, D5, D6: cartridges need no BIOS (the free C-BIOS), disk and tape one complete
+    # original set; the files loose in bios/; zipped games
+    text = leiame.render()
+    assert "MSX\n  pasta:      roms/msx/\n" in text
+    msx = _section(text, "msx")
+    assert "BIOS (obrigatória só para .dsk, .cas e .m3u), em bios/." in msx
+    assert "BIOS (obrigatória)," not in msx    # not mandatory for cartridges
+    assert "MSX2+: MSX2P.rom, MSX2PEXT.rom; para .dsk e .m3u, também PANASONICDISK.rom\n" in msx
+    assert "MSX2: MSX2.rom, MSX2EXT.rom; para .dsk e .m3u, também PHILIPSDISK.rom\n" in msx
+    assert "MSX: MSX.rom; para .dsk e .m3u, também PHILIPSDISK.rom\n" in msx
+    assert "BIOS (opcional), em bios/, este nome: MSX2PMUS.rom" in msx
+    assert "C-BIOS só abre cartucho" in msx and "primeiro a\n  BIOS original" in msx
+    assert "vão soltos em bios/" in msx
+    assert "zipados (.zip ou .7z)" in msx and "crie um .m3u" in msx
+
+
+def test_colecovision_in_leiame():
+    # msx-core D10: coleco.rom is required by every game and has no free replacement
+    text = leiame.render()
+    assert "ColecoVision\n  pasta:      roms/colecovision/\n  extensões:  .col, .zip, .7z\n" in text
+    col = _section(text, "colecovision")
+    assert "BIOS (obrigatória), em bios/, este nome: coleco.rom" in col
+    assert "não há uma\n  BIOS livre" in col and "zipados" in col
+
+
 def test_factory_reset_explained():
     assert "Apague esta pasta" in leiame.render()
 

@@ -48,13 +48,45 @@ _ALT_ROMSET = {"fbneo": "FBNeo, da versão do core da imagem",
                "mame2003_plus_pgo_lume": "MAME 2003-Plus"}
 
 
+def _dotted(exts: list[str]) -> str:
+    dotted = ["." + e for e in exts]
+    return dotted[0] if len(dotted) == 1 else ", ".join(dotted[:-1]) + " e " + dotted[-1]
+
+
+def _bios_sets(items: list[dict]) -> str:
+    """BIOS items with a `set` (msx-core D5, D6): the files of one set are needed together,
+    only by the game types in `extensions`, and one complete set is enough."""
+    sets: dict[str, list[dict]] = {}
+    for b in items:
+        sets.setdefault(b["set"], []).append(b)
+    every = list(dict.fromkeys(e for b in items for e in b["extensions"]))
+    out = [f"  BIOS (obrigatória só para {_dotted(every)}), em bios/.\n",
+           "  Basta um destes conjuntos completo:\n"]
+    for name, group in sets.items():
+        used = {e for b in group for e in b["extensions"]}
+        always, some = [], {}
+        for b in group:
+            if set(b["extensions"]) == used:
+                always += b["files"]
+            else:
+                some.setdefault(_dotted(b["extensions"]), []).extend(b["files"])
+        extra = "".join(f"; para {exts}, também {', '.join(f)}" for exts, f in some.items())
+        out.append(f"    {name}: {', '.join(always)}{extra}\n")
+    return "".join(out)
+
+
 def render(cat: dict | None = None) -> str:
     cat = cat or catalog.load()
     out = [_HEAD]
     for s in cat["systems"]:
         exts = ", ".join("." + e for e in s["extensions"])
         out.append(f"\n{s['name']}\n  pasta:      roms/{s['id']}/\n  extensões:  {exts}\n")
+        in_sets = [b for b in s["bios"] if "set" in b]
+        if in_sets:
+            out.append(_bios_sets(in_sets))
         for b in s["bios"]:
+            if "set" in b:
+                continue
             names = ", ".join(b["files"])
             need = "obrigatória" if b["required"] else "opcional"
             # The Neo Geo BIOS (neogeo.zip) is looked up next to the games, not in bios/
@@ -91,6 +123,21 @@ def render(cat: dict | None = None) -> str:
                        "  arquivo do motor, prboom.wad, vem de fábrica em bios/ e não precisa\n"
                        "  ser copiado. Um PWAD solto nesta pasta abre com o IWAD que o core\n"
                        "  achar.\n")
+        if s["id"] == "msx":
+            # msx-core D2b, D5: zipped games; the original BIOS first, the C-BIOS as fallback
+            out.append("  Cartuchos (.rom, .mx1, .mx2) abrem sem copiar BIOS. O console usa primeiro a\n"
+                       "  BIOS original, se ela estiver em bios/ (a geração completa mais nova: MSX2+,\n"
+                       "  MSX2 ou MSX). Sem ela entra a C-BIOS, livre, que vem com o sistema.\n"
+                       "  A C-BIOS só abre cartucho: disquete (.dsk, .m3u) e fita (.cas), soltos ou\n"
+                       "  zipados, precisam da BIOS original.\n"
+                       "  Os arquivos de BIOS vão soltos em bios/, sem subpasta, com os nomes acima.\n"
+                       "  Os jogos podem ficar zipados (.zip ou .7z), um jogo por pacote; um texto\n"
+                       "  junto dele não atrapalha.\n"
+                       "  Jogos de vários disquetes: de cada pacote abre um arquivo só; crie um .m3u\n"
+                       "  listando os .dsk.\n")
+        if s["id"] == "colecovision":
+            out.append("  Todo jogo precisa da coleco.rom, a BIOS original, solta em bios/: não há uma\n"
+                       "  BIOS livre de reserva. Os jogos podem ficar zipados (.zip ou .7z).\n")
         if s["id"] == "love":
             out.append("  Jogos LÖVE (11.5) em arquivo .love. Fn+Start fecha o jogo.\n")
         if s["id"] == "ports":
