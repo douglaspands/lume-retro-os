@@ -16,7 +16,7 @@ from lume_tool.paths import REPO_ROOT
 from lume_tool.targets import get_target
 
 PACKAGES = ("libretro-stella", "libretro-stella-lume")
-PHOSPHOR = "0001-lume-auto-phosphor.patch"
+PATCHES = ("0001-lume-auto-phosphor.patch", "0002-lume-hold-flicker.patch")
 
 
 def test_only_the_stella_lume_package_is_in_the_common_list():
@@ -44,13 +44,15 @@ def test_stella_aports_exist_for_every_arch_and_every_target_builds_them():
         assert all(p in names for p in PACKAGES), t
 
 
-def test_the_phosphor_patch_is_in_every_stella_build():
-    # game-integrity-effects 2.2; what it does is proved by tests/stella/run_tests.sh
+def test_the_phosphor_patches_are_in_every_stella_build():
+    # game-integrity-effects 2.2 and 2.5; what they do is proved by tests/stella/run_tests.sh
     for pkg in (*PACKAGES, "libretro-stella-lto-lume"):
         folder = REPO_ROOT / "aports" / pkg
         text = (folder / "APKBUILD").read_text()
-        digest = hashlib.sha512((folder / PHOSPHOR).read_bytes()).hexdigest()
-        assert re.search(rf'^source="[^"]*\s{PHOSPHOR}"$', text, re.M), pkg
-        assert f"{digest}  {PHOSPHOR}\n" in text, pkg
-        # the patch names files from the root of the source, and abuild applies it in builddir
+        source = re.search(r'^source="([^"]*)"$', text, re.M).group(1).split()
+        assert source[-2:] == list(PATCHES), pkg
+        for name in PATCHES:
+            digest = hashlib.sha512((folder / name).read_bytes()).hexdigest()
+            assert f"{digest}  {name}\n" in text, pkg
+        # the patches name files from the root of the source, and abuild applies them in builddir
         assert 'builddir="$srcdir/stella-$_commit"\n' in text, pkg

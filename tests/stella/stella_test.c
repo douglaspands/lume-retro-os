@@ -1,6 +1,7 @@
 /* The phosphor of the Atari 2600 (0001-lume-auto-phosphor.patch): with stella_phosphor at auto, a
  * cartridge marked in the property table has it from the first frame, and any other one has it only
- * while the picture alternates. The cartridges are made here; no real game is used.
+ * while the picture alternates. And 0002-lume-hold-flicker.patch: an object drawn in one of three or
+ * four frames is shown in all of them. The cartridges are made here; no real game is used.
  *
  *   stella_test marked-rom                     writes the cartridge that run_tests.sh puts in the table
  *   stella_test run <upstream core> <core>     the checks
@@ -203,6 +204,9 @@ enum cartridge {
 	FLASH,		/* the background flashes and changes its color */
 	THREE_MISSILES,	/* one missile, three places */
 	ONE_IN_THREE,	/* one player, one place, drawn every third frame */
+	FOUR_PLACES,	/* one player, four places, until frame 128 */
+	FOUR_GHOSTS,	/* one player, four places, that walk a pixel every 12 frames */
+	PELLET,		/* ALTERNATING, and an object of two colors that is on for 8 frames and off for 8 */
 	CARTRIDGES
 };
 
@@ -269,6 +273,24 @@ static void make_cartridge(enum cartridge kind)
 			break;
 		case ONE_IN_THREE:
 			table(SHAPE0)[n] = n % 3 ? 0 : 0xFF;
+			break;
+		case FOUR_PLACES:
+			table(X_PLAYER0)[n] = 10 + n % 4 * 30;
+			table(Y_PLAYER0)[n] = 100;
+			table(SHAPE0)[n] = n >= 128 ? 0 : 0xFF;
+			table(SHAPE1)[n] = table(MISSILE_ON)[n] = table(PLAYFIELD)[n] = 0;
+			break;
+		case FOUR_GHOSTS:
+			table(X_PLAYER0)[n] = 10 + n % 4 * 30 + n / 12;
+			table(Y_PLAYER0)[n] = 100;
+			table(SHAPE1)[n] = table(MISSILE_ON)[n] = table(PLAYFIELD)[n] = 0;
+			break;
+		case PELLET:
+			alternates = true;
+			table(PLAYFIELD)[n] = 0;
+			table(X_PLAYER1)[n] = table(X_MISSILE)[n] = 130;
+			table(SHAPE1)[n] = n & 8 ? 0 : 0xFF;
+			table(MISSILE_ON)[n] = n % 16 == 2 || n % 16 == 6 ? 2 : 0;
 			break;
 		case COMBS:
 			table(COPIES)[n] = 0x33;
@@ -537,6 +559,10 @@ static uint32_t glow(uint32_t frame, uint32_t before, int percent)
 	return result;
 }
 
+/* Where many things cross, a pixel may be lit in one frame of four by chance, and then it is held as
+ * an object is. So many pixels of a frame may differ from the blend alone */
+#define BY_CHANCE 16
+
 /* Reads from the pictures when the phosphor was on, given the frames without it */
 struct glowing {
 	unsigned on, wrong;	/* frames with a trail; frames that are neither with nor without */
@@ -553,15 +579,15 @@ static struct glowing glowing(const struct record *r, const struct record *plain
 
 	memset(before, 0, sizeof(before));
 	for (n = from; n < to; n++) {
-		bool with = true, without = true;
-		unsigned jump = 0;
+		bool with, without = true;
+		unsigned jump = 0, held = 0;
 
 		for (p = 0; p < size; p++) {
 			uint32_t frame = plain->picture[n][p] & 0xFFFFFF, shown = r->picture[n][p] & 0xFFFFFF;
 			uint32_t expected = glow(frame, before[p], percent);
 			int shift;
 
-			with &= shown == expected;
+			held += shown != expected;
 			without &= shown == frame;
 			for (shift = 0; shift < 24; shift += 8) {
 				unsigned d = (expected >> shift & 0xFF) - (frame >> shift & 0xFF);
@@ -571,6 +597,7 @@ static struct glowing glowing(const struct record *r, const struct record *plain
 			}
 			before[p] = shown;
 		}
+		with = held <= BY_CHANCE;
 		if (with && !without) {
 			if (g.first < 0)
 				g.first = n;
@@ -596,16 +623,105 @@ static unsigned flicker(const struct record *r, int n)
 	return count;
 }
 
+/* The brightest light of each pixel in the frames of one cycle, against the darkest one */
+static unsigned unsteady(const struct record *r, int from, int to)
+{
+	unsigned p, count = 0;
+	int n;
+
+	for (p = 0; p < r->width * r->height; p++) {
+		unsigned low = 255, high = 0;
+
+		for (n = from; n < to; n++) {
+			unsigned light = r->picture[n][p] & 0xFF;
+
+			low = light < low ? light : low;
+			high = light > high ? light : high;
+		}
+		count += high != low;
+	}
+	return count;
+}
+
+static unsigned lit(const struct record *r, int n)
+{
+	unsigned p, count = 0;
+
+	for (p = 0; p < r->width * r->height; p++)
+		count += (r->picture[n][p] & 0xFF) > 150;
+	return count;
+}
+
+static void held_checks(const char *core)
+{
+	struct record *off, *a;
+	unsigned p, n, worst = 0, back = 0;
+
+	puts("an object drawn in one of three or four frames");
+	make_cartridge(FOUR_PLACES);
+	off = RUN(core, START("off"));
+	a = RUN(core, START("auto"));
+	check(unsteady(off, 60, 68) >= 128 && !unsteady(a, 60, 124), "one frame in four: the same in every frame (%u pixels change with off, %u with auto)",
+		unsteady(off, 60, 68), unsteady(a, 60, 124));
+	for (p = 0; p < a->width * a->height; p++) {
+		uint32_t all = 0;
+
+		for (n = 0; n < 4; n++)	/* one place in each frame, on black */
+			all |= off->picture[60 + n][p];
+		back += (all ^ a->picture[60][p]) & 0xFFFFFF ? 1 : 0;
+	}
+	check(!back, "and the four are as drawn, not a mix (%u)", back);
+	check(!lit(a, 134), "gone within a cycle and a half");
+	check(same_game(off, a) == FRAMES && !memcmp(a->saved, off->saved, a->saved_size), "same states and sound as off");
+	drop(a);
+	a = RUN(core, START("on"));
+	check(unsteady(a, 60, 68) >= 128, "on: the blend of upstream, without this");
+	drop(a);
+	drop(off);
+	make_cartridge(THREE_PLACES);
+	for (n = 0; n < 256; n++)
+		table(SHAPE1)[n] = table(MISSILE_ON)[n] = table(PLAYFIELD)[n] = 0;
+	off = RUN(core, START("off"));
+	a = RUN(core, START("auto"));
+	for (p = 0, back = 0; p < a->width * a->height; p++)
+		if ((off->picture[180][p] & 0xFF) + (off->picture[181][p] & 0xFF) + (off->picture[182][p] & 0xFF) > 32)
+			back += (a->picture[180][p] & 0xFF) < 150 || (a->picture[181][p] & 0xFF) < 150 || (a->picture[182][p] & 0xFF) < 150;
+	check(lit(off, 180) > 100 && !back, "one frame in three: held too (%u pixels go dark)", back);
+	drop(a);
+	drop(off);
+	make_cartridge(FOUR_GHOSTS);
+	off = RUN(core, START("off"));
+	a = RUN(core, START("auto"));
+	for (n = 40; n < FRAMES; n++)
+		worst = lit(a, n) > worst ? lit(a, n) : worst;
+	for (n = 40, back = ~0u; n < FRAMES; n++)
+		back = lit(a, n) < back ? lit(a, n) : back;
+	check(back >= 4 * lit(off, 45) * 8 / 10, "four that walk: always at least 80%% of the four are lit (%u of %u)", back, 4 * lit(off, 45));
+	check(worst <= 4 * lit(off, 45) * 13 / 10, "and what they leave behind is a pixel or two (%u)", worst);
+	drop(a);
+	drop(off);
+	make_cartridge(PELLET);
+	a = RUN(core, START("auto"));
+	for (n = 40, back = 0; n < FRAMES; n++)
+		for (p = 0; n % 16 >= 10 && p < a->width * a->height; p++)
+			if (p % WIDTH > 115)
+				back += (a->picture[n][p] & 0xFF) > (a->picture[n - 1][p] & 0xFF);
+	check(!back, "a slow blink does not light up again when it goes off (%u)", back);
+	drop(a);
+}
+
 static void checks(const char *upstream, const char *core)
 {
 	static const char *const names[CARTRIDGES] = { "moving", "alternating", "alternating and moving",
 		"hidden alternation", "sometimes", "stops", "late", "stages", "three places",
 		"same place, two shapes", "same place, on and off", "missiles", "thin bars that move",
 		"stripes that scroll", "playfield that scrolls", "blinking", "score", "flashes",
-		"missile in three places", "one frame in three" };
+		"missile in three places", "one frame in three", "four places", "four that walk",
+		"slow blink" };
 	struct record *plain, *off, *a, *b;
 	struct glowing g;
 	int kind, speed, trails = 0;
+	unsigned p, held;
 
 	puts("off is the core of upstream");
 	for (kind = MOVING; kind < CARTRIDGES; kind++) {
@@ -652,7 +768,7 @@ static void checks(const char *upstream, const char *core)
 	}
 
 	puts("a cartridge that alternates and is not in the table");
-	for (kind = THREE_PLACES; kind <= MISSILES; kind++) {
+	for (kind = SAME_PLACE; kind <= MISSILES; kind++) {
 		make_cartridge(kind);
 		off = RUN(core, START("off"));
 		a = RUN(core, START("auto"));
@@ -787,7 +903,10 @@ static void checks(const char *upstream, const char *core)
 	g = glowing(a, off, 50, 0, FRAMES);
 	check(!g.wrong && g.first >= 0 && g.first <= 2 && g.last == FRAMES - 1, "auto: on from the start (trail at frame %d)", g.first);
 	plain = RUN(upstream, START("auto"));
-	check(!different(plain, a, 0, FRAMES), "auto is the auto of upstream");
+	for (kind = 0, held = 0; kind < FRAMES; kind++)
+		for (p = 0; p < a->width * a->height; p++)
+			held += plain->picture[kind][p] != a->picture[kind][p];
+	check(held < 4 * FRAMES, "auto is the auto of upstream, but for a few pixels a frame (%u in %d frames)", held, FRAMES);
 	drop(plain);
 	check(same_game(off, a) == FRAMES, "same states and sound as off");
 	drop(a);
@@ -800,6 +919,8 @@ static void checks(const char *upstream, const char *core)
 	drop(a);
 	drop(b);
 	drop(off);
+
+	held_checks(core);
 
 	puts("notes: what the detection sees (not checks)");
 	for (kind = THREE_MISSILES; kind <= ONE_IN_THREE; kind++) {

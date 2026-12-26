@@ -1,0 +1,198 @@
+Lume: with stella_phosphor at auto, an object drawn in one of three or four frames is held.
+
+The machine has two players, so a game with four ghosts draws each of them in one frame of four
+and left the rest to the eye and to the tube. The blend of the phosphor alone shows such an object
+at a third of its brightness; a stronger one leaves trails behind all that moves.
+
+So while the phosphor is on, a color that comes back to a pixel after three or four frames, over
+another one that is there the rest of the time, is shown in every frame until it does not come
+back. Two colors in turn, or twice each in four frames, stay with the blend: that is a
+transparency. An object that moves off leaves the pixel within one cycle, and a slow blink still
+blinks. on and off are as they were, and the save states, the sound and the game too.
+
+--- a/src/emucore/TIASurface.cxx
++++ b/src/emucore/TIASurface.cxx
+@@ -519,6 +519,104 @@
+ }
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++void TIASurface::setHoldFlicker(bool enable)
++{
++  myHoldFlicker = enable;
++  myHistory.fill(0);
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++bool TIASurface::holdFlicker(const uInt8* now, uInt32 y, uInt8* held)
++{
++  // Sixteen pixels at a time; a comparison gives 0xff in each byte where it is true
++  static constexpr uInt32 W = TIAConstants::H_PIXEL, N = 16;
++  using Pixels = uInt8 __attribute__((vector_size(N)));
++  static_assert(W % N == 0);
++  const auto load = [](const uInt8* from) { Pixels v; memcpy(&v, from, N); return v; };
++  const auto same = [](Pixels u, Pixels v) { return reinterpret_cast<Pixels>(u == v); };
++  const auto more = [](Pixels u, Pixels v) { return reinterpret_cast<Pixels>(u > v); };
++  const auto pick = [](Pixels mask, Pixels yes, Pixels no) { return (mask & yes) | (~mask & no); };
++  const auto any = [](Pixels v) { uInt64 h[2]; memcpy(h, &v, N); return (h[0] | h[1]) != 0; };
++
++  // The lines of the last eight frames, f[0] is this one
++  const uInt8* f[HISTORY];
++  uInt8* const place = myHistory.data() + (static_cast<size_t>(y) * HISTORY + myHistoryFrame) * W;
++  std::copy_n(now, W, place);
++  for(uInt32 n = 0; n < HISTORY; ++n)
++    f[n] = myHistory.data() + (static_cast<size_t>(y) * HISTORY + (myHistoryFrame + HISTORY - n) % HISTORY) * W;
++
++  bool holds = false;
++  for(uInt32 x = 0; x < W; x += N)
++  {
++    static constexpr Pixels none = Pixels{} + 1;
++    const Pixels a = load(f[0] + x), b = load(f[1] + x), c = load(f[2] + x), d = load(f[3] + x);
++
++    // Most of the picture did not change in four frames
++    if(!any((a ^ b) | (b ^ c) | (c ^ d)))
++    {
++      memcpy(held + x, &none, N);
++      continue;
++    }
++    const Pixels a2 = load(f[4] + x), b2 = load(f[5] + x), c2 = load(f[6] + x), d2 = load(f[7] + x);
++    const Pixels ab = same(a, b), ac = same(a, c), ad = same(a, d), bc = same(b, c), bd = same(b, d), cd = same(c, d);
++
++    // The background is the color of most of the cycle. Two objects may take turns over it. Four
++    // frames with two colors, twice each, are no object: that is the blend's
++    const Pixels back4 = pick(ab | ac | ad, a, pick(bc | bd, b, pick(cd, c, none)));
++    const Pixels back3 = pick(ab | ac, a, pick(bc, b, none));
++
++    // An object is another color, which was there one cycle before too. The brightest one wins:
++    // the lower half of a color is how bright it is
++    const auto key = [&](Pixels color, Pixels cycle, Pixels back) {
++      return same(color, cycle) & ~same(color, back) & ~same(back, none) & ((color << 4) | (color >> 4) | 0x10);
++    };
++    const auto brighter = [&](Pixels& most, Pixels& color, Pixels other, Pixels otherColor) {
++      const Pixels m = more(other, most);
++      most = pick(m, other, most);
++      color = pick(m, otherColor, color);
++    };
++    Pixels color4 = a, most4 = key(a, a2, back4), color3 = a, most3 = key(a, d, back3);
++    brighter(most4, color4, key(b, b2, back4), b);
++    brighter(most4, color4, key(c, c2, back4), c);
++    brighter(most4, color4, key(d, d2, back4), d);
++    brighter(most3, color3, key(b, a2, back3), b);
++    brighter(most3, color3, key(c, b2, back3), c);
++    if(!any(most4 | most3))
++    {
++      memcpy(held + x, &none, N);
++      continue;
++    }
++
++    // Once in the cycle, now and before: a color that stays for two frames is no such object. A
++    // true comparison is -1, so the sums count down
++    const Pixels times4 = same(a, color4) + same(b, color4) + same(c, color4) + same(d, color4) +
++                          same(a2, color4) + same(b2, color4) + same(c2, color4) + same(d2, color4);
++    const Pixels times3 = same(a, color3) + same(b, color3) + same(c, color3) + same(d, color3) +
++                          same(a2, color3) + same(b2, color3);
++
++    // And the background was there before the object: what goes out after a while is not held
++    const Pixels before4 = -(same(a2, back4) + same(b2, back4) + same(c2, back4) + same(d2, back4));
++    const Pixels before3 = -(same(d, back3) + same(a2, back3) + same(b2, back3));
++
++    // Two colors in turn that something else crosses look like this for a few frames. So where the
++    // background is every other frame, either all of the cycle comes back or the object is a light
++    const Pixels turns = (ac & same(a, a2) & same(a, c2)) | (bd & same(b, b2) & same(b, d2));
++    const Pixels cycle = same(a, a2) & same(b, b2) & same(c, c2) & same(d, d2);
++    const Pixels light = more(color4 & 0x0F, back4 & 0x0F);
++    const Pixels two = none + none, one = none;
++
++    const Pixels object4 = more(most4, Pixels{}) & same(-times4, two) & more(before4, one) & (~turns | cycle | light);
++    // A cycle of three is seen for seven frames
++    const Pixels object3 = more(most3, Pixels{}) & same(-times3, two) & more(before3, one) & same(a, c2);
++    const Pixels result = pick(object4, color4, pick(object3, color3, none));
++
++    memcpy(held + x, &result, N);
++    holds |= any(object4 | object3);
++  }
++  return holds;
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ void TIASurface::render(bool shade)
+ {
+   const uInt32 width = myTIA->width(), height = myTIA->height();
+@@ -550,6 +648,7 @@
+     {
+       const uInt8* tiaIn = myTIA->frameBuffer();
+       uInt32* rgbIn = myRGBFramebuffer.data();
++      std::array<uInt8, TIAConstants::H_PIXEL> held{};
+ 
+       if (mySaveSnapFlag)
+         std::copy_n(myRGBFramebuffer.begin(), width * height,
+@@ -568,6 +667,7 @@
+         // Lume: eight pixels that keep their colors, as most do, need no blend: it gives the same
+         static constexpr uInt32 GROUP = 8;
+         static_assert(TIAConstants::H_PIXEL % GROUP == 0);
++        const bool holds = myHoldFlicker && holdFlicker(tiaIn + bufofs - width, height - y, held.data());
+         for(uInt32 x = 0; x < width; x += GROUP)
+         {
+           uInt32* color = out + screenofsY + x;
+@@ -582,8 +682,14 @@
+           for(uInt32 i = 0; i < GROUP; ++i)
+             shown[i] = color[i] = PhosphorHandler::getPixel(color[i], shown[i]);
+         }
++        // Lume: the object itself, in every frame. Color 1 is of none: the TIA has even ones only
++        if(holds)
++          for(uInt32 x = 0; x < width; ++x)
++            if(held[x] != 1)
++              rgbIn[bufofs - width + x] = out[screenofsY + x] = myPalette[held[x]];
+         screenofsY += outPitch;
+       }
++      myHistoryFrame = (myHistoryFrame + 1) % HISTORY;
+       break;
+     }
+ 
+--- a/src/emucore/TIASurface.hxx
++++ b/src/emucore/TIASurface.hxx
+@@ -161,6 +161,12 @@
+     bool phosphorEnabled() const { return myPhosphorHandler.phosphorEnabled(); }
+ 
+     /**
++      Lume: with the phosphor on, an object that is drawn in one of three or four frames, over and
++      over at the same place, is shown in all of them.
++    */
++    void setHoldFlicker(bool enable);
++
++    /**
+       Creates a scanline surface for the current TIA resolution
+     */
+     void createScanlineSurface();
+@@ -243,6 +249,14 @@
+     // RGB frame buffer
+     PhosphorHandler myPhosphorHandler;
+ 
++    // Lume: the last eight frames, line by line, and which of them is the next one to write
++    static constexpr uInt32 HISTORY = 8;
++    bool myHoldFlicker{false};
++    uInt32 myHistoryFrame{0};
++    std::array<uInt8, static_cast<size_t>(TIAConstants::H_PIXEL *
++      TIAConstants::frameBufferHeight) * HISTORY> myHistory{};
++    bool holdFlicker(const uInt8* now, uInt32 y, uInt8* held);
++
+     // Phosphor blend
+     int myPBlend{0};
+ 
+--- a/src/os/libretro/StellaLIBRETRO.cxx
++++ b/src/os/libretro/StellaLIBRETRO.cxx
+@@ -105,6 +105,7 @@
+ 
+   // A marked cartridge in "auto" already has its phosphor, with the blend of the table
+   if(video_phosphor != "byrom" || !phosphor_default) applyVideoPhosphor();
++  else myOSystem->frameBuffer().tiaSurface().setHoldFlicker(true);
+ 
+   // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ 
+@@ -408,6 +409,7 @@
+   // The blend only changes while the phosphor is on, and the detection turns it on without one
+   surface.enablePhosphor(true, video_phosphor_blend);
+   if(!enable) surface.enablePhosphor(false, video_phosphor_blend);
++  surface.setHoldFlicker(video_phosphor == "byrom");
+ 
+   myOSystem->console().tia().enableAutoPhosphor(detect);
+ }
