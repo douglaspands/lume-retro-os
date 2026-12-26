@@ -213,6 +213,9 @@ conferir. Cada linha diz o que foi decidido, por quê e como desfazer.
 | Título do aviso do ColecoVision em duas linhas | o nome não cabe em uma, com a letra aprovada | textos `ms*` do launcher |
 | O som FM com a BIOS original só vem com a `MSX2PMUS.rom`, não com a `cbios_music.rom` | a da C-BIOS só imita a assinatura, e o jogo ficaria mudo em vez de usar o som comum | `0002-lume-machine.patch` |
 | Um save state só carrega com os mesmos arquivos de BIOS com que foi feito; acrescentar ou tirar a ROM de disquete ou de FM também o recusa, com mensagem | o estado guarda endereços de dentro da BIOS e travaria o jogo | `0002-lume-machine.patch` |
+| O limite de sprites por linha do MSX fica ligado, como no aparelho | tirá-lo reduz o pisca-pisca, mas há jogos que usam o limite para esconder personagens | opção "No Sprite Limit" do core |
+| A imagem ocupa a tela toda em 4:3, sem a moldura colorida em volta: 192 linhas no ColecoVision e 212 no MSX. Um jogo de MSX de 192 linhas ainda mostra 10 linhas de moldura em cima e embaixo | o core mostrava a moldura inteira, com pixel quadrado, e o jogo usava 512x384 da tela de 640x480; os outros consoles de TV já saem em 4:3 | opção "Crop Overscan" do core em `disabled`; `0004-lume-picture.patch` |
+| Apertar o Select e só depois o Fn ainda abre o teclado do MSX (Fn primeiro não abre) | o sistema solta o Select no jogo quando o Fn entra, e o core não tem como saber que era um atalho; nenhum atalho do Lume usa o Select | nada a desfazer |
 | MSX-AUDIO e Moonsound fora das máquinas | custo de CPU, e quase nenhum jogo usa | `machine-*.ini` do aport |
 
 ## Risks / Trade-offs

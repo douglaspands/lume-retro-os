@@ -3,7 +3,7 @@
 
 Runs on whatever the card has: a check with no game or no BIOS file to use fails. For each system: every game (or the first --games) opens from the launcher
 in the expected core and machine, runs near full speed and closes; the state shortcuts save and
-load; the Fn combinations with Select, in both orders, leave the game running. Then, with the
+load; the Fn combinations with Select leave the game running. Then, with the
 BIOS files moved aside: an MSX game opens on C-BIOS and refuses the state of the original one,
 and a ColecoVision game does not open (the launcher's sheet, kept as a picture). A zip with a text
 stored before the game opens the game.
@@ -193,7 +193,7 @@ class Check:
         self.result(f"{system}: Fn+L1 loads and the game goes on",
                     self.running() and not self.log.log_since_mark(f"grep -F '{STATE_REFUSED}'"))
         # Select opens the on-screen keyboard when released: not inside a combination
-        self.keys("fn+select,wait:1500,select+fn,wait:1500")
+        self.keys("fn+select,wait:1500")
         self.shot(f"{system}-after-fn-select")
         self.result(f"{system}: runs after Fn+Select", self.running())
         if self.running():
