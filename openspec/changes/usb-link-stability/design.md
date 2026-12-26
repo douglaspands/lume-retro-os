@@ -29,10 +29,14 @@ is bad?`. O console viu as mesmas quedas (148 voltas da rede no boot 554). No ca
 PC, ficou das 12:40:03 às 13:15:54 sem queda. Num terceiro cabo, em outra porta direta, houve um `Cannot enable`
 ao ligar e uma desconexão às 13:18:27, enquanto os cabos eram trocados: não dá para dizer se foi queda ou mão.
 
-**Antes da `fast-boot`:** os erros já existiam. O PC registrou 210 `Cannot enable` na mesma porta 1 do hub entre
-19 e 21 de dezembro, e a `fast-boot` começou no dia 23. Isso não inocenta a `fast-boot`: o número de quedas subiu
-muito no dia 26, e o travamento do R36S só foi visto agora. Entre os dois períodos também mudaram o kernel do PC
-(7.3.9 para 7.3.10) e o `lume-usb` (`lume-link`, 20 a 24 de dezembro).
+O GA36 também falhou na porta 4 do hub. A rodada sem queda mudou o cabo e a porta ao mesmo tempo, então não separa
+um do outro.
+
+**Antes da `fast-boot`:** os erros já existiam. Na mesma porta 1 do hub eles aparecem em 17 de dezembro, e o PC
+registrou 210 `Cannot enable` entre 19 e 21; a `fast-boot` começou no dia 23. As quedas subiram muito no dia 26, e
+o travamento do R36S só foi visto agora. No período também mudaram o kernel dos consoles (6.18.62 para 7.3.9, dia
+18), o `lume-usb` (`lume-link`, 20 a 24) e o kernel do PC (7.3.9 para 7.3.10, dia 23). A revisão da tarefa 1.2, no
+fim deste arquivo, ordena as suspeitas.
 
 ## Goals / Non-Goals
 
@@ -46,7 +50,8 @@ horas (o usuário pediu testes curtos).
 
 ### D1. Dois problemas, duas investigações
 Os sinais são diferentes: no R36S o console não responde; no GA36 o sinal chega com erro. Cada um tem a sua tarefa
-e a sua conclusão. *Alternativa:* procurar uma causa única; foi o que levou a culpar o hub e o cabo no R36S.
+e a sua conclusão. *Alternativa:* procurar uma causa única. O hub pode
+ter provocado as duas falhas, mas não explica por que o R36S só voltou com o reinício.
 
 ### D2. Primeiro registrar, depois mexer
 A ferramenta (`tests/device/usb_watch.py`) junta o log do PC, o `events.log` e, na falha, os registradores do
@@ -60,8 +65,8 @@ sentidos), jogo aberto ou não. No R36S começa pela condição em que travou: l
 minutos. O número de rodadas sem falha vai no resultado, porque a falha não é constante.
 
 ### D4. `fast-boot`: revisar pelo código, comparar só com a falha na mão
-A revisão cobre o que pode chegar ao USB: ordem dos serviços, `udev`, clock no carregamento, drivers retirados do
-kernel e o `usb-gadget`, desde 20 de dezembro. Comparar builds só faz sentido depois que a falha se repetir no
+A revisão cobre o que pode chegar ao USB: ordem dos serviços, `udev`, clock no carregamento, kernel e
+`usb-gadget`, desde 20 de dezembro. Comparar builds só faz sentido depois que a falha se repetir no
 atual; sem isso, um build antigo "sem falha" não prova nada. A comparação usa builds `--experiment`.
 
 ### D5. Recuperação no `usb-gadget`, por etapas
