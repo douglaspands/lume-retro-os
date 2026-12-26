@@ -6,73 +6,132 @@ not reach. The effect works on a copy of the picture: nothing in the save state,
 game changes.
 
 The detection looks at the positions of the objects, also of the ones nobody sees, so it now also
-asks that the picture repeats itself. It counts again when it is turned on, and the port puts the
-phosphor off on a reset: it stayed off, or on, for good.
+asks for pixels that change for one frame only. When pixels have two colors in turn for 9 or 10
+frames in a row, they are enough alone: a player that blinks or changes its shape in its place, a
+missile. The phosphor stays for a second after the last alternation.
+
+The detection counts again when it is turned on, and the port puts the phosphor off on a reset: it
+stayed off, or on, for good.
 
 off at the start now turns the phosphor off on a marked cartridge too (it stayed on), and a game
 started with on can go back to auto.
 
 --- a/src/emucore/tia/TIA.cxx
 +++ b/src/emucore/tia/TIA.cxx
-@@ -187,6 +187,8 @@
+@@ -187,6 +187,9 @@
    myBackBuffer.fill(0);
    myFrontBuffer.fill(0);
    myFramebuffer.fill(0);
-+  for(auto& picture: myPictures)
-+    picture.fill(0);
++  myOlderBuffer.fill(0);
++  myPulses.fill(0);
++  myStillFrames.fill(0);
  
    // Prepare variables for auto-phosphor
    memset(&myPosP0, 0, sizeof(ObjectPos));
-@@ -1428,6 +1430,9 @@
+@@ -1422,6 +1425,13 @@
+       static_cast<size_t>(TIAConstants::H_PIXEL * myFrameManager->getY()),
+       missingScanlines * TIAConstants::H_PIXEL, 0);
  
-   if(myAutoPhosphorEnabled)
-   {
-+    myPicture = (myPicture + 1) % static_cast<int>(myPictures.size());
-+    myPictures[myPicture] = myFrontBuffer;
++  Flicker seen = Flicker::None;
++  if(myAutoPhosphorEnabled)
++  {
++    seen = pictureFlicker();
++    myOlderBuffer = myFrontBuffer;
++  }
 +
-     // Calculate difference to previous frames (with some margin).
-     // If difference to latest frame is larger than to older frames, and this happens for
-     // multiple frames, enabled phosphor mode.
-@@ -1470,9 +1475,9 @@
+   myFrontBuffer = myBackBuffer;
+ 
+   myFrontBufferScanlines = scanlinesLastFrame();
+@@ -1435,6 +1445,9 @@
+     static constexpr int MAX_FLICKER_DELTA = TIAConstants::H_PIXEL - MIN_FLICKER_DELTA;
+     static constexpr int MIN_DIFF = 4;
+     static constexpr int PHOSPHOR_FRAMES = 8;
++    // Lume: a second. Games only alternate while too many objects share a line, and going off
++    // takes the trails of what moves with it, so it does not go off between two of those moments
++    static constexpr int HOLD_FRAMES = 60;
+ 
+     int diffCount[FLICKER_FRAMES - 1];
+ 
+@@ -1469,16 +1482,23 @@
+     //cerr << ": ";
      //for(int i = 0; i < FLICKER_FRAMES - 1; ++i)
      //  cerr << diffCount[i] << ", ";
-     if(diffCount[0] > MIN_DIFF &&
+-    if(diffCount[0] > MIN_DIFF &&
 -      (diffCount[0] > diffCount[1] * 1.1 ||
 -       diffCount[0] > diffCount[2] * 1.2 ||
 -       diffCount[0] > diffCount[3] * 1.3))
-+      ((diffCount[0] > diffCount[1] * 1.1 && pictureAlternates(2)) ||
-+       (diffCount[0] > diffCount[2] * 1.2 && pictureAlternates(3)) ||
-+       (diffCount[0] > diffCount[3] * 1.3 && pictureAlternates(4))))
++    // Lume: the positions also alternate when nobody sees it (an empty shape, an object behind
++    // another), so the picture has to flicker too. It is enough alone when it is steady: the
++    // positions do not tell of a player that blinks or changes its shape, nor of a missile
++    if(seen == Flicker::Steady ||
++      (seen == Flicker::Pulses && diffCount[0] > MIN_DIFF &&
++       (diffCount[0] > diffCount[1] * 1.1 ||
++        diffCount[0] > diffCount[2] * 1.2 ||
++        diffCount[0] > diffCount[3] * 1.3)))
      {
-       if(myFlickerCount < PHOSPHOR_FRAMES)
+-      if(myFlickerCount < PHOSPHOR_FRAMES)
++      if(myAutoPhosphorActive)
++        myFlickerCount = HOLD_FRAMES;
++      else
        {
-@@ -1508,6 +1513,32 @@
+         myFlickerCount += 2; // enabled phosphor twice as fast
+-        if(myFlickerCount >= PHOSPHOR_FRAMES && !myAutoPhosphorActive)
++        if(myFlickerCount >= PHOSPHOR_FRAMES)
+         {
++          myFlickerCount = HOLD_FRAMES;
+           myAutoPhosphorActive = true;
+           myPhosphorCallback(true);
+           // If auto-on, disable phosphor automatic (phosphor stays enabled)
+@@ -1508,6 +1528,55 @@
  }
  
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-+bool TIA::pictureAlternates(int period) const
++TIA::Flicker TIA::pictureFlicker()
 +{
-+  static constexpr uInt32 MIN_PIXELS = 4; // less is not an object
-+  const int size = static_cast<int>(myPictures.size());
-+  const uInt8* now = myPictures[myPicture].data();
-+  const uInt8* last = myPictures[(myPicture + size - 1) % size].data();
-+  const uInt8* nowBefore = myPictures[(myPicture + size - period) % size].data();
-+  const uInt8* lastBefore = myPictures[(myPicture + size - 1 - period) % size].data();
-+  uInt32 count = 0;
++  // A pulse is a pixel that is back to what it was before the last frame. It adds PULSE to the
++  // pixel; a frame without one takes 1 and all that is above REST. So only a pixel with a pulse on
++  // every frame, 9 or 10 in a row, gets to STEADY. A player that moves along the line does not do
++  // that to a pixel: its 8 bits make 7 pulses in a row at the most.
++  static constexpr uInt8 PULSE = 4, REST = 8, STEADY = 40;
++  static constexpr uInt8 TWICE = PULSE + 1; // what is left of a pulse, and another
++  static constexpr uInt32 MIN_PIXELS = 4;   // as MIN_DIFF: less is not an object
++  uInt32 twice = 0, steady = 0;
 +
-+  for(uInt32 y = 0; y <= myFrameEnd && count <= MIN_PIXELS; ++y)
++  for(uInt32 y = 0; y < TIAConstants::frameBufferHeight; ++y)
 +  {
-+    uInt8 line = 0; // at most H_PIXEL (160)
++    const size_t line = static_cast<size_t>(y) * TIAConstants::H_PIXEL;
++    const uInt8* now = myBackBuffer.data() + line;
++    const uInt8* last = myFrontBuffer.data() + line;
++
++    // Most lines do not change, and after REST frames of that nothing is left to take from them
++    if(memcmp(now, last, TIAConstants::H_PIXEL) != 0)
++      myStillFrames[y] = 0;
++    else if(myStillFrames[y] >= REST)
++      continue;
++    else
++      ++myStillFrames[y];
++
++    const uInt8* older = myOlderBuffer.data() + line;
++    uInt8* pulses = myPulses.data() + line;
++    uInt8 lineTwice = 0, lineSteady = 0; // at most H_PIXEL (160)
 +
 +    for(uInt32 x = 0; x < TIAConstants::H_PIXEL; ++x)
-+      line += (now[x] != last[x]) & (now[x] == nowBefore[x]) & (last[x] == lastBefore[x]);
-+    count += line;
-+    now += TIAConstants::H_PIXEL;
-+    last += TIAConstants::H_PIXEL;
-+    nowBefore += TIAConstants::H_PIXEL;
-+    lastBefore += TIAConstants::H_PIXEL;
++    {
++      const uInt8 before = pulses[x];
++      const uInt8 more = before >= STEADY ? before : before + PULSE;
++      const uInt8 rest = before > REST ? REST : before;
++      const uInt8 less = rest > 0 ? rest - 1 : 0;
++      const uInt8 value = ((now[x] != last[x]) & (now[x] == older[x])) ? more : less;
++
++      pulses[x] = value;
++      lineTwice += value >= TWICE;
++      lineSteady += value >= STEADY;
++    }
++    twice += lineTwice;
++    steady += lineSteady;
 +  }
-+  return count > MIN_PIXELS;
++  return steady > MIN_PIXELS ? Flicker::Steady
++       : twice > MIN_PIXELS ? Flicker::Pulses : Flicker::None;
 +}
 +
 +// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -81,31 +140,36 @@ started with on can go back to auto.
    mySubClock += (TIAConstants::H_CLOCKS - myHctr) % TIAConstants::H_CLOCKS;
 --- a/src/emucore/tia/TIA.hxx
 +++ b/src/emucore/tia/TIA.hxx
-@@ -308,6 +308,8 @@
+@@ -308,6 +308,10 @@
        myAutoPhosphorEnabled = enabled;
        myAutoPhosphorAutoOn = autoOn;
        myAutoPhosphorActive = false;
 +      // Lume: count again, else a detection turned off while active never comes back
 +      myFlickerCount = 0;
++      myPulses.fill(0);
++      myStillFrames.fill(0);
      }
  
      /**
-@@ -1018,6 +1020,19 @@
+@@ -1018,6 +1022,22 @@
      uInt32 myFrameEnd{0};
      onPhosphorCallback myPhosphorCallback;
  
-+    // Lume: the last pictures, the newest at myPicture; only kept by the auto-phosphor
-+    BSPF::array2D<uInt8, FLICKER_FRAMES + 1,
-+      static_cast<size_t>(TIAConstants::H_PIXEL * TIAConstants::frameBufferHeight)> myPictures{};
-+    int myPicture{0};
++    // Lume: the flicker that is seen in the picture, only followed by the auto-phosphor
++    enum class Flicker: uInt8 {
++      None,
++      Pulses,   // pixels that changed for one frame only, twice within four frames
++      Steady    // pixels that had two colors in turn, frame by frame, for long enough
++    };
++    std::array<uInt8, static_cast<size_t>(TIAConstants::H_PIXEL * TIAConstants::frameBufferHeight)> myOlderBuffer{};
++    std::array<uInt8, static_cast<size_t>(TIAConstants::H_PIXEL * TIAConstants::frameBufferHeight)> myPulses{};
++    std::array<uInt8, TIAConstants::frameBufferHeight> myStillFrames{};
 +
 +    /**
-+      Lume: whether the last two pictures differ and both repeat the ones of so many
-+      frames before. The positions of the objects also alternate when nobody sees it
-+      (an empty shape, an object behind another), and the phosphor would only leave
-+      trails then.
++      Lume: compares the new frame (myBackBuffer) with the last one (myFrontBuffer)
++      and the one before (myOlderBuffer).
 +    */
-+    bool pictureAlternates(int period) const;
++    Flicker pictureFlicker();
 +
    #ifdef DEBUGGER_SUPPORT
      /**

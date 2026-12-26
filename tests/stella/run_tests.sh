@@ -40,7 +40,7 @@ for build in upstream lume; do
 			for (n = 1; n <= NR; n++) print line[n]
 		}' "$table" > "$work/table"
 	cp "$work/table" "$table"
-	make -C "$work/$build/src/os/libretro" -f Makefile -j4 > "$work/build.log" 2>&1 ||
+	make -C "$work/$build/src/os/libretro" -f Makefile -j"${JOBS:-4}" > "$work/build.log" 2>&1 ||
 		{ tail -n 40 "$work/build.log"; exit 1; }
 	cp "$work/$build/src/os/libretro/stella_libretro.so" "$work/$build.so"
 done
@@ -50,7 +50,7 @@ status=0
 
 if [ -n "${STELLA_TIME:-}" ]; then
 	echo "CPU time of a frame, best of 9 (microseconds)"
-	for setup in "upstream off moving" "lume off moving" "lume auto moving" \
+	for setup in "upstream off moving" "lume off moving" "lume auto moving" "lume off flashing" "lume auto flashing" \
 			"upstream off alternating" "lume off alternating" "lume auto alternating" "lume on alternating"; do
 		: > "$work/time.$(echo "$setup" | tr ' ' -)"
 	done

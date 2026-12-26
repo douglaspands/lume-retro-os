@@ -4,7 +4,7 @@
  *
  *   stella_test marked-rom                     writes the cartridge that run_tests.sh puts in the table
  *   stella_test run <upstream core> <core>     the checks
- *   stella_test time <core> auto|off|on moving|alternating     CPU time of a frame, in microseconds
+ *   stella_test time <core> auto|off|on moving|flashing|alternating     CPU time of a frame, in microseconds
  *
  * Every run of a core is a process of its own, so no run sees what another one left behind. */
 #include <dlfcn.h>
@@ -93,7 +93,8 @@ static void check(bool ok, const char *what, ...)
 /* ---- the cartridges ---------------------------------------------------------------------- */
 
 /* One program for all: it reads what to draw from these tables, by the number of the frame */
-enum { X_PLAYER0, X_PLAYER1, X_MISSILE, Y_PLAYER0, SHAPE0, SHAPE1, MISSILE_ON, PLAYFIELD, TABLES };
+enum { X_PLAYER0, X_PLAYER1, X_MISSILE, Y_PLAYER0, SHAPE0, SHAPE1, MISSILE_ON, PLAYFIELD,
+	COPIES, BACKGROUND };
 #define TABLE_PAGE 0x400
 static unsigned char rom[0x1000];
 static unsigned pc;
@@ -126,7 +127,6 @@ static void make_program(void)
 	base_size = 0;
 	emit(13, 0x78, 0xD8, 0xA2, 0xFF, 0x9A, 0xA9, 0x00, 0xAA,	/* SEI CLD, stack, clear all */
 		0x95, 0x00, 0xE8, 0xD0, 0xFB);
-	emit(4, 0xA9, 0x30, 0x85, 0x04);		/* NUSIZ0: missile of 8 pixels */
 	emit(4, 0xA9, 0x0E, 0x85, 0x06);		/* COLUP0 white */
 	emit(4, 0xA9, 0x1E, 0x85, 0x07);		/* COLUP1 yellow */
 	emit(4, 0xA9, 0x36, 0x85, 0x08);		/* COLUPF red, on black */
@@ -154,6 +154,10 @@ static void make_program(void)
 	emit(2, 0x85, 0x1D);				/* ENAM0 */
 	lda_table(PLAYFIELD);
 	emit(2, 0x85, 0x0E);				/* PF1 */
+	lda_table(COPIES);
+	emit(2, 0x85, 0x04);				/* NUSIZ0 */
+	lda_table(BACKGROUND);
+	emit(2, 0x85, 0x09);				/* COLUBK */
 	emit(7, 0xAD, 0x84, 0x02, 0xD0, 0xFB, 0x85, 0x02);	/* until INTIM is 0 ; WSYNC */
 	emit(4, 0xA9, 0x00, 0x85, 0x01);		/* VBLANK off */
 	emit(2, 0xA2, 192);
@@ -186,11 +190,20 @@ enum cartridge {
 	SOMETIMES,	/* alternates for 64 frames, then moves for 64 */
 	STOPS,		/* the same with nothing that moves */
 	LATE,		/* moves for 128 frames, then alternates */
+	STAGES,		/* alternates for 32 frames, then moves for 32 */
 	THREE_PLACES,	/* one player, three places */
 	SAME_PLACE,	/* one player, one place, two shapes */
-	ON_AND_OFF,	/* one player, drawn every other frame */
+	ON_AND_OFF,	/* one player, one place, drawn every other frame */
 	MISSILES,	/* one missile, two places */
+	COMBS,		/* players of thin bars, with copies, that move by a bar a frame */
 	STRIPES,	/* playfield stripes that scroll, a cycle of four frames */
+	SCROLL,		/* a playfield without a short cycle that scrolls */
+	BLINK,		/* objects that blink, two frames or more at a time */
+	SCORE,		/* shapes that change every few frames */
+	FLASH,		/* the background flashes and changes its color */
+	THREE_MISSILES,	/* one missile, three places */
+	ONE_IN_THREE,	/* one player, one place, drawn every third frame */
+	CARTRIDGES
 };
 
 static void make_cartridge(enum cartridge kind)
@@ -209,6 +222,13 @@ static void make_cartridge(enum cartridge kind)
 		table(SHAPE1)[n] = 0xFF;
 		table(MISSILE_ON)[n] = 2;
 		table(PLAYFIELD)[n] = 0x80 >> n / 4 % 8;
+		table(COPIES)[n] = 0x30;		/* one player, and a missile of 8 pixels */
+		table(BACKGROUND)[n] = 0;
+		if (kind == SAME_PLACE || kind == ON_AND_OFF || kind == ONE_IN_THREE ||
+				kind == COMBS || kind == SCORE) {
+			table(X_PLAYER0)[n] = 60;
+			table(Y_PLAYER0)[n] = 100;
+		}
 		switch (kind) {
 		case ALTERNATING:
 			alternates = true;
@@ -220,6 +240,9 @@ static void make_cartridge(enum cartridge kind)
 			/* fall through */
 		case SOMETIMES:
 			alternates = !(n & 64);
+			break;
+		case STAGES:
+			alternates = !(n & 32);
 			break;
 		case LATE:
 			alternates = n >= 128;
@@ -240,6 +263,42 @@ static void make_cartridge(enum cartridge kind)
 			break;
 		case MISSILES:
 			table(X_MISSILE)[n] = odd ? 40 : 100;
+			break;
+		case THREE_MISSILES:
+			table(X_MISSILE)[n] = 20 + n % 3 * 40;
+			break;
+		case ONE_IN_THREE:
+			table(SHAPE0)[n] = n % 3 ? 0 : 0xFF;
+			break;
+		case COMBS:
+			table(COPIES)[n] = 0x33;
+			table(X_PLAYER0)[n] = n % 160;
+			table(SHAPE0)[n] = 0xAA;
+			table(X_PLAYER1)[n] = n * 2 % 160;
+			table(SHAPE1)[n] = 0xCC;
+			break;
+		case SCROLL:
+			table(PLAYFIELD)[n] = 0xE8 >> n % 8 | 0xE8 << (8 - n % 8);
+			break;
+		case BLINK:
+			table(SHAPE0)[n] = n & 8 ? 0xFF : 0;
+			table(SHAPE1)[n] = n & 2 ? 0xFF : 0;
+			table(X_PLAYER1)[n] = 120;
+			table(MISSILE_ON)[n] = n % 5 ? 2 : 0;
+			table(X_MISSILE)[n] = 30;
+			break;
+		case SCORE:
+			table(SHAPE0)[n] = n / 2 * 37;
+			table(SHAPE1)[n] = n / 7 * 91;
+			table(X_PLAYER1)[n] = 90;
+			break;
+		case FLASH:
+			if (n < 64)
+				table(BACKGROUND)[n] = n % 16 ? 0 : 0x0E;	/* one frame */
+			else if (n < 128)
+				table(BACKGROUND)[n] = n % 32 < 6 && odd ? 0x0E : 0;	/* six in turn */
+			else
+				table(BACKGROUND)[n] = n * 2;	/* another color every frame */
 			break;
 		case STRIPES:
 			table(PLAYFIELD)[n] = 0xCC >> n % 4 | 0xCC << (4 - n % 4);
@@ -539,14 +598,17 @@ static unsigned flicker(const struct record *r, int n)
 
 static void checks(const char *upstream, const char *core)
 {
-	static const char *const names[] = { "moving", "alternating", "alternating and moving", "hidden alternation", "sometimes", "stops",
-		"late", "three places", "same place, two shapes", "on and off", "missiles", "stripes" };
+	static const char *const names[CARTRIDGES] = { "moving", "alternating", "alternating and moving",
+		"hidden alternation", "sometimes", "stops", "late", "stages", "three places",
+		"same place, two shapes", "same place, on and off", "missiles", "thin bars that move",
+		"stripes that scroll", "playfield that scrolls", "blinking", "score", "flashes",
+		"missile in three places", "one frame in three" };
 	struct record *plain, *off, *a, *b;
 	struct glowing g;
 	int kind, speed, trails = 0;
 
 	puts("off is the core of upstream");
-	for (kind = MOVING; kind <= STRIPES; kind++) {
+	for (kind = MOVING; kind < CARTRIDGES; kind++) {
 		make_cartridge(kind);
 		plain = RUN(upstream, START("off"));
 		off = RUN(core, START("off"));
@@ -579,8 +641,30 @@ static void checks(const char *upstream, const char *core)
 		different(off, a, 0, FRAMES));
 	drop(a);
 	drop(off);
+	for (kind = COMBS; kind <= FLASH; kind++) {
+		make_cartridge(kind);
+		off = RUN(core, START("off"));
+		a = RUN(core, START("auto"));
+		check(!different(off, a, 0, FRAMES), "%s: auto is off (%u frames differ)", names[kind],
+			different(off, a, 0, FRAMES));
+		drop(a);
+		drop(off);
+	}
 
 	puts("a cartridge that alternates and is not in the table");
+	for (kind = THREE_PLACES; kind <= MISSILES; kind++) {
+		make_cartridge(kind);
+		off = RUN(core, START("off"));
+		a = RUN(core, START("auto"));
+		g = glowing(a, off, 60, 0, FRAMES);
+		/* the other player and the missile cross the first one until frame 22, and the count starts again */
+		check(!g.wrong && g.first > 0 && g.first < 40 && g.on == (unsigned)(FRAMES - g.first),
+			"%s: joined from frame %d to the end", names[kind], g.first);
+		check(same_game(off, a) == FRAMES && !memcmp(a->saved, off->saved, a->saved_size),
+			"%s: same states and sound as off", names[kind]);
+		drop(a);
+		drop(off);
+	}
 	make_cartridge(ALTERNATING);
 	off = RUN(core, START("off"));
 	plain = RUN(upstream, START("auto"));
@@ -666,10 +750,17 @@ static void checks(const char *upstream, const char *core)
 	off = RUN(core, START("off"));
 	a = RUN(core, START("auto"));
 	g = glowing(a, off, 60, 0, 128);
-	check(!g.wrong && g.last > 64 && g.last < 78, "alternation ends at frame 64, the trails at %d", g.last);
+	check(!g.wrong && g.last > 118 && g.last < 127, "alternation ends at frame 64, the trails a second later (%d)", g.last);
 	printf("note it goes off over objects that move: a color jumps by %u of 255\n", g.step);
 	g = glowing(a, off, 60, 128, FRAMES);
 	check(!g.wrong && g.first > 128 && g.first < 143, "back at frame 128, found at %d", g.first);
+	drop(a);
+	drop(off);
+	make_cartridge(STAGES);
+	off = RUN(core, START("off"));
+	a = RUN(core, START("auto"));
+	g = glowing(a, off, 60, 0, FRAMES);
+	check(!g.wrong && g.first < 15 && g.on == (unsigned)(FRAMES - g.first), "half a second without alternation does not turn it off");
 	drop(a);
 	drop(off);
 	make_cartridge(STOPS);
@@ -711,7 +802,7 @@ static void checks(const char *upstream, const char *core)
 	drop(off);
 
 	puts("notes: what the detection sees (not checks)");
-	for (kind = THREE_PLACES; kind <= STRIPES; kind++) {
+	for (kind = THREE_MISSILES; kind <= ONE_IN_THREE; kind++) {
 		make_cartridge(kind);
 		off = RUN(core, START("off"));
 		a = RUN(core, START("auto"));
@@ -720,6 +811,24 @@ static void checks(const char *upstream, const char *core)
 		drop(a);
 		drop(off);
 	}
+	printf("note a player drawn every other frame that moves, half pixels a frame: joined at");
+	for (speed = 0; speed < 8; speed++) {
+		int n;
+
+		make_speed(0);
+		for (n = 0; n < 256; n++) {
+			table(X_PLAYER0)[n] = 20 + n * speed / 2 % 120;
+			table(SHAPE0)[n] = n & 1 ? 0xFF : 0;
+		}
+		off = RUN(core, START("off"));
+		a = RUN(core, START("auto"));
+		g = glowing(a, off, 60, 0, FRAMES);
+		if (g.on)
+			printf(" %d", speed);
+		drop(a);
+		drop(off);
+	}
+	putchar('\n');
 	printf("note one object, speeds with a trail (pixels a frame):");
 	for (speed = 1; speed < 80; speed++) {
 		make_speed(speed);
@@ -758,7 +867,7 @@ int main(int argc, char **argv)
 
 		phosphor = argv[3];
 		blend = "60";
-		make_cartridge(strcmp(argv[4], "moving") ? ALTERNATING : MOVING);
+		make_cartridge(!strcmp(argv[4], "moving") ? MOVING : !strcmp(argv[4], "flashing") ? FLASH : ALTERNATING);
 		start(&c, argv[2]);
 		for (n = 0; n < 300; n++)
 			c.run();
