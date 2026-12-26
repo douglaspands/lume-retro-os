@@ -42,7 +42,7 @@ Janelas de aparelho:
 
 - [x] 1.1 Fotos dos três modos em CPS2, GBA, SNES e WonderSwan, na ampliação real da tela, e a escolha do usuário dos padrões por sistema. Verificação: a escolha está na D5 e as fotos foram apagadas.
 - [ ] 1.2 Shader Nítido nas duas formas da D3, em GLSL ES 2.0, com crédito e licença se partir de um existente. Verificação: teste no PC compara a saída com a imagem calculada (erro de no máximo 2 níveis por cor), a ampliação de 2x sai igual à do Desligado, e as duas formas compilam no compilador das duas GPUs que o projeto já usa.
-- [ ] 1.3 Linha Suavizar no protótipo, em 640x480, nas opções do console e do jogo, em inglês, português e espanhol. Verificação: o usuário aprovou a imagem do protótipo.
+- [x] 1.3 Linha Suavizar no protótipo, em 640x480, nas opções do console e do jogo, em inglês, português e espanhol. Verificação: o usuário aprovou a imagem do protótipo.
 
 ## 2. Launcher
 
