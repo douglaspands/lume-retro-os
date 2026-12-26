@@ -243,6 +243,42 @@ A só no joystick) e `keyboard` (a direção e o A só nas teclas, e o B no Grap
 | Analógico direito: cima, baixo, esquerda, direita | 7, 8, 9, 0 |
 | L3, R3 | botões 3 e 4 do Super Action Controller |
 
+**Mapa de teclas por jogo** (`msx-core` D11, `0011-lume-key-map.patch`), no MSX, no MSX2 e no ColecoVision. O
+core decide botão a botão, da camada mais forte para a mais fraca:
+
+| Camada | Arquivo | Lida |
+|---|---|---|
+| escolha do usuário | `/storage/system/lume/keys/<código>.keys` | ao abrir e, com o jogo aberto, quando muda, aparece ou some (olhada uma vez por segundo) |
+| tabela do cartão | `/storage/system/lume/keys/table.txt` | ao abrir o jogo |
+| tabela da imagem | `/usr/share/lume/bluemsx-keys.txt` | ao abrir o jogo |
+| padrão do sistema | as tabelas de botões acima | — |
+
+Nenhum arquivo é obrigatório; sem eles nada muda. Nos testes, `LUME_KEYS_DIR`, `LUME_KEYS_CARD_TABLE` e
+`LUME_KEYS_TABLE` trocam os três caminhos.
+
+- **Código do jogo:** CRC-32 dos bytes em 8 dígitos hexadecimais minúsculos, `-` e o tamanho em bytes
+  (`cbf43926-9`), o mesmo de `content_id` no `lume-core`. Renomear ou mover o jogo não muda o código. Num
+  `.m3u` de um disco, é o do disco; com mais de um, 16 dígitos (FNV-1a dos códigos, na ordem).
+  **O `.7z` difere:** o `lume-core` conta os bytes do pacote, e o core, os do jogo que o RetroArch extraiu. Um
+  `.zip` cujo primeiro jogo tem uma extensão que o core abre e o sistema não lista também pode diferir.
+- **Arquivo do usuário:** um `botão = tecla` por linha, só os trocados; `#` começa um comentário. Troque o
+  arquivo por renomeação, para o core nunca ler um pela metade.
+- **Tabelas:** as mesmas linhas sob `[<código>]` ou `[sha1:<40 dígitos hexadecimais minúsculos>]`, mais
+  `profile = both|joystick|keyboard`, opcional. Seções em linhas seguidas (pode haver comentário entre elas)
+  dividem as linhas que vêm depois; **uma linha vazia encerra o grupo**. Uma seção sem linhas não muda nada: a
+  camada de baixo vale. Um `.m3u` de mais de um disco não tem SHA-1.
+- **Botões:** `a b x y start l1 r1 l2 r2 l3 r3`; no ColecoVision também `select rs_up rs_down rs_left
+  rs_right` (`rs`: analógico direito). A direção não muda, nem o Select do MSX, que abre o teclado.
+- **Teclas do MSX:** `none joy1 joy2 joy1+space`, `f1`-`f5`, `0`-`9`, `a`-`z`, `up down left right space enter
+  esc tab stop select home ins del bs shift ctrl graph code caps`, `minus equals backslash lbracket rbracket
+  semicolon quote backquote comma period slash accent` (pelo lugar no teclado internacional), o teclado
+  numérico `num0`-`num9 nummul numadd numdiv numsub numcomma numperiod` e, só dos japoneses, `torikeshi jikkou`.
+- **Teclas do ColecoVision:** `none`, `0`-`9`, `star` (`*`), `hash` (`#`), `fire1`-`fire4`.
+- **Perfil:** `joystick` ou `keyboard` na opção `bluemsx_lume_pad` vence o da tabela; com `both`, vale o da tabela.
+- **Segundo controle no mesmo console:** no ColecoVision usa o mesmo mapa; no MSX continua só o joystick da porta 2.
+- **Erros:** uma linha ruim é ignorada, com uma linha no log (`[bluemsx] keys: ...`, até 8 por arquivo). Um
+  arquivo ilegível, ou um do usuário com mais de 64 KB, conta como ausente.
+
 - **WonderSwan** (`wonderswan-core`; pedido do usuário, 2026-12-26): `wonderswan` ("WonderSwan",
   `WS`; `.ws`, `.wsc`, `.zip`, `.7z`), um sistema só para o WonderSwan e o WonderSwan Color, nos
   dois consoles, sem `screen_aspect` (é um portátil). Core `mednafen_wswan_lume`, do aport local
