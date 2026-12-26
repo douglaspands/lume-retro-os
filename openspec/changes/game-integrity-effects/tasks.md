@@ -13,7 +13,7 @@ não divide a janela com as provas dele.
 | Nó | Depende de | Recursos | Executor | Modelo | Onda |
 |---|---|---|---|---|---|
 | 1.1 | — | — | AG | opus | 1 |
-| 1.2 | 1.1 | — | AG | opus (a aprovar) | 2 |
+| 1.2 | 1.1 | — | AG | opus | 2 |
 | 2.1 | — | — | AG | sonnet | 1 |
 | 2.2 | — | — | AG | opus | 1 |
 | 2.3 | 1.1, 2.1 | — | AG | opus | 2 |
@@ -41,7 +41,7 @@ Caminho crítico: 1.1 → 2.3 → 3.1 → 3.2 → 3.3 → 4.2.
 Ondas:
 - 1: 1.1, 2.1 e 2.2 em paralelo (só PC).
 - 2: 2.3; a 4.1 pode ser respondida enquanto isso.
-- 2 também: 1.2, quando o modelo for aprovado.
+- 2 também: 1.2 (modelo aprovado pelo usuário em 2026-12-26).
 - 3 a 6: 3.1, 3.2, 3.3 e 4.2, um de cada vez; a 2.4 em paralelo com a 3.1 e a 3.2.
 
 A 2.1 e a 2.3 mexem no mesmo core (`genesis-plus-gx`): patches separados, e a 2.3 parte do resultado da 2.1.
