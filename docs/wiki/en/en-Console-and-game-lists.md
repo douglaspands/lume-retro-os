@@ -41,7 +41,7 @@ Covers and names come from the EmulationStation lists (`gamelist.xml` and each c
 
 ![Console options](images/en/console-options.png)
 
-- **Emulator**, **Aspect**, **Shader** and **Performance**: ◀ ▶ change the value. They hold for every game of the console that has no choice of its own.
+- **Emulator**, **Aspect**, **Smoothing**, **Shader** and **Performance**: ◀ ▶ change the value. They hold for every game of the console that has no choice of its own.
 - **Clear game options**: erases the choices made game by game on this console (the number says how many games have one).
 
 Who wins is always: **the game**, then **the console**, then **Lume's default**.

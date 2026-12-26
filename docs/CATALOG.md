@@ -97,6 +97,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `romset` | texto ou `null` | `null` nos sistemas comuns; nos de arcade, o romset que o core padrão aceita (o `LEIA-ME.txt` o imprime) |
 | `scan_depth` | inteiro de 0 a 8, **opcional** | quantos níveis de subpasta o indexador entra abaixo de `roms/<id>/` (0 = só a própria pasta); sem o campo, 8. Só o `ports` usa `0`: os `.sh` auxiliares de cada port e a pasta `PortMaster/` não viram jogos |
 | `screen_aspect` | texto `"L:A"` (1 a 100), **opcional** | formato da tela do console, usado para desenhar as imagens que o core grava no tamanho cru (a imagem do save state: 160x228 no Atari 2600); `"4:3"` nos consoles de TV (inclui o `n64`); sem o campo, a imagem mantém o formato do arquivo: portáteis (pixel quadrado, inclui o `psp`), `love`, `ports` e os sistemas de arcade (`arcade`, `cps1` a `cps3`, `neogeo`), porque um jogo vertical não cabe num 4:3 fixo e o arcade horizontal (320x224) fica perto de 4:3 |
+| `smooth` | `off`, `sharp` ou `soft`, **opcional** | o padrão de fábrica da suavização da imagem na ampliação para a tela (`picture-smoothing` D5); sem o campo, `off`. `off` deixa os pontos como estão, `sharp` (Nítido) mistura só a emenda entre dois pontos e `soft` (Suave) é o bilinear da GPU. Hoje `sharp` em `cps1`, `cps2`, `snes`, `gba` e `wonderswan`, e `soft` no `doom`. A escolha do jogo vence a do console, que vence a do catálogo (campo `smooth` em `ROMS/system/lume/systems/<id>.toml` e `games/<id>.toml`). Um valor inválido recusa o catálogo |
 
 Regras:
 

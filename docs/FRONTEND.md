@@ -106,7 +106,8 @@ dentro de um jogo.
 Com `FRONTEND="retroarch"`, o boot cai direto no menu do RetroArch, como antes do launcher. O
 item "Desligar" do menu desliga o console (com confirmação). O mesmo script
 (`frontends/retroarch`) é o runner `retroarch` do launcher: ele grava as chaves fixas antes de
-cada execução e, quando o launcher pede, as chaves de uma execução só (aspecto, slot).
+cada execução e, quando o launcher pede, as chaves de uma execução só (aspecto,
+suavização, slot).
 
 Padrões de fábrica em cartões existentes (`game-experience-tuning`, D3): o RetroArch grava
 todas as chaves no `retroarch.cfg` ao sair (e todas as opções do core no `.opt` dele), então

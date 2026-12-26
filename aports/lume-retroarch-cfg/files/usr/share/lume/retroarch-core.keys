@@ -44,11 +44,3 @@ lock content_show_playlist_tabs=false
 # other system (psp-n64-portmaster 10.6). It was off from 2026-11-18 for a crash right after a
 # resolution change (exit 139, GA36), which came back with it off: the thread was not the cause.
 # With it on the GA36 shows 55 frames of its ~55.7 Hz panel instead of 50 to 53.
-
-# Doom (doom-core, the user's request of 2026-12-14): the bilinear filter of the GPU on the
-# picture, to soften the texture squares at no CPU cost. The engine's own texture filter
-# (filter_wall and filter_floor linear) pinned the GA36 at 1200 MHz, 58 fps mean and 53 at
-# worst, and the sound suffered.
-prboom video_smooth=true
-prboom_lume video_smooth=true
-prboom_lto_lume video_smooth=true

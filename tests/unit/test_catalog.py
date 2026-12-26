@@ -508,6 +508,26 @@ def test_screen_aspect_on_the_tv_consoles_and_validated():
         assert any(e.startswith(f"{sid}:") and "screen_aspect" in e for e in errs)
 
 
+def test_smoothing_defaults_of_the_systems():
+    # picture-smoothing D5: chosen by the user from the pictures; absent = off
+    assert {s["id"]: s["smooth"] for s in CAT["systems"] if "smooth" in s} == {
+        "cps1": "sharp", "cps2": "sharp", "snes": "sharp", "gba": "sharp", "wonderswan": "sharp",
+        "doom": "soft"}
+
+
+def test_smoothing_valid_absent_and_invalid():
+    cat = copy.deepcopy(CAT)
+    nes = next(s for s in cat["systems"] if s["id"] == "nes")
+    assert "smooth" not in nes and catalog.validate(cat) == []
+    for good in ("off", "sharp", "soft"):
+        nes["smooth"] = good
+        assert catalog.validate(cat) == []
+    for bad in ("blurry", "Sharp", "", True, None, ["sharp"], {}):
+        nes["smooth"] = bad
+        errs = catalog.validate(cat)
+        assert any(e.startswith("nes:") and "smooth" in e for e in errs), bad
+
+
 def test_validator_romset_must_be_null_or_text():
     bad = copy.deepcopy(CAT)
     next(s for s in bad["systems"] if s["id"] == "nes")["romset"] = ""

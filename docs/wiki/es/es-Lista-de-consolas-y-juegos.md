@@ -41,7 +41,7 @@ Las carátulas y los nombres vienen de las listas de EmulationStation (`gamelist
 
 ![Opciones de la consola](images/es/console-options.png)
 
-- **Emulador**, **Aspecto**, **Shader** y **Rendimiento**: ◀ ▶ cambian el valor. Valen para todo juego de la consola que no tenga elección propia.
+- **Emulador**, **Aspecto**, **Suavizado**, **Shader** y **Rendimiento**: ◀ ▶ cambian el valor. Valen para todo juego de la consola que no tenga elección propia.
 - **Borrar opciones de juegos**: borra las elecciones hechas juego a juego en esta consola (el número dice cuántos juegos tienen alguna).
 
 El orden de quién vale es siempre: **el juego**, luego **la consola**, luego **el valor de Lume**.
