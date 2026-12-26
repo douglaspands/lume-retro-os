@@ -1,0 +1,478 @@
+diff --git a/libretro.c b/libretro.c
+index 19273c6c..d34a8a1a 100644
+--- a/libretro.c
++++ b/libretro.c
+@@ -55,15 +55,33 @@ typedef enum
+ {
+    DISPLAY_ROTATION_MANUAL = 0,
+    DISPLAY_ROTATION_PORTRAIT,
+-   DISPLAY_ROTATION_LANDSCAPE
++   DISPLAY_ROTATION_LANDSCAPE,
++   DISPLAY_ROTATION_AUTO
+ } retro_display_rotation_t;
+ 
+-static retro_display_rotation_t retro_display_rotation = DISPLAY_ROTATION_MANUAL;
++static retro_display_rotation_t retro_display_rotation = DISPLAY_ROTATION_AUTO;
+ 
+-static bool rotate_tall               = false;
+-static bool select_pressed_last_frame = false;
++static bool rotate_tall               = false; /* What is shown */
+ static bool hw_rotate_enabled         = false;
+ 
++/* Lume: where the orientation comes from. lume_rotation_update() decides once
++ * per retro_run, so a loaded state only has to change these. */
++static bool lume_footer_tall = false; /* Declared by the cartridge */
++static bool lume_auto_tall   = false; /* The footer, then the icons of the game */
++static bool lume_kept_tall   = false; /* Shown last, or by a state just loaded */
++static bool lume_by_hand     = false; /* Rotated with Select: the game has no say */
++
++/* Select rotates when it is let go, if no other button was down with it */
++static enum
++{
++   LUME_SELECT_UP = 0,
++   LUME_SELECT_ALONE,
++   LUME_SELECT_USED
++} lume_select = LUME_SELECT_UP;
++
++/* The descriptions the frontend has: 0 landscape, 1 portrait, -1 none */
++static int lume_described = -1;
++
+ static unsigned rotate_joymap = 0;
+ 
+ /* Frame storage for when the frontend does not lend a framebuffer */
+@@ -681,6 +699,8 @@ static bool Load(const uint8_t *data, size_t size, bool persistent)
+       header[i]     = (offset < size) ? data[offset] : 0;
+    }
+ 
++   lume_footer_tall = header[6] & 0x01;
++
+    /* Detective Conan: WS cpu is using cache/pipeline or
+     * there's protected ROM bank where pointing CS */
+    patch_entry = (header[8] | (header[9] << 8)) == 0x8de1
+@@ -884,6 +904,32 @@ int StateAction(StateMem *sm, int load, int data_only)
+       }
+    }
+ 
++   /* Lume: the orientation. The upstream core skips this section, and a state
++    * without it leaves the orientation as it is. */
++   {
++      uint8 tall      = lume_kept_tall;
++      uint8 auto_tall = lume_auto_tall;
++      uint8 by_hand   = lume_by_hand;
++
++      SFORMAT LumeRegs[] =
++      {
++         SFVARN(tall, "Tall"),
++         SFVARN(auto_tall, "AutoTall"),
++         SFVARN(by_hand, "ByHand"),
++         { 0, 0, 0, 0 }
++      };
++
++      if(!MDFNSS_StateAction(sm, load, data_only, LumeRegs, "LUMEROT", true))
++         return 0;
++
++      if(load)
++      {
++         lume_kept_tall = tall != 0;
++         lume_auto_tall = auto_tall != 0;
++         lume_by_hand   = by_hand != 0;
++      }
++   }
++
+    return 1;
+ }
+ 
+@@ -895,6 +941,7 @@ static void DoSimpleCommand(int cmd)
+       case MDFN_MSC_RESET:
+          lrav_reset();
+          Reset();
++         lume_auto_tall = lume_footer_tall; /* As when the game was opened */
+          break;
+    }
+ }
+@@ -975,8 +1022,92 @@ static void rotate_display(void)
+    }
+ }
+ 
++static bool lume_joymap_tall(void)
++{
++   return (rotate_joymap == 2) ? rotate_tall : (rotate_joymap != 0);
++}
++
++/* The buttons by what they do in the current orientation, with the directions
++ * as the player sees them. Frontends keep the strings. */
++static void lume_describe_buttons(void)
++{
++#define LUME_PAD(id, text) { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_##id, text }
++#define LUME_STICK(axis, text) { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_##axis, text }
++   static const struct retro_input_descriptor desc[2][16] = {
++      {
++         LUME_PAD(LEFT,   "X Cursor Left"),
++         LUME_PAD(UP,     "X Cursor Up"),
++         LUME_PAD(DOWN,   "X Cursor Down"),
++         LUME_PAD(RIGHT,  "X Cursor Right"),
++         LUME_PAD(L,      "Y Cursor Left"),
++         LUME_PAD(R2,     "Y Cursor Up"),
++         LUME_PAD(L2,     "Y Cursor Down"),
++         LUME_PAD(R,      "Y Cursor Right"),
++         LUME_PAD(A,      "A"),
++         LUME_PAD(B,      "B"),
++         LUME_PAD(START,  "Start"),
++         LUME_PAD(SELECT, "Rotate Screen"),
++         LUME_STICK(X,    "Y Cursor Left/Right"),
++         LUME_STICK(Y,    "Y Cursor Up/Down"),
++         { 0 },
++      },
++      {
++         LUME_PAD(LEFT,   "Y Cursor Left"),
++         LUME_PAD(UP,     "Y Cursor Up"),
++         LUME_PAD(DOWN,   "Y Cursor Down"),
++         LUME_PAD(RIGHT,  "Y Cursor Right"),
++         LUME_PAD(Y,      "X Cursor Left"),
++         LUME_PAD(X,      "X Cursor Up"),
++         LUME_PAD(B,      "X Cursor Down"),
++         LUME_PAD(A,      "X Cursor Right"),
++         LUME_PAD(L,      "A"),
++         LUME_PAD(R,      "B"),
++         LUME_PAD(START,  "Start"),
++         LUME_PAD(SELECT, "Rotate Screen"),
++         LUME_STICK(X,    "X Cursor Left/Right"),
++         LUME_STICK(Y,    "X Cursor Up/Down"),
++         { 0 },
++      }
++   };
++#undef LUME_PAD
++#undef LUME_STICK
++   int tall = lume_joymap_tall() ? 1 : 0;
++
++   if (tall == lume_described)
++      return;
++   lume_described = tall;
++   environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void*)desc[tall]);
++}
++
++/* Puts the screen and the buttons in the orientation of the moment. Only
++ * between frames: the next one has to be drawn the right way round. */
++static void lume_rotation_update(void)
++{
++   uint8 icons = WSwan_GfxIcons();
++   bool tall   = lume_kept_tall;
++
++   if (icons & (WSWAN_ICON_VERTICAL | WSWAN_ICON_HORIZONTAL))
++      lume_auto_tall = !(icons & WSWAN_ICON_HORIZONTAL);
++
++   if (retro_display_rotation == DISPLAY_ROTATION_PORTRAIT)
++      tall = true;
++   else if (retro_display_rotation == DISPLAY_ROTATION_LANDSCAPE)
++      tall = false;
++   else if (retro_display_rotation == DISPLAY_ROTATION_AUTO && !lume_by_hand)
++      tall = lume_auto_tall;
++
++   lume_kept_tall = tall;
++   if (tall != rotate_tall)
++   {
++      rotate_tall = tall;
++      rotate_display();
++   }
++   lume_describe_buttons();
++}
++
+ static void check_variables(int startup)
+ {
++   retro_display_rotation_t prev_display_rotation = retro_display_rotation;
+    struct retro_variable var = {0};
+    uint32 prev_mono_pal_start;
+    uint32 prev_mono_pal_end;
+@@ -1070,7 +1201,7 @@ static void check_variables(int startup)
+    var.key = "wswan_rotate_display",
+    var.value = NULL;
+ 
+-   retro_display_rotation = DISPLAY_ROTATION_MANUAL;
++   retro_display_rotation = DISPLAY_ROTATION_AUTO;
+ 
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+    {
+@@ -1078,27 +1209,15 @@ static void check_variables(int startup)
+          retro_display_rotation = DISPLAY_ROTATION_PORTRAIT;
+       else if (!strcmp(var.value, "landscape"))
+          retro_display_rotation = DISPLAY_ROTATION_LANDSCAPE;
++      else if (!strcmp(var.value, "manual"))
++         retro_display_rotation = DISPLAY_ROTATION_MANUAL;
+    }
+ 
+-   switch (retro_display_rotation)
+-   {
+-      case DISPLAY_ROTATION_PORTRAIT:
+-         if (!rotate_tall)
+-         {
+-            rotate_tall = true;
+-            rotate_display();
+-         }
+-         break;
+-      case DISPLAY_ROTATION_LANDSCAPE:
+-         if (rotate_tall)
+-         {
+-            rotate_tall = false;
+-            rotate_display();
+-         }
+-         break;
+-      default:
+-         break;
+-   }
++   /* Lume: lume_rotation_update() applies it. Choosing 'auto' with a game
++    * open gives the orientation back to the game. */
++   if (retro_display_rotation == DISPLAY_ROTATION_AUTO &&
++       prev_display_rotation != DISPLAY_ROTATION_AUTO)
++      lume_by_hand = false;
+ 
+    var.key = "wswan_rotate_keymap",
+    var.value = NULL;
+@@ -1283,31 +1402,12 @@ bool retro_load_game(const struct retro_game_info *info)
+    bool persistent = false;
+    const unsigned rot_angle = 0;
+ 
+-   struct retro_input_descriptor desc[] = {
+-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT, "X Cursor Left" },
+-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP, "X Cursor Up" },
+-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN, "X Cursor Down" },
+-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT, "X Cursor Right" },
+-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "Y Cursor Left" },
+-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2, "Y Cursor Up" },
+-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2, "Y Cursor Down" },
+-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "Y Cursor Right" },
+-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "A" },
+-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B, "B" },
+-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START, "Start" },
+-      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "Rotate screen + active D-Pad" },
+-
+-      { 0 },
+-   };
+-
+    if (!info)
+       return false;
+ 
+    rom_data = (const uint8_t*)info->data;
+    rom_len  = info->size;
+ 
+-   environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, desc);
+-
+    if (environ_cb(RETRO_ENVIRONMENT_GET_GAME_INFO_EXT, &info_ext) &&
+        info_ext && info_ext->persistent_data && info_ext->data)
+    {
+@@ -1342,10 +1442,16 @@ bool retro_load_game(const struct retro_game_info *info)
+    hw_rotate_enabled = environ_cb(RETRO_ENVIRONMENT_SET_ROTATION, (void*)&rot_angle);
+ 
+    rotate_tall = false;
+-   select_pressed_last_frame = false;
+    rotate_joymap = 0;
+ 
++   lume_auto_tall = lume_footer_tall;
++   lume_kept_tall = false;
++   lume_by_hand   = false;
++   lume_select    = LUME_SELECT_USED; /* Held since before the game: not for it */
++   lume_described = -1;
++
+    check_variables(false);
++   lume_rotation_update();
+    /* The frontend has yet to ask for the timing this may have changed */
+    update_video = false;
+ 
+@@ -1372,6 +1478,21 @@ void retro_unload_game(void)
+    frame_buf_free();
+ }
+ 
++/* Half way, as RetroArch does for a stick that drives the d-pad */
++#define LUME_STICK_THRESHOLD 0x4000
++
++/* A stick as the four buttons of a cursor: up, right, down, left from bit 0 */
++static unsigned lume_stick(unsigned index)
++{
++   int x = input_state_cb(0, RETRO_DEVICE_ANALOG, index, RETRO_DEVICE_ID_ANALOG_X);
++   int y = input_state_cb(0, RETRO_DEVICE_ANALOG, index, RETRO_DEVICE_ID_ANALOG_Y);
++
++   return (y < -LUME_STICK_THRESHOLD ? 1 : 0)
++        | (x >  LUME_STICK_THRESHOLD ? 2 : 0)
++        | (y >  LUME_STICK_THRESHOLD ? 4 : 0)
++        | (x < -LUME_STICK_THRESHOLD ? 8 : 0);
++}
++
+ static void update_input(void)
+ {
+    static unsigned map[2][11] = {
+@@ -1404,7 +1525,7 @@ static void update_input(void)
+    };
+    unsigned i;
+    int16_t bitmask = 0;
+-   bool select_button;
++   unsigned stick;
+    bool joymap;
+ #ifdef MSB_FIRST
+    union {
+@@ -1423,21 +1544,43 @@ static void update_input(void)
+          bitmask |= input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, i) ? 1 << i : 0;
+    }
+ 
+-   select_button = bitmask & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT);
+-   if ((retro_display_rotation == DISPLAY_ROTATION_MANUAL) &&
+-       select_button &&
+-       !select_pressed_last_frame)
++   if (bitmask & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT))
+    {
+-      rotate_tall = !rotate_tall;
+-      rotate_display();
++      if (bitmask & ~(1 << RETRO_DEVICE_ID_JOYPAD_SELECT))
++         lume_select = LUME_SELECT_USED;
++      else if (lume_select == LUME_SELECT_UP)
++         lume_select = LUME_SELECT_ALONE;
++   }
++   else
++   {
++      if (lume_select == LUME_SELECT_ALONE &&
++          (retro_display_rotation == DISPLAY_ROTATION_AUTO ||
++           retro_display_rotation == DISPLAY_ROTATION_MANUAL))
++      {
++         lume_kept_tall = !rotate_tall;
++         lume_by_hand   = true;
++         lume_rotation_update();
++      }
++      lume_select = LUME_SELECT_UP;
+    }
+-   select_pressed_last_frame = select_button;
+ 
+-   joymap = (rotate_joymap == 2) ? rotate_tall : (rotate_joymap ? true : false);
++   joymap = lume_joymap_tall();
+ 
+    for (i = 0; i < MAX_BUTTONS; i++)
+       input_buf |= map[joymap][i] != -1u && ((1 << map[joymap][i]) & bitmask) ? (1 << i) : 0;
+ 
++   /* The right stick is the cursor that the d-pad is not. RetroArch stops
++    * turning the left stick into the d-pad once a core reads a stick, so that
++    * is done here. In portrait the Y cursor is a quarter turn ahead: its
++    * first button, up in landscape, is left there; so is the X cursor's. */
++   for (i = 0; i < 2; i++)
++   {
++      stick = lume_stick(i ? RETRO_DEVICE_INDEX_ANALOG_RIGHT : RETRO_DEVICE_INDEX_ANALOG_LEFT);
++      if (joymap)
++         stick = ((stick << 1) | (stick >> 3)) & 0x0F;
++      input_buf |= stick << ((i != 0) != joymap ? 4 : 0);
++   }
++
+ #ifdef MSB_FIRST
+    u.s = input_buf;
+    input_buf = u.b[0] | u.b[1] << 8;
+@@ -1460,6 +1603,7 @@ void retro_run(void)
+ 
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
+       check_variables(false);
++   lume_rotation_update();
+    update_sample_rate = update_audio;
+ 
+    input_poll_cb();
+diff --git a/libretro_core_options.h b/libretro_core_options.h
+index e998609f..bc77e9db 100644
+--- a/libretro_core_options.h
++++ b/libretro_core_options.h
+@@ -306,16 +306,17 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+       "wswan_rotate_display",
+       "Display Rotation",
+       NULL,
+-      "Choose the orientation of the console screen. 'Portrait' can be used to achieve the correct layout of portrait oriented games on a conventional (landscape) display. 'Manual' enables rotation via the controller (default button: SELECT).",
++      "Choose the orientation of the console screen. 'Auto' follows the game: what the cartridge declares and the orientation icons it lights. 'Portrait' can be used to achieve the correct layout of portrait oriented games on a conventional (landscape) display. 'Manual' starts in landscape. 'Auto' and 'Manual' enable rotation via the controller (default button: SELECT).",
+       NULL,
+       NULL,
+       {
++         { "auto",      "Auto" },
+          { "manual",    "Manual" },
+          { "landscape", "Landscape" },
+          { "portrait",  "Portrait" },
+          { NULL, NULL },
+       },
+-      "manual",
++      "auto",
+    },
+    {
+       "wswan_rotate_keymap",
+diff --git a/libretro_core_options_intl.h b/libretro_core_options_intl.h
+index 8904e67f..7a2455ae 100644
+--- a/libretro_core_options_intl.h
++++ b/libretro_core_options_intl.h
+@@ -3095,7 +3095,7 @@ struct retro_core_options_v2 options_eo = {
+ /* RETRO_LANGUAGE_ES */
+ 
+ #define WSWAN_ROTATE_DISPLAY_LABEL_ES "Rotación de imagen"
+-#define WSWAN_ROTATE_DISPLAY_INFO_0_ES "Selecciona la orientación de la pantalla de la consola. «Vertical» ofrece la distribución correcta para los juegos con orientación vertical en una pantalla convencional. «Selección manual» permite rotar la pantalla con un botón del mando (botón predeterminado: SELECT)."
++#define WSWAN_ROTATE_DISPLAY_INFO_0_ES "Selecciona la orientación de la pantalla de la consola. «Selección automática» sigue al juego: lo que declara el cartucho y los iconos de orientación que enciende. «Vertical» ofrece la distribución correcta para los juegos con orientación vertical en una pantalla convencional. «Selección manual» empieza en horizontal. Las opciones automática y manual permiten rotar la pantalla con un botón del mando (botón predeterminado: SELECT)."
+ #define OPTION_VAL_MANUAL_ES "Selección manual"
+ #define OPTION_VAL_LANDSCAPE_ES "Horizontal"
+ #define OPTION_VAL_PORTRAIT_ES "Vertical"
+@@ -3158,12 +3158,13 @@ struct retro_core_option_v2_definition option_defs_es[] = {
+       NULL,
+       NULL,
+       {
++         { "auto",      OPTION_VAL_AUTO_ES },
+          { "manual",    OPTION_VAL_MANUAL_ES },
+          { "landscape", OPTION_VAL_LANDSCAPE_ES },
+          { "portrait",  OPTION_VAL_PORTRAIT_ES },
+          { NULL, NULL },
+       },
+-      "manual",
++      "auto",
+    },
+    {
+       "wswan_rotate_keymap",
+@@ -6855,7 +6856,7 @@ struct retro_core_options_v2 options_pl = {
+ /* RETRO_LANGUAGE_PT_BR */
+ 
+ #define WSWAN_ROTATE_DISPLAY_LABEL_PT_BR "Rotação de tela"
+-#define WSWAN_ROTATE_DISPLAY_INFO_0_PT_BR "Seleciona a orientação da tela do console. \"Modo retrato\" pode ser usado para assegurar o layout correto de jogos voltados a modo retrato em uma exibição tradicional (modo paisagem). \"Manual\" ativa a rotação via controle (botão padrão: SELECT)."
++#define WSWAN_ROTATE_DISPLAY_INFO_0_PT_BR "Seleciona a orientação da tela do console. \"Automática\" segue o jogo: o que o cartucho declara e os ícones de orientação que ele acende. \"Modo retrato\" pode ser usado para assegurar o layout correto de jogos voltados a modo retrato em uma exibição tradicional (modo paisagem). \"Manual\" começa em modo paisagem. \"Automática\" e \"Manual\" ativam a rotação via controle (botão padrão: SELECT)."
+ #define OPTION_VAL_MANUAL_PT_BR NULL
+ #define OPTION_VAL_LANDSCAPE_PT_BR "Modo paisagem"
+ #define OPTION_VAL_PORTRAIT_PT_BR "Modo retrato"
+@@ -6918,12 +6919,13 @@ struct retro_core_option_v2_definition option_defs_pt_br[] = {
+       NULL,
+       NULL,
+       {
++         { "auto",      OPTION_VAL_AUTO_PT_BR },
+          { "manual",    OPTION_VAL_MANUAL_PT_BR },
+          { "landscape", OPTION_VAL_LANDSCAPE_PT_BR },
+          { "portrait",  OPTION_VAL_PORTRAIT_PT_BR },
+          { NULL, NULL },
+       },
+-      "manual",
++      "auto",
+    },
+    {
+       "wswan_rotate_keymap",
+diff --git a/mednafen/wswan/gfx.c b/mednafen/wswan/gfx.c
+index b5345591..c334f642 100644
+--- a/mednafen/wswan/gfx.c
++++ b/mednafen/wswan/gfx.c
+@@ -607,6 +607,11 @@ void wsRedrawFrame(void)
+    NextLine = 0;
+ }
+ 
++uint8 WSwan_GfxIcons(void)
++{
++   return LCDIcons;
++}
++
+ /* Counts down and returns whether it reached 0. control has bit 0 set to keep
+  * the count, without which a timer at 1 fires every time, and bit 1 to start
+  * over. */
+diff --git a/mednafen/wswan/gfx.h b/mednafen/wswan/gfx.h
+index 69b43853..22c3ff2c 100644
+--- a/mednafen/wswan/gfx.h
++++ b/mednafen/wswan/gfx.h
+@@ -18,6 +18,11 @@ bool wsAtFrameStart(void);
+ /* Draws the frame in progress again from its first line */
+ void wsRedrawFrame(void);
+ 
++/* Lume: the icons next to the screen that the game lights (port 15) */
++#define WSWAN_ICON_VERTICAL   0x02
++#define WSWAN_ICON_HORIZONTAL 0x04
++uint8 WSwan_GfxIcons(void);
++
+ void WSwan_SetMonoPalette(int depth, uint32 mono_start, uint32 mono_end);
+ 
+ void WSwan_SetPixelFormat(int depth, uint32 mono_start, uint32 mono_end);
