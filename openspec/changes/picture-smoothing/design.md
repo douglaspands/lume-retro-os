@@ -52,8 +52,8 @@ Com um shader na linha Shader, o Nítido não é aplicado: dois shaders ao mesmo
 usuário escolheu. O Desligado e o Suave continuam valendo para a última ampliação.
 
 ### D5. Padrão de fábrica no catálogo
-Campo `smooth` por sistema em `systems.json`; ausente quer dizer `off`. A proposta que vai às fotos é `sharp` em
-CPS1, CPS2, SNES, GBA e WonderSwan, `soft` no Doom (como hoje) e `off` no resto. O sistema `arcade` mistura
+Campo `smooth` por sistema em `systems.json`; ausente quer dizer `off`. O usuário escolheu pelas fotos
+(2026-12-26): `sharp` em `cps1`, `cps2`, `snes`, `gba` e `wonderswan`; `soft` no `doom` (como hoje) e `off` no resto. O sistema `arcade` mistura
 tamanhos de imagem e é decidido depois das medições.
 
 ### D6. A regra do Doom sai do core
@@ -78,4 +78,4 @@ ignorado, o que um teste confere.
 
 ## Open Questions
 
-- Quais sistemas saem com Nítido: resposta do usuário na tarefa 1.1.
+Nenhuma que mude o que será feito; o sistema `arcade` é decidido depois da 3.2.
