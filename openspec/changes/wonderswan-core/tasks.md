@@ -21,7 +21,7 @@ Outras changes ativas no branch, que dividem esses recursos: `msx-core`, `lume-l
 | 4.1 | 3.3 | GA36, R36S, USUARIO | PR | — | 7 |
 | 4.2 | 4.1 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S | PR | — | 8 |
 
-Modelos: propostos, aguardando aprovação do usuário.
+Modelos aprovados pelo usuário em 2026-12-26.
 
 ```
 1.1 (aport) ─> 1.2 (orientação e controle) ─┬─> 1.3 (variantes) ─> 3.1 (build) ─> 3.2 (A/B) ─> 3.3 (prova automática) ─> 4.1 (usuário) ─> 4.2

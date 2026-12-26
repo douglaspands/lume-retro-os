@@ -110,5 +110,5 @@ Só acrescenta: um cartão antigo ganha a pasta no boot. Voltar ao build anterio
 
 ## Open Questions
 
-- Um sistema ou dois (WonderSwan e WonderSwan Color)? Proposto: um.
+- (respondida pelo usuário em 2026-12-26: um sistema só)
 - Cor da tela nos jogos em preto e branco? Proposto: escolher olhando, na 4.1.
