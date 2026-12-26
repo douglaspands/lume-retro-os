@@ -1466,4 +1466,59 @@ Espaços verticais: 14,4 de margem da folha; 6,7 entre título e texto; 6,7 entr
 | Aprovação do usuário | **pendente** |
 | :--- | :--- |
 
+## Controles por jogo no MSX, MSX2 e ColecoVision (change `msx-core`, tarefa 5.1, D11)
+
+No menu do Fn (`jogo.html`) entra a linha **"Controles"**, só com um jogo de `msx`, `msx2` ou `colecovision` aberto. Ela fica depois de Reiniciar e de "Chamar outro console" e antes dos itens de save state; numa partida entre dois consoles também aparece, porque cada jogador usa o próprio mapa. São três telas, no painel do próprio menu:
+
+1. **A lista** (`?tela=keys`): cada botão com a tecla dele. MSX e MSX2: A, B, X, Y, Start, L1, R1, L2, R2, L3 e R3. ColecoVision: os mesmos, mais o Select (depois do Start) e as quatro direções do analógico direito, no fim. "Só neste jogo" à direita do título. A barra de rolagem mostra que há mais linhas, e uma linha depois do foco fica sempre à vista; ▲▼ dão a volta. Botão trocado: um ponto e a tecla em destaque (a forma, além da cor, para valer também na linha em foco), e o rodapé ganha **X Padrão**, que desfaz só aquele botão. "Voltar ao padrão" é a última linha; sem nenhuma troca fica em cinza e não faz nada.
+2. **A escolha da tecla** (`?tela=keys-pick`): um teclado desenhado em grade, aberto já na tecla atual. No MSX, as 88 teclas da matriz (os dois Shift são a mesma tecla), com os nomes do teclado na tela do core, e em cima "Botão 1 + espaço", "Botão 1", "Botão 2" e "Nenhuma"; a última linha é o teclado numérico ("Num"). No ColecoVision, o teclado numérico do controle, com os botões 1 a 4 ao lado e "Nenhuma" embaixo. A tecla em foco tem o fundo da seleção e um anel na cor de destaque, e o nome completo no alto à direita ("Num 7" não se confunde com "7"); a tecla em uso tem um traço embaixo. As setas dão a volta nas bordas; ▲▼ vão à tecla mais próxima da coluna de onde o movimento vertical partiu. A escolhe e volta à lista, B volta sem trocar. Escolher a tecla padrão desfaz a troca.
+3. **A confirmação** (`?tela=keys-confirm`): "Voltar ao padrão?", Sim em cima e o foco em Não.
+
+A troca vale ao fechar a tela; o Fn fecha tudo de qualquer uma das três e volta ao jogo, e o menu reabre em "Controles".
+
+Código: `src/keys.js` (as grades, os padrões do D3 e do D10 e os movimentos são dados e funções sem DOM, para a `lume-run` copiar), `keys.css`, chaves `ks_*` do `i18n.js`. Parâmetros: `&sistema=msx|msx2|colecovision` (sem ele, a linha não aparece), `&trocas=1` (exemplo com botões trocados), `&foco=N`, `&botao=x`, e `?tela=menu-keys` (`&cabo=1` com outro console no cabo). Na `revisao.html`, o grupo "msx-core 5.1". A `jogo.html` passou a carregar o tema `lume-marcas`, que antes caía no Material escuro.
+
+As teclas 取消 e 実行 dos MSX japoneses, fora da matriz comum, não entram.
+
+### Apertos
+
+`tools/check-keys.js` anda pela grade com os movimentos da tela e confere que **toda tecla é alcançável de qualquer outra**, que as 88 teclas estão lá uma vez cada, que cada botão abre na tecla dele e as regras das trocas.
+
+| | MSX e MSX2 | ColecoVision |
+| :--- | :--- | :--- |
+| Escolhas | 92 | 17 |
+| Setas na grade, da tecla padrão de um botão a outra qualquer | 4,2 em média, 8 no máximo | 2,2 em média, 4 no máximo |
+
+Do jogo ao jogo, com o Fn para abrir e fechar, sem a linha do outro console (com ela, mais 1): B em "Nenhuma" 9 apertos; Start em Esc 12; X em Graph 13; X em Z 14; Start em Stop 15. No ColecoVision, X em 6 11; Start em `*` 13.
+
+### Régua a 640x480 (2026-12-26)
+
+Google Chrome headless pelo protocolo DevTools (script de apoio fora do git, `cache/tmp/keys-ruler.mjs`), escala 1, retângulos do DOM relativos ao `#stage`: 16 estados × 4 temas × 3 idiomas = 192 telas, nenhum erro de script, nenhum texto cortado, nenhuma sobreposição, nada fora do painel nem sobre as dicas. Os retângulos são iguais nos quatro temas e nos três idiomas. As 25 telas antigas conferidas da `jogo.html` (3 temas × 3 idiomas, 225 imagens) ficaram idênticas, ponto a ponto. Valores em px: x; y; largura × altura.
+
+| Elemento | Medida |
+| :--- | :--- |
+| Menu com "Controles", 6 linhas | painel 128,7; 78,3; 382,7 × 323,3; a linha em y 228,9 |
+| Menu com o outro console no cabo, 7 linhas | painel 128,7; 57,8; 382,7 × 364,5; a linha em y 249,5 |
+| Lista | painel 100; 57,8; 440 × 364,5; 7 linhas à vista de 12 (MSX) ou 17 (ColecoVision), 409,6 × 41,2 cada, a 1ª em y 125,9 |
+| Barra de rolagem | 524; 129,1; 6,4 × 281,9; a parte cheia tem 164,5 (MSX) ou 116,1 (ColecoVision) |
+| Grade do MSX | painel 16; 45,9; 608 × 388,2; 8 linhas de 592 × 39, a 1ª em y 114,1 |
+| Tecla do MSX | 35 de altura; letra 38,3 de largura; número do "Num" 27,7; 4 entre as teclas |
+| Grade do ColecoVision | painel 100; 59,9; 440 × 360,1; 5 linhas de 424 × 56; número 80,3 × 51,5 |
+| Confirmação | painel 100; 135,2; 440 × 209,6; Sim em y 230,4, Não em y 277,6, 47,2 cada |
+| Dicas | y 440,5 |
+
+| Elemento | Fonte | Cor |
+| :--- | :--- | :--- |
+| Botão, na lista | 20 px | `fg` |
+| Tecla, na lista | 19,2 px | `fg`; trocada: `accent`, peso 600, com um ponto de 9,6 px |
+| "Só neste jogo" | 19,2 px | `muted` |
+| Tecla da grade | 20 px (MSX), 22,4 px (ColecoVision), peso 500; em foco, 700 | `fg` sobre `tile-bg-opaque`; em foco `sel-fg` sobre `sel-bg`, anel de 2,6 px em `accent` |
+| Nome da tecla em foco | 22,4 px, peso 700 | `accent` |
+| Texto da confirmação | 17 px (o das folhas do menu) | `muted` |
+
+Menor contraste dos textos do painel: 6,29 em `lume` e `lume-marcas`, 7,19 no Material escuro, 5,26 no Material claro; anel, traço e barra de rolagem, 5,26 ou mais. **Fora desta tarefa, já era assim em todo o menu do Fn:** no Material claro as dicas do rodapé ficam escuras sobre o jogo escurecido, difíceis de ler, e nos dois Material o fundo da linha em foco se distingue pouco do painel.
+
+| Aprovação do usuário | **pendente** |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)
