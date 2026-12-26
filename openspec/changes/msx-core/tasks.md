@@ -1,0 +1,74 @@
+# Tasks
+
+## Grafo de execução
+
+**Recursos exclusivos:** CPU (um build pesado por vez), ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO,
+MERGE. Nenhum nó TREE.
+Outras changes ativas no branch, que dividem esses recursos: `lume-link`, `release-pipeline`,
+`lume-tennis`, `r36s-gpu-wake`, `lume-integration`, `launcher-adjustments` e `battery-tracking`.
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda |
+|---|---|---|---|---|---|
+| 1.1 | — | — | AG | opus | 1 |
+| 2.1 | — | — | AG | sonnet | 1 |
+| 2.3 | — | USUARIO | AG | opus | 1 |
+| 1.2 | 1.1 | — | AG | opus | 2 |
+| 2.2 | 2.1 | — | AG | sonnet | 2 |
+| 2.4 | 2.1, 2.3 | — | AG | opus | 2 |
+| 1.4 | 1.2 | — | AG | opus | 3 |
+| 1.3 | 1.4 | — | AG | sonnet | 4 |
+| 3.1 | 1.3, 2.2, 2.4 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR | — | 5 |
+| 3.2 | 3.1 | GA36, R36S | PR | — | 6 |
+| 3.3 | 3.2 | GA36, R36S | PR | — | 7 |
+| 4.1 | 3.3 | GA36, R36S | PR | — | 8 |
+| 4.2 | 4.1 | GA36, R36S, USUARIO | PR | — | 9 |
+| 4.3 | 4.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S | PR | — | 10 |
+| 4.4 | 4.3 | — | PR | — | 11 |
+
+Modelos: propostos, aguardando aprovação do usuário.
+
+```
+1.1 (aport) ─> 1.2 (controle) ─> 1.4 (BIOS, save state) ─> 1.3 (variantes) ─┐
+2.1 (catálogo) ─┬─> 2.2 (LEIA-ME, temas) ───────────────────────────────────┼─> 3.1 (build) ─> 3.2 (A/B) ─> 3.3 (opções) ─> 4.1 ─> 4.2 ─> 4.3 ─> 4.4
+                └─> 2.4 (aviso de BIOS) ────────────────────────────────────┘
+2.3 (tela no protótipo) ─────┘
+```
+
+Caminho crítico: 1.1 → 1.2 → 1.4 → 1.3 → 3.1 → 3.2 → 3.3 → 4.1 → 4.2 → 4.3 → 4.4.
+
+Ondas:
+- 1: 1.1, 2.1 e 2.3 em paralelo.
+- 2: 1.2, 2.2 e 2.4 em paralelo.
+- 3 e 4: 1.4 e depois 1.3 (os dois patches mexem no mesmo arquivo, então não vão em paralelo).
+- 5 a 11: 3.1, 3.2, 3.3, 4.1, 4.2, 4.3 e 4.4, um de cada vez.
+
+Janelas de aparelho:
+- **Sem o usuário, os dois consoles no cabo:** 3.2, 3.3 e 4.1.
+- **Com o usuário:** 4.2 (jogar e avaliar os botões); pode juntar-se às partidas do `lume-link`.
+
+## 1. Core e controle
+
+- [ ] 1.1 Aport `aports/libretro-bluemsx/` (D1, D5): commit fixo com o sha512 do tarball; `package()` instala o core e, em `/usr/share/lume/bios-seed/`, só a lista fechada (as três C-BIOS com a licença, as nossas `config.ini` e os `Databases/` do MSX), e falha com qualquer outro arquivo de BIOS. Conferir que o `persist` semeia pastas com espaço e `+` no nome. Verificação: testes de forma dos aports passam; um teste novo recusa um pacote com um arquivo de BIOS a mais; um teste do `persist` semeia a árvore e preserva um arquivo do usuário.
+- [ ] 1.2 Patch `0001-lume-gamepad.patch` (D3, D4): opção `bluemsx_lume_pad` com os três perfis, trocável com o jogo aberto, descrição dos botões para o RetroArch e o teclado na tela ao soltar o Select. Verificação: teste em C com o core compilado no PC, no molde de `tests/prboom/`, que confere cada botão nos três perfis, o segundo jogador, o teclado na tela bloqueando os botões e a troca de perfil sem tecla presa.
+- [ ] 1.4 Patch `0002-lume-machine.patch` (D5, D5b): BIOS original antes da C-BIOS, na ordem do D5, com os arquivos soltos em `bios/` ou na pasta do blueMSX; os opcionais não impedem o cartucho; o nome da máquina gravado no save state, que recusa o de outra com mensagem. Conferir se a `cbios_music.rom` serve com a BIOS original. Verificação: teste em C no PC com arquivos falsos para cada combinação (tudo, só MSX2, sem disco, sem FM, nada), save state que volta igual e o de outra máquina recusado sem travar.
+- [ ] 1.3 Variantes `_lume` e `_lto_lume` pelo `cores_lume.py`, com o semeador e o `replaces` entre os builds, e `rootfs/packages.txt` com o `_lume` até o A/B decidir. Verificação: `.venv/bin/python -m pytest tests/unit` passa, com um teste de imagem no molde do `test_prboom_in_image.py`.
+
+## 2. Catálogo, textos e aviso
+
+- [ ] 2.1 Sistema `msx` no `systems.json` (D2) e o campo opcional `extensions` nos itens de `bios` (D6), com leitura e testes no Python e no `lume-core`. Verificação: `test_catalog.py` e `cargo test` do `lume-core` passam, e os outros sistemas são lidos igual a antes.
+- [ ] 2.2 `LEIA-ME.txt` (pasta, extensões, a BIOS original e a reserva, os arquivos de cada geração e que vão em `bios/`), cor do sistema nos dois temas com a fonte e o contraste anotados, `docs/CATALOG.md` com o mapa dos botões e nota na P-24. Verificação: testes do `leiame` e dos temas passam.
+- [ ] 2.3 Tela "Faltam arquivos do MSX" no protótipo, em pt, en e es, com a lista, a pasta e o OK. Verificação: medida a 640x480 com a régua, e o **usuário aprova a tela**.
+- [ ] 2.4 Aviso no `lume-ui` (D6): confere as BIOS pela extensão antes de abrir, inclusive a de dentro do `.zip`, e fecha de volta no mesmo jogo. Verificação: testes do `lume-ui` com e sem BIOS, para cartucho, disquete, fita e `.zip`; teste de régua contra o protótipo.
+
+## 3. Build e otimização
+
+- [ ] 3.1 Merge e build dos dois consoles com os três builds do core disponíveis para o A/B. Verificação: build sem erro, os testes passam, o core abre no `load_cores.sh` nas duas arquiteturas e a imagem não tem BIOS além da C-BIOS.
+- [ ] 3.2 A/B dos três builds no GA36 e no R36S (D7, passo 1), com cartuchos de MSX, de MSX2 e com som SCC e FM: CPU, clock, quadros e falhas de som, sem nomes de jogos. Verificação: tabela em `docs/tuning/` com o vencedor; se nenhum der velocidade cheia, medir o PGO antes de seguir.
+- [ ] 3.3 Opções de fábrica (D7, passos 2 e 3): bordas, som do disquete e limite de sprites, com captura de tela de cada opção, e o tempo de abertura com e sem os bancos de dados dos outros sistemas. Verificação: valores em `factory/retroarch/config/blueMSX/blueMSX.opt`, `test_retroarch_cfg.py` passa e as medições estão registradas.
+
+## 4. Provas nos consoles
+
+- [ ] 4.1 Prova automática nos dois consoles por um roteiro em `tests/device/`: abrir e fechar, os botões nos três perfis, o teclado na tela, as combinações do Fn, save state pelos atalhos, pelo menu do Fn e pelo launcher (com o tempo de salvar), a BIOS original e a reserva, gravação que volta depois de fechar pelo menu e o aviso de BIOS faltando. Verificação: o roteiro termina sem falha no GA36 e no R36S.
+- [ ] 4.2 Prova do controle com o usuário (D3, D8): pelo menos 20 cartuchos variados, contando quantos começam, jogam e pausam sem teclado na tela nem troca de opção, e quantos abrem só com a C-BIOS. Verificação: pelo menos 90% nos dois consoles; abaixo disso, ajustar o mapa e repetir, ou levar ao usuário o mapa por jogo.
+- [ ] 4.3 Build final com o mapa ajustado e só o build vencedor na imagem, instalado nos dois consoles. Verificação: 5 minutos de um jogo pesado em velocidade cheia em cada console, sem falha de som, e a 4.1 repetida sem falha.
+- [ ] 4.4 Registro: `docs/CATALOG.md`, `docs/tuning/` e a P-24 com o resultado final, só com contagens. Verificação: `openspec validate msx-core` sem erro e nenhum nome de jogo nos arquivos da change.

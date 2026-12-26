@@ -1,0 +1,162 @@
+# Design
+
+## Context
+
+Lido no código do `libretro/blueMSX-libretro` em 2026-12-26 (commit
+`75de53a3c851e1e951f09add6b59314cdf06b46b`); **nada foi compilado nem medido nos consoles ainda**:
+
+- **Controle padrão (`RetroPad`):** direção, A = botão 1 e B = botão 2. O Start vai para um botão que
+  o estado do joystick do MSX não lê, então não faz nada.
+- **`RetroPad Keyboard Map`:** setas, A = Enter, B = espaço, X = Ctrl e Y = Graph, sem o joystick.
+- **Teclado na tela:** já existe, no Select (direção, A aperta, B solta as teclas presas).
+- **Save state:** existe, com 4 MB fixos, e o `DETERMINISM.md` o descreve como exato. A página da
+  documentação do libretro, que diz o contrário, está desatualizada.
+- **Máquina:** no modo automático, todo `.rom`, `.mx1`, `.mx2`, `.dsk`, `.cas` e `.m3u` abre como
+  `MSX2+`. Se faltar algum arquivo dela, o cartucho cai para a C-BIOS (MSX2+, MSX2, MSX, nessa ordem);
+  disquete e fita não caem, porque a C-BIOS só abre cartucho.
+- **Arquivos:** o core procura `Machines/` e `Databases/` direto na pasta de BIOS (`bios/`).
+- **BIOS proprietárias:** `Machines/Shared Roms/` e outras pastas do repositório as trazem.
+- **Emulação sem ponto flutuante** e sem recompilador: o custo é CPU de um núcleo.
+
+## Goals / Non-Goals
+
+**Goals:** abrir cartuchos sem o usuário configurar nada; jogar a grande maioria sem teclado;
+velocidade cheia nos dois consoles no menor clock possível; nenhuma BIOS proprietária distribuída.
+
+**Non-Goals:** os outros computadores e consoles que o core abre; ser um MSX para programar; partida
+pelo `lume-link`.
+
+## Decisions
+
+### D1. Core `bluemsx`, um build por imagem
+Escolha do usuário pela licença. O `fmsx` tem um mapa de teclas pronto, mas só permite uso não
+comercial. O upstream não tem lançamento, então fica fixado num commit, como a regra dos cores prevê.
+O aport segue o do `prboom` e o `cores_lume.py` gera as variantes.
+
+### D2. Um sistema só, `msx`
+O core escolhe a máquina sozinho e o MSX2+ abre a grande maioria dos jogos das gerações anteriores.
+Duas pastas (`msx` e `msx2`) obrigariam o usuário a separar os jogos sem ganho. Um jogo que só abra
+em outra máquina é resolvido pela opção `bluemsx_msxtype` por jogo.
+
+### D3. Perfil combinado, num patch do core
+Um remap do RetroArch não resolve: ele liga um botão a um só destino, e aqui o mesmo botão precisa
+acionar o joystick **e** a tecla. O patch `0001-lume-gamepad.patch` acrescenta a opção
+`bluemsx_lume_pad` (`both`, `joystick`, `keyboard`), lida também com o jogo aberto.
+
+Mapa proposto do perfil `both`, a confirmar jogando (tarefa 4.2):
+
+| Botão | Joystick | Tecla do MSX | Para quê |
+|---|---|---|---|
+| Direção | direção | setas | andar e menus |
+| A | botão 1 | espaço | tiro, começar |
+| B | botão 2 | — | segunda ação |
+| X | — | M | segunda ação nos jogos só de teclado |
+| Y | — | N | terceira ação nos jogos só de teclado |
+| Start | — | F1 | pausa em muitos jogos |
+| L1 | — | 1 | escolha de menu |
+| R1 | — | F5 | continuar |
+| L2 | — | Esc | sair, voltar |
+| R2 | — | Enter | confirmar |
+| Select | — | — | teclado na tela |
+
+As funções de X, Y, L e R vêm do conhecimento geral dos jogos de MSX, **não de medição**. Só a direção,
+o A, o Start com função e o Select são requisito; o resto muda na prova sem alterar a spec.
+
+Perfil `joystick`: o mapa acima, com a direção e o A só no joystick. Perfil `keyboard`: a direção e o A
+só nas teclas, e o B no Graph. O teclado físico e o da tela continuam somando às teclas do controle, e
+o segundo jogador fica no joystick da porta 2.
+
+Um mapa por jogo, escolhido pelo SHA-1 do cartucho, foi considerado e fica de fora: só vale o trabalho
+se a prova mostrar menos de 90% no perfil único. Nesse caso, a decisão volta ao usuário.
+
+### D4. Select e o Fn
+O Select abre o teclado ao ser apertado, então uma combinação Fn+Select poderia abri-lo por engano. O
+patch passa a abrir o teclado **ao soltar** o Select. Se o RetroArch ainda entregar o Select ao core
+durante uma combinação do Fn, a correção é no bloqueio dos atalhos, não no core.
+
+### D5. BIOS: a original primeiro, a C-BIOS como reserva
+Pedido do usuário (2026-12-26): a BIOS original é o padrão e, sem ela, entra a livre do próprio core,
+para o usuário só ter de pôr os jogos.
+
+**Ordem de escolha**, no patch `0002-lume-machine.patch`: MSX2+, MSX2 e MSX originais, a primeira que
+estiver completa, e depois as C-BIOS na mesma ordem. O upstream só tenta a MSX2+ e a C-BIOS. Disquete e
+fita usam a mesma ordem, sem as C-BIOS.
+
+**Máquinas nossas.** A `config.ini` do upstream para o MSX2+ exige também Kanji, Moonsound e X-BASIC,
+que quase nenhum jogo usa; a falta de um deles invalida a máquina. As nossas pedem o mínimo, e sem
+emular o Moonsound, o que também tira custo de som. A do MSX2+:
+
+| Arquivo em `bios/` | Exigido para |
+|---|---|
+| `MSX2P.rom`, `MSX2PEXT.rom` | usar a BIOS original do MSX2+ |
+| `PANASONICDISK.rom` | também abrir disquete |
+| `MSX2PMUS.rom` | também ter o som FM da BIOS original |
+
+Os dois últimos são opcionais: sem eles, o cartucho continua com a BIOS original. O som FM pode vir da
+`cbios_music.rom`; se isso funciona junto da BIOS original se confere na 1.4.
+
+**Lugar.** O usuário põe os arquivos soltos em `bios/`, como nos outros sistemas. O core os espera em
+`bios/Machines/Shared Roms/`; o patch procura primeiro em `bios/` e aceita também a pasta do blueMSX,
+para quem já a tem pronta.
+
+**Na imagem**, uma lista fechada do que entra no semeador (`/usr/share/lume/bios-seed/`): os três
+`Machines/… - C-BIOS/` com a licença, as nossas `config.ini` e os `Databases/` do MSX. O `package()`
+falha se achar outro arquivo de BIOS. A BIOS original **não pode** vir na imagem, por direitos autorais.
+
+**Limite que fica:** a C-BIOS não abre disquete nem fita. Para esses dois, o usuário precisa da BIOS
+original, e o D6 avisa.
+
+### D5b. Save state igual ao dos outros sistemas
+O core já serializa, e os recursos do Lume (atalhos, menu do Fn e lista do launcher) passam pelo
+RetroArch, então a expectativa é que funcionem sem código novo; a 4.1 prova. O que é próprio do MSX:
+
+- **A máquina faz parte do estado.** Um estado feito com a C-BIOS não serve para a BIOS original. O patch
+  grava o nome da máquina junto do estado e recusa um de outra, com mensagem na tela.
+- **Tamanho:** 4 MB fixos por estado, com cópia da tela dentro. Medir o tempo de salvar no GA36 e conferir
+  que a compressão do RetroArch o reduz no cartão.
+
+### D6. Aviso de BIOS faltando no launcher
+O catálogo já lista as BIOS por sistema, mas sem dizer para quais arquivos. O item de `bios` ganha o
+campo opcional `extensions`; sem ele, nada muda nos outros sistemas. O `lume-ui` confere antes de
+abrir e mostra uma folha com os arquivos e a pasta. A tela passa antes pelo protótipo, com a régua.
+
+Num `.zip`, a extensão que vale é a do arquivo de dentro. Se lê-la custar tempo na abertura, o aviso
+fica para os arquivos soltos e o `LEIA-ME.txt` diz isso.
+
+### D7. Otimização medida, nesta ordem
+1. **Build:** upstream, `_lume` e `_lto_lume`, A/B com a ferramenta de medição do projeto (uso de CPU,
+   clock, quadros e falhas de som). PGO só se nenhum der velocidade cheia com folga.
+2. **Opções:** corte das bordas (`bluemsx_overscan`, para aproveitar o painel de 640x480), som do
+   disquete desligado e `bluemsx_nospritelimits`, que tira o pisca-pisca mas foge do original.
+3. **Abertura:** o core lê ao abrir os bancos de dados em XML (cerca de 2,5 MB somados no upstream).
+   Medir e, se pesar, instalar só os do MSX.
+4. **Clock:** o governor do sistema decide; nenhuma frequência mínima fixa.
+
+Uma opção gráfica só entra com a imagem conferida, não só com os quadros.
+
+### D8. Jogos para a prova
+O roteiro abre os jogos pela posição na lista do launcher, sem saber quais são. No conjunto livre entra um
+jogo de licença livre, a escolher conferindo a licença. Os documentos registram só se o roteiro passou:
+nem nomes de jogos, nem contagens, nem resultados por jogo.
+
+## Risks / Trade-offs
+
+- **[Teclado e joystick são jogadores diferentes em alguns jogos]** → no perfil combinado o controle
+  move os dois; o perfil `joystick`, por jogo, resolve.
+- **[A C-BIOS não abre todos os cartuchos]** → a BIOS original
+  entra sozinha quando está no cartão, e o `LEIA-ME.txt` explica.
+- **[O GA36 não chega à velocidade cheia no MSX2]** → PGO e as opções do D7; se ainda faltar, levar a
+  medição ao usuário antes de aceitar menos.
+- **[Fechar o jogo antes de gravar]** → o core grava a memória do cartucho ao descarregar e o disquete
+  depois de cerca de 1 s; a prova fecha o jogo pelo menu do sistema.
+- **[BIOS proprietária escapa para a imagem]** → lista fechada no `package()` e teste sobre o pacote.
+- **[O upstream muda]** → commit fixo e patches pequenos e numerados.
+
+## Migration Plan
+
+Só acrescenta: um cartão antigo ganha a pasta e os arquivos semeados no boot. Voltar ao build anterior
+deixa a pasta e os arquivos sem uso, sem afetar os outros sistemas.
+
+## Open Questions
+
+- Os nomes dos três perfis nas opções do core: propostos em inglês, como as outras opções dos cores.
