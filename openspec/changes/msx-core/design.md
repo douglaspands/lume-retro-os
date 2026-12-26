@@ -211,6 +211,8 @@ conferir. Cada linha diz o que foi decidido, por quê e como desfazer.
 | 7, 8, 9 e 0 do ColecoVision no analógico direito; L3 e R3 nos botões 3 e 4 do Super Action | todos os números ao alcance | `0001-lume-gamepad.patch` |
 | Disquete e fita de MSX em `.7z` abrem sem o aviso de BIOS faltando (em `.zip` ele aparece) | ler `.7z` pediria uma biblioteca nova no launcher | acrescentar um leitor de `.7z` ao `lume-core` |
 | Título do aviso do ColecoVision em duas linhas | o nome não cabe em uma, com a letra aprovada | textos `ms*` do launcher |
+| O som FM com a BIOS original só vem com a `MSX2PMUS.rom`, não com a `cbios_music.rom` | a da C-BIOS só imita a assinatura, e o jogo ficaria mudo em vez de usar o som comum | `0002-lume-machine.patch` |
+| Um save state só carrega com os mesmos arquivos de BIOS com que foi feito; acrescentar ou tirar a ROM de disquete ou de FM também o recusa, com mensagem | o estado guarda endereços de dentro da BIOS e travaria o jogo | `0002-lume-machine.patch` |
 | MSX-AUDIO e Moonsound fora das máquinas | custo de CPU, e quase nenhum jogo usa | `machine-*.ini` do aport |
 
 ## Risks / Trade-offs
