@@ -34,6 +34,14 @@
   <main id="list"></main>
   <script>
     const ITEMS = [   // a screen 'jogo:<tela>' is one of jogo.html (over a game)
+      { approved: '', title: 'msx-core 2.3 Faltam arquivos do MSX', notes: [
+          'Aparece no lugar do jogo quando ele é um disquete ou uma fita de MSX e a BIOS original não está no cartão. Cartucho nunca mostra.',
+          'Lista só os arquivos que faltam e a pasta. OK (ou B) volta para o mesmo jogo.',
+        ], screens: [
+          ['msx-bios', 'Disquete, sem nenhum arquivo no cartão'],
+          ['msx-bios-fita', 'Fita: não pede o arquivo do disquete'],
+          ['msx-bios-um', 'Disquete, só falta um arquivo'],
+        ] },
       { approved: '', title: 'P-150 Entrar sem o jogo (GBA, modo de um cartucho só)', notes: [
           'Implementado antes da aprovação, a pedido do usuário (2026-12-21): estas telas esperam a sua revisão.',
           'Um convite de GBA chega e este console não tem o jogo: "Entrar sem o jogo" em cima, o foco em Recusar. O texto diz o que fazer no outro console: abrir o modo de um cartucho só do jogo.',

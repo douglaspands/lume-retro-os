@@ -5,6 +5,11 @@
 .sbody.lk .lktext b { color: var(--fg); font-weight: 600; }
 .sbody.lk.warn h2 { color: color-mix(in srgb, #f0503f 70%, var(--fg)); }   /* red that reads on the dark and the light themes */
 .sbody.lk .nb { white-space: nowrap; }
+/* msx-core 2.3 (src/bios.js): the same sheet with the names of the missing files, one per line */
+.sbody.bios .lktext { margin-bottom: .3em; }
+.sbody.bios .flist { list-style: none; font-size: var(--fs-m); line-height: 1.35; font-weight: 600; margin-bottom: .6em; }
+.sbody.bios .flist li { position: relative; padding-left: 1em; white-space: nowrap; }
+.sbody.bios .flist li::before { content: '•'; position: absolute; left: .2em; color: var(--accent); }
 .lkwait { display: flex; gap: .4em; margin: 0 0 .9em; }
 .lkwait i { width: .5em; height: .5em; border-radius: 50%; background: var(--accent); opacity: .3; animation: lkdot 1.2s infinite; }
 .lkwait i:nth-child(2) { animation-delay: .2s; }
