@@ -179,8 +179,8 @@ joystick próprio e o teclado numérico em botões. O core, o pacote e o A/B sã
   máquina; o patch da 1.4 procura em `bios/` primeiro. A imagem leva só a `config.ini` e o `colecodb.xml`.
 - **Aviso:** a mesma folha aprovada na 2.3, com o nome do sistema: "Falta um arquivo do ColecoVision" /
   "O ColecoVision precisa da BIOS original. Copie este arquivo para a pasta **bios/** do cartão:".
-- **Tema:** o logo colorido do cartão é preto e branco. A cor do Dock sai de uma fonte oficial; sem uma,
-  da paleta do Lume, com o comentário que o diz.
+- **Tema:** o logo colorido do cartão é um arco-íris (do vermelho ao azul), sem uma cor única. Como não se
+  achou fonte oficial com valor de cor, o Dock usa o âmbar da paleta do Lume, e o comentário o diz.
 - **Teclado na tela:** o core o desliga neste sistema, então o Select fica livre.
 
 Quase todo jogo começa pedindo a dificuldade no teclado numérico. O mapa do upstream deixa o 1 no X e o
@@ -195,7 +195,8 @@ Start no `#`; o proposto põe o começo no Start, a confirmar na 4.2:
 | Select | `*` (repetir o jogo, em muitos) |
 | R1 | `#` (voltar às opções, em muitos) |
 | L2, R2 | 5, 6 |
-| Analógico direito, onde houver | 7, 8, 9, 0 |
+| Analógico direito: cima, baixo, esquerda, direita | 7, 8, 9, 0 |
+| L3, R3 | botões 3 e 4 do Super Action Controller |
 
 O significado do `*` e do `#` vem do conhecimento geral dos jogos, não de medição.
 
