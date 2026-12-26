@@ -1,0 +1,111 @@
+# Design
+
+## Context
+
+O que os cores fazem hoje, lido no código das versões fixadas:
+
+- **Genesis Plus GX** (Game Gear, Mega Drive, Master System, SG-1000, Sega CD): `genesis_plus_gx_lcd_filter`,
+  desligada, guarda 80% do brilho anterior quando o ponto escurece e troca na hora quando clareia
+  (`RENDER_PIXEL_LCD`). `config.lcd` não olha o sistema. O filtro lê o quadro anterior do próprio buffer de
+  imagem.
+- **Stella** (Atari 2600): fósforo com `max(atual, anterior × 60%)`. O modo `auto` do core libretro é o
+  "por ROM" do Stella: liga só nos cartuchos marcados na tabela interna (cerca de 670 das 3.661 entradas). O
+  Stella tem também um modo que detecta a alternância durante o jogo (`enableAutoPhosphor`), que o core
+  libretro não oferece.
+- **PicoDrive** (32X): nenhuma opção de imagem desse tipo.
+- **FCEUmm** (NES) e **Snes9x 2005** (Super Nintendo): nenhuma mistura. O FCEUmm tem um filtro NTSC, que
+  borra a tela inteira.
+
+Fontes de que os jogos usavam a tela:
+
+| Sistema | O que faziam | Fonte |
+|---|---|---|
+| Atari 2600 | objetos em quadros alternados | [AtariAge](https://forums.atariage.com/topic/195260-multiplexing-and-modern-flat-panel-tvs/); a própria tabela do Stella |
+| Mega Drive | pontos ou colunas alternadas, juntados pelo vídeo composto | [Raster Scroll](https://rasterscroll.com/mdgraphics/graphical-effects/transparency/) |
+| Game Gear | tela lenta | texto da opção do próprio Genesis Plus GX; pedido do usuário |
+| NES | sprites que piscam para parecer transparentes | [TASVideos](https://tasvideos.org/Forum/Posts/285960) |
+| Super Nintendo | modo de 512 colunas em poucos jogos | [fórum do libretro](https://forums.libretro.com/t/a-better-snes-hi-res-blend-shader/1800) |
+
+São fóruns e guias, não documentação dos fabricantes. A 1.1 mede nos jogos antes de fechar os valores.
+
+## Goals / Non-Goals
+
+**Goals:**
+- A transparência que o jogo montava com a tela aparece como transparência.
+- A imagem que não usa o truque sai igual à de hoje, ponto a ponto.
+- Velocidade cheia nos dois consoles.
+
+**Non-Goals:**
+- Imitar a aparência de uma TV ou de um LCD.
+- Mudar save state, som ou partida a dois.
+
+## Decisions
+
+### D1. No core, e não por shader
+Como nos outros sistemas: custa pouco, não depende do driver de vídeo e a opção fica no menu do core. Um
+shader pegaria a imagem já pronta e valeria por core, não por sistema.
+
+### D2. Game Gear: a opção do core, limitada ao Game Gear
+O patch faz `config.lcd` valer só com `system_hw` de Game Gear, e o arquivo de fábrica liga a opção. Com
+80% o rastro pode ser longo demais num jogo rápido: a 2.1 compara esse valor com a mistura de meio a meio
+dos outros portáteis, nas mesmas cenas, e o usuário escolhe pela imagem. O valor da mistura entra na mesma
+opção.
+
+### D3. Atari 2600: tabela do Stella e detecção
+O jogo marcado na tabela continua com o fósforo desde o começo. Nos outros, o modo `auto` do core passa a
+usar a detecção do Stella, que liga quando a imagem alterna e desliga quando para. Ligar sempre foi
+descartado: deixaria rastro nos jogos que não alternam. `on` e `off` continuam forçando.
+
+O Stella já pede um clock alto no GA36 (P-114): o custo é medido lá primeiro.
+
+### D4. Mega Drive, Sega CD e 32X: só o padrão alternado
+Um ponto só muda quando faz parte de um trecho que alterna duas cores na horizontal (A B A B…) com um
+comprimento mínimo; ele recebe a média das duas. É o que o cabo de vídeo fazia, porque dois pontos vizinhos
+cabiam no mesmo trecho do sinal. Cobre o xadrez e as colunas. O comprimento mínimo protege letras e contornos
+e é fechado com os números da 1.1.
+
+O código fica num arquivo só, copiado igual para os dois cores (`lume_dither.h`), e trabalha sobre a imagem
+pronta antes de ela ir para a tela. Como é um passo por linha, ele não pode ler o próprio resultado.
+
+O filtro NTSC do core foi descartado: borra a imagem toda, inclusive as letras.
+
+### D5. Medir no PC
+Um programa no PC abre o core, roda cenas e conta, por quadro, os pontos em que `f[n] = f[n-2]` e
+`f[n] ≠ f[n-1]` (alternância) e os trechos A B A B na linha (pontos alternados). No Super Nintendo ele conta
+os quadros entregues no modo de 512 colunas. O relatório é **agregado por sistema**, sem nome de jogo,
+caminho nem resultado por jogo. As fotos ficam em `cache/` e são apagadas ao fim.
+
+### D6. NES e Super Nintendo só com a decisão do usuário
+O NES pisca tanto por escolha do jogo quanto pelo limite de sprites por linha, e tem jogos rápidos em que
+a mistura pode deixar rastro. A medição mostra o antes e o depois; sem a decisão do usuário nada muda
+nesses dois. Se ele aprovar, a implementação entra como tarefas novas.
+
+### D7. Partida a dois e save state
+O efeito trabalha numa cópia da imagem e nunca escreve na memória do jogo. No Game Gear o filtro lê o buffer
+de imagem, que não entra no estado; o teste confere que o estado é igual com e sem o efeito.
+
+## Risks / Trade-offs
+
+- **[Rastro nos jogos rápidos]** → a mistura é a menor que ainda junta dois quadros; o usuário confere.
+- **[Filtro do Mega Drive pega um desenho que era para ser listrado]** → comprimento mínimo, fotos do antes e
+  depois, e opção para desligar.
+- **[Atari sem folga no GA36]** → medir primeiro; sem velocidade cheia, a detecção não entra lá.
+- **[PGO do `picodrive_lume` com código novo]** → o perfil guardado pode não valer para a função nova; o build
+  confere os avisos e o perfil é refeito se precisar.
+- **[Detecção do Atari que liga e desliga no meio do jogo]** → a detecção do Stella já espera alguns quadros;
+  a prova olha se a troca aparece.
+
+## Migration Plan
+
+As opções novas entram pelo caminho dos padrões de fábrica (spec `core-tuning`): uma vez por cartão, sem
+apagar o que o usuário mudou. Para voltar atrás, a opção desligada devolve a imagem de hoje.
+
+## Decisões tomadas sem o usuário
+
+| Decisão | Por quê | Onde mudar |
+|---|---|---|
+
+## Open Questions
+
+Nenhuma que mude o que será feito. O valor da mistura do Game Gear (D2) e o destino do NES e do Super
+Nintendo (D6) são decididos pelo usuário com as fotos, dentro das tarefas.

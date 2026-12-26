@@ -1,0 +1,64 @@
+# Tasks
+
+## Grafo de execução
+
+**Recursos exclusivos:** CPU (um build pesado por vez), ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO,
+MERGE. Nenhum nó TREE.
+Outras changes ativas no branch, que dividem esses recursos: `msx-core`, `wonderswan-core`,
+`neogeo-pocket-core`, `usb-link-stability`, `tamagotchi-core`, `lume-link`, `release-pipeline`,
+`lume-tennis`, `r36s-gpu-wake`, `lume-integration`, `launcher-adjustments` e `battery-tracking`.
+**Espera externa:** a 3.1 vem depois do build que o usuário vai jogar (MSX, Neo Geo Pocket e WonderSwan) e
+não divide a janela com as provas dele.
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda |
+|---|---|---|---|---|---|
+| 1.1 | — | — | AG | opus | 1 |
+| 2.1 | — | — | AG | sonnet | 1 |
+| 2.2 | — | — | AG | opus | 1 |
+| 2.3 | 1.1 | — | AG | opus | 2 |
+| 3.1 | 2.1, 2.2, 2.3 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR | — | 3 |
+| 3.2 | 3.1 | GA36, R36S | PR | — | 4 |
+| 4.1 | 1.1 | USUARIO | PR | — | 2 |
+| 4.2 | 3.2 | GA36, R36S, USUARIO | PR | — | 5 |
+
+Modelos: propostos, aguardando aprovação do usuário.
+
+```
+1.1 (medição) ─┬─> 2.3 (Mega Drive, Sega CD, 32X) ─┐
+               └─> 4.1 (decisão NES e SNES)        ├─> 3.1 (build) ─> 3.2 (prova automática) ─> 4.2 (usuário)
+2.1 (Game Gear) ───────────────────────────────────┤
+2.2 (Atari 2600) ──────────────────────────────────┘
+```
+
+Caminho crítico: 1.1 → 2.3 → 3.1 → 3.2 → 4.2.
+
+Ondas:
+- 1: 1.1, 2.1 e 2.2 em paralelo (só PC).
+- 2: 2.3; a 4.1 pode ser respondida enquanto isso.
+- 3 a 5: 3.1, 3.2 e 4.2, um de cada vez.
+
+A 2.1 e a 2.3 mexem no mesmo core (`genesis-plus-gx`): patches separados, e a 2.3 parte do resultado da 2.1.
+
+Janelas de aparelho:
+- **Sem o usuário, os dois consoles no cabo:** 3.2.
+- **Com o usuário:** 4.2. A 4.1 é só a decisão, com fotos no PC.
+
+## 1. Medição
+
+- [ ] 1.1 Medidor no PC em `tests/effects/` (D5): alternância entre quadros, pontos alternados na linha e modo de 512 colunas, provado com imagens geradas de resultado conhecido; depois, a medição do NES, do Super Nintendo e do Mega Drive com o conjunto de teste, agregada por sistema em `docs/tuning/screen-effects.md`. Verificação: os testes do medidor passam, o relatório traz a parte dos jogos que usa cada truque e nenhum nome de jogo ou caminho aparece nele.
+
+## 2. Efeitos
+
+- [ ] 2.1 Game Gear (D2): patch do Genesis Plus GX que limita `lcd_filter` ao Game Gear e aceita a mistura de meio a meio, opção de fábrica ligada, texto em inglês, português e espanhol. Verificação: teste em C com cartucho gerado mostra o sprite alternado como a média; Mega Drive e Master System saem iguais ponto a ponto; estado igual com e sem o efeito; testes dos aports passam.
+- [ ] 2.2 Atari 2600 (D3): patch do Stella que usa a detecção de alternância no modo `auto` para o cartucho fora da tabela. Verificação: teste com cartuchos gerados, um que alterna (liga) e um que não alterna (imagem igual à do `off`); cartucho da tabela continua ligado desde o início; estado igual; custo medido no PC.
+- [ ] 2.3 Mega Drive, Sega CD e 32X (D4): `lume_dither.h` igual no Genesis Plus GX e no PicoDrive, com opção ligada de fábrica e comprimento mínimo fechado pela 1.1. Verificação: teste em C com xadrez, colunas, texto, degradê e borda de tela; ponto fora do padrão não muda; os dois arquivos são idênticos (teste de unidade); estado igual; perfil PGO do `picodrive_lume` conferido.
+
+## 3. Build e prova
+
+- [ ] 3.1 Merge e build dos dois consoles, com `docs/CATALOG.md` atualizado. Verificação: build sem erro, suíte de unidade inteira passa e os cores abrem nas duas arquiteturas.
+- [ ] 3.2 Prova automática curta nos dois consoles: Game Gear, Atari 2600, Mega Drive, Sega CD e 32X com o efeito ligado e desligado. Verificação: velocidade cheia nos dois casos, sem falha de som a mais, clock médio anotado em `docs/tuning/`; Atari no GA36 medido primeiro.
+
+## 4. Usuário
+
+- [ ] 4.1 Decisão do NES e do Super Nintendo (D6) com o número da 1.1 e fotos do antes e do depois. Verificação: a resposta fica no `design.md`; se for sim, as tarefas de implementação entram neste arquivo antes da 3.1.
+- [ ] 4.2 O usuário confere a imagem nos dois consoles, escolhe a mistura do Game Gear e aprova ou desliga cada efeito. Verificação: as escolhas estão nas opções de fábrica e as fotos com jogos foram apagadas.
