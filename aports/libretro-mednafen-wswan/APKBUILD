@@ -1,0 +1,30 @@
+# Lume Retro OS local package (not in Alpine).
+# Beetle WonderSwan (mednafen_wswan): the WonderSwan and WonderSwan Color core
+# (wonderswan-core, D1). Upstream has no release: the commit is pinned (master, 2026-12-25).
+# Upstream build (platform unix), no per-CPU flags. The Makefile appends its flags to the CFLAGS
+# and LDFLAGS of the environment, so the _lume builds need nothing else, and its -O2 comes after
+# the -Os of the distro. It asks git for the version, which here would be the commit of the
+# repository around the build: GIT_VERSION is given instead. The core reads no BIOS file. The
+# info file comes from libretro-core-info (mednafen_wswan_libretro.info).
+pkgname=libretro-mednafen-wswan
+pkgver=0_git20261225
+pkgrel=0
+_commit="77d26500ac23f7d30ecfd4014a9ce2bdcbe67963"
+pkgdesc="WonderSwan and WonderSwan Color core for libretro (Beetle WonderSwan)"
+url="https://github.com/libretro/beetle-wswan-libretro"
+arch="all"
+license="GPL-2.0-or-later"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-wswan-libretro/archive/$_commit.tar.gz"
+builddir="$srcdir/beetle-wswan-libretro-$_commit"
+options="!check" # tests/wswan/run_tests.sh runs the upstream tests and ours
+
+build() {
+	make platform=unix GIT_VERSION="\" ${_commit:0:7}\""
+}
+
+package() {
+	install -Dm644 mednafen_wswan_libretro.so "$pkgdir"/usr/lib/libretro/mednafen_wswan_libretro.so
+}
+sha512sums="
+2d2f14c1e2712989a8cc0d18a27dfb2dae819c25b61c6a1425e04f8bae565ef7b8aeefbbb32f953a1ac42213b60982ea793ce73c942600936645b57920a81ce2  libretro-mednafen-wswan-77d26500ac23f7d30ecfd4014a9ce2bdcbe67963.tar.gz
+"
