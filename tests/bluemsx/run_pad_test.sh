@@ -1,6 +1,6 @@
 #!/bin/sh
-# msx-core 1.2 and 1.4: build the pinned blueMSX source with the Lume patches applied and run
-# tests/bluemsx/machine_test.c and pad_test.c against the core. Run inside the builder image, with
+# msx-core 1.2, 1.4 and 3.3: build the pinned blueMSX source with the Lume patches applied and run
+# tests/bluemsx/{machine,pad,picture}_test.c against the core. Run inside the builder image, with
 # the repository at /repo; the pinned tarball comes from .cache/distfiles or from TARBALL:
 #   podman run --rm --network=none -v "$PWD":/repo:ro,z localhost/lume-builder:3.25-x86_64 \
 #     sh /repo/tests/bluemsx/run_pad_test.sh
@@ -39,9 +39,13 @@ gcc -std=gnu99 -O1 -g -Wall -Wextra -I"$src/libretro-common/include" -o "$work/m
 	"$REPO/tests/bluemsx/machine_test.c" "$src/bluemsx_libretro.so" -lm -Wl,-rpath,"$src"
 gcc -std=gnu99 -O1 -g -Wall -Wextra -I"$src/libretro-common/include" -o "$work/pad_test" \
 	"$REPO/tests/bluemsx/pad_test.c" "$src/bluemsx_libretro.so" -Wl,-rpath,"$src"
+gcc -std=gnu99 -O1 -g -Wall -Wextra -I"$src/libretro-common/include" -o "$work/picture_test" \
+	"$REPO/tests/bluemsx/picture_test.c" "$src/bluemsx_libretro.so" -lm -Wl,-rpath,"$src"
 status=0
 # before pad_test, which puts a fake coleco.rom in the seed
 "$work/machine_test" "$seed" "$src/system/bluemsx/Machines/MSX2+/config.ini" "$work/machine" || status=1
 "$work/pad_test" msx "$seed" "$work/saves" || status=1
 "$work/pad_test" coleco "$seed" "$work/saves" || status=1
+"$work/picture_test" msx "$seed" "$work/saves" || status=1
+"$work/picture_test" coleco "$seed" "$work/saves" || status=1
 exit $status

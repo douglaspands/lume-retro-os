@@ -1,0 +1,131 @@
+diff --git a/libretro.c b/libretro.c
+index 2d251ba..df65613 100644
+--- a/libretro.c
++++ b/libretro.c
+@@ -81,6 +81,20 @@ static bool use_overscan = true;
+ bool sunriseide_enable = false;
+ int msx2_dif = 0;
+ 
++/* Lume: the part of the picture that is shown, from the option bluemsx_overscan. Auto cuts the
++   border and keeps every line a game can draw: 192 on the ColecoVision, 212 on the MSX (MSX2). */
++static bool overscan_auto = true;
++
++static bool lume_is_msx(void);
++
++static void overscan_update(void)
++{
++   if (!overscan_auto)
++      return;
++   use_overscan = !is_coleco && !lume_is_msx();
++   msx2_dif     = (is_coleco || use_overscan) ? 0 : 10;
++}
++
+ bool use_keyboard_for_coleco;
+ int patch_coleco_rom = 0;
+ int hard_reset_f12 = 0;
+@@ -695,13 +709,14 @@ void retro_get_system_info(struct retro_system_info *info)
+ 
+ void retro_get_system_av_info(struct retro_system_av_info *info)
+ {
++    overscan_update();
+     width  = use_overscan ? 272 : (272 - 16);
+     height = use_overscan ? 240 : (240 - 48 + (msx2_dif * 2));
+    info->geometry.base_width = width ;
+    info->geometry.base_height = height ;
+    info->geometry.max_width = FB_MAX_LINE_WIDTH ;
+    info->geometry.max_height = FB_MAX_LINES ;
+-   info->geometry.aspect_ratio = 0;
++   info->geometry.aspect_ratio = 4.0f / 3.0f; /* Lume: a TV picture, not square pixels */
+    /* Exact VDP timing: boardFrequency() Hz master clock, VDP_HTICKS ticks/line
+       NTSC: VDP_LINES_NTSC lines/frame (~59.9227 Hz), PAL: VDP_LINES_PAL lines/frame (~50.1566 Hz) */
+    info->timing.fps = (retro_get_region() == RETRO_REGION_NTSC)
+@@ -1116,22 +1131,16 @@ static void check_variables(bool can_change_machine_type)
+ 
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+    {
+-      bool newval = (!strcmp(var.value, "disabled"));
++      bool use_overscan_old = use_overscan;
+       int msx2_dif_old = msx2_dif;
+ 
+-      if (!strcmp(var.value, "MSX2"))
+-         msx2_dif = 10;
+-      else
+-         msx2_dif = 0;
++      overscan_auto = !strcmp(var.value, "auto");
++      use_overscan  = !strcmp(var.value, "disabled");
++      msx2_dif      = !strcmp(var.value, "MSX2") ? 10 : 0;
++      overscan_update();
+ 
+-      if (msx2_dif_old != msx2_dif)
++      if (msx2_dif_old != msx2_dif || use_overscan_old != use_overscan)
+          geometry_update = true;
+-
+-      if (newval != use_overscan)
+-      {
+-         use_overscan = newval;
+-         geometry_update = true;
+-      }
+    }
+ 
+    var.key = "bluemsx_vdp_synctype";
+@@ -1989,18 +1998,21 @@ void retro_run(void)
+          vkbd_view_w = image_buffer_current_width / vkbd_x_scale;
+          vkbd_view_h = image_buffer_height;
+       } else {
+-         unsigned vx = 8;
+-         unsigned vy = (unsigned)(12 - (msx2_dif / 2));
++         unsigned vx = 8 * vkbd_x_scale;
++         unsigned vy = (unsigned)(24 - msx2_dif);
+          vkbd_buf    = image_buffer + vy * image_buffer_current_width + vx;
+-         vkbd_view_w = (image_buffer_current_width - 16) / vkbd_x_scale;
++         vkbd_view_w = image_buffer_current_width / vkbd_x_scale - 16;
+          vkbd_view_h = (unsigned)(image_buffer_height - 48 + (msx2_dif * 2));
+       }
+       vkbd_render();
+    }
+ 
+    if (!use_overscan)
+-      video_cb(image_buffer + 8 + (image_buffer_current_width * sizeof(uint16_t) * (12 - (msx2_dif / 2))),
+-         image_buffer_current_width - 16, image_buffer_height - 48 + (msx2_dif * 2), image_buffer_current_width * sizeof(uint16_t));
++   {
++      unsigned border = double_width ? 16 : 8; /* Lume: twice the pixels in the 512-pixel modes */
++      video_cb(image_buffer + border + image_buffer_current_width * (24 - msx2_dif),
++         image_buffer_current_width - 2 * border, image_buffer_height - 48 + (msx2_dif * 2), image_buffer_current_width * sizeof(uint16_t));
++   }
+    else
+       video_cb(image_buffer, image_buffer_current_width, image_buffer_height, image_buffer_current_width * sizeof(uint16_t));
+ 
+diff --git a/libretro_core_options.h b/libretro_core_options.h
+index d5c7587..ef68335 100644
+--- a/libretro_core_options.h
++++ b/libretro_core_options.h
+@@ -113,12 +113,13 @@ struct retro_core_option_v2_definition option_defs_us_v2[] = {
+       NULL,
+       "video",
+       {
++         { "auto",   "Auto" },
+          { "disabled",   NULL },
+          { "enabled",   NULL },
+          { "MSX2",   NULL },
+          { NULL, NULL },
+       },
+-      "disabled"
++      "auto"
+    },
+    {
+       "bluemsx_vdp_synctype",
+@@ -342,12 +343,13 @@ struct retro_core_option_definition option_defs_us[] = {
+       "Crop Overscan",
+       "Forces cropping of overscanned frames",
+       {
++         { "auto",   "Auto" },
+          { "disabled",   NULL },
+          { "enabled",   NULL },
+          { "MSX2",   NULL },
+          { NULL, NULL },
+       },
+-      "disabled"
++      "auto"
+    },
+    {
+       "bluemsx_vdp_synctype",
