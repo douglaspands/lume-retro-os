@@ -104,6 +104,16 @@ acende os ícones.
 - **[Um quadro em cinco não aparece]** → limite do painel; a velocidade e o som não mudam.
 - **[Patch difícil de levar para um commit novo do upstream]** → patch pequeno, com teste próprio.
 
+## Decisões tomadas sem o usuário (noite de 2026-12-26)
+
+| Decisão | Por quê | Como desfazer |
+|---|---|---|
+| Fn e depois Select não gira a tela; Select e depois Fn gira (a spec pedia as duas ordens) | o core já recebeu o Select quando o Fn chega e nunca vê o Fn; outro toque no Select volta | mudar o `lume-input`, para os outros cores também |
+| O Select só gira se for apertado e solto sozinho; com outro botão junto, não | não girar no meio do jogo | `0001-lume-orientation.patch` |
+| Depois de girar à mão, os ícones do jogo não mandam mais, até escolher `auto` de novo nas opções ou reabrir o jogo | a escolha do jogador vence | o mesmo patch |
+| O analógico esquerdo é o direcional dentro do core | o RetroArch deixa de fazer isso quando o core lê um analógico | o mesmo patch |
+| Vermelho `#e60012` no Dock, o da Bandai; é o mesmo do NES, GB e N64 | não se achou cor oficial do WonderSwan | `[systems.wonderswan]` nos temas `lume` e `lume-marcas` |
+
 ## Migration Plan
 
 Só acrescenta: um cartão antigo ganha a pasta no boot. Voltar ao build anterior deixa a pasta sem uso.

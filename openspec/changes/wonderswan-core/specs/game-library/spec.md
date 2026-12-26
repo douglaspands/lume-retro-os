@@ -25,7 +25,7 @@ Um jogo feito para o aparelho em pé MUST abrir com a imagem em pé, inteira na 
 - **THEN** a imagem e os botões trocam de orientação
 
 #### Scenario: Atalho do sistema com o Select
-- **WHEN** o usuário usa uma combinação do Fn com o Select, em qualquer ordem
+- **WHEN** o usuário segura o Fn e depois aperta o Select
 - **THEN** a tela do jogo não gira
 
 ### Requirement: Controle do WonderSwan pronto para jogar

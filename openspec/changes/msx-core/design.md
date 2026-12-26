@@ -218,6 +218,7 @@ conferir. Cada linha diz o que foi decidido, por quê e como desfazer.
 | O core da imagem é o build LTO (`bluemsx_lto_lume`); os outros dois saem dela | os três rodam em velocidade cheia; o LTO pede o menor clock no GA36 (636 MHz, contra 654 do `_lume` e 659 do original) e empata no R36S (775, 782 e 773) | `ADOPTED` em `src/lume_tool/cores_lume.py`, `systems.json` e `rootfs/packages.txt` |
 | Correção de um erro do core original no chip de som MSX-AUDIO: duas tabelas recebiam 76 valores e tinham lugar para 75 | gravava fora da memória reservada, com risco de travar | `0003-lume-fmopl-tables.patch` |
 | Sem arquivo de opções de fábrica do blueMSX: os valores escolhidos são o padrão do próprio core | um arquivo a menos para manter; a escolha do usuário no menu continua valendo | criar `factory/retroarch/config/blueMSX/blueMSX.opt` |
+| O analógico esquerdo move o personagem no ColecoVision, pelo próprio core (corrigido em 2026-12-26) | o RetroArch deixa de fazer isso quando o core lê o analógico direito | `0005-lume-left-stick.patch` |
 | Apertar o Select e só depois o Fn ainda abre o teclado do MSX (Fn primeiro não abre) | o sistema solta o Select no jogo quando o Fn entra, e o core não tem como saber que era um atalho; nenhum atalho do Lume usa o Select | nada a desfazer |
 | MSX-AUDIO e Moonsound fora das máquinas | custo de CPU, e quase nenhum jogo usa | `machine-*.ini` do aport |
 

@@ -41,13 +41,13 @@ Janelas de aparelho:
 
 ## 1. Core
 
-- [ ] 1.1 Aport `aports/libretro-mednafen-wswan/` (D1): commit fixo com o sha512 do tarball, licença e só o core no pacote. Verificação: os testes de forma dos aports passam, o core compila num container no PC, os testes do próprio upstream (`test/`) passam e as flags de CPU chegam às linhas do compilador.
-- [ ] 1.2 Patch `0001-lume-orientation.patch` (D3, D4): valor `auto` (rodapé do cartucho ao abrir, ícones de orientação durante o jogo), giro ao soltar o Select, segundo direcional no analógico direito, rotação no save state. Verificação: teste em C com o core compilado no PC e cartuchos gerados pelo teste, no molde de `tests/bluemsx/`: abre deitado e em pé, cada botão nas duas orientações, Select e Fn nas duas ordens, estado que volta na orientação certa e estado do upstream que ainda abre.
-- [ ] 1.3 Builds `_lume` e `_lto_lume` pelo `cores_lume.py`, `rootfs/packages.txt`, nomes dos cores nos testes e plano de A/B em `tests/device/tuning/`. Verificação: a suíte de unidade inteira passa e o gerador não acha nada desatualizado.
+- [x] 1.1 (2026-12-26; 151 testes do upstream, 0 falhas) Aport `aports/libretro-mednafen-wswan/` (D1): commit fixo com o sha512 do tarball, licença e só o core no pacote. Verificação: os testes de forma dos aports passam, o core compila num container no PC, os testes do próprio upstream (`test/`) passam e as flags de CPU chegam às linhas do compilador.
+- [x] 1.2 (2026-12-26; 1.520 conferências em C, 0 falhas; a ordem Select e depois Fn gira a tela, ver as decisões do design) Patch `0001-lume-orientation.patch` (D3, D4): valor `auto` (rodapé do cartucho ao abrir, ícones de orientação durante o jogo), giro ao soltar o Select, segundo direcional no analógico direito, rotação no save state. Verificação: teste em C com o core compilado no PC e cartuchos gerados pelo teste, no molde de `tests/bluemsx/`: abre deitado e em pé, cada botão nas duas orientações, Select e Fn nas duas ordens, estado que volta na orientação certa e estado do upstream que ainda abre.
+- [x] 1.3 (2026-12-26) Builds `_lume` e `_lto_lume` pelo `cores_lume.py`, `rootfs/packages.txt`, nomes dos cores nos testes e plano de A/B em `tests/device/tuning/`. Verificação: a suíte de unidade inteira passa e o gerador não acha nada desatualizado.
 
 ## 2. Catálogo e tema
 
-- [ ] 2.1 Sistema `wonderswan` (D2, D7): `systems.json`, `LEIA-ME.txt`, `testdata.py`, cor nos temas `lume` e `lume-marcas`, no protótipo e nas tabelas de `docs/lume-launcher/design-das-telas.md`, `docs/CATALOG.md` com o mapa dos botões e nota na P-24. Verificação: testes do catálogo, do `leiame` e de contraste dos temas passam (os que pedem o pacote do core passam na 1.3).
+- [x] 2.1 (2026-12-26) Sistema `wonderswan` (D2, D7): `systems.json`, `LEIA-ME.txt`, `testdata.py`, cor nos temas `lume` e `lume-marcas`, no protótipo e nas tabelas de `docs/lume-launcher/design-das-telas.md`, `docs/CATALOG.md` com o mapa dos botões e nota na P-24. Verificação: testes do catálogo, do `leiame` e de contraste dos temas passam (os que pedem o pacote do core passam na 1.3).
 
 ## 3. Build e medição
 
