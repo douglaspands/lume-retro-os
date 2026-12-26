@@ -127,7 +127,8 @@ checks)
 		cut -d' ' -f1-3 $tmp/quiet.trace > $tmp/b
 		if cmp $tmp/a $tmp/b; then echo "ok   $c: no state taken"; else echo "FAIL $c: no state taken"; status=1; fi
 		# nothing is used before it is set. A frame buffer may be shown before its first full
-		# drawing: the picture, which the machine never reads back, may differ in up to 2 frames
+		# drawing: the picture, which the machine never reads back, may differ in up to 2 frames,
+		# each seen once more in the frame after it (the TV persistence mixes the two)
 		cut -d' ' -f1,3 $tmp/a > $tmp/sound
 		for fill in 0 167 255; do
 			fresh $eq "$here/equal_test" "$c"
@@ -136,10 +137,10 @@ checks)
 			cut -d' ' -f1-3 $tmp/dirty.trace > $tmp/b
 			cut -d' ' -f1,3 $tmp/dirty.trace > $tmp/dirty.sound
 			pictures=$(diff $tmp/a $tmp/b | grep -c '^+[0-9]') || true
-			if cmp $tmp/sound $tmp/dirty.sound && [ "$pictures" -le 2 ]; then
+			if cmp $tmp/sound $tmp/dirty.sound && [ "$pictures" -le 4 ]; then
 				echo "ok   $c: memory filled with $fill, $pictures picture(s) differ"
 			else
-				echo "FAIL $c: memory filled with $fill"
+				echo "FAIL $c: memory filled with $fill, $pictures picture(s) differ:" $(diff $tmp/a $tmp/b | sed -n "s/^+\([0-9]*\) .*/\1/p" | head -n 12)
 				status=1
 			fi
 			"$here/equal_test" diff "$here/$c.end" $tmp/dirty.end || true
