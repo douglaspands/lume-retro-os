@@ -1,0 +1,302 @@
+Lume: genesis_plus_gx_dither_blend, on by default: the mesh that Mega Drive and Sega CD
+games drew as a transparency is joined, as the cable of the TV did
+(game-integrity-effects 2.3; lume_dither.h is the same file in PicoDrive)
+
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index 4b04e5e..e7a6b96 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -213,6 +213,7 @@ static unsigned frameskip_threshold        = 0;
+ static uint16_t frameskip_counter          = 0;
+ 
+ #include "lume_gg_lcd.h"
++#include "lume_dither.h"
+ 
+ static bool retro_audio_buff_active        = false;
+ static unsigned retro_audio_buff_occupancy = 0;
+@@ -2056,6 +2057,8 @@ static void check_variables(bool first_run)
+       lume_gg_lcd_width = 0;
+   }
+ 
++  lume_dither_option(environ_cb, "genesis_plus_gx_dither_blend");
++
+   var.key = "genesis_plus_gx_overscan";
+   environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var);
+   {
+@@ -4020,6 +4023,9 @@ void retro_run(void)
+          picture = lume_gg_lcd_mix((const uint16_t*)picture, vwidth - vwoffset, vheight);
+       else
+          lume_gg_lcd_width = 0;
++      /* the NTSC filter already draws what the cable did, at another width */
++      picture = lume_dither_frame(environ_cb, picture, vwidth - vwoffset, vheight, 720,
++            (system_hw == SYSTEM_MD || system_hw == SYSTEM_MCD) && !config.ntsc);
+       video_cb(picture, vwidth - vwoffset, vheight, 720 * 2);
+    }
+    else
+diff --git a/libretro/libretro_core_options.h b/libretro/libretro_core_options.h
+index 94a4d35..2792014 100644
+--- a/libretro/libretro_core_options.h
++++ b/libretro/libretro_core_options.h
+@@ -333,6 +333,20 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+       },
+       "disabled"
+    },
++   {
++      "genesis_plus_gx_dither_blend",
++      "Join Dithering (TV Transparency)",
++      NULL,
++      "Mega Drive/Genesis and Sega CD: games drew shadows, water and glass with one pixel on and one pixel off, and the video cable of the TV joined them into a transparency. This joins only those patterns; letters and the rest of the picture do not change. Not used with the Blargg NTSC filter.",
++      NULL,
++      "video",
++      {
++         { "enabled",  NULL },
++         { "disabled", NULL },
++         { NULL, NULL },
++      },
++      "enabled"
++   },
+    {
+       "genesis_plus_gx_render",
+       "Interlaced Mode 2 Output",
+diff --git a/libretro/libretro_core_options_intl.h b/libretro/libretro_core_options_intl.h
+index 303c855..9480948 100644
+--- a/libretro/libretro_core_options_intl.h
++++ b/libretro/libretro_core_options_intl.h
+@@ -22587,6 +22587,20 @@ struct retro_core_option_v2_definition option_defs_es[] = {
+       },
+       "disabled"
+    },
++   {
++      "genesis_plus_gx_dither_blend",
++      "Unir el tramado (transparencia de TV)",
++      NULL,
++      "Mega Drive/Genesis y Mega-CD: los juegos dibujaban sombras, agua y cristales con un píxel sí y otro no, y el cable de vídeo de la TV los unía en una transparencia. Esto une solo esos tramados; las letras y el resto de la imagen no cambian. No se usa con el filtro NTSC de Blargg.",
++      NULL,
++      "video",
++      {
++         { "enabled",  NULL },
++         { "disabled", NULL },
++         { NULL, NULL },
++      },
++      "enabled"
++   },
+    {
+       "genesis_plus_gx_render",
+       GENESIS_PLUS_GX_RENDER_LABEL_ES,
+@@ -49380,6 +49394,20 @@ struct retro_core_option_v2_definition option_defs_pt_br[] = {
+       },
+       "disabled"
+    },
++   {
++      "genesis_plus_gx_dither_blend",
++      "Juntar o pontilhado (transparência da TV)",
++      NULL,
++      "Mega Drive/Genesis e Sega CD: os jogos desenhavam sombras, água e vidros com um ponto sim, um ponto não, e o cabo de vídeo da TV juntava os pontos numa transparência. Isto junta só esses padrões; as letras e o resto da imagem não mudam. Não é usado com o filtro NTSC de Blargg.",
++      NULL,
++      "video",
++      {
++         { "enabled",  NULL },
++         { "disabled", NULL },
++         { NULL, NULL },
++      },
++      "enabled"
++   },
+    {
+       "genesis_plus_gx_render",
+       GENESIS_PLUS_GX_RENDER_LABEL_PT_BR,
+diff --git a/libretro/lume_dither.h b/libretro/lume_dither.h
+new file mode 100644
+index 0000000..f98385a
+--- /dev/null
++++ b/libretro/lume_dither.h
+@@ -0,0 +1,190 @@
++#ifndef LUME_DITHER_H
++#define LUME_DITHER_H
++
++/* The transparency that Mega Drive games drew for a TV: one pixel yes, one pixel no
++ * (a mesh or columns), which the composite video cable joined into one colour.
++ *
++ * A run is a stretch of a line that goes A B A B, as long as it can be. All of its
++ * pixels become the average of A and B when it has LUME_DITHER_RUN pixels or more and
++ *  - the line above or the one below has the opposite phase along the run, but for
++ *    its two ends (a mesh), or
++ *  - A and B are close: |dR| + |dG| + |dB| < LUME_DITHER_CLOSE, 8 bits per colour.
++ * Thin letters and gauges are long runs too: they are the ones left out. Measured in
++ * docs/tuning/screen-effects.md. A pixel of two runs takes the colour of the first
++ * one that changes.
++ *
++ * The picture of the core is only read and the result goes to a buffer of its own:
++ * neither the save state nor the game sees the effect. A picture with no such run is
++ * shown as it is, without a copy. The same file is in Genesis Plus GX and PicoDrive. */
++
++#include <stdbool.h>
++#include <stdint.h>
++#include <string.h>
++#include <libretro.h>
++
++#define LUME_DITHER_RUN    7
++#define LUME_DITHER_CLOSE  192
++#define LUME_DITHER_PIXELS (720 * 576) /* the largest picture, with its stride */
++
++/* RGB565, or 5 bits per colour in the builds that ask for it; red and blue may be
++ * swapped. LUME_DITHER_HALF clears the lowest bit of each colour. */
++#if defined(USE_15BPP_RENDERING) || defined(USE_BGR555)
++#define LUME_DITHER_GREEN(p) (((p) >> 2 & 0xF8) | ((p) >> 7 & 0x07))
++#define LUME_DITHER_HIGH(p)  (((p) >> 7 & 0xF8) | ((p) >> 12 & 0x07))
++#define LUME_DITHER_HALF     0x7BDE
++#else
++#define LUME_DITHER_GREEN(p) (((p) >> 3 & 0xFC) | ((p) >> 9 & 0x03))
++#define LUME_DITHER_HIGH(p)  (((p) >> 8 & 0xF8) | ((p) >> 13 & 0x07))
++#define LUME_DITHER_HALF     0xF7DE
++#endif
++#define LUME_DITHER_LOW(p)   (((p) << 3 & 0xF8) | ((p) >> 2 & 0x07))
++
++static bool lume_dither_on = true;
++static uint16_t lume_dither_shown[LUME_DITHER_PIXELS];
++
++static unsigned lume_dither_apart(int a, int b)
++{
++   return a > b ? a - b : b - a;
++}
++
++static bool lume_dither_close(unsigned a, unsigned b)
++{
++   return lume_dither_apart(LUME_DITHER_HIGH(a), LUME_DITHER_HIGH(b)) +
++          lume_dither_apart(LUME_DITHER_GREEN(a), LUME_DITHER_GREEN(b)) +
++          lume_dither_apart(LUME_DITHER_LOW(a), LUME_DITHER_LOW(b)) < LUME_DITHER_CLOSE;
++}
++
++/* As many pixels as fit in a register, an even number of them. Read and written straight
++ * where the pixels are: a memcpy() of each word goes through the checks of the fortified
++ * headers, which cost more than the work (Alpine, measured on armv7). */
++#if UINTPTR_MAX > 0xFFFFFFFFu
++typedef uint64_t lume_dither_word;
++#else
++typedef uint32_t lume_dither_word;
++#endif
++typedef lume_dither_word __attribute__((may_alias, aligned(2))) lume_dither_pixels;
++typedef uint32_t __attribute__((may_alias, aligned(2))) lume_dither_two;
++#define LUME_DITHER_STEP (sizeof(lume_dither_word) / sizeof(uint16_t))
++
++/* The two pixels at `p`, over and over */
++static lume_dither_word lume_dither_pair(const uint16_t *p)
++{
++   return (lume_dither_word)(*(const lume_dither_two*)p * UINT64_C(0x0000000100000001));
++}
++
++/* The first pixel from `p` on, up to `end`, that does not go on with the two at `pair` */
++static const uint16_t *lume_dither_follow(const uint16_t *p, const uint16_t *end,
++      const uint16_t *pair)
++{
++   const lume_dither_word both = lume_dither_pair(pair);
++   unsigned n;
++
++   while ((size_t)(end - p) >= LUME_DITHER_STEP && *(const lume_dither_pixels*)p == both)
++      p += LUME_DITHER_STEP;
++   /* less than a word is left that fits */
++   for (n = 0; n < LUME_DITHER_STEP - 1 && p < end && *p == pair[n & 1]; n++)
++      p++;
++   return p;
++}
++
++/* Returns the picture to show, with the same stride (in pixels) */
++static const uint16_t *lume_dither(const uint16_t *picture, unsigned width,
++      unsigned height, unsigned stride)
++{
++   unsigned y, copied = 0; /* lines already in lume_dither_shown */
++
++   if (stride < width || width < LUME_DITHER_RUN ||
++         height > LUME_DITHER_PIXELS / stride)
++      return picture;
++
++   for (y = 0; y < height; y++)
++   {
++      const uint16_t *line  = picture + y * stride;
++      const uint16_t *end   = line + width;
++      const uint16_t *mixed = line; /* the pixels before this one are done */
++      const uint16_t *p     = line + LUME_DITHER_RUN - 3;
++
++      if (copied)
++      {
++         memcpy(lume_dither_shown + y * stride, line, width * sizeof(*line));
++         copied = y + 1;
++      }
++
++      for (;; p += LUME_DITHER_RUN - 2)
++      {
++         const uint16_t *first, *last;
++         lume_dither_word fill;
++         uint16_t *to, *stop;
++         uint32_t mix;
++
++         /* A run of 7 has 5 pixels in a row that are equal to the second one to the right
++          * and not to the next one, so looking at one in 5 finds them all */
++         while (p < end - 2 && (p[0] != p[2] || p[0] == p[1]))
++            p += LUME_DITHER_RUN - 2;
++         if (p >= end - 2)
++            break;
++
++         for (first = p; first > line && first[-1] == first[1]; first--)
++            ;
++         last = lume_dither_follow(p + 3, end, p + 1); /* one past the run */
++         p    = last - 2; /* the next run may start at the last pixel of this one */
++         if (last - first < LUME_DITHER_RUN)
++            continue;
++
++         /* the opposite phase: the other line has at each pixel the next one of this line */
++         if (!lume_dither_close(first[0], first[1]) &&
++             !(y && lume_dither_follow(first + 1 - stride, last - 1 - stride, first)
++                  == last - 1 - stride) &&
++             !(y + 1 < height && lume_dither_follow(first + 1 + stride, last - 1 + stride, first)
++                  == last - 1 + stride))
++            continue;
++
++         for (; copied <= y; copied++)
++            memcpy(lume_dither_shown + copied * stride, picture + copied * stride,
++                  width * sizeof(*line));
++
++         mix  = (first[0] & first[1]) + (((first[0] ^ first[1]) & LUME_DITHER_HALF) >> 1);
++         mix |= mix << 16;
++         fill = (lume_dither_word)(mix * UINT64_C(0x0000000100000001));
++         to   = lume_dither_shown + ((first > mixed ? first : mixed) - picture);
++         stop = lume_dither_shown + (last - picture);
++         for (; (size_t)(stop - to) >= LUME_DITHER_STEP; to += LUME_DITHER_STEP)
++            *(lume_dither_pixels*)to = fill;
++         while (to < stop)
++            *to++ = (uint16_t)mix;
++         mixed = last;
++      }
++   }
++   return copied ? lume_dither_shown : picture;
++}
++
++/* Reads the option of the core: "enabled" (also when the frontend does not know it) or
++ * "disabled" */
++static void lume_dither_option(retro_environment_t environ_cb, const char *key)
++{
++   struct retro_variable var = { key, NULL };
++
++   lume_dither_on = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || !var.value ||
++         strcmp(var.value, "disabled") != 0;
++}
++
++/* The frame for the video callback. `tv`: the picture is from a system whose games counted
++ * on the TV, with one pixel of the game for each pixel. A frame that the frontend runs without
++ * showing it (netplay replays, run-ahead) costs nothing. Out of line, so that the profile of
++ * the function that calls it (PGO) still fits. */
++#if defined(__GNUC__)
++__attribute__((noinline))
++#endif
++static const void *lume_dither_frame(retro_environment_t environ_cb, const void *picture,
++      unsigned width, unsigned height, unsigned stride, bool tv)
++{
++   int enabled = 1;
++
++   if (!lume_dither_on || !tv || !picture)
++      return picture;
++   if (environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &enabled) && !(enabled & 1))
++      return picture;
++   return lume_dither((const uint16_t*)picture, width, height, stride);
++}
++
++#endif
