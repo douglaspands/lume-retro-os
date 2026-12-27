@@ -17,6 +17,9 @@
 # source and the time it set): "the time was set by a real source since the image". The
 # launcher shows its clock only with the mark (launcher-adjustments 3.2). A restore that falls
 # back to the build date (nothing real remembered) removes it.
+# The mark ROMS/system/clock-lost: the console lost the time (its RTC ran out of battery) and
+# goes on from the last one saved, so it is behind. A real source removes it. A game that lives
+# by the clock (needs_clock of the catalog) does not open with it.
 # Called by: the session (save, before the card is remounted read-only), lume-sleep (save),
 # the lume-clock service (restore, after the frontend: nothing on the boot path), the
 # NetworkManager dispatcher hook (ntp), `lume push` / `lume dev` (set ... pc) and the
@@ -24,6 +27,9 @@
 # Nothing here ever draws on the screen. LUME_CLOCK_LIB=1 loads only the functions (tests).
 CLOCK_FILE=${CLOCK_FILE:-/storage/system/clock}
 CLOCK_MARK_FILE=${CLOCK_MARK_FILE:-${CLOCK_FILE%/*}/clock-set}
+CLOCK_LOST_FILE=${CLOCK_LOST_FILE:-${CLOCK_FILE%/*}/clock-lost}
+# seconds that the RTC may be behind the saved time and still be right
+CLOCK_SLACK=${CLOCK_SLACK:-60}
 VERSION_FILE=${VERSION_FILE:-/boot/VERSION}
 RTC_EPOCH_FILE=${RTC_EPOCH_FILE:-/sys/class/rtc/rtc0/since_epoch}
 LIBEXEC=${LUME_LIBEXEC:-/usr/libexec/lume}
@@ -86,9 +92,21 @@ clock_save() {
 	return 1
 }
 
+# clock_lost <system time> <build date> <saved time> <RTC>: neither clock that ran with the
+# console off is up to the time the console already had
+clock_lost() {
+	local t=$1
+	is_epoch "$4" && [ "$4" -gt "$t" ] && t=$4
+	[ "$t" -le "$2" ] || [ $((t + CLOCK_SLACK)) -lt "$3" ]
+}
+
 clock_restore() {
 	local n b s r best src
 	n=$(now); b=$(build_epoch); s=$(saved_epoch); r=$(rtc_epoch)
+	if clock_lost "$n" "$b" "$s" "$r"; then
+		: 2>/dev/null > "$CLOCK_LOST_FILE" || event clock FAIL "could not write the mark of the lost time"
+		event clock OK "the time was lost"
+	fi
 	best=$b; src=build
 	[ "$s" -gt "$best" ] && { best=$s; src=saved; }
 	# the RTC counts as a source only when it is past the build date (an RTC that lost its
@@ -125,6 +143,7 @@ clock_finish_set() {  # <source>
 	rtc_write
 	clock_save --force
 	clock_mark "$1" || event clock FAIL "set by $1: could not write the mark"
+	rm -f "$CLOCK_LOST_FILE" 2>/dev/null
 	event clock OK "set by $1"
 }
 

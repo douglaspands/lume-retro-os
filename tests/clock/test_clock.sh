@@ -56,6 +56,29 @@ clock_restore
 check "restore: no build date and a tiny saved time: still moves forward" '[ "$SYS" = 5000 ]'
 printf 'date: 2026-11-09T21:42:33\n' > "$VERSION_FILE"
 
+### the time was lost
+LOST=$W/card/system/clock-lost
+reset; SYS=864000; echo 864000 > "$W/rtc"; echo $((BUILD + 5000)) > "$CLOCK_FILE"
+clock_restore
+check "lost: an RTC that started again leaves the mark" '[ -e "$LOST" ] && grep -qx "clock OK the time was lost" "$EVENTS"'
+SYS=$((BUILD + 5100)); echo "$SYS" > "$W/rtc"
+clock_restore
+check "lost: the next start, with the RTC running, does not forget it" '[ -e "$LOST" ]'
+clock_set $((BUILD + 90000)) manual
+check "lost: a real source ends it" '[ ! -e "$LOST" ]'
+reset; SYS=$((BUILD + 4990)); echo "$SYS" > "$W/rtc"; echo $((BUILD + 5000)) > "$CLOCK_FILE"
+clock_restore
+check "lost: an RTC a few seconds behind is right" '[ ! -e "$LOST" ]'
+reset; SYS=$((BUILD + 9000)); echo "$SYS" > "$W/rtc"; echo $((BUILD + 5000)) > "$CLOCK_FILE"
+clock_restore
+check "lost: an RTC ahead of the saved time is right" '[ ! -e "$LOST" ]'
+reset; SYS=0; echo 0 > "$W/rtc"
+clock_restore
+check "lost: nothing but the build date" '[ -e "$LOST" ]'
+reset; SYS=$((BUILD + 9000)); echo $((BUILD + 5000)) > "$CLOCK_FILE"
+clock_restore
+check "lost: no RTC to read, but a right system time" '[ ! -e "$LOST" ]'
+
 ### save
 reset; SYS=$((BUILD + 300))
 clock_save
