@@ -103,17 +103,18 @@ def test_end_to_end_decisions_for_antigravity():
     # Out-of-whitelist (defer -> ask)
     assert run_hook(agy_payload("run_command", {"CommandLine": "date"}))["decision"] == "ask"
 
-    # Strong ask (-> force_ask)
-    assert run_hook(agy_payload("run_command", {"CommandLine": "git push"}))["decision"] == "force_ask"
-    assert run_hook(agy_payload("run_command", {"CommandLine": "sudo ls"}))["decision"] == "force_ask"
-    assert run_hook(agy_payload("edit_file", {"Path": str(REPO_ROOT / "policy.toml")}))["decision"] == "force_ask"
+    # Strong ask (-> force_ask; refused while the away mode of this PC is on)
+    strong = "deny" if guardrail.user_is_away(guardrail.load_policy()) else "force_ask"
+    assert run_hook(agy_payload("run_command", {"CommandLine": "git push"}))["decision"] == strong
+    assert run_hook(agy_payload("run_command", {"CommandLine": "sudo ls"}))["decision"] == strong
+    assert run_hook(agy_payload("edit_file", {"Path": str(REPO_ROOT / "policy.toml")}))["decision"] == strong
 
     # Deny (destructive, chaining, forbidden toolchain, secret path)
     assert run_hook(agy_payload("run_command", {"CommandLine": "rm -rf /"}))["decision"] == "deny"
     assert run_hook(agy_payload("run_command", {"CommandLine": "git status & ls"}))["decision"] == "deny"
     # a chain is judged part by part (M-34)
     assert run_hook(agy_payload("run_command", {"CommandLine": "git status && ls"}))["decision"] == "allow"
-    assert run_hook(agy_payload("run_command", {"CommandLine": "git status && git push"}))["decision"] == "force_ask"
+    assert run_hook(agy_payload("run_command", {"CommandLine": "git status && git push"}))["decision"] == strong
     assert run_hook(agy_payload("run_command", {"CommandLine": "python3 script.py"}))["decision"] == "deny"
     assert run_hook(agy_payload("read_file", {"Path": f"{HOME}/.ssh/id_rsa"}))["decision"] == "deny"
 
