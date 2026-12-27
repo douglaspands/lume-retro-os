@@ -454,8 +454,8 @@
     },
     {
       "id": "ports",
-      "name": "Ports",
-      "abbr": "PORTS",
+      "name": "PortMaster",
+      "abbr": "PM",
       "extensions": ["sh"],
       "core": null,
       "core_by_arch": {},

@@ -64,7 +64,7 @@
       ['cps2', 'CPS2', 'CPS-2'], ['cps3', 'CPS3', 'CPS-3'], ['neogeo', 'NEO', 'Neo Geo'], ['psx', 'PS1', 'PlayStation'],
       ['n64', 'N64', 'Nintendo 64'], ['psp', 'PSP', 'PlayStation Portable'],   // psp-n64-portmaster 2.8
       ['msx', 'MSX', 'MSX'], ['msx2', 'MSX2', 'MSX2'], ['colecovision', 'COL', 'ColecoVision'],   // msx-core 2.2
-      ['love', 'LÖVE', 'LÖVE'], ['ports', 'PORTS', 'Ports']
+      ['love', 'LÖVE', 'LÖVE'], ['ports', 'PM', 'PortMaster']
     ].map(([id, abbr, sub]) => ({ id, abbr, sub, hue: hash(id) % 360, cores: CORES[id] || ['Padrão'] }));
     const WA = ['Super', 'Turbo', 'Mega', 'Astro', 'Pixel', 'Ninja', 'Cosmic', 'Dragon', 'Shadow', 'Rocket', 'Golden', 'Crystal'];
     const WB = ['Runner', 'Quest', 'Fighters', 'Racer', 'Kingdom', 'Blaster', 'Legends', 'Adventure', 'Island', 'Warriors', 'Odyssey', 'Heroes'];

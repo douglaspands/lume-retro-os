@@ -6,6 +6,7 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 
 ### Retro consoles and games
 
+- 2026-12-27 · The **Ports** list is called **PortMaster**, with its logo: that is the format a port must follow
 - 2026-12-27 · **Tamagotchi**: an emulator for several generations (P1, P2, Angel, Connection, the color ones, Paradise), with the time away lived in the background by the menu **(being tested)**
 - 2026-12-27 · **Tamagotchi** (first model): the pet is kept when the game closes and lives by the console clock while away; if the console lost the time, a notice asks to set it and the game does not start **(being tested)**
 - 2026-12-26 · **MSX** and **MSX2** (two lists) and **ColecoVision**, with zipped games; MSX cartridges open with the free C-BIOS, and a notice names the BIOS files a game lacks **(being tested)**

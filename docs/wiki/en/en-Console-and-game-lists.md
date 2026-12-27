@@ -100,6 +100,23 @@ The WonderSwan has games played with the handheld upright. Lume **turns the pict
 
 The d-pad and the left stick move. **B** (the bottom one) is the handheld's A, **A** (the right one) is its B, and **Start** is Option. The others do nothing.
 
+## PortMaster: PC games on the console
+
+The **PortMaster** list is for ports, PC games adapted to handhelds. The name tells the format they must follow: the one of [PortMaster](https://portmaster.games). A PC game copied as it is does not open.
+
+Each port has two parts, side by side in the folder `ROMS/roms/ports/`:
+
+| What | Example | What it is for |
+|---|---|---|
+| a `.sh` file | `My Game.sh` | it is what the list shows, and it opens the game |
+| a folder | `mygame/` | the program, its data and `port.json`, which tells what the port needs |
+
+- The `.sh` goes directly in `ports/`: inside a subfolder it is not listed.
+- The port needs a build for the processor of the console: `aarch64` on the R36S, `armhf` on the GA36.
+- Some ports ask for the files of the original game, which you copy to the port's folder; its page on the PortMaster site tells which.
+
+If the port does not fit the console or a part of it is missing, a notice on the screen tells why.
+
 ## Favorites
 
 In the [game menu](en-Game-menu), **Add to favorites** puts the game in the Dock's Favorites; **Remove from favorites** takes it out.

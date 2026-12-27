@@ -100,6 +100,23 @@ WonderSwan tiene juegos que se juegan con la consola en vertical. Lume **gira la
 
 La cruceta y el stick izquierdo mueven. **B** (el de abajo) es el A de la portátil, **A** (el de la derecha) es su B, y **Start** es Option. Los demás no hacen nada.
 
+## PortMaster: juegos de PC en la consola
+
+La lista **PortMaster** es para los ports, los juegos de PC adaptados a portátiles. El nombre dice el formato que deben seguir: el de [PortMaster](https://portmaster.games). Un juego de PC copiado tal cual no se abre.
+
+Cada port tiene dos partes, una al lado de la otra en la carpeta `ROMS/roms/ports/`:
+
+| Qué | Ejemplo | Para qué sirve |
+|---|---|---|
+| un archivo `.sh` | `Mi Juego.sh` | es lo que aparece en la lista y abre el juego |
+| una carpeta | `mijuego/` | el programa, los datos y el `port.json`, que dice lo que el port necesita |
+
+- El `.sh` va directamente en `ports/`: dentro de una subcarpeta no aparece.
+- El port necesita una versión para el procesador de la consola: `aarch64` en la R36S, `armhf` en la GA36.
+- Algunos ports piden los archivos del juego original, que copias a la carpeta del port; su página en el sitio de PortMaster dice cuáles.
+
+Si el port no sirve para la consola o le falta una pieza, un aviso en la pantalla dice el motivo.
+
 ## Favoritos
 
 En el [menú del juego](es-Menu-del-juego), **Añadir a favoritos** pone el juego en Favoritos del Dock; **Quitar de favoritos** lo quita.

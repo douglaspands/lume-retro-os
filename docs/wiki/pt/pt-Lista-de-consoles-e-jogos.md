@@ -100,6 +100,23 @@ O WonderSwan tem jogos que se jogam com o aparelho em pé. O Lume **gira a image
 
 O direcional e o analógico esquerdo movem. **B** (o de baixo) é o A do portátil, **A** (o da direita) é o B, e **Start** é o Option. Os demais não fazem nada.
 
+## PortMaster: jogos de PC no console
+
+A lista **PortMaster** é para os ports, os jogos de PC adaptados para portáteis. O nome diz o padrão que eles precisam seguir: o do [PortMaster](https://portmaster.games). Um jogo de PC copiado direto não abre.
+
+Cada port tem duas partes, lado a lado na pasta `ROMS/roms/ports/`:
+
+| O que | Exemplo | Para que serve |
+|---|---|---|
+| um arquivo `.sh` | `Meu Jogo.sh` | é o que aparece na lista e abre o jogo |
+| uma pasta | `meujogo/` | o programa, os dados e o `port.json`, que diz do que o port precisa |
+
+- O `.sh` fica solto em `ports/`: dentro de uma subpasta ele não aparece.
+- O port precisa ter versão para o processador do console: `aarch64` no R36S, `armhf` no GA36.
+- Alguns ports pedem os arquivos do jogo original, que você copia para a pasta do port; a página dele no site do PortMaster diz quais.
+
+Se o port não serve para o console ou falta uma peça dele, um aviso na tela diz o motivo.
+
 ## Favoritos
 
 No [menu do jogo](pt-Menu-do-jogo), **Incluir em favoritos** põe o jogo na lista Favoritos do Dock; **Remover dos favoritos** tira.

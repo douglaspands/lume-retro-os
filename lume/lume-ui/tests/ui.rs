@@ -183,7 +183,7 @@ fn dock_rotates_and_skips_empty_systems() {
     let c = card("dock", 3, false);
     let mut a = app(&c, FakeSystem::default());
     let names: Vec<String> = a.lib.systems.iter().map(|s| s.id.clone()).collect();
-    // alphabetical by name (NES, Ports, Super Nintendo); psx and the others have no game
+    // alphabetical by name (NES, PortMaster, Super Nintendo); psx and the others have no game
     assert_eq!(names, ["nes", "ports", "snes"]);
     assert_eq!(a.dock.first(), Some(&DockItem::Favorites));
     assert_eq!(a.dock.last(), Some(&DockItem::Settings));
@@ -764,7 +764,7 @@ fn dock_colors_per_console_in_the_lume_theme() {
     assert_eq!(a.theme.id, "lume");
     let snes = a.lib.systems.iter().position(|s| s.id == "snes").unwrap();
     let md = a.lib.systems.iter().position(|s| s.id == "megadrive").expect("megadrive on the Dock");
-    // each focused (the list is alphabetical: Mega Drive, NES, Ports, Super Nintendo)
+    // each focused (the list is alphabetical: Mega Drive, NES, PortMaster, Super Nintendo)
     go_dock(&mut a, DockItem::System(snes));
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
@@ -777,7 +777,7 @@ fn dock_colors_per_console_in_the_lume_theme() {
     let (sel, bg, fg) = tile_of(&cv, "MD");
     assert!(sel.w > 150, "focused {sel:?}");
     assert_eq!((bg, fg), (hex("#ffffff"), hex("#117bbd")), "Mega Drive focused");
-    // and beside the focus: Mega Drive beside NES, SNES beside Ports
+    // and beside the focus: Mega Drive beside NES, SNES beside PortMaster
     go_system(&mut a, "nes");
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
@@ -812,11 +812,11 @@ fn dock_in_one_color_without_a_systems_table() {
     a.draw(&mut cv);
     let (_, bg, fg) = tile_of(&cv, "SNES");
     assert_eq!((bg, fg), (a.theme.color("icon_sel_bg"), a.theme.color("icon_sel_fg")));
-    // the others beside a focus (alphabetical: Mega Drive, NES, Ports, Super Nintendo)
+    // the others beside a focus (alphabetical: Mega Drive, NES, PortMaster, Super Nintendo)
     go_system(&mut a, "nes");
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
-    for abbr in ["MD", "PORTS"] {
+    for abbr in ["MD", "PM"] {
         let (_, bg, fg) = tile_of(&cv, abbr);
         assert_eq!((bg, fg), (a.theme.color("icon_bg"), a.theme.color("icon_fg")), "{abbr}");
     }
