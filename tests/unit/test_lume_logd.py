@@ -15,6 +15,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -348,6 +349,39 @@ def test_game_fps_slow_and_full_speed_events(exe, world):
     assert "game OK full speed again: core=gba 59.7 fps (nominal 59.73)" in ev
     line = world.metrics()[1]
     assert ",game,gba,kart,60.0,59.73," in line
+
+
+def test_the_nominal_speed_is_read_after_the_clock_goes_back():
+    # a wrong time set right (2026-12-27): the mark of the last look was hours ahead, and the
+    # Geometry line of the next games was never read
+    text = (REPO_ROOT / "aports/lume-logd/logd.c").read_text()
+    source = text[text.index("static int changed(time_t *mark)"):]
+    source = source[:source.index("\n}\n") + 3]
+    program = """
+#include <stdio.h>
+#include <sys/stat.h>
+#include <time.h>
+static const char *frontend_log;
+%s
+int main(int argc, char **argv)
+{
+	time_t now = time(NULL), ahead = now + 36000;
+
+	(void)argc;
+	frontend_log = argv[1];
+	printf("%%d", changed(&ahead));
+	printf("%%d", ahead <= now + 1);
+	return 0;
+}
+""" % source
+    with tempfile.TemporaryDirectory(dir=REPO_ROOT / "cache") as tmp:
+        log = Path(tmp) / "frontend.log"
+        log.write_text("x")
+        os.utime(log, (time.time() - 60,) * 2)
+        (Path(tmp) / "t.c").write_text(program)
+        subprocess.run(["cc", "-o", f"{tmp}/t", f"{tmp}/t.c"], check=True)
+        out = subprocess.run([f"{tmp}/t", str(log)], capture_output=True, text=True, check=True).stdout
+    assert out == "11"
 
 
 def test_content_with_commas_and_crc_and_no_frames(exe, world):

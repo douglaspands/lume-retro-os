@@ -765,13 +765,16 @@ static void core_nominal_fps(void)
  * shell's -nt test: a write in the same second counts as a change) */
 static int changed(time_t *mark)
 {
+	time_t now = time(NULL);
 	struct stat st;
 
 	if (stat(frontend_log, &st))
 		return 0;
-	if (*mark && st.st_mtime < *mark)
+	/* a mark in the future: the clock went back since then (a wrong time was set right), and
+	 * nothing would count as a change until that hour comes again */
+	if (*mark && *mark <= now && st.st_mtime < *mark)
 		return 0;
-	*mark = time(NULL);
+	*mark = now;
 	return 1;
 }
 
