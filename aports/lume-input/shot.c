@@ -253,6 +253,10 @@ static int capture(const char *out)
 		fd = open(path, O_RDWR | O_CLOEXEC);
 		if (fd < 0)
 			continue;
+		/* whoever opens the card while nobody holds the screen becomes its master; the
+		 * game that is about to show its first picture would be refused the mode until
+		 * this one ends (GA36, 2026-12-27). Not the master: the ioctl fails, no matter */
+		ioctl(fd, DRM_IOCTL_DROP_MASTER, 0);
 		memset(&s, 0, sizeof(s));
 		if (find_fb(fd, &s))
 			break;

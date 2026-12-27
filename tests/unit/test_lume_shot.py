@@ -113,3 +113,11 @@ def test_aport_ships_the_tool():
     apkbuild = (APORT / "APKBUILD").read_text()
     assert "shot.c" in apkbuild and "zlib-dev" in apkbuild
     assert '/usr/bin/lume-shot' in apkbuild
+
+
+def test_the_photo_never_keeps_the_screen():
+    # opened while nobody holds the screen, the card makes this program its master: a game that
+    # starts right then would not open (GA36, 2026-12-27)
+    text = (REPO_ROOT / "aports/lume-input/shot.c").read_text()
+    body = text[text.index("static int capture("):]
+    assert body.index("open(path, O_RDWR") < body.index("DRM_IOCTL_DROP_MASTER") < body.index("find_fb(fd, &s)")
