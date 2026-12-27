@@ -171,9 +171,11 @@ pub fn update_system(ctx: &Ctx, system: &System, force: bool) -> Result<SystemRe
     // arcade files are named after their romset: the title comes from the table (15.9)
     let table = system.romset.is_some().then(|| lume_core::paths::share().join(titles::FILE));
     let old_index = index::Index::open(&idx_path).ok();
+    let (tbin, tkeys) = (ctx.thumbs_dir().join(format!("{}.bin", system.id)), ctx.thumbs_dir().join(format!("{}.keys", system.id)));
     if !force {
         if let Some(old) = &old_index {
-            if old.header.source == source_hash(&files, &gl_path, &opt_path, ctx.tile, table.as_deref()) {
+            let same = old.header.source == source_hash(&files, &gl_path, &opt_path, ctx.tile, table.as_deref());
+            if same && thumbs::up_to_date(&dir, &tkeys) {
                 return Ok(SystemResult { games: old.len(), skipped: true, ..Default::default() });
             }
         }
@@ -244,8 +246,7 @@ pub fn update_system(ctx: &Ctx, system: &System, force: bool) -> Result<SystemRe
             image,
         ));
     }
-    let tdir = ctx.thumbs_dir();
-    let built = thumbs::build(&dir, &images, ctx.tile, &tdir.join(format!("{}.bin", system.id)), &tdir.join(format!("{}.keys", system.id)))
+    let built = thumbs::build(&dir, &images, ctx.tile, &tbin, &tkeys)
         .map_err(|e| format!("thumbnails of {}: {e}", system.id))?;
     let games: Vec<Game> = games
         .into_iter()

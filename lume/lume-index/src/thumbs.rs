@@ -7,7 +7,7 @@
 //!            the size of the image inside the slot (cw u16, ch u16, centered), then the
 //!            pixels; the interface draws only that part, fitted to its tile
 //! <id>.keys  one line per slot: "<size> <mtime_ns>\t<image path>"; an invalid image is a
-//!            line "! <size> <mtime_ns>\t<image path>" with no slot
+//!            line "! <size> <mtime_ns>\t<image path>" with no slot, a missing one "! 0 0"
 //! ```
 //!
 //! The key of a slot is the image path, size and mtime plus the tile size (in the header):
@@ -119,6 +119,23 @@ fn file_key(path: &Path) -> Option<Key> {
     m.is_file().then(|| (m.len(), m.mtime() * 1_000_000_000 + m.mtime_nsec()))
 }
 
+/// The key kept for an image that is not there, so that one put there later is noticed.
+const MISSING: Key = (0, 0);
+
+fn image_path(system_dir: &Path, rel: &str) -> PathBuf {
+    if rel.starts_with('/') { PathBuf::from(rel) } else { system_dir.join(rel) }
+}
+
+/// The images are the ones that `keys` was written from: none replaced, removed or put there since.
+/// Only the file dates are read. A cover changed under the same name changes no other file.
+pub fn up_to_date(system_dir: &Path, keys: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(keys) else { return false };
+    text.lines().all(|line| {
+        let Some((k, rel)) = line.split_once('\t') else { return false };
+        parse_key(k.strip_prefix("! ").unwrap_or(k)) == Some(file_key(&image_path(system_dir, rel)).unwrap_or(MISSING))
+    })
+}
+
 struct Old {
     tile: Option<Tile>,
     bin: Vec<u8>,
@@ -185,15 +202,17 @@ pub fn build(system_dir: &Path, images: &[String], tile: Tile, bin: &Path, keys:
     out_bin.extend_from_slice(&0u32.to_le_bytes()); // count, filled in at the end
     let mut out_keys = String::new();
     let mut slots = HashMap::new();
+    let mut without = std::collections::HashSet::new();
     let mut decoded = 0;
     let mut count = 0u32;
     for rel in images {
-        if slots.contains_key(rel) {
+        if slots.contains_key(rel) || without.contains(rel) {
             continue;
         }
-        let full: PathBuf = if rel.starts_with('/') { PathBuf::from(rel) } else { system_dir.join(rel) };
-        let Some(key) = file_key(&full) else { continue };
-        if old.invalid.get(rel) == Some(&key) {
+        let full = image_path(system_dir, rel);
+        let key = file_key(&full).unwrap_or(MISSING);
+        if key == MISSING || old.invalid.get(rel) == Some(&key) {
+            without.insert(rel);
             out_keys.push_str(&format!("! {} {}\t{rel}\n", key.0, key.1));
             continue;
         }
@@ -208,6 +227,7 @@ pub fn build(system_dir: &Path, images: &[String], tile: Tile, bin: &Path, keys:
             }
         };
         let Some(pixels) = pixels else {
+            without.insert(rel);
             out_keys.push_str(&format!("! {} {}\t{rel}\n", key.0, key.1));
             continue;
         };
@@ -302,6 +322,23 @@ mod tests {
         let third = build(&d, &images, tile, &bin, &keys).unwrap();
         assert_eq!(third.decoded, 1); // the invalid c is remembered by its key
         assert!(third.changed);
+
+        // the dates alone tell: a cover replaced, one that was missing, one gone
+        assert!(up_to_date(&d, &keys));
+        png(&d.join("images/missing.png"), 20, 20, [9, 9, 9]);
+        assert!(!up_to_date(&d, &keys));
+        let fourth = build(&d, &images, tile, &bin, &keys).unwrap();
+        assert_eq!((fourth.decoded, fourth.slots.len()), (1, 3));
+        assert!(up_to_date(&d, &keys));
+        png(&d.join("images/a.png"), 50, 64, [255, 0, 0]);
+        assert!(!up_to_date(&d, &keys));
+        std::fs::remove_file(d.join("images/a.png")).unwrap();
+        assert!(!up_to_date(&d, &keys));
+        assert_eq!(build(&d, &images, tile, &bin, &keys).unwrap().slots.len(), 2);
+        assert!(up_to_date(&d, &keys));
+        assert!(!up_to_date(&d, &d.join("cache/none.keys")));
+        png(&d.join("images/a.png"), 64, 64, [255, 0, 0]);
+        std::fs::remove_file(d.join("images/missing.png")).unwrap();
 
         // another tile size: every valid image is redone (an invalid one stays invalid)
         let other = build(&d, &images, Tile { w: 16, h: 16 }, &bin, &keys).unwrap();

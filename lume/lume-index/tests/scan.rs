@@ -105,6 +105,28 @@ fn unchanged_gamelist_is_not_written() {
 }
 
 #[test]
+fn a_cover_replaced_under_the_same_name_is_shown() {
+    let ctx = card("cover");
+    let result = || update_all(&ctx, &["snes".to_string()], false, |_, _, _| {}).remove(0).1.unwrap();
+    let cover = snes_dir(&ctx).join("images/Alpha Quest (USA)-image.png");
+    let paint = |rgb| RgbImage::from_pixel(24, 20, Rgb(rgb)).save_with_format(&cover, ImageFormat::Png).unwrap();
+    result();
+    assert!(result().skipped);
+    paint([10, 200, 10]);
+    let r = result();
+    assert!(!r.skipped && r.index_changed, "{r:?}");
+    assert!(result().skipped);
+    // gone, and back
+    fs::remove_file(&cover).unwrap();
+    result();
+    assert_eq!(index(&ctx).game(0).thumb, NO_THUMB);
+    assert!(result().skipped);
+    paint([10, 10, 200]);
+    result();
+    assert_ne!(index(&ctx).game(0).thumb, NO_THUMB);
+}
+
+#[test]
 fn removed_rom_keeps_metadata_and_comes_back_with_cover() {
     let ctx = card("removed");
     scan(&ctx);
