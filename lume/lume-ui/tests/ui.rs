@@ -3405,6 +3405,7 @@ fn deleting_a_slot_asks_first_and_removes_only_its_files() {
     let when = set_mtime(&f(".state"), 1_780_000_000);
     let path = a.lib.path(a.grid.as_ref().unwrap().items[0]).to_string();
     let lume = c.root.join("storage/system/lume");
+    // recorded before the core took the _lume name: they are still this core's
     lume_core::states::record(&lume, "nes", &path, "fceumm", &["0", "1"]).unwrap();
     open_slots(&mut a);
     // rows: New slot (Slot 3), Auto, Slot 1, Slot 2; X on "New slot" does nothing

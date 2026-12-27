@@ -60,13 +60,21 @@ pub struct Slots {
     pub other_core: usize,
 }
 
+/// Cores that changed their id and kept their state format: (was, is). A state recorded under the
+/// old id is the player's and still opens.
+const RENAMED: &[(&str, &str)] = &[("fceumm", "fceumm_lume")];
+
+fn same_core(recorded: &str, core: &str) -> bool {
+    recorded == core || RENAMED.contains(&(recorded, core))
+}
+
 /// Splits the existing `slots` of a game by the effective `core`.
 pub fn usable(existing: &[String], recorded: &BTreeMap<String, String>, core: &str) -> Slots {
     let mut usable: Vec<String> = Vec::new();
     let mut other_core = 0;
     for s in existing {
         match recorded.get(s) {
-            Some(c) if c != core => other_core += 1,
+            Some(c) if !same_core(c, core) => other_core += 1,
             _ => usable.push(s.clone()),
         }
     }
