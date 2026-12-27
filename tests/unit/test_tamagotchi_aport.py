@@ -12,7 +12,7 @@ from lume_tool.targets import get_target
 
 APORT = REPO_ROOT / "aports/libretro-tamagotchi"
 APKBUILD = (APORT / "APKBUILD").read_text()
-PATCHES = ["0001-lume-zip-bounds.patch", "0002-lume-keep-the-pet.patch", "0003-lume-speed.patch"]
+PATCHES = ["0001-lume-zip-bounds.patch", "0002-lume-keep-the-pet.patch", "0003-lume-speed.patch", "0004-lume-like-the-toy.patch"]
 
 
 def test_the_core_and_its_crates_are_pinned():

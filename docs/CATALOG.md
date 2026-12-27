@@ -206,7 +206,8 @@ Regras:
 
 **Tamagotchi** (`tamagotchi-core`): sistema `tamagotchi` (`TAMA`), `.b`, `.bin`, `.rom`, `.u4`, `.u5`, `.zip` e
 `.7z`, core `tamagotchi` (várias gerações, escolhida pela ROM: dos clássicos ao Paradise), sem BIOS. Os botões do aparelho, da esquerda para a direita: Y, B e A, ou esquerda,
-baixo e direita. O bichinho é gravado sozinho e, ao abrir, vive o tempo em que o jogo ficou fechado (opção
+baixo e direita. No Paradise, o disco gira com o analógico direito rodado em círculo, com L e R ou com o
+direcional, e X ou Start o aperta. O bichinho é gravado sozinho e, ao abrir, vive o tempo em que o jogo ficou fechado (opção
 `tama_keep_time`: `enabled` ou `disabled`).
 
 **Persistência da TV** (pedido do usuário, 2026-12-26; `0008-lume-tv-persistence.patch`): no MSX e no

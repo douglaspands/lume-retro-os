@@ -8,7 +8,7 @@
 # cargo vendor folder: cargo never reaches the network.
 pkgname=libretro-tamagotchi
 pkgver=0_git20261227
-pkgrel=3
+pkgrel=4
 _commit="7a671916f75a1a53a15cecf4a206d863b8da0545"
 _crates="serde-1.0.229 serde_core-1.0.229 serde_derive-1.0.229 syn-3.0.10 quote-1.0.47 proc-macro2-1.0.107 unicode-ident-1.0.27"
 pkgdesc="Tamagotchi core for libretro, many generations (tamagotchi-libretro)"
@@ -26,7 +26,8 @@ source="$pkgname-$_commit.tar.gz::https://github.com/TryTheSauceBoss/tamagotchi-
 	https://static.crates.io/crates/unicode-ident/unicode-ident-1.0.27.crate
 	0001-lume-zip-bounds.patch
 	0002-lume-keep-the-pet.patch
-	0003-lume-speed.patch"
+	0003-lume-speed.patch
+	0004-lume-like-the-toy.patch"
 builddir="$srcdir/tamagotchi-libretro-$_commit"
 options="!check"
 
@@ -73,4 +74,5 @@ c952d72be2eea9d70114072a1aabd17573ac672e23f3a549d2a2b6375d14215eb1f0a2dc00c89819
 e64da2bfa5f17ca97c50de1c8888c32c7e98fade8f42dd5e2ccbd34169ebbe3afef5f3f9cf44898a8fdc89327825cbb2b606b36eae9b87a794c37e8fa62ff117  0001-lume-zip-bounds.patch
 bc389fa4edc88697ea2afba7eb45ac8246cf10a991d304f3913b4af19426791a622eb019cc354f4ded1b5bd7645288dcaa00bfa80ebe02f9ae26efeee7a77cd7  0002-lume-keep-the-pet.patch
 ee5d96ceb06e3097f505c37f5ea9ee2f98324004b8cda846b7c98b1cdfb4515a8333540f7c3b5b081d36ebe85157f76d1841b40174d28f1b6562ba8fff313a3b  0003-lume-speed.patch
+a255b7dea88f502d9e271cd4d5e9f129b860fe6225e03dbe7f35017f83320d838e5d0c1a5cf121d6de59eb913c87808c5908ab7d0c58b6f35b054663a944e47e  0004-lume-like-the-toy.patch
 "

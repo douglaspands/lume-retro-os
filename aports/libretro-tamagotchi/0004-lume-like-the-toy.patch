@@ -1,0 +1,465 @@
+Lume: the icons of the Connection and a dial that goes round
+
+The Connection showed only a dot at the edge for the icon chosen in its menu: its ten icons are drawn
+as those of the first models are, the lit one dark and the others faint. The dial of the Paradise
+family also turns with the right stick, going round (src/lume_dial.h, tests/tamagotchi/dial_test.c).
+
+--- a/src/core.c
++++ b/src/core.c
+@@ -34,6 +34,7 @@
+ 
+ #include "font.h"
+ #include "icons.h"
++#include "lume_dial.h"
+ #include "paradise.h"
+ #include "tamago.h"
+ #include "conn.h"
+@@ -49,8 +50,8 @@
+ #define AUDIO_FRAME  (AUDIO_RATE / FPS)
+ 
+ /* Largest frame any backend produces. */
+-#define MAX_W 320 /* room for two linked Paradise / My Lab screens */
+-#define MAX_H 160
++#define MAX_W 480 /* room for two linked Connection screens */
++#define MAX_H 240
+ 
+ /* Classic layout: 32x16 LCD at 6x, icon rows above and below. */
+ #define CL_SCALE 6
+@@ -118,6 +119,7 @@
+   unsigned revision_changed_frame;
+   unsigned dial_hold;
+   int prev_dial_dir;
++  dial_stick_t dial_stick; /* the dial turned with the right stick */
+   int prev_dial_btn_l, prev_dial_btn_r;
+   uint8_t prev_mask;
+ 
+@@ -1156,6 +1158,11 @@
+       pdz_dial(in, dir);
+     }
+     g.prev_dial_dir = dir;
++    dir = dial_stick(&g.dial_stick,
++                     input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X),
++                     input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y));
++    if (dir)
++      pdz_dial(in, dir);
+   }
+ 
+   pdz_clock(g.pdz, pdz_wall());
+@@ -1343,8 +1350,14 @@
+ /* ------------------------------------------------------------------------- */
+ 
+ #define CN_MAGIC_FILE "TAMACN01"
+-#define CN_SCALE 4
+-#define CN_PAD 8
++/* 240x240, the double of it is the height of a 480 line panel: the dots in the middle, five icons
++ * above and five below. The first and the last line of the screen memory are not dots: they are
++ * the wires of the icons, one column each. */
++#define CN_SCALE 6
++#define CN_SIDE 240
++#define CN_LEFT ((CN_SIDE - CN_LCD_W * CN_SCALE) / 2)
++#define CN_TOP 30
++static const uint8_t cn_icon_column[10] = { 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
+ 
+ static void cn_write_save_slot(int which, const char *path)
+ {
+@@ -1444,15 +1457,14 @@
+     return 0;
+   g.be = BE_CONN;
+   snprintf(g.model, sizeof(g.model), "Tamagotchi Connection");
+-  g.w = CN_LCD_W * CN_SCALE + 2 * CN_PAD;
+-  g.h = CN_LCD_H * CN_SCALE + 2 * CN_PAD;
++  g.w = g.h = CN_SIDE;
+   make_save_path("cnv");
+   cn_read_save();
+   g.cn_linked = 0;
+   if (g.link_opt) {
+     cn_link_begin();
+     if (g.cn_linked)
+-      g.w = 2 * CN_LCD_W * CN_SCALE + 3 * CN_PAD;
++      g.w = 2 * CN_SIDE;
+   }
+   return 1;
+ }
+@@ -1460,16 +1472,24 @@
+ static void cn_draw(int which, unsigned ox)
+ {
+   uint8_t pix[CN_LCD_H][CN_LCD_W];
+-  unsigned x, y, sx, sy;
++  unsigned x, y, sx, sy, i;
+   cn_select(which);
+   cn_lcd(pix);
+   cn_select(0);
+-  for (y = 0; y < CN_LCD_H; y++)
++  for (y = 1; y < CN_LCD_H - 1; y++)
+     for (x = 0; x < CN_LCD_W; x++)
+       for (sy = 0; sy < CN_SCALE - 1; sy++)
+         for (sx = 0; sx < CN_SCALE - 1; sx++)
+-          g.fb[(CN_PAD + y * CN_SCALE + sy) * g.w + ox + x * CN_SCALE + sx] =
++          g.fb[(CN_TOP + (y - 1) * CN_SCALE + sy) * g.w + ox + CN_LEFT + x * CN_SCALE + sx] =
+               pix[y][x] ? g.lcd_on : g.lcd_off;
++  for (i = 0; i < 10; i++) {
++    unsigned left = ox + CN_LEFT + 2 + i % 5 * 41, top = i < 5 ? 3 : CN_SIDE - 27;
++    uint16_t c = pix[i < 5 ? 0 : CN_LCD_H - 1][cn_icon_column[i]] ? g.lcd_on : g.lcd_off;
++    for (y = 0; y < 24; y++)
++      for (x = 0; x < 24; x++)
++        if (conn_icons[i][y][x] == '#')
++          g.fb[(top + y) * g.w + left + x] = c;
++  }
+ }
+ 
+ static void cn_frame(void)
+@@ -1533,15 +1553,15 @@
+   }
+ 
+   fill(g.lcd_bg);
+-  cn_draw(0, CN_PAD);
++  cn_draw(0, 0);
+   if (g.cn_linked) {
+-    unsigned x, y, x2 = CN_PAD * 2 + CN_LCD_W * CN_SCALE;
++    unsigned x, y;
+     uint16_t on = rgb(0xFF, 0x8C, 0xD8);
+-    cn_draw(1, x2);
++    cn_draw(1, CN_SIDE);
+     /* a bar under the screen the buttons drive */
+-    for (y = g.h - CN_PAD + 2; y < g.h - CN_PAD + 5 && y < g.h; y++)
++    for (y = CN_SIDE - 2; y < CN_SIDE; y++)
+       for (x = 0; x < CN_LCD_W * CN_SCALE; x++)
+-        g.fb[y * g.w + (g.focus ? x2 : CN_PAD) + x] = on;
++        g.fb[y * g.w + (g.focus ? CN_SIDE : 0) + CN_LEFT + x] = on;
+   }
+   keep_text();
+   if (g.frames - g.last_save_frame >= KEEP_EVERY) {
+@@ -2466,6 +2486,8 @@
+     { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X, "Dial press (Paradise)" },
+     { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "Dial left (Paradise)" },
+     { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "Dial right (Paradise)" },
++    { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "Dial, go round (Paradise)" },
++    { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, "Dial, go round (Paradise)" },
+     { 0, 0, 0, 0, NULL },
+   };
+   const uint8_t *data;
+--- a/src/icons.h
++++ b/src/icons.h
+@@ -143,4 +143,259 @@
+     "................" },
+ };
+ 
++/* 24x24 pictograms for the ten icons of the Connection, in the order of the toy (five above the
++ * dots, five below) and of the line of the screen memory that lights them. Drawn for this core. */
++static const char *const conn_icons[10][24] = {
++  { /* check: scale */
++    "........................",
++    "........................",
++    "........................",
++    ".........######.........",
++    ".......###########......",
++    ".....####......####.....",
++    "....###....##....###....",
++    "...###.#...##...#.###...",
++    "...##..##......##..###..",
++    "..##................##..",
++    "..##................###.",
++    ".##.##............##.##.",
++    ".##..................##.",
++    ".##..................##.",
++    ".##.......####.......##.",
++    ".##.....########.....##.",
++    ".##.....##....##.....##.",
++    "..########....#########.",
++    "..#######......#######..",
++    "........................",
++    "........................",
++    "........................",
++    "........................",
++    "........................" },
++  { /* food: cook */
++    "........................",
++    "..........####..........",
++    ".....##############.....",
++    "....######....######....",
++    "...###...#....#...###...",
++    "...##....#....#....##...",
++    "...##..............##...",
++    "...###............###...",
++    "....####........####....",
++    ".....####......####.....",
++    ".......##########.......",
++    ".......##########.......",
++    ".......##......###......",
++    "......##........##......",
++    "......##.##..##.##......",
++    "......##.##..##..##.....",
++    "......##.........##.....",
++    "......##.#....#.##......",
++    "......##..####..##......",
++    ".......##......###......",
++    ".......####..####.......",
++    "........########........",
++    "...........##...........",
++    "........................" },
++  { /* toilet */
++    "........................",
++    "...............#####....",
++    "..............#######...",
++    "..............##...##...",
++    ".............###....##..",
++    ".............##.....##..",
++    ".............##.....##..",
++    ".............###....##..",
++    "..............##...##...",
++    "..............###.###...",
++    "..##################....",
++    "..#############..#......",
++    "..##.........##.........",
++    "..###.......###.........",
++    "..############..........",
++    "...###.....##...........",
++    "....##.....#............",
++    "....##.....#............",
++    "....##.....#............",
++    "....##.....#............",
++    "....########............",
++    "....########............",
++    "........................",
++    "........................" },
++  { /* games: ball and bat */
++    "........................",
++    "........................",
++    "....####................",
++    "...######...............",
++    "..###..###.......####...",
++    "..##....##......######..",
++    "..##....##.....#######..",
++    "..###..###....#######...",
++    "...######.....######....",
++    "....####.....######.....",
++    "............######......",
++    "...........#######......",
++    "..........#######.......",
++    "..........######........",
++    "..........#####.........",
++    ".........#####..........",
++    "........#####...........",
++    ".......###..............",
++    "......###...............",
++    "....####................",
++    "...####.................",
++    "...####.................",
++    "...###..................",
++    "........................" },
++  { /* connection: heart that calls */
++    "..............##........",
++    "..............####......",
++    ".................##.....",
++    ".............#....##....",
++    ".............###...##...",
++    "...............##...#...",
++    "................##..##..",
++    ".................#..##..",
++    "...#####..#####..##..#..",
++    "..##############.#......",
++    "..###############.......",
++    "..###############.......",
++    "..###############.......",
++    "..###############.......",
++    "..##############........",
++    "...############.........",
++    "....##########..........",
++    ".....########...........",
++    "......#######...........",
++    ".......#####............",
++    "........###.............",
++    "........##..............",
++    "........................",
++    "........................" },
++  { /* discipline: open mouth */
++    "........................",
++    "........................",
++    "........................",
++    "....................##..",
++    "...................###..",
++    "....########.....####...",
++    "...##########...###.....",
++    "..####..######.###......",
++    "..####..####............",
++    ".##########.............",
++    ".########...............",
++    ".########.......#######.",
++    ".#########.......#####..",
++    ".##########.............",
++    "..###########...........",
++    "..############.###......",
++    "...##########...###.....",
++    "....########.....###....",
++    "....######.........###..",
++    "...#######..........##..",
++    "...#######..............",
++    "...#######..............",
++    "........................",
++    "........................" },
++  { /* medicine: first aid bag */
++    "........................",
++    "........................",
++    "..........####..........",
++    "........########........",
++    "........##....##........",
++    ".......###.....##.......",
++    ".......##......##.......",
++    "....################....",
++    "...##################...",
++    "..###..............###..",
++    ".###.......##.......###.",
++    ".##........##........##.",
++    ".##........##........##.",
++    ".##.....########.....##.",
++    ".##.....########.....##.",
++    ".##........##........##.",
++    ".##........##........##.",
++    ".##........##........##.",
++    ".##..................##.",
++    ".######################.",
++    ".######################.",
++    "........................",
++    "........................",
++    "........................" },
++  { /* light: lamp */
++    "........................",
++    "........................",
++    "........#########.......",
++    "......######.#####......",
++    ".....###........###.....",
++    "....##............##....",
++    "...##..............##...",
++    "...##..............##...",
++    "..##................##..",
++    "..##................##..",
++    "..##................##..",
++    "..####################..",
++    "..####################..",
++    "...........##...##......",
++    "...........##....#......",
++    "...........##...##......",
++    "...........##...........",
++    "...........##...........",
++    "........########........",
++    ".......##########.......",
++    ".......##########.......",
++    "........########........",
++    "........................",
++    "........................" },
++  { /* history: album */
++    "........................",
++    "........................",
++    "........................",
++    "....###..........###....",
++    ".########......########.",
++    ".####..####..####..####.",
++    ".##......######......##.",
++    ".##........##........##.",
++    ".##..###...##...###..##.",
++    ".##.....#..##..#.....##.",
++    ".##........##........##.",
++    ".##..###...##...###..##.",
++    ".##.....#..##..#.....##.",
++    ".##........##........##.",
++    ".##..###...##...###..##.",
++    ".##.....#..##..#.....##.",
++    ".##........##........##.",
++    ".#######...##...#######.",
++    ".#########.##.#########.",
++    "........########........",
++    ".........######.........",
++    "...........##...........",
++    "........................",
++    "........................" },
++  { /* attention: two faces */
++    "........................",
++    "........................",
++    "........................",
++    "........................",
++    ".....######.............",
++    "...##########...........",
++    "...##......###..........",
++    "..##........##..........",
++    "..##..#..##.########....",
++    "..##..#..##..###.####...",
++    "..##.........#.....###..",
++    "..##.##..##.........##..",
++    "..##..####..........###.",
++    "...##......#..##..#####.",
++    "...####..###.........##.",
++    "....########.........##.",
++    ".......##.###..####.##..",
++    "...........##.....####..",
++    "............###..####...",
++    ".............#######....",
++    "...............##.......",
++    "........................",
++    "........................",
++    "........................" }
++};
++
+ #endif
+--- /dev/null
++++ b/src/lume_dial.h
+@@ -0,0 +1,60 @@
++/* Lume: the dial of the Paradise family turned with the right stick, going round as on the toy.
++ *
++ * The angle of the stick, held away from its centre, is followed from frame to frame: each
++ * twelfth of a turn is one step, clockwise to the right. The machine takes 80 ms for a step, so
++ * at most one goes out every DIAL_REST frames and what the hand did beyond that is dropped: the
++ * dial stops with the hand. */
++#ifndef LUME_DIAL_H
++#define LUME_DIAL_H
++
++#include <math.h>
++
++#define DIAL_STEPS 12    /* in one turn of the stick */
++#define DIAL_REACH 16384 /* half the way to the edge; nearer the centre the stick is at rest */
++#define DIAL_REST 5      /* frames between two steps */
++
++typedef struct {
++  float angle, turned; /* in steps */
++  int held, rest;
++} dial_stick_t;
++
++/* The step of this frame: -1 (left), 0 or 1 (right). The axes are those of libretro, y down. */
++static int dial_stick(dial_stick_t *d, int x, int y)
++{
++  float angle, moved;
++  if (d->rest)
++    d->rest--;
++  if ((float)x * x + (float)y * y < (float)DIAL_REACH * DIAL_REACH) {
++    d->held = 0;
++    d->turned = 0;
++    return 0;
++  }
++  angle = atan2f((float)y, (float)x) * (DIAL_STEPS / 6.2831853f);
++  if (!d->held) {
++    d->held = 1;
++    d->angle = angle;
++    return 0;
++  }
++  moved = angle - d->angle;
++  if (moved > DIAL_STEPS / 2.0f)
++    moved -= DIAL_STEPS;
++  else if (moved < -DIAL_STEPS / 2.0f)
++    moved += DIAL_STEPS;
++  d->angle = angle;
++  d->turned += moved;
++  if (d->turned > 1.5f)
++    d->turned = 1.5f;
++  else if (d->turned < -1.5f)
++    d->turned = -1.5f;
++  if (d->rest || (d->turned < 1 && d->turned > -1))
++    return 0;
++  d->rest = DIAL_REST;
++  if (d->turned > 0) {
++    d->turned -= 1;
++    return 1;
++  }
++  d->turned += 1;
++  return -1;
++}
++
++#endif

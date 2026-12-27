@@ -102,6 +102,19 @@ acertarem. Duas camadas:
 Y, B e A como nos dois cores: esquerda, meio e direita. O direcional esquerdo, baixo e direito fazem o mesmo,
 como no segundo core. Os modelos com disco ou toque usam o mapa do autor, anotado em `docs/CATALOG.md`.
 
+**O disco do Paradise gira no analógico direito** (pedido do usuário, 2026-12-27; `src/lume_dial.h`, patch 0004).
+O analógico é rodado em círculo, como o disco do aparelho: sentido horário para a direita, um passo a cada doze
+avos de volta. Perto do centro nada gira, e o disco para com a mão: o que passa do ritmo que a máquina aceita (80
+ms por passo) é descartado. O número de passos por volta é uma escolha a ajustar com o usuário, não uma medida do
+aparelho. L, R e o direcional continuam girando o disco.
+
+**Os ícones do Connection V3** (patch 0004). O core mostrava só um ponto na borda para o ícone escolhido. A
+primeira e a última linha da memória da tela não são pontos do visor: são os fios dos ícones, um por coluna. O
+programa acende as colunas 7 a 11 da primeira linha e 12 a 15 da última conforme a posição do menu (`$70`, de 2 a
+10), e a 16 da última quando o bichinho chama (bit 3 de `$6D`). Os dez são desenhados para este core, na ordem do
+aparelho, com o aceso escuro e os outros claros, como nos primeiros modelos. O quadro passou a 240x240, metade
+exata da altura do painel.
+
 ### D6. Rust sem rede no build
 A parte em Rust é compilada com as dependências já baixadas e conferidas, como o launcher. Se ela não
 compilar para armv7 ou custar demais, o segundo core pode entrar **sem** Paradise, My Lab e Pix.

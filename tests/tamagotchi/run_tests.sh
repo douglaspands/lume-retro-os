@@ -70,6 +70,9 @@ san="-fsanitize=address,undefined -fno-sanitize-recover=address"
 gcc -O2 -w $san -Ideps/tamalib -o "$work/fast_test" "$REPO/tests/tamagotchi/fast_test.c"
 "$work/fast_test"
 
+gcc -O2 -Wall -Wextra -Werror $san -Isrc -o "$work/dial_test" "$REPO/tests/tamagotchi/dial_test.c" -lm
+"$work/dial_test"
+
 build_core "" "$work/core.so"
 pet_test "" "$work/keep_test"
 "$work/keep_test" "$work/core.so" 2> "$work/err" || { tail "$work/err"; exit 1; }
