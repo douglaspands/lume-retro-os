@@ -100,6 +100,12 @@ export const SHOTS = [
   { name: 'ingame-link-on', page: 'jogo', q: 'tela=n-link-call-ok' },
   { name: 'ingame-link-menu', page: 'jogo', q: 'tela=link-menu' },
   { name: 'ingame-link-lost', page: 'jogo', q: 'tela=n-link-lost' },
+  // an invitation over an open game (lume-link 5.10), and the Controls screens of MSX (msx-core 5.3)
+  { name: 'ingame-link-invited', page: 'jogo', q: 'tela=link-invited' },
+  { name: 'ingame-controls', page: 'jogo', q: 'tela=keys&sistema=msx&trocas' },
+  { name: 'ingame-controls-key', page: 'jogo', q: 'tela=keys-pick&sistema=msx' },
+  // the game that lacks its BIOS (msx-core 2.4)
+  { name: 'bios-missing', page: 'index', q: 'tela=msx-bios' },
   // boot, loading, long tasks
   { name: 'boot-splash', page: 'carregamento', q: 'tela=boot&progresso=60' },
   { name: 'boot-console', page: 'carregamento', q: 'tela=boot&console&progresso=60' },
@@ -137,7 +143,7 @@ const scrub = lang => `(() => {
   const title = { pt: 'Jogo de exemplo', en: 'Sample game', es: 'Juego de ejemplo' }[${JSON.stringify(lang)}];
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n = w.nextNode(); n; n = w.nextNode()) {
-    const v = n.nodeValue.replace(/\\b10\\.55\\.\\d{1,3}\\.\\d{1,3}\\b/g, '10.55.0.1').replace('Exemplo de Jogo (Rev 1)', title);
+    const v = n.nodeValue.replace(/\\b10\\.55\\.\\d{1,3}\\.\\d{1,3}\\b/g, '10.55.0.1').replace('Exemplo de Jogo (Rev 1)', title).replace('Outro Jogo (Rev 2)', title + ' 2');
     if (v !== n.nodeValue) n.nodeValue = v;
   }
   return true;
