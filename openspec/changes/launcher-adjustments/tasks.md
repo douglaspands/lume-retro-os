@@ -103,10 +103,10 @@ menu do sistema da `device-fixes` já mesclado.
 | 21.3 | 21.2 | GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
 | 22.1 | 21.1 | — | AG | opus (a aprovar) | 4 | |
 | 22.2 | 22.1 | USUARIO | PR | — | 5 | |
-| 23.1 | — | GA36, R36S | AG | opus (a aprovar) | 3 | |
-| 23.2 | — | USUARIO | AG+PR | opus (a aprovar) | 3 | |
-| 23.3 | 23.1 | CPU | AG | opus (a aprovar) | 4 | |
-| 23.4 | 23.2, 23.3 | — | AG | opus (a aprovar) | 5 | |
+| 23.1 | — | GA36, R36S | AG | opus | 3 | |
+| 23.2 | — | USUARIO | AG+PR | opus | 3 | |
+| 23.3 | 23.1 | CPU | AG | opus | 4 | |
+| 23.4 | 23.2, 23.3 | — | AG | opus | 5 | |
 | 23.5 | 23.4 | GA36, R36S, USUARIO | PR | — | 6 | J1, J2 |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.11, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
@@ -452,6 +452,8 @@ O usuário: "gostaria que fosse criado uma wiki no github com prints das telas e
 ## 23. Cores da tela, com predefinições (pedido do usuário, 2026-12-27; D14)
 
 O usuário: "nas configurações de tela, eu gostaria de ter ajustes de cores, e alguns presets de cor, tipo, mais vivido, e outras presets com mais ou menos cor, e um default para quem achar melhor"; e: "precisa servir, tanto para os menus quanto para os jogos".
+
+Modelos aprovados pelo usuário em 2026-12-27: opus nos quatro nós de código.
 
 - [ ] 23.1 Prova do hardware, sem tela nova: a matriz de cor escrita na saída de vídeo de cada console (D14), num kernel de teste. Verificação: com a matriz neutra a imagem fica igual; com saturação 0 fica cinza no launcher, num jogo e no menu do Fn; nenhum quadro a mais perdido e nenhum uso de CPU ou GPU a mais.
 - [ ] 23.2 Protótipo (`docs/lume-launcher/prototipo/`): na tela de Tela das Configurações, a linha Cores com as predefinições Padrão, Vivo, Suave e Personalizado, e os ajustes de Personalizado (saturação, contraste e temperatura), com uma imagem de exemplo e Voltar ao padrão. Verificação: aprovação do usuário; `check-i18n.js` passa em en, pt e es; tudo cabe a 640x480.
