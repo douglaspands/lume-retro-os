@@ -1,0 +1,25 @@
+wsi/display: keep the colours of the screen. When an application takes the display through
+VK_KHR_display, Mesa clears GAMMA_LUT, DEGAMMA_LUT and CTM, "previously set by another user". On
+Lume that user is the launcher: the look the player chose (launcher-adjustments 23, D14) is there
+for the menus and for every game, and a Vulkan game (the PSP on the R36S) lost it while it ran.
+
+--- a/src/vulkan/wsi/wsi_common_display.c
++++ b/src/vulkan/wsi/wsi_common_display.c
+@@ -2948,15 +2948,8 @@
+       drmModeAtomicAddProperty(req, crtc_id, connector->crtc_property[MODE_ID], blob_id);
+       drmModeAtomicAddProperty(req, crtc_id, connector->crtc_property[ACTIVE], 1);
+ 
+-      /* Disable any color transforms that may have been previously set on the
+-       * CRTC by another user.
+-       */
+-      if (connector->crtc_property[GAMMA_LUT] != -1)
+-         drmModeAtomicAddProperty(req, crtc_id, connector->crtc_property[GAMMA_LUT], 0);
+-      if (connector->crtc_property[DEGAMMA_LUT] != -1)
+-         drmModeAtomicAddProperty(req, crtc_id, connector->crtc_property[DEGAMMA_LUT], 0);
+-      if (connector->crtc_property[CTM] != -1)
+-         drmModeAtomicAddProperty(req, crtc_id, connector->crtc_property[CTM], 0);
++      /* Lume: the colour transforms on the CRTC are the player's choice for the whole
++       * system (the launcher writes them), so they are left as they are. */
+ 
+       flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
+    }

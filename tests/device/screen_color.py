@@ -87,19 +87,19 @@ def verdict(got: dict[str, str], ctm: str, lut: str) -> str:
     return ""
 
 
-def build(machine: str, out_dir: Path) -> Path:
+def build(machine: str, out_dir: Path, source: Path = SOURCE) -> Path:
     """The static tool for the console, compiled in the project's builder image."""
     from lume_tool.container import ALPINE_VERSION
 
     arch, platform = BUILDERS[machine]
     out_dir.mkdir(parents=True, exist_ok=True)
-    target = out_dir / f"screen_color.{arch}"
+    target = out_dir / f"{source.stem}.{arch}"
     subprocess.run(["podman", "run", "--rm", "--network=none", "--platform", platform,
                     "--security-opt", "label=disable",
-                    "-v", f"{SOURCE.parent}:/src:ro", "-v", f"{out_dir}:/out",
+                    "-v", f"{source.parent}:/src:ro", "-v", f"{out_dir}:/out",
                     f"localhost/lume-builder:{ALPINE_VERSION}-{arch}",
                     "gcc", "-Os", "-static", "-Wall", "-Wextra", "-Werror", "-o",
-                    f"/out/{target.name}", f"/src/{SOURCE.name}"], check=True)
+                    f"/out/{target.name}", f"/src/{source.name}"], check=True)
     return target
 
 
