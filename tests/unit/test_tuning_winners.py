@@ -139,6 +139,9 @@ def test_core_keys_tuning_entries_have_accepted_report_rows():
         # the Quick Menu lock's hidden items (launcher-adjustments 8.2: "lock" lines)
         if who == "lock" and (key.startswith("menu_show_") or key.startswith("content_show_")):
             continue
+        # the keyboard of the computers (msx-core 5.7): not tuning, tests/unit/test_computer_cores.py
+        if key.startswith("input_") and value == "nul":
+            continue
         assert key not in EXCLUDED_KEYS and value not in EXCLUDED_KEYS, (who, key, value)
         token = f"ra:{key}={value}"
         if ":" in who:

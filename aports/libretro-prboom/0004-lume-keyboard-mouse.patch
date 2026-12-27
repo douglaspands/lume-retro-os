@@ -1,0 +1,78 @@
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -217,8 +217,6 @@
+ #define MAX_PADS 1
+ static unsigned doom_devices[1];
+ 
+-/* Whether mouse active when using Gamepad */
+-dbool   mouse_on;
+ extern int wall_decals_enabled;   /* src/r_decal.c -- frontend toggle */
+ extern int dynlight_wall_falloff; /* src/r_dynlight.c -- frontend toggle */
+ /* Whether to search for IWADs on parent folders recursively */
+@@ -1736,16 +1734,6 @@
+       base_width_43 = SCREENWIDTH;
+    }
+ 
+-   var.key = "prboom-mouse_on";
+-   var.value = NULL;
+-
+-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+-   {
+-      if (!strcmp(var.value, "enabled"))
+-         mouse_on = true;
+-      else
+-         mouse_on = false;
+-   }
+ 
+    var.key = "prboom-wall_decals";
+    var.value = NULL;
+@@ -3724,7 +3712,12 @@
+ 				process_gamepad_right_analog(ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y), ret & (1 << run_button));
+ 			}
+ 			break;
+-      case RETRO_DEVICE_KEYBOARD:
++      }
++   }
++
++   /* Lume: a real keyboard and a real mouse play next to the gamepad, whatever the device of the
++    * port is */
++   if (input_state_cb)
+          {
+             /* Keyboard Input */
+ 
+@@ -3793,11 +3786,8 @@
+                old_input_kb[i] = new_input_kb[i];
+             }
+          }
+-         break;
+-      }
+-   }
+ 
+-   if (mouse_on || doom_devices[0] == RETRO_DEVICE_KEYBOARD)
++   if (input_state_cb)
+    {
+       /* Mouse Input */
+       static bool old_input_mw[2];
+--- a/libretro/libretro_core_options.h
++++ b/libretro/libretro_core_options.h
+@@ -112,20 +112,6 @@
+       "2x"
+    },
+    {
+-      "prboom-mouse_on",
+-      "Mouse Active When Using Gamepad",
+-      NULL,
+-      "Allows you to use mouse inputs even when User 1's device type isn't set to 'RetroKeyboard/Mouse'.",
+-      NULL,
+-      NULL,
+-      {
+-         { "disabled", NULL },
+-         { "enabled",  NULL },
+-         { NULL, NULL },
+-      },
+-      "disabled"
+-   },
+-   {
+       "prboom-wall_decals",
+       "Wall Bullet Decals",
+       NULL,

@@ -1,0 +1,166 @@
+--- a/libretro.c
++++ b/libretro.c
+@@ -32,6 +32,7 @@
+ #include "ArchSound.h"
+ #include "ArchNotifications.h"
+ #include "JoystickPort.h"
++#include "Src/Libretro/lume_mouse.h"
+ #include "InputEvent.h"
+ #include "R800.h"
+ #include "Src/Utils/SaveState.h"
+@@ -1148,6 +1149,43 @@
+    }
+ }
+ 
++/* Lume: the real mouse is the MSX one in port 1. The last one used has the port: the mouse when it
++ * moves or clicks, the gamepad when its d-pad, A or B is pressed. With a mouse there, a game starts
++ * with it, since many programs look for one only then. In a match both ports are joysticks. */
++#define LUME_PORT_BUTTONS (1 << RETRO_DEVICE_ID_JOYPAD_UP | 1 << RETRO_DEVICE_ID_JOYPAD_DOWN | \
++   1 << RETRO_DEVICE_ID_JOYPAD_LEFT | 1 << RETRO_DEVICE_ID_JOYPAD_RIGHT | \
++   1 << RETRO_DEVICE_ID_JOYPAD_A | 1 << RETRO_DEVICE_ID_JOYPAD_B)
++
++static void lume_mouse_port(bool mouse)
++{
++   JoystickPortType type = mouse ? JOYSTICK_PORT_MOUSE : JOYSTICK_PORT_JOYSTICK;
++
++   if (joystickPortGetType(0) != type)
++      joystickPortSetType(0, type);
++}
++
++static void lume_mouse_frame(int16_t pad)
++{
++   int dx, dy, down;
++
++   if (!lume_is_msx())
++      return;
++   if (lume_link_active())
++   {
++      lume_mouse_port(false);
++      return;
++   }
++   dx   = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);
++   dy   = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
++   down = (input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) ? 1 : 0)
++      | (input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) ? 2 : 0);
++   if (dx || dy || down)
++      lume_mouse_port(true);
++   else if (pad & LUME_PORT_BUTTONS)
++      lume_mouse_port(false);
++   lume_mouse_move(dx, dy, down);
++}
++
+ void retro_reset(void)
+ {
+    int first_free_slot = 0;
+@@ -1704,6 +1742,8 @@
+ 
+    joystickPortSetType(0, (JoystickPortType)properties->joy1.typeId);
+    joystickPortSetType(1, (JoystickPortType)properties->joy2.typeId);
++   if (lume_is_msx())
++      lume_mouse_port(lume_mouse_there());
+ 
+ #if 0
+    printerIoSetType(properties->ports.Lpt.type, properties->ports.Lpt.fileName);
+@@ -2050,6 +2090,8 @@
+          joypad_bits[0] &= ~(1 << RETRO_DEVICE_ID_JOYPAD_SELECT);
+    }
+ 
++   lume_mouse_frame(vkbd_active ? 0 : joypad_bits[0]);
++
+    /* Reset with F12 like blueMSX standalone*/
+    /* Ref: https://www.msxblue.com/manual/shortcuts_c.htm */
+    if (hard_reset_f12 && hard_reset_f12_pressed && (input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_F12) ? 0 : 1))
+--- a/Src/Libretro/Mouse.c
++++ b/Src/Libretro/Mouse.c
+@@ -1,18 +1,72 @@
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
+ #include "MsxTypes.h"
+ #include "ArchInput.h"
++#include "lume_mouse.h"
++
++/* Lume: the real mouse as the MSX one. What it moved waits here until the program of the MSX asks;
++ * the counts are halved, as a mouse of today counts at least twice as finely. */
++#define FINER 2
++#define MOST (2 * 127 * FINER)   /* what a program that does not read lets pile up */
++
++static int moved_x, moved_y, buttons;
+ 
++static int within(int value, int most)
++{
++   return value > most ? most : value < -most ? -most : value;
++}
+ 
+-void archMouseGetState(int* dx, int* dy) 
+-{ 
+-    *dx = 0;
+-    *dy = 0;
++void lume_mouse_move(int dx, int dy, int down)
++{
++   moved_x = within(moved_x + dx, MOST);
++   moved_y = within(moved_y + dy, MOST);
++   buttons = down;
+ }
+ 
+-int  archMouseGetButtonState(int checkAlways) 
+-{ 
+-   return 0;
++/* a mouse among the input devices of the system: it moves on two axes */
++int lume_mouse_there(void)
++{
++   const char *path = getenv("LUME_INPUT_DEVICES");
++   FILE *f          = fopen(path ? path : "/proc/bus/input/devices", "r");
++   char line[512];
++   int there        = 0;
++
++   if (!f)
++      return 0;
++   while (!there && fgets(line, sizeof(line), f))
++      if (!strncmp(line, "B: REL=", 7))
++      {
++         const char *low = strrchr(line, ' ');   /* the last word has the first axes */
++         const char *eq  = strchr(line, '=');
++
++         there = (strtoul((low > eq ? low : eq) + 1, NULL, 16) & 3) == 3;
++      }
++   fclose(f);
++   return there;
++}
++
++static int take(int *moved)
++{
++   int part = within(*moved / FINER, 127);
++
++   *moved -= part * FINER;
++   return -part;   /* the MSX mouse counts to the left and up */
++}
++
++void archMouseGetState(int* dx, int* dy)
++{
++    *dx = take(&moved_x);
++    *dy = take(&moved_y);
++}
++
++int  archMouseGetButtonState(int checkAlways)
++{
++   return buttons;
+ }
+ 
+-void  archMouseEmuEnable(AmEnableMode mode) 
++void  archMouseEmuEnable(AmEnableMode mode)
+ {
++   moved_x = moved_y = buttons = 0;
+ }
+--- a/Src/Libretro/lume_mouse.h
++++ b/Src/Libretro/lume_mouse.h
+@@ -0,0 +1,8 @@
++#ifndef LUME_MOUSE_H
++#define LUME_MOUSE_H
++
++/* the real mouse, for the MSX one (Mouse.c); down: 1 the left button, 2 the right one */
++void lume_mouse_move(int dx, int dy, int down);
++int lume_mouse_there(void);
++
++#endif

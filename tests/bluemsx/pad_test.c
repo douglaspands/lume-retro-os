@@ -5,7 +5,7 @@
  * the ColecoVision. The program is a cartridge for the MSX (over C-BIOS) and stands in for
  * coleco.rom on the ColecoVision, so the test needs no proprietary file.
  *
- *   pad_test msx|coleco <system dir> <work dir>
+ *   pad_test msx|coleco|mouse <system dir> <work dir>
  *
  * Run by tests/bluemsx/run_pad_test.sh in the builder. */
 #include <stdarg.h>
@@ -71,6 +71,7 @@ static bool options_updated;
 static int16_t pads[2];			/* the RetroPad bitmask of each player */
 static int16_t stick_x[2], stick_y[2];	/* right stick */
 static int16_t left_x[2], left_y[2];
+static int16_t mouse[2], mouse_next[2], mouse_buttons;	/* 1 left, 2 right */
 static unsigned key_down;		/* a RETROK_* of the physical keyboard, or 0 */
 static struct retro_input_descriptor described[128];
 static unsigned described_count;
@@ -142,7 +143,12 @@ static void video(const void *data, unsigned width, unsigned height, size_t pitc
 }
 
 static size_t audio(const int16_t *data, size_t frames) { (void)data; return frames; }
-static void poll(void) { }
+
+static void poll(void)
+{
+	memcpy(mouse, mouse_next, sizeof(mouse));
+	memset(mouse_next, 0, sizeof(mouse_next));
+}
 
 static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id)
 {
@@ -150,6 +156,10 @@ static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id
 		return port == 0 && id && id == key_down;
 	if (port > 1)
 		return 0;
+	if (device == RETRO_DEVICE_MOUSE && port == 0)
+		return id == RETRO_DEVICE_ID_MOUSE_X ? mouse[0] : id == RETRO_DEVICE_ID_MOUSE_Y ? mouse[1]
+			: id == RETRO_DEVICE_ID_MOUSE_LEFT ? mouse_buttons & 1
+			: id == RETRO_DEVICE_ID_MOUSE_RIGHT ? mouse_buttons >> 1 : 0;
 	if (device == RETRO_DEVICE_JOYPAD)
 		return id == RETRO_DEVICE_ID_JOYPAD_MASK ? pads[port] : (pads[port] >> id) & 1;
 	if (device == RETRO_DEVICE_ANALOG && index == RETRO_DEVICE_INDEX_ANALOG_RIGHT)
@@ -570,6 +580,174 @@ static void test_msx(void)
 	check_texts("MSX, one gamepad", msx_texts[0], 16);
 }
 
+/* ---- the mouse (0012-lume-mouse.patch) ----------------------------------- */
+
+/* A program that reads the mouse of port 1 as the MSX ones do: four halves of a byte, one for each
+ * change of pin 8, then a pause that starts the mouse over. Results at 0xE000: the four halves of
+ * the last turn, 8 the sum of X, 9 the sum of Y (both modulo 256), 10 the last lines, a counter */
+#define HALF(strobe) \
+	0x3E, 0x0F, 0xD3, 0xA0, 0x3E, strobe, 0xD3, 0xA1, \
+	0x3E, 0x0E, 0xD3, 0xA0, 0xDB, 0xA2, 0x77, 0x23
+#define ADD_BYTE(high, sum) \
+	0x21, high, 0xE0, 0x7E, 0x07, 0x07, 0x07, 0x07, 0xE6, 0xF0, 0x47, 0x23, \
+	0x7E, 0xE6, 0x0F, 0xB0, 0x21, sum, 0xE0, 0x86, 0x77
+static const unsigned char mouse_code[] = {
+	0xF3, 0x21, 0xF0, 0x40, 0x11, 0x10, 0xE0, 0x01, 0x08, 0x00, 0xED, 0xB0,	/* the magic */
+	0xAF, 0x32, 0x08, 0xE0, 0x32, 0x09, 0xE0,	/* the sums from zero */
+	0x21, 0x00, 0xE0,				/* loop: ld hl,0E000h */
+	HALF(0x1F), HALF(0x0F), HALF(0x1F), HALF(0x0F),
+	0x32, 0x0A, 0xE0,				/* ld (0E00Ah),a */
+	ADD_BYTE(0x00, 0x08), ADD_BYTE(0x02, 0x09),
+	0x21, 0x0B, 0xE0, 0x34,				/* inc (0E00Bh) */
+	0x06, 0x00, 0x10, 0xFE,				/* the pause */
+	0x18, 0x86,					/* jr loop */
+};
+#define MOUSE_X 8
+#define MOUSE_Y 9
+#define MOUSE_LINES 10
+#define MOUSE_COUNTER 11
+
+/* the program saw exactly this movement (in its own direction: left and up are positive) */
+static unsigned char mouse_x, mouse_y;	/* the sums so far */
+
+static void mouse_from_here(void)
+{
+	mouse_x = results[MOUSE_X];
+	mouse_y = results[MOUSE_Y];
+}
+
+static void mouse_expect(int dx, int dy, const char *what)
+{
+	unsigned char x = mouse_x, y = mouse_y;
+
+	frames(4);
+	check((unsigned char)(results[MOUSE_X] - x) == (unsigned char)dx
+		&& (unsigned char)(results[MOUSE_Y] - y) == (unsigned char)dy, "%s: %d,%d, want %d,%d", what,
+		(signed char)(results[MOUSE_X] - x), (signed char)(results[MOUSE_Y] - y), dx, dy);
+	mouse_from_here();
+}
+
+static void mouse_moves(int x, int y)
+{
+	mouse_next[0] = x;
+	mouse_next[1] = y;
+}
+
+/* the joystick or the mouse in the port: with nothing pressed, the lines of a mouse at rest are all
+ * down and the ones of a joystick are all up */
+static bool mouse_in_port(void)
+{
+	return (results[0] & 0x0F) == 0 && (results[1] & 0x0F) == 0;
+}
+
+static void test_mouse(void)
+{
+	static unsigned char rom[0x4000];
+	char path[512], devices[512];
+	static const char none[] = "I: Bus=0019\nN: Name=\"a pad\"\nB: EV=b\nB: KEY=1 0\nB: ABS=3\n\n";
+	static const char one[] = "N: Name=\"a pad\"\nB: ABS=3\n\nN: Name=\"a mouse\"\nB: EV=17\nB: REL=1 943\n\n";
+	void *state;
+	size_t size;
+	int n;
+
+	memcpy(rom, "AB\x10\x40", 4);
+	memcpy(rom + 0x10, mouse_code, sizeof(mouse_code));
+	memcpy(rom + 0xF0, MAGIC, 8);
+	snprintf(path, sizeof(path), "%s/mouse.rom", work_dir);
+	write_file(path, rom, sizeof(rom));
+	snprintf(devices, sizeof(devices), "%s/devices", work_dir);
+	setenv("LUME_INPUT_DEVICES", devices, 1);
+	write_file(devices, (const unsigned char *)none, sizeof(none) - 1);
+	start(path, MOUSE_COUNTER);
+
+	frames(3);
+	check(!mouse_in_port(), "no mouse there: a joystick in the port");
+	pads[0] = BIT(RETRO_DEVICE_ID_JOYPAD_UP);
+	frames(3);
+	check((results[0] & 0x0F) == 0x0E, "the d-pad is the joystick");
+	pads[0] = 0;
+
+	/* the first movement brings the mouse */
+	mouse_moves(2, 0);
+	frames(3);
+	check(mouse_in_port(), "the mouse moves: it is in the port");
+	mouse_from_here();
+	mouse_moves(20, 0);
+	mouse_expect(-10, 0, "to the right");
+	mouse_moves(-20, 0);
+	mouse_expect(10, 0, "to the left");
+	mouse_moves(0, 14);
+	mouse_expect(0, -7, "down");
+	mouse_moves(0, -14);
+	mouse_expect(0, 7, "up");
+	mouse_moves(-31, 63);
+	frames(2);
+	mouse_moves(-1, 1);
+	mouse_expect(16, -32, "an odd count is not lost");
+	mouse_moves(200, -100);
+	mouse_expect(-100, 50, "fast, both axes");
+	mouse_expect(0, 0, "at rest");
+
+	mouse_buttons = 1;
+	frames(3);
+	check((results[MOUSE_LINES] & 0x30) == 0x20, "the left button");
+	mouse_buttons = 2;
+	frames(3);
+	check((results[MOUSE_LINES] & 0x30) == 0x10, "the right button");
+	mouse_buttons = 3;
+	frames(3);
+	check((results[MOUSE_LINES] & 0x30) == 0x00, "both buttons");
+	mouse_buttons = 0;
+	frames(3);
+	check((results[MOUSE_LINES] & 0x30) == 0x30, "no button");
+
+	/* the save state has one size with either of them in the port, and loads across */
+	size = retro_serialize_size();
+	state = malloc(size);
+	check(retro_serialize(state, size), "a state with the mouse");
+
+	pads[0] = BIT(RETRO_DEVICE_ID_JOYPAD_X);	/* a key: it leaves the port alone */
+	frames(3);
+	pads[0] = 0;
+	frames(3);
+	check(mouse_in_port(), "a button that is a key leaves the mouse there");
+	pads[0] = BIT(RETRO_DEVICE_ID_JOYPAD_LEFT);
+	frames(3);
+	check((results[0] & 0x0F) == 0x0B, "the d-pad takes the port back");
+	pads[0] = 0;
+	frames(3);
+	check(!mouse_in_port(), "and keeps it");
+	check(retro_unserialize(state, size), "the state of the mouse with the joystick");
+	frames(3);
+	check(retro_serialize_size() <= size && retro_serialize(state, size), "a state with the joystick");
+	mouse_buttons = 1;
+	frames(3);
+	mouse_buttons = 0;
+	frames(3);
+	check(mouse_in_port(), "a click brings the mouse too");
+	check(retro_unserialize(state, size), "the state of the joystick with the mouse");
+	frames(3);
+	mouse_from_here();
+	mouse_moves(40, 0);
+	mouse_expect(-20, 0, "after the states");
+	for (n = 0; n < 40; n++) {	/* back and forth, no crash */
+		pads[0] = n % 2 ? BIT(RETRO_DEVICE_ID_JOYPAD_DOWN) : 0;
+		mouse_moves(n % 2 ? 0 : 2, 0);
+		frames(1);
+	}
+	pads[0] = 0;
+	free(state);
+
+	/* with a mouse there, the game starts with it */
+	retro_unload_game();
+	retro_deinit();
+	results = NULL;
+	write_file(devices, (const unsigned char *)one, sizeof(one) - 1);
+	start(path, MOUSE_COUNTER);
+	frames(3);
+	check(mouse_in_port(), "a mouse there: the game starts with it");
+}
+
 /* ---- ColecoVision -------------------------------------------------------- */
 
 /* the controller as the console reads it: the keypad code (15: none) with button 2, and the
@@ -712,13 +890,15 @@ static void test_coleco(void)
 int main(int argc, char **argv)
 {
 	if (argc != 4) {
-		fprintf(stderr, "usage: pad_test msx|coleco <system dir> <work dir>\n");
+		fprintf(stderr, "usage: pad_test msx|coleco|mouse <system dir> <work dir>\n");
 		return 2;
 	}
 	system_dir = argv[2];
 	work_dir = argv[3];
 	if (!strcmp(argv[1], "msx"))
 		test_msx();
+	else if (!strcmp(argv[1], "mouse"))
+		test_mouse();
 	else
 		test_coleco();
 	retro_unload_game();

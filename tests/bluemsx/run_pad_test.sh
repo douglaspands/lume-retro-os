@@ -48,11 +48,14 @@ gcc -std=gnu99 -O1 -g -Wall -Wextra -I"$src/libretro-common/include" -o "$work/p
 	"$REPO/tests/bluemsx/picture_test.c" "$src/bluemsx_libretro.so" -lm -Wl,-rpath,"$src"
 status=0
 # no key map of this machine: the ones that keys_test makes are its own
+# nor the mouse of this machine
+export LUME_INPUT_DEVICES="$work/none"
 export LUME_KEYS_DIR="$work/none" LUME_KEYS_CARD_TABLE="$work/none" LUME_KEYS_TABLE="$work/none"
 # before pad_test, which puts a fake coleco.rom in the seed
 "$work/machine_test" "$seed" "$src/system/bluemsx/Machines/MSX2+/config.ini" "$work/machine" || status=1
 "$work/pad_test" msx "$seed" "$work/saves" || status=1
 "$work/pad_test" coleco "$seed" "$work/saves" || status=1
+"$work/pad_test" mouse "$seed" "$work/saves" || status=1
 "$work/keys_code_test" "$work/machine" || status=1
 "$work/keys_test" msx "$seed" "$work/saves" || status=1
 "$work/keys_test" coleco "$seed" "$work/saves" || status=1

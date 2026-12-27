@@ -57,9 +57,11 @@
 # button by button: the file of the user (/storage/system/lume/keys/<code>.keys, read again while
 # the game runs), the table of the card, the one of the image, the default map. In a match each
 # console applies its own before it sends (protocol lume-msx-lockstep-2). Formats: docs/CATALOG.md.
+# 0012-lume-mouse.patch (msx-core 5.7, the user, 2026-12-27): a real mouse is the MSX one in port 1, which
+# upstream emulates but leaves with no hand on it; the last one used, mouse or d-pad, has the port.
 pkgname=libretro-bluemsx-lume
 pkgver=0_git20261125
-pkgrel=6
+pkgrel=7
 _commit="75de53a3c851e1e951f09add6b59314cdf06b46b"
 pkgdesc="MSX, MSX2, MSX2+ and ColecoVision core for libretro (blueMSX) (Lume build)"
 url="https://github.com/libretro/blueMSX-libretro"
@@ -67,7 +69,7 @@ arch="all"
 license="GPL-2.0-or-later AND BSD-2-Clause"
 makedepends="libretro-core-info binutils"
 replaces="libretro-bluemsx libretro-bluemsx-lto-lume"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/blueMSX-libretro/archive/$_commit.tar.gz 0001-lume-gamepad.patch 0002-lume-machine.patch 0003-lume-fmopl-tables.patch 0004-lume-picture.patch 0005-lume-left-stick.patch 0006-lume-same-state.patch 0007-lume-link-lockstep.patch 0008-lume-tv-persistence.patch 0009-lume-steady-transparency.patch 0010-lume-function-keys.patch 0011-lume-key-map.patch machine-msx2p.ini machine-msx2.ini machine-msx.ini machine-coleco.ini"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/blueMSX-libretro/archive/$_commit.tar.gz 0001-lume-gamepad.patch 0002-lume-machine.patch 0003-lume-fmopl-tables.patch 0004-lume-picture.patch 0005-lume-left-stick.patch 0006-lume-same-state.patch 0007-lume-link-lockstep.patch 0008-lume-tv-persistence.patch 0009-lume-steady-transparency.patch 0010-lume-function-keys.patch 0011-lume-key-map.patch 0012-lume-mouse.patch machine-msx2p.ini machine-msx2.ini machine-msx.ini machine-coleco.ini"
 builddir="$srcdir/blueMSX-libretro-$_commit"
 options="!check" # no upstream test suite for the core
 
@@ -199,6 +201,7 @@ e26c7a4a00e536d9a9c86641ebcf7681c8af0c84fdd48f7621b2b45275369e7e98e91dfe8cab8712
 dca27784de19dfee32096b61a47c22f0e80d4b29b2262fdb4ad348f121cde3519093b3334a063326ce0b0378df112fdc3f94429aff5e115f7f2bdbb6ecc27cdd  0009-lume-steady-transparency.patch
 a95efad49e482aff9ab89d7db69b780b191881687de89660ac3e7f893df5b2f73907131b53524c926f48a8304f8e0488d517f5c2affc7613e6fb83a5ad21a7bf  0010-lume-function-keys.patch
 f3adda99e883a2fc172f79ab9b912f28102f207f3bebae09d5f4c5bb8c6af55acf9fd18b88452730be96ebe3395b70b1b5f2ce1b7832ce208baf63e030cfbc7d  0011-lume-key-map.patch
+81174bce04e3f7e63cf3c78e77d0e96c5e2a355287d14a49b7c66ab50b57b81f31e212cdd49f1d90014a499da127bf40720d462c304d32fffcc9c629dba7ad82  0012-lume-mouse.patch
 cc4c922bea7d659f65cfc4f67eeb42e9945462789acfeba300f02a2b438c57e1856d26636aa145a4f35ea3b4ad2253620ffbd2ceabe6e4df87f2d3d848dd219e  machine-msx2p.ini
 9f3c24ac0f4edc7324cc7f014e7c184a5b7bdc27b0f1ab24497b5cad0fc247331a72e78659eecdbd2a578fa503ae9f62ade1636f4a314e6bc551134f96b348a5  machine-msx2.ini
 ede12b263aded6819cfc5c173f8d8ab84151efb470669ac35231d31a9fa0645f129b713b854b344a35e42d2bb3a8e8f36d71ff6a1d9de58c6a7261de1a9b5dc8  machine-msx.ini

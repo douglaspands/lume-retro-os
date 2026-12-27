@@ -4,6 +4,7 @@
 #   * or lock       every core, every console ("lock": only while the Quick Menu lock holds,
 #                   that is with the launcher's Advanced mode off)
 #   <core>          that core on every console (the libretro file name without _libretro.so)
+#   <core>,<core>   the same, for each core of the list
 #   <board>:*       every core on that console (<board> is /etc/lume/board: ga36, r36s, vm)
 #   <board>:<core>  that core on that console
 # A line for another console, or for a console that does not exist, is ignored. The keys count
@@ -44,3 +45,56 @@ lock content_show_playlist_tabs=false
 # other system (psp-n64-portmaster 10.6). It was off from 2026-11-18 for a crash right after a
 # resolution change (exit 139, GA36), which came back with it off: the thread was not the cause.
 # With it on the GA36 shows 55 frames of its ~55.7 Hz panel instead of 50 to 53.
+
+# The computers (msx-core 5.7, the user, 2026-12-27): a real keyboard types on the emulated computer, so
+# no key of it is a button of the pad nor a shortcut of RetroArch here (X would also be the A button,
+# F1 the menu, P the pause). The built-in pad, the Fn and the Lume menu do not use the keyboard. Not
+# RetroArch's Game Focus: it stops the shortcuts of the pad and the network commands too. A new core
+# of a computer joins this list (tests/unit/test_computer_cores.py). Every key that RetroArch 1.22.2
+# binds by default is here.
+bluemsx_lto_lume,prboom_lto_lume input_player1_b=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_y=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_select=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_start=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_up=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_down=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_left=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_right=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_a=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_x=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_l=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_r=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_l2=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_r2=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_l3=nul
+bluemsx_lto_lume,prboom_lto_lume input_player1_r3=nul
+bluemsx_lto_lume,prboom_lto_lume input_enable_hotkey=nul
+bluemsx_lto_lume,prboom_lto_lume input_menu_toggle=nul
+bluemsx_lto_lume,prboom_lto_lume input_reset=nul
+bluemsx_lto_lume,prboom_lto_lume input_toggle_fast_forward=nul
+bluemsx_lto_lume,prboom_lto_lume input_hold_fast_forward=nul
+bluemsx_lto_lume,prboom_lto_lume input_hold_slowmotion=nul
+bluemsx_lto_lume,prboom_lto_lume input_rewind=nul
+bluemsx_lto_lume,prboom_lto_lume input_pause_toggle=nul
+bluemsx_lto_lume,prboom_lto_lume input_frame_advance=nul
+bluemsx_lto_lume,prboom_lto_lume input_audio_mute=nul
+bluemsx_lto_lume,prboom_lto_lume input_volume_up=nul
+bluemsx_lto_lume,prboom_lto_lume input_volume_down=nul
+bluemsx_lto_lume,prboom_lto_lume input_load_state=nul
+bluemsx_lto_lume,prboom_lto_lume input_save_state=nul
+bluemsx_lto_lume,prboom_lto_lume input_state_slot_increase=nul
+bluemsx_lto_lume,prboom_lto_lume input_state_slot_decrease=nul
+bluemsx_lto_lume,prboom_lto_lume input_shader_toggle=nul
+bluemsx_lto_lume,prboom_lto_lume input_shader_next=nul
+bluemsx_lto_lume,prboom_lto_lume input_shader_prev=nul
+bluemsx_lto_lume,prboom_lto_lume input_cheat_toggle=nul
+bluemsx_lto_lume,prboom_lto_lume input_cheat_index_plus=nul
+bluemsx_lto_lume,prboom_lto_lume input_cheat_index_minus=nul
+bluemsx_lto_lume,prboom_lto_lume input_screenshot=nul
+bluemsx_lto_lume,prboom_lto_lume input_grab_mouse_toggle=nul
+bluemsx_lto_lume,prboom_lto_lume input_game_focus_toggle=nul
+bluemsx_lto_lume,prboom_lto_lume input_toggle_fullscreen=nul
+bluemsx_lto_lume,prboom_lto_lume input_desktop_menu_toggle=nul
+bluemsx_lto_lume,prboom_lto_lume input_fps_toggle=nul
+bluemsx_lto_lume,prboom_lto_lume input_netplay_game_watch=nul
+bluemsx_lto_lume,prboom_lto_lume input_netplay_player_chat=nul

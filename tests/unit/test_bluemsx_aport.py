@@ -26,7 +26,8 @@ PATCHES = ["0001-lume-gamepad.patch", "0002-lume-machine.patch",
            "0003-lume-fmopl-tables.patch", "0004-lume-picture.patch",
            "0005-lume-left-stick.patch", "0006-lume-same-state.patch", "0007-lume-link-lockstep.patch", "0008-lume-tv-persistence.patch",
            "0009-lume-steady-transparency.patch",
-           "0010-lume-function-keys.patch", "0011-lume-key-map.patch"]
+           "0010-lume-function-keys.patch", "0011-lume-key-map.patch",
+           "0012-lume-mouse.patch"]
 
 CBIOS = {
     "MSX - C-BIOS": ["cbios_logo_msx1.rom", "cbios_main_msx1.rom"],
