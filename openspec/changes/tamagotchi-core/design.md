@@ -11,21 +11,42 @@ Lido no código em 2026-12-26; **nada foi compilado nem medido**.
 - Tem save state, mas nenhuma memória de save: `retro_get_memory_data` só dá a RAM. Nada é gravado ao fechar.
 - Nenhuma leitura da hora do console: com o jogo fechado, o tempo para (o patch da D4 muda isso).
 
+**tamagotchi-libretro** (`TryTheSauceBoss/tamagotchi-libretro`, `7a67191`)
+- Escolhe o emulador pelo tamanho e conteúdo da ROM. Os clássicos usam a mesma TamaLIB do outro core.
+- Paradise, My Lab e Pix vêm de uma biblioteca em Rust (Capybara); o resto é C.
+- Grava sozinho na pasta de saves: clássicos, Tama-Go e Connection a cada minuto e ao fechar; os coloridos,
+  quando o jogo grava.
+- Save state só nos clássicos, no Tama-Go e no Connection.
+- Uma opção faz o tempo correr com o jogo fechado, **ligada de fábrica**.
+- Paradise e My Lab pedem uma chave que o core procura na primeira vez: "alguns minutos num celular", segundo o
+  autor. No GA36 deve demorar bem mais.
+- **Risco:** projeto recente, de um só autor, com muito código escrito em poucas semanas com ajuda de IA. O
+  que o README diz que foi testado não foi conferido aqui.
+
 ## Goals / Non-Goals
 
-**Goals:** o P1 na imagem; o bichinho sempre salvo; velocidade cheia nos dois consoles.
+**Goals:** um core na imagem; o bichinho sempre salvo; os modelos aprovados em velocidade cheia nos dois
+consoles; uma lista honesta do que funciona.
 
-**Non-Goals:** as outras gerações, ligar dois consoles e distribuir ROMs.
+**Non-Goals:** ligar dois consoles, consertar a emulação de um modelo que falhe e distribuir ROMs.
 
 ## Decisions
 
-### D1. Só a primeira geração
-O TamaLIBretro cobre o P1 (decisão do usuário, 2026-12-27). O `tamagotchi-libretro`, que abre também as outras
-gerações, foi recusado: é recente, de um só autor, tem uma parte em Rust e pede a procura de uma chave em alguns
-modelos.
+### D1. Medir os dois e ficar com um
+Em 2026-12-27 o usuário chegou a limitar a change ao P1 e voltou atrás no mesmo dia: quer os dois comparados e, no
+fim, **um só** na imagem. As ROMs das outras gerações ele procura depois; até lá esses modelos ficam como "não
+testado".
+
+O TamaLIBretro já está na imagem e é a referência. O segundo core só o substitui se fizer tudo o que já foi combinado:
+- voltar do ponto em que parou, também depois de a bateria acabar;
+- viver o tempo fora pelo relógio do console, com a etapa na tela de abertura;
+- não abrir com a hora errada, com o aviso, e não estragar o bichinho por causa dela;
+- velocidade cheia, som e imagem sem defeito nos dois consoles.
+
+O que faltar nele e couber num patch pequeno entra como patch. A 3.3 leva a tabela ao usuário, que escolhe.
 
 ### D2. Um sistema só, `tamagotchi`
-Extensões `b`, `bin`, `rom`, `zip` e `7z`. O nome no launcher
+Extensões `b`, `bin`, `rom`, `zip` e `7z`; `u4` e `u5` só se o segundo core for escolhido. O nome no launcher
 é "Tamagotchi". O logo é marca registrada: fica só no cartão; sem ele, o Dock mostra a sigla `TAMA`.
 
 ### D3. O bichinho não se perde
@@ -33,6 +54,8 @@ Extensões `b`, `bin`, `rom`, `zip` e `7z`. O nome no launcher
   de save, com marca e versão, e o RetroArch grava esse save como o de um cartucho: de tempo em tempo e ao
   fechar. Ao abrir, o core volta desse ponto. Um save de outra versão ou estragado é recusado, e o jogo começa
   do zero sem apagar o arquivo.
+- **tamagotchi-libretro:** já grava sozinho. A 4.1 confere se uma queda de energia no meio da gravação estraga
+  o save e, se estragar, troca para arquivo temporário com troca de nome.
 
 **No RetroArch** (vale para todos os sistemas): a gravação periódica do save vem desligada em ARM, e um save
 só ia para o cartão ao fechar o jogo; a bateria que acabava levava o progresso. Agora `autosave_interval` é 10 s
@@ -76,17 +99,29 @@ acertarem. Duas camadas:
    ausência falsa de uma hora ou mais é desfeita, com o bichinho de antes dela.
 
 ### D5. Controle
-Y, B e A são os botões da esquerda, do meio e da direita. O direcional esquerdo, baixo e direito fazem o mesmo.
+Y, B e A como nos dois cores: esquerda, meio e direita. O direcional esquerdo, baixo e direito fazem o mesmo,
+como no segundo core. Os modelos com disco ou toque usam o mapa do autor, anotado em `docs/CATALOG.md`.
+
+### D6. Rust sem rede no build
+A parte em Rust é compilada com as dependências já baixadas e conferidas, como o launcher. Se ela não
+compilar para armv7 ou custar demais, o segundo core pode entrar **sem** Paradise, My Lab e Pix.
 
 ### D7. Prova
-Os documentos não dizem de onde veio a ROM. Os testes no PC usam um programa gerado pelo próprio teste.
+O roteiro abre os modelos pela posição na lista. Os documentos registram o resultado por **modelo de aparelho**,
+sem dizer de onde vieram as ROMs nem quantas havia. Os testes no PC usam ROMs geradas pelo próprio teste. Um
+modelo que ninguém pôde testar aparece como "não testado", nunca como aprovado.
 
 ## Risks / Trade-offs
 
-- **[Core sem lançamento]** → commit fixo, com os patches testados contra o caminho normal do core.
-- **[Abertura demorada depois de muito tempo fora]** → etapa própria na tela de abertura, com limite de 40 s; o que
-  faltar é vivido com o jogo já aberto.
+- **[Core novo com defeitos]** → commit fixo, medição antes da escolha e o TamaLIBretro como reserva.
+- **[Modelos coloridos lentos no GA36]** → a lista de aprovados é por console, e o `LEIA-ME.txt` avisa.
+- **[Procura da chave do Paradise demorada]** → medir; se passar de 10 minutos, documentar como fazê-la no PC.
+- **[Faltam ROMs de um modelo]** → fica como não testado.
 
 ## Migration Plan
 
-Só acrescenta.
+Só acrescenta. Se um dia o core mudar, o save de um não abre no outro: por isso a escolha vem antes da entrega.
+
+## Open Questions
+
+- Qual core entra: respondida pelo usuário na 3.3.
