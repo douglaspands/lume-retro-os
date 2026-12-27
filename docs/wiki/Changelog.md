@@ -4,8 +4,36 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 
 ## December 2026
 
+### Retro consoles and games
+
+- 2026-12-27 · **Tamagotchi**: an emulator for several generations (P1, P2, Angel, Connection, the color ones, Paradise), with the time away lived in the background by the menu **(being tested)**
+- 2026-12-27 · **Tamagotchi** (first model): the pet is kept when the game closes and lives by the console clock while away; if the console lost the time, a notice asks to set it and the game does not start **(being tested)**
+- 2026-12-26 · **MSX** and **MSX2** (two lists) and **ColecoVision**, with zipped games; MSX cartridges open with the free C-BIOS, and a notice names the BIOS files a game lacks **(being tested)**
+- 2026-12-26 · **Controls** in the Fn menu of MSX, MSX2 and ColecoVision: the key of each button per game, ready-made maps and back to default **(being tested)**
+- 2026-12-26 · **WonderSwan / WonderSwan Color**, with the picture turning by itself for vertical games **(being tested)**
+- 2026-12-26 · **Neo Geo Pocket** and **Neo Geo Pocket Color**, two lists **(being tested)**
+
+### Picture
+
+- 2026-12-27 · **NES**: sprites that games draw by turns are steady, with no trail **(being tested)**
+- 2026-12-27 · **Smoothing** in the game and console options: Off or Soft (Soft from the start on the small pictures and Doom) **(being tested)**
+- 2026-12-26 · **Effects the games counted on**, on by default: slow handheld screens (Game Gear, Neo Geo Pocket, WonderSwan), the tube TV phosphor (MSX, ColecoVision), dithering (Mega Drive, Sega CD, 32X), flickering objects (Atari 2600) and shadows drawn on every other frame (Neo Geo, CPS-2); each can be turned off **(being tested)**
+
+### System
+
+- 2026-12-27 · The game's save also reaches the card while you play, and is replaced whole, so a battery running out does not take it **(being tested)**
+- 2026-12-24 · **Faster boot**: the console list in about 8 s on the GA36 and 10 s on the R36S, from the start of the system
+- 2026-12-23 · **Low battery notice** over any game **(being tested)**
+- 2026-12-23 · The consoles in the Dock are in alphabetical order
+
 ### Playing together
 
+- 2026-12-26 · Matches for **MSX, MSX2 and ColecoVision**, and the link cable of the **Neo Geo Pocket** (and Color) and the **WonderSwan** **(being tested)**
+- 2026-12-26 · The R36S looks for the other console by itself and lets go of an old connection **(being tested)**
+- 2026-12-26 · An **invitation arrives over any open game**, and a running game can host it; **Play with another console** in the launcher looks on the cable when no console was found yet
+- 2026-12-23 · **32X** matches are back, between a GA36 and an R36S
+- 2026-12-23 · **LÖVE** games can play a match through the launcher's invitation
+- 2026-12-23 · An invitation goes straight into the game of the same name
 - 2026-12-22 · **Arcade, CPS-1, CPS-2 and Neo Geo** matches between a GA36 and an R36S, on the same emulator and the same game files as playing alone (one save state format on both consoles) **(being tested)**
 - 2026-12-22 · A game set to an emulator that cannot play a match (a faster one chosen for that game) plays the match on its system's emulator; playing alone keeps your choice **(being tested)**
 - 2026-12-22 · Sega CD, 32X and PlayStation matches are **paused**: the console that hosts them does not reach full speed yet, so they are not offered until that is fixed
