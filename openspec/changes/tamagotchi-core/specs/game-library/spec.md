@@ -9,13 +9,6 @@ A distro MUST ter o sistema Tamagotchi com a pasta `roms/tamagotchi/` e pelo men
 - **WHEN** o usuário põe um `.zip` com a ROM do Tamagotchi P1 em `roms/tamagotchi/`
 - **THEN** o Tamagotchi aparece no launcher e abre com imagem, som e controle, sem configuração
 
-### Requirement: Lista de modelos de Tamagotchi testados
-O `LEIA-ME.txt` e o catálogo MUST dizer, por modelo de aparelho e por console, o que foi aprovado, o que falhou e o que não foi testado. Um modelo sem prova MUST NOT aparecer como aprovado.
-
-#### Scenario: Modelo não testado
-- **WHEN** o usuário procura no `LEIA-ME.txt` um modelo que não foi testado
-- **THEN** o texto diz que ele não foi testado
-
 ### Requirement: Progresso do Tamagotchi gravado sozinho
 O progresso MUST ser gravado sem ação do usuário, pelo menos a cada minuto e ao fechar, e o jogo MUST voltar desse ponto ao abrir. Um save estragado MUST NOT impedir o jogo de abrir nem ser apagado.
 
@@ -46,12 +39,12 @@ Com a hora do console nunca acertada, ou perdida porque a bateria acabou, o laun
 - **THEN** o aviso aparece, com "Acertar a hora" e "Agora não", e o jogo não abre
 
 ### Requirement: Controle e velocidade do Tamagotchi
-Os três botões do aparelho MUST ficar em Y, B e A, da esquerda para a direita. Os modelos aprovados MUST rodar em velocidade cheia, sem falha de som, sem frequência mínima fixa do processador.
+Os três botões do aparelho MUST ficar em Y, B e A, da esquerda para a direita. O jogo MUST rodar em velocidade cheia, sem falha de som, sem frequência mínima fixa do processador.
 
 #### Scenario: Botões do aparelho
 - **WHEN** o usuário aperta Y, B e A
 - **THEN** o Tamagotchi recebe o botão da esquerda, o do meio e o da direita
 
 #### Scenario: Velocidade cheia
-- **WHEN** um modelo aprovado roda por 5 minutos no console em que foi aprovado
+- **WHEN** o Tamagotchi P1 roda por 5 minutos em qualquer um dos dois consoles
 - **THEN** a velocidade fica em pelo menos 95% da nominal e o som não falha
