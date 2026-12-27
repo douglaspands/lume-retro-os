@@ -39,6 +39,13 @@ pub struct Settings {
     /// Energy: "Suspend after", in minutes counted from the idle state ([`SUSPEND_AFTER`]); read
     /// it with [`Settings::suspend_after`], which refuses a value edited by hand.
     pub idle_suspend_min: u32,
+    /// Display: the look of the screen colours ([`crate::colors::LOOKS`]); read it with
+    /// [`Settings::color_look`], which refuses an unknown one
+    pub color: String,
+    /// The adjustments of the "Custom" look, from -10 to 10; kept while another look is chosen
+    pub color_saturation: i8,
+    pub color_contrast: i8,
+    pub color_temperature: i8,
 }
 
 /// The choices of "Suspend after", in minutes, and the factory one (the user, 2026-12-19).
@@ -57,6 +64,10 @@ impl Default for Settings {
             advanced_mode: false,
             idle_suspend: true,
             idle_suspend_min: SUSPEND_AFTER_DEFAULT,
+            color: crate::colors::FACTORY.into(),
+            color_saturation: 0,
+            color_contrast: 0,
+            color_temperature: 0,
         }
     }
 }
@@ -65,6 +76,21 @@ impl Settings {
     /// The minutes of "Suspend after": one of [`SUSPEND_AFTER`], else the factory value.
     pub fn suspend_after(&self) -> u32 {
         if SUSPEND_AFTER.contains(&self.idle_suspend_min) { self.idle_suspend_min } else { SUSPEND_AFTER_DEFAULT }
+    }
+
+    /// The chosen look, as its place in [`crate::colors::LOOKS`]; the factory one when unknown.
+    pub fn color_look(&self) -> usize {
+        crate::colors::LOOKS.iter().position(|l| l.0 == self.color).unwrap_or(0)
+    }
+
+    /// The adjustments of the "Custom" look, inside their limits.
+    pub fn color_custom(&self) -> crate::colors::Adjust {
+        let fit = |v: i8| v.clamp(-crate::colors::MAX, crate::colors::MAX);
+        crate::colors::Adjust {
+            saturation: fit(self.color_saturation),
+            contrast: fit(self.color_contrast),
+            temperature: fit(self.color_temperature),
+        }
     }
 
     /// The next (`dir` +1) or previous (-1) choice of "Suspend after", wrapping.
@@ -255,6 +281,15 @@ mod tests {
         assert!(!l.idle_suspend && l.suspend_after() == 30 && l.suspend_after_step(1) == 5);
         std::fs::write(&p, "idle_suspend_min = 0\n").unwrap();
         assert_eq!(Settings::load(&p).suspend_after(), 5);
+        // the screen colours: the factory ones unless the file says otherwise, never past the ends
+        let l = Settings::load(&p);
+        assert_eq!((l.color_look(), l.color_custom()), (0, Default::default()));
+        std::fs::write(&p, "color = \"custom\"\ncolor_saturation = 99\ncolor_temperature = -4\n").unwrap();
+        let l = Settings::load(&p);
+        assert_eq!(crate::colors::LOOKS[l.color_look()].0, "custom");
+        assert_eq!(l.color_custom(), crate::colors::Adjust { saturation: 10, contrast: 0, temperature: -4 });
+        std::fs::write(&p, "color = \"neon\"\n").unwrap();
+        assert_eq!(Settings::load(&p).color_look(), 0);
         std::fs::write(&p, "language = \"xx\"\nvolume = 250\nunknown = 1\n").unwrap();
         let l = Settings::load(&p);
         assert_eq!(l.language, "en");

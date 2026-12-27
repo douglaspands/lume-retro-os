@@ -1574,7 +1574,7 @@ Matriz de cada uma, sobre os valores de 0 a 1 como chegam ao painel (linhas R, G
 | `ice` | 0,760 0 0 0 | 0 0,880 0 0 | 0 0 1 0 |
 | `noir` | 0,326 0,640 0,124 −0,045 | igual | igual |
 
-A conta está em `matrix()`, no `src/colors.js`: saturação em torno da luma BT.601, depois contraste, depois temperatura. A temperatura só baixa canais, então o branco não estoura, mas a tela escurece um pouco no Filme e no Gelo.
+A conta está em `matrix()`, no `src/colors.js` (no aparelho, em `lume-core/src/colors.rs`, com a luma BT.709, a única que o R36S aceita): saturação em torno da luma BT.601, depois contraste, depois temperatura. A temperatura só baixa canais, então o branco não estoura, mas a tela escurece um pouco no Filme e no Gelo.
 
 ### Se um console não fizer um dos ajustes
 
@@ -1619,7 +1619,7 @@ Google Chrome headless pelo protocolo DevTools (script de apoio fora do git), re
 3. **"Voltar ao padrão" zera os ajustes sem perguntar.** Ou pede confirmação? Recomendo **sem confirmação**: são só três valores.
 4. **Personalizado começa em zero.** Ou a partir da última predefinição escolhida? Recomendo **zero**: o meio da barra é sempre a imagem de fábrica.
 
-| Aprovação do usuário | **pendente** |
+| Aprovação do usuário | **aprovado em 2026-12-27**, com as quatro recomendações |
 | :--- | :--- |
 
 Voltar: [Visão geral](visao-geral.md)

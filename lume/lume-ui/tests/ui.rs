@@ -6062,3 +6062,143 @@ fn wifi_keyboard_matches_the_prototype_ruler() {
     let hint_ys: Vec<i32> = cv.texts.iter().filter(|(_, r)| r.y > 430 && r.h == 19).map(|(_, r)| r.y).collect();
     assert!(hint_ys.len() >= 5 && hint_ys.iter().all(|y| *y == hint_ys[0]));
 }
+
+// --- Display > Colors (launcher-adjustments 23.4, the prototype approved on 2026-12-27) ---
+
+const R36S_COLORS: lume_core::colors::Support = lume_core::colors::Support { contrast: true };
+const GA36_COLORS: lume_core::colors::Support = lume_core::colors::Support { contrast: false };
+
+/// The Settings on the "Colors" line of Display, in `lang`.
+fn at_colors(c: &Card, lang: &str, support: lume_core::colors::Support) -> App<FakeSystem> {
+    let mut a = app(c, FakeSystem { colors: Some(support), ..Default::default() });
+    a.settings.language = lang.into();
+    a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::Display).unwrap();
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    a
+}
+
+#[test]
+fn colors_only_where_the_display_chip_does_them() {
+    let c = card("colors-none", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    a.apply_colors();
+    assert!(a.sys.color_plans.is_empty());
+    assert_eq!(a.panel_rows(SetRow::Display).len(), 2);
+    a.sys.colors = Some(R36S_COLORS);
+    assert_eq!(a.panel_rows(SetRow::Display).len(), 3);
+    // the start with the factory look: every block off
+    a.apply_colors();
+    assert_eq!(a.sys.color_plans, [lume_core::colors::Plan::default()]);
+}
+
+#[test]
+fn the_look_follows_the_focus_and_stays() {
+    let c = card("colors-looks", 3, false);
+    let mut a = at_colors(&c, "en", R36S_COLORS);
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Colors") && cv.has_text("Default"));
+    press(&mut a, Action::Right);
+    assert!(a.colors.is_some() && a.sys.color_plans.is_empty(), "opening writes nothing");
+    press(&mut a, Action::Down);
+    assert_eq!(a.settings.color, "vivid");
+    let vivid = lume_core::colors::plan(lume_core::colors::LOOKS[1].1.unwrap(), R36S_COLORS);
+    assert_eq!(a.sys.color_plans, [vivid]);
+    // A on a look changes nothing, B goes back to the line and keeps it; the next start has it
+    press(&mut a, Action::A);
+    press(&mut a, Action::B);
+    assert!(a.colors.is_none() && a.panel_focus == Some(2));
+    assert!(draw_texts(&mut a).has_text("Vivid"));
+    let mut b = app(&c, FakeSystem { colors: Some(R36S_COLORS), ..Default::default() });
+    b.apply_colors();
+    assert_eq!(b.sys.color_plans, [vivid]);
+    // the list wraps, up from the first to "Custom", which starts from zero
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::Up);
+    assert_eq!((a.settings.color.as_str(), a.sys.color_plans.last()), ("custom", Some(&Default::default())));
+}
+
+#[test]
+fn own_colors_and_back_to_the_default() {
+    let c = card("colors-own", 3, false);
+    let mut a = at_colors(&c, "en", R36S_COLORS);
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    assert_eq!(a.colors.unwrap().line, Some(0));
+    for _ in 0..12 {
+        press(&mut a, Action::Right);
+    }
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Left);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Left);
+    assert_eq!((a.settings.color_saturation, a.settings.color_contrast, a.settings.color_temperature), (10, -1, -1));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("+10") && cv.has_text("−1") && cv.has_text("Cool 1"));
+    // back to the default zeroes them, with no question
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    assert_eq!((a.settings.color.as_str(), a.settings.color_custom()), ("std", Default::default()));
+    assert_eq!(a.colors, Some(Default::default()));
+    assert_eq!(a.sys.color_plans.last(), Some(&Default::default()));
+    // the GA36: no contrast line
+    let mut a = at_colors(&c, "en", GA36_COLORS);
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Saturation") && cv.has_text("Temperature") && !cv.has_text("Contrast"));
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Right);
+    assert_eq!((a.settings.color_contrast, a.settings.color_temperature), (0, 1));
+}
+
+#[test]
+fn colors_have_the_places_of_the_prototype() {
+    // the ruler of docs/lume-launcher/design-das-telas.md, at 640x480; the launcher's panel is
+    // 0.341 em under the prototype's (the user, 2026-11-15, draw_settings)
+    const DOWN: f32 = 0.341 * 16.0;
+    let c = card("colors-ruler", 3, false);
+    let near = |a: i32, b: f32| (a as f32 - b).abs() <= 1.5;
+    for lang in ["en", "pt", "es"] {
+        let _ = fs::remove_file(c.root.join("storage/system/lume/settings.toml"));
+        let mut a = at_colors(&c, lang, R36S_COLORS);
+        let pill = |a: &App<FakeSystem>, cv: &FakeCanvas| {
+            let sel = a.theme.color("sel_bg");
+            cv.fills.iter().filter(|(r, col)| *col == sel && r.x > 280 && r.y < 424).map(|(r, _)| *r).next_back().unwrap()
+        };
+        let cv = draw_texts(&mut a);
+        assert!(near(pill(&a, &cv).y, 138.0 + DOWN), "{lang}: the Colors line at {}", pill(&a, &cv).y);
+        press(&mut a, Action::A);
+        for i in 0..7 {
+            let cv = draw_texts(&mut a);
+            let p = pill(&a, &cv);
+            assert!(near(p.y, DOWN + 178.8 + i as f32 * 28.2) && near(p.x, 298.5) && near(p.w, 311.1), "{lang}: look {i} at {p:?}");
+            let panel = cv.fills.iter().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 300).map(|(r, _)| *r).unwrap();
+            let pic = cv.pictures.iter().map(|p| p.1).find(|r| r.w > 300).unwrap();
+            assert!(near(pic.y, 81.6 + DOWN) && near(pic.h, 94.0) && near(pic.x, 298.5), "{lang}: {pic:?}");
+            assert!(cv.clipped.is_empty(), "{lang}: {:?}", cv.clipped);
+            assert!(cv.texts.iter().filter(|(_, r)| r.x > 280 && r.y < 440).all(|(_, r)| r.bottom() <= panel.bottom()), "{lang}: look {i}");
+            if i < 6 {
+                press(&mut a, Action::Down);
+            }
+        }
+        press(&mut a, Action::A);
+        for (i, y) in [178.8, 221.3, 263.9, 306.5].into_iter().enumerate() {
+            let cv = draw_texts(&mut a);
+            assert!(near(pill(&a, &cv).y, y + DOWN), "{lang}: line {i} at {}", pill(&a, &cv).y);
+            assert!(cv.clipped.is_empty(), "{lang}: {:?}", cv.clipped);
+            press(&mut a, Action::Down);
+        }
+        press(&mut a, Action::B);
+        press(&mut a, Action::B);
+        let cv = draw_texts(&mut a);
+        assert_eq!(cv.pictures.iter().filter(|p| p.1.w > 300).count(), 0);
+        assert!(a.colors.is_none());
+    }
+}

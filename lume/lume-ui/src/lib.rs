@@ -11,6 +11,7 @@ pub mod library;
 pub mod live;
 pub mod loading;
 pub mod lru;
+pub mod output;
 #[cfg(feature = "sdl")]
 pub mod sdl;
 pub mod slots;

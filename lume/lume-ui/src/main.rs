@@ -266,6 +266,12 @@ fn main() -> ExitCode {
             lume_core::log::line("lume-ui", &m);
         }
     });
+    // The chosen screen colours: a few registers of the display chip, before the first frame, and
+    // nothing with the factory look (launcher-adjustments D14). The games draw under them too.
+    let colors_us = monotonic_us();
+    app.sys.output = lume_ui::output::Output::find();
+    app.apply_colors();
+    log(&format!("screen colors: {} in {} us", if app.sys.output.is_some() { &app.settings.color } else { "no support" }, monotonic_us() - colors_us));
     // The first frame twice: on the GA36 (KMSDRM, lima) the first swap after a game leaves the
     // screen black until the next one, so the launcher only showed on the first key press
     // (2026-11-17). One extra frame at start costs a few ms.

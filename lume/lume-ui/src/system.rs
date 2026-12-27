@@ -51,6 +51,13 @@ pub trait SystemAdapter {
     fn brightness_zone(&self) -> Option<BrightnessZone> {
         None
     }
+    /// What the display chip does with the colours (launcher-adjustments D14); None: no colours
+    /// on this console, or not on the screen yet
+    fn color_support(&self) -> Option<lume_core::colors::Support> {
+        None
+    }
+    /// The colours to the display chip, once per choice.
+    fn set_colors(&mut self, _plan: &lume_core::colors::Plan) {}
 }
 
 /// Where the brightness bars show the risk zone (launcher-adjustments 2.4): the levels from the
@@ -202,6 +209,8 @@ pub struct RealSystem {
     pub brightness_file: PathBuf,
     /// the risk zone of the profile's `backlight_warn` (launcher-adjustments 2.4), read once
     pub zone: Option<BrightnessZone>,
+    /// the display output, once the launcher has the screen (`output::Output::find`)
+    pub output: Option<crate::output::Output>,
 }
 
 /// The saved brightness (`ROMS/system/display/brightness`, frozen in docs/LAUNCHER.md): an
@@ -477,6 +486,7 @@ impl RealSystem {
             backlight_max: board_backlight_max(&profile),
             brightness_file: BRIGHTNESS_FILE.into(),
             zone: None,
+            output: None,
         };
         s.zone = s.read_zone(&profile);
         s
@@ -642,6 +652,16 @@ impl SystemAdapter for RealSystem {
     fn brightness_zone(&self) -> Option<BrightnessZone> {
         self.zone
     }
+
+    fn color_support(&self) -> Option<lume_core::colors::Support> {
+        self.output.as_ref().map(|o| o.support())
+    }
+
+    fn set_colors(&mut self, plan: &lume_core::colors::Plan) {
+        if let Some(Err(e)) = self.output.as_mut().map(|o| o.apply(plan)) {
+            lume_core::log::line("lume-ui", &format!("screen colors not set: {e}"));
+        }
+    }
 }
 
 /// Writes `user_language` into the user's RetroArch config (lume-core, shared with lume-run's
@@ -671,6 +691,9 @@ pub struct FakeSystem {
     pub saved_bri: Option<u8>,
     /// the board's brightness risk zone (the GA36's: `brightness_zone(8, 10, None)`)
     pub zone: Option<BrightnessZone>,
+    /// what the display chip does with the colours, and every plan sent to it
+    pub colors: Option<lume_core::colors::Support>,
+    pub color_plans: Vec<lume_core::colors::Plan>,
 }
 
 impl SystemAdapter for FakeSystem {
@@ -732,6 +755,12 @@ impl SystemAdapter for FakeSystem {
     }
     fn brightness_zone(&self) -> Option<BrightnessZone> {
         self.zone
+    }
+    fn color_support(&self) -> Option<lume_core::colors::Support> {
+        self.colors
+    }
+    fn set_colors(&mut self, plan: &lume_core::colors::Plan) {
+        self.color_plans.push(*plan);
     }
 }
 
@@ -805,7 +834,7 @@ mod tests {
         std::fs::write(&p, "name X\nbacklight_boot 7\nbacklight_warn 8\n").unwrap();
         assert_eq!(board_backlight_warn(&p), Some(8));
         assert_eq!(board_backlight_max(&p), None, "the key is its own");
-        let s = RealSystem { sys: dir.join("sys"), proc_: dir.join("proc"), mixer: None, backlight_max: None, brightness_file: dir.join("b"), zone: None };
+        let s = RealSystem { sys: dir.join("sys"), proc_: dir.join("proc"), mixer: None, backlight_max: None, brightness_file: dir.join("b"), zone: None, output: None };
         let z = s.read_zone(&p).expect("a zone");
         // the edge line: level 8 is the band from 70% (lume-input sends level x 10); the
         // Settings: 75% is still level 7 (truncated), 80% is the first in the zone
@@ -900,7 +929,7 @@ mod tests {
         std::fs::create_dir_all(&panel).unwrap();
         std::fs::write(panel.join("max_brightness"), "10\n").unwrap();
         std::fs::write(panel.join("brightness"), "8\n").unwrap();
-        let mut s = RealSystem { sys: dir.join("sys"), proc_: dir.join("proc"), mixer: None, backlight_max: Some(7), brightness_file: dir.join("display/brightness"), zone: None };
+        let mut s = RealSystem { sys: dir.join("sys"), proc_: dir.join("proc"), mixer: None, backlight_max: Some(7), brightness_file: dir.join("display/brightness"), zone: None, output: None };
         s.set_brightness(50);
         assert!(!s.brightness_file.exists(), "setting alone saves nothing (the dimming uses it)");
         s.save_brightness();

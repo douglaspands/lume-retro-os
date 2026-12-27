@@ -27,7 +27,9 @@ use crate::theme::{IconFile, Theme, Themes};
 mod about_panel;
 mod bios_sheet;
 mod clock_sheet;
+mod colors_panel;
 mod control;
+pub use colors_panel::ColorsUi;
 pub use about_panel::{PackageList, ROWS as PACKAGE_ROWS};
 /// The Bluetooth panel of the Settings (launcher-adjustments 7.3).
 #[path = "bt.rs"]
@@ -698,6 +700,9 @@ pub struct App<S: SystemAdapter> {
     /// the About item's data, only while it has the focus, and its package list while open (17.3)
     about: Option<lume_core::about::About>,
     pub packages: Option<PackageList>,
+    /// "Colors" of Display, while open (23.4), and its sample picture
+    pub colors: Option<ColorsUi>,
+    colors_pic: Option<(TextureId, Rect)>,
     /// the Card panel's data (read while the Card item is focused)
     pub card_info: Option<CardPanel>,
     /// the request folder of lume-card (/run/lume/card)
@@ -931,6 +936,8 @@ impl<S: SystemAdapter> App<S> {
             info: None,
             about: None,
             packages: None,
+            colors: None,
+            colors_pic: None,
             card_info: None,
             card_run: lume_core::cardreq::request_dir(),
             clock_mark: false,
@@ -2961,6 +2968,8 @@ impl<S: SystemAdapter> App<S> {
             SetRow::Language => (0..LANGUAGES.len()).map(PanelRow::Choice).collect(),
             SetRow::Theme => (0..self.themes.list().len()).map(PanelRow::Choice).collect(),
             SetRow::Volume | SetRow::Brightness => vec![PanelRow::Level],
+            // the battery's percent, "Show clock" and, where the display chip does them, "Colors"
+            SetRow::Display if self.sys.color_support().is_some() => vec![PanelRow::Toggle, PanelRow::Toggle, PanelRow::Action],
             SetRow::Display => vec![PanelRow::Toggle, PanelRow::Toggle],
             // Battery protection, [Stop charging at,] Power off at critical battery (6.5)
             SetRow::Energy => self.energy.lines().iter().map(|_| PanelRow::Toggle).collect(),
@@ -3185,6 +3194,10 @@ impl<S: SystemAdapter> App<S> {
             self.wifi_input(a);
             return;
         }
+        if self.on_colors(row) {
+            self.colors_input(a);
+            return;
+        }
         if let Some(pf) = self.panel_focus {
             if lines.is_empty() {
                 self.panel_focus = None;
@@ -3204,12 +3217,14 @@ impl<S: SystemAdapter> App<S> {
                         self.panel_focus = Some(i);
                     }
                     PanelRow::Level | PanelRow::Toggle => self.adjust(row, dir),
+                    PanelRow::Action if row == SetRow::Display && dir > 0 => self.open_colors(),
                     PanelRow::Action => {}
                 },
                 Action::A => match lines[pf] {
                     PanelRow::Choice(i) => self.choose(row, i),
                     PanelRow::Toggle => self.adjust(row, 1),
                     PanelRow::Action if row == SetRow::Card => self.card_action(pf),
+                    PanelRow::Action if row == SetRow::Display => self.open_colors(),
                     PanelRow::Action if row == SetRow::Games && pf == 2 => self.open_retroarch_menu(),
                     PanelRow::Action => {
                         // Games: Update lists
@@ -3235,6 +3250,7 @@ impl<S: SystemAdapter> App<S> {
             }
             Action::A | Action::Right if !lines.is_empty() => {
                 self.panel_focus = Some(self.panel_start(row));
+                self.colors = None;
                 if row == SetRow::SetTime {
                     self.time_edit = Some(TimeEdit::at(now_epoch()));
                 }
@@ -3405,6 +3421,9 @@ impl<S: SystemAdapter> App<S> {
         // the Photos' textures live only on their screen (21.2)
         if self.screen != Screen::Shots {
             self.shots_free(c);
+        }
+        if self.colors.is_none() {
+            self.colors_free(c);
         }
         // the save state pictures live only while their list is open
         if !matches!(self.overlay, Some(Overlay::Slots(_))) {
@@ -4951,7 +4970,12 @@ impl<S: SystemAdapter> App<S> {
         // from the sums in em, rounded once (not the panel's rounded edge plus a rounded pad)
         let inner = Rect::new(e(17.76 + 0.9), (top + ef(0.6)).round() as i32, w - e(1.0 + 0.9) - e(17.76 + 0.9), panel.h - e(0.6));
         let row = rows[focus];
-        let label = if row == SetRow::About { self.about_title() } else { self.set_row_texts(row).0 };
+        let on_colors = self.on_colors(row);
+        let label = match row {
+            SetRow::About => self.about_title(),
+            _ if on_colors => self.colors_title(),
+            _ => self.set_row_texts(row).0,
+        };
         c.text_bold(&label, inner.x, inner.y, ef(1.2), th.color("fg"), Align::Left, inner.w);
         // the panel's lines are the list's items (user's request, 2026-11-15: one text size):
         // 1.669 em tall every 1.769 em, the text 1.05 em, 0.84 em in and 0.21 em down
@@ -5051,6 +5075,11 @@ impl<S: SystemAdapter> App<S> {
                 y += ef(0.5625) + ef(0.35);
                 note = Some(("hint_adjust", true));
             }
+            SetRow::Display if on_colors => {
+                // the looks over their sample, with their own hints (23.4, colors_panel.rs)
+                self.draw_colors_panel(c, w, h, inner, y);
+                return;
+            }
             SetRow::Display => {
                 // the switches as label/value lines: the battery's percent, then "Show clock"
                 // (launcher-adjustments 15.6, the clock's switch lives in "Display")
@@ -5059,8 +5088,12 @@ impl<S: SystemAdapter> App<S> {
                     line(self, c, y, &self.tr(key), Some(&value), pill(i, false), false, false);
                     y += pitch;
                 }
+                if self.sys.color_support().is_some() {
+                    line(self, c, y, &self.tr("colors"), Some(&self.look_name()), pill(colors_panel::LINE, false), false, false);
+                    y += pitch;
+                }
                 // without the mark of a real time source the clock stays hidden: say why
-                note = Some(if self.clock_was_set() { ("hint_adjust", true) } else { ("clock_never", false) });
+                note = Some(if pf == Some(colors_panel::LINE) { ("col_all", false) } else if self.clock_was_set() { ("hint_adjust", true) } else { ("clock_never", false) });
             }
             SetRow::Energy => {
                 // label/value lines as Display (the approved prototype, 6.4); the level only
@@ -5407,7 +5440,7 @@ impl<S: SystemAdapter> App<S> {
                     PanelRow::Choice(_) => hints.push(("A", self.tr("hint_select"))),
                     PanelRow::Level | PanelRow::Toggle => hints.push((NAV_LR, self.tr("hint_adjust"))),
                     PanelRow::Action if matches!(row, SetRow::Wifi | SetRow::Card) => hints.push(("A", self.tr("hint_select"))),
-                    PanelRow::Action if row == SetRow::Games && pf == Some(2) => hints.push(("A", self.tr("hint_open"))),
+                    PanelRow::Action if row == SetRow::Display || (row == SetRow::Games && pf == Some(2)) => hints.push(("A", self.tr("hint_open"))),
                     PanelRow::Action => hints.push(("A", self.tr("hint_update"))),
                 }
             }
