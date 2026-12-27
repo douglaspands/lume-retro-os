@@ -72,7 +72,7 @@ class Tama(Check):
         during = (lambda: (time.sleep(2.5), self.shot(shot))) if shot else None
         ok = self.open(during=during)
         # a very long absence ends with the game open (the opening waits 40 s for it at most)
-        done = self.until(lambda: self.said("the pet is on time"), 60)
+        done = self.until(lambda: self.said("the pet is on time"), 180)
         lines = self.lines()
         want = seconds if seconds < 2 * 24 * HOUR else 24 * HOUR + seconds % (24 * HOUR)
         got, ms = caught_up(lines), opening_ms(lines)

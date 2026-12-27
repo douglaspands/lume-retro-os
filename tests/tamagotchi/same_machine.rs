@@ -1,5 +1,5 @@
 //! Two consoles with the same buttons, one on the original interpreter and one with the fast paths of
-//! Lume (the waiting loops jumped, the everyday instructions decoded once): the same machine and the
+//! Lume (the waiting loops jumped, the everyday instructions decoded once or turned into native code): the same machine and the
 //! same picture after each frame.  same_machine DUMP KEY FRAMES
 use tama_paradise::*;
 
@@ -13,6 +13,8 @@ fn main() {
         std::env::set_var("PDZ_EVERY_TURN", "1");
         let plain = new();
         std::env::remove_var("PDZ_EVERY_TURN");
+        // native code (ARM only) serves the peripherals at the very cycle of the interpreter
+        std::env::set_var("PDZ_EXACT", "1");
         let fast = new();
         assert!(!plain.is_null() && !fast.is_null());
         let (mut took, mut jumped, mut worst) = ([0.0f64; 2], 0u64, 0.0f64);

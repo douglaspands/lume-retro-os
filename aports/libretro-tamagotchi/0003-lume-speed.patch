@@ -1,7 +1,9 @@
 Lume: the Paradise family runs faster, the same machine at the same cycle
 
 cpu/idle.rs adds up the turns of a waiting loop instead of running them, and cpu/fast.rs decodes the
-everyday instructions once and runs them without leaving the loop. Both are proved against the
+everyday instructions once and runs them without leaving the loop. On the processors of the consoles
+cpu/jit turns the pieces of the program that run often into native code (a64.rs, a32.rs); what it does
+not know goes back to the loop. All are proved against the
 original interpreter: instruction by instruction (cargo test) and, on a program, state, picture and
 sound after each frame (tests/tamagotchi/same_machine.rs).
 
@@ -81,15 +83,19 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
          shown_enabled: None,
          entry_sp: sp,
          entry_pc: pc,
-@@ -586,6 +603,7 @@
+@@ -586,6 +603,11 @@
      };
      if !image.was_encrypted && buf.starts_with(b"SNC7320") && len <= 8 << 20 {
          make_pix_board(&mut m);
 +        m.idle = Idle::new(false); // its board also counts the cycles
++    }
++    if m.idle.enabled() && std::env::var_os("PDZ_NO_NATIVE").is_none() {
++        // PDZ_EXACT: for the tests, the peripherals served at the very cycle of the interpreter
++        m.bus.pram.jit = emulator::cpu::jit::Jit::new(std::env::var_os("PDZ_EXACT").is_some());
      }
      m.replace_battery();
      m.reset();
-@@ -699,6 +717,28 @@
+@@ -699,6 +721,28 @@
      if !snap.is_null() {
          drop(Box::from_raw(snap));
      }
@@ -118,7 +124,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
  }
  
  /// Test hook: writes the console's flash as the emulator sees it.
-@@ -935,6 +975,7 @@
+@@ -935,6 +979,7 @@
              m.bus.flash.pages_salies.insert(p);
          }
      }
@@ -128,7 +134,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
      m.periph.snsys.secondes = rtc;
 --- /dev/null
 +++ b/third_party/capybara/cpu/fast.rs
-@@ -0,0 +1,1102 @@
+@@ -0,0 +1,1174 @@
 +//! Lume: the everyday instructions, decoded once and run without leaving the loop.
 +//!
 +//! `Cpu::step` decodes each instruction every time it runs and serves everything around it. This
@@ -146,118 +152,140 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +/// Decoded instructions, one for each half word of a memory; 0 is not decoded yet.
 +/// Bits: 0-7 kind, 8-12 `a`, 15 the flags are left alone in an IT block, 16-20 `b`, 23 long,
 +/// 24-31 `c`, 32-63 immediate.
-+pub struct Code(Vec<u64>);
++pub struct Code {
++    ops: Vec<u64>,
++    /// Pieces of 256 bytes with native code (jit), and whether one of them was written.
++    pages: Vec<bool>,
++    pub(super) stale: bool,
++}
 +
 +impl Clone for Code {
 +    /// The copy decodes again: the table of the flash is large and mostly empty.
 +    fn clone(&self) -> Self {
-+        Self::new(self.0.len() * 2)
++        Self::new(self.ops.len() * 2)
 +    }
 +}
 +
 +impl Code {
 +    pub fn new(bytes: usize) -> Self {
-+        Self(vec![0; bytes / 2])
++        Self { ops: vec![0; bytes / 2], pages: vec![false; bytes / 256 + 1], stale: false }
 +    }
 +
 +    /// A byte changed: the instruction there, and a long one that began before it.
 +    #[inline(always)]
 +    pub fn changed(&mut self, at: usize) {
 +        let i = at / 2;
-+        if let Some(o) = self.0.get_mut(i) {
++        if self.pages.get(at / 256) == Some(&true) {
++            self.stale = true;
++        }
++        if let Some(o) = self.ops.get_mut(i) {
 +            *o = 0;
 +        }
 +        if i > 0 {
-+            if let Some(o) = self.0.get_mut(i - 1) {
++            if let Some(o) = self.ops.get_mut(i - 1) {
 +                *o = 0;
 +            }
 +        }
 +    }
 +
 +    pub fn forget(&mut self) {
-+        *self = Self::new(self.0.len() * 2);
++        *self = Self::new(self.ops.len() * 2);
++        self.stale = true;
++    }
++
++    /// The instruction with the byte `at` is in native code.
++    pub(super) fn translated(&mut self, at: usize) {
++        if let Some(p) = self.pages.get_mut(at / 256) {
++            *p = true;
++        }
++    }
++
++    /// There is no native code of this memory any more.
++    pub(super) fn untranslated(&mut self) {
++        self.pages.fill(false);
++        self.stale = false;
 +    }
 +}
 +
 +// --- kinds
-+const SLOW: u8 = 1;
-+const NOP: u8 = 2;
-+const IT: u8 = 3;
-+const B: u8 = 4;
-+const BCC: u8 = 5;
-+const BL: u8 = 6;
-+const CBZ: u8 = 7;
-+const CBNZ: u8 = 8;
-+const BX: u8 = 9;
-+const BLX: u8 = 10;
-+const LIT: u8 = 11;
-+const ADR: u8 = 12;
-+const ADDPC: u8 = 13;
-+const MUL: u8 = 14;
-+const MULS: u8 = 15;
-+const MLA: u8 = 16;
-+const MLS: u8 = 17;
-+const SMULL: u8 = 18;
-+const UMULL: u8 = 19;
-+const SMLAL: u8 = 20;
-+const UMLAL: u8 = 21;
-+const SDIV: u8 = 22;
-+const UDIV: u8 = 23;
-+const BFI: u8 = 24;
-+const UBFX: u8 = 25;
-+const SBFX: u8 = 26;
-+const MOVT: u8 = 27;
-+const CLZ: u8 = 28;
-+const REV: u8 = 29;
-+const REV16: u8 = 30;
-+const UXTB: u8 = 31;
-+const UXTH: u8 = 32;
-+const SXTB: u8 = 33;
-+const SXTH: u8 = 34;
-+const SHIFT: u8 = 35;
-+const SHIFTS: u8 = 36;
-+const TB: u8 = 37;
-+const LDM: u8 = 38;
-+const STM: u8 = 39;
-+const LDRD: u8 = 40;
-+const STRD: u8 = 41;
-+const LDST: u8 = 42;
++pub(super) const SLOW: u8 = 1;
++pub(super) const NOP: u8 = 2;
++pub(super) const IT: u8 = 3;
++pub(super) const B: u8 = 4;
++pub(super) const BCC: u8 = 5;
++pub(super) const BL: u8 = 6;
++pub(super) const CBZ: u8 = 7;
++pub(super) const CBNZ: u8 = 8;
++pub(super) const BX: u8 = 9;
++pub(super) const BLX: u8 = 10;
++pub(super) const LIT: u8 = 11;
++pub(super) const ADR: u8 = 12;
++pub(super) const ADDPC: u8 = 13;
++pub(super) const MUL: u8 = 14;
++pub(super) const MULS: u8 = 15;
++pub(super) const MLA: u8 = 16;
++pub(super) const MLS: u8 = 17;
++pub(super) const SMULL: u8 = 18;
++pub(super) const UMULL: u8 = 19;
++pub(super) const SMLAL: u8 = 20;
++pub(super) const UMLAL: u8 = 21;
++pub(super) const SDIV: u8 = 22;
++pub(super) const UDIV: u8 = 23;
++pub(super) const BFI: u8 = 24;
++pub(super) const UBFX: u8 = 25;
++pub(super) const SBFX: u8 = 26;
++pub(super) const MOVT: u8 = 27;
++pub(super) const CLZ: u8 = 28;
++pub(super) const REV: u8 = 29;
++pub(super) const REV16: u8 = 30;
++pub(super) const UXTB: u8 = 31;
++pub(super) const UXTH: u8 = 32;
++pub(super) const SXTB: u8 = 33;
++pub(super) const SXTH: u8 = 34;
++pub(super) const SHIFT: u8 = 35;
++pub(super) const SHIFTS: u8 = 36;
++pub(super) const TB: u8 = 37;
++pub(super) const LDM: u8 = 38;
++pub(super) const STM: u8 = 39;
++pub(super) const LDRD: u8 = 40;
++pub(super) const STRD: u8 = 41;
++pub(super) const LDST: u8 = 42;
 +// address: register + immediate; + 8: register + register << immediate
-+const LDW: u8 = 44;
-+const LDH: u8 = 45;
-+const LDB: u8 = 46;
-+const LDSH: u8 = 47;
-+const LDSB: u8 = 48;
-+const STW: u8 = 49;
-+const STH: u8 = 50;
-+const STB: u8 = 51;
-+const BY_REG: u8 = 8;
++pub(super) const LDW: u8 = 44;
++pub(super) const LDH: u8 = 45;
++pub(super) const LDB: u8 = 46;
++pub(super) const LDSH: u8 = 47;
++pub(super) const LDSB: u8 = 48;
++pub(super) const STW: u8 = 49;
++pub(super) const STH: u8 = 50;
++pub(super) const STB: u8 = 51;
++pub(super) const BY_REG: u8 = 8;
 +
 +// data processing: ALU + 10 * operation + operand (+ 5 when it sets the flags)
-+const ALU: u8 = 64;
-+const AND: u8 = 0;
-+const BIC: u8 = 1;
-+const ORR: u8 = 2;
-+const ORN: u8 = 3;
-+const EOR: u8 = 4;
-+const ADD: u8 = 5;
-+const ADC: u8 = 6;
-+const SBC: u8 = 7;
-+const SUB: u8 = 8;
-+const RSB: u8 = 9;
-+const IMM: u8 = 0;
-+const REG: u8 = 1;
-+const LSL: u8 = 2;
-+const LSR: u8 = 3;
-+const ANY: u8 = 4;
-+const FLAGS: u8 = 5;
++pub(super) const ALU: u8 = 64;
++pub(super) const AND: u8 = 0;
++pub(super) const BIC: u8 = 1;
++pub(super) const ORR: u8 = 2;
++pub(super) const ORN: u8 = 3;
++pub(super) const EOR: u8 = 4;
++pub(super) const ADD: u8 = 5;
++pub(super) const ADC: u8 = 6;
++pub(super) const SBC: u8 = 7;
++pub(super) const SUB: u8 = 8;
++pub(super) const RSB: u8 = 9;
++pub(super) const IMM: u8 = 0;
++pub(super) const REG: u8 = 1;
++pub(super) const LSL: u8 = 2;
++pub(super) const LSR: u8 = 3;
++pub(super) const ANY: u8 = 4;
++pub(super) const FLAGS: u8 = 5;
 +
 +/// Registers that are not there: one that is always 0 and one that nobody reads.
-+const ZERO: u32 = 16;
-+const NONE: u32 = 17;
++pub(super) const ZERO: u32 = 16;
++pub(super) const NONE: u32 = 17;
 +
-+const IMPLICIT: u64 = 1 << 15;
-+const LONG: u64 = 1 << 23;
++pub(super) const IMPLICIT: u64 = 1 << 15;
++pub(super) const LONG: u64 = 1 << 23;
 +
 +const fn op(kind: u8, a: u32, b: u32, c: u32, imm: u32) -> u64 {
 +    kind as u64 | (a as u64) << 8 | (b as u64) << 16 | (c as u64) << 24 | (imm as u64) << 32
@@ -267,7 +295,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +    op(ALU + 10 * operation + operand, a, b, c, imm)
 +}
 +
-+fn decode(w: u16, w2: u16) -> u64 {
++pub(super) fn decode(w: u16, w2: u16) -> u64 {
 +    let w = w as u32;
 +    if w >= 0xE800 {
 +        return decode_long(w, w2 as u32) | LONG;
@@ -371,14 +399,14 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +}
 +
 +/// In the immediate of LDM and STM, above the list of registers.
-+const WRITE_BACK: u32 = 1 << 16;
-+const BEFORE: u32 = 1 << 17;
++pub(super) const WRITE_BACK: u32 = 1 << 16;
++pub(super) const BEFORE: u32 = 1 << 17;
 +/// In the immediate of LDST, above the offset.
-+const ADD_BIT: u32 = 1 << 9;
-+const PRE: u32 = 1 << 10;
++pub(super) const ADD_BIT: u32 = 1 << 9;
++pub(super) const PRE: u32 = 1 << 10;
 +/// In the immediate of LDRD and STRD, above the offset.
-+const PAIR_PRE: u32 = 1 << 30;
-+const PAIR_BACK: u32 = 1 << 31;
++pub(super) const PAIR_PRE: u32 = 1 << 30;
++pub(super) const PAIR_BACK: u32 = 1 << 31;
 +
 +fn decode_long(w: u32, w2: u32) -> u64 {
 +    let slow = op(SLOW, 0, 0, 0, 0);
@@ -775,10 +803,49 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +            }};
 +        }
 +
++        // the translator is taken out while the loop runs: it reads the memories
++        let mut jit = core::mem::take(&mut bus.pram.jit);
++        let window: *const u8 = {
++            let first = periph.xip.flash_offset(0);
++            if first + WINDOW as usize <= bus.flash.data.len() { unsafe { bus.flash.data.as_ptr().add(first) } } else { core::ptr::null() }
++        };
++        // the next instruction may begin a piece of native code: after a branch, or where one ended
++        let mut fresh = !LOOK && jit.is_on();
++        let mut left = false;
++
 +        'run: loop {
++            if !LOOK && fresh && it & 15 == 0 && pending < stop {
++                fresh = false;
++                if let Some((native, at)) = jit.find(pc, bus, periph.xip.base) {
++                    let c = &mut native.ctx;
++                    c.r[..15].copy_from_slice(&r[..15]);
++                    c.nzcv = n & 0x8000_0000 | ((z == 0) as u32) << 30 | (carry as u32) << 29 | (over as u32) << 28;
++                    (c.pending, c.stop) = (pending, stop);
++                    native.run(at, ram, pram, window);
++                    let c = &native.ctx;
++                    r[..15].copy_from_slice(&c.r[..15]);
++                    (n, z) = (c.nzcv, !c.nzcv & 0x4000_0000);
++                    (carry, over) = (c.nzcv & 0x2000_0000 != 0, c.nzcv & 0x1000_0000 != 0);
++                    ran |= c.pending != pending || c.r[15] != pc || c.extra != 0;
++                    pc = c.r[15];
++                    pending = c.pending;
++                    it = c.it as u8;
++                    if c.extra != 0 {
++                        base += u64::from(c.extra);
++                        stop = stop.min(until(base));
++                    }
++                    // one instruction for the loop below, another place to look up, or the time
++                    left = c.it & super::jit::BAILED != 0;
++                    if !left && pending < stop {
++                        fresh = true;
++                        continue;
++                    }
++                }
++            }
++            if LOOK || pending < stop {
 +            // --- the decoded instruction
 +            let (table, at): (*mut u64, usize) = if pc < map::PRAM_END - 3 {
-+                (bus.pram.code.0.as_mut_ptr(), pc as usize)
++                (bus.pram.code.ops.as_mut_ptr(), pc as usize)
 +            } else {
 +                let window_at = pc.wrapping_sub(map::ICACHE_BASE);
 +                if window_at >= WINDOW - 4 {
@@ -788,7 +855,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +                if at & 1 != 0 || at + 4 > bus.flash.data.len() {
 +                    break;
 +                }
-+                (bus.flash.code.0.as_mut_ptr(), at)
++                (bus.flash.code.ops.as_mut_ptr(), at)
 +            };
 +            if pc < 2 {
 +                break;
@@ -1091,6 +1158,11 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +                    RSB_IS RSB IMM true; RSB_RS RSB REG true; RSB_LS RSB LSL true; RSB_GS RSB LSR true; RSB_XS RSB ANY true;
 +                }
 +            }
++            if !LOOK {
++                // straight on, native code begins only after an instruction it did not have
++                fresh = (left || next != pc.wrapping_add(2 + (o >> 22 & 2) as u32)) && jit.is_on();
++                left = false;
++            }
 +            pc = next;
 +            pending += cost;
 +
@@ -1100,7 +1172,12 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +                    stop = 0;
 +                }
 +            }
++            }
 +            if pending >= stop {
++                if !LOOK {
++                    fresh = jit.is_on();
++                    left = false;
++                }
 +                // --- the end of `finish_execution`, and what `step` looks at before an instruction
 +                if periph.dma.irq_a_lever {
 +                    periph.dma.irq_a_lever = false;
@@ -1125,6 +1202,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +            }
 +        }
 +
++        bus.pram.jit = jit;
 +        self.regs.r.copy_from_slice(&r[..13]);
 +        self.regs.set_sp(r[13]);
 +        self.regs.lr = r[14];
@@ -1233,7 +1311,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +}
 --- /dev/null
 +++ b/third_party/capybara/cpu/idle.rs
-@@ -0,0 +1,391 @@
+@@ -0,0 +1,414 @@
 +//! Lume: the waiting loops of the firmware are not run turn by turn.
 +//!
 +//! The Paradise spends nearly all its instructions reading a pin until the screen's next frame. When
@@ -1249,11 +1327,19 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +use crate::emulator::peripherals::Peripherals;
 +use alloc::vec::Vec;
 +
-+/// The longest turn looked at, in instructions.
-+pub(super) const LONGEST: usize = 3000;
++/// The longest turn looked at, in instructions. The waiting loops of the Paradise have 87; looking
++/// further cost more than the rest of the game once that became native code (cpu/jit).
++pub(super) const LONGEST: usize = 100;
 +/// Cycles between two looks, after looks that found nothing.
 +const REST_MIN: u64 = 64;
 +const REST_MAX: u64 = 32_768;
++
++/// Loops whose sums are kept: each start of the few waiting loops is one.
++const KEPT: usize = 32;
++
++/// From an instruction, with nothing pending: turns until the service, its instruction, its cycles.
++/// All zero when not known yet.
++type Steps = Vec<(u32, u32, u32)>;
 +
 +/// What one turn did to the memory. Only the main RAM is followed; anything else ends the look.
 +#[derive(Clone, Default)]
@@ -1316,6 +1402,9 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +    cycles: u64,
 +    /// Cycles that each instruction of the turn gave to the peripherals.
 +    pub(super) turn: Vec<u32>,
++    /// Turns seen, with their sums; the next one to give its place.
++    kept: Vec<(Vec<u32>, Steps)>,
++    oldest: usize,
 +    /// Cycles jumped over so far.
 +    pub jumped: u64,
 +}
@@ -1331,6 +1420,8 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +            pending_look: false,
 +            cycles: 0,
 +            turn: Vec::new(),
++            kept: Vec::new(),
++            oldest: 0,
 +            jumped: 0,
 +        }
 +    }
@@ -1399,7 +1490,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +    fn nothing(&mut self, cpu: &mut Cpu, bus: &mut MemoryBus) {
 +        self.stop(cpu, bus);
 +        self.since = cpu.cycles;
-+        self.rest = (self.rest * 2).clamp(REST_MIN, REST_MAX);
++        self.rest = (self.rest * 4).clamp(REST_MIN, REST_MAX);
 +    }
 +
 +    fn back_at_the_start(&mut self, cpu: &mut Cpu, bus: &mut MemoryBus, periph: &mut Peripherals, limit: u64) {
@@ -1407,11 +1498,23 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +            // `memory_is_back` keeps the first value of each word, so the look can go on
 +            return;
 +        }
-+        let turns = cpu.jump(&self.turn, cpu.cycles - self.cycles, periph, limit);
++        let length = cpu.cycles - self.cycles;
++        let known = self.kept.iter().position(|k| k.0 == self.turn).unwrap_or_else(|| {
++            let new = (self.turn.clone(), alloc::vec![(0, 0, 0); self.turn.len()]);
++            if self.kept.len() < KEPT {
++                self.kept.push(new);
++                return self.kept.len() - 1;
++            }
++            self.oldest = (self.oldest + 1) % KEPT;
++            self.kept[self.oldest] = new;
++            self.oldest
++        });
++        let (turn, after) = &mut self.kept[known];
++        let turns = cpu.jump(turn, after, length, periph, limit);
 +        self.stop(cpu, bus);
 +        self.jumped += turns * (cpu.cycles - self.cycles) / (turns + 1);
 +        self.since = cpu.cycles;
-+        self.rest = if turns > 0 { 0 } else { REST_MIN };
++        self.rest = if turns > 0 { length + u64::from(Cpu::GRAIN_PERIPHERIQUES) } else { REST_MIN };
 +    }
 +}
 +
@@ -1437,7 +1540,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +
 +    /// Runs as many whole turns as fit before the next event and before `limit`. The core is at the
 +    /// start of the turn. Returns how many.
-+    fn jump(&mut self, turn: &[u32], length: u64, periph: &mut Peripherals, limit: u64) -> u64 {
++    fn jump(&mut self, turn: &[u32], after: &mut Steps, length: u64, periph: &mut Peripherals, limit: u64) -> u64 {
 +        let given: u64 = turn.iter().map(|&c| u64::from(c)).sum();
 +        let most = match limit.checked_sub(self.cycles + 1) {
 +            Some(left) if given > 0 => left / length,
@@ -1447,8 +1550,6 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +            return 0;
 +        }
 +        let event = self.next_event(periph);
-+        // from an instruction, with nothing pending: turns until the service, its instruction, cycles
-+        let mut after: Vec<(u32, u32, u32)> = alloc::vec![(0, 0, 0); turn.len()];
 +        let grain = u64::from(Self::GRAIN_PERIPHERIQUES);
 +        let pending = u64::from(self.cycles_en_attente);
 +
@@ -1625,16 +1726,2476 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +        }
 +    }
 +}
+--- /dev/null
++++ b/third_party/capybara/cpu/jit/a32.rs
+@@ -0,0 +1,833 @@
++//! The instructions of the guest in those of a 32-bit ARM (with idiv, as in the Cortex-A7).
++//!
++//! r0 to r7 hold those of the guest, the flags are the flags; r8 to r14 of the guest stay in the
++//! context. r8 is the context, r9 the RAM, r10 the pending cycles; r11, r12 and lr are free inside one
++//! instruction. This processor has no compare and branch that leaves the flags, so what looks at an
++//! address keeps them in lr while somebody still wants them (`Ins::live`).
++use super::super::fast::*;
++use super::{cost, Ctx, Inner, Ins};
++use crate::emulator::mmu::map;
++use alloc::vec::Vec;
++use core::mem::offset_of;
++
++pub const HERE: bool = true;
++
++const AL: u32 = 0xE000_0000;
++const CTX: u32 = 8;
++const RAM: u32 = 9;
++const PENDING: u32 = 10;
++const T: u32 = 11;
++const AT: u32 = 12;
++const LR: u32 = 14;
++const HS: u32 = 0x2000_0000;
++const LO: u32 = 0x3000_0000;
++const HI: u32 = 0x8000_0000;
++const LS: u32 = 0x9000_0000;
++const LT: u32 = 0xB000_0000;
++const EQ: u32 = 0;
++const NE: u32 = 0x1000_0000;
++/// lr = the flags, and back.
++const KEEP: u32 = 0xE10F_E000;
++const BACK: u32 = 0xE128_F00E;
++
++#[derive(Default)]
++pub struct Thunks {
++    pub enter: usize,
++    exit: usize,
++    exit_it: usize,
++    indirect: usize,
++    translate: usize,
++}
++
++/// Code away from the straight line, written at the end of the piece. `kept`: the flags are in lr.
++enum Aside {
++    /// Leave before the instruction at `pc`.
++    Bail { pc: u32, it: u8, cost: u32, kept: bool },
++    /// An instruction that its condition skips.
++    Skip { cost: u32, back: usize },
++    /// A read that is not of the RAM: from the PRAM or the flash window, or leave.
++    Read { kind: u8, to: u32, back: usize, pc: u32, it: u8, cost: u32, kept: bool },
++    /// A jump to a piece that is not there yet.
++    Link { to: u32 },
++}
++
++pub struct Asm {
++    pub code: Vec<u32>,
++    pub links: Vec<(usize, u32)>,
++    at: usize,
++    asides: Vec<(usize, Aside)>,
++    /// Cycles of the instructions so far.
++    cost: u32,
++}
++
++/// An immediate of 8 bits turned by an even amount, the smallest turn first.
++fn turned(v: u32) -> Option<u32> {
++    (0..16).find(|r| v.rotate_left(2 * r) < 256).map(|r| r << 8 | v.rotate_left(2 * r))
++}
++
++pub fn knows(ins: &Ins) -> bool {
++    let (o, kind) = (ins.o, ins.kind());
++    let (a, b, c, imm) = ((o >> 8) as u32 & 31, (o >> 16) as u32 & 31, (o >> 24) as u32 & 0xFF, (o >> 32) as u32);
++    if kind >= ALU {
++        let (operation, flags) = ((kind - ALU) / 10, (kind - ALU) % 10 >= FLAGS);
++        return a < 15 && b != 15 || flags && a == NONE && b < 15 && matches!(operation, AND | EOR | ADD | SUB);
++    }
++    match kind {
++        NOP | B | BCC | BL | CBZ | CBNZ | LIT | ADR | ADDPC | BFI | UBFX | MOVT | CLZ | REV | REV16 | UXTB | UXTH | SXTB
++        | SXTH | MUL | MULS | MLA | MLS | SDIV | UDIV => true,
++        SHIFT | SHIFTS => imm < 4,
++        SMULL | UMULL | SMLAL | UMLAL => a != imm && [a, b, c, imm].iter().filter(|&&r| r > 7).count() < 4,
++        LDRD => a != c && (imm & PAIR_BACK == 0 || a != b && c != b),
++        STRD => true,
++        SBFX => c + imm.count_ones() <= 32,
++        BX | BLX => c < 15,
++        TB => b <= 15,
++        LDM => imm & 0xFFFF != 0 && (imm & WRITE_BACK == 0 || imm >> b & 1 == 0),
++        STM => imm & 0xFFFF != 0 && imm & 0x8000 == 0,
++        LDST => a != b && (a < 15 || c as u8 == LDW),
++        LDW..=63 => true,
++        _ => false,
++    }
++}
++
++impl Asm {
++    pub fn new(at: usize) -> Self {
++        Self { code: Vec::new(), links: Vec::new(), at, asides: Vec::new(), cost: 0 }
++    }
++
++    fn w(&mut self, w: u32) {
++        self.code.push(w);
++    }
++
++    fn here(&self) -> usize {
++        self.code.len()
++    }
++
++    /// Completes the branch at `site` with its distance.
++    fn aim(&mut self, site: usize, to: usize) {
++        self.code[site] = aimed(self.code[site], to as i32 - site as i32);
++    }
++
++    /// A jump to somewhere in the memory of the translator.
++    fn jump(&mut self, to: usize) {
++        let from = self.at / 4 + self.here();
++        self.w(aimed(AL | 0x0A00_0000, (to / 4) as i32 - from as i32));
++    }
++
++    fn aside(&mut self, cond: u32, what: Aside) {
++        self.asides.push((self.here(), what));
++        self.w(cond | 0x0A00_0000);
++    }
++
++    // --- the registers of the guest
++    /// Where the guest register `g` can be read; `free` takes it when it lives in the context.
++    fn from(&mut self, g: u32, free: u32) -> u32 {
++        if g < 8 {
++            return g;
++        }
++        if g >= 16 {
++            self.w(AL | 0x03A0_0000 | free << 12);
++        } else {
++            self.w(AL | 0x0590_0000 | CTX << 16 | free << 12 | g * 4);
++        }
++        free
++    }
++
++    /// Where the guest register `g` can be written, before `done`.
++    fn to(&self, g: u32, free: u32) -> u32 {
++        if g < 8 { g } else { free }
++    }
++
++    fn done(&mut self, g: u32, r: u32) {
++        if g >= 8 {
++            self.w(AL | 0x0580_0000 | CTX << 16 | r << 12 | g * 4);
++        }
++    }
++
++    // --- single instructions
++    fn mov(&mut self, d: u32, s: u32) {
++        self.w(AL | 0x01A0_0000 | d << 12 | s);
++    }
++
++    fn value(&mut self, d: u32, v: u32) {
++        if let Some(bits) = turned(v) {
++            self.w(AL | 0x03A0_0000 | d << 12 | bits);
++        } else if let Some(bits) = turned(!v) {
++            self.w(AL | 0x03E0_0000 | d << 12 | bits);
++        } else {
++            self.w(AL | 0x0300_0000 | (v & 0xF000) << 4 | d << 12 | v & 0xFFF);
++            if v >> 16 != 0 {
++                self.top(d, v >> 16);
++            }
++        }
++    }
++
++    fn top(&mut self, d: u32, v: u32) {
++        self.w(AL | 0x0340_0000 | (v & 0xF000) << 4 | d << 12 | v & 0xFFF);
++    }
++
++    /// d = n + v, the flags left alone; `free` is not `n`.
++    fn add(&mut self, d: u32, n: u32, v: u32, free: u32) {
++        if let Some(bits) = turned(v) {
++            self.w(AL | 0x0280_0000 | n << 16 | d << 12 | bits);
++        } else if let Some(bits) = turned(v.wrapping_neg()) {
++            self.w(AL | 0x0240_0000 | n << 16 | d << 12 | bits);
++        } else {
++            self.value(free, v);
++            self.w(AL | 0x0080_0000 | n << 16 | d << 12 | free);
++        }
++    }
++
++    fn tick(&mut self, cycles: u32) {
++        if cycles != 0 {
++            self.add(PENDING, PENDING, cycles, T);
++        }
++    }
++
++    fn get(&mut self, r: u32, field: usize) {
++        self.w(AL | 0x0590_0000 | CTX << 16 | r << 12 | field as u32);
++    }
++
++    fn set(&mut self, r: u32, field: usize) {
++        self.w(AL | 0x0580_0000 | CTX << 16 | r << 12 | field as u32);
++    }
++
++    // --- the memory
++    /// r12, a guest address, becomes a place in the RAM; leaves the line when `size` bytes are not there.
++    fn place(&mut self, ins: &Ins, size: u32, read: Option<(u8, u32)>) {
++        let kept = ins.live != 0;
++        self.w(AL | 0x0240_0000 | AT << 16 | AT << 12 | 0x418); // - 0x1800_0000
++        debug_assert!(map::SRAM_BASE == 0x1800_0000);
++        if kept {
++            self.w(KEEP);
++        }
++        let cond = if size == 1 {
++            self.w(AL | 0x0350_0000 | AT << 16 | turned(map::SRAM_SIZE as u32).unwrap_or(0));
++            HS
++        } else {
++            self.value(T, map::SRAM_SIZE as u32 - size);
++            self.w(AL | 0x0150_0000 | AT << 16 | T);
++            HI
++        };
++        let (pc, it, cost) = (ins.pc, ins.it, self.cost);
++        self.aside(cond, match read {
++            Some((kind, to)) => Aside::Read { kind, to, back: 0, pc, it, cost, kept },
++            None => Aside::Bail { pc, it, cost, kept },
++        });
++        if kept {
++            self.w(BACK);
++        }
++    }
++
++    /// The access of `kind` at [n, m], with the register `t`.
++    fn access(kind: u8, n: u32, m: u32, t: u32) -> u32 {
++        AL | n << 16 | t << 12 | m | match kind {
++            LDW => 0x0790_0000,
++            LDH => 0x0190_00B0,
++            LDB => 0x07D0_0000,
++            LDSH => 0x0190_00F0,
++            LDSB => 0x0190_00D0,
++            STW => 0x0780_0000,
++            STH => 0x0180_00B0,
++            _ => 0x07C0_0000,
++        }
++    }
++
++    /// Reads the guest address in r12 into the register `t`.
++    fn read(&mut self, ins: &Ins, kind: u8, t: u32) {
++        let size = match kind {
++            LDW => 4,
++            LDH | LDSH => 2,
++            _ => 1,
++        };
++        self.place(ins, size, Some((kind, t)));
++        self.w(Self::access(kind, RAM, AT, t));
++        let here = self.here();
++        if let Some((_, Aside::Read { back, .. })) = self.asides.last_mut() {
++            *back = here;
++        }
++    }
++
++    /// One access of `kind` at the guest address in r12, for the guest register `g`.
++    fn memory(&mut self, ins: &Ins, kind: u8, g: u32) {
++        if kind <= LDSB {
++            let t = self.to(g, T);
++            self.read(ins, kind, t);
++            self.done(g, t);
++        } else {
++            let size = match kind {
++                STW => 4,
++                STH => 2,
++                _ => 1,
++            };
++            self.place(ins, size, None);
++            let t = self.from(g, T);
++            self.w(Self::access(kind, RAM, AT, t));
++        }
++    }
++
++    fn alu(&mut self, ins: &Ins) {
++        let o = ins.o;
++        let (kind, a, b, c, imm) = (ins.kind() - ALU, (o >> 8) as u32 & 31, (o >> 16) as u32 & 31, (o >> 24) as u32 & 0xFF, (o >> 32) as u32);
++        let (operation, operand, flags) = (kind / 10, kind % 5, kind % 10 >= FLAGS);
++        let s = (flags as u32) << 20;
++        // the second operand, as this processor writes it
++        let second = if operand == IMM {
++            match turned(imm) {
++                Some(bits) => 1 << 25 | bits,
++                None if flags && c != 0 => {
++                    // bit 31 is the carry too, as after a turn
++                    self.value(AT, imm.rotate_left(1));
++                    1 << 7 | 3 << 5 | AT
++                }
++                None => {
++                    self.value(AT, imm);
++                    AT
++                }
++            }
++        } else {
++            let m = self.from(c, AT);
++            m | match operand {
++                REG => 0,
++                LSL => (imm & 31) << 7,
++                LSR => (imm & 31) << 7 | 1 << 5,
++                _ => (imm & 31) << 7 | (imm >> 8 & 3) << 5,
++            }
++        };
++        if a == NONE {
++            let n = self.from(b, T);
++            let code = match operation {
++                AND => 8,
++                EOR => 9,
++                ADD => 11,
++                _ => 10,
++            };
++            return self.w(AL | code << 21 | 1 << 20 | n << 16 | second);
++        }
++        let d = self.to(a, T);
++        if b == ZERO && matches!(operation, ORR | ORN) {
++            self.w(AL | if operation == ORR { 13 << 21 } else { 15 << 21 } | s | d << 12 | second);
++        } else if operation == ORN {
++            self.w(AL | 15 << 21 | s | AT << 12 | second);
++            let n = self.from(b, T);
++            self.w(AL | 12 << 21 | s | n << 16 | d << 12 | AT);
++        } else {
++            let n = self.from(b, T);
++            let code = match operation {
++                AND => 0,
++                BIC => 14,
++                ORR => 12,
++                EOR => 1,
++                ADD => 4,
++                ADC => 5,
++                SBC => 6,
++                SUB => 2,
++                _ => 3,
++            };
++            self.w(AL | code << 21 | s | n << 16 | d << 12 | second);
++        }
++        self.done(a, d);
++    }
++
++    pub fn begin(&mut self, pc: u32, need: u32, live: u8) {
++        let kept = live != 0;
++        self.get(AT, offset_of!(Ctx, stop));
++        self.w(AL | 0x0040_0000 | AT << 16 | AT << 12 | PENDING);
++        self.add(AT, AT, need.wrapping_neg(), T);
++        if kept {
++            self.w(KEEP);
++        }
++        self.w(AL | 0x0350_0000 | AT << 16);
++        self.aside(LT, Aside::Bail { pc, it: 0, cost: 0, kept });
++        if kept {
++            self.w(BACK);
++        }
++    }
++
++    /// Goes to the piece at `pc`; the cycles so far are not counted here.
++    fn hop(&mut self, pc: u32, jit: &Inner) {
++        match jit.there(pc) {
++            Some(at) => self.jump(at),
++            None => self.aside(AL, Aside::Link { to: pc }),
++        }
++    }
++
++    pub fn go(&mut self, pc: u32, jit: &Inner) {
++        let cost = self.cost;
++        self.tick(cost);
++        self.hop(pc, jit);
++    }
++
++    /// Goes to the pc in `r`, whose lowest bit does not count.
++    fn go_to_register(&mut self, r: u32, cycles: u32, jit: &Inner) {
++        self.w(AL | 0x03C0_0000 | r << 16 | AT << 12 | 1);
++        self.tick(self.cost + cycles);
++        self.jump(jit.thunks.indirect);
++    }
++
++    pub fn one(&mut self, ins: &Ins, jit: &Inner) {
++        let skip = ins.cond.map(|c| {
++            let site = self.here();
++            self.w(((c ^ 1) as u32) << 28 | 0x0A00_0000);
++            site
++        });
++        let own = cost(ins.o);
++        self.body(ins, jit);
++        if let Some(site) = skip {
++            let here = self.here();
++            if super::ends(ins.o) {
++                // not taken: the piece goes on to the next instruction (`go`, written by the caller)
++                self.aim(site, here);
++                self.skipped();
++            } else {
++                self.asides.push((site, Aside::Skip { cost: own, back: here }));
++                self.cost += own;
++            }
++        } else if !super::ends(ins.o) {
++            self.cost += own;
++        }
++    }
++
++    /// Counted, and the end is that much nearer.
++    fn skipped(&mut self) {
++        for (field, form) in [(offset_of!(Ctx, extra), 0x0280_0001), (offset_of!(Ctx, stop), 0x0240_0001)] {
++            self.get(AT, field);
++            self.w(AL | form | AT << 16 | AT << 12);
++            self.set(AT, field);
++        }
++    }
++
++    fn body(&mut self, ins: &Ins, jit: &Inner) {
++        let o = ins.o;
++        let kind = ins.kind();
++        let (a, b, c, imm) = ((o >> 8) as u32 & 31, (o >> 16) as u32 & 31, (o >> 24) as u32 & 0xFF, (o >> 32) as u32);
++        let pc = ins.pc;
++        if kind >= ALU {
++            return self.alu(ins);
++        }
++        match kind {
++            NOP | IT => {}
++            B => {
++                self.tick(self.cost + c);
++                self.hop(pc.wrapping_add(imm), jit);
++            }
++            BL => {
++                self.value(AT, ins.next() | 1);
++                self.done(14, AT);
++                self.tick(self.cost + 3);
++                self.hop(pc.wrapping_add(imm), jit);
++            }
++            BCC | CBZ | CBNZ => {
++                let kept = kind != BCC && ins.live != 0;
++                let cond = if kind == BCC {
++                    a << 28
++                } else {
++                    let r = self.from(c, AT);
++                    if kept {
++                        self.w(KEEP);
++                    }
++                    self.w(AL | 0x0350_0000 | r << 16);
++                    if kind == CBZ { EQ } else { NE }
++                };
++                let site = self.here();
++                self.w(cond | 0x0A00_0000);
++                if kept {
++                    self.w(BACK);
++                }
++                self.tick(self.cost + 1);
++                self.hop(ins.next(), jit);
++                let here = self.here();
++                self.aim(site, here);
++                if kept {
++                    self.w(BACK);
++                }
++                self.tick(self.cost + if kind == BCC { c } else { 2 });
++                self.hop(pc.wrapping_add(imm), jit);
++            }
++            BX | BLX => {
++                let r = self.from(c, LR);
++                if kind == BLX {
++                    self.value(T, ins.next() | 1);
++                    self.done(14, T);
++                }
++                self.go_to_register(r, 2, jit);
++            }
++            LIT => {
++                self.value(AT, (pc.wrapping_add(4) & !3).wrapping_add(imm));
++                self.memory(ins, LDW, a);
++            }
++            ADR => {
++                let d = self.to(a, T);
++                self.value(d, (pc.wrapping_add(4) & !3).wrapping_add(imm));
++                self.done(a, d);
++            }
++            ADDPC => {
++                let n = self.from(a, T);
++                self.add(n, n, pc.wrapping_add(4), AT);
++                self.done(a, n);
++            }
++            MOVT => {
++                let n = self.from(a, T);
++                self.top(n, imm >> 16);
++                self.done(a, n);
++            }
++            MUL | MULS | MLA | MLS | SDIV | UDIV => {
++                let (n, m) = (self.from(b, T), self.from(c, AT));
++                let d = self.to(a, T);
++                match kind {
++                    MUL => self.w(AL | 0x90 | d << 16 | m << 8 | n),
++                    MULS => self.w(AL | 0x0010_0090 | d << 16 | m << 8 | n),
++                    SDIV => self.w(AL | 0x0710_F010 | d << 16 | m << 8 | n),
++                    UDIV => self.w(AL | 0x0730_F010 | d << 16 | m << 8 | n),
++                    _ => {
++                        let plus = self.from(imm, LR);
++                        self.w(AL | if kind == MLA { 0x0020_0090 } else { 0x0060_0090 } | d << 16 | plus << 12 | m << 8 | n);
++                    }
++                }
++                self.done(a, d);
++            }
++            SMULL | UMULL | SMLAL | UMLAL => {
++                // four registers and three to lend; `knows` left out the case that needs more
++                let mut free = [T, AT, LR].into_iter();
++                let mut place = |g: u32| if g < 8 { g } else { free.next().unwrap_or(LR) };
++                let (hi, lo, n, m) = (place(a), place(imm), place(b), place(c));
++                let adds = matches!(kind, SMLAL | UMLAL);
++                for (g, r, read) in [(b, n, true), (c, m, true), (a, hi, adds), (imm, lo, adds)] {
++                    if read {
++                        self.from(g, r);
++                    }
++                }
++                let form = match kind {
++                    UMULL => 0x0080_0090,
++                    UMLAL => 0x00A0_0090,
++                    SMULL => 0x00C0_0090,
++                    _ => 0x00E0_0090,
++                };
++                self.w(AL | form | hi << 16 | lo << 12 | m << 8 | n);
++                self.done(imm, lo);
++                self.done(a, hi);
++            }
++            BFI => {
++                let d = self.from(a, T);
++                let n = if b == ZERO { 15 } else { self.from(b, AT) };
++                self.w(AL | 0x07C0_0010 | (c + imm.count_ones() - 1) << 16 | d << 12 | c << 7 | n);
++                self.done(a, d);
++            }
++            UBFX | SBFX => {
++                let n = self.from(b, AT);
++                let d = self.to(a, T);
++                let width = imm.count_ones().min(32 - c);
++                self.w(AL | if kind == UBFX { 0x07E0_0050 } else { 0x07A0_0050 } | (width - 1) << 16 | d << 12 | c << 7 | n);
++                self.done(a, d);
++            }
++            CLZ | REV | REV16 => {
++                let m = self.from(c, AT);
++                let d = self.to(a, T);
++                let form = match kind {
++                    CLZ => 0x016F_0F10,
++                    REV => 0x06BF_0F30,
++                    _ => 0x06BF_0FB0,
++                };
++                self.w(AL | form | d << 12 | m);
++                self.done(a, d);
++            }
++            UXTB | UXTH | SXTB | SXTH => {
++                let m = self.from(c, AT);
++                let n = if b == ZERO { 15 } else { self.from(b, T) };
++                let d = self.to(a, T);
++                let form = match kind {
++                    UXTB => 0x06E0_0070,
++                    UXTH => 0x06F0_0070,
++                    SXTB => 0x06A0_0070,
++                    _ => 0x06B0_0070,
++                };
++                self.w(AL | form | n << 16 | d << 12 | (imm / 8) << 10 | m);
++                self.done(a, d);
++            }
++            SHIFT | SHIFTS => {
++                let (n, m) = (self.from(b, T), self.from(c, AT));
++                let d = self.to(a, T);
++                self.w(AL | 0x01A0_0010 | ((kind == SHIFTS) as u32) << 20 | d << 12 | m << 8 | imm << 5 | n);
++                self.done(a, d);
++            }
++            TB => {
++                let n = if b == 15 {
++                    self.value(T, ins.next());
++                    T
++                } else {
++                    self.from(b, T)
++                };
++                let m = self.from(c, AT);
++                self.w(AL | 0x0080_0000 | n << 16 | AT << 12 | imm << 7 | m);
++                self.read(ins, if imm != 0 { LDH } else { LDB }, AT);
++                self.value(T, ins.next());
++                self.w(AL | 0x0080_0000 | T << 16 | T << 12 | 1 << 7 | AT);
++                self.go_to_register(T, 2, jit);
++            }
++            LDM | STM => {
++                let list = imm & 0xFFFF;
++                let size = 4 * list.count_ones();
++                let before = imm & BEFORE != 0;
++                let n = self.from(b, AT);
++                self.add(AT, n, if before { size.wrapping_neg() } else { 0 }, T);
++                self.place(ins, size, None);
++                self.w(AL | 0x0080_0000 | RAM << 16 | AT << 12 | AT);
++                for (k, g) in (0..16).filter(|i| list & 1 << i != 0).enumerate() {
++                    let offset = 4 * k as u32;
++                    if kind == STM {
++                        let t = self.from(g, T);
++                        self.w(AL | 0x0580_0000 | AT << 16 | t << 12 | offset);
++                    } else {
++                        let t = if g == 15 { LR } else { self.to(g, T) };
++                        self.w(AL | 0x0590_0000 | AT << 16 | t << 12 | offset);
++                        if g != 15 {
++                            self.done(g, t);
++                        }
++                    }
++                }
++                if imm & WRITE_BACK != 0 {
++                    let n = self.from(b, T);
++                    self.add(n, n, if before { size.wrapping_neg() } else { size }, AT);
++                    self.done(b, n);
++                }
++                if list & 0x8000 != 0 {
++                    self.go_to_register(LR, c, jit);
++                }
++            }
++            LDRD | STRD => {
++                let by = imm as u16 as i16 as u32;
++                let n = self.from(b, AT);
++                self.add(AT, n, if imm & PAIR_PRE != 0 { by } else { 0 }, T);
++                self.place(ins, 8, None);
++                self.w(AL | 0x0080_0000 | RAM << 16 | AT << 12 | AT);
++                for (g, offset) in [(a, 0), (c, 4)] {
++                    if kind == STRD {
++                        let t = self.from(g, T);
++                        self.w(AL | 0x0580_0000 | AT << 16 | t << 12 | offset);
++                    } else {
++                        let t = self.to(g, T);
++                        self.w(AL | 0x0590_0000 | AT << 16 | t << 12 | offset);
++                        self.done(g, t);
++                    }
++                }
++                self.back_to_base(imm & PAIR_BACK != 0, b, by);
++            }
++            LDST => {
++                let by = if imm & ADD_BIT != 0 { imm & 0xFF } else { (imm & 0xFF).wrapping_neg() };
++                let n = self.from(b, AT);
++                self.add(AT, n, if imm & PRE != 0 { by } else { 0 }, T);
++                if a == 15 {
++                    self.read(ins, LDW, LR);
++                    self.back_to_base(true, b, by);
++                    self.go_to_register(LR, 2, jit);
++                } else {
++                    self.memory(ins, c as u8, a);
++                    self.back_to_base(true, b, by);
++                }
++            }
++            _ => {
++                let n = self.from(b, AT);
++                if kind >= LDW + BY_REG {
++                    let m = self.from(c, T);
++                    self.w(AL | 0x0080_0000 | n << 16 | AT << 12 | (imm & 3) << 7 | m);
++                    self.memory(ins, kind - BY_REG, a);
++                } else {
++                    if n != AT || imm != 0 {
++                        self.add(AT, n, imm, T);
++                    }
++                    self.memory(ins, kind, a);
++                }
++            }
++        }
++    }
++
++    /// The base register of an access, moved after it.
++    fn back_to_base(&mut self, does: bool, b: u32, by: u32) {
++        if does {
++            let n = self.from(b, T);
++            self.add(n, n, by, AT);
++            self.done(b, n);
++        }
++    }
++
++    pub fn finish(&mut self, thunks: &Thunks) {
++        let mut k = 0;
++        while k < self.asides.len() {
++            let here = self.here();
++            let site = self.asides[k].0;
++            self.aim(site, here);
++            let what = core::mem::replace(&mut self.asides[k].1, Aside::Link { to: 0 });
++            match what {
++                Aside::Bail { pc, it, cost, kept } => {
++                    if kept {
++                        self.w(BACK);
++                    }
++                    self.leave(thunks, pc, Some(it), cost);
++                }
++                Aside::Skip { cost, back } => {
++                    self.add(PENDING, PENDING, cost.wrapping_neg(), T);
++                    self.skipped();
++                    let from = self.here();
++                    self.w(AL | 0x0A00_0000);
++                    self.aim(from, back);
++                }
++                Aside::Read { kind, to, back, pc, it, cost, kept } => {
++                    if kept {
++                        self.set(LR, offset_of!(Ctx, kept));
++                    }
++                    let from = self.at / 4 + self.here();
++                    self.w(aimed(AL | 0x0B00_0000, (thunks.translate / 4) as i32 - from as i32));
++                    self.w(AL | 0x0350_0000 | T << 16);
++                    let none = self.here();
++                    self.w(EQ | 0x0A00_0000);
++                    let restore = |s: &mut Self| {
++                        if kept {
++                            s.get(LR, offset_of!(Ctx, kept));
++                            s.w(BACK);
++                        }
++                    };
++                    restore(self);
++                    // the same access, at r11
++                    self.w(AL | T << 16 | to << 12 | match kind {
++                        LDW => 0x0590_0000,
++                        LDH => 0x01D0_00B0,
++                        LDB => 0x05D0_0000,
++                        LDSH => 0x01D0_00F0,
++                        _ => 0x01D0_00D0,
++                    });
++                    let from = self.here();
++                    self.w(AL | 0x0A00_0000);
++                    self.aim(from, back);
++                    let here = self.here();
++                    self.aim(none, here);
++                    restore(self);
++                    self.leave(thunks, pc, Some(it), cost);
++                }
++                Aside::Link { to } => {
++                    self.links.push((self.at + site * 4, to));
++                    self.leave(thunks, to, None, 0);
++                }
++            }
++            k += 1;
++        }
++    }
++
++    fn leave(&mut self, thunks: &Thunks, pc: u32, it: Option<u8>, cost: u32) {
++        self.tick(cost);
++        self.value(AT, pc);
++        if let Some(it) = it {
++            self.value(T, super::BAILED | it as u32);
++            self.jump(thunks.exit_it);
++        } else {
++            self.jump(thunks.exit);
++        }
++    }
++
++    pub fn thunks(&mut self) -> Thunks {
++        let mut t = Thunks::default();
++        t.enter = self.here() * 4;
++        self.w(0xE92D_4FF0); // push {r4-r11, lr}
++        self.mov(CTX, 0);
++        self.mov(AT, 1);
++        self.get(RAM, offset_of!(Ctx, ram));
++        self.get(PENDING, offset_of!(Ctx, pending));
++        self.get(LR, offset_of!(Ctx, nzcv));
++        self.w(BACK);
++        self.w(0xE890_00FF | CTX << 16); // ldm r8, {r0-r7}
++        self.w(0xE12F_FF10 | AT);
++
++        // r12 = the pc; r11 = why
++        t.exit = self.here() * 4;
++        self.w(AL | 0x03A0_0000 | T << 12);
++        t.exit_it = self.here() * 4;
++        self.set(T, offset_of!(Ctx, it));
++        self.set(AT, 15 * 4);
++        self.w(KEEP);
++        self.set(LR, offset_of!(Ctx, nzcv));
++        self.set(PENDING, offset_of!(Ctx, pending));
++        self.w(0xE880_00FF | CTX << 16); // stm r8, {r0-r7}
++        self.w(0xE8BD_8FF0); // pop {r4-r11, pc}
++
++        // the pc in r12: to its piece, or out
++        t.indirect = self.here() * 4;
++        self.w(KEEP);
++        self.set(LR, offset_of!(Ctx, kept));
++        self.get(LR, offset_of!(Ctx, table));
++        self.mov(T, AT);
++        self.w(AL | 0x0350_0000 | AT << 16 | turned(1 << 16).unwrap_or(0));
++        let look = self.here();
++        self.w(LO | 0x0A00_0000);
++        self.get(LR, offset_of!(Ctx, window_table));
++        self.w(AL | 0x0240_0000 | AT << 16 | T << 12 | turned(map::ICACHE_BASE).unwrap_or(0));
++        self.w(AL | 0x0350_0000 | T << 16 | turned(1 << 20).unwrap_or(0));
++        let out = self.here();
++        self.w(HS | 0x0A00_0000);
++        let here = self.here();
++        self.aim(look, here);
++        self.w(AL | 0x0790_0000 | LR << 16 | T << 12 | 1 << 7 | T); // ldr r11, [lr, r11, lsl #1]
++        self.w(AL | 0x0350_0000 | T << 16);
++        self.w(NE | 0x0590_0000 | CTX << 16 | LR << 12 | offset_of!(Ctx, code) as u32);
++        self.w(NE | 0x0080_0000 | LR << 16 | T << 12 | T);
++        let none = self.here();
++        self.w(EQ | 0x0A00_0000);
++        self.get(LR, offset_of!(Ctx, kept));
++        self.w(BACK);
++        self.w(0xE12F_FF10 | T);
++        let here = self.here();
++        self.aim(out, here);
++        self.aim(none, here);
++        self.get(LR, offset_of!(Ctx, kept));
++        self.w(BACK);
++        self.jump(t.exit);
++
++        // r12, a place from the RAM: r11 = where it is in the PRAM or the flash window, or 0
++        t.translate = self.here() * 4;
++        self.w(AL | 0x0280_0000 | AT << 16 | AT << 12 | 0x418);
++        self.value(T, (1 << 16) - 4);
++        self.w(AL | 0x0150_0000 | AT << 16 | T);
++        self.w(LS | 0x0590_0000 | CTX << 16 | T << 12 | offset_of!(Ctx, pram) as u32);
++        self.w(LS | 0x0080_0000 | T << 16 | T << 12 | AT);
++        self.w(LS | 0x012F_FF10 | LR);
++        self.w(AL | 0x0240_0000 | AT << 16 | AT << 12 | turned(map::ICACHE_BASE).unwrap_or(0));
++        self.value(T, (1 << 20) - 4);
++        self.w(AL | 0x0150_0000 | AT << 16 | T);
++        self.w(HI | 0x03A0_0000 | T << 12);
++        self.w(HI | 0x012F_FF10 | LR);
++        self.get(T, offset_of!(Ctx, window));
++        self.w(AL | 0x0350_0000 | T << 16);
++        self.w(NE | 0x0080_0000 | T << 16 | T << 12 | AT);
++        self.w(0xE12F_FF10 | LR);
++        t
++    }
++}
++
++/// A branch with its distance in instructions.
++fn aimed(w: u32, by: i32) -> u32 {
++    w & 0xFF00_0000 | (by - 2) as u32 & 0x00FF_FFFF
++}
++
++/// The jump at `site` goes to `to` from now on.
++pub unsafe fn link(mem: *mut u8, site: usize, to: usize) {
++    let at = mem.add(site) as *mut u32;
++    at.write(aimed(AL | 0x0A00_0000, (to as isize - site as isize) as i32 / 4));
++    fresh(at as *mut u8, 4);
++}
++
++pub fn entry(mem: *mut u8, at: usize) -> *const u8 {
++    mem.wrapping_add(at)
++}
++
++/// The instruction cache read again: only the kernel may do it here (cacheflush).
++pub unsafe fn fresh(at: *mut u8, len: usize) {
++    core::arch::asm!(
++        "mov r12, r7",
++        "movw r7, #2",
++        "movt r7, #15",
++        "svc #0",
++        "mov r7, r12",
++        inout("r0") at => _,
++        in("r1") at.add(len),
++        in("r2") 0,
++        out("r12") _,
++    );
++}
+--- /dev/null
++++ b/third_party/capybara/cpu/jit/a64.rs
+@@ -0,0 +1,910 @@
++//! The instructions of the guest in those of a 64-bit ARM.
++//!
++//! w1 to w15 hold r0 to r14 and NZCV holds the flags; nothing between two instructions of the guest
++//! touches the flags. x0 is the context, x19 the RAM, x20 the table of the PRAM, x21 the code, w22 the
++//! pending cycles, w23 where to stop, x26 the PRAM, w27 the skipped instructions, w28 the address of the
++//! RAM, x29 the flash window. x16, x17, x24 and x25 are free inside one instruction.
++use super::super::fast::*;
++use super::{cost, Ctx, Inner, Ins, LIVE_C, LIVE_V};
++use crate::emulator::mmu::map;
++use alloc::vec::Vec;
++use core::mem::offset_of;
++
++pub const HERE: bool = true;
++
++const X: u32 = 1 << 31;
++const ZR: u32 = 31;
++const RAM: u32 = 19;
++const TABLE: u32 = 20;
++const CODE: u32 = 21;
++const PENDING: u32 = 22;
++const STOP: u32 = 23;
++const AT: u32 = 24;
++const T: u32 = 25;
++const PRAM: u32 = 26;
++const EXTRA: u32 = 27;
++const RAM_BASE: u32 = 28;
++const WINDOW: u32 = 29;
++/// log2 of the size of the RAM.
++const RAM_BITS: u32 = map::SRAM_SIZE.trailing_zeros();
++
++#[derive(Default)]
++pub struct Thunks {
++    pub enter: usize,
++    exit: usize,
++    exit_it: usize,
++    indirect: usize,
++    translate: usize,
++}
++
++/// Code away from the straight line, written at the end of the piece.
++enum Aside {
++    /// Leave before the instruction at `pc`.
++    Bail { pc: u32, it: u8, cost: u32 },
++    /// An instruction that its condition skips.
++    Skip { cost: u32, back: usize },
++    /// A read that is not of the RAM: from the PRAM or the flash window, or leave.
++    Read { kind: u8, to: u32, back: usize, pc: u32, it: u8, cost: u32 },
++    /// A jump to a piece that is not there yet.
++    Link { to: u32 },
++}
++
++pub struct Asm {
++    pub code: Vec<u32>,
++    pub links: Vec<(usize, u32)>,
++    at: usize,
++    asides: Vec<(usize, Aside)>,
++    /// Cycles of the instructions so far.
++    cost: u32,
++}
++
++fn host(r: u32) -> u32 {
++    if r < 15 { r + 1 } else { ZR }
++}
++
++/// The 13 bits of a logical immediate.
++fn bitmask(v: u32) -> Option<u32> {
++    if v == 0 || v == !0 {
++        return None;
++    }
++    let mut size = 32;
++    while size > 2 {
++        let half = size / 2;
++        let mask = (1u32 << half) - 1;
++        if v & mask != v >> half & mask {
++            break;
++        }
++        size = half;
++    }
++    let all = if size == 32 { !0 } else { (1u32 << size) - 1 };
++    let v = v & all;
++    let ones = v.count_ones();
++    let run = (1u32 << ones) - 1;
++    (0..size).find(|&r| (if r == 0 { run } else { (run >> r | run << (size - r)) & all }) == v)
++        .map(|r| r << 6 | (!(size - 1) << 1 & 0x3F) | (ones - 1))
++}
++
++pub fn knows(ins: &Ins) -> bool {
++    let (o, kind) = (ins.o, ins.kind());
++    let (a, b, c, imm) = ((o >> 8) as u32 & 31, (o >> 16) as u32 & 31, (o >> 24) as u32 & 0xFF, (o >> 32) as u32);
++    if kind >= ALU {
++        let (operation, operand) = ((kind - ALU) / 10, (kind - ALU) % 10);
++        let (operand, flags) = (operand % 5, operand >= FLAGS);
++        return !(a >= 15 && !(flags && a == NONE)
++            || b == 15
++            || operand == ANY && imm >> 8 == 3 && imm & 31 == 0
++            || matches!(operation, ADD | SUB) && b == ZERO
++            || matches!(operand, LSL | LSR) && imm == 0);
++    }
++    match kind {
++        NOP | B | BCC | BL | CBZ | CBNZ | LIT | ADR | ADDPC | BFI | UBFX | MOVT | CLZ | REV | REV16 | UXTB | UXTH | SXTB
++        | SXTH | SHIFT | SHIFTS | MUL | MULS | MLA | MLS | SMULL | UMULL | SMLAL | UMLAL | SDIV | UDIV | LDRD | STRD => {
++            // the operands that this file reads or writes are never the pc
++            !(matches!(kind, SHIFT | SHIFTS) && imm > 3)
++        }
++        SBFX => c + imm.count_ones() <= 32,
++        BX | BLX => c < 15,
++        TB => b <= 15,
++        LDM => imm & 0xFFFF != 0,
++        STM => imm & 0xFFFF != 0 && imm & 0x8000 == 0,
++        LDST => a < 15 || c as u8 == LDW,
++        LDW..=63 => true,
++        _ => false,
++    }
++}
++
++impl Asm {
++    pub fn new(at: usize) -> Self {
++        Self { code: Vec::new(), links: Vec::new(), at, asides: Vec::new(), cost: 0 }
++    }
++
++    fn w(&mut self, w: u32) {
++        self.code.push(w);
++    }
++
++    fn here(&self) -> usize {
++        self.code.len()
++    }
++
++    /// Completes the branch at `site` with its distance.
++    fn aim(&mut self, site: usize, to: usize) {
++        self.code[site] = aimed(self.code[site], to as i32 - site as i32);
++    }
++
++    /// A jump to somewhere in the memory of the translator.
++    fn jump(&mut self, to: usize) {
++        let from = self.at / 4 + self.here();
++        self.w(aimed(0x1400_0000, (to / 4) as i32 - from as i32));
++    }
++
++    fn aside(&mut self, branch: u32, what: Aside) {
++        self.asides.push((self.here(), what));
++        self.w(branch);
++    }
++
++    // --- single instructions; `n` << 5 is the first operand, `m` << 16 the second
++    fn mov(&mut self, d: u32, s: u32) {
++        self.w(0x2A00_03E0 | s << 16 | d);
++    }
++
++    fn value(&mut self, d: u32, v: u32) {
++        let (lo, hi) = (v & 0xFFFF, v >> 16);
++        if hi == 0xFFFF {
++            self.w(0x1280_0000 | (!lo & 0xFFFF) << 5 | d);
++        } else if lo == 0xFFFF && hi != 0 {
++            self.w(0x12A0_0000 | (!hi & 0xFFFF) << 5 | d);
++        } else if lo == 0 && hi != 0 {
++            self.w(0x52A0_0000 | hi << 5 | d);
++        } else if let (Some(bits), true) = (bitmask(v), hi != 0) {
++            self.w(0x3200_0000 | bits << 10 | ZR << 5 | d);
++        } else {
++            self.w(0x5280_0000 | lo << 5 | d);
++            if hi != 0 {
++                self.w(0x72A0_0000 | hi << 5 | d);
++            }
++        }
++    }
++
++    /// d = n + v (or n - v), with the flags or not; `free` is a register to use.
++    fn add(&mut self, sub: bool, flags: bool, d: u32, n: u32, v: u32, free: u32) {
++        let (sub, v) = if !flags && v > 0xFFF && v.wrapping_neg() <= 0xFFF { (!sub, v.wrapping_neg()) } else { (sub, v) };
++        let form = (sub as u32) << 30 | (flags as u32) << 29 | n << 5 | d;
++        if v <= 0xFFF {
++            self.w(0x1100_0000 | form | v << 10);
++        } else if v & 0xFFF == 0 && v < 1 << 24 {
++            self.w(0x1140_0000 | form | (v >> 12) << 10);
++        } else {
++            self.value(free, v);
++            self.w(0x0B00_0000 | form | free << 16);
++        }
++    }
++
++    fn lsr(&mut self, wide: u32, d: u32, n: u32, by: u32) {
++        self.w(if wide != 0 { 0xD340_FC00 } else { 0x5300_7C00 } | by << 16 | n << 5 | d);
++    }
++
++    fn tick(&mut self, cycles: u32) {
++        if cycles != 0 {
++            self.add(false, false, PENDING, PENDING, cycles, T);
++        }
++    }
++
++    fn bail(&self, ins: &Ins) -> Aside {
++        Aside::Bail { pc: ins.pc, it: ins.it, cost: self.cost }
++    }
++
++    // --- the memory
++    /// x24 = the place in the RAM of the guest address `n` + `v`; leaves the line when it is not all there.
++    fn place(&mut self, n: u32, v: u32, size: u32, away: Aside) {
++        let mut from = n;
++        if v != 0 {
++            self.add(false, false, AT, n, v, AT);
++            from = AT;
++        }
++        self.place_at(from, size, away);
++    }
++
++    fn place_at(&mut self, from: u32, size: u32, away: Aside) {
++        self.w(0x4A00_0000 | RAM_BASE << 16 | from << 5 | AT);
++        if size == 1 {
++            self.lsr(0, T, AT, RAM_BITS);
++        } else {
++            self.w(X | 0x1100_0000 | (size - 1) << 10 | AT << 5 | T);
++            self.lsr(X, T, T, RAM_BITS);
++        }
++        self.aside(X | 0x3500_0000 | T, away);
++    }
++
++    fn access(kind: u8) -> (u32, u32) {
++        // [x19, x24], and the size
++        match kind {
++            LDW => (0xB860_6800, 4),
++            LDH => (0x7860_6800, 2),
++            LDB => (0x3860_6800, 1),
++            LDSH => (0x78E0_6800, 2),
++            LDSB => (0x38E0_6800, 1),
++            STW => (0xB820_6800, 4),
++            STH => (0x7820_6800, 2),
++            _ => (0x3820_6800, 1),
++        }
++    }
++
++    /// One access of `kind` at the address in `from`.
++    fn memory(&mut self, ins: &Ins, kind: u8, t: u32, from: u32) {
++        let (word, size) = Self::access(kind);
++        let away = if kind <= LDSB {
++            Aside::Read { kind, to: t, back: 0, pc: ins.pc, it: ins.it, cost: self.cost }
++        } else {
++            self.bail(ins)
++        };
++        self.place_at(from, size, away);
++        self.w(word | AT << 16 | RAM << 5 | t);
++        if kind <= LDSB {
++            let here = self.here();
++            if let Some((_, Aside::Read { back, .. })) = self.asides.last_mut() {
++                *back = here;
++            }
++        }
++    }
++
++    // --- the flags
++    /// N and Z of `n`, C as `carry` says, V as it was; `old` holds the flags of before.
++    fn logical_flags(&mut self, live: u8, carry: Carry, old: u32) {
++        if live == 0 {
++            return;
++        }
++        self.w(0xD53B_4200 | AT);
++        let keep = (if live & LIVE_V != 0 { 1u32 << 28 } else { 0 }) | if matches!(carry, Carry::Same) && live & LIVE_C != 0 { 1 << 29 } else { 0 };
++        if let Some(bits) = bitmask(keep) {
++            self.w(0x1200_0000 | bits << 10 | old << 5 | old);
++            self.w(0x2A00_0000 | old << 16 | AT << 5 | AT);
++        }
++        if live & LIVE_C != 0 {
++            match carry {
++                Carry::Is(true) => self.w(0x3200_0000 | bitmask(1 << 29).unwrap_or(0) << 10 | AT << 5 | AT),
++                Carry::In(r) => self.w(0x2A00_0000 | 29 << 10 | r << 16 | AT << 5 | AT),
++                _ => {}
++            }
++        }
++        self.w(0xD51B_4200 | AT);
++    }
++
++    fn alu(&mut self, ins: &Ins) {
++        let o = ins.o;
++        let (kind, a, b, c, imm) = (ins.kind() - ALU, (o >> 8) as u32 & 31, (o >> 16) as u32 & 31, (o >> 24) as u32 & 0xFF, (o >> 32) as u32);
++        let (operation, operand, flags) = (kind / 10, kind % 5, kind % 10 >= FLAGS);
++        let (d, n) = (host(a), host(b));
++        let s = (flags as u32) << 29;
++        // the second operand as the host has it: a register and a shift written in the instruction
++        let shifted = |r: u32, how: u32, by: u32| r << 16 | how << 22 | by << 10;
++        let (mut second, mut ror) = (0, false);
++        match operand {
++            IMM => {}
++            REG => second = shifted(host(c), 0, 0),
++            LSL => second = shifted(host(c), 0, imm & 31),
++            LSR => second = shifted(host(c), 1, imm & 31),
++            _ => match (imm >> 8, imm & 31) {
++                (0, by) => second = shifted(host(c), 0, by),
++                (1, 0) => second = shifted(ZR, 0, 0),
++                (1, by) => second = shifted(host(c), 1, by),
++                (2, by) => second = shifted(host(c), 2, if by == 0 { 31 } else { by }),
++                (_, by) => {
++                    second = shifted(host(c), 3, by);
++                    ror = true;
++                }
++            },
++        }
++        if operation >= ADD {
++            if operand == IMM && matches!(operation, ADD | SUB) {
++                return self.add(operation == SUB, flags, d, n, imm, 16);
++            }
++            let plain = operand == REG || second & 0x3F << 10 == 0 && operand != IMM;
++            if operand == IMM {
++                if imm == 0 {
++                    second = shifted(ZR, 0, 0);
++                } else {
++                    self.value(16, imm);
++                    second = shifted(16, 0, 0);
++                }
++            } else if !plain && (ror || operation != ADD && operation != SUB) {
++                // no such form: the shift first
++                self.w(0x2A00_0000 | second | ZR << 5 | 16);
++                second = shifted(16, 0, 0);
++            }
++            match operation {
++                ADD => self.w(0x0B00_0000 | s | second | n << 5 | d),
++                SUB => self.w(0x4B00_0000 | s | second | n << 5 | d),
++                RSB => self.w(0x4B00_0000 | s | n << 16 | (second >> 16 & 31) << 5 | d),
++                ADC => self.w(0x1A00_0000 | s | second | n << 5 | d),
++                _ => self.w(0x5A00_0000 | s | second | n << 5 | d),
++            }
++            return;
++        }
++
++        let live = if flags { ins.live } else { 0 };
++        let mut carry = Carry::Same;
++        if live & LIVE_C != 0 {
++            let bit = match operand {
++                IMM if c != 0 => {
++                    carry = Carry::Is(imm >> 31 != 0);
++                    None
++                }
++                IMM | REG => None,
++                LSL => Some(32 - (imm & 31)),
++                LSR => Some((imm & 31) - 1),
++                _ => match (imm >> 8, imm & 31) {
++                    (0, by) => Some(32 - by),
++                    (_, 0) => Some(31),
++                    (_, by) => Some(by - 1),
++                },
++            };
++            if let Some(bit) = bit {
++                self.w(0x5300_0000 | bit << 16 | bit << 10 | host(c) << 5 | 17);
++                carry = Carry::In(17);
++            }
++        }
++        if live != 0 {
++            self.w(0xD53B_4200 | T);
++        }
++        let to = if d == ZR { 16 } else { d };
++        // AND, BIC, ORR, ORN, EOR; the first two set the flags by themselves
++        if operand == IMM {
++            let v = if matches!(operation, BIC | ORN) { !imm } else { imm };
++            let both = matches!(operation, AND | BIC);
++            if n == ZR {
++                match operation {
++                    AND | BIC => self.mov(to, ZR),
++                    _ => self.value(to, v),
++                }
++                if flags {
++                    self.w(0x6A00_0000 | to << 16 | to << 5 | ZR);
++                }
++            } else {
++                let base = match operation {
++                    AND | BIC => if flags { 0x6000_0000 } else { 0 },
++                    EOR => 0x4000_0000,
++                    _ => 0x2000_0000,
++                };
++                let d = if both && flags { d } else { to };
++                if let Some(bits) = bitmask(v) {
++                    self.w(0x1200_0000 | base | bits << 10 | n << 5 | d);
++                } else {
++                    self.value(17 - (matches!(carry, Carry::In(_)) as u32), v);
++                    self.w(0x0A00_0000 | base | 17 << 16 | n << 5 | d);
++                }
++                if flags && !both {
++                    self.w(0x6A00_0000 | to << 16 | to << 5 | ZR);
++                }
++            }
++        } else {
++            match operation {
++                AND => self.w(0x0A00_0000 | s | s << 1 | second | n << 5 | d),
++                BIC => self.w(0x0A20_0000 | s | s << 1 | second | n << 5 | d),
++                _ => {
++                    let base = match operation {
++                        ORR => 0x2A00_0000,
++                        ORN => 0x2A20_0000,
++                        _ => 0x4A00_0000,
++                    };
++                    self.w(base | second | n << 5 | to);
++                    if flags {
++                        self.w(0x6A00_0000 | to << 16 | to << 5 | ZR);
++                    }
++                }
++            }
++        }
++        self.logical_flags(live, carry, T);
++    }
++
++    /// A shift by a register. The host counts to 63; more than that is for the loop.
++    fn shift(&mut self, ins: &Ins, a: u32, b: u32, c: u32, how: u32) {
++        let live = if ins.kind() == SHIFTS { ins.live } else { 0 };
++        self.w(0x5300_1C00 | c << 5 | 17); // w17 = the low byte
++        if how != 3 {
++            self.lsr(0, T, 17, 6);
++            let away = self.bail(ins);
++            self.aside(0x3500_0000 | T, away);
++        }
++        if live != 0 {
++            self.w(0xD53B_4200 | T);
++        }
++        // x16 = the result; with C asked for, where its last bit out can be seen
++        match how {
++            0 => self.w(X | 0x1AC0_2000 | 17 << 16 | b << 5 | 16),
++            1 | 2 if live & LIVE_C != 0 => {
++                self.w(0xD360_7C00 | b << 5 | 16); // b << 32
++                self.w(X | if how == 1 { 0x1AC0_2400 } else { 0x1AC0_2800 } | 17 << 16 | 16 << 5 | 16);
++            }
++            1 => self.w(X | 0x1AC0_2400 | 17 << 16 | b << 5 | 16),
++            2 => {
++                self.w(0x9340_7C00 | b << 5 | 16);
++                self.w(X | 0x1AC0_2800 | 17 << 16 | 16 << 5 | 16);
++            }
++            _ => self.w(0x1AC0_2C00 | 17 << 16 | b << 5 | 16),
++        }
++        if live & LIVE_C != 0 {
++            // w17 = the carry: as it was when the amount is 0
++            let none = self.here();
++            self.w(0x3400_0000 | 17);
++            let bit = if how == 0 { 32 } else { 31 };
++            self.w(0xD340_0000 | bit << 16 | bit << 10 | 16 << 5 | 17);
++            let done = self.here();
++            self.w(0x1400_0000);
++            let here = self.here();
++            self.aim(none, here);
++            self.w(0x5300_0000 | 29 << 16 | 29 << 10 | T << 5 | 17);
++            let here = self.here();
++            self.aim(done, here);
++            if how == 1 || how == 2 {
++                self.lsr(X, 16, 16, 32);
++            }
++        }
++        self.mov(a, 16);
++        if ins.kind() == SHIFTS {
++            self.w(0x6A00_0000 | a << 16 | a << 5 | ZR);
++            self.logical_flags(live, Carry::In(17), T);
++        }
++    }
++
++    pub fn begin(&mut self, pc: u32, need: u32, _live: u8) {
++        self.w(0x4B00_0000 | PENDING << 16 | STOP << 5 | AT);
++        self.add(true, false, AT, AT, need, T);
++        self.aside(0x3700_0000 | 31 << 19 | AT, Aside::Bail { pc, it: 0, cost: 0 });
++    }
++
++    /// Goes to the piece at `pc`; the cycles so far are not counted here.
++    fn hop(&mut self, pc: u32, jit: &Inner) {
++        match jit.there(pc) {
++            Some(at) => self.jump(at),
++            None => self.aside(0x1400_0000, Aside::Link { to: pc }),
++        }
++    }
++
++    pub fn go(&mut self, pc: u32, jit: &Inner) {
++        let cost = self.cost;
++        self.tick(cost);
++        self.hop(pc, jit);
++    }
++
++    /// Goes to the pc in w16.
++    fn go_to_register(&mut self, cycles: u32, jit: &Inner) {
++        self.tick(self.cost + cycles);
++        self.jump(jit.thunks.indirect);
++    }
++
++    pub fn one(&mut self, ins: &Ins, jit: &Inner) {
++        // N and Z come out of every operation that writes them
++        let ins = &Ins { live: ins.live & (LIVE_C | LIVE_V), ..*ins };
++        let skip = ins.cond.map(|c| {
++            let site = self.here();
++            self.w(0x5400_0000 | (c ^ 1) as u32);
++            site
++        });
++        let own = cost(ins.o);
++        self.body(ins, jit);
++        if let Some(site) = skip {
++            let here = self.here();
++            if super::ends(ins.o) {
++                // not taken: the piece goes on to the next instruction (`go`, written by the caller)
++                self.aim(site, here);
++                self.skipped();
++            } else {
++                self.asides.push((site, Aside::Skip { cost: own, back: here }));
++                self.cost += own;
++            }
++        } else if !super::ends(ins.o) {
++            self.cost += own;
++        }
++    }
++
++    /// Counted, and the end is that much nearer.
++    fn skipped(&mut self) {
++        self.w(0x1100_0000 | 1 << 10 | EXTRA << 5 | EXTRA);
++        self.w(0x5100_0000 | 1 << 10 | STOP << 5 | STOP);
++    }
++
++    fn body(&mut self, ins: &Ins, jit: &Inner) {
++        let o = ins.o;
++        let kind = ins.kind();
++        let (a, b, c, imm) = ((o >> 8) as u32 & 31, (o >> 16) as u32 & 31, (o >> 24) as u32 & 0xFF, (o >> 32) as u32);
++        let (d, n, m) = (host(a), host(b), host(c & 31));
++        let pc = ins.pc;
++        if kind >= ALU {
++            return self.alu(ins);
++        }
++        match kind {
++            NOP | IT => {}
++            B => {
++                self.tick(self.cost + c);
++                self.hop(pc.wrapping_add(imm), jit);
++            }
++            BL => {
++                self.value(host(14), ins.next() | 1);
++                self.tick(self.cost + 3);
++                self.hop(pc.wrapping_add(imm), jit);
++            }
++            BCC | CBZ | CBNZ => {
++                let site = self.here();
++                self.w(match kind {
++                    BCC => 0x5400_0000 | a,
++                    CBZ => 0x3400_0000 | m,
++                    _ => 0x3500_0000 | m,
++                });
++                self.tick(self.cost + 1);
++                self.hop(ins.next(), jit);
++                let here = self.here();
++                self.aim(site, here);
++                self.tick(self.cost + if kind == BCC { c } else { 2 });
++                self.hop(pc.wrapping_add(imm), jit);
++            }
++            BX | BLX => {
++                self.w(0x1200_0000 | bitmask(!1).unwrap_or(0) << 10 | m << 5 | 16);
++                if kind == BLX {
++                    self.value(host(14), ins.next() | 1);
++                }
++                self.go_to_register(2, jit);
++            }
++            LIT => {
++                self.value(16, (pc.wrapping_add(4) & !3).wrapping_add(imm));
++                self.memory(ins, LDW, d, 16);
++            }
++            ADR => self.value(d, (pc.wrapping_add(4) & !3).wrapping_add(imm)),
++            ADDPC => self.add(false, false, d, d, pc.wrapping_add(4), 16),
++            MUL => self.w(0x1B00_7C00 | m << 16 | n << 5 | d),
++            MULS => {
++                if ins.live != 0 {
++                    self.w(0xD53B_4200 | T);
++                }
++                self.w(0x1B00_7C00 | m << 16 | n << 5 | d);
++                self.w(0x6A00_0000 | d << 16 | d << 5 | ZR);
++                self.logical_flags(ins.live, Carry::Same, T);
++            }
++            MLA => self.w(0x1B00_0000 | m << 16 | host(imm) << 10 | n << 5 | d),
++            MLS => self.w(0x1B00_8000 | m << 16 | host(imm) << 10 | n << 5 | d),
++            SMULL | UMULL | SMLAL | UMLAL => {
++                let lo = host(imm);
++                let mut plus = ZR;
++                if kind == SMLAL || kind == UMLAL {
++                    self.w(X | 0x2A00_0000 | d << 16 | 32 << 10 | lo << 5 | T);
++                    plus = T;
++                }
++                let signed = kind == SMULL || kind == SMLAL;
++                self.w(if signed { 0x9B20_0000 } else { 0x9BA0_0000 } | m << 16 | plus << 10 | n << 5 | 16);
++                self.mov(lo, 16);
++                self.lsr(X, d, 16, 32);
++            }
++            SDIV => self.w(0x1AC0_0C00 | m << 16 | n << 5 | d),
++            UDIV => self.w(0x1AC0_0800 | m << 16 | n << 5 | d),
++            BFI => {
++                let width = imm.count_ones();
++                self.w(0x3300_0000 | ((32 - c) & 31) << 16 | (width - 1) << 10 | n << 5 | d);
++            }
++            UBFX | SBFX => {
++                let top = (c + imm.count_ones() - 1).min(31);
++                self.w(if kind == UBFX { 0x5300_0000 } else { 0x1300_0000 } | c << 16 | top << 10 | n << 5 | d);
++            }
++            MOVT => self.w(0x72A0_0000 | (imm >> 16) << 5 | d),
++            CLZ => self.w(0x5AC0_1000 | m << 5 | d),
++            REV => self.w(0x5AC0_0800 | m << 5 | d),
++            REV16 => self.w(0x5AC0_0400 | m << 5 | d),
++            UXTB | UXTH | SXTB | SXTH => {
++                let mut from = m;
++                if imm != 0 {
++                    self.w(0x1380_0000 | m << 16 | imm << 10 | m << 5 | 16);
++                    from = 16;
++                }
++                let form = match kind {
++                    UXTB => 0x5300_1C00,
++                    UXTH => 0x5300_3C00,
++                    SXTB => 0x1300_1C00,
++                    _ => 0x1300_3C00,
++                };
++                if n == ZR {
++                    self.w(form | from << 5 | d);
++                } else {
++                    self.w(form | from << 5 | 16);
++                    self.w(0x0B00_0000 | 16 << 16 | n << 5 | d);
++                }
++            }
++            SHIFT | SHIFTS => self.shift(ins, d, n, m, imm),
++            TB => {
++                let from = if b == 15 {
++                    self.value(17, ins.next());
++                    17
++                } else {
++                    n
++                };
++                self.w(0x0B00_0000 | m << 16 | imm << 10 | from << 5 | 16);
++                self.memory(ins, if imm != 0 { LDH } else { LDB }, 16, 16);
++                self.w(0x5300_0000 | 31 << 16 | 30 << 10 | 16 << 5 | 16); // << 1
++                self.add(false, false, 16, 16, ins.next(), 17);
++                self.go_to_register(2, jit);
++            }
++            LDM | STM => {
++                let list = imm & 0xFFFF;
++                let size = 4 * list.count_ones();
++                let before = imm & BEFORE != 0;
++                let away = self.bail(ins);
++                self.place(n, if before { size.wrapping_neg() } else { 0 }, size, away);
++                self.w(X | 0x0B00_0000 | AT << 16 | RAM << 5 | T); // x25 = where it begins
++                let to_pc = list & 0x8000 != 0;
++                if imm & WRITE_BACK != 0 {
++                    self.add(before, false, if kind == LDM { 17 } else { 24 }, n, size, 16);
++                }
++                let regs: Vec<u32> = (0..16).filter(|i| list & 1 << i != 0).map(|i| if i == 15 { 16 } else { host(i) }).collect();
++                let form = if kind == LDM { 0x0040_0000 } else { 0 };
++                let mut k = 0;
++                while k < regs.len() {
++                    if k + 1 < regs.len() {
++                        self.w(0x2900_0000 | form | (k as u32) << 15 | regs[k + 1] << 10 | T << 5 | regs[k]);
++                        k += 2;
++                    } else {
++                        self.w(0xB900_0000 | form | (k as u32) << 10 | T << 5 | regs[k]);
++                        k += 1;
++                    }
++                }
++                if imm & WRITE_BACK != 0 {
++                    self.mov(n, if kind == LDM { 17 } else { 24 });
++                }
++                if to_pc {
++                    self.w(0x1200_0000 | bitmask(!1).unwrap_or(0) << 10 | 16 << 5 | 16);
++                    self.go_to_register(c, jit);
++                }
++            }
++            LDRD | STRD => {
++                let by = imm as u16 as i16 as u32;
++                let away = self.bail(ins);
++                self.place(n, if imm & PAIR_PRE != 0 { by } else { 0 }, 8, away);
++                self.w(X | 0x0B00_0000 | AT << 16 | RAM << 5 | T);
++                if imm & PAIR_BACK != 0 {
++                    self.add(false, false, 17, n, by, 16);
++                }
++                let form = if kind == LDRD { 0x2940_0000 } else { 0x2900_0000 };
++                if kind == LDRD && d == m {
++                    // the second one stays
++                    self.w(0xB940_0000 | 1 << 10 | T << 5 | d);
++                } else {
++                    self.w(form | m << 10 | T << 5 | d);
++                }
++                if imm & PAIR_BACK != 0 {
++                    self.mov(n, 17);
++                }
++            }
++            LDST => {
++                let by = imm & 0xFF;
++                self.add(imm & ADD_BIT == 0, false, 17, n, by, 16);
++                let to_pc = a == 15;
++                self.memory(ins, c as u8, if to_pc { 16 } else { d }, if imm & PRE != 0 { 17 } else { n });
++                self.mov(n, 17);
++                if to_pc {
++                    self.w(0x1200_0000 | bitmask(!1).unwrap_or(0) << 10 | 16 << 5 | 16);
++                    self.go_to_register(2, jit);
++                }
++            }
++            _ => {
++                if kind >= LDW + BY_REG {
++                    self.w(0x0B00_0000 | m << 16 | (imm & 3) << 10 | n << 5 | 16);
++                    self.memory(ins, kind - BY_REG, d, 16);
++                } else if imm == 0 {
++                    self.memory(ins, kind, d, n);
++                } else {
++                    self.add(false, false, 16, n, imm, 16);
++                    self.memory(ins, kind, d, 16);
++                }
++            }
++        }
++    }
++
++    pub fn finish(&mut self, thunks: &Thunks) {
++        let mut k = 0;
++        while k < self.asides.len() {
++            let here = self.here();
++            let site = self.asides[k].0;
++            self.aim(site, here);
++            let what = core::mem::replace(&mut self.asides[k].1, Aside::Link { to: 0 });
++            match what {
++                Aside::Bail { pc, it, cost } => self.leave(thunks, pc, Some(it), cost),
++                Aside::Skip { cost, back } => {
++                    self.add(true, false, PENDING, PENDING, cost, T);
++                    self.skipped();
++                    let from = self.here();
++                    self.w(0x1400_0000);
++                    self.aim(from, back);
++                }
++                Aside::Read { kind, to, back, pc, it, cost } => {
++                    let from = self.at / 4 + self.here();
++                    self.w(aimed(0x9400_0000, (thunks.translate / 4) as i32 - from as i32));
++                    let none = self.here();
++                    self.w(X | 0x3400_0000 | T);
++                    // the same access, at x25
++                    let word = match kind {
++                        LDW => 0xB940_0000,
++                        LDH => 0x7940_0000,
++                        LDB => 0x3940_0000,
++                        LDSH => 0x79C0_0000,
++                        _ => 0x39C0_0000,
++                    };
++                    self.w(word | T << 5 | to);
++                    let from = self.here();
++                    self.w(0x1400_0000);
++                    self.aim(from, back);
++                    let here = self.here();
++                    self.aim(none, here);
++                    self.leave(thunks, pc, Some(it), cost);
++                }
++                Aside::Link { to } => {
++                    self.links.push((self.at + site * 4, to));
++                    self.leave(thunks, to, None, 0);
++                }
++            }
++            k += 1;
++        }
++    }
++
++    fn leave(&mut self, thunks: &Thunks, pc: u32, it: Option<u8>, cost: u32) {
++        self.tick(cost);
++        self.value(16, pc);
++        if let Some(it) = it {
++            self.value(17, super::BAILED | it as u32);
++            self.jump(thunks.exit_it);
++        } else {
++            self.jump(thunks.exit);
++        }
++    }
++
++    pub fn thunks(&mut self) -> Thunks {
++        let field = |at: usize| (at as u32 / 4) << 10;
++        let wide = |at: usize| (at as u32 / 8) << 10;
++        let pc = 15 * 4;
++        let mut t = Thunks::default();
++
++        t.enter = self.here() * 4;
++        self.w(0xA9BA_7BFD); // stp x29, x30, [sp, #-96]!
++        for (k, r) in [19u32, 21, 23, 25, 27].into_iter().enumerate() {
++            self.w(0xA900_0000 | (2 + 2 * k as u32) << 15 | (r + 1) << 10 | 31 << 5 | r);
++        }
++        self.w(X | 0x2A00_03E0 | 1 << 16 | 16); // the piece, x1 is needed
++        for (r, at) in [
++            (RAM, offset_of!(Ctx, ram)),
++            (TABLE, offset_of!(Ctx, table)),
++            (CODE, offset_of!(Ctx, code)),
++            (PRAM, offset_of!(Ctx, pram)),
++            (WINDOW, offset_of!(Ctx, window)),
++        ] {
++            self.w(0xF940_0000 | wide(at) | r);
++        }
++        self.w(0xB940_0000 | field(offset_of!(Ctx, nzcv)) | T);
++        self.w(0xD51B_4200 | T);
++        self.w(0xB940_0000 | field(offset_of!(Ctx, pending)) | PENDING);
++        self.w(0xB940_0000 | field(offset_of!(Ctx, stop)) | STOP);
++        self.mov(EXTRA, ZR);
++        self.value(RAM_BASE, map::SRAM_BASE);
++        for r in (0..14).step_by(2) {
++            self.w(0x2940_0000 | r << 15 | (r + 2) << 10 | (r + 1));
++        }
++        self.w(0xB940_0000 | field(14 * 4) | 15);
++        self.w(0xD61F_0000 | 16 << 5);
++
++        t.exit = self.here() * 4;
++        self.mov(17, ZR);
++        t.exit_it = self.here() * 4;
++        self.w(0xB900_0000 | field(offset_of!(Ctx, it)) | 17);
++        self.w(0xB900_0000 | field(pc) | 16);
++        self.w(0xD53B_4200 | T);
++        self.w(0xB900_0000 | field(offset_of!(Ctx, nzcv)) | T);
++        self.w(0xB900_0000 | field(offset_of!(Ctx, pending)) | PENDING);
++        self.w(0xB900_0000 | field(offset_of!(Ctx, extra)) | EXTRA);
++        for r in (0..14).step_by(2) {
++            self.w(0x2900_0000 | r << 15 | (r + 2) << 10 | (r + 1));
++        }
++        self.w(0xB900_0000 | field(14 * 4) | 15);
++        for (k, r) in [19u32, 21, 23, 25, 27].into_iter().enumerate() {
++            self.w(0xA940_0000 | (2 + 2 * k as u32) << 15 | (r + 1) << 10 | 31 << 5 | r);
++        }
++        self.w(0xA8C6_7BFD); // ldp x29, x30, [sp], #96
++        self.w(0xD65F_03C0);
++
++        // the pc in w16: to its piece, or out
++        t.indirect = self.here() * 4;
++        self.lsr(0, 17, 16, 16);
++        let far = self.here();
++        self.w(0x3500_0000 | 17);
++        self.w(X | 0x0B00_0000 | 16 << 16 | 1 << 10 | TABLE << 5 | 17); // two bytes of pc, four of table
++        let look = self.here();
++        self.w(0xB940_0000 | 17 << 5 | 17);
++        let none = self.here();
++        self.w(0x3400_0000 | 17);
++        self.w(X | 0x0B00_0000 | 17 << 16 | CODE << 5 | 17);
++        self.w(0xD61F_0000 | 17 << 5);
++        let here = self.here();
++        self.aim(far, here);
++        self.w(0x5200_0000 | bitmask(map::ICACHE_BASE).unwrap_or(0) << 10 | 16 << 5 | AT);
++        self.lsr(0, 17, AT, 20);
++        let out = self.here();
++        self.w(0x3500_0000 | 17);
++        self.w(0xF940_0000 | wide(offset_of!(Ctx, window_table)) | 17);
++        self.w(X | 0x0B00_0000 | AT << 16 | 1 << 10 | 17 << 5 | 17);
++        let from = self.here();
++        self.w(0x1400_0000);
++        self.aim(from, look);
++        let here = self.here();
++        self.aim(out, here);
++        self.aim(none, here);
++        self.jump(t.exit);
++
++        // x24, a place from the RAM: x25 = where it is in the PRAM or the flash window, or 0
++        t.translate = self.here() * 4;
++        self.w(0x4A00_0000 | RAM_BASE << 16 | AT << 5 | AT);
++        self.w(X | 0x1100_0000 | 3 << 10 | AT << 5 | T);
++        self.lsr(X, T, T, 16);
++        let next = self.here();
++        self.w(X | 0x3500_0000 | T);
++        self.w(X | 0x0B00_0000 | AT << 16 | PRAM << 5 | T);
++        self.w(0xD65F_03C0);
++        let here = self.here();
++        self.aim(next, here);
++        self.w(0x5200_0000 | bitmask(map::ICACHE_BASE).unwrap_or(0) << 10 | AT << 5 | AT);
++        self.w(X | 0x1100_0000 | 3 << 10 | AT << 5 | T);
++        self.lsr(X, T, T, 20);
++        let next = self.here();
++        self.w(X | 0x3500_0000 | T);
++        let no_window = self.here();
++        self.w(X | 0x3400_0000 | WINDOW);
++        self.w(X | 0x0B00_0000 | AT << 16 | WINDOW << 5 | T);
++        self.w(0xD65F_03C0);
++        let here = self.here();
++        self.aim(next, here);
++        self.aim(no_window, here);
++        self.w(X | 0x2A00_03E0 | ZR << 16 | T);
++        self.w(0xD65F_03C0);
++        t
++    }
++}
++
++enum Carry {
++    Same,
++    Is(bool),
++    In(u32),
++}
++
++/// A branch with its distance in instructions.
++fn aimed(w: u32, by: i32) -> u32 {
++    let by = by as u32;
++    match w >> 24 & 0x7F {
++        0x14..=0x17 => w & 0xFC00_0000 | by & 0x03FF_FFFF,
++        0x36 | 0x37 => w & !(0x3FFF << 5) | (by & 0x3FFF) << 5,
++        _ => w & !(0x7FFFF << 5) | (by & 0x7FFFF) << 5,
++    }
++}
++
++/// The jump at `site` goes to `to` from now on.
++pub unsafe fn link(mem: *mut u8, site: usize, to: usize) {
++    let at = mem.add(site) as *mut u32;
++    at.write(aimed(0x1400_0000, (to as isize - site as isize) as i32 / 4));
++    fresh(at as *mut u8, 4);
++}
++
++pub fn entry(mem: *mut u8, at: usize) -> *const u8 {
++    mem.wrapping_add(at)
++}
++
++/// The data cache to the memory, and the instruction cache read again.
++pub unsafe fn fresh(at: *mut u8, len: usize) {
++    use core::arch::asm;
++    let ctr: u64;
++    asm!("mrs {}, ctr_el0", out(reg) ctr);
++    let (d, i) = (4usize << (ctr >> 16 & 15), 4usize << (ctr & 15));
++    let end = at as usize + len;
++    let mut p = at as usize & !(d - 1);
++    while p < end {
++        asm!("dc cvau, {}", in(reg) p);
++        p += d;
++    }
++    asm!("dsb ish");
++    let mut p = at as usize & !(i - 1);
++    while p < end {
++        asm!("ic ivau, {}", in(reg) p);
++        p += i;
++    }
++    asm!("dsb ish", "isb");
++}
+--- /dev/null
++++ b/third_party/capybara/cpu/jit/mod.rs
+@@ -0,0 +1,528 @@
++//! Lume: the busy pieces of the firmware, translated once to instructions of the console.
++//!
++//! fast.rs decodes an instruction once but still picks what to do each time it runs. Here a piece
++//! that is asked for often (from a branch target to the next branch) becomes native code: the
++//! registers of the guest live in registers of the host, the flags in its flags, and the pieces jump
++//! to each other. Everything that is not plain work on registers and on the RAM leaves the native code
++//! before it happens, and the loop of fast.rs does it: a peripheral, a write to the program, an
++//! instruction that is not here. Processors without a backend keep the loop alone.
++//!
++//! The peripherals are served between two pieces instead of between two instructions, a fraction of a
++//! microsecond later. `exact` (the tests) only starts a piece that ends before that moment.
++
++#[cfg(target_arch = "aarch64")]
++#[path = "a64.rs"]
++mod host;
++#[cfg(target_arch = "arm")]
++#[path = "a32.rs"]
++mod host;
++#[cfg(not(any(target_arch = "aarch64", target_arch = "arm")))]
++#[path = "none.rs"]
++mod host;
++
++use super::fast::*;
++use crate::emulator::mmu::map;
++use crate::emulator::mmu::MemoryBus;
++use alloc::{boxed::Box, vec, vec::Vec};
++use host::Asm;
++
++/// What the native code and the loop hand to each other. The backends use the offsets.
++#[repr(C)]
++pub struct Ctx {
++    /// r0 to r14, then the pc.
++    pub r: [u32; 16],
++    /// The flags where the host keeps them: N, Z, C, V in bits 31 to 28.
++    pub nzcv: u32,
++    pub pending: u32,
++    pub stop: u32,
++    /// Instructions skipped by an IT block: counted, not given to the peripherals.
++    pub extra: u32,
++    /// The state of the IT block at the exit, and BAILED when the instruction there is for the loop.
++    pub it: u32,
++    /// The flags, for a moment (a32.rs).
++    pub kept: u32,
++    pub ram: *mut u8,
++    pub pram: *const u8,
++    /// The flash behind the window; null when it is not all there.
++    pub window: *const u8,
++    /// Where the piece that begins at each half word is, from `code`; 0 is none.
++    pub table: *const u32,
++    pub window_table: *const u32,
++    pub code: *const u8,
++}
++
++const SIZE: usize = 4 << 20;
++pub const BAILED: u32 = 1 << 8;
++/// Room for the largest piece.
++const ROOM: usize = 32 << 10;
++const LONGEST: usize = 64;
++/// Times a place is asked for before it is worth a translation.
++const WARM: u8 = 6;
++const NEVER: u8 = 255;
++const WINDOW: u32 = map::ICACHE_END - map::ICACHE_BASE + 1;
++const PRAM: u32 = map::PRAM_END + 1;
++
++/// The flags that `live` speaks of.
++pub(super) const LIVE_C: u8 = 1;
++pub(super) const LIVE_V: u8 = 2;
++const LIVE_NZ: u8 = 4;
++const ALL: u8 = LIVE_C | LIVE_V | LIVE_NZ;
++
++pub struct Inner {
++    pub ctx: Ctx,
++    mem: *mut u8,
++    /// Bytes in use.
++    at: usize,
++    start: usize,
++    table: Vec<u32>,
++    window_table: Vec<u32>,
++    heat: Vec<u8>,
++    window_heat: Vec<u8>,
++    /// Jumps that leave because their target was not translated yet: where, and to which pc.
++    links: Vec<(usize, u32)>,
++    thunks: host::Thunks,
++    base: u32,
++    exact: bool,
++}
++
++/// The translator of one machine. A copy of the machine translates again.
++#[derive(Default)]
++pub struct Jit(Option<Box<Inner>>);
++
++impl Clone for Jit {
++    fn clone(&self) -> Self {
++        Self(self.0.as_ref().and_then(|i| Inner::new(i.exact)))
++    }
++}
++
++// the pointers are to memory of its own, or set again before each use
++unsafe impl Send for Inner {}
++unsafe impl Sync for Inner {}
++
++/// A decoded instruction in its place.
++#[derive(Clone, Copy)]
++pub(super) struct Ins {
++    pub pc: u32,
++    pub o: u64,
++    /// In an IT block: the condition, and the state of the block when it begins.
++    pub cond: Option<u8>,
++    pub it: u8,
++    /// Which of the flags somebody reads before they are written again.
++    pub live: u8,
++}
++
++impl Ins {
++    pub fn kind(&self) -> u8 {
++        self.o as u8
++    }
++    pub fn next(&self) -> u32 {
++        self.pc.wrapping_add(2 + (self.o >> 22 & 2) as u32)
++    }
++}
++
++impl Jit {
++    pub fn new(exact: bool) -> Self {
++        Self(Inner::new(exact))
++    }
++
++    pub fn off() -> Self {
++        Self(None)
++    }
++
++    pub fn is_on(&self) -> bool {
++        self.0.is_some()
++    }
++
++    /// Where the native code of `pc` begins, translated now when it is worth it.
++    #[inline]
++    pub fn find(&mut self, pc: u32, bus: &mut MemoryBus, base: u32) -> Option<(&mut Inner, usize)> {
++        let i = self.0.as_deref_mut()?;
++        if bus.pram.code.stale || bus.flash.code.stale || i.base != base {
++            i.forget(bus);
++            i.base = base;
++        }
++        let at = i.find(pc, bus)?;
++        Some((i, at))
++    }
++}
++
++impl Drop for Inner {
++    fn drop(&mut self) {
++        unsafe { munmap(self.mem as *mut _, SIZE) };
++    }
++}
++
++extern "C" {
++    fn mmap(at: *mut core::ffi::c_void, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut core::ffi::c_void;
++    fn munmap(at: *mut core::ffi::c_void, len: usize) -> i32;
++}
++
++impl Inner {
++    fn new(exact: bool) -> Option<Box<Self>> {
++        if !host::HERE {
++            return None;
++        }
++        // read, write and run; private and of nobody's file (the numbers of Linux)
++        let mem = unsafe { mmap(core::ptr::null_mut(), SIZE, 7, 0x22, -1, 0) };
++        if mem as isize == -1 {
++            return None;
++        }
++        let mut i = Box::new(Self {
++            ctx: unsafe { core::mem::zeroed() },
++            mem: mem as *mut u8,
++            at: 0,
++            start: 0,
++            table: vec![0; PRAM as usize / 2],
++            window_table: vec![0; WINDOW as usize / 2],
++            heat: vec![0; PRAM as usize / 2],
++            window_heat: vec![0; WINDOW as usize / 2],
++            links: Vec::new(),
++            thunks: Default::default(),
++            base: 0,
++            exact,
++        });
++        let mut a = Asm::new(0);
++        i.thunks = a.thunks();
++        i.put(&a.code);
++        i.start = i.at;
++        Some(i)
++    }
++
++    /// Adds code at the end and lets the processor see it.
++    fn put(&mut self, code: &[u32]) {
++        let len = code.len() * 4;
++        assert!(self.at + len <= SIZE);
++        unsafe {
++            core::ptr::copy_nonoverlapping(code.as_ptr(), self.mem.add(self.at) as *mut u32, code.len());
++            host::fresh(self.mem.add(self.at), len);
++        }
++        self.at += len;
++    }
++
++    /// The program changed: nothing translated is good.
++    #[cold]
++    fn forget(&mut self, bus: &mut MemoryBus) {
++        self.table.fill(0);
++        self.window_table.fill(0);
++        self.heat.fill(0);
++        self.window_heat.fill(0);
++        self.links.clear();
++        self.at = self.start;
++        bus.pram.code.untranslated();
++        bus.flash.code.untranslated();
++    }
++
++    #[inline]
++    fn find(&mut self, pc: u32, bus: &mut MemoryBus) -> Option<usize> {
++        let (table, heat, i) = if pc < PRAM - 4 {
++            (&self.table, &mut self.heat, pc as usize / 2)
++        } else {
++            let at = pc.wrapping_sub(map::ICACHE_BASE);
++            if at >= WINDOW - 4 {
++                return None;
++            }
++            (&self.window_table, &mut self.window_heat, at as usize / 2)
++        };
++        if table[i] != 0 {
++            return Some(table[i] as usize);
++        }
++        match heat[i] {
++            NEVER => None,
++            WARM => self.translate(pc, bus),
++            _ => {
++                heat[i] += 1;
++                None
++            }
++        }
++    }
++
++    /// Runs from `at`. The caller filled the registers; `ctx` holds the rest.
++    #[inline]
++    pub fn run(&mut self, at: usize, ram: *mut u8, pram: *const u8, window: *const u8) {
++        let c = &mut self.ctx;
++        c.extra = 0;
++        c.it = 0;
++        c.ram = ram;
++        c.pram = pram;
++        c.window = window;
++        c.table = self.table.as_ptr();
++        c.window_table = self.window_table.as_ptr();
++        c.code = self.mem;
++        unsafe {
++            let enter: extern "C" fn(*mut Ctx, *const u8) = core::mem::transmute(host::entry(self.mem, self.thunks.enter));
++            enter(c, self.mem.add(at));
++        }
++    }
++
++    /// The bytes of the program at `pc`, and where they are in their memory.
++    fn fetch(&self, pc: u32, bus: &MemoryBus) -> Option<u64> {
++        let (data, at) = if pc < PRAM - 4 && pc >= 2 {
++            (&bus.pram.data, pc as usize)
++        } else {
++            let at = pc.wrapping_sub(map::ICACHE_BASE);
++            if at >= WINDOW - 4 || self.base & 1 != 0 {
++                return None;
++            }
++            (&bus.flash.data, (self.base & 0x00FF_FFFF) as usize + at as usize)
++        };
++        let b = data.get(at..at + 4)?;
++        Some(decode(u16::from_le_bytes([b[0], b[1]]), u16::from_le_bytes([b[2], b[3]])))
++    }
++
++    /// The instructions of the piece that begins at `pc`, and whether the last one ends it.
++    fn piece(&self, pc: u32, bus: &MemoryBus) -> (Vec<Ins>, bool) {
++        let mut v: Vec<Ins> = Vec::new();
++        let mut pc = pc;
++        while v.len() < LONGEST {
++            let Some(o) = self.fetch(pc, bus) else { break };
++            let one = Ins { pc, o, cond: None, it: 0, live: 0 };
++            if one.kind() == IT {
++                // the whole block or nothing: no flags changed inside, a branch only at its end
++                let mut it = (o >> 32) as u8;
++                let mut block = vec![one];
++                let mut p = one.next();
++                while it & 15 != 0 {
++                    let Some(o) = self.fetch(p, bus) else { break };
++                    let o = unflagged(o);
++                    let ins = Ins { pc: p, o, cond: Some(it >> 4), it, live: 0 };
++                    it = if it & 7 == 0 { 0 } else { it & 0xE0 | it << 1 & 0x1F };
++                    if ins.cond > Some(13) || ins.kind() == IT || sets_flags(o) || !host::knows(&ins) || (ends(o) && it != 0) {
++                        break;
++                    }
++                    // these two decide by themselves
++                    if matches!(ins.kind(), BCC | CBZ | CBNZ) {
++                        break;
++                    }
++                    p = ins.next();
++                    block.push(ins);
++                }
++                let whole = ((o >> 32) as u8 & 15).trailing_zeros();
++                if block.len() as u32 != 1 + (4 - whole) {
++                    break;
++                }
++                let end = ends(block[block.len() - 1].o);
++                v.extend(block);
++                pc = p;
++                if end {
++                    return (v, true);
++                }
++                continue;
++            }
++            if !host::knows(&one) {
++                break;
++            }
++            v.push(one);
++            pc = one.next();
++            if ends(o) {
++                return (v, true);
++            }
++        }
++        (v, false)
++    }
++
++    /// Which of the flags are read from `pc` on before they are written.
++    fn read_from(&self, pc: u32, bus: &MemoryBus, depth: u8) -> u8 {
++        if self.exact || depth == 0 {
++            return ALL;
++        }
++        let (mut pc, mut open, mut found) = (pc, ALL, 0);
++        for _ in 0..12 {
++            let Some(o) = self.fetch(pc, bus) else { return found | open };
++            let ins = Ins { pc, o, cond: None, it: 0, live: 0 };
++            if ins.kind() == SLOW || ins.kind() == IT {
++                // an IT block may change the flags or not
++                return found | open;
++            }
++            found |= reads(&ins) & open;
++            open &= !writes(o);
++            if open == 0 {
++                return found;
++            }
++            let to = pc.wrapping_add((o >> 32) as u32);
++            match ins.kind() {
++                B | BL => return found | open & self.read_from(to, bus, depth - 1),
++                BCC | CBZ | CBNZ => {
++                    return found | open & (self.read_from(to, bus, depth - 1) | self.read_from(ins.next(), bus, depth - 1))
++                }
++                _ if ends(o) => return found | open,
++                _ => pc = ins.next(),
++            }
++        }
++        found | open
++    }
++
++    #[cold]
++    fn translate(&mut self, pc: u32, bus: &mut MemoryBus) -> Option<usize> {
++        let (mut v, ended) = self.piece(pc, bus);
++        if v.is_empty() {
++            let (heat, i) = if pc < PRAM { (&mut self.heat, pc) } else { (&mut self.window_heat, pc - map::ICACHE_BASE) };
++            heat[i as usize / 2] = NEVER;
++            return None;
++        }
++        if self.at + ROOM > SIZE {
++            self.forget(bus);
++        }
++        let last = v[v.len() - 1];
++        let mut live = if self.exact {
++            ALL
++        } else {
++            match last.kind() {
++                B | BL => self.read_from(last.pc.wrapping_add((last.o >> 32) as u32), bus, 3),
++                BCC | CBZ | CBNZ => {
++                    self.read_from(last.pc.wrapping_add((last.o >> 32) as u32), bus, 3) | self.read_from(last.next(), bus, 3)
++                }
++                _ if ended => ALL,
++                _ => self.read_from(last.next(), bus, 3),
++            }
++        };
++        if ended && last.cond.is_some() {
++            live = ALL;
++        }
++        for ins in v.iter_mut().rev() {
++            ins.live = live;
++            if self.exact {
++                continue;
++            }
++            live = live & !writes(ins.o) | reads(ins);
++            if let Some(c) = ins.cond {
++                live |= cond_reads(c);
++            }
++        }
++
++        let need = if self.exact {
++            v.iter().map(|i| most(i.o) + i.cond.is_some() as u32).sum::<u32>() - most(last.o) + 1
++        } else {
++            1
++        };
++        let mut a = Asm::new(self.at);
++        let first = if self.exact { ALL } else { live };
++        a.begin(pc, need, first);
++        for ins in &v {
++            a.one(ins, self);
++        }
++        if !ended || last.cond.is_some() {
++            a.go(last.next(), self);
++        }
++        a.finish(&self.thunks);
++        let at = self.at;
++        let links = core::mem::take(&mut a.links);
++        self.put(&a.code);
++        self.links.extend(links);
++
++        // the piece can be found, and the jumps that waited for it go to it
++        let (table, i) = if pc < PRAM { (&mut self.table, pc) } else { (&mut self.window_table, pc - map::ICACHE_BASE) };
++        table[i as usize / 2] = at as u32;
++        let mem = self.mem;
++        self.links.retain(|&(site, to)| {
++            if to == pc {
++                unsafe { host::link(mem, site, at) };
++            }
++            to != pc
++        });
++        for ins in &v {
++            for p in [ins.pc, ins.next() - 1] {
++                if p < PRAM {
++                    bus.pram.code.translated(p as usize);
++                } else {
++                    bus.flash.code.translated((self.base & 0x00FF_FFFF) as usize + (p - map::ICACHE_BASE) as usize);
++                }
++            }
++        }
++        Some(at)
++    }
++
++    /// Where the piece at `pc` is, for a jump.
++    pub(super) fn there(&self, pc: u32) -> Option<usize> {
++        let at = if pc < PRAM {
++            self.table[pc as usize / 2]
++        } else {
++            *self.window_table.get(pc.wrapping_sub(map::ICACHE_BASE) as usize / 2)?
++        };
++        (at != 0).then_some(at as usize)
++    }
++}
++
++/// Inside an IT block these leave the flags alone.
++fn unflagged(o: u64) -> u64 {
++    if o & IMPLICIT == 0 {
++        return o;
++    }
++    let kind = match o as u8 {
++        MULS => MUL,
++        SHIFTS => SHIFT,
++        k => k - FLAGS,
++    };
++    o & !0xFF | kind as u64
++}
++
++fn alu_flags(o: u64) -> bool {
++    o as u8 >= ALU && (o as u8 - ALU) % 10 >= FLAGS
++}
++
++fn sets_flags(o: u64) -> bool {
++    alu_flags(o) || matches!(o as u8, MULS | SHIFTS)
++}
++
++/// The last instruction of a piece.
++fn ends(o: u64) -> bool {
++    match o as u8 {
++        B | BCC | BL | CBZ | CBNZ | BX | BLX | TB => true,
++        LDM => o >> 32 & 0x8000 != 0,
++        LDST => (o >> 24) as u8 == LDW && o >> 8 & 31 == 15,
++        _ => false,
++    }
++}
++
++/// The cycles of an instruction: when it does not branch, and at most.
++pub(super) fn cost(o: u64) -> u32 {
++    match o as u8 {
++        LIT | SMULL | UMULL | SMLAL | UMLAL | SDIV | UDIV | TB | LDST | BX | BLX => 2,
++        LDM | STM | B => (o >> 24) as u32 & 0xFF,
++        BL | LDRD | STRD => 3,
++        LDW..=63 => 2,
++        _ => 1,
++    }
++}
++
++fn most(o: u64) -> u32 {
++    match o as u8 {
++        BCC => (o >> 24) as u32 & 0xFF,
++        CBZ | CBNZ => 2,
++        _ => cost(o),
++    }
++}
++
++fn cond_reads(cond: u8) -> u8 {
++    match cond {
++        2 | 3 => LIVE_C,
++        8 | 9 => LIVE_C | LIVE_NZ,
++        6 | 7 => LIVE_V,
++        10..=13 => LIVE_V | LIVE_NZ,
++        _ => LIVE_NZ,
++    }
++}
++
++fn reads(ins: &Ins) -> u8 {
++    match ins.kind() {
++        BCC => cond_reads((ins.o >> 8) as u8 & 31),
++        k if k >= ALU && matches!((k - ALU) / 10, ADC | SBC) => LIVE_C,
++        _ => 0,
++    }
++}
++
++/// The flags that an instruction surely writes.
++fn writes(o: u64) -> u8 {
++    if !alu_flags(o) {
++        return if sets_flags(o) { LIVE_NZ } else { 0 };
++    }
++    let (operation, operand) = ((o as u8 - ALU) / 10, (o as u8 - ALU) % 5);
++    LIVE_NZ | match (operation, operand) {
++        (ADD.., _) => LIVE_C | LIVE_V,
++        (_, REG) => 0,
++        (_, IMM) => if o >> 24 & 0xFF != 0 { LIVE_C } else { 0 },
++        _ => LIVE_C,
++    }
++}
++
++#[cfg(all(test, any(target_arch = "aarch64", target_arch = "arm")))]
++mod tests;
+--- /dev/null
++++ b/third_party/capybara/cpu/jit/none.rs
+@@ -0,0 +1,38 @@
++//! A processor without a backend: the loop of fast.rs does everything.
++use super::{Ins, Inner};
++use alloc::vec::Vec;
++
++pub const HERE: bool = false;
++
++#[derive(Default)]
++pub struct Thunks {
++    pub enter: usize,
++}
++
++pub struct Asm {
++    pub code: Vec<u32>,
++    pub links: Vec<(usize, u32)>,
++}
++
++impl Asm {
++    pub fn new(_at: usize) -> Self {
++        Self { code: Vec::new(), links: Vec::new() }
++    }
++    pub fn thunks(&mut self) -> Thunks {
++        Thunks::default()
++    }
++    pub fn begin(&mut self, _pc: u32, _need: u32, _live: u8) {}
++    pub fn one(&mut self, _ins: &Ins, _jit: &Inner) {}
++    pub fn go(&mut self, _pc: u32, _jit: &Inner) {}
++    pub fn finish(&mut self, _thunks: &Thunks) {}
++}
++
++pub fn knows(_ins: &Ins) -> bool {
++    false
++}
++
++pub unsafe fn fresh(_at: *mut u8, _len: usize) {}
++pub unsafe fn link(_mem: *mut u8, _site: usize, _to: usize) {}
++pub fn entry(mem: *mut u8, at: usize) -> *const u8 {
++    mem.wrapping_add(at)
++}
+--- /dev/null
++++ b/third_party/capybara/cpu/jit/tests.rs
+@@ -0,0 +1,135 @@
++//! The native code against the loop of fast.rs, on programs drawn at random.
++use super::super::idle::Idle;
++use super::super::{Cpu, StepResult};
++use super::*;
++use crate::emulator::peripherals::Peripherals;
++
++fn random(seed: &mut u64) -> u32 {
++    *seed ^= *seed << 13;
++    *seed ^= *seed >> 7;
++    *seed ^= *seed << 17;
++    (*seed >> 16) as u32
++}
++
++type Machine = (Cpu, MemoryBus, Peripherals);
++
++fn go(m: &mut Machine, limit: u64) -> bool {
++    let mut idle = Idle::new(false);
++    while m.0.cycles < limit {
++        if !m.0.run_fast(&mut m.1, &mut m.2, &mut idle, limit) && !matches!(m.0.step(&mut m.1, &mut m.2), StepResult::Ok(_)) {
++            return false;
++        }
++    }
++    true
++}
++
++/// An instruction that both sides know, never a branch; `it` asks for one without flags of its own.
++fn draw(seed: &mut u64, it: bool) -> (u16, Option<u16>, u64) {
++    loop {
++        let r = random(seed);
++        // half of them long, and the bits of the usual encodings more often than by chance
++        let (w, w2) = if r & 1 == 0 { ((r >> 8) as u16 % 0xE000, 0) } else { (0xE800 | (r >> 8) as u16 & 0x17FF, random(seed) as u16) };
++        let w2 = if w >> 8 == 0xFA && r & 2 != 0 { w2 | 0xF000 } else if w >> 8 == 0xFB && r & 2 != 0 { w2 & !0xF0 } else { w2 };
++        let o = decode(w, w2);
++        let o = if it { unflagged(o) } else { o };
++        let ins = Ins { pc: 0x400, o, cond: None, it: 0, live: 0 };
++        if o as u8 == SLOW || o as u8 == IT || ends(o) || !host::knows(&ins) || it && sets_flags(o) {
++            continue;
++        }
++        return (w, (w >= 0xE800).then_some(w2), o);
++    }
++}
++
++fn program(seed: &mut u64) -> Vec<u16> {
++    let mut v = Vec::new();
++    let put = |v: &mut Vec<u16>, i: (u16, Option<u16>, u64)| {
++        v.push(i.0);
++        v.extend(i.1);
++    };
++    let len = 1 + random(seed) as usize % 24;
++    let mut n = 0;
++    while n < len {
++        if random(seed) % 9 == 0 {
++            let r = random(seed);
++            let (cond, mask) = (r % 14, 1 + (r >> 8) % 15);
++            v.push((0xBF00 | cond << 4 | mask) as u16);
++            for _ in 0..4 - mask.trailing_zeros() {
++                put(&mut v, draw(seed, true));
++                n += 1;
++            }
++        } else {
++            put(&mut v, draw(seed, false));
++            n += 1;
++        }
++        if random(seed) % 12 == 0 && v.len() < 200 {
++            // over the next one, or not
++            let i = draw(seed, false);
++            v.push((0xD000 | (random(seed) % 14) << 8 | if i.1.is_some() { 1 } else { 0 }) as u16);
++            put(&mut v, i);
++            v.push(0xBF00);
++        }
++    }
++    // back to the start
++    let back = -(v.len() as i32) - 2;
++    v.push(0xE000 | (back as u32 & 0x7FF) as u16);
++    v
++}
++
++#[test]
++fn native_code_leaves_what_the_loop_leaves() {
++    let mut seed = 0x0123_4567_89AB_CDEFu64;
++    let programs = std::env::var("PROGRAMS").ok().and_then(|v| v.parse().ok()).unwrap_or(3000u32);
++    let (mut native, mut plain): (Machine, Machine) =
++        ((Cpu::new(), MemoryBus::default(), Peripherals::default()), (Cpu::new(), MemoryBus::default(), Peripherals::default()));
++    let ram: Vec<u8> = (0..map::SRAM_SIZE).map(|_| random(&mut seed) as u8).collect();
++    let mut pieces = 0u64;
++    for n in 0..programs {
++        for m in [&mut native, &mut plain] {
++            m.1.sram.data.copy_from_slice(&ram);
++            m.1.pram.clear();
++            m.2 = Peripherals::default();
++            m.0 = Cpu::new();
++        }
++        if !native.1.pram.jit.is_on() {
++            native.1.pram.jit = Jit::new(true);
++        }
++        let code = program(&mut seed);
++        for (i, w) in code.iter().enumerate() {
++            for (k, b) in w.to_le_bytes().into_iter().enumerate() {
++                native.1.pram.write_u8(0x400 + i * 2 + k, b);
++                plain.1.pram.write_u8(0x400 + i * 2 + k, b);
++            }
++        }
++        for i in 0..13 {
++            let v = random(&mut seed);
++            native.0.regs.r[i] = match v & 7 {
++                0..=4 => map::SRAM_BASE + 0x8000 + (v >> 3 & 0x3_FFFF),
++                5 => v >> 24,
++                6 => 0x1000 + (v >> 20),
++                _ => v,
++            };
++        }
++        native.0.regs.msp = map::SRAM_BASE + 0x4000 + (random(&mut seed) & 0xFFC);
++        native.0.regs.lr = random(&mut seed);
++        native.0.regs.xpsr = 0x0100_0000 | random(&mut seed) & 0xF000_0000;
++        native.0.regs.pc = 0x400;
++        plain.0 = native.0.clone();
++        let mut limit = 0;
++        for part in 0..12 {
++            limit += 100 + u64::from(random(&mut seed) % 900);
++            let (a, b) = (go(&mut native, limit), go(&mut plain, limit));
++            let what = || format!("program {n}, part {part}: {code:04x?}");
++            assert!(native.0.regs == plain.0.regs, "{}\n{} {} {:x?}\n{} {} {:x?}", what(), native.0.cycles, native.0.cycles_en_attente, native.0.regs, plain.0.cycles, plain.0.cycles_en_attente, plain.0.regs);
++            assert_eq!((native.0.cycles, native.0.cycles_en_attente, a), (plain.0.cycles, plain.0.cycles_en_attente, b), "{}", what());
++            if let Some(i) = native.1.sram.data.iter().zip(&plain.1.sram.data).position(|(a, b)| a != b) {
++                panic!("{}: the RAM at {i:x}", what());
++            }
++            assert!(native.1.pram.data == plain.1.pram.data, "{}: the PRAM", what());
++            if !a {
++                break;
++            }
++        }
++        pieces += native.1.pram.jit.0.as_ref().map_or(0, |i| i.table.iter().filter(|&&t| t != 0).count() as u64);
++    }
++    assert!(pieces > u64::from(programs) / 2, "only {pieces} pieces");
++}
 --- a/third_party/capybara/cpu/mod.rs
 +++ b/third_party/capybara/cpu/mod.rs
-@@ -1,4 +1,6 @@
+@@ -1,4 +1,7 @@
  pub mod disasm;
 +pub mod fast;
 +pub mod idle;
++pub mod jit;
  pub mod nvic;
  pub mod registers;
  pub mod thumb16;
-@@ -28,6 +30,11 @@
+@@ -28,6 +31,11 @@
      /// change rien a ce que le firmware observe et rend le coeur nettement plus
      /// rapide.
      cycles_en_attente: u32,
@@ -1646,7 +4207,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
  }
  
  impl Default for Cpu {
-@@ -44,6 +51,9 @@
+@@ -44,6 +52,9 @@
              cycles: 0,
              is_halted: false,
              cycles_en_attente: 0,
@@ -1656,7 +4217,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
          }
      }
  
-@@ -54,6 +64,7 @@
+@@ -54,6 +65,7 @@
          self.cycles = 0;
          self.is_halted = false;
          self.cycles_en_attente = 0;
@@ -1664,7 +4225,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
  
          // Fetch initial SP from 0x00000000 / VTOR
          let sp = bus.read_u32(self.nvic.vtor, periph, &self.nvic);
-@@ -68,6 +79,7 @@
+@@ -68,6 +80,7 @@
      // Keep the interpreter's hot dispatch path in on-chip instruction RAM.
      #[cfg_attr(target_arch = "xtensa", link_section = ".iram1.h717_cpu_step")]
      pub fn step(&mut self, bus: &mut MemoryBus, periph: &mut Peripherals) -> StepResult {
@@ -1672,7 +4233,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
          if self.nvic.reset_requested {
              // Paramix replaces PRAM before requesting a system reset. Boot the
              // vectors now in RAM, without reloading the original flash image.
-@@ -225,6 +237,7 @@
+@@ -225,6 +238,7 @@
      #[inline(always)]
      pub(crate) fn finish_execution(&mut self, cycles: u32, periph: &mut Peripherals) {
          self.cycles += u64::from(cycles);
@@ -1680,7 +4241,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
          if periph.dma.irq_a_lever {
              periph.dma.irq_a_lever = false;
              self.nvic.request_irq(crate::emulator::peripherals::dma::IRQ);
-@@ -232,6 +245,9 @@
+@@ -232,6 +246,9 @@
          self.cycles_en_attente += cycles;
          if self.cycles_en_attente >= Self::GRAIN_PERIPHERIQUES {
              let elapsed = self.cycles_en_attente;
@@ -1690,7 +4251,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
              self.cycles_en_attente = 0;
              self.entretenir_peripheriques(elapsed, periph);
          }
-@@ -365,6 +381,7 @@
+@@ -365,6 +382,7 @@
          bus: &mut MemoryBus,
          periph: &mut Peripherals,
      ) {
@@ -1698,7 +4259,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
          let from_psp = self.regs.use_psp();
          let mut sp = self.regs.get_sp();
  
-@@ -415,6 +432,7 @@
+@@ -415,6 +433,7 @@
      /// code interrompu.
      fn exception_return(&mut self, bus: &mut MemoryBus, periph: &mut Peripherals) {
          // EXC_RETURN selects the stack to unstack from (tamagotchi-libretro).
@@ -1876,31 +4437,34 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
          let off = addr & 0xFFF;
 --- a/third_party/capybara/mmu/pram.rs
 +++ b/third_party/capybara/mmu/pram.rs
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,6 @@
  use alloc::{vec, vec::Vec};
 +use crate::emulator::cpu::fast::Code;
++use crate::emulator::cpu::jit::Jit;
  /// RAM programme (PRAM) mappee a 0x00000000.
  ///
  /// Le bootrom y recopie le code utilisateur dechiffre depuis la flash, puis
-@@ -8,6 +9,8 @@
+@@ -8,6 +10,10 @@
  pub struct Pram {
      pub data: Vec<u8>,
      pub loaded: bool,
 +    /// Lume: the instructions already decoded (cpu/fast.rs).
 +    pub code: Code,
++    /// Lume: the busy pieces as native code (cpu/jit).
++    pub jit: Jit,
  }
  
  pub const PRAM_SIZE: usize = 64 * 1024;
-@@ -20,7 +23,7 @@
+@@ -20,7 +26,7 @@
  
  impl Pram {
      pub fn new() -> Self {
 -        Self { data: vec![0; PRAM_SIZE], loaded: false }
-+        Self { data: vec![0; PRAM_SIZE], loaded: false, code: Code::new(PRAM_SIZE) }
++        Self { data: vec![0; PRAM_SIZE], loaded: false, code: Code::new(PRAM_SIZE), jit: Jit::off() }
      }
  
      pub fn load(&mut self, bytes: &[u8]) {
-@@ -28,11 +31,13 @@
+@@ -28,11 +34,13 @@
          self.data[..len].copy_from_slice(&bytes[..len]);
          self.data[len..].fill(0);
          self.loaded = true;
@@ -1914,7 +4478,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
      }
  
      pub fn read_u8(&self, offset: usize) -> u8 {
-@@ -42,6 +47,7 @@
+@@ -42,6 +50,7 @@
      pub fn write_u8(&mut self, offset: usize, val: u8) {
          if let Some(b) = self.data.get_mut(offset) {
              *b = val;
