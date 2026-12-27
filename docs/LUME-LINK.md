@@ -580,7 +580,7 @@ Valores lidos nas fontes, não medidos: o `savestate_features` do `.info` do `li
 
 | Sistema | Core | `.info` | Avisos do core | Entre GA36 e R36S | Atraso (mín. + faixa) | Situação |
 |---|---|---|---|---|---|---|
-| NES | `fceumm` (o `nestopia` saiu da imagem em 2026-12-21: um core por sistema) | deterministic | nenhum | sim | 1 + 2 | modo `pads` (11.1) |
+| NES | `fceumm_lume` (o `nestopia` saiu da imagem em 2026-12-21: um core por sistema) | deterministic | nenhum | sim | 1 + 2 | modo `pads` (11.1) |
 | SNES | `snes9x2005_plus_lume` | deterministic | nenhum (mas o tamanho do estado muda entre 32 e 64 bits) | sim, com os patches 0001 e 0002 dos builds `_lume` (11.9; prova no aparelho pendente) | 1 + 2 | modo `pads` (11.1) |
 | Master System, Mega Drive, SG-1000, Sega CD | `genesis_plus_gx_lume` | deterministic | nenhum com o patch 0001 dos builds `_lume` (o upstream avisa `PLATFORM_DEPENDENT`) | sim, com o patch (11.7; prova no aparelho na 11.8) | 1 + 2 | modo `pads`; no Sega CD **pausado** (`paused`, P-153: o centro fica abaixo da velocidade cheia) |
 | 32X | `picodrive_lume` | deterministic | nenhum | sim (11.6, 2026-12-23) | 1 + 2 | modo `pads`; voltou na 11.12 (49,2 de 50 fps) |

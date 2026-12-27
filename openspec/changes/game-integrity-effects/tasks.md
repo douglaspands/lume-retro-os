@@ -21,10 +21,11 @@ não divide a janela com as provas dele.
 | 2.5 | 2.2 | — | PR | — | 3 |
 | 2.6 | 2.3 | — | PR | — | 3 |
 | 2.7 | 2.6 | — | PR | — | 3 |
+| 2.9 | 4.1 | — | PR | — | 3 |
 | 3.1 | 2.1, 2.2, 2.3 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR | — | 3 |
 | 3.2 | 3.1 | GA36, R36S | PR | — | 4 |
 | 4.1 | 1.1 | USUARIO | PR | — | 2 |
-| 3.3 | 2.4, 2.5, 2.6, 2.7, 3.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 5 |
+| 3.3 | 2.4, 2.5, 2.6, 2.7, 2.9, 3.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 5 |
 | 4.2 | 3.2, 3.3 | GA36, R36S, USUARIO | PR | — | 6 |
 
 Modelos aprovados pelo usuário em 2026-12-26.
@@ -68,6 +69,7 @@ Janelas de aparelho:
 - [ ] 2.6 Mega Drive, Sega CD e 32X: pontilhado ralo do degradê, um ponto em cada quatro (D12), no `lume_dither.h`. Verificação: teste em C com o degradê gerado de passos 1/8, 1/4, 1/2 e 3/4 sai liso em todos; estrelas, letras, texturas e pontos soltos não mudam; os dois arquivos continuam idênticos; estado igual; custo por quadro medido no PC e velocidade cheia nos dois consoles; fotos para o usuário.
 - [ ] 2.7 Mega Drive, Sega CD e 32X: água e vidro desenhados em colunas (D13), no `lume_dither.h`. Verificação: teste em C com colunas e malhas sobre fundo liso e sobre fundo que muda sai com metade do desenho, igual a uma referência lenta; letras de até 9 linhas, medidores, grade e textura de madeira não mudam; fora das áreas a imagem é igual ponto a ponto; os dois arquivos idênticos; estado igual; custo por quadro no PC, com o pior caso, e velocidade cheia nos dois consoles; fotos para o usuário.
 - [ ] 2.8 Arcade (D14): Neo Geo e CPS2 no `fbalpha2012`, mistura só do ponto que se alterna a cada quadro. Verificação: teste em C (`tests/alternate/`) com sombra alternada sai firme e igual em todos os quadros, o que se move não deixa rastro, o que pisca mais devagar continua a piscar; o core com o patch compila; custo e velocidade cheia nos dois consoles; se custar quadros, fica desligado naquele console.
+- [ ] 2.9 NES (D15): rodízio de sprites no `fceumm`, pelo desenho dos sprites e não pela imagem pronta. Verificação: teste em C (`tests/effects/run_nes_sprites.sh`) com o sprite cortado pelo limite firme, o escondido de propósito escondido, o alternado a meio tom sem rastro, o piscar lento igual e o estado igual com e sem; medição no acervo; custo e velocidade cheia nos dois consoles; o usuário confere a imagem.
 
 ## 3. Build e prova
 

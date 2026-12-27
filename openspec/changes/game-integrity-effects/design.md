@@ -97,6 +97,8 @@ nesses dois. Se ele aprovar, a implementação entra como tarefas novas.
 sempre por invencibilidade ou revezamento de sprites, e a mistura dá contorno duplo na rolagem. No Super
 Nintendo, nenhum quadro de jogo da amostra usou as 512 colunas, e o core já mistura o "pseudo 512".
 
+**Revisto em 2026-12-27:** o NES ganhou um filtro que age só no rodízio de sprites (D15).
+
 ### D9. O piscar de dois quadros sim, dois não também entra (usuário, 2026-12-26)
 A 1.1 mostrou que misturar só o quadro anterior não junta o piscar A A B B, quase todo o piscar visto no Neo Geo
 Pocket Color e no WonderSwan. A dúvida era quanto a tela original o suavizava; o usuário decidiu que isso não
@@ -190,6 +192,26 @@ movem; a seletiva deixa em 1,7%:
 Fica no `fbalpha2012` (`0008-join-what-alternates-every-frame.patch`), que é o core dessas placas nos dois
 consoles, na opção `fbneo-alternate-frames`, ligada de fábrica. Trabalha numa cópia da imagem; o estado salvo não
 muda.
+
+### D15. NES: o rodízio de sprites (usuário, 2026-12-27)
+O usuário pediu um caminho melhor para o NES, sem rastro, e aprovou este (revê a D6 só para o NES; o Super
+Nintendo continua sem filtro). O aparelho desenha no máximo 8 sprites por linha e 64 por quadro, e os jogos
+fazem rodízio: cada objeto aparece quadro sim, quadro não. O filtro não mistura imagens prontas. Ele fica dentro
+do desenho de sprites do `fceumm` (`0001-lume-steady-sprites.patch`, `lume_sprites.h`), onde se sabe qual ponto
+é sprite e qual é fundo:
+
+- **Sprite que passou do limite da linha:** fica, se aquela mesma linha o mostrou num dos 3 últimos quadros. O que
+  o jogo esconde de propósito com o limite continua escondido.
+- **Sprite desenhado quadro sim, quadro não:** aparece a meio tom em todos os quadros, na posição para onde ele
+  se moveu, então não há rastro.
+- **Sprites dos dois quadros que juntos não caberiam em 64:** foi falta de espaço, não efeito. Aparecem inteiros.
+
+O fundo não muda, o que pisca mais devagar continua a piscar, e a emulação e os estados salvos são os mesmos.
+A opção é `fceumm_steady_sprites`, ligada de fábrica. Um objeto que troca de desenho enquanto pisca não é
+reconhecido e continua a piscar: é o limite aceito, para não arriscar juntar objetos diferentes.
+
+No acervo de teste (325.840 quadros), 64% do piscar de dois quadros sumiu, e os jogos sem o truque saem iguais.
+O core da imagem passa a ser o `fceumm_lume`, porque o patch vive na compilação própria.
 
 ### D7. Partida a dois e save state
 O efeito trabalha numa cópia da imagem e nunca escreve na memória do jogo. No Game Gear o filtro lê o buffer

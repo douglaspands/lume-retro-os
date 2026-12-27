@@ -35,7 +35,7 @@ name = "frame-dmabuf"
 preload = "frame-dmabuf"
 
 [[core]]
-core = "fceumm"
+core = "fceumm_lume"
 system = "nes"
 position = 1
 

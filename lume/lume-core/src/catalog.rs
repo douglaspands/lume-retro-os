@@ -746,7 +746,7 @@ mod tests {
         let cat = image_catalog();
         let nes = cat.system("nes").unwrap();
         // one core per system outside the arcade (the user, 2026-12-21)
-        assert_eq!(nes.emulators("x86_64"), vec![Emulator::libretro("fceumm")]);
+        assert_eq!(nes.emulators("x86_64"), vec![Emulator::libretro("fceumm_lume")]);
         let scd = cat.system("segacd").unwrap();
         // same core on both consoles (2026-11-19): genesis_plus_gx (its CPU-flag build since
         // game-experience-tuning 11.5), no alternative
@@ -776,7 +776,7 @@ mod tests {
         // (system, core, same CPU architecture only, minimum input latency in frames);
         // genesis_plus_gx_lume writes the same state on 32 and 64 bits since lume-link 11.7
         for (system, core, same_arch, min) in [
-            ("nes", "fceumm", false, "1"),
+            ("nes", "fceumm_lume", false, "1"),
             ("snes", "snes9x2005_plus_lume", false, "1"),
             ("mastersystem", "genesis_plus_gx_lume", false, "1"),
             ("megadrive", "genesis_plus_gx_lume", false, "1"),
@@ -817,7 +817,7 @@ mod tests {
         let e = Emulator { runner: "love".into(), core: None };
         assert_eq!(cat.link_key(&e).as_deref(), Some("love"));
         assert_eq!(cat.link_key(&Emulator { runner: "sh".into(), core: None }), None);
-        assert_eq!(cat.link_key(&Emulator::libretro("fceumm")).as_deref(), Some("fceumm"));
+        assert_eq!(cat.link_key(&Emulator::libretro("fceumm_lume")).as_deref(), Some("fceumm_lume"));
         // same core, a system without a second pad; a core only the card names; the arcade
         // default refused by RetroArch's netplay. GBA links by the gpsp cable (netpacket)
         assert!(cat.link_modes("gamegear", "genesis_plus_gx_lume").is_empty());
@@ -921,7 +921,7 @@ mod tests {
     #[test]
     fn a_mode_without_core_options_has_none() {
         let cat = image_catalog();
-        let m = cat.link_modes("nes", "fceumm")[0];
+        let m = cat.link_modes("nes", "fceumm_lume")[0];
         assert!(m.core_options.is_empty());
         assert_eq!(m.core_options_cfg(LinkRole::Center, std::net::Ipv4Addr::LOCALHOST), "");
     }

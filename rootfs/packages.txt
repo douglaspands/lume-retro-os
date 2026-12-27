@@ -133,7 +133,6 @@ sdl2_mixer
 sdl2_gfx
 
 # Alpine v3.25 cores
-libretro-fceumm
 # (the image ships only the selected core of each system, the user, 2026-12-21: libretro-nestopia,
 # libretro-gpsp, the upstream libretro-picodrive and libretro-stella and the N64 alternative
 # mupen64plus_next left it; arcade keeps its alternatives, some boards open on one core only)
@@ -166,6 +165,9 @@ libretro-pcsx-rearmed-lume
 # GB and GBC (lume-link 8.1): the build with the network link cable patch, the only GB core of
 # the image; as fast as the upstream build on the GA36 (11.3: same clock and frame rate)
 libretro-gambatte-lume
+# NES (game-integrity-effects D15): the build with the sprites drawn by turns put together
+# (aports/_lume_patches/libretro-fceumm), the only NES core of the image
+libretro-fceumm-lume
 # Arcade, CPS-1, CPS-2 and Neo Geo default (lume-link, the user, 2026-12-21): the build with the
 # QSound state patch (aports/_lume_patches/libretro-fbalpha2012), whose state is the same on 32
 # and 64 bit, so the system's own core and romsets play in a match; even with the upstream build

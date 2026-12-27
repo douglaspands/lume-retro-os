@@ -22,7 +22,7 @@ description = "Baseline: default configuration, one game per core"
 consoles = ["ga36", "r36s"]
 
 [[core]]
-core = "fceumm"
+core = "fceumm_lume"
 system = "nes"
 position = 1
 

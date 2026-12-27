@@ -185,7 +185,8 @@ def test_lume_patches_go_to_the_lume_builds_only():
     # aport (the baseline) nor in a Cyclone build (and the optional TMSS boot ROM of picodrive,
     # docs/tuning/picodrive-ab.md)
     folders = sorted(p.name for p in cl.LUME_PATCH_DIR.iterdir())
-    assert folders == ["libretro-fbalpha2012", "libretro-gambatte", "libretro-genesis-plus-gx", "libretro-gpsp",
+    assert folders == ["libretro-fbalpha2012", "libretro-fceumm", "libretro-gambatte", "libretro-genesis-plus-gx",
+                       "libretro-gpsp",
                        "libretro-parallel-n64", "libretro-picodrive", "libretro-snes9x2005-plus"]
     for name in folders:
         patches = sorted(p.name for p in (cl.LUME_PATCH_DIR / name).iterdir())
@@ -705,7 +706,7 @@ def _package(tmp_path, v, carch, info_text=INFO, readelf=None):
         f'_lume_infodir="{infodir}"\n'
         # the upstream package() only matters for the library it installs
         '_upstream_package() { mkdir -p "$pkgdir"/usr/lib/libretro; '
-        f'echo so > "$pkgdir"/usr/lib/libretro/{core}_libretro.so; }}\n'
+        f'echo "so {cl.PATCH_MARKERS.get(v.upstream, "")}" > "$pkgdir"/usr/lib/libretro/{core}_libretro.so; }}\n'
         'package\n'
     )
     run = subprocess.run(["sh", "-c", script, "sh", str(cl.target_path(v))],

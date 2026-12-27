@@ -2,6 +2,8 @@
 # Do not edit: change the upstream aport or the generator and generate again.
 # Lume Retro OS build of the core with the CPU flags of the console, next to the build
 # of the upstream (game-experience-tuning 11, P-114). Not in the catalog until 11.5.
+# Carries the patches only the Lume builds have, from aports/_lume_patches/libretro-fceumm
+# (LUME_PATCH_DIR), pinned below.
 # The comments below are the ones of the upstream aport, which describes its own build.
 
 # Contributor: David Demelier <markand@malikania.fr>
@@ -18,7 +20,9 @@ url="https://github.com/libretro/libretro-fceumm"
 arch="all"
 license="GPL-2.0-only"
 makedepends="libretro-core-info binutils"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/libretro-fceumm/archive/$_commit.tar.gz"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/libretro-fceumm/archive/$_commit.tar.gz
+	0001-lume-steady-sprites.patch
+	"
 builddir="$srcdir/libretro-fceumm-$_commit"
 options="!check" # No tests
 
@@ -80,8 +84,12 @@ package() {
 		echo "$_attrs" | grep -q Tag_Advanced_SIMD_arch \
 			|| { error "no NEON in $_so: the CPU flags did not reach the compiler"; return 1; }
 	fi
+	# the Lume patches are in the library (aports/_lume_patches)
+	grep -qF "fceumm_steady_sprites" "$_so" \
+		|| { error "the Lume patches are not in $_so"; return 1; }
 }
 
 sha512sums="
 3753df0dec0cdc4545a4e1d55cc7e3dc4e108815212cd508b1f4e15b5b3a00e42617592c20c997cdbe1fb2c95f380015697046b3a793b31a7bb50bbcd0e4389f  libretro-fceumm-lume-449db5de6b56e9d44fc685e1b38399f0b233bd28.tar.gz
+86fc2613a527bad8e30a3cb1597007179768e6a8e1ce0e31abc071b8b35f8c78f50bd25aa6e2ae8307c2a52467cb53616bbc80929bdf8a07c8b1abc83826df6f  0001-lume-steady-sprites.patch
 "

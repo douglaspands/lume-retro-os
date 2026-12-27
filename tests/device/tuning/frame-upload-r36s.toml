@@ -38,7 +38,7 @@ name = "frame-copy"
 preload = "frame-copy"
 
 [[core]]
-core = "fceumm"
+core = "fceumm_lume"
 system = "nes"
 position = 1
 

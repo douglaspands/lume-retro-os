@@ -43,7 +43,7 @@ name = "alsathread"
 retroarch = { audio_driver = "alsathread" }
 
 [[core]]
-core = "fceumm"
+core = "fceumm_lume"
 system = "nes"
 position = 1
 

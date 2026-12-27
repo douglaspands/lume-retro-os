@@ -165,6 +165,19 @@ também não juntava os dois quadros por completo: meio a meio é uma aproximaç
 O número é um piso para o sprite que pisca sobre fundo detalhado que rola (o teste gerado conta cerca
 de 20% desses pontos), e ainda traz algum resto de rolagem.
 
+**Decisão nova (2026-12-27):** a mistura de imagens continua fora, mas o rodízio de sprites passou a ser juntado
+dentro do desenho de sprites do core (`fceumm_steady_sprites`, D15 da change `game-integrity-effects`). No
+acervo de teste, com 325.840 quadros:
+
+| Medida | Valor |
+|---|---|
+| piscar de dois quadros que sumiu | 64% |
+| piscar de três quadros que sumiu | 12% |
+| piscar de quatro quadros ou mais que sumiu (é do jogo, tem de ficar) | 5% |
+
+O que sobra no piscar de dois quadros é objeto que troca de desenho a cada quadro, que o filtro não junta de
+propósito. Os jogos sem o truque saem iguais.
+
 ## Super Nintendo
 
 76% dos quadros foram de jogo.

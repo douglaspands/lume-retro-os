@@ -7,7 +7,7 @@
       "name": "NES",
       "abbr": "NES",
       "extensions": ["nes", "fds", "unf", "zip", "7z"],
-      "core": "fceumm",
+      "core": "fceumm_lume",
       "core_by_arch": {},
       "alt_cores": [],
       "emulators": [],
@@ -471,7 +471,7 @@
       {"id": "lan", "max": 4, "how": "game", "same": ["core_version", "game"]}]
   },
   "cores": {
-    "fceumm": {"package": "libretro-fceumm", "file": "fceumm_libretro.so", "link": [
+    "fceumm_lume": {"package": "libretro-fceumm-lume", "file": "fceumm_lume_libretro.so", "link": [
       {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"], "systems": ["nes"],
        "retroarch": {"netplay_input_latency_frames_min": "1", "netplay_input_latency_frames_range": "2", "netplay_check_frames": "600", "netplay_client_swap_input": "true", "run_ahead_enabled": "false", "preemptive_frames_enable": "false"}}]},
     "snes9x2005_plus_lume": {"package": "libretro-snes9x2005-plus-lume", "file": "snes9x2005_plus_lume_libretro.so", "link": [

@@ -71,7 +71,7 @@ só, o padrão da imagem:
 
 | Sistemas | Emulador (core libretro, ou app) |
 |---|---|
-| NES | `fceumm` |
+| NES | `fceumm_lume` |
 | Super Nintendo | `snes9x2005_plus_lume` |
 | Master System, Game Gear, SG-1000, Mega Drive, Sega CD | `genesis_plus_gx_lume` |
 | Sega 32X | `picodrive_lume` |

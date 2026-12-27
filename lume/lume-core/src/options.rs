@@ -406,9 +406,9 @@ smooth = "sharp"
         let nes = cat.system("nes").unwrap();
         let gone = Layer { emulator: Some(Emulator::libretro("nestopia")), ..Default::default() };
         let e = Options::resolve_layers(nes, "armv7", &gone, &Layer::default());
-        assert_eq!((e.emulator, e.emulator_from), (Emulator::libretro("fceumm"), Source::Catalog));
+        assert_eq!((e.emulator, e.emulator_from), (Emulator::libretro("fceumm_lume"), Source::Catalog));
         let e = Options::resolve_layers(nes, "aarch64", &Layer::default(), &gone);
-        assert_eq!((e.emulator, e.emulator_from), (Emulator::libretro("fceumm"), Source::Catalog));
+        assert_eq!((e.emulator, e.emulator_from), (Emulator::libretro("fceumm_lume"), Source::Catalog));
         // the arcade still offers its alternatives
         let neogeo = cat.system("neogeo").unwrap();
         let alt = Layer { emulator: Some(Emulator::libretro("fbneo")), ..Default::default() };

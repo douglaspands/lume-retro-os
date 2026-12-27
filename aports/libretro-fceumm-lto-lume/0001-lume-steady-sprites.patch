@@ -1,0 +1,454 @@
+Lume: the sprites that the games draw by turns are put together.
+
+The console has 64 sprites and shows eight of them in a line. The games went around that by drawing
+some in one frame and the others in the next, or by turning the list so that each is dropped for a
+while, and made a hit character see-through by drawing it every other frame: the eye and the tube
+of the television did the rest. An LCD shows it as it is: broken bubbles, half an explosion, a
+character that strobes.
+
+This works on the list of the sprites, not on the finished picture: the background, what scrolls
+and what only moves stay as they are, and nothing leaves a trail. See lume_sprites.h for the rules.
+The option fceumm_steady_sprites (on) turns it off. The emulation does not see it: the flags, the
+sprite 0, the save states and the sound are the same.
+
+diff -ruN a/src/drivers/libretro/libretro.c b/src/drivers/libretro/libretro.c
+--- a/src/drivers/libretro/libretro.c	2024-11-23 12:01:33.000000000 -0300
++++ b/src/drivers/libretro/libretro.c	2026-12-27 13:32:28.727669764 -0300
+@@ -219,6 +219,8 @@
+ /* extern forward decls.*/
+ extern FCEUGI *GameInfo;
+ extern uint8 *XBuf;
++extern int lume_steady_sprites;
++extern uint8 lume_mix[], lume_mixed[];
+ extern CartInfo iNESCart;
+ extern CartInfo UNIFCart;
+ extern int show_crosshair;
+@@ -1992,6 +1994,11 @@
+    else
+       nes_input.up_down_allowed = false;
+ 
++   var.key = "fceumm_steady_sprites";
++   lume_steady_sprites = 1;
++   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++      lume_steady_sprites = strcmp(var.value, "disabled") != 0;
++
+    var.key = "fceumm_nospritelimit";
+ 
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+@@ -2917,6 +2924,25 @@
+                   fceu_video_out[y * width + x] = retro_palette[*gfx & pixel_mask];
+                }
+             }
++
++            /* Lume: a line with sprites drawn by turns is half of it with them and half without */
++            if (lume_mixed[crop_overscan_v_top + y])
++            {
++               const uint8_t *half  = lume_mix + (gfx - width - XBuf);
++               const uint8_t *tint  = deemp - width;
++               uint16_t *out        = fceu_video_out + y * width;
++               for (x = 0; x < width; x++)
++               {
++                  uint16_t other = (tint[x] != 0 && GameInfo->type != GIT_NSF)
++                     ? retro_palette[256 + (half[x] & 0x3F) + ((tint[x] & 0x07) << 6)]
++                     : retro_palette[half[x] & (use_raw_palette ? 0x3F : 0xFF)];
++#ifdef FRONTEND_SUPPORTS_RGB565
++                  out[x] = (out[x] & other) + (((out[x] ^ other) & 0xF7DE) >> 1);
++#else
++                  out[x] = (out[x] & other) + (((out[x] ^ other) & 0x7BDE) >> 1);
++#endif
++               }
++            }
+          }
+       }
+ 
+diff -ruN a/src/drivers/libretro/libretro_core_options.h b/src/drivers/libretro/libretro_core_options.h
+--- a/src/drivers/libretro/libretro_core_options.h	2024-11-23 12:01:33.000000000 -0300
++++ b/src/drivers/libretro/libretro_core_options.h	2026-12-27 13:32:28.726925276 -0300
+@@ -660,6 +660,20 @@
+       "disabled",
+    },
+    {
++      "fceumm_steady_sprites",
++      "Steady Sprites",
++      NULL,
++      "Sprites that a game draws by turns are put together, as the television did: one drawn every other frame is shown see-through in all of them, and one the game rotates over the limit of eight in a line stays. The rest of the picture is untouched.",
++      NULL,
++      "video",
++      {
++         { "enabled",  NULL },
++         { "disabled", NULL },
++         { NULL, NULL },
++      },
++      "enabled",
++   },
++   {
+       "fceumm_nospritelimit",
+       "No Sprite Limit",
+       NULL,
+diff -ruN a/src/lume_sprites.h b/src/lume_sprites.h
+--- a/src/lume_sprites.h	1969-12-31 21:00:00.000000000 -0300
++++ b/src/lume_sprites.h	2026-12-27 13:32:28.725804352 -0300
+@@ -0,0 +1,285 @@
++/* Lume Retro OS: what the games drew by turns, for an eye and a tube that put it together.
++ *
++ * Works on the list of the sprites, never on the finished picture: the background, what scrolls and
++ * what only moves are the ones of the console, and nothing leaves a trail.
++ *
++ * - A sprite over the limit of eight in a line, which the game rotates so that each of them is
++ *   dropped for a while: it stays if this very line had it in one of the last three frames. A
++ *   sprite the game hides behind eight others was never in the line, and stays hidden.
++ * - A sprite the game itself draws every other frame: the line is drawn with and without it, and
++ *   shown as half of each, in every frame. Where it is not in the list of this frame, it goes
++ *   where its own movement takes it. A slower blink still blinks.
++ * - But when the sprites of both frames would not fit in the 64 of the console, the game took
++ *   turns for the lack of room, and all of them are shown whole.
++ *
++ * Included by ppu.c. The game never sees any of this: flags, sprite 0, bank switches by the
++ * address and the save states are as they were.
++ */
++#define LUME_FRAMES 4
++#define LUME_NEAR   8		/* pixels in a frame */
++#define LUME_LINES  240
++
++int lume_steady_sprites = 0;	/* the option */
++uint8 lume_mix[256 * LUME_LINES];	/* the other half of the lines that have two */
++uint8 lume_mixed[LUME_LINES];
++
++static uint8 lume_oam[LUME_FRAMES][0x100];
++static struct {
++	uint8 count, index[8];
++} lume_drawn[LUME_FRAMES][LUME_LINES];	/* the sprites each line had */
++static int lume_frame;			/* the one of now in both */
++static uint8 lume_index[64];		/* of the sprites of the line being fetched */
++static uint8 lume_blinks[64];		/* sprites of this frame that come and go */
++static SPR lume_held[64];		/* and the ones of the frame before, moved on */
++static int lume_held_down[64];		/* by how many lines */
++static uint8 lume_is_held[64];
++static int lume_any_blinks, lume_any_held;
++static int lume_no_room;		/* the held ones are whole; for some frames more, at the edge of it */
++static uint8 lume_line[2][256 + 8];	/* of the next line: more of the first half, the second */
++static int lume_has_more, lume_has_second;
++
++#define LUME_OAM(ago) ((SPR *)lume_oam[(lume_frame - (ago)) & (LUME_FRAMES - 1)])
++#define LUME_DRAWN(ago, line) (&lume_drawn[(lume_frame - (ago)) & (LUME_FRAMES - 1)][line])
++
++static int lume_near(int a, int b, int most) {
++	return a - b <= most && b - a <= most;
++}
++
++/* The sprite that this one was or will be, `frames` away; or -1 */
++static int lume_same(const SPR *s, const SPR *list, int frames) {
++	int n, best = -1, far = 1000;
++
++	for (n = 0; n < 64; n++) {
++		const SPR *o = list + n;
++		int away = abs(o->x - s->x) + abs(o->y - s->y);
++
++		if (o->no == s->no && o->atr == s->atr && o->y < 0xEF && away < far &&
++			lume_near(o->x, s->x, LUME_NEAR * frames) && lume_near(o->y, s->y, LUME_NEAR * frames)) {
++			best = n;
++			far = away;
++		}
++	}
++	return best;
++}
++
++/* Nothing like it is there, not even another tile of the same colors in its place */
++static int lume_gone(const SPR *s, const SPR *list) {
++	int n;
++
++	for (n = 0; n < 64; n++)
++		if (!((list[n].atr ^ s->atr) & 3) && list[n].y < 0xEF &&
++			lume_near(list[n].x, s->x, LUME_NEAR) && lume_near(list[n].y, s->y, LUME_NEAR))
++			return 0;
++	return 1;
++}
++
++/* Before the first line: the list of sprites of the frame is ready */
++static void lume_begin_frame(void) {
++	const SPR *now, *before, *two, *three;
++	int n, sprites = 0;
++
++	memset(lume_mixed, 0, sizeof(lume_mixed));
++	lume_has_more = lume_has_second = lume_any_blinks = lume_any_held = 0;
++	if (!lume_steady_sprites)
++		return;
++	lume_frame = (lume_frame + 1) & (LUME_FRAMES - 1);
++	memcpy(lume_oam[lume_frame], SPRAM, sizeof(SPRAM));
++	memset(lume_drawn[lume_frame], 0, sizeof(lume_drawn[0]));
++	now = LUME_OAM(0);
++	before = LUME_OAM(1);
++	two = LUME_OAM(2);
++	three = LUME_OAM(3);
++	for (n = 0; n < 64; n++) {
++		const SPR *s = now + n;
++		int m;
++
++		lume_blinks[n] = s->y < 0xEF && lume_gone(s, before) && lume_gone(s, three) && lume_same(s, two, 2) >= 0;
++		lume_any_blinks |= lume_blinks[n];
++		sprites += s->y < 0xEF;
++
++		s = before + n;
++		lume_is_held[n] = 0;
++		if (s->y < 0xEF && lume_gone(s, now) && lume_gone(s, two) && (m = lume_same(s, three, 2)) >= 0) {
++			int x = s->x + (s->x - three[m].x) / 2, y = s->y + (s->y - three[m].y) / 2;
++
++			if (x < 0 || x > 255 || y < 0 || y >= 0xEF)
++				continue;
++			lume_held[n] = *s;
++			lume_held[n].x = x;
++			lume_held[n].y = y;
++			lume_held_down[n] = y - s->y;
++			lume_is_held[n] = lume_any_held = 1;
++			sprites++;
++		}
++	}
++	if (sprites > 64)
++		lume_no_room = 16;
++	else if (lume_no_room)
++		lume_no_room--;
++	if (lume_no_room)
++		lume_any_blinks = 0;
++}
++
++/* One line of a sprite, where nothing is in front of it. The first one drawn is the one in front */
++static void lume_draw(uint8 *line, const SPR *s) {
++	const uint8 *VB = (PALRAM + 0x10) + ((s->atr & 3) << 2), *C;
++	const uint8 behind = s->atr & SP_BACK ? 0x40 : 0;
++	int t = scanline - s->y, x;
++	uint32 vadr;
++
++	if (Sprite16)
++		vadr = ((s->no & 1) << 12) + ((s->no & 0xFE) << 4);
++	else
++		vadr = (s->no << 4) + ((PPU[0] & 8) << 9);
++	if (s->atr & V_FLIP)
++		t = (Sprite16 ? 15 : 7) - t;
++	vadr += t + (t & 8);
++	C = MMC5Hack && geniestage != 1 ? MMC5SPRVRAMADR(vadr) : VRAMADR(vadr);
++	for (x = 0; x < 8; x++) {
++		int bit = s->atr & H_FLIP ? x : 7 - x;
++		int color = (C[0] >> bit & 1) | (C[8] >> bit & 1) << 1;
++
++		if (color && line[s->x + x] == 0x80)
++			line[s->x + x] = VB[color] | behind;
++	}
++}
++
++static int lume_was_drawn(int ago, int line, int index) {
++	int n;
++
++	if (line < 0 || line >= LUME_LINES)
++		return 0;
++	for (n = 0; n < LUME_DRAWN(ago, line)->count; n++)
++		if (LUME_DRAWN(ago, line)->index[n] == index)
++			return 1;
++	return 0;
++}
++
++/* After the sprites of the next line are fetched: `count` of them, the first of the list */
++static void lume_fetch_line(int count) {
++	const SPR *now = LUME_OAM(0);
++	const int height = Sprite16 ? 16 : 8;
++	int n, k, m, second = 0, kept = 0;
++	uint8 more[64];
++
++	lume_has_more = lume_has_second = 0;
++	if (!lume_steady_sprites || scanline >= LUME_LINES)
++		return;
++	if (count) {
++		k = count < 8 ? count : 8;
++		LUME_DRAWN(0, scanline)->count = k;
++		memcpy(LUME_DRAWN(0, scanline)->index, lume_index, k);
++	}
++
++	/* Over the limit */
++	if (count == 8 && maxsprites == 8)
++		for (n = lume_index[7] + 1; n < 64; n++) {
++			if ((uint32)(scanline - now[n].y) >= (uint32)height)
++				continue;
++			for (k = 1; k < LUME_FRAMES; k++) {
++				const SPR *then = LUME_OAM(k);
++
++				for (m = 0; m < LUME_DRAWN(k, scanline)->count; m++) {
++					const SPR *o = then + LUME_DRAWN(k, scanline)->index[m];
++
++					if (o->no == now[n].no && o->atr == now[n].atr && lume_near(o->x, now[n].x, LUME_NEAR))
++						break;
++				}
++				if (m < LUME_DRAWN(k, scanline)->count)
++					break;
++			}
++			if (k == LUME_FRAMES)
++				continue;
++			if (!kept)
++				memset(lume_line[0], 0x80, sizeof(lume_line[0]));
++			lume_draw(lume_line[0], now + n);
++			more[kept++] = n;
++		}
++	lume_has_more = kept;
++
++	/* No room for all: the ones of the frame before are there too */
++	if (lume_no_room) {
++		for (n = 0; n < 64; n++) {
++			if (!lume_is_held[n] || (uint32)(scanline - lume_held[n].y) >= (uint32)height ||
++				(maxsprites == 8 && !lume_was_drawn(1, scanline - lume_held_down[n], n)))
++				continue;
++			if (!lume_has_more)
++				memset(lume_line[0], 0x80, sizeof(lume_line[0]));
++			lume_draw(lume_line[0], lume_held + n);
++			lume_has_more = 1;
++		}
++		return;
++	}
++
++	/* By turns */
++	if (lume_any_blinks) {
++		for (n = 0; n < count && !second; n++)
++			second = lume_blinks[lume_index[n]];
++		for (n = 0; n < kept && !second; n++)
++			second = lume_blinks[more[n]];
++	}
++	for (n = 0; n < 64 && lume_any_held && !second; n++)
++		second = lume_is_held[n] && (uint32)(scanline - lume_held[n].y) < (uint32)height;
++	if (!second)
++		return;
++	memset(lume_line[1], 0x80, sizeof(lume_line[1]));
++	for (n = k = m = 0; n < 64; n++) {
++		int drawn = 0;
++
++		if (k < count && lume_index[k] == n) {
++			drawn = 1;
++			k++;
++		} else if (m < kept && more[m] == n) {
++			drawn = 1;
++			m++;
++		}
++		if (lume_is_held[n] && (uint32)(scanline - lume_held[n].y) < (uint32)height &&
++			(maxsprites > 8 || lume_was_drawn(1, scanline - lume_held_down[n], n)))
++			lume_draw(lume_line[1], lume_held + n);
++		if (drawn && !lume_blinks[n])
++			lume_draw(lume_line[1], now + n);
++	}
++	lume_has_second = 1;
++}
++
++/* The ones over the limit are behind the eight */
++static void lume_add_more(uint8 *line, int *full) {
++	int n;
++
++	if (!lume_has_more)
++		return;
++	if (!*full) {
++		memcpy(line, lume_line[0], 256);
++		*full = 1;
++		return;
++	}
++	for (n = 0; n < 256; n++)
++		if (line[n] == 0x80)
++			line[n] = lume_line[0][n];
++}
++
++/* The second half of a line, from its background; called before the sprites are put on the first */
++static void lume_second_half(const uint8 *target) {
++	uint8 *to = lume_mix + (scanline << 8);
++	const uint8 *s = lume_line[1];
++	int n;
++	uint8 keep = PPU[1] & 0x01 ? 0x30 : 0x3f, set = 0x80;
++
++	if (!lume_has_second || scanline >= LUME_LINES || (rendis & 1))
++		return;
++	lume_has_second = 0;
++	memcpy(to, target, 256);
++	for (n = (PPU[1] & 4) ? 0 : 8; n < 256; n++)
++		if (!(s[n] & 0x80) && (!(s[n] & 0x40) || (to[n] & 0x40)))
++			to[n] = s[n];
++	/* As DoLine() does to the first */
++	if ((PPU[1] >> 5) == 0x7)
++		set = 0xc0;
++	else if (PPU[1] & 0xE0) {
++		set = 0x40;
++		keep = PPU[1] & 0x01 ? 0x30 : 0xff;
++	}
++	for (n = 0; n < 256; n++)
++		to[n] = (to[n] & keep) | set;
++	lume_mixed[scanline] = 1;
++}
+diff -ruN a/src/ppu.c b/src/ppu.c
+--- a/src/ppu.c	2024-11-23 12:01:33.000000000 -0300
++++ b/src/ppu.c	2026-12-27 13:32:28.726184485 -0300
+@@ -646,6 +646,9 @@
+ 	}
+ }
+ 
++static void lume_add_more(uint8 *line, int *full);
++static void lume_second_half(const uint8 *target);
++
+ void MMC5_hb(int);		/* Ugh ugh ugh. */
+ static void DoLine(void)
+ {
+@@ -676,8 +679,10 @@
+ 		FCEU_dwmemset(target, tem, 256);
+ 	}
+ 
+-	if (SpriteON)
++	if (SpriteON) {
++		lume_second_half(target);
+ 		CopySprites(target);
++	}
+ 
+ 	if (ScreenON || SpriteON) {	/* Yes, very el-cheapo. */
+ 		if (PPU[1] & 0x01) {
+@@ -721,8 +726,10 @@
+ 			GameHBIRQHook();
+ 	}
+ 
+-	if (SpriteON)
++	if (SpriteON) {
+ 		RefreshSprites();
++		lume_add_more(sprlinebuf, &spork);
++	}
+ 	if (GameHBIRQHook2 && (ScreenON || SpriteON))
+ 		GameHBIRQHook2();
+ 	scanline++;
+@@ -749,6 +756,8 @@
+ }
+ 
+ static uint8 numsprites, SpriteBlurp;
++#include "lume_sprites.h"
++
+ static void FetchSpriteData(void) {
+ 	uint8 ns, sb;
+ 	SPR *spr;
+@@ -770,6 +779,7 @@
+ 			if ((uint32)(scanline - spr->y) >= H) continue;
+ 			if (ns < maxsprites) {
+ 				if (n == 63) sb = 1;
++				lume_index[ns] = 63 - n;
+ 
+ 				{
+ 					SPRB dst;
+@@ -820,6 +830,7 @@
+ 
+ 			if (ns < maxsprites) {
+ 				if (n == 63) sb = 1;
++				lume_index[ns] = 63 - n;
+ 
+ 				{
+ 					SPRB dst;
+@@ -878,6 +889,7 @@
+ 	}
+ 	numsprites = ns;
+ 	SpriteBlurp = sb;
++	lume_fetch_line(ns);
+ }
+ 
+ static void RefreshSprites(void) {
+@@ -1170,6 +1182,7 @@
+ 
+ 			/* Clean this stuff up later. */
+ 			spork = numsprites = 0;
++			lume_begin_frame();
+ 			ResetRL(XBuf);
+ 
+ 			X6502_Run(16 - kook);

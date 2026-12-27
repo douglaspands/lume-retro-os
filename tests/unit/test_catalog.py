@@ -347,7 +347,7 @@ def test_emulators_derived_from_core_fields():
     # the two forms agree: the libretro emulators are the default core of the architecture
     # first, then the other cores of the system, and lume-playlists keeps using `core`
     by_id = {s["id"]: s for s in CAT["systems"]}
-    assert catalog.emulators(by_id["nes"], "x86_64") == [{"runner": "retroarch", "core": "fceumm"}]
+    assert catalog.emulators(by_id["nes"], "x86_64") == [{"runner": "retroarch", "core": "fceumm_lume"}]
     assert catalog.emulators(by_id["segacd"], "armv7") == [
         {"runner": "retroarch", "core": "genesis_plus_gx_lume"}]
     # only the arcade keeps its alternatives (the user, 2026-12-21)
@@ -418,9 +418,9 @@ def test_validator_refuses_missing_runner():
 def test_validator_keeps_the_two_forms_apart():
     bad = copy.deepcopy(CAT)
     by_id = {s["id"]: s for s in bad["systems"]}
-    by_id["snes"]["emulators"] = [{"runner": "retroarch", "core": "fceumm"}]
+    by_id["snes"]["emulators"] = [{"runner": "retroarch", "core": "fceumm_lume"}]
     by_id["love"]["emulators"] = []
-    by_id["ports"]["emulators"] = [{"runner": "sh", "core": "fceumm"}]
+    by_id["ports"]["emulators"] = [{"runner": "sh", "core": "fceumm_lume"}]
     by_id["gba"]["abbr"] = "GAMEBOY"
     errs = catalog.validate(bad)
     assert any(e.startswith("snes:") and "core/alt_cores" in e for e in errs)
@@ -576,7 +576,7 @@ def test_validator_romset_must_be_null_or_text():
 # "Multijogador por netplay"): system -> the cores with the `pads` mode
 ARCADE_BOARDS = ("arcade", "cps1", "cps2", "cps3", "neogeo")
 PADS = {
-    "nes": {"fceumm"},
+    "nes": {"fceumm_lume"},
     "snes": {"snes9x2005_plus_lume"},
     "mastersystem": {"genesis_plus_gx_lume"},
     "megadrive": {"genesis_plus_gx_lume"},
@@ -780,10 +780,10 @@ def test_validator_checks_the_link_modes():
         errs = catalog.link_errors("c", modes, {"nes"})
         assert any(e.startswith("core c:") and why in e for e in errs), (modes, errs)
     bad = copy.deepcopy(CAT)
-    bad["cores"]["fceumm"]["link"][0]["systems"] = ["snes"]
+    bad["cores"]["fceumm_lume"]["link"][0]["systems"] = ["snes"]
     bad["cores"]["fbalpha2012_lume"]["extra"] = 1
     errs = catalog.validate(bad)
-    assert any(e.startswith("core fceumm: link mode pads: systems") for e in errs)
+    assert any(e.startswith("core fceumm_lume: link mode pads: systems") for e in errs)
     assert any(e.startswith("core fbalpha2012_lume: fields") for e in errs)
 
 

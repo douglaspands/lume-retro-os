@@ -147,7 +147,7 @@ def test_plan_refuses_names_paths_and_bad_fields(patch):
 
 def test_baseline_plan_file_is_valid():
     plan = tuning.load_plan(REPO / "tests/device/tuning/baseline.toml")
-    assert {"fceumm", "gpsp_lume", "pcsx_rearmed_lume", "love"} <= {c.core for c in plan.cores}
+    assert {"fceumm_lume", "gpsp_lume", "pcsx_rearmed_lume", "love"} <= {c.core for c in plan.cores}
     assert all(not c.variants for c in plan.cores)
     # every default core of the catalog has a baseline entry (task 7.1, the catalog of 11.5)
     from lume_tool import catalog
@@ -280,7 +280,7 @@ def test_dry_run_script_prints_the_plan(tmp_path, capsys):
     assert mod.main(["baseline", "--console", "ga36", "--dry-run",
                      "--report-dir", str(tmp_path)]) == 0
     out = capsys.readouterr().out
-    assert "1. fceumm baseline: system nes game #1" in out
+    assert "1. fceumm_lume baseline: system nes game #1" in out
     assert mod.main(["baseline", "--dry-run"]) == 1           # no console given
 
 

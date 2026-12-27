@@ -89,6 +89,23 @@ SHALL deixar igual todo o resto da imagem. Nas outras placas o efeito SHALL fica
 - **WHEN** a sombra é desenhada quadro sim, quadro não
 - **THEN** ela aparece firme e transparente, sem piscar
 
+### Requirement: Rodízio de sprites no NES
+No NES, o sistema SHALL mostrar em todos os quadros o objeto que o jogo desenha quadro sim, quadro não por causa
+do limite de sprites, sem deixar rastro, e SHALL deixar o fundo e todo o resto da imagem iguais. O jogador SHALL
+poder desligar o efeito.
+
+#### Scenario: Mais de oito objetos na mesma linha
+- **WHEN** o jogo reveza os objetos que passam do limite da linha
+- **THEN** todos aparecem firmes
+
+#### Scenario: Objeto escondido de propósito
+- **WHEN** o jogo usa o limite da linha para esconder parte de um objeto
+- **THEN** essa parte continua escondida
+
+#### Scenario: Piscar lento
+- **WHEN** um personagem pisca vários quadros aceso e vários apagado, depois de levar um golpe
+- **THEN** ele continua a piscar
+
 ### Requirement: Medição do NES e do Super Nintendo
 O projeto MUST medir quanto os jogos do NES alternam quadros e quantos do Super Nintendo usam o modo de 512
 colunas antes de ligar qualquer efeito neles. O relatório MUST ser agregado por sistema, sem nome de jogo,

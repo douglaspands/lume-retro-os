@@ -88,6 +88,8 @@ PATCH_MARKERS = {
     "libretro-snes9x2005-plus": "LUME-PTR64-STATE",
     # the QSound state without its bank pointer, the same on 32 and 64 bit (lume-link)
     "libretro-fbalpha2012": "LUME-QSOUND-STATE",
+    # the option of the sprites drawn by turns (game-integrity-effects D15)
+    "libretro-fceumm": "fceumm_steady_sprites",
 }
 
 # Lines of the info file a core's Lume patches make true, set in the info file of every Lume build
@@ -320,6 +322,9 @@ ADOPTED = (
     # (aports/_lume_patches/libretro-gambatte), the one GB core of the image; even with the
     # upstream build on the GA36 (11.3, 2026-11-20: same clock, same frame rate)
     "libretro-gambatte-lume",
+    # NES (game-integrity-effects D15, the user, 2026-12-27): the build with the sprites drawn by
+    # turns put together (aports/_lume_patches/libretro-fceumm)
+    "libretro-fceumm-lume",
     # Arcade, CPS-1, CPS-2 and Neo Geo (lume-link, the user, 2026-12-21): the build with the QSound
     # state patch, whose info file says deterministic, so the system's own core plays in a match;
     # even with the upstream build on the GA36 (11.3, 2026-11-20)
