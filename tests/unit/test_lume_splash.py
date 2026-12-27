@@ -375,7 +375,7 @@ def test_with_the_console_on_the_screen_the_launcher_does_not_wait(boot):
     t0 = time.monotonic()
     got = answer(ask_finish(b))
     assert got == b"none\n" and time.monotonic() - t0 < 0.2, got
-    assert b.said(r"finish asked: nothing on the screen to finish")
+    b.wait_for(r"finish asked: nothing on the screen to finish")     # the log is read by a thread
 
 
 def test_a_splash_that_leaves_closes_the_launchers_wait(boot):
