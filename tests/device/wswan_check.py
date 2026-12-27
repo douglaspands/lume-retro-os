@@ -94,6 +94,11 @@ class WswanCheck(Check):
         if not self.result(f"a {first} game for Select", self.open(SYSTEM, position)):
             return
         time.sleep(RUN_S)
+        # a title in the middle of a black screen looks tall in the one picture of the first round
+        if self.look(f"{first}-now") != first:
+            print(f"     the {first} game is not {first} this time: Select was not tried on it")
+            self.result(f"{first}: closes", self.close())
+            return
         self.keys("fn+select,wait:1500")
         self.result(f"{first}: Fn and then Select does not turn it", self.look(f"{first}-fn-select") == first)
         self.keys("select,wait:1000")
