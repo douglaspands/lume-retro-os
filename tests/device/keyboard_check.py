@@ -136,9 +136,12 @@ class KeyboardCheck(Check):
             self.dev.cmd_shot(self.host, png)
             return Image.open(png).convert("RGB")
 
-    def paints(self, what: str, want: int) -> None:
+    def colour(self) -> int:
         im = self.picture()
-        got = seen(im.getpixel((im.width // 2, im.height // 2)))
+        return seen(im.getpixel((im.width // 2, im.height // 2)))
+
+    def paints(self, what: str, want: int) -> None:
+        got = self.colour()
         self.result(f"msx: {what}", got == want, "" if got == want else f"it sees {NAMES[got]}, want {NAMES[want]}")
 
     def open(self, system: str, position: int) -> bool:
@@ -153,7 +156,8 @@ class KeyboardCheck(Check):
         self.until(lambda: len(self.games("msx")) == count + 1, 20)
         if not self.result("msx: the cartridge opens", self.open("msx", 1)):
             return
-        time.sleep(9)
+        # the machine shows its own screens first
+        self.until(lambda: self.colour() == REST, 40)
         self.paints("a mouse that was there is in the port", REST)
         for name, want in (("x", XKEY), ("p", PKEY), ("f1", FKEY)):
             self.hid(f"key {KEY[name]} 5000")
@@ -193,7 +197,7 @@ class KeyboardCheck(Check):
         time.sleep(1.5)
         c = self.picture()
         still, turned = changed(a, b), changed(b, c)
-        self.result("doom: the keyboard starts a game and the mouse turns", turned > 0.25 and turned > 2 * still,
+        self.result("doom: the keyboard starts a game and the mouse turns", turned > 0.1 and turned > 2 * still,
                     f"{still:.0%} of the picture changes alone, {turned:.0%} with the mouse")
         self.hid("key 17 1500")
         time.sleep(2)

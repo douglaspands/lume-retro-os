@@ -10,7 +10,7 @@
  *   quit
  * Built static in the builder image by tests/device/keyboard_check.py; nothing goes to the card. */
 #include <fcntl.h>
-#include <linux/uinput.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +18,24 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+
+/* linux/uinput.h and linux/input.h, which the builder image does not have: only what is used. The time
+ * of an event is two longs for the kernel, whatever the libc has. */
+struct input_event { unsigned long sec, usec; uint16_t type, code; int32_t value; };
+struct uinput_setup {
+	struct { uint16_t bustype, vendor, product, version; } id;
+	char name[80];
+	uint32_t ff_effects_max;
+};
+enum { EV_SYN, EV_KEY, EV_REL };
+enum { SYN_REPORT, REL_X = 0, REL_Y, REL_WHEEL = 8, KEY_ESC = 1, KEY_DELETE = 111 };
+enum { BTN_LEFT = 0x110, BTN_MIDDLE = 0x112, BUS_USB = 3 };
+#define UI_DEV_CREATE 0x5501
+#define UI_DEV_SETUP 0x405c5503 /* the size of uinput_setup, 92 bytes, is in it */
+#define UI_SET_EVBIT 0x40045564
+#define UI_SET_KEYBIT 0x40045565
+#define UI_SET_RELBIT 0x40045566
+_Static_assert(sizeof(struct uinput_setup) == 92, "uinput_setup");
 
 static void nap(int ms)
 {
