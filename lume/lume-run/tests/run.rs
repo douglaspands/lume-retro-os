@@ -2763,7 +2763,7 @@ fn a_love_game_calls_from_its_menu_and_opens_again_as_the_server() {
 }
 
 #[test]
-fn the_search_line_raises_the_flag_for_usb_gadget_and_finds_the_other_console() {
+fn the_search_line_raises_the_flag_for_usb_gadget_and_invites_the_console_it_finds() {
     let e = setup("call-search", false);
     let ra = FakeRa::new("PLAYING");
     let listener = listen(&e.dir.join("input.sock"));
@@ -2787,11 +2787,22 @@ fn the_search_line_raises_the_flag_for_usb_gadget_and_finds_the_other_console() 
     let sheet = wait_menu(&e, |l| l.contains("Looking on the cable"));
     assert_eq!(sheet, "menu Looking on the cable\t\tPlug the USB-C cable into both consoles. It takes up to 20 seconds.|Cancel|0");
     assert_eq!(fs::read_to_string(e.dir.join("xdg/lume/link-search")).unwrap(), format!("{pid}\n"), "the flag usb-gadget reads");
-    // usb-gadget found the other console: lume-link in a session; the line becomes the call
+    // usb-gadget found the other console: lume-link in a session; the invitation goes at once,
+    // with no second press (the user, 2026-12-26)
+    let mut fifo = auto_fifo(&e);
+    let mut acc = String::new();
     call_state(&e, "session", 1, None, None);
-    let list = wait_menu(&e, |l| l.contains("Call another console"));
-    assert!(list.starts_with("menu a|End game|Reset|Call another console\tGA36|") && list.ends_with("|2"), "{list}");
+    let end = Instant::now() + Duration::from_secs(5);
+    while !requests(&mut fifo, &mut acc).iter().any(|r| matches!(r, lume_core::link::Request::Invite { .. })) {
+        assert!(Instant::now() < end, "no invitation: {acc}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let waiting = wait_menu(&e, |l| l.contains("Invitation sent"));
+    assert!(waiting.contains("Waiting for the GA36 to accept"), "{waiting}");
     assert!(!e.dir.join("xdg/lume/link-search").exists());
+    // B takes the invitation back, then closes the menu: the game goes on
+    d.send("nav b");
+    wait_menu(&e, |l| l.contains("Call another console"));
     d.send("nav b");
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
