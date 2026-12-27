@@ -632,6 +632,10 @@ arcade nº 5 (`mame2003_plus`, limitado pela CPU: 93,8% → 94,5%). Teste de ouv
 "o som ficou melhor"; o `alsathread` passou a ser o padrão dos dois consoles
 (`retroarch-lume.cfg`), o R36S por decisão do usuário, sem medição própria.
 
+## Provas do usuário na `launcher-adjustments` (2026-12-27)
+
+Bluetooth com o dongle (7.5: um fone e um controle pareados) e Fotos no launcher (21.3: ver e apagar) da `launcher-adjustments`: **conferidos pelo usuário nos dois consoles**.
+
 ## 5. Checklist de conferência
 
 | Item | Como conferir | Onde ver |
