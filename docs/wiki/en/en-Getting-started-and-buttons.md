@@ -81,6 +81,8 @@ Before suspending, whatever is pending is written to the card: running out of ba
 
 Use the console's charging port. On the R36S, charge through the DC port (the OTG port is for the PC and for another console). With **battery protection** on (the default), charging stops at a chosen level to spare the battery; see **Settings → Energy**.
 
+With a game open, whatever it is, when the battery reaches the warning level (10%) **Low battery** shows in the corner for a few seconds, without stopping the game (being tested).
+
 ## External controller
 
 A USB or Bluetooth controller with a center button (the Xbox button, Home, PS) uses that button as its own Fn: tap opens the menu, hold shows the hint, center + Start ends the game, and the other shortcuts work the same way. Each connected controller is the next player.

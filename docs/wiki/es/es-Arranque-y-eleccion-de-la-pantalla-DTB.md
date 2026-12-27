@@ -4,7 +4,7 @@
 
 1. El cargador de arranque de fábrica de la consola carga Lume (la pantalla puede quedar negra uno o dos segundos).
 2. Aparece el **logo de Lume con la barra de progreso**: iniciando el sistema, montando la tarjeta, iniciando los servicios, abriendo el launcher.
-3. Se abre el Dock.
+3. Se abre el Dock: en unos **8 segundos en la GA36 y 10 en la R36S**, contados desde el comienzo del sistema.
 
 ![Logo y barra de progreso](images/es/boot-splash.png)
 

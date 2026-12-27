@@ -81,6 +81,8 @@ Antes de suspender, lo pendiente se escribe en la tarjeta: quedarse sin batería
 
 Usa el puerto de carga de la consola. En la R36S, carga por el puerto DC (el puerto OTG es para el PC y para otra consola). Con la **protección de la batería** activada (de fábrica), la carga se detiene en un nivel elegido para cuidar la batería; ver **Ajustes → Energía**.
 
+Con un juego abierto, sea cual sea, cuando la batería llega al nivel de aviso (10%) aparece **Batería baja** en la esquina unos segundos, sin parar el juego (en pruebas).
+
 ## Mando externo
 
 Un mando USB o Bluetooth con botón central (el botón Xbox, Home, PS) usa ese botón como su propio Fn: tocar abre el menú, mantener muestra la ayuda, central + Start sale del juego, y los demás atajos valen igual. Cada mando conectado es el siguiente jugador.

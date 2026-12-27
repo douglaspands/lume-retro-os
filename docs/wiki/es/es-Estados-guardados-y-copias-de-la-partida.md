@@ -2,7 +2,7 @@
 
 Hay dos tipos de guardado:
 
-- **La partida del juego** es lo que el propio juego guarda (la pila del cartucho, la tarjeta de memoria). Lume la escribe en la tarjeta al cerrar el juego, y pasa de una consola a la otra.
+- **La partida del juego** es lo que el propio juego guarda (la pila del cartucho, la tarjeta de memoria). Lume la escribe en la tarjeta al cerrar el juego y también durante el juego, unos segundos después de que cambie, para que la batería que se acaba no se lleve el progreso (en pruebas). Pasa de una consola a la otra.
 - **El estado guardado** (save state) es una foto del momento del juego, que el emulador guarda y carga en cualquier momento, en un **slot**. Un estado solo funciona en el emulador que lo guardó y puede no pasar entre la GA36 y la R36S.
 
 ## La lista de estados guardados

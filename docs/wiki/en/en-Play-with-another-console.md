@@ -11,7 +11,7 @@ The screens only say "play with another console".
 
 ## The steps
 
-1. **Plug the USB-C cable** into the OTG ports of both consoles. The R36S powers the cable; with two R36S, the first one that looks. The GA36 does not power the cable.
+1. **Plug the USB-C cable** into the OTG ports of both consoles. The R36S powers the cable; with two R36S, the first one that looks. The GA36 does not power the cable. The R36S also looks for the other console by itself, now and then (being tested).
 2. **Open the game and call the other console**, in one of these ways:
    - in the launcher, in the [game menu](en-Game-menu): **Play with another console** (it shows the other console's model on the right);
    - with the game open, in the [Fn menu](en-Fn-menu-during-a-game): **Call another console** (or **Look for another console**, if the other one has not been found on the cable yet).
@@ -27,7 +27,29 @@ On these systems nobody has to invite anyone: with the game open on both console
 - If the link takes a while, the **Look for another console** line of the [Fn menu](en-Fn-menu-during-a-game) looks for the other console on the cable right away.
 - Systems other than the Game Boy use the invitation of the steps above.
 
+## The new consoles
+
+> **Being tested.**
+
+| Console | How it links |
+|---|---|
+| Neo Geo Pocket and Neo Geo Pocket Color | by the handheld's link cable: each one with its own game, and the link starts by itself when the game enters its link menu. A black-and-white one links with a Color one |
+| WonderSwan and WonderSwan Color | the same, by the WonderSwan cable |
+| MSX, MSX2 and ColecoVision | by invitation, both with the same game; the game reopens for the match and each plays with its own pad (and its own [button map](en-Fn-menu-during-a-game)) |
+
+On the MSX and ColecoVision, both consoles also need the same BIOS files (or neither of them) and the same emulator options; otherwise **The BIOS files differ** or **The options differ** shows. The Tamagotchi does not link with another console.
+
+## An invitation over an open game
+
+The invitation arrives even if the other console is in the middle of a game, whichever it is. Its game pauses and the question shows over it:
+
+![Invitation over a game](images/en/ingame-link-invited.png)
+
+**Decline** (with the focus; B too) goes on with the game. **Accept** closes that game, as from the menu, and opens the game of the invitation. With no game that links, **No game for this match** shows.
+
 ## From the launcher
+
+In the [game menu](en-Game-menu), **Play with another console** shows even before the other console is found: Lume then looks on the cable for up to 25 seconds and invites by itself when the other one answers. On the GA36, look on the other console too, because the GA36 does not power the cable.
 
 ![Play with another console in the game menu](images/en/link-game-menu.png)
 
@@ -107,7 +129,8 @@ Some Game Boy Advance games have a **single-cartridge** mode: one console has th
 
 - Both consoles with the same version of Lume.
 - On systems other than the Game Boy, the same game on both, with the same emulator.
-- Sega CD, 32X and PlayStation matches are **paused**: the console that hosts does not reach full speed yet, so the option does not show for those games.
+- Sega CD and PlayStation matches are **paused**: the console that hosts does not reach full speed yet, so the option does not show for those games.
+- A LÖVE game with a network match uses the same invitation.
 - If you set a game to an emulator that cannot play a match, the match uses the system's emulator; playing alone keeps your choice.
 
 If your progress gets spoiled, bring the save back from the [save copies](en-Save-states-and-save-copies).

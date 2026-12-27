@@ -11,7 +11,7 @@ As telas dizem só "jogar com outro console".
 
 ## Os passos
 
-1. **Ligue o cabo USB-C** nas portas OTG dos dois consoles. O R36S alimenta o cabo; com dois R36S, o primeiro que procurar. O GA36 não alimenta o cabo.
+1. **Ligue o cabo USB-C** nas portas OTG dos dois consoles. O R36S alimenta o cabo; com dois R36S, o primeiro que procurar. O GA36 não alimenta o cabo. O R36S também procura o outro console sozinho, de tempos em tempos (em teste).
 2. **Abra o jogo e chame o outro console**, de um destes jeitos:
    - no launcher, no [menu do jogo](pt-Menu-do-jogo): **Jogar com outro console** (aparece com o modelo do outro console à direita);
    - com o jogo aberto, no [menu do Fn](pt-Menu-do-Fn-durante-o-jogo): **Chamar outro console** (ou **Procurar outro console**, se o outro ainda não foi achado no cabo).
@@ -27,7 +27,29 @@ Nesses sistemas não precisa convidar ninguém: com o jogo aberto nos dois conso
 - Se a ligação demorar, a linha **Procurar outro console** do [menu do Fn](pt-Menu-do-Fn-durante-o-jogo) procura o outro console no cabo na hora.
 - Os sistemas que não são Game Boy usam o convite dos passos acima.
 
+## Os consoles novos
+
+> **Em teste.**
+
+| Console | Como se liga |
+|---|---|
+| Neo Geo Pocket e Neo Geo Pocket Color | pelo cabo link do portátil: cada um com o seu jogo, e a ligação começa sozinha quando o jogo entra no menu de ligação. Um preto e branco se liga com um Color |
+| WonderSwan e WonderSwan Color | o mesmo, pelo cabo do WonderSwan |
+| MSX, MSX2 e ColecoVision | pelo convite, os dois com o mesmo jogo; o jogo reabre para a partida e cada um joga com o seu controle (e o seu [mapa de botões](pt-Menu-do-Fn-durante-o-jogo)) |
+
+No MSX e no ColecoVision, os dois consoles também precisam ter as mesmas BIOS (ou nenhum dos dois ter) e as mesmas opções do emulador; senão aparece **BIOS diferentes** ou **Opções diferentes**. O Tamagotchi não se liga a outro console.
+
+## Convite com um jogo aberto
+
+O convite chega mesmo que o outro console esteja no meio de um jogo, qualquer que seja. O jogo dele pausa e a pergunta aparece por cima:
+
+![Convite por cima de um jogo](images/pt/ingame-link-invited.png)
+
+**Recusar** (com o foco; B também) continua o jogo. **Aceitar** fecha esse jogo, como pelo menu, e abre o jogo do convite. Se não houver um jogo que se ligue, aparece **Nenhum jogo para esta partida**.
+
 ## Pelo launcher
+
+No [menu do jogo](pt-Menu-do-jogo), **Jogar com outro console** aparece mesmo antes de o outro console ser achado: aí o Lume procura pelo cabo por até 25 segundos e convida sozinho quando o outro responde. No GA36, procure também no outro console, porque o GA36 não alimenta o cabo.
 
 ![Jogar com outro console no menu do jogo](images/pt/link-game-menu.png)
 
@@ -107,7 +129,8 @@ Alguns jogos de Game Boy Advance têm o modo de **um cartucho só**: um console 
 
 - Os dois consoles com a mesma versão do Lume.
 - Nos sistemas que não são Game Boy, o mesmo jogo nos dois, com o mesmo emulador.
-- Sega CD, 32X e PlayStation estão com a partida **pausada**: o console que hospeda ainda não chega à velocidade cheia, então a opção não aparece nesses jogos.
+- Sega CD e PlayStation estão com a partida **pausada**: o console que hospeda ainda não chega à velocidade cheia, então a opção não aparece nesses jogos.
+- Um jogo LÖVE que tenha partida em rede usa o mesmo convite.
 - Se você escolheu para um jogo um emulador que não faz partida, a partida usa o emulador do sistema; jogando sozinho, vale a sua escolha.
 
 Se o seu progresso estragar, volte o save pelas [cópias do save](pt-Save-states-e-copias-do-save).

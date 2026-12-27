@@ -2,7 +2,7 @@
 
 Há dois tipos de save:
 
-- **O save do jogo** é o que o próprio jogo grava (a bateria do cartucho, o cartão de memória). O Lume o grava no cartão ao fechar o jogo, e ele passa de um console para o outro.
+- **O save do jogo** é o que o próprio jogo grava (a bateria do cartucho, o cartão de memória). O Lume o grava no cartão ao fechar o jogo e também durante o jogo, poucos segundos depois de ele mudar, para a bateria que acaba não levar o progresso (em teste). Ele passa de um console para o outro.
 - **O save state** é uma foto do momento do jogo, que o emulador grava e carrega a qualquer hora, num **slot**. Um save state só funciona no emulador que o gravou e pode não passar entre o GA36 e o R36S.
 
 ## A lista de save states

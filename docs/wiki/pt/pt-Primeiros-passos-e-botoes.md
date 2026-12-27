@@ -81,6 +81,8 @@ Antes de suspender, o que falta gravar vai para o cartão: acabar a bateria com 
 
 Use a porta de carga do console. No R36S, carregue pela porta DC (a porta OTG é a do PC e de outro console). Com a **proteção da bateria** ligada (de fábrica), a carga para num nível escolhido para poupar a bateria; ver **Configurações → Energia**.
 
+Com um jogo aberto, qualquer que seja, quando a bateria chega ao nível de aviso (10%) aparece **Bateria fraca** no canto, por uns segundos, sem parar o jogo (em teste).
+
 ## Controle externo
 
 Um controle USB ou Bluetooth com botão central (o botão Xbox, o Home, o PS) usa esse botão como o Fn dele: tocar abre o menu, segurar mostra a dica, central + Start encerra o jogo, e os outros atalhos valem do mesmo jeito. Cada controle conectado é o próximo jogador.

@@ -2,7 +2,7 @@
 
 There are two kinds of save:
 
-- **The game save** is what the game itself writes (the cartridge battery, the memory card). Lume writes it to the card when the game closes, and it moves from one console to the other.
+- **The game save** is what the game itself writes (the cartridge battery, the memory card). Lume writes it to the card when the game closes and also during the game, a few seconds after it changes, so that a battery running out does not take the progress (being tested). It moves from one console to the other.
 - **A save state** is a snapshot of the moment in the game, which the emulator saves and loads at any time, in a **slot**. A save state only works in the emulator that saved it and may not move between the GA36 and the R36S.
 
 ## The save state list
