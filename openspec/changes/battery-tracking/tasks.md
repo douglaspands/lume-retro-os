@@ -34,7 +34,8 @@ madrugada).
 | 7.4 | 7.1 | R36S, GA36, USUARIO | PR | — | 9 |
 | 7.5 | 2.3, 3.2 | — | PR | — | 8 |
 | 8.1 | 2.3, 3.2 | R36S, GA36, USUARIO | PR | — | 9 |
-| 5.1 | 4.1, 6.9, 6.12, 7.1, 7.2, 7.3, 7.4, 7.5, 8.1 | — | PR | — | 10 |
+| 8.2 | 2.3 | R36S, GA36 | PR | — | 9 |
+| 5.1 | 4.1, 6.9, 6.12, 7.1, 7.2, 7.3, 7.4, 7.5, 8.1, 8.2 | — | PR | — | 10 |
 
 Modelos: a princípio tudo pela sessão principal. Onda de subagentes aprovada pelo usuário em
 2026-12-14, cada um na sua worktree (`out/worktrees/<nó>`), enquanto o R36S descarregava:
@@ -135,6 +136,7 @@ Pedido do usuário (2026-12-14): todos os testes de bateria nesta change. Os ite
 ## 8. Núcleos ociosos (movida da `lume-gpu` 5.17 em 2026-12-19, porque só daria energia)
 
 - [ ] 8.1 Desligar os núcleos que o jogo não usa (hotplug), por um campo novo dos perfis do `lume-powerctl`, aplicado ao entrar no jogo e desfeito ao sair. Já medido na `lume-gpu` 5.17: a folga térmica não falta em nenhum console; no R36S os núcleos parados já dormem sozinhos no estado mais fundo; no GA36 não há cpuidle, e só o hotplug serve. Só entra com um A/B de energia na bateria que mostre ganho. Verificação: testes do `lume-powerctl` (aplica, desfaz, perfil sem o campo igual a antes); no aparelho, os núcleos voltam ao sair do jogo, e a corrente média com e sem, na bateria.
+- [ ] 8.2 CPU com o console parado no menu. Primeira medição do `tests/device/integration_check.py` num console (2026-12-27, no cabo, clock no mínimo): 3,8% de um núcleo no GA36 e 4,6% no R36S, para um limite de 3%. Não há um gasto dominante; em 60 s no GA36: troca de clock (`sugov`) 830 ms, `lume-ui` 570 ms, `usb-gadget` 550 ms (com o cabo) e `lume-logd` 400 ms. Medir de novo sem o cabo (o relatório sai pelo Wi-Fi ou pelo log), comparar a corrente da bateria e só então decidir entre reduzir as voltas e corrigir o limite do teste. Verificação: o teste passa nos dois consoles, com o motivo do limite anotado.
 
 ## 5. Fechamento
 

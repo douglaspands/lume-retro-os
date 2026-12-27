@@ -129,6 +129,14 @@ parar: 575 mil instruções por quadro. O `0003-lume-speed.patch` faz três cois
 programas aleatórios deixam os mesmos registradores, flags, ciclos e memória; e um programa inteiro, comparado com o
 interpretador original, tem estado, imagem e som iguais em todos os quadros conferidos.
 
+**O aparelho dormindo.** Uns 30 s depois do último botão (a contar do fim das telas de abertura), o programa apaga
+a tela, pede o sono profundo e espera num `WFI`: no aparelho, o processador fica sem energia até um botão ou o
+alarme do calendário. O core original ignorava o pedido e repetia a espera a toda velocidade, sempre lendo e
+escrevendo registradores, o caso em que o item 3 não ajuda: 3,8 de 60 quadros por segundo nos dois consoles. Agora, no
+`WFI`, só o calendário anda. O `same_machine.rs` com `QUIET=600-9000` dá, antes e depois da mudança, o mesmo quadro
+em que dorme, o mesmo em que acorda pelo botão e as mesmas imagens depois. O alarme não tocou nesses 2,5 minutos, e
+o código dele não mudou.
+
 **Frequência da tela: 60 Hz.** Nenhuma fonte pública a informa. O programa configura o controlador da tela com
 `B1h: 08 3B 3B`, o valor de fábrica de um [ST7735S][st7735s] para 132x132, e a fórmula do manual dá 850 kHz /
 (56 x 252) = 60,2 Hz. Que o chip seja dessa família é dedução pelos comandos, não leitura da peça.
