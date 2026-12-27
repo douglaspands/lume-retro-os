@@ -1537,4 +1537,89 @@ Menor contraste dos textos do painel: 6,29 em `lume` e `lume-marcas`, 7,19 no Ma
 | Aprovação do usuário | **pendente** |
 | :--- | :--- |
 
+## Cores da tela (change `launcher-adjustments`, tarefa 23.2, D14)
+
+Pedido do usuário (2026-12-27): ajustes de cor na tela de configurações da tela, com predefinições de mais e de menos cor e um padrão, valendo para os menus e para os jogos; nomes "legais, tipo: vívido, filme", e o padrão com esse nome mesmo.
+
+### Fluxo
+
+1. **Configurações > Tela** ganha a linha **Cores**, a última, com a escolha atual à direita. As linhas que já existiam não mudam de lugar. A ou ▶ abre.
+2. **Cores** abre no próprio painel, como "Todos os pacotes" no Sobre: a imagem de exemplo em cima e as predefinições embaixo. ▲▼ (ou ◀▶) passam por elas e **a tela inteira muda na hora**. A nota diz o que cada uma faz. B volta à linha Cores.
+3. **Personalizado**, com A, abre os ajustes, com a mesma imagem no mesmo lugar: Saturação, Contraste e Temperatura, uma linha com barra cada, de −10 a +10, com o zero (a imagem de fábrica) no meio. ◀▶ mudam, B volta à lista.
+4. **Voltar ao padrão**, a última linha de Personalizado: zera os três ajustes, escolhe Padrão e volta à lista com o foco nele. Sem confirmação.
+
+**B mantém a escolha**, como nas outras telas das Configurações: o valor vale e é gravado na hora. Uma diferença do launcher de hoje: em Idioma e Tema, ▲▼ só movem o foco e A escolhe; aqui o foco já escolhe, para a cor aparecer enquanto se passa pela lista.
+
+### Predefinições
+
+Passos de saturação (10% cada), contraste (3% cada, em torno do cinza médio) e temperatura (+ quente, − fria). São valores de partida, vistos só no PC; os finais saem na 23.5, nos dois consoles.
+
+| pt | en | es | id | Sat. | Contr. | Temp. | O que faz |
+| :--- | :--- | :--- | :--- | ---: | ---: | ---: | :--- |
+| Padrão | Default | Predeterminado | `std` | 0 | 0 | 0 | a imagem da tela, sem ajuste (nada é escrito no hardware) |
+| Vívido | Vivid | Vívido | `vivid` | +5 | +2 | 0 | mais cor e mais contraste |
+| Filme | Film | Cine | `film` | −2 | +2 | +5 | tons quentes, como no cinema |
+| Aquarela | Watercolor | Acuarela | `water` | −5 | −4 | 0 | menos cor e menos contraste |
+| Gelo | Ice | Hielo | `ice` | 0 | 0 | −6 | tons frios, mais azulados |
+| Noir | Noir | Noir | `noir` | −10 | +3 | 0 | preto e branco |
+| Personalizado | Custom | Personalizado | `custom` | livre | livre | livre | os ajustes do jogador; começa em zero |
+
+Matriz de cada uma, sobre os valores de 0 a 1 como chegam ao painel (linhas R, G e B; o último número é a constante somada):
+
+| id | R | G | B |
+| :--- | :--- | :--- | :--- |
+| `vivid` | 1,432 −0,311 −0,060 −0,030 | −0,158 1,279 −0,060 −0,030 | −0,158 −0,311 1,530 −0,030 |
+| `film` | 0,911 0,124 0,024 −0,030 | 0,060 0,914 0,023 −0,028 | 0,051 0,100 0,698 −0,024 |
+| `water` | 0,572 0,258 0,050 0,060 | 0,132 0,698 0,050 0,060 | 0,132 0,258 0,490 0,060 |
+| `ice` | 0,760 0 0 0 | 0 0,880 0 0 | 0 0 1 0 |
+| `noir` | 0,326 0,640 0,124 −0,045 | igual | igual |
+
+A conta está em `matrix()`, no `src/colors.js`: saturação em torno da luma BT.601, depois contraste, depois temperatura. A temperatura só baixa canais, então o branco não estoura, mas a tela escurece um pouco no Filme e no Gelo.
+
+### Se um console não fizer um dos ajustes
+
+Cada ajuste é uma linha de `ADJ` no `src/colors.js`; ao sair uma, as outras só sobem.
+
+- **Contraste precisa da constante.** A propriedade `CTM` do DRM (`struct drm_color_ctm`) é 3x3, sem lugar para ela; só com a matriz, "contraste" viraria brilho. A decidir na 23.1. Sem ele, todas as predefinições continuam diferentes entre si.
+- **Temperatura é um ganho por canal.** O D14 lista no BCSH do R36S brilho, contraste, saturação e matiz, sem ganho por canal: também a conferir na 23.1. Sem ela, saem a linha, o Gelo e o Filme.
+
+### Como abrir
+
+`index.html?res=640x480&tema=lume&idioma=pt-BR&hora=14:35` mais:
+
+| Estado | Parâmetro |
+| :--- | :--- |
+| Linha Cores em foco, no painel Tela | `&tela=cores` |
+| Lista de predefinições | `&tela=cores-lista` (`&cores=vivid` põe o foco e a cor) |
+| Personalizado, foco na saturação, no contraste, na temperatura ou em Voltar ao padrão | `&tela=cores-ajuste`, `cores-ajuste-con`, `cores-ajuste-temp`, `cores-ajuste-volta` |
+| Valores de Personalizado | `&ajuste=3,-2,4` (saturação, contraste, temperatura) |
+| Qualquer outra tela com uma cor | `&cores=<id>`, também na `jogo.html` (por exemplo `jogo.html?tela=menu&cores=film`) |
+
+O filtro do protótipo é uma matriz SVG sobre o `#stage`. A imagem de exemplo é um desenho próprio: três tons de pele, céu em degradê, cores fortes, oito cinzas e a faixa de matizes.
+
+### Régua a 640x480 (2026-12-27)
+
+Google Chrome headless pelo protocolo DevTools (script de apoio fora do git), retângulos do DOM relativos ao `#stage`, na escala 1: 13 estados × 4 temas × 3 idiomas = 156 telas. Nenhum erro de script, nenhuma linha quebrada, nada fora do painel nem do rodapé. As imagens do tema Lume foram conferidas a olho nos três idiomas. Valores em px, com x 298,5 e largura 311,1 em todos.
+
+| Elemento | y | altura | Observação |
+| :--- | ---: | ---: | :--- |
+| Linha "Cores", no painel Tela | 138 | 25,8 | passo 28,2; a nota em 171, "Vale no launcher, nos jogos e nos menus." só com o foco na linha |
+| Título ("Cores", "Personalizado") | 53,7 | 22,1 | 19,2 px |
+| Imagem de exemplo | 81,6 | 94 | cena 66, cinzas 14, matizes 14; canto 4 px; mesmo lugar nas duas telas |
+| Predefinições, 7 linhas | 178,8 a 348 | 25,8 | passo 28,2; ✓ na escolhida |
+| Nota da predefinição | 381 | 19 | uma linha nos três idiomas; termina em 400, e a área útil do painel em 423,5 |
+| Saturação, Contraste, Temperatura | 178,8; 221,3; 263,9 | 25,8 | valor à direita: "+3", "−2", "Quente 4", "Fria 4" |
+| Barra de cada ajuste | 207; 249,5; 292,1 | 8,8 | cresce do meio, com uma marca de 2 px no zero |
+| "Voltar ao padrão" | 306,5 | 25,8 | nota em 339,5 |
+
+### Perguntas para o usuário
+
+1. **Os nomes e o conjunto:** Vívido, Filme, Aquarela, Gelo e Noir servem? Algum sai? Recomendo os cinco: no PC, cada um se distingue dos outros.
+2. **Passar pela lista já escolhe, e B mantém.** Ou A escolhe e B volta à cor de antes? Recomendo **como está**: fica o que se vê, sem apertar mais nada.
+3. **"Voltar ao padrão" zera os ajustes sem perguntar.** Ou pede confirmação? Recomendo **sem confirmação**: são só três valores.
+4. **Personalizado começa em zero.** Ou a partir da última predefinição escolhida? Recomendo **zero**: o meio da barra é sempre a imagem de fábrica.
+
+| Aprovação do usuário | **pendente** |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)
