@@ -2382,6 +2382,91 @@ fn wait_menu(e: &Env, want: impl Fn(&str) -> bool) -> String {
     }
 }
 
+/// A MSX game `rom` of the bluemsx core that runs until `exit` exists, its catalog and the table of
+/// the image, which gives the key Z to the button X of the bytes "abc".
+fn keys_game(e: &Env, rom: &str) -> Vec<(&'static str, String)> {
+    let d = e.dir.display().to_string();
+    let game = format!("echo $$ > \"{d}/game\"; while [ ! -f \"{d}/exit\" ]; do sleep 0.05; done");
+    e.step(1, 64, &format!("kind=game\nsystem=msx\nrunner=retroarch\ncore=bluemsx_lto_lume\nquit=sigterm\ntimeout=1\npath={rom}\n\
+                             {RA_ACTIONS}arg=/bin/sh\narg=-c\narg={game}\narg={d}/{rom}\n"));
+    e.step(2, 0, "");
+    fs::write(e.dir.join("systems.json"), r#"{"schema":3,"cores":{},"systems":[{"id":"msx","name":"MSX","abbr":"MSX","extensions":["rom","zip","7z"],
+        "core":"bluemsx_lto_lume","key_map":"msx"}]}"#).unwrap();
+    fs::create_dir_all(e.dir.join("share")).unwrap();
+    fs::write(e.dir.join("share/bluemsx-keys.txt"), "[sha1:a9993e364706816aba3e25717850c26c9cd0d89d]\nx = z\n").unwrap();
+    vec![("LUME_CATALOG", format!("{d}/systems.json")), ("LUME_SHARE", format!("{d}/share")), ("LUME_RA_CFG", format!("{d}/ra.cfg"))]
+}
+
+#[test]
+fn a_key_is_changed_from_the_menu_and_saved_for_the_game_in_its_zip() {
+    let e = setup("keys", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let env = keys_game(&e, "Any Name.zip");
+    fs::write(e.dir.join("Any Name.zip"), lume_core::zipnames::one("game.rom", b"abc", true)).unwrap();
+    fake_lume_menu(&e, "ok");
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut run = spawn_logged_with(&e, ra.port, &env);
+    let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    d.send("fn_tap");
+    assert_eq!(wait_menu(&e, |l| l.starts_with("menu ")), "menu Any Name|End game|Reset|Controls|0");
+    for n in ["down", "down", "a"] {
+        d.send(&format!("nav {n}"));
+    }
+    let list = wait_menu(&e, |l| l.starts_with("keys list "));
+    assert!(list.contains("|X\tZ\t|") && list.contains("|Y\tN\t|"), "the table of the image, by the bytes in the zip: {list}");
+    let user = e.dir.join("storage/system/lume/keys/352441c2-3.keys");
+    assert!(!user.exists());
+    // Y gets the key at the right of N, with the game stopped under the menu
+    for n in ["down", "down", "down", "a", "right", "a"] {
+        d.send(&format!("nav {n}"));
+    }
+    wait_menu(&e, |l| l.contains("|Y\tM\tc|"));
+    assert_eq!(fs::read_to_string(&user).unwrap(), "y = m\n");
+    assert_eq!(proc_state(pid), 'T');
+    // X takes the change away; the card refuses the next one: told, and nothing changes
+    d.send("nav x");
+    wait_menu(&e, |l| l.contains("|Y\tN\t|"));
+    assert!(!user.exists());
+    fs::create_dir_all(user.join("in the way")).unwrap();
+    for n in ["a", "right", "a"] {
+        d.send(&format!("nav {n}"));
+    }
+    wait_menu(&e, |l| l.starts_with("menu Could not save\t\t"));
+    d.send("nav a");
+    wait_menu(&e, |l| l.contains("|Y\tN\t|"));
+    // back one level at a time, to the game
+    d.send("nav b");
+    assert_eq!(wait_menu(&e, |l| l.starts_with("menu Any")), "menu Any Name|End game|Reset|Controls|2");
+    d.send("nav b");
+    wait_menu(&e, |l| l == "menu -");
+    std::thread::sleep(Duration::from_millis(100));
+    assert_ne!(proc_state(pid), 'T', "the game goes on");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+#[test]
+fn a_game_whose_choice_would_be_lost_has_no_controls_line() {
+    // the core gives a .7z the code of the game inside it, which is not known here
+    let e = setup("keys-7z", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let env = keys_game(&e, "a.7z");
+    fs::write(e.dir.join("a.7z"), b"abc").unwrap();
+    fake_lume_menu(&e, "ok");
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut run = spawn_logged_with(&e, ra.port, &env);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    d.send("fn_tap");
+    assert_eq!(wait_menu(&e, |l| l.starts_with("menu ")), "menu a|End game|Reset|0");
+    d.send("nav b");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
 #[test]
 fn a_gba_game_calls_the_other_console_and_hosts_in_place() {
     use lume_core::link::{Reason, Request};

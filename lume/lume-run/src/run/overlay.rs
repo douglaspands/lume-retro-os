@@ -117,9 +117,9 @@ impl Run {
     /// The menu's state on the screen: to lume-menu when it draws, else RetroArch's widget.
     pub(crate) fn draw_menu(&self, ov: &mut Overlay) {
         if ov.menu_drawn {
-            let t = ov.menu.draw_text();
+            let t = ov.menu.command();
             // the menu closes through close_sysmenu
-            if t.is_empty() || ov.server.as_mut().is_some_and(|s| s.send(&format!("menu {t}"))) {
+            if t.is_empty() || ov.server.as_mut().is_some_and(|s| s.send(&t)) {
                 return;
             }
             self.server_ended(ov, "lume-menu gone: the menu falls back to RetroArch's widget");

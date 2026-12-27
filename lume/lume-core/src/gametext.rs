@@ -99,6 +99,30 @@ pub enum Text {
     /// words of the launcher's warning and of lume-power's message
     LowBattery,
     ConnectCharger,
+    /// the Controls screens (msx-core 5.3, the prototype's `ks_*`): the line of the menu and the
+    /// title, the scope at its right, the title of the choice (the button in `app`), a way of the
+    /// right stick, a joystick button and an arrow key (`app`), and the names of the keys
+    KeysTitle,
+    KeysScope,
+    KeysFor,
+    KeysStick,
+    KeysButton,
+    KeysBoth,
+    KeysNone,
+    KeysSpace,
+    KeysArrow,
+    /// the hint of X, the last row, its confirmation and the hints of the arrows and of A
+    KeysDefault,
+    KeysReset,
+    KeysAskT,
+    KeysAskX,
+    KeysMove,
+    KeysChange,
+    /// a change that the card did not take, and a game whose file could not be read
+    KeysFullX,
+    KeysFailX,
+    KeysGameT,
+    KeysGameX,
 }
 
 /// The display name of a runner for "<App> menu" and "<App> is not responding".
@@ -188,6 +212,25 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             TheConsole => "console",
             LowBattery => return format!("Bateria fraca {app}%"),
             ConnectCharger => "Ligue o carregador",
+            KeysTitle => "Controles",
+            KeysScope => "Só neste jogo",
+            KeysFor => return format!("Tecla do {app}"),
+            KeysStick => return format!("Analógico direito {app}"),
+            KeysButton => return format!("Botão {app}"),
+            KeysBoth => "Botão 1 + espaço",
+            KeysNone => "Nenhuma",
+            KeysSpace => "Espaço",
+            KeysArrow => return format!("Seta {app}"),
+            KeysDefault => "Padrão",
+            KeysReset => "Voltar ao padrão",
+            KeysAskT => "Voltar ao padrão?",
+            KeysAskX => "As trocas feitas neste jogo serão desfeitas.",
+            KeysMove => "Navegar",
+            KeysChange => "Alterar",
+            KeysFullX => "Não há espaço para a troca. A tecla fica como estava.",
+            KeysFailX => "O cartão não aceitou a troca. A tecla fica como estava.",
+            KeysGameT => "Não foi possível ler o jogo",
+            KeysGameX => "Os controles são guardados por jogo, e o arquivo dele não pôde ser lido.",
         },
         "es" => match t {
             BackToGame => "Volver al juego",
@@ -259,6 +302,25 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             TheConsole => "consola",
             LowBattery => return format!("Batería baja {app}%"),
             ConnectCharger => "Conecte el cargador",
+            KeysTitle => "Controles",
+            KeysScope => "Solo en este juego",
+            KeysFor => return format!("Tecla de {app}"),
+            KeysStick => return format!("Stick derecho {app}"),
+            KeysButton => return format!("Botón {app}"),
+            KeysBoth => "Botón 1 + espacio",
+            KeysNone => "Ninguna",
+            KeysSpace => "Espacio",
+            KeysArrow => return format!("Flecha {app}"),
+            KeysDefault => "Predet.",
+            KeysReset => "Restablecer controles",
+            KeysAskT => "¿Restablecer controles?",
+            KeysAskX => "Se desharán los cambios hechos en este juego.",
+            KeysMove => "Navegar",
+            KeysChange => "Cambiar",
+            KeysFullX => "No hay espacio para el cambio. La tecla queda como estaba.",
+            KeysFailX => "La tarjeta no aceptó el cambio. La tecla queda como estaba.",
+            KeysGameT => "No se pudo leer el juego",
+            KeysGameX => "Los controles se guardan por juego, y no se pudo leer su archivo.",
         },
         _ => match t {
             BackToGame => "Back to game",
@@ -330,6 +392,25 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             TheConsole => "console",
             LowBattery => return format!("Low battery {app}%"),
             ConnectCharger => "Connect the charger",
+            KeysTitle => "Controls",
+            KeysScope => "This game only",
+            KeysFor => return format!("Key for {app}"),
+            KeysStick => return format!("Right stick {app}"),
+            KeysButton => return format!("Button {app}"),
+            KeysBoth => "Button 1 + space",
+            KeysNone => "None",
+            KeysSpace => "Space",
+            KeysArrow => return format!("Arrow {app}"),
+            KeysDefault => "Default",
+            KeysReset => "Back to default",
+            KeysAskT => "Back to default?",
+            KeysAskX => "The changes made for this game will be undone.",
+            KeysMove => "Move",
+            KeysChange => "Change",
+            KeysFullX => "There is no room for the change. The key stays as it was.",
+            KeysFailX => "The card did not take the change. The key stays as it was.",
+            KeysGameT => "Could not read the game",
+            KeysGameX => "The controls are kept by game, and its file could not be read.",
         },
     };
     s.into()
@@ -354,7 +435,8 @@ mod tests {
                    CallOther, FindOther, Cancel, Ok, CallAgain, CallWaitT, CallWaitX, CallRefusedT, CallRefusedX,
                    CallBusyT, CallBusyX, CallNoModeT, CallNoModeX, CallBiosT, CallBiosX, CallOptionsT, CallOptionsX, CardFullT, CardFullX, CopyFailT, CopyFailX,
                    CallLostX, SearchT, SearchX, SearchNoPowerX, NotFoundT, NotFoundX, InvitedT, InvitedX, Accept, Decline, PlayingTogether,
-                   LowBattery, ConnectCharger];
+                   LowBattery, ConnectCharger, KeysTitle, KeysScope, KeysFor, KeysStick, KeysButton, KeysBoth, KeysNone, KeysSpace,
+                   KeysArrow, KeysDefault, KeysReset, KeysAskT, KeysAskX, KeysMove, KeysChange, KeysFullX, KeysFailX, KeysGameT, KeysGameX];
         for lang in crate::settings::LANGUAGES {
             for t in all {
                 let s = text(lang, t, "RetroArch");

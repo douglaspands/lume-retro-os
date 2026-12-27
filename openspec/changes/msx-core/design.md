@@ -287,6 +287,6 @@ deixa a pasta e os arquivos sem uso, sem afetar os outros sistemas.
 
 ## Open Questions
 
-- Se o `lume-run` consegue o código do conteúdo de um jogo num `.7z` sem custo na abertura; se não, o core
-  o escreve para o menu (5.3).
+- Jogo em `.7z`: o `lume-run` não consegue o código do conteúdo (não lê `.7z`), então a linha "Controles" não
+  aparece nesses jogos (5.3). Falta decidir se o core passa a escrever o código para o menu, o que pede um patch.
 - Os nomes dos três perfis nas opções do core: propostos em inglês, como as outras opções dos cores.

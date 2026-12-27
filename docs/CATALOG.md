@@ -99,6 +99,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `scan_depth` | inteiro de 0 a 8, **opcional** | quantos níveis de subpasta o indexador entra abaixo de `roms/<id>/` (0 = só a própria pasta); sem o campo, 8. Só o `ports` usa `0`: os `.sh` auxiliares de cada port e a pasta `PortMaster/` não viram jogos |
 | `screen_aspect` | texto `"L:A"` (1 a 100), **opcional** | formato da tela do console, usado para desenhar as imagens que o core grava no tamanho cru (a imagem do save state: 160x228 no Atari 2600); `"4:3"` nos consoles de TV (inclui o `n64`); sem o campo, a imagem mantém o formato do arquivo: portáteis (pixel quadrado, inclui o `psp`), `love`, `ports` e os sistemas de arcade (`arcade`, `cps1` a `cps3`, `neogeo`), porque um jogo vertical não cabe num 4:3 fixo e o arcade horizontal (320x224) fica perto de 4:3 |
 | `smooth` | `off`, `sharp` ou `soft`, **opcional** | o padrão de fábrica da suavização da imagem na ampliação para a tela (`picture-smoothing` D5); sem o campo, `off`. `off` deixa os pontos como estão, `sharp` (Nítido) mistura só a emenda entre dois pontos e `soft` (Suave) é o bilinear da GPU. Hoje `soft` em `ngp`, `ngpc` e `doom`; o `sharp` é só escolha do usuário, pelo custo na GPU (D7). A escolha do jogo vence a do console, que vence a do catálogo (campo `smooth` em `ROMS/system/lume/systems/<id>.toml` e `games/<id>.toml`). Um valor inválido recusa o catálogo |
+| `key_map` | `msx` ou `colecovision`, **opcional** | as teclas do sistema: liga a linha "Controles" do menu do Fn, a tecla de cada botão por jogo (`msx-core` 5.3; "Mapa de teclas por jogo", abaixo). Só `msx`, `msx2` (`msx`) e `colecovision` têm; sem o campo, o menu não tem a linha. Outro valor recusa o catálogo |
 
 Regras:
 
@@ -267,6 +268,12 @@ Nenhum arquivo é obrigatório; sem eles nada muda. Nos testes, `LUME_KEYS_DIR`,
   `.m3u` de um disco, é o do disco; com mais de um, 16 dígitos (FNV-1a dos códigos, na ordem).
   **O `.7z` difere:** o `lume-core` conta os bytes do pacote, e o core, os do jogo que o RetroArch extraiu. Um
   `.zip` cujo primeiro jogo tem uma extensão que o core abre e o sistema não lista também pode diferir.
+  A tela Controles usa sempre o código do core: escolhe o jogo do `.zip` pela lista de extensões **do core** e,
+  num `.7z`, não mostra a linha, porque não sabe o que há dentro e a escolha se perderia.
+- **Tela Controles** (menu do Fn, 5.3; `lume-core/src/keymap.rs` e `keyscreen.rs`): mostra a tecla que vale
+  para cada botão e grava só o arquivo do usuário (temporário, `fsync`, renomeação); sem nenhuma troca, o
+  arquivo sai. Não aparece numa partida: ali quem desenha o menu é o RetroArch, que não sabe desenhá-la. O
+  mapa escolhido antes vale na partida.
 - **Arquivo do usuário:** um `botão = tecla` por linha, só os trocados; `#` começa um comentário. Troque o
   arquivo por renomeação, para o core nunca ler um pela metade.
 - **Tabelas:** as mesmas linhas sob `[<código>]` ou `[sha1:<40 dígitos hexadecimais minúsculos>]`, mais

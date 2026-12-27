@@ -11,6 +11,9 @@
 //!        ◀▶ on "◀ Slot N ▶": the current slot changes, the list stays
 //! ```
 //!
+//! "Controls" (msx-core 5.3, only the systems with a map of keys) opens its own screens
+//! (lume_core::keyscreen) in place of the list; B goes back to it, a Fn tap closes everything.
+//!
 //! No "Back to game" and no "<App> menu" rows (user, 2026-12-01: the Fn tap already goes back
 //! to the game; the app's own menu stays on its chord, Fn+B). The list remembers its last
 //! item while the game runs: the next Fn tap opens on it (lume-run lives as long as the
@@ -24,6 +27,8 @@
 use crate::linkcall::{CallRow, Sheet};
 use lume_core::gametext::{text, Text};
 use lume_core::input::{HoldEntry, Nav};
+use lume_core::keymap::Layer;
+use lume_core::keyscreen::{Screen, Step, View};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
@@ -39,6 +44,8 @@ pub enum Item {
     Call,
     /// "Look for another console" on the direct cable (lume-link 5.4)
     Find,
+    /// the key of each button, for this game (msx-core 5.3)
+    Controls,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +56,9 @@ pub enum State {
     Confirm { item: Item, yes: bool },
     /// a sheet of the call to another console (lume-link 5.3, 5.4), in place of the list
     Sheet { sheet: Sheet, focus: usize },
+    /// the Controls screens, and the game whose file could not be read for them
+    Keys(View),
+    KeysUnread,
 }
 
 /// What lume-run does for the menu.
@@ -78,6 +88,10 @@ pub enum Effect {
     Find,
     /// Cancel (or B) on the search sheet
     FindCancel,
+    /// A on "Controls": the game is read, then [`Menu::show_keys`]
+    Keys,
+    /// a key changed: [`Menu::save_keys`] writes it
+    KeysSave,
     /// Accept on another console's invitation: this game closes for the invited one
     InviteAccept,
     /// Decline (or B, or the Fn tap) on it
@@ -103,6 +117,10 @@ pub struct Menu {
     /// the line of the call to another console (lume-link 5.3, 5.4); none for a game without a
     /// link mode, with no cable for one that does not link by cable, or in a match
     call_row: Option<CallRow>,
+    /// the game has a map of keys: the line "Controls", its open screens and the change to save
+    controls: bool,
+    keys: Option<Screen>,
+    unsaved: Option<Layer>,
     /// the other console as the sheets name it (its model)
     other: String,
     /// the game of another console's invitation
@@ -128,6 +146,9 @@ impl Menu {
             reserve: false,
             linked: false,
             call_row: None,
+            controls: false,
+            keys: None,
+            unsaved: None,
             other: String::new(),
             invited_to: String::new(),
             under: None,
@@ -157,6 +178,10 @@ impl Menu {
     pub fn set_reserve(&mut self, reserve: bool) {
         let before = self.items();
         self.reserve = reserve;
+        if reserve && matches!(self.state, State::Keys(_) | State::KeysUnread) {
+            // the widget cannot draw these screens
+            self.state = State::List { focus: 0 };
+        }
         if self.items() != before {
             if let State::List { .. } = self.state {
                 self.state = State::List { focus: 0 };
@@ -167,6 +192,39 @@ impl Menu {
     /// A match with another console (lume-link D8): Reset and Load state leave the list.
     pub fn set_linked(&mut self, linked: bool) {
         self.linked = linked;
+    }
+
+    /// Whether the game has the line "Controls".
+    pub fn set_controls(&mut self, controls: bool) {
+        self.controls = controls;
+    }
+
+    /// The list is open with the focus on "Controls".
+    pub fn on_controls(&self) -> bool {
+        self.focused_in_list() == Some(Item::Controls)
+    }
+
+    pub fn show_keys(&mut self, screen: Screen) {
+        self.keys = Some(screen);
+        self.state = State::Keys(View::List);
+    }
+
+    /// The game's file could not be read, so nothing could be saved for it: told, no screen.
+    pub fn show_keys_unread(&mut self) {
+        self.state = State::KeysUnread;
+    }
+
+    /// Writes the change of [`Effect::KeysSave`]; the screen says it when it fails.
+    pub fn save_keys(&mut self) -> std::io::Result<()> {
+        let (Some(s), Some(changes)) = (self.keys.as_mut(), self.unsaved.take()) else { return Ok(()) };
+        let (view, r) = s.save_now(changes);
+        self.state = State::Keys(view);
+        r
+    }
+
+    fn to_controls(&mut self) {
+        self.keys = None;
+        self.state = State::List { focus: self.items().iter().position(|i| *i == Item::Controls).unwrap_or(0) };
     }
 
     /// The line of the call (lume-link 5.3, 5.4) for the moment; the list keeps its focus on the
@@ -300,7 +358,8 @@ impl Menu {
     /// The order the user chose (2026-12-01, launcher-adjustments 12.4): End, Reset, then the
     /// save state items at the end in this order: Save state, Load state, ◀ Slot N ▶. In a
     /// match, without Reset and Load state. The line of the call (lume-link 5.3) comes after
-    /// Reset, before the save state items; never in a match nor in RetroArch's widget.
+    /// Reset, before the save state items; never in a match nor in RetroArch's widget. "Controls"
+    /// (msx-core 5.3) follows it, with the same limits: the widget cannot draw its screens.
     pub fn items(&self) -> Vec<Item> {
         if self.unresponsive {
             return vec![Item::End, Item::ForceClose];
@@ -314,6 +373,9 @@ impl Menu {
             Some(CallRow::Call(_)) => v.push(Item::Call),
             Some(CallRow::Find) => v.push(Item::Find),
             None => {}
+        }
+        if self.controls && !self.linked && !self.reserve {
+            v.push(Item::Controls);
         }
         if self.slot_row.is_some() && !self.reserve {
             v.push(Item::SaveState);
@@ -338,6 +400,7 @@ impl Menu {
             State::Confirm { item, .. } => Some(item),
             State::Sheet { sheet: Sheet::Search { .. } | Sheet::NotFound, .. } => Some(Item::Find),
             State::Sheet { .. } => Some(Item::Call),
+            State::Keys(_) | State::KeysUnread => Some(Item::Controls),
             State::Closed => None,
         }
     }
@@ -403,6 +466,8 @@ impl Menu {
                             // lume-run sends the call and puts its sheet up (show_sheet)
                             Item::Call => vec![Effect::Call],
                             Item::Find => vec![Effect::Find],
+                            // lume-run reads the game and puts the screen up (show_keys)
+                            Item::Controls => vec![Effect::Keys],
                             item @ (Item::Reset | Item::End) => {
                                 self.state = State::Confirm { item, yes: false };
                                 vec![]
@@ -412,7 +477,24 @@ impl Menu {
                     Nav::Left | Nav::Right if items[focus.min(last)] == Item::Slot => {
                         return vec![Effect::Slot(if n == Nav::Left { -1 } else { 1 })];
                     }
-                    Nav::Left | Nav::Right => {}
+                    Nav::Left | Nav::Right | Nav::X => {}
+                }
+                vec![]
+            }
+            State::Keys(view) => {
+                match self.keys.as_mut().map_or(Step::Leave, |s| s.nav(view, n)) {
+                    Step::Stay(v) => self.state = State::Keys(v),
+                    Step::Leave => self.to_controls(),
+                    Step::Save(changes) => {
+                        self.unsaved = Some(changes);
+                        return vec![Effect::KeysSave];
+                    }
+                }
+                vec![]
+            }
+            State::KeysUnread => {
+                if matches!(n, Nav::A | Nav::B) {
+                    self.to_controls();
                 }
                 vec![]
             }
@@ -424,7 +506,7 @@ impl Menu {
                 match n {
                     Nav::Up => self.state = State::Sheet { sheet, focus: focus.saturating_sub(1) },
                     Nav::Down => self.state = State::Sheet { sheet, focus: (focus + 1).min(last) },
-                    Nav::Left | Nav::Right => {}
+                    Nav::Left | Nav::Right | Nav::X => {}
                     Nav::A | Nav::B if sheet == Sheet::Invited => {
                         if n == Nav::A && focus == 0 {
                             self.under = None;
@@ -465,7 +547,7 @@ impl Menu {
                     self.state = State::Confirm { item, yes: false };
                     vec![]
                 }
-                Nav::Left | Nav::Right => vec![],
+                Nav::Left | Nav::Right | Nav::X => vec![],
                 Nav::A if yes => {
                     self.close_on(item);
                     vec![if item == Item::Reset { Effect::Reset } else { Effect::Quit }]
@@ -501,8 +583,18 @@ impl Menu {
                 return if other.is_empty() { label } else { format!("{label}\t{other}") };
             }
             Item::Find => Text::FindOther,
+            Item::Controls => Text::KeysTitle,
         };
         text(&self.lang, t, &self.app)
+    }
+
+    /// The command that lume-menu draws the state from; empty when closed.
+    pub fn command(&self) -> String {
+        match (self.state, &self.keys) {
+            (State::Closed, _) => String::new(),
+            (State::Keys(view), Some(s)) => s.command(view, &self.lang),
+            _ => format!("menu {}", self.draw_text()),
+        }
     }
 
     /// The argument of `LUME_MENU`: `title|item|...|focus`; empty when closed (hides it).
@@ -513,7 +605,12 @@ impl Menu {
             self.title.replace('|', "/").replace('\t', " ")
         };
         match self.state {
-            State::Closed => String::new(),
+            // the Controls screens have their own command
+            State::Closed | State::Keys(_) => String::new(),
+            State::KeysUnread => {
+                let t = |x| text(&self.lang, x, "");
+                format!("{}\t\t{}|{}|0", t(Text::KeysGameT), t(Text::KeysGameX), t(Text::Ok))
+            }
             State::List { focus } => {
                 // the time after a tab, drawn at the right by lume-menu; never in RetroArch's
                 // widget (the reserve) nor over "not responding"
@@ -968,6 +1065,91 @@ mod tests {
         m.set_reserve(false);
         m.unresponsive = true;
         assert_eq!(m.items(), [Item::End, Item::ForceClose]);
+    }
+
+    fn with_controls(d: &lume_core::testdir::TestDir) -> Menu {
+        let mut m = with_slots("en");
+        m.set_controls(true);
+        m.set_call_row(Some(CallRow::Call("GA36".into())));
+        m.tap();
+        for _ in 0..3 {
+            m.nav(Nav::Down);
+        }
+        assert_eq!(m.nav(Nav::A), [Effect::Keys]);
+        assert!(m.on_controls(), "the list stays until the game is read");
+        m.show_keys(lume_core::keyscreen::sample(lume_core::keymap::KeyMap::Msx, d));
+        m
+    }
+
+    #[test]
+    fn controls_comes_after_the_call_and_never_in_a_match_nor_in_the_widget() {
+        let mut m = with_slots("pt");
+        assert!(!m.items().contains(&Item::Controls), "only a game with a map of keys");
+        m.set_controls(true);
+        m.tap();
+        assert_eq!(m.draw_text(), "Alpha|Encerrar jogo|Reiniciar|Controles|Gravar estado|Carregar estado|◀ Slot 1 ▶\t28/11 21:40\tTrocar de slot|0");
+        m.set_call_row(Some(CallRow::Call("GA36".into())));
+        assert_eq!(m.items()[2..4], [Item::Call, Item::Controls]);
+        m.set_linked(true);
+        assert!(!m.items().contains(&Item::Controls));
+        m.set_linked(false);
+        m.set_reserve(true);
+        assert!(!m.items().contains(&Item::Controls));
+        m.set_reserve(false);
+        m.unresponsive = true;
+        assert!(!m.items().contains(&Item::Controls));
+    }
+
+    #[test]
+    fn the_controls_screens_go_back_one_level_and_fn_closes() {
+        let d = lume_core::testdir::TestDir::create("lume-menu-keys");
+        let mut m = with_controls(&d);
+        assert!(m.command().starts_with("keys list Controls\t"));
+        m.nav(Nav::A);
+        assert!(m.command().starts_with("keys board Key for A\t"));
+        m.nav(Nav::B);
+        assert_eq!(m.state, State::Keys(View::List));
+        m.nav(Nav::B);
+        assert_eq!(m.state, State::List { focus: 3 }, "on the line it came from");
+        // a change is written, then the list shows it
+        let mut m = with_controls(&d);
+        m.nav(Nav::A);
+        m.nav(Nav::Right);
+        assert_eq!(m.nav(Nav::A), [Effect::KeysSave]);
+        m.save_keys().unwrap();
+        assert!(m.command().contains("|A\tButton 1\tc|"));
+        assert_eq!(m.nav(Nav::X), [Effect::KeysSave]);
+        m.save_keys().unwrap();
+        assert!(m.command().contains("|A\tButton 1 + space\t|"));
+        // Fn from any screen: the game; the next one opens on the line
+        m.nav(Nav::A);
+        assert_eq!(m.tap(), [Effect::Close]);
+        assert_eq!(m.command(), "");
+        m.tap();
+        assert!(m.on_controls());
+        // an invitation over the screen, declined: the screen as it was
+        let mut m = with_controls(&d);
+        m.nav(Nav::A);
+        m.show_invited("GA36", "Beta");
+        assert_eq!(m.nav(Nav::B), [Effect::InviteRefuse]);
+        assert_eq!(m.state, State::Keys(View::Pick));
+        // lume-menu gone: the widget gets the short list
+        m.set_reserve(true);
+        assert_eq!(m.draw_text(), "Alpha|End game|Reset|0");
+    }
+
+    #[test]
+    fn a_game_that_cannot_be_read_has_no_screen() {
+        let mut m = with_slots("en");
+        m.set_controls(true);
+        m.tap();
+        m.nav(Nav::Down);
+        m.nav(Nav::Down);
+        m.nav(Nav::A);
+        m.show_keys_unread();
+        assert_eq!(m.command(), "menu Could not read the game\t\tThe controls are kept by game, and its file could not be read.|OK|0");
+        m.nav(Nav::A);
+        assert!(m.on_controls());
     }
 
     #[test]

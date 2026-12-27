@@ -19,6 +19,7 @@ mod bar;
 mod draw;
 mod drm;
 mod holder;
+mod keys;
 pub mod loading;
 mod note;
 mod serve;

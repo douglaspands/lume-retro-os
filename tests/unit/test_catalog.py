@@ -534,6 +534,20 @@ def test_smoothing_valid_absent_and_invalid():
         assert any(e.startswith("nes:") and "smooth" in e for e in errs), bad
 
 
+def test_key_map_only_on_the_bluemsx_systems():
+    # msx-core 5.3: the Controls line of the Lume menu; absent = no line
+    assert {s["id"]: s["key_map"] for s in CAT["systems"] if "key_map" in s} == {
+        "msx": "msx", "msx2": "msx", "colecovision": "colecovision"}
+    cat = copy.deepcopy(CAT)
+    nes = next(s for s in cat["systems"] if s["id"] == "nes")
+    nes["key_map"] = "msx"
+    assert catalog.validate(cat) == []
+    for bad in ("MSX", "", True, None, ["msx"], {}):
+        nes["key_map"] = bad
+        errs = catalog.validate(cat)
+        assert any(e.startswith("nes:") and "key_map" in e for e in errs), bad
+
+
 def test_validator_romset_must_be_null_or_text():
     bad = copy.deepcopy(CAT)
     next(s for s in bad["systems"] if s["id"] == "nes")["romset"] = ""

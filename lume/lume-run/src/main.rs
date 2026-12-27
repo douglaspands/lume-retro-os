@@ -248,6 +248,8 @@ struct Overlay {
     call_copied: bool,
     call_match: bool,
     search: Option<Instant>,
+    /// the Controls screen (msx-core 5.3); None: no line for this game
+    controls: Option<run::keys::Controls>,
     /// a native game called and closes to open again in the match: the invitation, its `link=`
     restart: Option<(u32, String)>,
     /// another console's invitation on the screen over this game, the last one shown, and the
@@ -564,6 +566,8 @@ impl Run {
         }
         let lang = lume_core::gametext::language(&lume_core::paths::card());
         let app = lume_core::gametext::app_name(&l.runner);
+        // what the menu offers for this game alone; a game opened as a match has neither
+        let catalog = if l.menu || self.link.is_some() { None } else { lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok() };
         let mut ov = Overlay {
             menu: menu::Menu::new(&lang, &app, &game_title(l), l.action("reset").is_some()),
             paused: None,
@@ -595,7 +599,8 @@ impl Run {
             restore: self.resume_slot.take().map(|(st, pic)| (Instant::now() + restore_wait(), st, pic)),
             auto_flag: linkrun::AutoFlag::new(want_grace()),
             match_power: linkrun::MatchPower::default(),
-            call_game: self.call_game_of(l),
+            call_game: catalog.as_ref().and_then(|c| self.call_game_of(c, l)),
+            controls: catalog.as_ref().and_then(|c| run::keys::Controls::of(c, l)),
             call: None,
             call_since: None,
             call_copied: false,
@@ -622,6 +627,7 @@ impl Run {
         self.link_rules_tick(&mut ov, child.pid);
         // a match (D8): no Reset and no Load state in the menu
         ov.menu.set_linked(self.link.is_some());
+        ov.menu.set_controls(ov.controls.is_some());
         // lume-menu now, so its buffers are made as soon as the game has a screen, before the
         // game fills the CMA (device-fixes 9.14); idle on its stdin after that
         if self.menu_bin().is_some() {
@@ -656,6 +662,7 @@ impl Run {
                 ov.invite_look = false;
                 self.invited_look(&mut ov, l, child.pid, input.as_ref().map(|i| i.as_raw_fd()));
             }
+            self.keys_look(&mut ov);
             let mut fds = vec![child.pidfd.as_raw_fd(), self.sig.as_raw_fd()];
             if let Some(i) = &input {
                 fds.push(i.as_raw_fd());
@@ -688,6 +695,10 @@ impl Run {
             }
             if let Some(q) = quit_pending {
                 wake = Some(wake.map_or(q, |w| w.min(q)));
+            }
+            if ov.controls.as_ref().is_some_and(|c| c.reading()) {
+                let k = Instant::now() + run::keys::LOOK_EVERY;
+                wake = Some(wake.map_or(k, |w| w.min(k)));
             }
             // the battery, every 30 s (the low battery notice)
             let lb = ov.lowbat.wake();
@@ -1146,6 +1157,8 @@ impl Run {
             // the call to another console (lume-link 5.3, 5.4); the caller redraws the menu
             Effect::Call => self.call_start(ov, pid),
             Effect::CallCancel => self.call_cancel(ov),
+            Effect::Keys => self.keys_open(ov),
+            Effect::KeysSave => self.keys_save(ov),
             Effect::Find => self.find_start(ov, pid),
             Effect::InviteRefuse => self.invited_refuse(ov),
             Effect::InviteAccept => {
