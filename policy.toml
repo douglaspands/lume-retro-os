@@ -113,6 +113,11 @@ ask = [
 # (rascunho do projeto, fora do git); a ./.cache/ do build continua perguntando.
 rm_free = ["cache"]
 
+# Pastas de rascunho onde gravar a saída com `>` não pergunta (pedido do usuário, 2026-12-27, para os
+# testes da noite): todo alvo precisa ficar dentro delas (`..` e links resolvidos). A segunda é o
+# rascunho das worktrees, quando o guardrail em vigor é o da pasta principal.
+redirect_free = ["cache", "out/worktrees/*/*/cache"]
+
 # Wrappers que ocultam o comando real (sempre ask forte)
 wrappers = ["env", "xargs", "sh", "bash", "zsh", "nohup", "timeout", "nice", "exec", "eval", "command", "busybox"]
 

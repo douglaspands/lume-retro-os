@@ -584,6 +584,25 @@ def rm_in_scratch(seg: list[str], policy: dict[str, Any], cwd: Path | None) -> b
     return True
 
 
+def redirects_in_scratch(tokens: list[str], policy: dict[str, Any], cwd: Path | None) -> bool:
+    """True when no output redirection writes outside the scratch folders of
+    commands.redirect_free (globs relative to the workspace root). Only a plain `>` or `>>` with a
+    literal target counts; anything else keeps the usual ask."""
+    found = [i for i, t in enumerate(tokens) if is_operator(t) and ">" in t]
+    if not found:
+        return True
+    globs = policy.get("commands", {}).get("redirect_free", [])
+    bases = [d.resolve() for g in globs for d in WORKSPACE_ROOT.glob(g) if d.is_dir()]
+    for i in found:
+        target = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if tokens[i] not in (">", ">>") or not target or is_operator(target) or re.search(r"[$`*?\[{]", target):
+            return False
+        p = resolve_path(target, cwd)
+        if not any(p != b and is_within(p, b) for b in bases):
+            return False
+    return True
+
+
 def btrfs_path(policy: dict[str, Any]) -> Path:
     raw = policy.get("storage", {}).get("btrfs_nocow", {}).get("path", "~/data")
     return Path(os.path.expanduser(raw)).resolve()
@@ -1094,7 +1113,7 @@ def evaluate_shell_command(
             "`ctx recipe run ... --yes` executa etapas que o guardrail não aprovou sozinho (ask/defer) e requer "
             "confirmação do usuário.",
         )
-    if any(is_operator(t) and ">" in t for t in tokens):
+    if not redirects_in_scratch(tokens, policy, cwd):
         return "ask", "Redirecionamento de saída (>) escreve arquivos e requer confirmação do usuário."
     if "--privileged" in tokens:
         return "ask", "Containers com --privileged requerem confirmação do usuário."
