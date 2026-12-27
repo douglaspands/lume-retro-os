@@ -3,13 +3,19 @@
  * keep_test CORE.so: a frontend that opens the core with a program written here (no ROM of
  * anybody): it counts the seconds of its own clock in memory and copies the buttons. The clock of
  * the console is the time() of this file. KEEP_QUICK=1: without the long absences. */
+#define _GNU_SOURCE
 #include <dlfcn.h>
+#include <fcntl.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -60,15 +66,24 @@ struct core {
 	bool (*serialize)(void *, size_t), (*unserialize)(const void *, size_t);
 	void *(*mem)(unsigned);
 	size_t (*mem_size)(unsigned);
+	int64_t (*live)(int64_t);
 };
+
+static char dir[] = "/tmp/keep_test.XXXXXX";
 
 static bool env(unsigned cmd, void *data)
 {
 	if (cmd == RETRO_ENVIRONMENT_GET_VARIABLE) {
 		struct retro_variable *v = data;
-		if (strcmp(v->key, "tamalibretro_clock") || !clock_option)
+		if (strcmp(v->key, "tama_keep_time") || !clock_option)
 			return false;
 		v->value = clock_option;
+		return true;
+	}
+	if (cmd == RETRO_ENVIRONMENT_SET_PIXEL_FORMAT)
+		return true;
+	if (cmd == RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY) {
+		*(const char **)data = dir;
 		return true;
 	}
 	if (cmd == RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE) {
@@ -105,7 +120,7 @@ static void make_rom(void)
 	static const uint16_t start[] = {
 		0xE0F, 0xFE0, 0xE00, 0xFF0,        /* SP = 0xF0 */
 		0xE0F, 0xE80, 0xB10, 0xE68, 0xF48, /* the 1 Hz interrupt on */
-		0xB40, 0xEC2, 0xF88, 0xFF8, 0x019, /* loop: M8 = the buttons; HALT */
+		0xB40, 0xEC2, 0xF88, 0xFFB, 0x019, /* loop: M8 = the buttons, with no rest */
 	};
 	static const uint16_t tick[] = {
 		0xFC0, 0xE0F, 0xE90, 0x800, 0xEC3, /* the interrupt is seen */
@@ -126,9 +141,44 @@ static void make_rom(void)
 static const char *path;
 static struct core c;
 
+/* the files of the pet */
+static const char *in_dir(const char *name)
+{
+	static char full[4][256];
+	static int n;
+
+	n = (n + 1) % 4;
+	snprintf(full[n], sizeof(full[n]), "%s/%s", dir, name);
+	return full[n];
+}
+static size_t get(const char *name, void *out, size_t max)
+{
+	FILE *f = fopen(in_dir(name), "rb");
+	size_t n;
+
+	if (!f)
+		return 0;
+	n = fread(out, 1, max, f);
+	fclose(f);
+	return n;
+}
+static void put(const char *name, const void *data, size_t n)
+{
+	FILE *f = fopen(in_dir(name), "wb");
+
+	fwrite(data, 1, n, f);
+	fclose(f);
+}
+static const char *content = "pet.b";
+
 static void open_core(const uint8_t *save, size_t save_size, const uint8_t *rom_data, size_t rom_size)
 {
-	struct retro_game_info info = { "pet.b", rom_data, rom_size, NULL };
+	struct retro_game_info info = { content, rom_data, rom_size, NULL };
+
+	if (save)
+		put("pet.tama", save, save_size);
+	else
+		unlink(in_dir("pet.tama"));
 
 	c.so = dlopen(path, RTLD_NOW | RTLD_LOCAL);
 	if (!c.so) {
@@ -141,21 +191,20 @@ static void open_core(const uint8_t *save, size_t save_size, const uint8_t *rom_
 	SYM(set_batch, "set_audio_sample_batch"); SYM(set_poll, "set_input_poll"); SYM(set_state, "set_input_state");
 	SYM(load, "load_game"); SYM(state_size, "serialize_size"); SYM(serialize, "serialize");
 	SYM(unserialize, "unserialize"); SYM(mem, "get_memory_data"); SYM(mem_size, "get_memory_size");
+	SYM(live, "tama_live");
 	c.set_env(env); c.set_video(video); c.set_audio(sample); c.set_batch(batch); c.set_poll(poll); c.set_state(state);
 	c.init();
 	if (!c.load(&info)) {
 		printf("FAIL the program does not open\n");
 		exit(1);
 	}
-	if (save)
-		memcpy(c.mem(RETRO_MEMORY_SAVE_RAM), save, save_size);
 }
 static void close_core(uint8_t *save)
 {
-	if (save)
-		memcpy(save, c.mem(RETRO_MEMORY_SAVE_RAM), c.mem_size(RETRO_MEMORY_SAVE_RAM));
 	c.unload();
 	c.deinit();
+	if (save)
+		get("pet.tama", save, 65536);
 	dlclose(c.so);
 #ifdef __GLIBC__ /* musl keeps it: the next opening finds what this one left, as it should not matter */
 	check(!dlopen(path, RTLD_NOW | RTLD_NOLOAD), "the core leaves the memory");
@@ -169,13 +218,16 @@ static void run(unsigned seconds)
 			fake_now++;
 	}
 }
+static unsigned nibble(unsigned n)
+{
+	return ((const uint8_t *)c.mem(RETRO_MEMORY_SYSTEM_RAM))[n >> 1] >> (n & 1) * 4 & 0xF;
+}
 static unsigned age(void)
 {
-	const uint8_t *m = c.mem(RETRO_MEMORY_SYSTEM_RAM);
 	unsigned v = 0;
 
 	for (int i = 5; i >= 0; i--)
-		v = v << 4 | (m[i] & 0xF);
+		v = v << 4 | nibble(i);
 	return v;
 }
 /* What the system does each time somebody sets the clock */
@@ -187,7 +239,7 @@ static void set_mark(const char *source)
 	fprintf(f, "%s %lld\n", source, (long long)fake_now);
 	fclose(f);
 }
-static unsigned buttons(void) { return ((uint8_t *)c.mem(RETRO_MEMORY_SYSTEM_RAM))[8]; }
+static unsigned buttons(void) { return nibble(8); }
 /* Runs until the pet lives at the normal speed again: ten frames within one second. */
 static double catch_up(void)
 {
@@ -219,25 +271,29 @@ int main(int argc, char **argv)
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	make_rom();
 	{
-		static char name[] = "/tmp/keep_test.XXXXXX";
+		static char mark[64], lock[64];
 
-		close(mkstemp(name));
-		mark_path = name;
-		setenv("LUME_CLOCK_MARK", mark_path, 1);
+		if (!mkdtemp(dir))
+			return 2;
+		snprintf(mark, sizeof(mark), "%s/clock-set", dir);
+		snprintf(lock, sizeof(lock), "%s/pet.lock", dir);
+		mark_path = mark;
+		setenv("LUME_CLOCK_MARK", mark, 1);
+		setenv("LUME_PET_LOCK", lock, 1);
 	}
 
 	open_core(NULL, 0, rom, sizeof(rom));
-	size = c.mem_size(RETRO_MEMORY_SAVE_RAM);
-	check(size > 0 && size <= sizeof(save), "the core has a save (%zu bytes)", size);
 	run(100);
 	check(near(age(), 100), "100 s with the game open: %u", age());
 
 	/* the power goes: only what the core left in the save by itself counts */
 	close_core(save);
+	size = get("pet.tama", save, sizeof(save));
+	check(size > 0, "the core has a save (%zu bytes)", size);
 	open_core(save, size, rom, sizeof(rom));
-	void *live = c.mem(RETRO_MEMORY_SAVE_RAM);
 	run(95);
-	memcpy(copy, live, size);
+	usleep(200000); /* it is written on the side */
+	get("pet.tama", copy, sizeof(copy));
 	a = age();
 	close_core(NULL);
 	open_core(copy, size, rom, sizeof(rom));
@@ -397,10 +453,10 @@ quick:
 	a = age();
 	close_core(save);
 	fake_now += HOUR;
-	clock_option = "stop";
+	clock_option = "disabled";
 	open_core(save, size, rom, sizeof(rom));
 	run(3);
-	check(near(age(), a + 3), "the option stop: %u s", age() - a);
+	check(near(age(), a + 3), "the option off: %u s", age() - a);
 	clock_option = NULL;
 
 	/* buttons: active low, on the face buttons and on the d-pad */
@@ -430,6 +486,8 @@ quick:
 	/* damaged: a new pet, and the file stays */
 	close_core(save);
 	for (int i = 0; i < 3; i++) {
+		char name[64];
+
 		memcpy(copy, save, size);
 		if (i == 0)
 			copy[500] ^= 1;
@@ -440,8 +498,9 @@ quick:
 		open_core(copy, size, rom, sizeof(rom));
 		run(2);
 		check(age() <= 2, "damaged save %d: a new pet (%u s)", i, age());
-		close_core(other);
-		check(!memcmp(other + size / 3, copy, size / 3), "damaged save %d: it stays in the file", i);
+		close_core(NULL);
+		snprintf(name, sizeof(name), "pet.tama.damaged%d", i + 1);
+		check(get(name, other, sizeof(other)) == size && !memcmp(other, copy, size), "damaged save %d: it stays in a file", i);
 	}
 	memcpy(rom2, rom, sizeof(rom));
 	rom2[sizeof(rom2) - 1] ^= 1;
@@ -465,15 +524,132 @@ quick:
 		static uint8_t big[40001];
 
 		memset(big, 0xFF, sizeof(big));
-		open_core(NULL, 0, big, sizeof(big));
-		c.run();
-		close_core(NULL);
-		open_core(NULL, 0, rom, 700);
-		c.run();
-		close_core(NULL);
-		check(true, "ROMs of other sizes");
+		open_core(NULL, 0, rom, sizeof(rom));
+		c.unload();
+		check(!c.load(&(struct retro_game_info){ "pet.b", big, sizeof(big), NULL })
+			&& !c.load(&(struct retro_game_info){ "pet.b", rom, 700, NULL }), "ROMs of other sizes do not open");
+		c.deinit();
+		dlclose(c.so);
 	}
-	unlink(mark_path);
+	/* ---- the system lives the time ahead, with the player in the menu ---- */
+	open_core(NULL, 0, rom, sizeof(rom));
+	run(50);
+	a = age();
+	st_size = c.state_size();
+	c.serialize(st, st_size); /* what the frontend keeps when the player leaves */
+	close_core(save);
+	fake_now += 5 * HOUR;
+	setenv("LUME_PET_LIVE", "1", 1);
+	open_core(save, size, rom, sizeof(rom));
+	{
+		int slices = 0;
+
+		while (c.live(2000) > 0 && slices++ < 100000)
+			;
+		check(slices > 1 && near(age(), a + 5 * HOUR), "in the background: %u s lived in %d slices", age() - a, slices);
+	}
+	close_core(save);
+	fake_now += 60;
+	open_core(save, size, rom, sizeof(rom));
+	put("pet.tama", "same", 4);
+	check(c.live(1000000) == 0, "a minute later there is nothing worth doing");
+	c.unload();
+	check(get("pet.tama", copy, sizeof(copy)) == 4, "and the card is not written");
+	c.deinit();
+	dlclose(c.so);
+	unsetenv("LUME_PET_LIVE");
+	open_core(save, size, rom, sizeof(rom));
+	c.unserialize(st, st_size);
+	for (int i = 0; i < 5; i++)
+		c.run();
+	check(near(age(), a + 5 * HOUR + 60), "opened after it, with the state of the exit: %u s lived, not twice nor lost", age() - a);
+	/* a state of another moment is what the player asked for */
+	run(100);
+	c.serialize(st, st_size);
+	run(200);
+	close_core(save);
+	open_core(save, size, rom, sizeof(rom));
+	c.unserialize(st, st_size);
+	c.run();
+	check(near(age(), a + 5 * HOUR + 160), "a state of the player's choice: %u s", age() - a);
+	close_core(save);
+
+	/* half way when the game opens: the rest is lived by it */
+	open_core(save, size, rom, sizeof(rom));
+	c.run();
+	a = age();
+	close_core(save);
+	fake_now += 8 * HOUR;
+	setenv("LUME_PET_LIVE", "1", 1);
+	open_core(save, size, rom, sizeof(rom));
+	c.live(3000);
+	check(age() > a && age() < a + 8 * HOUR, "stopped half way: %u s", age() - a);
+	close_core(save);
+	unsetenv("LUME_PET_LIVE");
+	open_core(save, size, rom, sizeof(rom));
+	catch_up();
+	check(near(age(), a + 8 * HOUR), "the rest when the game opens: %u s in all", age() - a);
+	close_core(save);
+
+	/* the option off: nothing in the background either */
+	clock_option = "disabled";
+	open_core(save, size, rom, sizeof(rom));
+	c.run();
+	a = age();
+	close_core(save);
+	clock_option = NULL;
+	fake_now += HOUR;
+	setenv("LUME_PET_LIVE", "1", 1);
+	open_core(save, size, rom, sizeof(rom));
+	c.live(1000000);
+	check(age() == a, "the option off: nothing in the background");
+	close_core(NULL);
+	unsetenv("LUME_PET_LIVE");
+
+	/* the game opens while the system is at it: it asks for the save and waits */
+	{
+		int lock = open(in_dir("pet.lock"), O_RDWR | O_CREAT, 0644), ready[2];
+		char word = 0;
+		pid_t kid;
+
+		if (pipe(ready))
+			return 2;
+		kid = fork();
+		if (!kid) {
+			sigset_t term;
+			int sig;
+
+			sigemptyset(&term);
+			sigaddset(&term, SIGTERM);
+			sigprocmask(SIG_BLOCK, &term, NULL);
+			close(lock);
+			lock = open(in_dir("pet.lock"), O_RDWR);
+			flock(lock, LOCK_EX);
+			dprintf(lock, "%d\n", getpid());
+			if (write(ready[1], "x", 1) != 1)
+				_exit(1);
+			sigwait(&term, &sig);
+			usleep(100000);
+			put("pet.tama", save, size);
+			_exit(0);
+		}
+		if (read(ready[0], &word, 1) != 1)
+			return 2;
+		open_core(copy, 4, rom, sizeof(rom));
+		c.run();
+		check(near(age(), a) || age() >= a, "opened meanwhile: it waited for the save (%u s)", age());
+		close_core(NULL);
+		waitpid(kid, NULL, 0);
+		close(lock);
+	}
+
+	/* an archive: the save has its name */
+	content = "/roms/pet.zip#some name.b";
+	open_core(save, size, rom, sizeof(rom));
+	c.run();
+	check(age() >= a, "a game in an archive finds the save by the name of the archive");
+	close_core(NULL);
+	content = "pet.b";
 	printf("%s\n", failures ? "FAILED" : "passed");
 	return failures != 0;
 }
