@@ -99,6 +99,8 @@ CUT_SEEN = 30
 # a game alone after the cut runs at its nominal speed: above this share it runs unthrottled
 # (RetroArch left its netplay catch-up on, 2026-12-21: hundreds of fps on the GA36)
 ALONE_MAX = 1.10
+# the panels' refresh (video_refresh_rate of retroarch-<console>.cfg)
+PANEL_HZ = {"r36s": 59.021554, "ga36": 55.687557}
 # the default time of the open_game step of `lume dev run` (lume_tool.scripts)
 OPEN_TIMEOUT = 60.0
 # seconds between two speed samples: the metrics take one every 5 s
@@ -392,6 +394,16 @@ def match_speed(center: list[tuple[float | None, float | None]],
     if len(fps) < 2:
         return None, an or bn
     return min(fps), an or bn
+
+
+def reachable(nominal: float | None, consoles: tuple[str, ...] | list[str]) -> float | None:
+    """The speed a match can reach: a panel up to 5% (audio_max_timing_skew) slower than the
+    game paces it, so a 60.25 fps game runs at the 59.02 Hz of the R36S. The GA36's panel is
+    further away: RetroArch paces by the audio there, at the game's own speed."""
+    if not nominal:
+        return nominal
+    rates = [PANEL_HZ[c.lower()] for c in consoles if c.lower() in PANEL_HZ]
+    return min([nominal, *(r for r in rates if 0.95 * nominal <= r)])
 
 
 def repeats_counted(fps: float | None, nominal: float | None) -> bool:
@@ -1035,8 +1047,9 @@ def run_match(args: argparse.Namespace) -> Outcome:
                   f"{nominal if nominal is not None else '?'} fps{note}", flush=True)
         if min_speed is not None:
             fps, nominal = result.speed
-            ok = fps is not None and bool(nominal) and fps >= min_speed * nominal
-            detail = (f"{fps:.1f} of {nominal:.2f} fps, the lower of both consoles"
+            target = reachable(nominal, [c.name for c in both])
+            ok = fps is not None and bool(target) and fps >= min_speed * target
+            detail = (f"{fps:.1f} of {nominal:.2f} fps ({target:.2f} on these panels), the lower of both consoles"
                       if fps is not None and nominal else "no metrics")
             check(f"the match keeps at least {min_speed:.0%} of the nominal speed", ok, detail, kind="speed")
         for c in both:

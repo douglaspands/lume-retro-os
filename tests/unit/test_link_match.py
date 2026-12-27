@@ -301,3 +301,24 @@ def test_a_few_bytes_are_in_step_and_thousands_are_not():
     assert not link_match.state_verdict([same, bad, taken(332), taken(5000)])[0]
     assert not link_match.state_verdict([bad])[0]       # different, and nobody knows by how much
     assert not link_match.state_verdict([])[0]          # no patch 0029: nothing proved
+
+
+def test_the_speed_asked_of_a_match_is_one_the_panel_can_show():
+    both = ["R36S", "GA36"]
+    assert link_match.reachable(60.25, both) == link_match.PANEL_HZ["r36s"]
+    assert link_match.reachable(60.25, ["GA36"]) == 60.25     # paced by the audio, not by its 55.69 Hz
+    assert link_match.reachable(50.0, both) == 50.0
+    assert link_match.reachable(75.47, both) == 75.47
+    assert link_match.reachable(None, both) is None
+
+
+def test_the_panel_rates_are_the_ones_of_the_image():
+    for console, rate in link_match.PANEL_HZ.items():
+        cfg = REPO_ROOT / f"aports/lume-retroarch-cfg/files/usr/share/lume/retroarch-{console}.cfg"
+        assert f'video_refresh_rate = "{rate}"' in cfg.read_text()
+
+
+def test_the_host_of_a_match_by_hand_listens_without_an_address_file():
+    host = link_match.patched_script(FRONTEND.read_text(), link_match.netplay_args(True, "", "R36S"))
+    member = link_match.patched_script(FRONTEND.read_text(), link_match.netplay_args(False, "10.0.0.1", "GA36"))
+    assert host.splitlines()[1] == "unset LUME_NETPLAY_BIND" and "unset LUME_NETPLAY_BIND" not in member
