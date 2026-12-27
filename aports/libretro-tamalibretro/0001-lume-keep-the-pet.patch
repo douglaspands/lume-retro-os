@@ -1,0 +1,464 @@
+Lume: the pet is kept, and its clock may follow the console's.
+
+The core had save states but no save: closing the game lost the pet. The state is now the save
+memory, which the frontend writes by itself (at most a minute old when the power goes, as it is
+when the game is closed) and gives back at the start. A damaged save, or one of another ROM,
+starts a new pet and stays in the file.
+
+The pet lives the time that went by with the game closed or paused, at full speed, when the
+player is back. Option tamalibretro_clock: "follow" (default) or "stop", which leaves it as it was.
+A console whose battery ran out does not know the time: the pet goes on from where it was, and lives
+what is missing when somebody sets the clock; a time that was set wrong is taken back.
+
+The three buttons are also on the d-pad. A ROM larger than the memory, or a damaged state, no
+longer reaches out of the tables.
+
+--- a/main.c
++++ b/main.c
+@@ -6,6 +6,7 @@
+ 
+ #include <math.h>
+ #include <stdarg.h>
++#include <stddef.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -78,7 +79,7 @@
+   unsigned video_scale;
+ 
+   /** The content data provided by the core, byteswapped to 12-bit words */
+-  u12_t rom[12288 / 2];
++  u12_t rom[8192]; /* all that the 13 bits of the program counter reach */
+ 
+   unsigned ticks;
+   
+@@ -104,7 +105,7 @@
+ 
+ bool_t tamalr_is_log_enabled(log_level_t level)
+ {
+-  return level == LOG_ERROR || level == LOG_INFO;
++  return level == LOG_INFO; /* an error is one line for each bad access of a program */
+ }
+ 
+ static const char *log_level(log_level_t level)
+@@ -326,6 +327,282 @@
+ static struct retro_rumble_interface rumble;
+ static retro_video_refresh_t video_cb;
+ 
++/* ---- Lume: the pet is kept, and its clock ----
++ *
++ * The whole state is offered as the save memory of a cartridge, so the frontend writes it by
++ * itself and gives it back before the first frame. Three places: the pet; what was found in the
++ * first and could not be used, so that no file of the player is lost; the pet before the last
++ * long absence, for a clock that turns out to have been wrong. */
++
++#define KEEP_MAGIC   "LUMEPET"
++#define KEEP_VERSION 1
++#define KEEP_STATE   4224 /* retro_serialize_size() fits; checked when the game opens */
++#define KEEP_EVERY   (30 * TAMALR_FRAMERATE) /* and the frontend looks every 10 s */
++
++typedef struct
++{
++  char magic[8];
++  uint32_t version;
++  uint32_t rom;       /* CRC of the program */
++  int64_t pet_time;   /* the real time the pet has lived to, "behind" included */
++  int64_t clock;      /* what the console's clock said then */
++  uint64_t behind;    /* ticks of it still to live */
++  uint32_t mark;      /* who had set the clock (CRC of the mark), 0: nobody */
++  uint32_t known;     /* pet_time comes from a clock that somebody had set */
++  uint8_t state[KEEP_STATE];
++  uint32_t zero;
++  uint32_t crc;       /* of all the above */
++} keep_t;
++
++enum { KEEP_PET, KEEP_ASIDE, KEEP_BEFORE, KEEP_PLACES };
++
++static keep_t keep[KEEP_PLACES];
++static uint32_t rom_crc;
++static bool running;          /* the first frame has run: the save was read */
++static bool state_loaded;     /* a save state came before the first frame, and wins */
++static unsigned keep_frames;
++
++/* The pet follows the console's clock: the time with the game closed or paused is lived at full
++ * speed when the player is back, or the pet stands still (the option). Of an absence longer than
++ * two days, one whole day and the rest of the last one are lived: the hour on its screen is
++ * right, and nobody took care of it for longer than it can stand.
++ *
++ * The consoles lose the time when the battery runs out, and go on from the last one they wrote
++ * down, until Wi-Fi, a PC or the player sets it. So the clock is only trusted for how far it
++ * moved, unless it goes back or somebody set it: then what counts is the pet's own time. The
++ * system leaves a mark, a file, each time somebody sets the clock. */
++#define DAY           86400
++#define CATCH_UP_FROM 5          /* s: less is a slow frame, not a pause */
++#define CATCH_UP_US   10000      /* of each frame */
++#define OPENING_US    40000000   /* at most, before the first frame; the rest with the game open */
++#define OPENING_LOOK  200000     /* us: how fast this console goes is known after it */
++#define CLOCK_SANE    1767225600 /* 2026-01-01: before it the console has no time at all */
++#define CLOCK_WAIT    (4 * TAMALR_FRAMERATE) /* the mark comes a little after the time */
++#define CLOCK_WRONG   3600       /* s: an absence this long can be taken back */
++#define CLOCK_MARK    "/storage/system/clock-set"
++
++static bool clock_follows;
++static int64_t clock_last;    /* the console's clock in the last frame, or in the save */
++static int64_t pet_time;
++static uint64_t behind;
++static uint32_t clock_mark;
++static bool clock_known;
++static unsigned clock_wait;   /* frames since the clock jumped; 0: it did not */
++
++static uint32_t crc32_of(const void *data, size_t size)
++{
++  const uint8_t *p = (const uint8_t*)data;
++  uint32_t crc = ~0u;
++  int i;
++
++  while (size--)
++  {
++    crc ^= *p++;
++    for (i = 0; i < 8; i++)
++      crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
++  }
++  return ~crc;
++}
++
++static uint32_t mark_read(void)
++{
++  const char *path = getenv("LUME_CLOCK_MARK");
++  char text[128];
++  size_t n;
++  FILE *f = fopen(path ? path : CLOCK_MARK, "r");
++
++  if (!f)
++    return 0;
++  n = fread(text, 1, sizeof(text), f);
++  fclose(f);
++  return n ? crc32_of(text, n) | 1 : 0;
++}
++
++static bool keep_valid(const keep_t *k)
++{
++  return !memcmp(k->magic, KEEP_MAGIC, sizeof(k->magic)) && k->version == KEEP_VERSION
++      && k->rom == rom_crc && k->crc == crc32_of(k, offsetof(keep_t, crc));
++}
++
++static void keep_store(unsigned place)
++{
++  keep_t *k = &keep[place];
++
++  memset(k, 0, sizeof(*k));
++  memcpy(k->magic, KEEP_MAGIC, sizeof(k->magic));
++  k->version  = KEEP_VERSION;
++  k->rom      = rom_crc;
++  k->pet_time = pet_time;
++  k->clock    = clock_last;
++  k->behind   = behind;
++  k->mark     = clock_mark;
++  k->known    = clock_known;
++  retro_serialize(k->state, sizeof(k->state));
++  k->crc      = crc32_of(k, offsetof(keep_t, crc));
++  if (place == KEEP_PET)
++    keep_frames = 0;
++}
++
++static void keep_clock(const keep_t *k)
++{
++  pet_time    = k->pet_time;
++  clock_last  = k->clock;
++  behind      = k->behind;
++  clock_mark  = k->mark;
++  clock_known = k->known != 0;
++}
++
++/* Before the first frame: the pet of the save, or a new one. */
++static void keep_restore(void)
++{
++  static const keep_t none;
++
++  clock_last  = pet_time = (int64_t)time(NULL);
++  clock_mark  = mark_read();
++  clock_known = clock_mark != 0;
++  if (keep_valid(&keep[KEEP_PET]))
++  {
++    if (!state_loaded && retro_unserialize(keep[KEEP_PET].state, KEEP_STATE))
++      fprintf(stderr, "[tamalibretro] keep: the pet is back from the save\n");
++    /* also with a save state loaded at the start: the player was away since the save */
++    keep_clock(&keep[KEEP_PET]);
++  }
++  else if (memcmp(&keep[KEEP_PET], &none, sizeof(none)))
++  {
++    keep[KEEP_ASIDE] = keep[KEEP_PET];
++    fprintf(stderr, "[tamalibretro] keep: the save is damaged or of another ROM: put aside, a new pet\n");
++  }
++}
++
++static void clock_read_option(void)
++{
++  struct retro_variable var = { "tamalibretro_clock", NULL };
++
++  clock_follows = !(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value && !strcmp(var.value, "stop"));
++}
++
++/* The pet was alone for that long. */
++static void clock_away(int64_t gap)
++{
++  if (!clock_follows || gap < CATCH_UP_FROM)
++    return;
++  if (gap >= CLOCK_WRONG)
++    keep_store(KEEP_BEFORE);
++  gap += (int64_t)(behind / 32768);
++  if (gap >= 2 * DAY)
++    gap = DAY + gap % DAY;
++  behind = (uint64_t)gap * 32768;
++  fprintf(stderr, "[tamalibretro] clock: %u s to catch up\n", (unsigned)gap);
++}
++
++/* Each frame: how long the pet stood still while the console's clock went on. */
++static void clock_look(bool start)
++{
++  int64_t now = (int64_t)time(NULL), moved = now - clock_last;
++  uint32_t mark;
++  bool set;
++
++  if (!start && !clock_wait && moved >= 0 && moved < CATCH_UP_FROM)
++  {
++    clock_last = now;
++    pet_time  += moved;
++    return;
++  }
++  /* a jump: who made it is known a little later, and the game goes on meanwhile */
++  if (!start && ++clock_wait < CLOCK_WAIT)
++    return;
++  moved     -= clock_wait / TAMALR_FRAMERATE;
++  pet_time  += clock_wait / TAMALR_FRAMERATE;
++  clock_wait = 0;
++  mark       = mark_read();
++  set        = mark && mark != clock_mark;
++
++  if (set && clock_known)
++  {
++    keep_t *before = &keep[KEEP_BEFORE];
++
++    /* The time that made the pet live a long absence was wrong: that did not happen. */
++    if (pet_time - now >= CLOCK_WRONG && keep_valid(before) && before->pet_time < pet_time - CLOCK_WRONG
++        && retro_unserialize(before->state, KEEP_STATE))
++    {
++      keep_clock(before);
++      memset(before, 0, sizeof(*before));
++      fprintf(stderr, "[tamalibretro] clock: it was wrong: the pet is back to before it\n");
++    }
++    clock_away(now - pet_time);
++    pet_time = now;
++  }
++  else if (set)
++  {
++    /* the first time that somebody sets it: how long the pet was alone before is not known */
++    fprintf(stderr, "[tamalibretro] clock: set for the first time\n");
++    pet_time = now;
++  }
++  else if (moved >= 0 && clock_last >= CLOCK_SANE)
++  {
++    clock_away(moved);
++    pet_time += moved;
++  }
++  else if (moved < 0)
++    fprintf(stderr, "[tamalibretro] clock: the console lost the time: the pet goes on from where it was\n");
++  if (mark)
++  {
++    clock_mark  = mark;
++    clock_known = true;
++  }
++  clock_last = now;
++}
++
++/* tamalib/cpu.c */
++void cpu_catch_up(int on);
++u32_t cpu_run_for(u32_t ticks);
++
++/* A slice of the time to catch up, in silence and without buttons. */
++static void clock_catch_up(timestamp_t budget)
++{
++  const state_t *state = cpu_get_state();
++  timestamp_t from = tamalr_get_timestamp();
++
++  cpu_catch_up(true);
++  while (behind && tamalr_get_timestamp() - from < budget)
++  {
++    uint32_t done = cpu_run_for(behind < 8192 ? behind : 8192);
++
++    /* no time went by: the program stopped on something it cannot run */
++    behind -= !done || done > behind ? behind : done;
++  }
++  cpu_catch_up(false);
++  tamalr.ticks            = *state->tick_counter % TAMALR_TICKS_FRAME;
++  tamalr.audio_sample_pos = 0;
++  tamalr.audio_sine_pos   = 0;
++  if (!behind)
++    fprintf(stderr, "[tamalibretro] clock: the pet is on time\n");
++}
++
++/* The absence before the game was opened is lived before its first frame, under the opening
++ * screen of the system: it shows the step while the file of LUME_LOAD_AWAY says how long it
++ * takes, in hundredths of a second. */
++static void clock_opening(void)
++{
++  const char *path = getenv("LUME_LOAD_AWAY");
++  timestamp_t from = tamalr_get_timestamp(), took;
++  uint64_t all = behind;
++  FILE *f;
++
++  tamalib_set_exec_mode(EXEC_MODE_RUN);
++  clock_catch_up(OPENING_LOOK);
++  if (behind && path && (f = fopen(path, "w")))
++  {
++    took = tamalr_get_timestamp() - from;
++    fprintf(f, "%u\n", (unsigned)(took / 10000 * behind / (all - behind + 1)) + 1);
++    fclose(f);
++  }
++  if (behind)
++    clock_catch_up(OPENING_US);
++  fprintf(stderr, "[tamalibretro] clock: %u ms before the first frame\n",
++      (unsigned)((tamalr_get_timestamp() - from) / 1000));
++}
++
+ /* libretro API */
+ 
+ void retro_init(void)
+@@ -350,7 +627,7 @@
+     int i;
+ 
+     /* Bitshift the ROM into the correct format */
+-    for (i = 0; i < info->size; i += 2)
++    for (i = 0; i + 1 < info->size && i / 2 < 8192; i += 2)
+     {
+       memcpy(buf, &((u8_t*)(info->data))[i], 2);
+       tamalr.rom[i / 2] = buf[1] | ((buf[0] & 0xF) << 8);
+@@ -358,6 +635,15 @@
+     init_tamalr_hal();
+     tamalib_register_hal(&tamalr.hal);
+ 
++    if (retro_serialize_size() > KEEP_STATE)
++      return false;
++    rom_crc = crc32_of(info->data, info->size);
++    memset(keep, 0, sizeof(keep));
++    running = state_loaded = false;
++    behind  = 0;
++    clock_wait = 0;
++    clock_read_option();
++
+     return tamalib_init(tamalr.rom, NULL, 60) == 0;
+   }
+   else
+@@ -377,21 +663,39 @@
+ {
+   const state_t *state = cpu_get_state();
+   unsigned temp_ticks, i;
++  bool updated = false, start = !running, late;
+ 
+-  /* Handle input */
++  if (start)
++    keep_restore();
++  running = true;
++  if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
++    clock_read_option();
++  clock_look(start);
++  if (start && behind)
++    clock_opening();
++  late = behind != 0;
++
++  /* Handle input: the three buttons of the toy, on the face buttons and on the d-pad */
+   input_poll_cb();
+-  tamalib_set_button(BTN_LEFT, input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y));
+-  tamalib_set_button(BTN_RIGHT, input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A));
+-  tamalib_set_button(BTN_MIDDLE, input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B));
++#define TAMALR_HELD(id) input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_##id)
++  tamalib_set_button(BTN_LEFT, !late && (TAMALR_HELD(Y) || TAMALR_HELD(LEFT)));
++  tamalib_set_button(BTN_RIGHT, !late && (TAMALR_HELD(A) || TAMALR_HELD(RIGHT)));
++  tamalib_set_button(BTN_MIDDLE, !late && (TAMALR_HELD(B) || TAMALR_HELD(DOWN)));
++#undef TAMALR_HELD
+ 
+   /* Handle emulation */
+-  do
++  tamalib_set_exec_mode(EXEC_MODE_RUN);
++  if (late)
++    clock_catch_up(CATCH_UP_US);
++  else do
+   {
+     temp_ticks = tamalr.ticks;
+     tamalib_set_exec_mode(EXEC_MODE_RUN);
+     tamalib_step();
+     tamalr.ticks = *state->tick_counter % TAMALR_TICKS_FRAME;
+   } while (tamalr.ticks > temp_ticks);
++  if (++keep_frames >= KEEP_EVERY)
++    keep_store(KEEP_PET);
+ 
+   /* Finish generating remaining audio samples */
+   for (i = tamalr.audio_sample_pos; i < TAMALR_AUDIO_SAMPLES; tamalr.audio_sine_pos++, i++)
+@@ -401,6 +705,8 @@
+     tamalr.audio_samples[2 * i] = sample;
+     tamalr.audio_samples[2 * i + 1] = sample;
+   }
++  if (late)
++    memset(tamalr.audio_samples, 0, sizeof(tamalr.audio_samples));
+   audio_batch_cb(tamalr.audio_samples, TAMALR_AUDIO_SAMPLES);
+   memset(tamalr.audio_samples, 0, sizeof(tamalr.audio_samples));
+   tamalr.audio_sample_pos = 0;
+@@ -462,6 +768,7 @@
+ {
+   static const struct retro_variable vars[] = 
+   {
++    { "tamalibretro_clock", "Time with the game closed; follow|stop" },
+     { NULL, NULL },
+   };
+   static const struct retro_controller_description port[] =
+@@ -479,6 +786,9 @@
+     { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y, "A (Select)" },
+     { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B, "B (Execute)" },
+     { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "C (Cancel)" },
++    { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT,  "A (Select)" },
++    { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN,  "B (Execute)" },
++    { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT, "C (Cancel)" },
+ 
+     { 0 },
+   };
+@@ -609,7 +919,17 @@
+   if (!tamalr_unserialize(data, &offset, state->call_depth, sizeof(u32_t))) return false;
+   if (!tamalr_unserialize(data, &offset, state->interrupts, sizeof(interrupt_t) * INT_SLOT_NUM)) return false;
+   if (!tamalr_unserialize(data, &offset, state->memory, MEM_BUFFER_SIZE)) return false;
++  /* no register of a damaged file reaches out of its tables */
++  *state->pc    &= 0x1FFF;
++  *state->x     &= 0xFFF;
++  *state->y     &= 0xFFF;
++  *state->a     &= 0xF;
++  *state->b     &= 0xF;
++  *state->np    &= 0x1F;
++  *state->flags &= 0xF;
+   tamalib_refresh_hw();
++  state_loaded = true;
++  behind       = 0;
+ 
+   return true;
+ }
+@@ -618,6 +938,13 @@
+ {
+   const state_t *state = cpu_get_state();
+ 
++  /* asked when the frontend writes the save: the pet as it is now */
++  if (type == RETRO_MEMORY_SAVE_RAM)
++  {
++    if (running)
++      keep_store(KEEP_PET);
++    return keep;
++  }
+   if (state && type == RETRO_MEMORY_SYSTEM_RAM)
+     return state->memory;
+   else
+@@ -628,6 +955,8 @@
+ {
+   if (type == RETRO_MEMORY_SYSTEM_RAM)
+     return MEMORY_SIZE;
++  else if (type == RETRO_MEMORY_SAVE_RAM)
++    return sizeof(keep);
+   else
+     return 0;
+ }
