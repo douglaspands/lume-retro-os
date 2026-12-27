@@ -1,0 +1,60 @@
+# Lume Retro OS local package (not in Alpine). NOT in the image: the second candidate of
+# tamagotchi-core (1.2, D1), measured against libretro-tamalibretro; one of the two stays.
+# tamagotchi-libretro: one core for many Tamagotchi generations, picked by the ROM. The classic ones
+# run on the same TamaLIB. Upstream has no release: the commit is pinned (2026-12-27).
+#
+# Paradise, My Lab and Pix are a Rust static library (paradise/), with serde as its only outside
+# dependency (D6). Its crates are sources of this package, each with its checksum, unpacked as a
+# cargo vendor folder: cargo never reaches the network.
+pkgname=libretro-tamagotchi
+pkgver=0_git20261227
+pkgrel=0
+_commit="7a671916f75a1a53a15cecf4a206d863b8da0545"
+_crates="serde-1.0.229 serde_core-1.0.229 serde_derive-1.0.229 syn-3.0.10 quote-1.0.47 proc-macro2-1.0.107 unicode-ident-1.0.27"
+pkgdesc="Tamagotchi core for libretro, many generations (tamagotchi-libretro)"
+url="https://github.com/TryTheSauceBoss/tamagotchi-libretro"
+arch="all"
+license="GPL-3.0-only AND GPL-2.0-or-later AND BSD-3-Clause"
+makedepends="cargo"
+source="$pkgname-$_commit.tar.gz::https://github.com/TryTheSauceBoss/tamagotchi-libretro/archive/$_commit.tar.gz
+	https://static.crates.io/crates/serde/serde-1.0.229.crate
+	https://static.crates.io/crates/serde_core/serde_core-1.0.229.crate
+	https://static.crates.io/crates/serde_derive/serde_derive-1.0.229.crate
+	https://static.crates.io/crates/syn/syn-3.0.10.crate
+	https://static.crates.io/crates/quote/quote-1.0.47.crate
+	https://static.crates.io/crates/proc-macro2/proc-macro2-1.0.107.crate
+	https://static.crates.io/crates/unicode-ident/unicode-ident-1.0.27.crate
+	0001-lume-zip-bounds.patch"
+builddir="$srcdir/tamagotchi-libretro-$_commit"
+options="!check"
+
+prepare() {
+	default_prepare
+	mkdir -p "$builddir"/paradise/.cargo "$builddir"/paradise/vendor
+	for c in $_crates; do
+		tar -xzf "$srcdir/$c.crate" -C "$builddir"/paradise/vendor
+		printf '{"files":{},"package":"%s"}' "$(sha256sum "$srcdir/$c.crate" | cut -d' ' -f1)" \
+			> "$builddir/paradise/vendor/$c/.cargo-checksum.json"
+	done
+	printf '[source.crates-io]\nreplace-with = "vendor"\n[source.vendor]\ndirectory = "vendor"\n[net]\noffline = true\n' \
+		> "$builddir"/paradise/.cargo/config.toml
+}
+
+build() {
+	make
+}
+
+package() {
+	install -Dm755 tamagotchi_libretro.so "$pkgdir"/usr/lib/libretro/tamagotchi_libretro.so
+}
+sha512sums="
+cd11cf0505d129bb01093f04812d5093ea50a511a6e794643e0abb441f2f40efc1e561b70016ef41447fc30d5c079b118a53ce3b5ca1d7b015714849a80893bf  libretro-tamagotchi-7a671916f75a1a53a15cecf4a206d863b8da0545.tar.gz
+589b7523ecb57fe2003cbc4eb36adb07f663ce9c8620a7880a63630360c3d36e77388a270878493df0c383c1266ff855aebce424227a1c9da42f0fe4adaeeb30  serde-1.0.229.crate
+23122dd8663f6b4cecc8e6affe8b7a010abdd31428461c033a5db330bb7c2872c8a7e91ce0884923b640bea801a64044fff6ef532b260c05f31cb426b2518e66  serde_core-1.0.229.crate
+6ff319ba98b7631aede0c985cd47026d4795139beee9d53e5b00ccf0a7f6542e446b094821044fee852c7ff31c3721b964fa9425d15685714ed8f57534070e9d  serde_derive-1.0.229.crate
+f8878e5ec1ace8d71d356f13fe50180bbd2e8aa19637674d993a51b5bfb7a484716b094c78d39d8f7707405c43bcb0fa09a14638fc7aa1873f1e398beb476a18  syn-3.0.10.crate
+544f4324d425ae011905e0d1b52e367d4660bc34457b2f802af94e1def1e6c4e39ffba3beeb40d75753967d15b6dccce18fea273e7f3d46b63d5c89898d19441  quote-1.0.47.crate
+c109d5509624a57156e0eae22a3aec89a1a163623e8b4e376a13d872a46e4bf6855ee3cd4428c07cdf5c22f2284b6ce755f9cc7e075480e4587ce4f2d40fa903  proc-macro2-1.0.107.crate
+c952d72be2eea9d70114072a1aabd17573ac672e23f3a549d2a2b6375d14215eb1f0a2dc00c89819eb40f26341a6e24c54cb7be1fe92494d9c01b5941ce25670  unicode-ident-1.0.27.crate
+e64da2bfa5f17ca97c50de1c8888c32c7e98fade8f42dd5e2ccbd34169ebbe3afef5f3f9cf44898a8fdc89327825cbb2b606b36eae9b87a794c37e8fa62ff117  0001-lume-zip-bounds.patch
+"

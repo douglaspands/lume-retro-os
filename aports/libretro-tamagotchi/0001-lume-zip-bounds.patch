@@ -1,0 +1,39 @@
+Lume: a damaged ZIP does not take the core down
+
+The offset of the central directory comes from the file and was added in 32 bits: near 4 GiB the sum
+wraps, the check passes and the read is far out of the buffer (AddressSanitizer: SEGV in rd16). The
+checks now subtract from the length, which also holds where size_t has 32 bits (armv7).
+
+--- a/src/unzip.c
++++ b/src/unzip.c
+@@ -217,7 +217,8 @@
+   size_t eocd = (size_t)-1, i, best_off = 0, best_csize = 0;
+   uint32_t best_size = 0, best_method = 0;
+   int best_rom = -1;
+-  uint32_t n, cd, k;
++  uint32_t n, k;
++  size_t cd;
+   uint8_t *out;
+   if (len < 22) return NULL;
+   for (i = len - 22; ; i--) {
+@@ -227,16 +228,16 @@
+   if (eocd == (size_t)-1) return NULL;
+   n = rd16(data + eocd + 10);
+   cd = rd32(data + eocd + 16);
+-  for (k = 0; k < n && cd + 46 <= len; k++) {
++  for (k = 0; k < n && cd <= len && len - cd >= 46; k++) {
+     uint32_t method = rd16(data + cd + 10), csize = rd32(data + cd + 20), size = rd32(data + cd + 24);
+     uint32_t nlen = rd16(data + cd + 28), elen = rd16(data + cd + 30), clen = rd16(data + cd + 32);
+     uint32_t loff = rd32(data + cd + 42);
+-    int isrom = cd + 46 + nlen <= len && rom_name(data + cd + 46, nlen);
++    int isrom = nlen <= len - cd - 46 && rom_name(data + cd + 46, nlen);
+     if ((method == 0 || method == 8) && size >= min && size <= max &&
+-        (isrom > best_rom || (isrom == best_rom && size > best_size)) && (size_t)loff + 30 <= len) {
++        (isrom > best_rom || (isrom == best_rom && size > best_size)) && loff <= len && len - loff >= 30) {
+       size_t lname = rd16(data + loff + 26), lextra = rd16(data + loff + 28);
+       size_t off = loff + 30 + lname + lextra;
+-      if (off + csize <= len) {
++      if (off <= len && csize <= len - off) {
+         best_off = off; best_csize = csize; best_size = size; best_method = method; best_rom = isrom;
+       }
+     }
