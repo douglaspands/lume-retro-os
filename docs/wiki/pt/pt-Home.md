@@ -41,18 +41,20 @@ O **mesmo cartão** liga em qualquer um deles: dá para tirar o cartão de um co
 1. [Primeiros passos e botões](pt-Primeiros-passos-e-botoes): ligar, desligar, suspender, os botões e os atalhos do Fn.
 2. [Boot e escolha da tela (DTB)](pt-Boot-e-escolha-da-tela-DTB): o que aparece ao ligar e como escolher a tela do seu modelo.
 3. [Lista de consoles e jogos](pt-Lista-de-consoles-e-jogos): o Dock, a grade de jogos, a busca e os favoritos.
-4. [Menu do jogo](pt-Menu-do-jogo): iniciar, save states, emulador, aspecto, shader e desempenho de cada jogo.
-5. [Menu do Fn durante o jogo](pt-Menu-do-Fn-durante-o-jogo): encerrar, reiniciar, gravar e carregar estado, barra de status.
-6. [Save states e cópias do save](pt-Save-states-e-copias-do-save): os slots e as cópias guardadas antes de cada partida.
-7. [Fotos](pt-Fotos): as fotos tiradas com Fn+Y.
-8. [Configurações](pt-Configuracoes): cada item, de Wi-Fi a Games.
-9. [Jogar com outro console](pt-Jogar-com-outro-console): dois consoles num cabo USB-C.
-10. [Jogar com outro console pelo PC](pt-Jogar-com-outro-console-pelo-PC): os dois consoles nos cabos de um PC.
-11. [Atualizar pelo cabo do PC](pt-Atualizar-pelo-cabo-do-PC): uma versão nova sem tirar o cartão.
-12. [Changelog](Changelog) (em inglês): o que já foi feito, mês a mês.
+4. [Tamagotchi](pt-Tamagotchi): cuidar do bichinho, a hora do console e o Paradise.
+5. [Menu do jogo](pt-Menu-do-jogo): iniciar, save states, emulador, aspecto, shader e desempenho de cada jogo.
+6. [Menu do Fn durante o jogo](pt-Menu-do-Fn-durante-o-jogo): encerrar, reiniciar, gravar e carregar estado, controles, barra de status.
+7. [Efeitos que os jogos usavam](pt-Efeitos-que-os-jogos-usavam): transparências e telas lentas, e como desligar.
+8. [Save states e cópias do save](pt-Save-states-e-copias-do-save): os slots e as cópias guardadas antes de cada partida.
+9. [Fotos](pt-Fotos): as fotos tiradas com Fn+Y.
+10. [Configurações](pt-Configuracoes): cada item, de Wi-Fi a Games.
+11. [Jogar com outro console](pt-Jogar-com-outro-console): dois consoles num cabo USB-C.
+12. [Jogar com outro console pelo PC](pt-Jogar-com-outro-console-pelo-PC): os dois consoles nos cabos de um PC.
+13. [Atualizar pelo cabo do PC](pt-Atualizar-pelo-cabo-do-PC): uma versão nova sem tirar o cartão.
+14. [Changelog](Changelog) (em inglês): o que já foi feito, mês a mês.
 
 ## Para quem desenvolve
 
-13. [Desenvolvimento](pt-Desenvolvimento): como gerar a imagem, o que ela contém e todos os comandos `lume`.
+15. [Desenvolvimento](pt-Desenvolvimento): como gerar a imagem, o que ela contém e todos os comandos `lume`.
 
 Outros idiomas: [English](en-Home) · [Español](es-Home)

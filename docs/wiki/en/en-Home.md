@@ -41,18 +41,20 @@ The **same card** boots on any of them: you can move the card from one console t
 1. [Getting started and buttons](en-Getting-started-and-buttons): power on and off, suspend, the buttons and the Fn shortcuts.
 2. [Boot and choosing the screen (DTB)](en-Boot-and-choosing-the-screen-DTB): what you see at power on and how to choose the screen of your model.
 3. [Console and game lists](en-Console-and-game-lists): the Dock, the game grid, search and favorites.
-4. [Game menu](en-Game-menu): start, save states, emulator, aspect, shader and performance per game.
-5. [Fn menu during a game](en-Fn-menu-during-a-game): end, reset, save and load state, status bar.
-6. [Save states and save copies](en-Save-states-and-save-copies): the slots and the copies kept before each match.
-7. [Photos](en-Photos): the pictures taken with Fn+Y.
-8. [Settings](en-Settings): every item, from Wi-Fi to Games.
-9. [Play with another console](en-Play-with-another-console): two consoles on one USB-C cable.
-10. [Play with another console through the PC](en-Play-with-another-console-through-the-PC): both consoles on a PC's cables.
-11. [Update over the PC cable](en-Update-over-the-PC-cable): a new version without taking the card out.
-12. [Changelog](Changelog): what has been done, month by month.
+4. [Tamagotchi](en-Tamagotchi): looking after the pet, the console's time and the Paradise.
+5. [Game menu](en-Game-menu): start, save states, emulator, aspect, shader and performance per game.
+6. [Fn menu during a game](en-Fn-menu-during-a-game): end, reset, save and load state, controls, status bar.
+7. [Effects the games counted on](en-Effects-the-games-counted-on): transparencies and slow screens, and how to turn them off.
+8. [Save states and save copies](en-Save-states-and-save-copies): the slots and the copies kept before each match.
+9. [Photos](en-Photos): the pictures taken with Fn+Y.
+10. [Settings](en-Settings): every item, from Wi-Fi to Games.
+11. [Play with another console](en-Play-with-another-console): two consoles on one USB-C cable.
+12. [Play with another console through the PC](en-Play-with-another-console-through-the-PC): both consoles on a PC's cables.
+13. [Update over the PC cable](en-Update-over-the-PC-cable): a new version without taking the card out.
+14. [Changelog](Changelog): what has been done, month by month.
 
 ## For developers
 
-13. [Development](en-Development): how to build the image, what it contains and every `lume` command.
+15. [Development](en-Development): how to build the image, what it contains and every `lume` command.
 
 Other languages: [Português](pt-Home) · [Español](es-Home)

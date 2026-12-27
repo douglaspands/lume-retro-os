@@ -9,7 +9,7 @@ O Dock é a primeira tela: uma fila de ícones que gira com ◀ ▶. Embaixo do 
 A ordem é:
 
 - **Favoritos** (a estrela), sempre primeiro;
-- os **consoles que têm jogos** no cartão (um console sem jogos não aparece). Cada console tem a sua cor e a sua sigla; o tema "Lume Marcas" mostra a cor da marca e os logos que você puser no cartão;
+- os **consoles que têm jogos** no cartão, em ordem alfabética (um console sem jogos não aparece). Cada console tem a sua cor e a sua sigla; o tema "Lume Marcas" mostra a cor da marca e os logos que você puser no cartão;
 - **Fotos**, com as fotos tiradas nos jogos, só quando há ao menos uma (ver [Fotos](pt-Fotos));
 - **Configurações** (a engrenagem), por último.
 
@@ -47,6 +47,58 @@ As capas e os nomes vêm das listas do EmulationStation (`gamelist.xml` e a past
 A ordem de quem vale é sempre: **o jogo**, depois **o console**, depois **o padrão do Lume**.
 
 O Lume escolhe, para cada console, um emulador que roda bem nos dois aparelhos. Só os consoles de arcade e o Nintendo 64 têm alternativas, porque alguns jogos só rodam num deles.
+
+## Consoles que chegaram
+
+> **Em teste.** Estes consoles estão no sistema e ainda estão sendo provados nos aparelhos.
+
+| Console | Pasta em `ROMS/roms/` | Arquivos | BIOS |
+|---|---|---|---|
+| MSX | `msx` | `.rom` `.mx1` `.dsk` `.cas` `.m3u` `.zip` `.7z` | cartucho não precisa; disquete e fita precisam da original |
+| MSX2 (e MSX2+) | `msx2` | `.rom` `.mx2` `.dsk` `.cas` `.m3u` `.zip` `.7z` | como no MSX |
+| ColecoVision | `colecovision` | `.col` `.zip` `.7z` | **`coleco.rom`**, obrigatória |
+| WonderSwan e WonderSwan Color | `wonderswan` | `.ws` `.wsc` `.zip` `.7z` | não precisa |
+| Neo Geo Pocket | `ngp` | `.ngp` `.zip` `.7z` | não precisa |
+| Neo Geo Pocket Color | `ngpc` | `.ngc` `.ngpc` `.npc` `.zip` `.7z` | não precisa |
+| Tamagotchi | `tamagotchi` | ver [Tamagotchi](pt-Tamagotchi) | não precisa |
+
+Um jogo zipado funciona: um jogo por pacote (um texto junto não atrapalha). Um jogo de vários disquetes precisa de um `.m3u` que liste os discos.
+
+### BIOS do MSX e do ColecoVision
+
+O Lume não traz as BIOS originais; quem fornece os arquivos é você. Eles vão soltos na pasta `ROMS/bios/`, sem subpasta.
+
+- **Cartucho de MSX** abre sem copiar nada, com a C-BIOS livre que vem no sistema. Se a BIOS original estiver em `bios/`, ela vale primeiro.
+- **Disquete e fita** precisam da BIOS original. Basta um destes conjuntos completo:
+  - MSX2+: `MSX2P.rom` e `MSX2PEXT.rom` (disquete: também `PANASONICDISK.rom`);
+  - MSX2: `MSX2.rom` e `MSX2EXT.rom` (disquete: também `PHILIPSDISK.rom`);
+  - MSX: `MSX.rom` (disquete: também `PHILIPSDISK.rom`); não serve para a lista do MSX2.
+- `MSX2PMUS.rom` é opcional (som FM).
+- **ColecoVision** precisa de `coleco.rom` em todo jogo: não há uma livre.
+
+Se faltar um arquivo, um aviso aparece no lugar do jogo, com os nomes que faltam; **OK** (A ou B) volta para a lista. Num disquete ou fita dentro de um `.7z` o aviso não aparece.
+
+![Faltam arquivos do MSX](images/pt/bios-missing.png)
+
+No MSX, no MSX2 e no ColecoVision dá para escolher a tecla de cada botão, jogo a jogo: ver [Controles](pt-Menu-do-Fn-durante-o-jogo).
+
+### WonderSwan: jogos deitados e em pé
+
+O WonderSwan tem jogos que se jogam com o aparelho em pé. O Lume **gira a imagem sozinho**; o **Select** (ao soltar) também gira.
+
+| Botão | Jogo deitado | Jogo em pé |
+|---|---|---|
+| Direcional | direcional X | direção na imagem (Y) |
+| Analógico direito | segundo direcional (Y) | direcional X |
+| A, B | A, B | X3, X4 |
+| Y, X | sem função | X1, X2 |
+| L1, R1 | Y4, Y2 | A, B |
+| L2, R2 | Y3, Y1 | sem função |
+| Start | Start | Start |
+
+### Neo Geo Pocket: os botões
+
+O direcional e o analógico esquerdo movem. **B** (o de baixo) é o A do portátil, **A** (o da direita) é o B, e **Start** é o Option. Os demais não fazem nada.
 
 ## Favoritos
 

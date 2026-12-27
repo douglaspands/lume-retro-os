@@ -7,7 +7,7 @@
 | Line | What it does |
 |---|---|
 | **Start** | opens the game in the chosen emulator |
-| **Play with another console** | only with another Lume console on the cable and a game that links with it; see [Play with another console](en-Play-with-another-console) |
+| **Play with another console** | shows in the games that link with another console; with no other console found, it looks on the cable; see [Play with another console](en-Play-with-another-console) |
 | **Start from save state** | opens the list of the game's save states, with each slot's picture; see [Save states](en-Save-states-and-save-copies). "no saves" when there are none; "N in another core" when the saves belong to another emulator |
 | **Emulator** | this game's emulator (core) |
 | **Aspect** | the picture's proportion ("Core" or 4:3) |
@@ -18,6 +18,8 @@
 | **Add to favorites** | puts the game in Favorites (★ when it is there) |
 
 Each option shows **Default (value)** while the game follows the console, or the game's value, highlighted, when it has its own choice. Going back to **Default** erases the game's choice. Aspect, Smoothing and Shader only exist for RetroArch emulators. A save state only works in the emulator that saved it: changing the emulator changes the save list.
+
+**Smoothing is only looks.** The effects the games counted on (transparencies, the slow screen of the handhelds) are a different thing and are on by default: see [Effects the games counted on](en-Effects-the-games-counted-on).
 
 ## Opening and closing a game
 

@@ -7,7 +7,7 @@
 | Línea | Qué hace |
 |---|---|
 | **Iniciar** | abre el juego en el emulador elegido |
-| **Jugar con otra consola** | solo aparece con otra consola Lume en el cable y un juego que se conecta con ella; ver [Jugar con otra consola](es-Jugar-con-otra-consola) |
+| **Jugar con otra consola** | aparece en los juegos que se conectan con otra consola; si no se encontró otra, la busca por el cable; ver [Jugar con otra consola](es-Jugar-con-otra-consola) |
 | **Iniciar desde save state** | abre la lista de los estados guardados del juego, con la imagen de cada slot; ver [Estados guardados](es-Estados-guardados-y-copias-de-la-partida). "sin saves" cuando no hay ninguno; "N en otro core" cuando son de otro emulador |
 | **Emulador** | el emulador (core) de este juego |
 | **Aspecto** | la proporción de la imagen ("Del core" o 4:3) |
@@ -18,6 +18,8 @@
 | **Añadir a favoritos** | pone el juego en Favoritos (★ cuando ya está) |
 
 Cada opción muestra **Predet. (valor)** mientras el juego sigue a la consola, o el valor del juego, resaltado, cuando tiene elección propia. Volver a **Predet.** borra la elección del juego. Aspecto, Suavizado y Shader solo existen en los emuladores de RetroArch. Un estado guardado solo funciona en el emulador que lo guardó: cambiar el emulador cambia la lista.
+
+**Suavizado es solo aspecto.** Los efectos que usaban los juegos (transparencias, la pantalla lenta de las portátiles) son otra cosa y vienen activados de fábrica: ver [Efectos que usaban los juegos](es-Efectos-que-usaban-los-juegos).
 
 ## Al abrir y al cerrar el juego
 

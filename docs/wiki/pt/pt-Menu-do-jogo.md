@@ -7,7 +7,7 @@
 | Linha | O que faz |
 |---|---|
 | **Iniciar** | abre o jogo no emulador escolhido |
-| **Jogar com outro console** | só aparece com outro console Lume no cabo e um jogo que se liga a ele; ver [Jogar com outro console](pt-Jogar-com-outro-console) |
+| **Jogar com outro console** | aparece nos jogos que se ligam a outro console; sem outro console achado, procura pelo cabo; ver [Jogar com outro console](pt-Jogar-com-outro-console) |
 | **Iniciar de um save state** | abre a lista dos save states do jogo, com a imagem de cada slot; ver [Save states](pt-Save-states-e-copias-do-save). "sem saves" quando não há nenhum; "N em outro core" quando os saves são de outro emulador |
 | **Emulador** | o emulador (core) deste jogo |
 | **Aspecto** | a proporção da imagem ("Do core" ou 4:3) |
@@ -18,6 +18,8 @@
 | **Incluir em favoritos** | põe o jogo em Favoritos (★ quando já está) |
 
 Cada opção mostra **Padrão (valor)** enquanto o jogo segue o console, ou o valor do jogo, destacado, quando ele tem escolha própria. Voltar a **Padrão** apaga a escolha do jogo. Aspecto, Suavizar e Shader só existem nos emuladores do RetroArch. Um save state só funciona no emulador que o gravou: trocar o emulador troca a lista de saves.
+
+**Suavizar é só visual.** Os efeitos que os jogos usavam (transparências, a tela lenta dos portáteis) são outra coisa e vêm ligados de fábrica: ver [Efeitos que os jogos usavam](pt-Efeitos-que-os-jogos-usavam).
 
 ## Ao abrir e ao fechar o jogo
 
