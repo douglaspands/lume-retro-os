@@ -118,7 +118,7 @@ rm_free = ["cache"]
 # rascunho das worktrees, quando o guardrail em vigor é o da pasta principal.
 redirect_free = ["cache", "out/worktrees/*/*/cache"]
 
-# Wrappers que ocultam o comando real (sempre ask forte)
+# Wrappers que ocultam o comando real (sempre ask forte; recusados no modo ausente, ver [away])
 wrappers = ["env", "xargs", "sh", "bash", "zsh", "nohup", "timeout", "nice", "exec", "eval", "command", "busybox"]
 
 # Comandos proibidos e bloqueados imediatamente
@@ -472,3 +472,10 @@ steps = [".venv/bin/python scripts/dev/vm_qmp.py holdshot {nome} {tecla}"]
 # ctx:section metrics-confidence
 # Na tabela [metrics.evaluate] (ctx 0.5):
 # confident_sessions = 30             # abaixo disso o veredito do `ctx evaluate` sai como "provisório"
+
+# Modo ausente (pedido do usuário, 2026-12-27): com o arquivo `cache/guardrail-away` na pasta principal ou
+# na worktree, tudo que perguntaria ao usuário é recusado na hora, para uma pergunta não parar a fila
+# inteira. Nunca libera nada. O agente cria o arquivo quando o usuário avisa que vai sair ou dormir e o apaga
+# quando ele volta; esquecido, vale por max_hours.
+[away]
+max_hours = 14

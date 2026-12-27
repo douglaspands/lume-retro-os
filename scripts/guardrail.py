@@ -1390,6 +1390,33 @@ def with_hint(response: dict[str, Any], decision: str, hint: str | None, harness
     return response
 
 
+# With nobody at the PC a question waits for ever, and everything after it waits too (one `xargs` held
+# the tests of the night of 2026-12-27 for 9 h 34 min). While this file is there and recent, "ask" is
+# answered "deny" at once; it never allows anything.
+AWAY_FILE = Path("cache") / "guardrail-away"
+AWAY_HOURS = 14
+
+
+def user_is_away(policy: dict[str, Any], root: Path = WORKSPACE_ROOT) -> bool:
+    """The mark of the away mode, in this checkout or in the one that holds this worktree."""
+    hours = policy.get("away", {}).get("max_hours", AWAY_HOURS)
+    roots = [root, *(root.parents if "worktrees" in root.parts else ())]
+    for base in roots:
+        try:
+            if 0 <= time.time() - (base / AWAY_FILE).stat().st_mtime < hours * 3600:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def answer_for_away(decision: str, reason: str, away: bool) -> tuple[str, str]:
+    if decision != "ask" or not away:
+        return decision, reason
+    return deny("away", f"Modo ausente: ninguém está no PC para responder. {reason} Faça sem este comando, por uma "
+                        "forma que as regras já aceitam, ou deixe o item para o usuário e siga com o resto.")
+
+
 def log_denial(rule: str, harness: str, policy: dict[str, Any], repeat: bool = False) -> None:
     """Grava o bloqueio (só o id da regra, nunca o comando) no .ctx/events.jsonl. Best-effort: nunca falha."""
     try:
@@ -1440,6 +1467,7 @@ def main() -> None:
     else:
         decision, reason = "allow", "Ferramenta padrão autorizada."
 
+    decision, reason = answer_for_away(decision, reason, decision == "ask" and user_is_away(policy))
     if decision == "deny":
         rule = rule_of(reason)
         session = str(payload.get("session_id") or payload.get("conversationId") or "")
