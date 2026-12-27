@@ -146,6 +146,7 @@
     },
     {
       "id": "wonderswan",
+      "smooth": "soft",
       "name": "WonderSwan",
       "abbr": "WS",
       "extensions": ["ws", "wsc", "zip", "7z"],
@@ -360,6 +361,7 @@
     },
     {
       "id": "msx",
+      "smooth": "soft",
       "screen_aspect": "4:3",
       "key_map": "msx",
       "name": "MSX",
@@ -393,6 +395,7 @@
     },
     {
       "id": "msx2",
+      "smooth": "soft",
       "screen_aspect": "4:3",
       "key_map": "msx",
       "name": "MSX2",

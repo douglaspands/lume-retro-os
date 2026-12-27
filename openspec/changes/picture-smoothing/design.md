@@ -73,6 +73,22 @@ afetada." Ela é o contrário dos efeitos que os jogos usavam, que fazem parte d
 - **Decidido com esses números** (o usuário deixou a decisão com o agente, 2026-12-26): o Nítido sai de fábrica
   nos cinco sistemas e fica no menu; o Neo Geo Pocket e o Color ganham Suave, que alivia o serrilhado e o
   degradê que o usuário notou, desde que o R36S também não mostre custo.
+- **Medido em 2026-12-27**, um jogo pesado por sistema, contra o mesmo jogo sem suavização:
+
+  | Console | Sistema | Desligado | Suave | Nítido |
+  |---|---|---|---|---|
+  | GA36 | SNES | 53,2 fps | 53,2 | 52,8 |
+  | GA36 | WonderSwan | 54,7 fps | 54,7 | 54,4 |
+  | GA36 | CPS2 | 55,1 fps | 55,1 | 54,2 |
+  | R36S | SNES | 58,5 fps | 58,5 | 58,5 |
+  | R36S | GBA | 59,0 fps | 59,0 | 58,9 (CPU de 745 para 791 MHz) |
+  | R36S | WonderSwan | 59,0 fps | 59,0 | 59,0 |
+
+  O Nítido fica desligado de fábrica nos dois: pesa no GA36, e na tela pequena o usuário não vê o ganho. A medição
+  parou aí, com o acordo dele; Mega Drive, Neo Geo Pocket no R36S e CPS2 no R36S ficaram sem número.
+- **Suave de fábrica também no WonderSwan, no MSX e no MSX2** (2026-12-27): o usuário notou pontos muito grandes
+  neles e no Neo Geo Pocket. São as imagens com menos pontos, ampliadas de 2,5 a 3 vezes ou mais. O MSX ainda
+  precisa ser medido.
 - **Para passar**, nos jogos mais pesados do sistema, contra o mesmo jogo sem suavização: nenhum quadro a
   menos, velocidade cheia, nenhuma falha de som, clock da CPU sem aumento acima do ruído e GPU com folga
   para o HUD e os avisos por cima do jogo.

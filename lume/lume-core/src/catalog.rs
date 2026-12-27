@@ -697,7 +697,7 @@ mod tests {
         let cat = image_catalog();
         for s in &cat.systems {
             let want = match s.id.as_str() {
-                "ngp" | "ngpc" | "doom" => Smooth::Soft,
+                "wonderswan" | "ngp" | "ngpc" | "msx" | "msx2" | "doom" => Smooth::Soft,
                 _ => Smooth::Off,
             };
             assert_eq!(s.smooth, want, "{}", s.id);

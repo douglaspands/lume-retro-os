@@ -11,7 +11,7 @@
 | **Iniciar desde save state** | abre la lista de los estados guardados del juego, con la imagen de cada slot; ver [Estados guardados](es-Estados-guardados-y-copias-de-la-partida). "sin saves" cuando no hay ninguno; "N en otro core" cuando son de otro emulador |
 | **Emulador** | el emulador (core) de este juego |
 | **Aspecto** | la proporción de la imagen ("Del core" o 4:3) |
-| **Suavizado** | cómo se amplía la imagen a la pantalla: **Desactivado** (cada punto como es), **Nítido** (solo se mezcla la unión entre dos puntos) o **Suave** (se suaviza toda la imagen). Algunas consolas empiezan en Nítido, Doom en Suave |
+| **Suavizado** | cómo se amplía la imagen a la pantalla: **Desactivado** (cada punto como es), **Nítido** (solo se mezcla la unión entre dos puntos) o **Suave** (se suaviza toda la imagen). Las consolas de imagen pequeña (Neo Geo Pocket, WonderSwan y MSX) empiezan en Suave, igual que Doom |
 | **Shader** | un filtro de imagen (Ninguno, Scanlines, CRT, LCD) |
 | **Overclock** | más velocidad para este juego, con más calor y menos batería |
 | **Rendimiento** | el procesador siempre al máximo en este juego (mucha menos batería) |
