@@ -1,0 +1,11 @@
+#!/bin/sh
+# Stand-in of lume-pet-live for tests/live.rs: notes its runs in SAVES_DIR/log. With
+# SAVES_DIR/hold it runs until SIGTERM; with SAVES_DIR/fail it fails.
+log="$2/log"
+trap 'rmdir "$2/one"; echo "term $$" >>"$log"; exit 0' TERM
+mkdir "$2/one" || echo "two at once" >>"$log"
+echo "start $$ $1 $2 $3" >>"$log"
+while [ -e "$2/hold" ]; do sleep 0.02; done
+rmdir "$2/one"
+[ ! -e "$2/fail" ] || exit 3
+echo "end $$" >>"$log"
