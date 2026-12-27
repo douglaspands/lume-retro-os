@@ -1,0 +1,233 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS <lume@localhost>
+Date: Sun, 27 Dec 2026 14:00:00 -0300
+Subject: [PATCH] drm/sun4i: backend: CTM with the output color correction
+
+The backend has a 3x3 matrix with constants on its output, used only to
+make YUV for the TV encoder. The A23 and A33 have no TV encoder: expose the
+matrix as the standard CTM property of the CRTC there, so the colour of
+everything on the screen changes at no CPU or GPU cost.
+
+A coefficient has 10 fractional bits and goes from -8 to 8; larger ones are
+refused in atomic_check. The formats, and the constant of half a level that
+rounds the result, are those of the Allwinner driver (linux-sunxi 3.4,
+DE_BE_Set_Enhance_ex() in de_be.c).
+
+The registers are written in the commit, before the bit that loads the
+backend registers at the next vblank, and again on every modeset. Without a
+CTM nothing is written.
+
+diff --git a/drivers/gpu/drm/sun4i/sun4i_backend.c b/drivers/gpu/drm/sun4i/sun4i_backend.c
+index adf5b6e0..91f71b66 100644
+--- a/drivers/gpu/drm/sun4i/sun4i_backend.c
++++ b/drivers/gpu/drm/sun4i/sun4i_backend.c
+@@ -18,6 +18,7 @@
+ #include <drm/drm_atomic.h>
+ #include <drm/drm_atomic_helper.h>
+ #include <drm/drm_blend.h>
++#include <drm/drm_color_mgmt.h>
+ #include <drm/drm_crtc.h>
+ #include <drm/drm_fb_dma_helper.h>
+ #include <drm/drm_fourcc.h>
+@@ -38,6 +39,12 @@ struct sun4i_backend_quirks {
+ 
+ 	/* alpha at the lowest z position is not always supported */
+ 	bool supports_lowest_plane_alpha;
++
++	/*
++	 * the output color correction is free for the CTM: no TV encoder
++	 * needs it for the RGB to YUV conversion
++	 */
++	bool supports_ctm;
+ };
+ 
+ static const u32 sunxi_rgb2yuv_coef[12] = {
+@@ -70,12 +77,89 @@ static void sun4i_backend_disable_color_correction(struct sunxi_engine *engine)
+ 			   SUN4I_BACKEND_OCCTL_ENABLE, 0);
+ }
+ 
++/*
++ * The output color correction makes, for each of R, G and B,
++ *
++ *	out = c0 * R + c1 * G + c2 * B + constant
++ *
++ * with coefficients in two's complement with 10 fractional bits (14 bits, so
++ * -8 to 8 - 1/1024) and the constant with 4 fractional bits, in units of an
++ * 8-bit level. The CTM coefficients are truncated to 1/1024. The constant is
++ * half a level, which rounds the result, as the vendor driver does.
++ */
++static void sun4i_backend_update_ctm(struct sunxi_engine *engine,
++				     const struct drm_crtc_state *crtc_state)
++{
++	struct sun4i_backend *backend = engine_to_sun4i_backend(engine);
++	const struct drm_color_ctm *ctm;
++	int i;
++
++	if (!crtc_state->ctm) {
++		/* never written while no CTM is used */
++		if (backend->ctm_enabled)
++			sun4i_backend_disable_color_correction(engine);
++		backend->ctm_enabled = false;
++		return;
++	}
++
++	ctm = crtc_state->ctm->data;
++	for (i = 0; i < 9; i++) {
++		u32 coef = drm_color_ctm_s31_32_to_qm_n(ctm->matrix[i],
++							SUN4I_BACKEND_OCCOEF_INT_BITS,
++							SUN4I_BACKEND_OCCOEF_FRAC_BITS);
++
++		/* rows of four registers: three coefficients and the constant */
++		regmap_write(engine->regs, SUN4I_BACKEND_OCRCOEF_REG(i + i / 3),
++			     coef & SUN4I_BACKEND_OCCOEF_MASK);
++	}
++
++	regmap_write(engine->regs, SUN4I_BACKEND_OCRCONS_REG,
++		     SUN4I_BACKEND_OCCONS_HALF);
++	regmap_write(engine->regs, SUN4I_BACKEND_OCGCONS_REG,
++		     SUN4I_BACKEND_OCCONS_HALF);
++	regmap_write(engine->regs, SUN4I_BACKEND_OCBCONS_REG,
++		     SUN4I_BACKEND_OCCONS_HALF);
++	regmap_write(engine->regs, SUN4I_BACKEND_OCCTL_REG,
++		     SUN4I_BACKEND_OCCTL_ENABLE);
++	backend->ctm_enabled = true;
++}
++
++static int sun4i_backend_check_ctm(const struct drm_crtc_state *crtc_state)
++{
++	const struct drm_color_ctm *ctm;
++	int i;
++
++	if (!crtc_state->color_mgmt_changed || !crtc_state->ctm)
++		return 0;
++
++	ctm = crtc_state->ctm->data;
++	for (i = 0; i < 9; i++) {
++		u64 mag = ctm->matrix[i] & ~BIT_ULL(63);
++
++		if (mag >= BIT_ULL(32 + SUN4I_BACKEND_OCCOEF_INT_BITS - 1)) {
++			DRM_DEBUG_DRIVER("CTM coefficient %d out of range\n", i);
++			return -EINVAL;
++		}
++	}
++
++	return 0;
++}
++
+ static void sun4i_backend_commit(struct sunxi_engine *engine,
+ 				 struct drm_crtc *crtc,
+ 				 struct drm_atomic_commit *state)
+ {
++	struct drm_crtc_state *crtc_state =
++		drm_atomic_get_new_crtc_state(state, crtc);
++
+ 	DRM_DEBUG_DRIVER("Committing changes\n");
+ 
++	/* loaded at the next vblank with the planes, by the write below */
++	if (engine->has_ctm && crtc_state &&
++	    (crtc_state->color_mgmt_changed ||
++	     drm_atomic_crtc_needs_modeset(crtc_state)))
++		sun4i_backend_update_ctm(engine, crtc_state);
++
+ 	regmap_write(engine->regs, SUN4I_BACKEND_REGBUFFCTL_REG,
+ 		     SUN4I_BACKEND_REGBUFFCTL_AUTOLOAD_DIS |
+ 		     SUN4I_BACKEND_REGBUFFCTL_LOADCTL);
+@@ -482,6 +566,13 @@ static int sun4i_backend_atomic_check(struct sunxi_engine *engine,
+ 	unsigned int num_yuv_planes = 0;
+ 	unsigned int current_pipe = 0;
+ 	unsigned int i;
++	int ret;
++
++	if (engine->has_ctm) {
++		ret = sun4i_backend_check_ctm(crtc_state);
++		if (ret)
++			return ret;
++	}
+ 
+ 	DRM_DEBUG_DRIVER("Starting checking our planes\n");
+ 
+@@ -932,6 +1023,7 @@ static int sun4i_backend_bind(struct device *dev, struct device *master,
+ 	}
+ 
+ 	backend->quirks = quirks;
++	backend->engine.has_ctm = quirks->supports_ctm;
+ 
+ 	return 0;
+ 
+@@ -996,6 +1088,7 @@ static const struct sun4i_backend_quirks sun7i_backend_quirks = {
+ 
+ static const struct sun4i_backend_quirks sun8i_a33_backend_quirks = {
+ 	.supports_lowest_plane_alpha = true,
++	.supports_ctm = true,
+ };
+ 
+ static const struct sun4i_backend_quirks sun9i_backend_quirks = {
+diff --git a/drivers/gpu/drm/sun4i/sun4i_backend.h b/drivers/gpu/drm/sun4i/sun4i_backend.h
+index b4383777..8622ed21 100644
+--- a/drivers/gpu/drm/sun4i/sun4i_backend.h
++++ b/drivers/gpu/drm/sun4i/sun4i_backend.h
+@@ -146,7 +146,12 @@
+ #define SUN4I_BACKEND_OCCTL_ENABLE			BIT(0)
+ 
+ #define SUN4I_BACKEND_OCRCOEF_REG(x)		(0x9d0 + (0x4 * (x)))
++#define SUN4I_BACKEND_OCCOEF_INT_BITS			4
++#define SUN4I_BACKEND_OCCOEF_FRAC_BITS			10
++#define SUN4I_BACKEND_OCCOEF_MASK			GENMASK(13, 0)
+ #define SUN4I_BACKEND_OCRCONS_REG		0x9dc
++/* the constants have 4 fractional bits */
++#define SUN4I_BACKEND_OCCONS_HALF			0x8
+ #define SUN4I_BACKEND_OCGCOEF_REG(x)		(0x9e0 + (0x4 * (x)))
+ #define SUN4I_BACKEND_OCGCONS_REG		0x9ec
+ #define SUN4I_BACKEND_OCBCOEF_REG(x)		(0x9f0 + (0x4 * (x)))
+@@ -170,6 +175,9 @@ struct sun4i_backend {
+ 	struct sunxi_engine	engine;
+ 	struct sun4i_frontend	*frontend;
+ 
++	/* the output color correction is on, programmed from the CTM */
++	bool			ctm_enabled;
++
+ 	struct reset_control	*reset;
+ 
+ 	struct clk		*bus_clk;
+diff --git a/drivers/gpu/drm/sun4i/sun4i_crtc.c b/drivers/gpu/drm/sun4i/sun4i_crtc.c
+index 3fa1f4fd..cd075ce5 100644
+--- a/drivers/gpu/drm/sun4i/sun4i_crtc.c
++++ b/drivers/gpu/drm/sun4i/sun4i_crtc.c
+@@ -17,6 +17,7 @@
+ 
+ #include <drm/drm_atomic.h>
+ #include <drm/drm_atomic_helper.h>
++#include <drm/drm_color_mgmt.h>
+ #include <drm/drm_crtc.h>
+ #include <drm/drm_modes.h>
+ #include <drm/drm_print.h>
+@@ -239,6 +240,9 @@ struct sun4i_crtc *sun4i_crtc_init(struct drm_device *drm,
+ 
+ 	drm_crtc_helper_add(&scrtc->crtc, &sun4i_crtc_helper_funcs);
+ 
++	if (engine->has_ctm)
++		drm_crtc_enable_color_mgmt(&scrtc->crtc, 0, true, 0);
++
+ 	/* Set crtc.port to output port node of the tcon */
+ 	scrtc->crtc.port = of_graph_get_port_by_id(scrtc->tcon->dev->of_node,
+ 						   1);
+diff --git a/drivers/gpu/drm/sun4i/sunxi_engine.h b/drivers/gpu/drm/sun4i/sunxi_engine.h
+index 1711c274..5ea4c216 100644
+--- a/drivers/gpu/drm/sun4i/sunxi_engine.h
++++ b/drivers/gpu/drm/sun4i/sunxi_engine.h
+@@ -131,6 +131,7 @@ struct sunxi_engine_ops {
+  * @node:	the of device node of the engine
+  * @regs:	the regmap of the engine
+  * @id:		the id of the engine (-1 if not used)
++ * @has_ctm:	the engine applies the CTM of the CRTC state
+  * @list:	engine list management
+  */
+ struct sunxi_engine {
+@@ -140,6 +141,7 @@ struct sunxi_engine {
+ 	struct regmap			*regs;
+ 
+ 	int id;
++	bool has_ctm;
+ 
+ 	struct list_head		list;
+ };

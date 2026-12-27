@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS <lume@localhost>
+Date: Sun, 27 Dec 2026 14:00:00 -0300
+Subject: [PATCH] arm64: dts: rockchip: px30: give the big VOP its gamma LUT
+
+The gamma LUT of the VOP is a memory of its own at 0xa00 (256 entries).
+Describe it in the second reg entry of the binding, as rv1126.dtsi does,
+with the ranges of the Rockchip px30.dtsi. The registers of the VOP end
+before 0x260; the driver no longer writes its register backup over the LUT.
+
+diff --git a/arch/arm64/boot/dts/rockchip/px30.dtsi b/arch/arm64/boot/dts/rockchip/px30.dtsi
+index 6d457da6..a12d624c 100644
+--- a/arch/arm64/boot/dts/rockchip/px30.dtsi
++++ b/arch/arm64/boot/dts/rockchip/px30.dtsi
+@@ -1163,7 +1163,7 @@
+ 
+ 	vopb: vop@ff460000 {
+ 		compatible = "rockchip,px30-vop-big";
+-		reg = <0x0 0xff460000 0x0 0xefc>;
++		reg = <0x0 0xff460000 0x0 0x260>, <0x0 0xff460a00 0x0 0x400>;
+ 		interrupts = <GIC_SPI 77 IRQ_TYPE_LEVEL_HIGH>;
+ 		clocks = <&cru ACLK_VOPB>, <&cru DCLK_VOPB>,
+ 			 <&cru HCLK_VOPB>;

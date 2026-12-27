@@ -1,0 +1,289 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS <lume@localhost>
+Date: Sun, 27 Dec 2026 14:00:00 -0300
+Subject: [PATCH] drm/rockchip: vop: saturation CTM and gamma LUT on the PX30
+
+The big VOP of the PX30 and RK3326 has a brightness, contrast, saturation
+and hue block (BCSH) and a 256-entry gamma LUT on its output, both unused.
+They change the colour of everything on the screen at no CPU or GPU cost.
+
+BCSH scales Cb and Cr of the picture, it is not a free 3x3 matrix. Expose
+it as the standard CTM property and accept only what it does: a BT.709
+saturation matrix, each coefficient within 1/256, else -EINVAL. Contrast,
+brightness and white balance are per channel and fit GAMMA_LUT, which
+follows the CTM in the DRM pipeline. The LUT needs a second reg entry in
+the device tree; without it only CTM shows up.
+
+The register fields, the 8 fractional bits, the output mode and the pair
+of BT.709 converters are those of the Rockchip kernel (develop-5.10,
+rockchip_vop_reg.c px30_ctrl_data and vop_tv_config_update() in
+rockchip_drm_vop.c). The little VOP has other scales there and is left out.
+
+Without a CTM, or with the identity, BCSH is never enabled. The values are
+latched with the frame by the config done bit and come back from the CRTC
+state on every enable. Also keep the LUT off in vop_enable() until
+.atomic_enable has written it: its memory may be lost with the power
+domain, and a LUT removed while the CRTC was off would come back from
+regsbak.
+
+diff --git a/drivers/gpu/drm/rockchip/rockchip_drm_vop.c b/drivers/gpu/drm/rockchip/rockchip_drm_vop.c
+index 0090d8ff..ccd510fc 100644
+--- a/drivers/gpu/drm/rockchip/rockchip_drm_vop.c
++++ b/drivers/gpu/drm/rockchip/rockchip_drm_vop.c
+@@ -160,6 +160,9 @@ struct vop {
+ 	void __iomem *regs;
+ 	void __iomem *lut_regs;
+ 
++	/* the saturation block is on, programmed from the CTM */
++	bool bcsh_enabled;
++
+ 	/* physical map length of vop register */
+ 	uint32_t len;
+ 
+@@ -650,6 +653,14 @@ static int vop_enable(struct drm_crtc *crtc, struct drm_crtc_state *old_state)
+ 	}
+ 
+ 	spin_lock(&vop->reg_lock);
++	/*
++	 * The LUT memory may have lost its contents with the power domain, and
++	 * the LUT may have been removed while the crtc was off: leave it
++	 * disabled, .atomic_enable writes and enables it again if there is one.
++	 */
++	if (vop->lut_regs)
++		VOP_REG_SET(vop, common, dsp_lut_en, 0);
++
+ 	for (i = 0; i < vop->len; i += 4)
+ 		writel_relaxed(vop->regsbak[i / 4], vop->regs + i);
+ 
+@@ -1341,6 +1352,100 @@ static void vop_crtc_gamma_set(struct vop *vop, struct drm_crtc *crtc,
+ 	}
+ }
+ 
++/*
++ * The BCSH block is not a free 3x3 matrix. With contrast 1, brightness 0 and
++ * hue 0 it scales Cb and Cr by s and keeps Y, which in RGB is
++ *
++ *	out = s * in + (1 - s) * Y,	Y = 0.2126 R + 0.7152 G + 0.0722 B
++ *
++ * that is, a matrix with
++ *
++ *	M[i][j] = (1 - s) * w[j] + (i == j ? s : 0)
++ *
++ * The weights add up to 1, so trace(M) = 1 + 2 * s gives s back. A matrix is
++ * accepted when every coefficient is within 1/256 of the one the hardware
++ * makes with s rounded to its 8 fractional bits. Everything that is per channel
++ * (contrast, brightness, white balance) belongs in the gamma LUT, after it.
++ *
++ * Returns s with 8 fractional bits, or -EINVAL.
++ */
++static int vop_ctm_to_saturation(const struct vop *vop,
++				 const struct drm_property_blob *blob)
++{
++	/* BT.709 luma weights, 16 fractional bits; they add up to 1 */
++	static const s32 luma[3] = { 13933, 46871, 4732 };
++	const struct drm_color_ctm *ctm = blob->data;
++	const s64 one = 1LL << 32, tolerance = 1LL << 24;
++	s64 m[9], trace, s;
++	int i;
++
++	for (i = 0; i < 9; i++) {
++		u64 mag = ctm->matrix[i] & ~BIT_ULL(63);
++
++		/* far above what the hardware makes; keeps the sums in range */
++		if (mag >= 8 * one)
++			return -EINVAL;
++		m[i] = ctm->matrix[i] & BIT_ULL(63) ? -(s64)mag : (s64)mag;
++	}
++
++	trace = m[0] + m[4] + m[8];
++	/* s = (trace - 1) / 2, rounded from 32 to 8 fractional bits */
++	s = (trace - one + (1LL << 24)) >> 25;
++	if (s < 0 || s > vop->data->bcsh->sat_con.mask)
++		return -EINVAL;
++
++	for (i = 0; i < 9; i++) {
++		/* 8 + 16 fractional bits, moved to 32 */
++		s64 ideal = (BCSH_ONE - s) * luma[i % 3] * 256;
++
++		if (i % 4 == 0)
++			ideal += s << 24;
++		if (abs(m[i] - ideal) > tolerance)
++			return -EINVAL;
++	}
++
++	return s;
++}
++
++/* The new values are taken by the hardware with the next vop_cfg_done(). */
++static void vop_crtc_ctm_set(struct vop *vop, struct drm_crtc *crtc)
++{
++	const struct drm_property_blob *ctm = crtc->state->ctm;
++	int s = BCSH_ONE;
++
++	if (!vop->data->bcsh)
++		return;
++
++	/* .atomic_check accepted it */
++	if (ctm)
++		s = vop_ctm_to_saturation(vop, ctm);
++
++	spin_lock(&vop->reg_lock);
++	if (s < 0 || s == BCSH_ONE) {
++		/* neutral: skip the block, and its trip through YCbCr */
++		if (vop->bcsh_enabled) {
++			VOP_REG_SET(vop, bcsh, en, 0);
++			VOP_REG_SET(vop, bcsh, r2y_en, 0);
++			VOP_REG_SET(vop, bcsh, y2r_en, 0);
++			vop->bcsh_enabled = false;
++		}
++	} else {
++		VOP_REG_SET(vop, bcsh, r2y_csc_mode, BCSH_CSC_BT709L);
++		VOP_REG_SET(vop, bcsh, y2r_csc_mode, BCSH_CSC_BT709L);
++		VOP_REG_SET(vop, bcsh, r2y_en, 1);
++		VOP_REG_SET(vop, bcsh, y2r_en, 1);
++		VOP_REG_SET(vop, bcsh, brightness, 0);
++		VOP_REG_SET(vop, bcsh, contrast, BCSH_ONE);
++		VOP_REG_SET(vop, bcsh, sat_con, s);
++		VOP_REG_SET(vop, bcsh, sin_hue, 0);
++		VOP_REG_SET(vop, bcsh, cos_hue, BCSH_ONE);
++		VOP_REG_SET(vop, bcsh, out_mode, BCSH_OUT_MODE_NORMAL_VIDEO);
++		VOP_REG_SET(vop, bcsh, en, 1);
++		vop->bcsh_enabled = true;
++	}
++	spin_unlock(&vop->reg_lock);
++}
++
+ static void vop_crtc_atomic_begin(struct drm_crtc *crtc,
+ 				  struct drm_atomic_commit *state)
+ {
+@@ -1355,8 +1460,10 @@ static void vop_crtc_atomic_begin(struct drm_crtc *crtc,
+ 	 * otherwise it's updated by .atomic_enable.
+ 	 */
+ 	if (crtc_state->color_mgmt_changed &&
+-	    !crtc_state->active_changed)
++	    !crtc_state->active_changed) {
+ 		vop_crtc_gamma_set(vop, crtc, old_crtc_state);
++		vop_crtc_ctm_set(vop, crtc);
++	}
+ }
+ 
+ static void vop_crtc_atomic_enable(struct drm_crtc *crtc,
+@@ -1474,6 +1581,8 @@ static void vop_crtc_atomic_enable(struct drm_crtc *crtc,
+ 
+ 	VOP_REG_SET(vop, intr, line_flag_num[0], vact_end);
+ 
++	vop_crtc_ctm_set(vop, crtc);
++
+ 	clk_set_rate(vop->dclk, adjusted_mode->clock * 1000);
+ 
+ 	VOP_REG_SET(vop, common, standby, 0);
+@@ -1537,6 +1646,13 @@ static int vop_crtc_atomic_check(struct drm_crtc *crtc,
+ 		}
+ 	}
+ 
++	if (vop->data->bcsh && crtc_state->color_mgmt_changed &&
++	    crtc_state->ctm &&
++	    vop_ctm_to_saturation(vop, crtc_state->ctm) < 0) {
++		DRM_DEBUG_KMS("The CTM is not a BT.709 saturation matrix\n");
++		return -EINVAL;
++	}
++
+ 	drm_atomic_crtc_state_for_each_plane(plane, crtc_state) {
+ 		plane_state =
+ 			drm_atomic_get_plane_state(crtc_state->state, plane);
+@@ -1903,10 +2019,11 @@ static int vop_create_crtc(struct vop *vop)
+ 		goto err_cleanup_planes;
+ 
+ 	drm_crtc_helper_add(crtc, &vop_crtc_helper_funcs);
+-	if (vop->lut_regs) {
++	if (vop->lut_regs)
+ 		drm_mode_crtc_set_gamma_size(crtc, vop_data->lut_size);
+-		drm_crtc_enable_color_mgmt(crtc, 0, false, vop_data->lut_size);
+-	}
++	if (vop->lut_regs || vop_data->bcsh)
++		drm_crtc_enable_color_mgmt(crtc, 0, !!vop_data->bcsh,
++					   vop->lut_regs ? vop_data->lut_size : 0);
+ 
+ 	/*
+ 	 * Create drm_planes for overlay windows with possible_crtcs restricted
+diff --git a/drivers/gpu/drm/rockchip/rockchip_drm_vop.h b/drivers/gpu/drm/rockchip/rockchip_drm_vop.h
+index f04c9731..7f44e1e3 100644
+--- a/drivers/gpu/drm/rockchip/rockchip_drm_vop.h
++++ b/drivers/gpu/drm/rockchip/rockchip_drm_vop.h
+@@ -127,6 +127,29 @@ struct vop_common {
+ 	struct vop_reg standby;
+ };
+ 
++/*
++ * Brightness, contrast, saturation and hue block of the output. It works on
++ * YCbCr, between a converter from RGB (r2y) and one back to RGB (y2r).
++ */
++struct vop_bcsh {
++	struct vop_reg en;
++	struct vop_reg r2y_en;
++	struct vop_reg r2y_csc_mode;
++	struct vop_reg y2r_en;
++	struct vop_reg y2r_csc_mode;
++	struct vop_reg out_mode;
++	struct vop_reg brightness;
++	struct vop_reg contrast;
++	struct vop_reg sat_con;
++	struct vop_reg sin_hue;
++	struct vop_reg cos_hue;
++};
++
++#define BCSH_CSC_BT709L			1
++#define BCSH_OUT_MODE_NORMAL_VIDEO	3
++/* contrast, sat_con and cos_hue have 8 fractional bits */
++#define BCSH_ONE			0x100
++
+ struct vop_misc {
+ 	struct vop_reg global_regdone_en;
+ };
+@@ -225,6 +248,7 @@ struct vop_data {
+ 	const struct vop_intr *intr;
+ 	const struct vop_common *common;
+ 	const struct vop_misc *misc;
++	const struct vop_bcsh *bcsh;
+ 	const struct vop_modeset *modeset;
+ 	const struct vop_output *output;
+ 	const struct vop_afbc *afbc;
+diff --git a/drivers/gpu/drm/rockchip/rockchip_vop_reg.c b/drivers/gpu/drm/rockchip/rockchip_vop_reg.c
+index 72301e0a..daf8ced1 100644
+--- a/drivers/gpu/drm/rockchip/rockchip_vop_reg.c
++++ b/drivers/gpu/drm/rockchip/rockchip_vop_reg.c
+@@ -274,6 +274,21 @@ static const struct vop_common px30_common = {
+ 	.dither_down_sel = VOP_REG(PX30_DSP_CTRL2, 0x1, 7),
+ 	.dither_down_mode = VOP_REG(PX30_DSP_CTRL2, 0x1, 6),
+ 	.cfg_done = VOP_REG_SYNC(PX30_REG_CFG_DONE, 0x1, 0),
++	.dsp_lut_en = VOP_REG(PX30_DSP_CTRL2, 0x1, 5),
++};
++
++static const struct vop_bcsh px30_vop_big_bcsh = {
++	.en = VOP_REG(PX30_BCSH_CTRL, 0x1, 0),
++	.r2y_csc_mode = VOP_REG(PX30_BCSH_CTRL, 0x1, 1),
++	.out_mode = VOP_REG(PX30_BCSH_CTRL, 0x3, 2),
++	.y2r_csc_mode = VOP_REG(PX30_BCSH_CTRL, 0x3, 4),
++	.y2r_en = VOP_REG(PX30_BCSH_CTRL, 0x1, 6),
++	.r2y_en = VOP_REG(PX30_BCSH_CTRL, 0x1, 7),
++	.brightness = VOP_REG(PX30_BCSH_BCS, 0xff, 0),
++	.contrast = VOP_REG(PX30_BCSH_BCS, 0x1ff, 8),
++	.sat_con = VOP_REG(PX30_BCSH_BCS, 0x3ff, 20),
++	.sin_hue = VOP_REG(PX30_BCSH_H, 0x1ff, 0),
++	.cos_hue = VOP_REG(PX30_BCSH_H, 0x1ff, 16),
+ };
+ 
+ static const struct vop_modeset px30_modeset = {
+@@ -368,10 +383,12 @@ static const struct vop_data px30_vop_big = {
+ 	.intr = &px30_intr,
+ 	.feature = VOP_FEATURE_INTERNAL_RGB,
+ 	.common = &px30_common,
++	.bcsh = &px30_vop_big_bcsh,
+ 	.modeset = &px30_modeset,
+ 	.output = &px30_output,
+ 	.win = px30_vop_big_win_data,
+ 	.win_size = ARRAY_SIZE(px30_vop_big_win_data),
++	.lut_size = 256,
+ 	.max_output = { 1920, 1080 },
+ };
+ 
