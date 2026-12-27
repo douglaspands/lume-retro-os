@@ -1,0 +1,89 @@
+A save file is replaced whole, never written over.
+
+The save of a cartridge was truncated and written again in place, every few seconds while it
+changes: with the battery out at that moment the file was left empty or cut, on every system.
+Now it is written beside the old one, synced and renamed over it. When that fails (no room for
+the second file) the old way is tried.
+
+--- a/save.c
++++ b/save.c
+@@ -13,6 +13,9 @@
+  *  You should have received a copy of the GNU General Public License along with RetroArch.
+  *  If not, see <http://www.gnu.org/licenses/>.
+  */
++#include <errno.h>
++#include <fcntl.h>
++#include <unistd.h>
+ #include <stdint.h>
+ #include <stdlib.h>
+ #include <sys/types.h>
+@@ -82,6 +85,47 @@
+ };
+ 
+ static struct autosave_st autosave_state;
++#endif
++
++/**
++ * sram_replace_file:
++ *
++ * Writes the save beside the old one and puts it in its place only when it is whole on the
++ * disk: a console that loses its power in the middle keeps the save before.
++ **/
++static bool sram_replace_file(const char *path, const void *data, size_t len)
++{
++   char tmp[PATH_MAX_LENGTH + 8];
++   const uint8_t *from = (const uint8_t*)data;
++   size_t left         = len;
++   bool ok;
++   int fd;
++
++   snprintf(tmp, sizeof(tmp), "%s.new", path);
++   if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644)) < 0)
++      return false;
++   while (left)
++   {
++      ssize_t n = write(fd, from, left);
++      if (n < 0 && errno == EINTR)
++         continue;
++      if (n <= 0)
++         break;
++      from += n;
++      left -= n;
++   }
++   ok = !left && !fsync(fd);
++   if (close(fd))
++      ok = false;
++   if (!ok || rename(tmp, path))
++   {
++      unlink(tmp);
++      return false;
++   }
++   return true;
++}
++
++#ifdef HAVE_THREADS
+ 
+ 
+ /**
+@@ -110,7 +154,10 @@
+          intfstream_t *file = NULL;
+ 
+          /* Should probably deal with this more elegantly. */
+-         if (save->flags & AUTOSAVE_FLAG_COMPRESS_FILES)
++         if (     !(save->flags & AUTOSAVE_FLAG_COMPRESS_FILES)
++               && sram_replace_file(save->path, save->buffer, save->bufsize))
++            file = NULL;
++         else if (save->flags & AUTOSAVE_FLAG_COMPRESS_FILES)
+             file = intfstream_open_rzip_file(save->path,
+                   RETRO_VFS_FILE_ACCESS_WRITE);
+          else
+@@ -470,7 +517,8 @@
+    else
+ #endif
+    {
+-      if (!filestream_write_file(
++      if (     !sram_replace_file(ram.path, mem_info.data, mem_info.size)
++            && !filestream_write_file(
+             ram.path, mem_info.data, mem_info.size))
+          goto fail;
+    }

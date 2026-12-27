@@ -37,7 +37,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0027-netplay-netpacket-buffers-ignore-the-initialization-quirk.patch",
            "0028-netplay-a-line-of-what-a-match-does.patch",
            "0029-netplay-log-the-state-checks.patch",
-           "0030-netplay-bind-address-from-a-file.patch"]
+           "0030-netplay-bind-address-from-a-file.patch",
+           "0031-sram-files-are-replaced-whole.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
@@ -132,7 +133,8 @@ TOUCHED = ["menu/cbs/menu_cbs_ok.c", "intl/msg_hash_us.h", "intl/msg_hash_pt_br.
            "menu/menu_driver.h", "input/drivers_joypad/udev_joypad.c",
            "audio/drivers/alsathread.c", "audio/audio_driver.h", "menu/menu_displaylist.c",
            "gfx/drivers/gl2.c", "gfx/drivers_context/drm_ctx.c",
-           "network/netplay/netplay_frontend.c", "network/netplay/netplay_private.h"]
+           "network/netplay/netplay_frontend.c", "network/netplay/netplay_private.h",
+           "save.c"]
 
 
 def test_frame_dmabuf_patch_is_off_unless_asked_and_touches_only_the_frame_path():
