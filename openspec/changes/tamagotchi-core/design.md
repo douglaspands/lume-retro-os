@@ -139,7 +139,12 @@ no GA36, com o clock no máximo. O perfil mostrou só 39% do tempo no código na
 
 O quadro caiu de 15,7 para 9,1 ms no GA36 (teste isolado, mesma cena). O modo exato, usado na prova, continua igual ao
 interpretador. No modo do jogador, os periféricos podem ser atendidos alguns microssegundos depois: no processador
-do R36S, 1793 de 1800 quadros têm a mesma imagem do interpretador, e as diferenças não se acumulam.
+do R36S, 1793 de 1800 quadros têm a mesma imagem do interpretador, e as diferenças não se acumulam. No armv7 o
+resultado é o mesmo, e com o aparelho dormindo e acordando são 3587 de 3600 nos dois.
+
+Medido nos consoles em 2026-12-27 (`tests/device/tama_speed.py`, builds `20261227-182223` e `20261227-182644`),
+com os botões apertados e com o aparelho parado: de 60,0 a 60,4 quadros por segundo no GA36 e de 59,0 a 59,4 no R36S,
+que é a frequência da tela de cada um. A família Paradise fica igual às outras.
 
 **O aparelho dormindo.** Uns 30 s depois do último botão (a contar do fim das telas de abertura), o programa apaga
 a tela, pede o sono profundo e espera num `WFI`: no aparelho, o processador fica sem energia até um botão ou o
