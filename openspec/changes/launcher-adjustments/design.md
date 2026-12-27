@@ -270,6 +270,25 @@ o launcher, os jogos, os menus e os avisos, e não usa CPU nem GPU.
   eu quero ajuste de cor do lcd mesmo"): registradores do chip de vídeo, escritos quando a escolha muda, ao ligar e
   ao voltar da suspensão; nada por quadro, nem na CPU nem na GPU. O ajuste que um console não fizer assim não
   aparece nele; não há versão por software.
+- **O que cada chip faz** (23.3, lido no código dos fabricantes; falta ver nos consoles):
+
+  | Ajuste | GA36 (`CTM`) | R36S |
+  |---|---|---|
+  | Saturação | sim, passo de 1/1024 | `CTM`, de 0 a 4 vezes, passo de 1/256 |
+  | Temperatura (ganho de R, G e B) | sim | `GAMMA_LUT`, 8 bits por canal |
+  | Contraste | só como ganho a partir do preto | `GAMMA_LUT`, qualquer curva |
+  | Brilho somado a todos os pontos | não: a `CTM` não tem constante | `GAMMA_LUT` |
+
+  No R36S a `CTM` aceita só uma matriz de saturação BT.709 (erro de até 1/256) e recusa o resto com `EINVAL`, em
+  vez de aproximar. Saturação e temperatura cabem nos dois; contraste em volta do cinza médio, só no R36S.
+- **Quem escreve (para a 23.4):** só o programa que é dono da tela (*DRM master*) pode mudar as propriedades. O valor
+  fica no CRTC quando o dono muda, então basta escrever uma vez ao ligar. Uma troca com um jogo aberto usa a cópia
+  do arquivo do dono, como o `lume-menu` já faz. A chamada antiga de gama do DRM apaga a `CTM`: falta conferir se
+  algum emulador a usa.
+- **A tela** (protótipo aprovado pelo usuário, 2026-12-27): Padrão, Vívido, Filme, Aquarela, Gelo, Noir e
+  Personalizado (saturação, contraste e temperatura, de −10 a +10, a partir do zero). Passar pela lista já aplica a
+  cor e B mantém a escolhida; "Voltar ao padrão" não pede confirmação. O GA36 não mostra o contraste, que o chip
+  dele não faz.
 - **De fábrica:** Padrão, a imagem de hoje, sem nada escrito no hardware.
 - **Não se mistura** com os efeitos dos jogos nem com a Suavização: esses ficam no emulador.
 
