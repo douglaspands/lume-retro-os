@@ -129,6 +129,18 @@ parar: 575 mil instruções por quadro. O `0003-lume-speed.patch` faz três cois
 programas aleatórios deixam os mesmos registradores, flags, ciclos e memória; e um programa inteiro, comparado com o
 interpretador original, tem estado, imagem e som iguais em todos os quadros conferidos.
 
+**Os 5% que faltavam no GA36.** Dentro do RetroArch, com os botões apertados, os Paradise ficavam em 57,5 de 60 quadros
+no GA36, com o clock no máximo. O perfil mostrou só 39% do tempo no código nativo, por duas causas:
+
+- o item 1 desistia dos laços de espera: o código nativo não grava as flags que ninguém lê, e a comparação incluía
+  essas flags velhas. Agora, se só elas diferem, a observação recomeça dali;
+- os periféricos eram atendidos a cada 256 ciclos. Agora são atendidos quando um deles tem algo a dizer
+  (`next_event`), ou antes de o programa falar com um.
+
+O quadro caiu de 15,7 para 9,1 ms no GA36 (teste isolado, mesma cena). O modo exato, usado na prova, continua igual ao
+interpretador. No modo do jogador, os periféricos podem ser atendidos alguns microssegundos depois: no processador
+do R36S, 1793 de 1800 quadros têm a mesma imagem do interpretador, e as diferenças não se acumulam.
+
 **O aparelho dormindo.** Uns 30 s depois do último botão (a contar do fim das telas de abertura), o programa apaga
 a tela, pede o sono profundo e espera num `WFI`: no aparelho, o processador fica sem energia até um botão ou o
 alarme do calendário. O core original ignorava o pedido e repetia a espera a toda velocidade, sempre lendo e

@@ -163,7 +163,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
      m.periph.snsys.secondes = rtc;
 --- /dev/null
 +++ b/third_party/capybara/cpu/fast.rs
-@@ -0,0 +1,1176 @@
+@@ -0,0 +1,1196 @@
 +//! Lume: the everyday instructions, decoded once and run without leaving the loop.
 +//!
 +//! `Cpu::step` decodes each instruction every time it runs and serves everything around it. This
@@ -757,8 +757,13 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +        // the counter is `base + pending`; `pending` is what the peripherals were not given yet
 +        let mut pending = self.cycles_en_attente;
 +        let mut base = self.cycles - u64::from(pending);
-+        let until = |base: u64| limit.saturating_sub(base).min(u64::from(Self::GRAIN_PERIPHERIQUES)) as u32;
-+        let mut stop = until(base);
++        // With native code they are served when one of them has something to say (`next_event`), or
++        // before the program talks to one, and not every 256 cycles: that was half of the time.
++        let grain = u64::from(Self::GRAIN_PERIPHERIQUES);
++        let ahead = !LOOK && bus.pram.jit.may_wait();
++        let mut far = if ahead { self.next_event(periph).max(grain) } else { grain };
++        let until = |base: u64, far: u64| limit.saturating_sub(base).min(far) as u32;
++        let mut stop = until(base, far);
 +        let mut ran = false;
 +        // what the last instruction gave to the peripherals
 +        let mut cost;
@@ -766,6 +771,15 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +        macro_rules! reg {
 +            ($i:expr) => {
 +                r[($i & 31) as usize]
++            };
++        }
++        // What the peripherals are still owed.
++        macro_rules! serve {
++            () => {
++                if ahead && pending >= Self::GRAIN_PERIPHERIQUES {
++                    base += u64::from(pending);
++                    self.entretenir_peripheriques(core::mem::take(&mut pending), periph);
++                }
 +            };
 +        }
 +        // Reads: the RAM and the PRAM here, the flash without side effects, the rest on the bus.
@@ -789,6 +803,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +                    } else {
 +                        bus.current_pc = pc;
 +                        stop = 0;
++                        serve!();
 +                        bus.$bus(at, periph, &self.nvic)
 +                    }
 +                }
@@ -807,6 +822,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +                } else {
 +                    bus.current_pc = pc;
 +                    stop = 0;
++                    serve!();
 +                    bus.$bus(at, value, periph, &mut self.nvic);
 +                }
 +            }};
@@ -863,7 +879,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +                    it = c.it as u8;
 +                    if c.extra != 0 {
 +                        base += u64::from(c.extra);
-+                        stop = stop.min(until(base));
++                        stop = stop.min(until(base, far));
 +                    }
 +                    // one instruction for the loop below, another place to look up, or the time
 +                    left = c.it & super::jit::BAILED != 0;
@@ -925,7 +941,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +                // counted, but not given to the peripherals
 +                base += 1;
 +                cost = 0;
-+                stop = stop.min(until(base));
++                stop = stop.min(until(base, far));
 +            } else {
 +                cost = 1;
 +                macro_rules! data {
@@ -1229,10 +1245,14 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +                if LOOK && (self.event_seen || bus.watch.broken || pc == idle.start.pc || idle.turn.len() >= super::idle::LONGEST) {
 +                    break 'run;
 +                }
-+                stop = until(base);
++                if ahead {
++                    far = self.next_event(periph).max(grain);
++                }
++                stop = until(base, far);
 +            }
 +        }
 +
++        serve!();
 +        bus.pram.jit = jit;
 +        self.regs.r.copy_from_slice(&r[..13]);
 +        self.regs.set_sp(r[13]);
@@ -1342,7 +1362,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +}
 --- /dev/null
 +++ b/third_party/capybara/cpu/idle.rs
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,428 @@
 +//! Lume: the waiting loops of the firmware are not run turn by turn.
 +//!
 +//! The Paradise spends nearly all its instructions reading a pin until the screen's next frame. When
@@ -1430,6 +1450,8 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +    rest: u64,
 +    pub(super) start: Registers,
 +    pending_look: bool,
++    /// The look began again, with the flags of the interpreter.
++    again: bool,
 +    cycles: u64,
 +    /// Cycles that each instruction of the turn gave to the peripherals.
 +    pub(super) turn: Vec<u32>,
@@ -1449,6 +1471,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +            rest: 0,
 +            start: Registers::default(),
 +            pending_look: false,
++            again: false,
 +            cycles: 0,
 +            turn: Vec::new(),
 +            kept: Vec::new(),
@@ -1506,6 +1529,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +    #[cold]
 +    fn look(&mut self, cpu: &mut Cpu, bus: &mut MemoryBus) {
 +        self.looking = true;
++        self.again = false;
 +        self.start = cpu.regs.clone();
 +        self.pending_look = cpu.nvic.en_attente;
 +        self.cycles = cpu.cycles;
@@ -1525,6 +1549,16 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +    }
 +
 +    fn back_at_the_start(&mut self, cpu: &mut Cpu, bus: &mut MemoryBus, periph: &mut Peripherals, limit: u64) {
++        // native code does not write the flags that nobody reads: those of the start may be old ones
++        if !self.again && (cpu.regs.xpsr ^ self.start.xpsr) >> 28 != 0 {
++            let old = core::mem::replace(&mut self.start.xpsr, cpu.regs.xpsr);
++            if cpu.regs == self.start {
++                self.look(cpu, bus);
++                self.again = true;
++                return;
++            }
++            self.start.xpsr = old;
++        }
 +        if cpu.regs != self.start || cpu.nvic.en_attente != self.pending_look || !bus.watch.memory_is_back(&bus.sram.data) {
 +            // `memory_is_back` keeps the first value of each word, so the look can go on
 +            return;
@@ -3508,7 +3542,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +}
 --- /dev/null
 +++ b/third_party/capybara/cpu/jit/mod.rs
-@@ -0,0 +1,528 @@
+@@ -0,0 +1,534 @@
 +//! Lume: the busy pieces of the firmware, translated once to instructions of the console.
 +//!
 +//! fast.rs decodes an instruction once but still picks what to do each time it runs. Here a piece
@@ -3519,7 +3553,8 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +//! instruction that is not here. Processors without a backend keep the loop alone.
 +//!
 +//! The peripherals are served between two pieces instead of between two instructions, a fraction of a
-+//! microsecond later. `exact` (the tests) only starts a piece that ends before that moment.
++//! microsecond later, and only when one has something to say or the program talks to one (fast.rs).
++//! `exact` (the tests) serves them as the interpreter does: a piece only starts if it ends before.
 +
 +#[cfg(target_arch = "aarch64")]
 +#[path = "a64.rs"]
@@ -3642,6 +3677,11 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +
 +    pub fn is_on(&self) -> bool {
 +        self.0.is_some()
++    }
++
++    /// Whether the peripherals may be served later than the interpreter does.
++    pub fn may_wait(&self) -> bool {
++        self.0.as_ref().is_some_and(|i| !i.exact)
 +    }
 +
 +    /// Where the native code of `pc` begins, translated now when it is worth it.

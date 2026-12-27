@@ -16,7 +16,11 @@ fn main() {
         let plain = new();
         std::env::remove_var("PDZ_EVERY_TURN");
         // native code (ARM only) serves the peripherals at the very cycle of the interpreter
-        std::env::set_var("PDZ_EXACT", "1");
+        // (LOOSE: as the player has it, a few instructions later: only what is printed can be compared)
+        let loose = std::env::var_os("LOOSE").is_some();
+        if !loose {
+            std::env::set_var("PDZ_EXACT", "1");
+        }
         let fast = new();
         assert!(!plain.is_null() && !fast.is_null());
         let (mut took, mut jumped, mut worst) = ([0.0f64; 2], 0u64, 0.0f64);
@@ -25,7 +29,7 @@ fn main() {
         let quiet = std::env::var("QUIET").unwrap_or("0-0".into());
         let (from, to) = quiet.split_once('-').unwrap();
         let quiet: std::ops::Range<u32> = from.parse().unwrap()..to.parse().unwrap();
-        let mut asleep = 0;
+        let (mut asleep, mut same) = (0, 0);
         for f in 0..frames {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
             let r = seed >> 16;
@@ -56,7 +60,8 @@ fn main() {
                 sound[i].truncate(n as usize);
                 states[i] = pdz_debug_state(m, &mut jumped);
             }
-            assert!(states[0] == states[1] && pictures[0] == pictures[1] && sound[0] == sound[1], "different at frame {f}");
+            same += (pictures[0] == pictures[1]) as u32;
+            assert!(loose || states[0] == states[1] && pictures[0] == pictures[1] && sound[0] == sound[1], "different at frame {f}");
             if pdz_sleeping(fast) != asleep {
                 asleep = pdz_sleeping(fast);
                 let sum = pictures[1].iter().fold(0u32, |h, &p| h.wrapping_mul(31).wrapping_add(p as u32));
@@ -66,7 +71,7 @@ fn main() {
                 println!("frame {f}: picture {sum:08x}");
             }
             if f % 600 == 599 {
-                println!("frame {}: the same; {:.2} ms a frame, was {:.2}; worst {:.2}; {:.1}% of the cycles jumped", f + 1,
+                println!("frame {}: {same} pictures the same; {:.2} ms a frame, was {:.2}; worst {:.2}; {:.1}% of the cycles jumped", f + 1,
                     took[1] * 1000.0 / 600.0, took[0] * 1000.0 / 600.0, worst * 1000.0, jumped as f64 * 100.0 / (f as f64 * 1_600_000.0));
                 took = [0.0; 2];
             }
