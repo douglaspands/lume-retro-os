@@ -585,6 +585,7 @@ do `lib.sh`. `port-home` e `port-sync` rodam como o usuário `game` e põem o es
 | `/run/user/1000/lume/porthome.dirty` | arquivo vazio | `port-home-event` | `port-home` (descarga com espera de 2 s) | vazio | não tem | do evento até a descarga |
 | `/run/user/1000/lume/porthome.{big,big-card,other}` | arquivos | `port-home` (`warn_once`: avisa só quando o número muda) | `port-home` | `2` (a contagem) | não tem | enquanto o aviso valha |
 | `/run/user/1000/lume/portsync.pid`, `watch.portsync`, `watch.porthome` | arquivo e FIFOs | `port-sync` (`portsync.pid`), `watch_tree` | idem | `3802`; uma linha | não tem | enquanto o port roda (o `port-sync` fica no cgroup do jogo) |
+| `/run/user/1000/lume/pet.lock` | trava vazia (`flock`) | `lume-pet-live`, que vive o tempo do bichinho com o jogo fechado | o próprio, para não rodar duas vezes | vazio | não tem | até desligar |
 | `/run/user/1000/lume/rescan.porthome`, `rescan.portsync` | arquivos vazios | `note_new_dir` (de `lib.sh`), chamado por `port-home-event` e `port-sync-event` | `watch_tree` | vazio | não tem | até a próxima volta do vigia |
 
 ## 15. Ferramentas do PC e autoteste
