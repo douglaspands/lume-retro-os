@@ -143,6 +143,14 @@ icon_fg = "#0097e0"
 icon_sel_bg = "#4DB3FF"
 icon_sel_fg = "#00608e"
 
+# no brand color: the Lume warn red #ff8a80 as the letters; focus with the Lume bg #0F171E letters
+# contrast: 6.82:1 on the tile, 7.93:1 on the focus
+[systems.tamagotchi]
+icon_bg = "#1A252F"
+icon_fg = "#ff8a80"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#0F171E"
+
 # brand: #ee3c20 (the Lume theme's tile for pcengine, source there)
 # derived: darkened from #ee3c20 for 3:1 on the Lume focus
 # contrast: 3.93:1 on the tile, 3.00:1 on the focus

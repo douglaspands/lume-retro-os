@@ -35,7 +35,7 @@ OVERLAYS = {"retroarch"}
 LIBRETRO_RUNNER = "retroarch"
 # System fields that may be absent: scan_depth (default 8) and screen_aspect (absent = square
 # pixels; "4:3" on the TV consoles, used to draw the save state pictures)
-OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect", "smooth", "key_map"}
+OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect", "smooth", "key_map", "needs_clock"}
 # the picture smoothing of a system (picture-smoothing D5); absent = off
 SMOOTH_VALUES = ("off", "sharp", "soft")
 # the keys that the Controls screen of the Lume menu offers (msx-core 5.3); absent = no screen
@@ -221,6 +221,8 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
             errs.append(f"{sid}: screen_aspect must be \"W:H\" with W and H from 1 to 100")
         if "smooth" in s and s["smooth"] not in SMOOTH_VALUES:
             errs.append(f"{sid}: smooth must be one of {', '.join(SMOOTH_VALUES)}")
+        if "needs_clock" in s and s["needs_clock"] is not True:
+            errs.append(f"{sid}: needs_clock is true or absent")
         if "key_map" in s and s["key_map"] not in KEY_MAPS:
             errs.append(f"{sid}: key_map must be one of {', '.join(KEY_MAPS)}")
         if not _ID.match(sid):

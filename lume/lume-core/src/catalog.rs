@@ -246,6 +246,10 @@ pub struct System {
     /// 5.3); absent = no line. An invalid value refuses the catalog
     #[serde(default, deserialize_with = "key_map")]
     pub key_map: Option<KeyMap>,
+    /// The games live by the console's clock: they do not open while it is wrong
+    /// (tamagotchi-core D4); absent = no
+    #[serde(default)]
+    pub needs_clock: bool,
     /// the BIOS the system takes, in the catalog's order
     #[serde(default)]
     pub bios: Vec<Bios>,
@@ -601,6 +605,7 @@ impl Catalog {
                 screen_aspect: None,
                 smooth: Smooth::Off,
                 key_map: None,
+                needs_clock: false,
                 bios: Vec::new(),
                 folder_bios: Vec::new(),
             });

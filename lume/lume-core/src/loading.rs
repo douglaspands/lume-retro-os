@@ -33,6 +33,7 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
     ("ld_l1", "Opening the emulator", "Abrindo o emulador", "Abriendo el emulador"),
     ("ld_l2", "Loading the game", "Carregando o jogo", "Cargando el juego"),
     ("ld_l3", "Starting the game", "Iniciando o jogo", "Iniciando el juego"),
+    ("ld_away", "Catching up on the time away", "Passando o tempo fora", "Pasando el tiempo fuera"),
     ("ld_lread", "Reading the game", "Lendo o jogo", "Leyendo el juego"),
     ("ld_e1", "Saving the game", "Salvando o jogo", "Guardando el juego"),
     ("ld_e2", "Writing to the card", "Gravando no cartão", "Escribiendo en la tarjeta"),

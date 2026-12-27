@@ -9,7 +9,7 @@
     'pt-BR': {
       /* launcher-adjustments 5.1: loading screens (carregamento.html) */
       ld_b1: 'Iniciando o sistema', ld_b2: 'Montando o cartão', ld_b3: 'Iniciando os serviços', ld_b4: 'Abrindo o launcher',
-      ld_l1: 'Abrindo o emulador', ld_l2: 'Carregando o jogo', ld_l3: 'Iniciando o jogo', ld_lread: 'Lendo o jogo',
+      ld_l1: 'Abrindo o emulador', ld_l2: 'Carregando o jogo', ld_l3: 'Iniciando o jogo', ld_away: 'Passando o tempo fora', ld_lread: 'Lendo o jogo',
       ld_e1: 'Salvando o jogo', ld_e2: 'Gravando no cartão', ld_e3: 'Voltando ao launcher',
       ld_p1: 'Fechando os apps', ld_p3: 'Desmontando o cartão',
       ld_tfsck: 'Verificando o cartão', ld_ttrim: 'Otimizando o cartão', ld_tindex: 'Atualizando as listas', ld_tpush: 'Recebendo uma atualização', ld_tmigrate: 'Atualizando as configurações',
@@ -104,7 +104,7 @@
     'en': {
       /* launcher-adjustments 5.1: loading screens (carregamento.html) */
       ld_b1: 'Starting the system', ld_b2: 'Mounting the card', ld_b3: 'Starting services', ld_b4: 'Opening the launcher',
-      ld_l1: 'Opening the emulator', ld_l2: 'Loading the game', ld_l3: 'Starting the game', ld_lread: 'Reading the game',
+      ld_l1: 'Opening the emulator', ld_l2: 'Loading the game', ld_l3: 'Starting the game', ld_away: 'Catching up on the time away', ld_lread: 'Reading the game',
       ld_e1: 'Saving the game', ld_e2: 'Writing to the card', ld_e3: 'Back to the launcher',
       ld_p1: 'Closing apps', ld_p3: 'Unmounting the card',
       ld_tfsck: 'Checking the card', ld_ttrim: 'Optimizing the card', ld_tindex: 'Refreshing the lists', ld_tpush: 'Receiving an update', ld_tmigrate: 'Updating settings',
@@ -195,7 +195,7 @@
     'es': {
       /* launcher-adjustments 5.1: loading screens (carregamento.html) */
       ld_b1: 'Iniciando el sistema', ld_b2: 'Montando la tarjeta', ld_b3: 'Iniciando los servicios', ld_b4: 'Abriendo el launcher',
-      ld_l1: 'Abriendo el emulador', ld_l2: 'Cargando el juego', ld_l3: 'Iniciando el juego', ld_lread: 'Leyendo el juego',
+      ld_l1: 'Abriendo el emulador', ld_l2: 'Cargando el juego', ld_l3: 'Iniciando el juego', ld_away: 'Pasando el tiempo fuera', ld_lread: 'Leyendo el juego',
       ld_e1: 'Guardando el juego', ld_e2: 'Escribiendo en la tarjeta', ld_e3: 'Volviendo al launcher',
       ld_p1: 'Cerrando las apps', ld_p3: 'Desmontando la tarjeta',
       ld_tfsck: 'Verificando la tarjeta', ld_ttrim: 'Optimizando la tarjeta', ld_tindex: 'Actualizando las listas', ld_tpush: 'Recibiendo una actualización', ld_tmigrate: 'Actualizando los ajustes',

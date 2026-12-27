@@ -24,8 +24,8 @@ grava o progresso: ao fechar o jogo sem um save state, o bichinho se perde.
   lugar do primeiro, com a lista dos modelos aprovados. Se não, entra o TamaLIBretro. **O usuário decide** com
   a tabela na mão.
 - **O bichinho não se perde:** o progresso é gravado sozinho, e o jogo volta de onde parou.
-- **O tempo para com o jogo fechado**, de fábrica; quem quiser o tempo correndo, como no aparelho, liga numa
-  opção, se o core escolhido a tiver.
+- **O bichinho vive pelo relógio do console** (usuário, 2026-12-27): ao voltar, ele passou pelo tempo em que o
+  jogo ficou fechado. Com a hora do console perdida, o jogo avisa e não abre até alguém acertá-la.
 
 Fora do escopo: o Tamagotchi Uni (o firmware é cifrado por aparelho), a visita entre dois consoles pelo
 `lume-link`, câmera, NFC de cartões e o aplicativo de celular.

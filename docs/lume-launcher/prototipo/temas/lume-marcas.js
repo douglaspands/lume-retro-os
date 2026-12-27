@@ -29,7 +29,7 @@
       neogeo: t('#0080bf', '#005e8c'),
       psx: t('#0070d1', '#005aa8'),
       n64: nintendo, psp: t('#0070d1', '#005aa8'),   // psp-n64-portmaster 2.8
-      msx: t('#ffffff', '#000000'), msx2: t('#db0b17', '#b70913'), colecovision: t('#ffb74d', '#0F171E'),   // msx-core D9, D10
+      msx: t('#ffffff', '#000000'), msx2: t('#db0b17', '#b70913'), colecovision: t('#ffb74d', '#0F171E'), tamagotchi: t('#ff8a80', '#0F171E'),   // msx-core D9, D10
       love: t('#e74a99', '#aa1761'),
       ports: t('#AEB9C2', '#0F171E')
     }

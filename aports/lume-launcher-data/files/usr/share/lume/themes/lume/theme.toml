@@ -163,6 +163,14 @@ icon_fg = "#ffffff"
 icon_sel_bg = "#ffffff"
 icon_sel_fg = "#0097e0"
 
+# source: Lume palette (tamagotchi-core D2): no color value published by the brand was read. The warn
+# red #ff8a80 of the theme as the tile with the bg #0F171E letters; focus on the fg #F2F5F7
+[systems.tamagotchi]
+icon_bg = "#ff8a80"
+icon_fg = "#0F171E"
+icon_sel_bg = "#F2F5F7"
+icon_sel_fg = "#0F171E"
+
 # source: the PC Engine logo of the PC Engine mini site of Konami, the current owner of the
 # brand (www.konami.com/games/pcemini/, gate_pcengine PNG raster, sampled: red #ee3c20);
 # white letters

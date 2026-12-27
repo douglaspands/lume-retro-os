@@ -26,6 +26,7 @@ use crate::theme::{IconFile, Theme, Themes};
 /// The About item of the Settings and the package list (launcher-adjustments 17.3).
 mod about_panel;
 mod bios_sheet;
+mod clock_sheet;
 mod control;
 pub use about_panel::{PackageList, ROWS as PACKAGE_ROWS};
 /// The Bluetooth panel of the Settings (launcher-adjustments 7.3).
@@ -546,6 +547,8 @@ enum Overlay {
     Keyboard { focus: usize },
     /// the BIOS files a game lacks, in place of the game (msx-core 2.4)
     Bios(bios_sheet::BiosSheet),
+    /// the console lost the time, in place of a game that needs it (tamagotchi-core D4)
+    Clock(clock_sheet::ClockSheet),
 }
 
 /// The system menu layer of the Fn button (device-fixes D19): above any screen or sheet,
@@ -2526,6 +2529,20 @@ impl<S: SystemAdapter> App<S> {
             }
             Overlay::Copies { game, focus, ask } => self.copies_input(game, focus, ask, a),
             Overlay::Bios(sheet) => (!matches!(a, Action::A | Action::B)).then_some(Overlay::Bios(sheet)),
+            Overlay::Clock(mut sheet) => {
+                match a {
+                    Action::Up | Action::Down => sheet.focus = 1 - sheet.focus,
+                    Action::B => return None,
+                    Action::A => {
+                        if sheet.focus == 0 {
+                            self.open_set_time();
+                        }
+                        return None;
+                    }
+                    _ => {}
+                }
+                Some(Overlay::Clock(sheet))
+            }
             Overlay::Keyboard { mut focus } => {
                 let row_len = |r: usize| if r < KEYS.len() { KEYS[r].chars().count() } else { KEY_ACTIONS };
                 let (mut r, mut c) = (focus / 16, focus % 16);
@@ -2586,6 +2603,9 @@ impl<S: SystemAdapter> App<S> {
     fn launch(&mut self, g: GameRef, slot: Option<Slot>) -> Option<Overlay> {
         if let Some(sheet) = self.missing_bios(g) {
             return Some(Overlay::Bios(sheet));
+        }
+        if let Some(sheet) = self.wrong_clock(g) {
+            return Some(Overlay::Clock(sheet));
         }
         let eff = self.effective(g.sys, Some(g));
         let Some(runner) = self.runner_of(&eff.emulator).cloned() else {
@@ -3394,6 +3414,7 @@ impl<S: SystemAdapter> App<S> {
                 Overlay::Copies { game, focus, ask } => Overlay::Copies { game: *game, focus: *focus, ask: *ask },
                 Overlay::Keyboard { focus } => Overlay::Keyboard { focus: *focus },
                 Overlay::Bios(sheet) => Overlay::Bios(sheet.clone()),
+                Overlay::Clock(sheet) => Overlay::Clock(sheet.clone()),
             };
             self.draw_overlay(c, &ov, w, h);
             // the battery stays in its spot and undimmed over the menus (the search draws it
@@ -4397,6 +4418,7 @@ impl<S: SystemAdapter> App<S> {
             Overlay::Copies { game, focus, ask } => self.draw_copies(c, *game, *focus, *ask, w, h),
             Overlay::Keyboard { .. } => {}
             Overlay::Bios(sheet) => self.draw_bios(c, sheet, w, h),
+            Overlay::Clock(sheet) => self.draw_wrong_clock(c, sheet, w, h),
         }
     }
 

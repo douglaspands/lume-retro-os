@@ -35,6 +35,8 @@ def test_fixed_config_holds_only_what_keeps_the_system_working():
         "input_driver", "input_joypad_driver", "input_autodetect_enable",
         "joypad_autoconfig_dir", "rgui_browser_directory", "system_directory",
         "savefile_directory", "savestate_directory", "sort_savefiles_by_content_enable",
+        # a save reaches the card while the game runs (tamagotchi-core D3)
+        "autosave_interval",
         "sort_savestates_by_content_enable", "sort_savefiles_enable", "sort_savestates_enable",
         "screenshot_directory", "playlist_directory", "libretro_directory",
         "libretro_info_path", "assets_directory", "video_shader_dir",
@@ -1240,7 +1242,8 @@ def test_corename_fixture_covers_every_installed_core():
     aports = {p.removeprefix("libretro-").replace("-", "_")
               for v in cores_lume.VARIANTS for p in (v.upstream, v.package)}
     assert cores <= set(_corenames())
-    assert set(_corenames()) <= aports
+    # (tamagotchi-core 1.1: an upstream build only, no _lume variant)
+    assert set(_corenames()) <= aports | {"tamalibretro"}
 
 
 def test_factory_option_folders_are_corenames_of_installed_cores():

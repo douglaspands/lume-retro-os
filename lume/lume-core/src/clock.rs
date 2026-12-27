@@ -126,6 +126,12 @@ pub fn clock_was_set() -> bool {
     read_mark().is_some()
 }
 
+/// True when the clock of the card at `storage` can be believed: a real source set it, and the
+/// console did not lose it since (`system/clock-lost`, written by `lume-clock restore`).
+pub fn clock_is_right_at(storage: &Path) -> bool {
+    read_mark_at(&storage.join("system/clock-set")).is_some() && !storage.join("system/clock-lost").exists()
+}
+
 /// True when the launcher may ask for `epoch` (the service still checks the build date).
 pub fn epoch_in_range(epoch: u64) -> bool {
     (MIN_EPOCH..=MAX_EPOCH).contains(&epoch)

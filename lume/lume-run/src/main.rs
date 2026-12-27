@@ -530,6 +530,18 @@ impl Run {
         } else {
             loading::publishers(&lume_core::progress::dir(), &lume_core::steptimes::path(), &lume_core::steptimes::variant(&l.runner, &l.core))
         };
+        // what the menu offers for this game alone; a game opened as a match has neither
+        let catalog = if l.menu || self.link.is_some() { None } else { lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok() };
+        // a game that lives by the clock says here how long the time away takes (tamagotchi-core D4)
+        let away = catalog
+            .as_ref()
+            .and_then(|c| c.system(&l.system))
+            .filter(|s| s.needs_clock && load_pub.is_some())
+            .map(|_| lume_core::progress::dir().join(loading::AWAY_FILE));
+        if let Some(p) = &away {
+            let _ = std::fs::remove_file(p);
+            gameenv::set_var(&mut env, "LUME_LOAD_AWAY", p.as_os_str().as_bytes());
+        }
         let spawned = proc::spawn_game(&l.argv, &env, cg.as_ref().map(|c| c.dir.as_path()));
         let (child, in_cgroup) = match spawned {
             Ok(c) => c,
@@ -556,7 +568,7 @@ impl Run {
             let (core, content) = loading::targets(&l.argv, &l.path);
             let procs = cg.as_ref().map(|c| c.dir.join("cgroup.procs"));
             let look = loading::ProcLook::new(Path::new("/proc"), procs, child.pid, core.as_deref(), content.as_deref());
-            loading::LoadWatch::start(p, port, Some(look), Instant::now())
+            loading::LoadWatch::start(p, port, Some(look), away, Instant::now())
         });
         let mut exit_steps = exit_pub.map(loading::ExitSteps::new);
         self.events.game_start(l);
@@ -566,8 +578,6 @@ impl Run {
         }
         let lang = lume_core::gametext::language(&lume_core::paths::card());
         let app = lume_core::gametext::app_name(&l.runner);
-        // what the menu offers for this game alone; a game opened as a match has neither
-        let catalog = if l.menu || self.link.is_some() { None } else { lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok() };
         let mut ov = Overlay {
             menu: menu::Menu::new(&lang, &app, &game_title(l), l.action("reset").is_some()),
             paused: None,

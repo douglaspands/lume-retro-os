@@ -120,6 +120,12 @@ def test_colecovision_in_leiame():
     assert "não há uma\n  BIOS livre" in col and "zipados" in col
 
 
+def test_tamagotchi_in_leiame():
+    tama = _section(leiame.render(), "tamagotchi")
+    assert "Não precisa de BIOS" in tama and "vive o tempo em que o jogo ficou fechado" in tama
+    assert "hora do console certa" in tama and "BIOS (" not in tama
+
+
 def test_wonderswan_in_leiame():
     # wonderswan-core D2, D3: one folder for both models, no BIOS, Select turns the screen
     text = leiame.render()

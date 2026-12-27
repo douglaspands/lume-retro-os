@@ -145,6 +145,11 @@ def render(cat: dict | None = None) -> str:
             # wonderswan-core D2, D3: one folder for both models, no BIOS, a screen that turns
             out.append("  Uma pasta só para o WonderSwan e o WonderSwan Color. Não precisa de BIOS.\n"
                        "  Há jogos deitados e em pé: o Select gira a tela.\n")
+        if s["id"] == "tamagotchi":
+            # tamagotchi-core D3, D4, D5
+            out.append("  O primeiro modelo (P1). Não precisa de BIOS. Botões: Y, B e A, ou esquerda, baixo e\n"
+                       "  direita. O bichinho é gravado sozinho e vive o tempo em que o jogo ficou fechado.\n"
+                       "  Só abre com a hora do console certa.\n")
         if s["id"] in ("ngp", "ngpc"):
             # neogeo-pocket-core D2, D9: a folder for each model, no BIOS, Start is Option
             other = "Color fica em ngpc/" if s["id"] == "ngp" else "preto e branco fica em ngp/"

@@ -21,7 +21,7 @@ def test_every_core_has_package_in_common_list():
 def test_systems_match_design_table():
     ids = [s["id"] for s in CAT["systems"]]
     assert ids == ["nes", "snes", "mastersystem", "gamegear", "sg1000", "megadrive", "segacd",
-                   "sega32x", "gb", "gbc", "gba", "wonderswan", "ngp", "ngpc",
+                   "sega32x", "gb", "gbc", "gba", "wonderswan", "ngp", "ngpc", "tamagotchi",
                    "pcengine", "pcenginecd", "atari2600",
                    "arcade", "cps1",
                    "cps2", "cps3", "neogeo", "psx", "n64", "psp", "doom", "msx", "msx2",
@@ -496,7 +496,7 @@ def test_scan_depth_only_on_ports_and_validated():
     assert any(e.startswith("nes:") and "scan_depth" in e for e in errs)
 
 
-HANDHELDS = {"gamegear", "gb", "gbc", "gba", "psp", "wonderswan", "ngp", "ngpc"}
+HANDHELDS = {"gamegear", "gb", "gbc", "gba", "psp", "wonderswan", "ngp", "ngpc", "tamagotchi"}
 ARCADE = {"arcade", "cps1", "cps2", "cps3", "neogeo"}
 
 
@@ -546,6 +546,21 @@ def test_key_map_only_on_the_bluemsx_systems():
         nes["key_map"] = bad
         errs = catalog.validate(cat)
         assert any(e.startswith("nes:") and "key_map" in e for e in errs), bad
+
+
+def test_tamagotchi_is_one_system_that_needs_the_right_time():
+    # tamagotchi-core D1, D2, D4
+    by_id = {s["id"]: s for s in CAT["systems"]}
+    tama = by_id["tamagotchi"]
+    assert (tama["name"], tama["abbr"], tama["core"]) == ("Tamagotchi", "TAMA", "tamalibretro")
+    assert tama["extensions"] == ["b", "bin", "rom", "zip", "7z"]
+    assert tama["bios"] == [] and tama["alt_cores"] == []
+    assert [i for i, s in by_id.items() if s.get("needs_clock")] == ["tamagotchi"]
+    cat = copy.deepcopy(CAT)
+    nes = next(s for s in cat["systems"] if s["id"] == "nes")
+    for bad in (False, "yes", 1.5, None):
+        nes["needs_clock"] = bad
+        assert any(e.startswith("nes:") and "needs_clock" in e for e in catalog.validate(cat)), bad
 
 
 def test_validator_romset_must_be_null_or_text():

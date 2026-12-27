@@ -521,6 +521,12 @@ impl Publisher {
         let _ = fs::remove_file(self.handover_path());
     }
 
+    /// The running step is not measured (its time says nothing of the next start), only the ones
+    /// before it.
+    pub fn unmeasured(&mut self) {
+        self.cur = None;
+    }
+
     fn save_learning(&self, mut l: Learning, now: u64) -> io::Result<()> {
         if let Some((s, t0)) = self.cur {
             l.took.push((s, now.saturating_sub(t0)));

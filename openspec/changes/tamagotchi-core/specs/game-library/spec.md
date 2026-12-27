@@ -21,18 +21,29 @@ O progresso MUST ser gravado sem ação do usuário, pelo menos a cada minuto e 
 
 #### Scenario: Fechar e abrir
 - **WHEN** o usuário fecha o Tamagotchi pelo menu do sistema e o abre de novo
-- **THEN** o bichinho está como estava ao fechar
+- **THEN** o bichinho volta do ponto em que estava ao fechar
 
 #### Scenario: Bateria acaba
 - **WHEN** o console perde a energia com o Tamagotchi aberto há mais de dois minutos
-- **THEN** ao abrir de novo, o bichinho está como estava no máximo um minuto antes da queda
+- **THEN** ao abrir de novo, o bichinho volta de um ponto no máximo um minuto antes da queda
 
-### Requirement: Tempo parado com o Tamagotchi fechado
-De fábrica, o tempo do bichinho MUST parar com o jogo fechado nos modelos sem relógio próprio. Se o core escolhido tiver a opção de o tempo correr, ela MUST continuar disponível ao usuário.
+### Requirement: O Tamagotchi vive pelo relógio do console
+De fábrica, ao abrir, o jogo MUST processar o tempo em que ficou fechado, numa etapa da tela de abertura, antes de aparecer. O tempo parado no menu ou com o console suspenso MUST ser processado ao voltar, antes de aceitar os botões. De uma ausência de mais de dois dias, MUST valer um dia inteiro mais o resto do último. Uma opção MUST permitir parar o tempo. Um relógio que voltou no tempo MUST NOT mudar o bichinho, e uma hora acertada MUST NOT fazer o mesmo tempo ser vivido duas vezes.
 
-#### Scenario: Console guardado
-- **WHEN** o usuário fecha o Tamagotchi P1 e o abre três dias depois
-- **THEN** o bichinho está como estava ao fechar
+#### Scenario: Uma hora fora
+- **WHEN** o usuário fecha o Tamagotchi P1 e o abre uma hora depois
+- **THEN** o bichinho passou por uma hora de vida
+
+#### Scenario: Hora acertada com o jogo aberto
+- **WHEN** a hora do console estava atrasada e o Wi-Fi a acerta com o jogo aberto
+- **THEN** o bichinho vive só o que faltava
+
+### Requirement: Tamagotchi só abre com a hora certa
+Com a hora do console nunca acertada, ou perdida porque a bateria acabou, o launcher MUST mostrar um aviso no lugar do jogo e MUST NOT abri-lo. O aviso MUST oferecer o acerto da hora. Acertada a hora por qualquer fonte, o jogo MUST abrir. Os outros sistemas MUST NOT ser afetados.
+
+#### Scenario: Bateria acabou
+- **WHEN** o console liga depois de a bateria acabar, sem Wi-Fi, e o usuário abre o Tamagotchi
+- **THEN** o aviso aparece, com "Acertar a hora" e "Agora não", e o jogo não abre
 
 ### Requirement: Controle e velocidade do Tamagotchi
 Os três botões do aparelho MUST ficar em Y, B e A, da esquerda para a direita. Os modelos aprovados MUST rodar em velocidade cheia, sem falha de som, sem frequência mínima fixa do processador.

@@ -713,6 +713,7 @@ Contraste pela fórmula do WCAG 2.x, calculado no protótipo em 2026-11-30. "Fun
 | wonderswan (WS) | `#e60012` / `#ffffff` | `#ffffff` / `#e60012` | 4,80 | 3,76 | vermelho do logo da Bandai em www.bandai.co.jp (`images/renew/common/logo_bandai.png`, raster amostrado; `wonderswan-core` D7); nenhum arquivo oficial do logo WonderSwan com a cor foi lido; é o mesmo valor do vermelho Nintendo |
 | ngp (NGP) | `#052468` / `#ffffff` | `#ffffff` / `#052468` | 14,40 | 1,26 | azul-marinho da placa do logo NEOGEO POCKET COLOR SELECTION na página da SNK (snk-corp.co.jp/us/games/ngpcs, `img/common/ngpcs_sidelogo.png`, raster amostrado: a cor mais comum; `neogeo-pocket-core` D9); fora de foco o tile quase some contra o fundo, como o do GBA |
 | ngpc (NGPC) | `#0097e0` / `#ffffff` | `#ffffff` / `#0097e0` | 3,23 | 5,60 | azul da marca SNK no logo do Neo Geo Pocket Color do tema do cartão (arquivo vetorial; `neogeo-pocket-core` D2) |
+| tamagotchi (TAMA) | `#ff8a80` / `#0F171E` | `#F2F5F7` / `#0F171E` | 7.92 (foco 16.51) | 7.92 | paleta Lume (`tamagotchi-core` D2): nenhuma cor publicada pela marca foi lida |
 | pcengine (TG16), pcenginecd (TGCD) | `#ee3c20` / `#ffffff` | `#ffffff` / `#ee3c20` | 3,96 | 4,56 | logo PC Engine no site do PC Engine mini da Konami, dona atual da marca (www.konami.com/games/pcemini/, raster amostrado); o mesmo vermelho para o CD |
 | atari2600 (2600) | `#e41b23` / `#ffffff` | `#ffffff` / `#e41b23` | 4,69 | 3,86 | ícone do logo ATARI em atari-investisseurs.fr, site de investidores da Atari SA (raster amostrado; a folha de estilo do site usa `#e21c2b`); atari.com recusa leitura automática |
 | msx (MSX) | `#000000` / `#ffffff` | `#ffffff` / `#000000` | 21,00 | 1,16 | preto e branco do primeiro logo do MSX no tema do cartão (`msx-core` D9) |
@@ -778,6 +779,7 @@ Tema `lume-marcas` da imagem (en "Lume Brands", pt e es "Lume Marcas"; D12), ao 
 | wonderswan (WS) | `#e60012` | `#e60012` | 3,24 | `#b8000e` | 3,02 | foco escurecido |
 | ngp (NGP) | `#052468` | `#1e61f4` | 3,02 | `#052468` | 6,31 | sigla clareada |
 | ngpc (NGPC) | `#0097e0` | `#0097e0` | 4,82 | `#00608e` | 3,01 | foco escurecido |
+| tamagotchi (TAMA) | sem marca | `#ff8a80` (`warn`) | 6.82 | `#0F171E` (`bg`) | 7.93 | paleta Lume |
 | pcengine (TG16), pcenginecd (TGCD) | `#ee3c20` | `#ee3c20` | 3,93 | `#af230d` | 3,00 | foco escurecido |
 | atari2600 (2600) | `#e41b23` | `#e41b23` | 3,32 | `#b2151b` | 3,05 | foco escurecido |
 | cps1, cps2, cps3 | `#15359e` | `#3e65e5` | 3,11 | `#15359e` | 4,52 | sigla clareada |
@@ -1429,6 +1431,11 @@ Folha que aparece **no lugar do jogo** quando o usuário abre um disquete (`.dsk
 É a folha de aviso do `lume-link` (`.sbody.lk.warn`, a de `link-sem-jogo-bios`) com a lista entre o texto e o OK. Um só botão, OK, já com o foco: A ou B fecham e voltam ao mesmo jogo na lista. As dicas são as da lista, escurecidas atrás da folha, como nas outras folhas (ordem Y, X, B, A).
 
 Código: `src/bios.js`, `link.css`, chaves `ms*` do `i18n.js`. Telas: `index.html?tela=msx-bios` (disquete, faltam os três), `msx-bios-fita` (faltam dois), `msx-bios-um` (disquete, falta só o do disco); na `revisao.html`, o grupo "msx-core 2.3". As três usam dados de demonstração com um sistema `msx` de exemplo (criado só ali quando a lista de consoles não o tem): na lista, o 1º jogo é disquete, o 2º é fita e o 3º é cartucho, que abre.
+
+**"O relógio está errado"** (`tamagotchi-core` D4, pedido do usuário, 2026-12-27): o mesmo painel, com as mesmas
+medidas, no lugar de um jogo que vive pela hora do console quando ela nunca foi acertada ou se perdeu com a
+bateria. Duas linhas: "Acertar a hora" em cima, que abre o item das Configurações já nos campos, e "Agora não"
+embaixo, com o foco; B também fecha. Teste: `lume/lume-ui/tests/clock_sheet.rs`. O usuário ainda vai conferir.
 
 | Chave | pt | en | es |
 | :--- | :--- | :--- | :--- |

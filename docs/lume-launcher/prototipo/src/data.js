@@ -22,7 +22,7 @@
     megadrive: ['Genesis Plus GX', 'PicoDrive*'], pcengine: ['Beetle PCE Fast'], psx: ['PCSX-ReARMed'],
     n64: ['Mupen64Plus GLES2', 'ParaLLEl N64*'], neogeo: ['FB Alpha 2012', 'FinalBurn Neo*'],
     cps1: ['FinalBurn Neo', 'FB Alpha 2012*'], cps2: ['FB Alpha 2012', 'FinalBurn Neo*'], fbneo: ['FinalBurn Neo', 'FB Alpha 2012*'],
-    sega32x: ['PicoDrive'], psp: ['PPSSPP'], msx: ['blueMSX'], msx2: ['blueMSX'], colecovision: ['blueMSX'], wonderswan: ['Beetle WonderSwan'], ngp: ['Beetle NeoPop'], ngpc: ['Beetle NeoPop'], nds: ['melonDS*', 'DeSmuME*'], love: ['LÖVE']
+    sega32x: ['PicoDrive'], psp: ['PPSSPP'], msx: ['blueMSX'], msx2: ['blueMSX'], colecovision: ['blueMSX'], wonderswan: ['Beetle WonderSwan'], ngp: ['Beetle NeoPop'], ngpc: ['Beetle NeoPop'], tamagotchi: ['TamaLIBretro'], nds: ['melonDS*', 'DeSmuME*'], love: ['LÖVE']
   };
   let CONSOLES, gamesOf;
 
@@ -58,7 +58,7 @@
       ['sg1000', 'SG', 'SG-1000'], ['megadrive', 'MD', 'Mega Drive'], ['segacd', 'SCD', 'Sega CD'], ['sega32x', '32X', 'Sega 32X'],
       ['gb', 'GB', 'Game Boy'], ['gbc', 'GBC', 'Game Boy Color'], ['gba', 'GBA', 'Game Boy Advance'],
       ['wonderswan', 'WS', 'WonderSwan'], ['ngp', 'NGP', 'Neo Geo Pocket'],   // wonderswan-core 2.1, neogeo-pocket-core 2.1
-      ['ngpc', 'NGPC', 'Neo Geo Pocket Color'],
+      ['ngpc', 'NGPC', 'Neo Geo Pocket Color'], ['tamagotchi', 'TAMA', 'Tamagotchi'],
       ['pcengine', 'TG16', 'TurboGrafx-16'],
       ['pcenginecd', 'TGCD', 'TurboGrafx-CD'], ['atari2600', '2600', 'Atari 2600'], ['arcade', 'ARC', 'Arcade'], ['cps1', 'CPS1', 'CPS-1'],
       ['cps2', 'CPS2', 'CPS-2'], ['cps3', 'CPS3', 'CPS-3'], ['neogeo', 'NEO', 'Neo Geo'], ['psx', 'PS1', 'PlayStation'],

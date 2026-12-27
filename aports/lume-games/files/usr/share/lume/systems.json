@@ -183,6 +183,19 @@
       "romset": null
     },
     {
+      "id": "tamagotchi",
+      "name": "Tamagotchi",
+      "abbr": "TAMA",
+      "extensions": ["b", "bin", "rom", "zip", "7z"],
+      "core": "tamalibretro",
+      "core_by_arch": {},
+      "alt_cores": [],
+      "emulators": [],
+      "bios": [],
+      "romset": null,
+      "needs_clock": true
+    },
+    {
       "id": "pcengine",
       "screen_aspect": "4:3",
       "name": "TurboGrafx-16",
@@ -516,6 +529,7 @@
        "options_same": {"bluemsx_msxtype": "Auto", "bluemsx_cartmapper": "Auto", "bluemsx_nospritelimits": "OFF", "bluemsx_vdp_synctype": "Auto", "bluemsx_ym2413_enable": "enabled", "bluemsx_additional_cart": "disabled",
         "bluemsx_sound_io_enable": "disabled", "bluemsx_sunriseide_enable": "disabled", "bluemsx_lume_pad": "both", "use_keyboard_for_coleco": "disabled", "patch_coleco_rom": "disabled"},
        "retroarch": {"savestate_auto_save": "false", "run_ahead_enabled": "false", "preemptive_frames_enable": "false"}}]},
+    "tamalibretro": {"package": "libretro-tamalibretro", "file": "tamalibretro_libretro.so"},
     "mednafen_wswan_lume": {"package": "libretro-mednafen-wswan-lume", "file": "mednafen_wswan_lume_libretro.so", "link": [
       {"id": "cable", "max": 2, "how": "netpacket", "same": ["core_version"], "systems": ["wonderswan"]}]},
     "mednafen_ngp_lto_lume": {"package": "libretro-mednafen-ngp-lto-lume", "file": "mednafen_ngp_lto_lume_libretro.so", "link": [

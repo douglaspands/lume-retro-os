@@ -48,6 +48,7 @@
       msx: { 'icon-bg': '#000000', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#000000' },
       msx2: { 'icon-bg': '#da0b17', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#da0b17' },
       colecovision: { 'icon-bg': '#ffb74d', 'icon-fg': '#0F171E', 'icon-sel-bg': '#F2F5F7', 'icon-sel-fg': '#0F171E' },
+      tamagotchi: { 'icon-bg': '#ff8a80', 'icon-fg': '#0F171E', 'icon-sel-bg': '#F2F5F7', 'icon-sel-fg': '#0F171E' },
       love: { 'icon-bg': '#e74a99', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e74a99' },
       ports: { 'icon-bg': '#AEB9C2', 'icon-fg': '#0F171E', 'icon-sel-bg': '#F2F5F7', 'icon-sel-fg': '#0F171E' }
     }

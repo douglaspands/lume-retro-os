@@ -100,6 +100,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `screen_aspect` | texto `"L:A"` (1 a 100), **opcional** | formato da tela do console, usado para desenhar as imagens que o core grava no tamanho cru (a imagem do save state: 160x228 no Atari 2600); `"4:3"` nos consoles de TV (inclui o `n64`); sem o campo, a imagem mantém o formato do arquivo: portáteis (pixel quadrado, inclui o `psp`), `love`, `ports` e os sistemas de arcade (`arcade`, `cps1` a `cps3`, `neogeo`), porque um jogo vertical não cabe num 4:3 fixo e o arcade horizontal (320x224) fica perto de 4:3 |
 | `smooth` | `off`, `sharp` ou `soft`, **opcional** | o padrão de fábrica da suavização da imagem na ampliação para a tela (`picture-smoothing` D5); sem o campo, `off`. `off` deixa os pontos como estão, `sharp` (Nítido) mistura só a emenda entre dois pontos e `soft` (Suave) é o bilinear da GPU. Hoje `soft` em `ngp`, `ngpc` e `doom`; o `sharp` é só escolha do usuário, pelo custo na GPU (D7). A escolha do jogo vence a do console, que vence a do catálogo (campo `smooth` em `ROMS/system/lume/systems/<id>.toml` e `games/<id>.toml`). Um valor inválido recusa o catálogo |
 | `key_map` | `msx` ou `colecovision`, **opcional** | as teclas do sistema: liga a linha "Controles" do menu do Fn, a tecla de cada botão por jogo (`msx-core` 5.3; "Mapa de teclas por jogo", abaixo). Só `msx`, `msx2` (`msx`) e `colecovision` têm; sem o campo, o menu não tem a linha. Outro valor recusa o catálogo |
+| `needs_clock` | `true`, **opcional** | os jogos vivem pelo relógio do console: não abrem com a hora nunca acertada ou perdida (`tamagotchi-core` D4). Só o `tamagotchi` tem |
 
 Regras:
 
@@ -202,6 +203,11 @@ Regras:
   - `colecovision` ("ColecoVision", `COL`, `4:3`): `.col`, `.zip`, `.7z`. **BIOS:** `coleco.rom`,
     solta em `bios/`, obrigatória para todo jogo; não há uma livre.
   - **Nenhuma BIOS proprietária** vai na imagem: o `package()` do aport tem uma lista fechada.
+
+**Tamagotchi** (`tamagotchi-core`): sistema `tamagotchi` (`TAMA`), `.b`, `.bin`, `.rom`, `.zip` e `.7z`, core
+`tamalibretro` (só o P1), sem BIOS. Os botões do aparelho, da esquerda para a direita: Y, B e A, ou esquerda,
+baixo e direita. O bichinho é gravado sozinho e, ao abrir, vive o tempo em que o jogo ficou fechado (opção
+`tamalibretro_clock`: `follow` ou `stop`).
 
 **Persistência da TV** (pedido do usuário, 2026-12-26; `0008-lume-tv-persistence.patch`): no MSX e no
 ColecoVision, cada imagem é metade do quadro anterior, como no fósforo da TV de tubo. Os jogos revezavam

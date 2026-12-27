@@ -28,6 +28,12 @@
 //! another program is on the screen), or after NO_PORT_LIMIT; with nothing to look at in /proc
 //! either (no pid), done right after the spawn.
 //!
+//! A game that lives by the clock (`needs_clock` of the catalog; tamagotchi-core D4) has a fourth
+//! step: the time that went by with it closed, lived before the first frame. The core leaves
+//! how long that takes, in hundredths of a second, in the file of the variable `LUME_LOAD_AWAY`
+//! (`.load.away` in the progress folder); the bar of the step follows it, and nothing is learned
+//! from it.
+//!
 //! The end (task `exit`, 3 steps): saving (the request to end, or the end seen), writing to
 //! the card (the game-end hook and the syncfs), back to the launcher (the interface starts;
 //! the interface ends it at its first frame, task 5.3).
@@ -43,6 +49,9 @@ use std::time::{Duration, Instant};
 use lume_core::progress::{Publisher, State};
 
 pub const LOAD_STEPS: [&str; 3] = ["ld_l1", "ld_l2", "ld_l3"];
+/// The fourth step of a game that lives by the clock, and the file its core announces it in.
+pub const AWAY_STEP: &str = "ld_away";
+pub const AWAY_FILE: &str = ".load.away";
 pub const EXIT_STEPS: [&str; 3] = ["ld_e1", "ld_e2", "ld_e3"];
 /// How often GET_STATUS is asked (and /proc looked at) while the game starts
 pub const ASK_EVERY: Duration = Duration::from_millis(50);
@@ -224,6 +233,9 @@ pub fn step_of(s: Status) -> Option<u32> {
 
 pub struct LoadWatch {
     publ: Publisher,
+    total: u32,
+    /// where the core announces the time away (None: not such a game, or announced already)
+    away: Option<PathBuf>,
     sock: Option<UdpSocket>,
     /// the runner's processes, while a mark is still missing
     look: Option<ProcLook>,
@@ -239,8 +251,10 @@ pub struct LoadWatch {
 impl LoadWatch {
     /// Starts the watch of a game just spawned: step 1 now. `port` is the runner's network
     /// port; `look` its processes (None: a runner with neither is done at once).
-    pub fn start(mut publ: Publisher, port: Option<u16>, look: Option<ProcLook>, now: Instant) -> LoadWatch {
-        if let Err(e) = publ.step(1, 3, LOAD_STEPS[0]) {
+    /// `away` is the file of the fourth step of a game that lives by the clock.
+    pub fn start(mut publ: Publisher, port: Option<u16>, look: Option<ProcLook>, away: Option<PathBuf>, now: Instant) -> LoadWatch {
+        let total = 3 + u32::from(away.is_some());
+        if let Err(e) = publ.step(1, total, LOAD_STEPS[0]) {
             crate::log(&format!("progress not written: {e}"));
         }
         let sock = port.and_then(|p| {
@@ -251,7 +265,7 @@ impl LoadWatch {
         });
         let has_port = sock.is_some();
         let limit = if has_port { LOAD_LIMIT } else { NO_PORT_LIMIT };
-        let mut w = LoadWatch { publ, sock, look, port: has_port, step: 1, started: now, next_ask: now, until: now + limit, finished: false };
+        let mut w = LoadWatch { publ, total, away, sock, look, port: has_port, step: 1, started: now, next_ask: now, until: now + limit, finished: false };
         if !w.port && w.look.is_none() {
             w.finish(State::Done);
         }
@@ -293,8 +307,27 @@ impl LoadWatch {
             return;
         }
         self.step = n;
-        if let Err(e) = self.publ.step(n, 3, LOAD_STEPS[n as usize - 1]) {
+        if let Err(e) = self.publ.step(n, self.total, LOAD_STEPS[n as usize - 1]) {
             crate::log(&format!("progress not written: {e}"));
+        }
+    }
+
+    /// The step of the time away, once the core said how long it takes.
+    fn look_away(&mut self) {
+        let Some(cs) = self.away.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| t.strip_suffix('\n')?.parse::<u64>().ok()) else { return };
+        self.drop_away();
+        crate::log(&format!("loading: the time away after {} ms, {} ms to go", self.started.elapsed().as_millis(), cs.saturating_mul(10)));
+        self.step = self.total;
+        let p = lume_core::progress::Progress::steps(self.total, self.total, AWAY_STEP).with_expect(cs.clamp(1, 60_000));
+        if let Err(e) = self.publ.publish(p) {
+            crate::log(&format!("progress not written: {e}"));
+        }
+        self.publ.unmeasured();
+    }
+
+    fn drop_away(&mut self) {
+        if let Some(p) = self.away.take() {
+            let _ = std::fs::remove_file(p);
         }
     }
 
@@ -364,6 +397,7 @@ impl LoadWatch {
                 let _ = s.send(b"GET_STATUS");
             }
             self.look_proc(now);
+            self.look_away();
             self.next_ask = now + ASK_EVERY;
         }
     }
@@ -374,6 +408,7 @@ impl LoadWatch {
             return;
         }
         self.finished = true;
+        self.drop_away();
         self.sock = None;
         self.look = None;
         if let Err(e) = self.publ.end(state) {
@@ -465,7 +500,7 @@ mod tests {
         let d = tmpdir("steps");
         let (clock, publ) = clocked(&d, "load");
         let t0 = Instant::now();
-        let mut w = LoadWatch::start(publ, Some(9), None, t0);
+        let mut w = LoadWatch::start(publ, Some(9), None, None, t0);
         assert_eq!((read(&d, "load").step, read(&d, "load").t), (1, 1000));
         assert_eq!(w.wake(), Some(t0), "asks at once");
         w.tick(t0);
@@ -487,10 +522,57 @@ mod tests {
     }
 
     #[test]
+    fn the_time_away_is_a_fourth_step_with_the_time_that_the_core_says() {
+        let d = tmpdir("away");
+        let (clock, publ) = clocked(&d, "load");
+        let store = d.join("step-times");
+        let publ = publ.learning(&store, "retroarch/tamalibretro");
+        let file = d.join(AWAY_FILE);
+        let t0 = Instant::now();
+        let mut w = LoadWatch::start(publ, Some(9), None, Some(file.clone()), t0);
+        assert_eq!((read(&d, "load").step, read(&d, "load").total), (1, 4));
+        w.on_reply("GET_STATUS PLAYING tama,x,crc32=0,frames=0");
+        assert_eq!((read(&d, "load").step, read(&d, "load").total), (3, 4));
+        // half written, or nothing of ours: waits
+        for bad in ["", "12", "x\n"] {
+            fs::write(&file, bad).unwrap();
+            w.look_away();
+            assert_eq!(read(&d, "load").step, 3, "{bad:?}");
+        }
+        clock.set(1300);
+        fs::write(&file, "450\n").unwrap();
+        w.tick(t0 + ASK_EVERY * 2);
+        let p = read(&d, "load");
+        assert_eq!((p.step, p.total, p.expect, p.t), (4, 4, Some(450), 1300));
+        assert_eq!(p.label, lume_core::progress::Label::Step(AWAY_STEP.into()));
+        assert!(!file.exists());
+        // a late answer of the steps before does not bring the bar back
+        w.on_reply("GET_STATUS PLAYING tama,x,crc32=0,frames=0");
+        assert_eq!(read(&d, "load").step, 4);
+        clock.set(1800);
+        w.on_reply("GET_STATUS PLAYING tama,x,crc32=0,frames=1");
+        assert_eq!((read(&d, "load").state, w.finished()), (State::Done, true));
+        let learned = fs::read_to_string(&store).unwrap();
+        assert!(learned.contains("tamalibretro 3 ") && !learned.contains("tamalibretro 4 "), "{learned}");
+        assert!(!lume_core::loading::text("pt", AWAY_STEP).is_empty() && lume_core::loading::text("pt", AWAY_STEP) != AWAY_STEP);
+    }
+
+    #[test]
+    fn a_game_with_nothing_to_catch_up_ends_from_the_third_step() {
+        let d = tmpdir("away-none");
+        let (_c, publ) = clocked(&d, "load");
+        let file = d.join(AWAY_FILE);
+        let mut w = LoadWatch::start(publ, Some(9), None, Some(file.clone()), Instant::now());
+        w.on_reply("GET_STATUS PLAYING tama,x,crc32=0,frames=1");
+        assert_eq!((read(&d, "load").state, read(&d, "load").step), (State::Done, 1));
+        assert!(!file.exists());
+    }
+
+    #[test]
     fn a_runner_without_the_counter_is_done_with_its_content() {
         let d = tmpdir("nocounter");
         let (_c, publ) = clocked(&d, "load");
-        let mut w = LoadWatch::start(publ, Some(9), None, Instant::now());
+        let mut w = LoadWatch::start(publ, Some(9), None, None, Instant::now());
         w.on_reply("GET_STATUS PLAYING snes,x,crc32=0");
         assert_eq!(read(&d, "load").state, State::Done);
     }
@@ -499,7 +581,7 @@ mod tests {
     fn a_runner_without_a_port_is_done_at_once() {
         let d = tmpdir("noport");
         let (_c, publ) = clocked(&d, "load");
-        let w = LoadWatch::start(publ, None, None, Instant::now());
+        let w = LoadWatch::start(publ, None, None, None, Instant::now());
         assert!(w.finished());
         let p = read(&d, "load");
         assert_eq!((p.state, p.step), (State::Done, 1));
@@ -510,7 +592,7 @@ mod tests {
         let d = tmpdir("limit");
         let (_c, publ) = clocked(&d, "load");
         let t0 = Instant::now();
-        let mut w = LoadWatch::start(publ, Some(9), None, t0);
+        let mut w = LoadWatch::start(publ, Some(9), None, None, t0);
         w.tick(t0 + LOAD_LIMIT - Duration::from_millis(1));
         assert!(!w.finished());
         w.tick(t0 + LOAD_LIMIT);
@@ -522,7 +604,7 @@ mod tests {
     fn a_game_that_ends_while_starting_fails_the_start() {
         let d = tmpdir("ended");
         let (_c, publ) = clocked(&d, "load");
-        let mut w = LoadWatch::start(publ, Some(9), None, Instant::now());
+        let mut w = LoadWatch::start(publ, Some(9), None, None, Instant::now());
         w.finish(State::Fail);
         w.finish(State::Done);
         assert_eq!(read(&d, "load").state, State::Fail);
@@ -535,7 +617,7 @@ mod tests {
         let port = ra.local_addr().unwrap().port();
         let (_c, publ) = clocked(&d, "load");
         let t0 = Instant::now();
-        let mut w = LoadWatch::start(publ, Some(port), None, t0);
+        let mut w = LoadWatch::start(publ, Some(port), None, None, t0);
         w.tick(t0);
         let mut buf = [0u8; 64];
         let (n, from) = ra.recv_from(&mut buf).unwrap();
@@ -633,7 +715,7 @@ mod tests {
         let (clock, publ) = clocked(&d, "load");
         let look = ProcLook::new(&fp.root, None, 100, Some(core.to_str().unwrap()), Some(rom.to_str().unwrap()));
         let t0 = Instant::now();
-        let mut w = LoadWatch::start(publ, Some(9), Some(look), t0);
+        let mut w = LoadWatch::start(publ, Some(9), Some(look), None, t0);
         let mut t = t0;
         let mut tick = |w: &mut LoadWatch| {
             t += ASK_EVERY;
@@ -674,7 +756,7 @@ mod tests {
         let (_c, publ) = clocked(&d, "load");
         let look = ProcLook::new(&fp.root, None, 200, Some(core.to_str().unwrap()), Some(rom.to_str().unwrap()));
         let t0 = Instant::now();
-        let mut w = LoadWatch::start(publ, Some(9), Some(look), t0);
+        let mut w = LoadWatch::start(publ, Some(9), Some(look), None, t0);
         // the core and the game's file both appear between two looks
         fp.map(200, &core);
         fp.open(200, &rom);
@@ -691,7 +773,7 @@ mod tests {
         let (_c, publ) = clocked(&d, "load");
         let look = ProcLook::new(&fp.root, Some(d.join("cgroup.procs")), 300, Some(core.to_str().unwrap()), Some(rom.to_str().unwrap()));
         let t0 = Instant::now();
-        let mut w = LoadWatch::start(publ, Some(9), Some(look), t0);
+        let mut w = LoadWatch::start(publ, Some(9), Some(look), None, t0);
         // no children file: only the cgroup knows 377
         fp.map(377, &core);
         w.tick(t0);
@@ -706,7 +788,7 @@ mod tests {
         let (clock, publ) = clocked(&d, "load");
         let look = ProcLook::new(&fp.root, None, 400, None, Some(rom.to_str().unwrap()));
         let t0 = Instant::now();
-        let mut w = LoadWatch::start(publ, None, Some(look), t0);
+        let mut w = LoadWatch::start(publ, None, Some(look), None, t0);
         assert!(!w.finished(), "watched through /proc");
         assert_eq!(w.fd(), None, "no socket");
         assert_eq!(w.wake(), Some(t0));
@@ -731,7 +813,7 @@ mod tests {
         let fp = FakeProc::new(&d, &[500]);
         let (_c, publ) = clocked(&d, "load");
         let t0 = Instant::now();
-        let mut w = LoadWatch::start(publ, None, Some(ProcLook::new(&fp.root, None, 500, None, None)), t0);
+        let mut w = LoadWatch::start(publ, None, Some(ProcLook::new(&fp.root, None, 500, None, None)), None, t0);
         w.tick(t0 + NO_PORT_LIMIT - Duration::from_millis(1));
         assert!(!w.finished());
         w.tick(t0 + NO_PORT_LIMIT);
@@ -746,7 +828,7 @@ mod tests {
         let (_c, publ) = clocked(&d, "load");
         let look = ProcLook::new(&fp.root, None, 600, Some(core.to_str().unwrap()), Some(rom.to_str().unwrap()));
         let t0 = Instant::now();
-        let mut w = LoadWatch::start(publ, Some(9), Some(look), t0);
+        let mut w = LoadWatch::start(publ, Some(9), Some(look), None, t0);
         fp.map(600, &core);
         w.tick(t0);
         // the process is gone (its /proc folder too): the look finds nothing and fails nothing
@@ -800,7 +882,7 @@ mod tests {
         let d = tmpdir("learnload");
         let store = d.join("step-times");
         let (clock, publ) = learning(&d, "load", &store);
-        let mut w = LoadWatch::start(publ, Some(9), None, Instant::now());
+        let mut w = LoadWatch::start(publ, Some(9), None, None, Instant::now());
         assert_eq!(read(&d, "load").expect, Some(lume_core::steptimes::default_cs("load", 1)), "expect= from the default");
         clock.set(1230);
         w.on_reply("GET_STATUS CONTENTLESS");
@@ -820,12 +902,12 @@ mod tests {
         let store = d.join("step-times");
         let (_c, publ) = learning(&d, "load", &store);
         let t0 = Instant::now();
-        let mut w = LoadWatch::start(publ, Some(9), None, t0);
+        let mut w = LoadWatch::start(publ, Some(9), None, None, t0);
         w.tick(t0 + LOAD_LIMIT);
         assert_eq!(read(&d, "load").state, State::Done);
         assert!(!store.exists(), "given up: nothing learned");
         let (_c, publ) = learning(&d, "load", &store);
-        let mut w = LoadWatch::start(publ, Some(9), None, t0);
+        let mut w = LoadWatch::start(publ, Some(9), None, None, t0);
         w.finish(State::Fail);
         assert!(!store.exists(), "failed: nothing learned");
     }

@@ -57,7 +57,7 @@ Janelas de aparelho:
 
 ## 4. Entrega
 
-- [ ] 4.1 Progresso gravado sozinho e tempo parado com o jogo fechado (D3, D4) no core escolhido, com as opções de fábrica. Verificação: teste em C: o save sai em até um minuto e volta igual, um save estragado não impede de abrir nem é apagado, e uma falha no meio da gravação mantém o anterior.
+- [ ] 4.1 Progresso gravado sozinho, o tempo de fora vivido ao abrir e o jogo que não abre com a hora errada (D3, D4), com as opções de fábrica. Verificação: teste em C: o save sai em até um minuto e volta igual, um save estragado não impede de abrir nem é apagado, uma falha no meio da gravação mantém o anterior, uma hora fora vira uma hora de vida, e o relógio perdido, acertado depois ou acertado errado não estraga o bichinho; testes do `lume-clock` e do launcher.
 - [ ] 4.2 Core em `rootfs/packages.txt`, lista de modelos no `LEIA-ME.txt` e build dos dois consoles. Verificação: build sem erro e a suíte de unidade inteira passa.
 - [ ] 4.3 Prova automática nos dois consoles por um roteiro em `tests/device/`: abrir e fechar, `.zip`, botões, progresso depois de fechar e depois de um reinício sem fechar, e fotos do Dock nos quatro temas. Verificação: o roteiro termina sem falha no GA36 e no R36S.
 - [ ] 4.4 Prova com o usuário: cuidar do bichinho por um dia, com o console desligado no meio. Verificação: o usuário aprova nos dois consoles; `docs/CATALOG.md`, a P-24 e a spec conferidos.

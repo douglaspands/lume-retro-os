@@ -9,7 +9,7 @@ Lido no código em 2026-12-26; **nada foi compilado nem medido**.
 `68d02c1b94c7e72c4207693c9861ace966c790db`)
 - Extensões `b`, `bin` e `rom`; sem BIOS. Botões: Y = A (Selecionar), B = B (Executar), A = C (Cancelar).
 - Tem save state, mas nenhuma memória de save: `retro_get_memory_data` só dá a RAM. Nada é gravado ao fechar.
-- Nenhuma leitura da hora do console: com o jogo fechado, o tempo para.
+- Nenhuma leitura da hora do console: com o jogo fechado, o tempo para (o patch da D4 muda isso).
 
 **tamagotchi-libretro** (`TryTheSauceBoss/tamagotchi-libretro`, `7a67191`)
 - Escolhe o emulador pelo tamanho e conteúdo da ROM. Os clássicos usam a mesma TamaLIB do outro core.
@@ -49,12 +49,44 @@ Extensões `b`, `bin`, `rom`, `zip` e `7z`; `u4` e `u5` só se o segundo core fo
 - **tamagotchi-libretro:** já grava sozinho. A 4.1 confere se uma queda de energia no meio da gravação estraga
   o save e, se estragar, troca para arquivo temporário com troca de nome.
 
+**No RetroArch** (vale para todos os sistemas): a gravação periódica do save vem desligada em ARM, e um save
+só ia para o cartão ao fechar o jogo; a bateria que acabava levava o progresso. Agora `autosave_interval` é 10 s
+(só grava o que mudou), e o arquivo é trocado inteiro (`0031-sram-files-are-replaced-whole.patch`): antes ele era
+esvaziado e reescrito no lugar.
+
 Recusado: ligar o save state automático do RetroArch só neste sistema. Mexeria no slot do usuário e não
 cobriria a bateria que acaba.
 
-### D4. O tempo para com o jogo fechado
-De fábrica, para o bichinho não morrer com o console guardado. No `tamagotchi-libretro` a opção continua
-disponível. Os modelos com relógio próprio seguem a hora do console; a 3.2 anota quais.
+### D4. O bichinho vive pelo relógio do console
+Decisão do usuário, 2026-12-27, no lugar da primeira ideia (o tempo parar com o jogo fechado): quem sai do
+jogo e volta uma hora depois encontra o bichinho com uma hora a mais de vida, com tudo o que ela traz.
+
+- **Ao abrir**, o core processa o tempo em que ficou fechado antes do primeiro quadro, na velocidade máxima.
+  É a quarta etapa da tela de abertura (usuário, 2026-12-27), "Passando o tempo fora", com a barra no
+  tempo que o core mediu no próprio console. Limite de 40 s; o resto segue com o jogo aberto.
+- **Com o jogo aberto** (menu do Fn, suspensão, hora acertada), o que faltou é vivido em 10 ms de cada quadro,
+  sem som e sem botões. O que falta fica no save, se o jogo for fechado no meio.
+- **Custo no PC:** 0,2 s por hora ausente. Eram 0,5 s: o programa do P1 nunca dorme (6 mil instruções por
+  segundo de vida), e cada acesso à memória fazia duas chamadas de registro que ninguém lia
+  (`0002-lume-catch-up-fast.patch`).
+- **Ausência de mais de dois dias:** vale um dia inteiro mais o resto do último. A hora na tela do bichinho
+  fica certa, e ele já ficou sozinho por mais tempo do que aguenta.
+- **Opção** `tamalibretro_clock`: `follow` (de fábrica) ou `stop`, o tempo parado.
+
+**O relógio que se perde.** Os dois consoles têm RTC, mas ele recomeça quando a bateria acaba. O `lume-clock`
+volta então à última hora gravada no cartão, anterior ao save do bichinho, até o Wi-Fi, o PC ou o usuário
+acertarem. Duas camadas:
+
+1. **O jogo não abre com a hora errada** (usuário, 2026-12-27). O `lume-clock restore` deixa a marca
+   `ROMS/system/clock-lost` quando nem o RTC nem o sistema chegam à hora já gravada (folga de 60 s), e toda
+   fonte real a apaga. O campo `needs_clock` do catálogo liga a conferência: sem a marca `clock-set`, ou
+   com a `clock-lost`, o launcher mostra o aviso no lugar do jogo, com "Acertar a hora" (abre o item das
+   Configurações, já nos campos) e "Agora não". É o painel da BIOS que falta (`msx-core` D6).
+2. **O core não confia no relógio às cegas**, para a hora que muda com o jogo aberto. Ele guarda a hora real
+   até onde o bichinho viveu e a do console. Relógio que anda para a frente: vale quanto andou. Que volta: o
+   bichinho segue de onde estava. Acertado por alguém (a marca `clock-set` mudou): vale a diferença para a
+   hora do bichinho, então nada é vivido duas vezes. Uma hora acertada errada no futuro e corrigida depois: a
+   ausência falsa de uma hora ou mais é desfeita, com o bichinho de antes dela.
 
 ### D5. Controle
 Y, B e A como nos dois cores: esquerda, meio e direita. O direcional esquerdo, baixo e direito fazem o mesmo,
