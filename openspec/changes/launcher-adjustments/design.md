@@ -266,6 +266,10 @@ o launcher, os jogos, os menus e os avisos, e não usa CPU nem GPU.
   O kernel também só tem os endereços.
 - **Interface:** a propriedade `CTM` padrão do DRM nos dois, num patch de kernel por driver. O BCSH não é uma
   matriz livre: a 23.1 decide quais ajustes cabem nos dois, e só eles entram na tela.
+- **Custo zero, condição da tarefa** (usuário, 2026-12-27: "me garanta que o custo seja zero, pois não quero filtros,
+  eu quero ajuste de cor do lcd mesmo"): registradores do chip de vídeo, escritos quando a escolha muda, ao ligar e
+  ao voltar da suspensão; nada por quadro, nem na CPU nem na GPU. O ajuste que um console não fizer assim não
+  aparece nele; não há versão por software.
 - **De fábrica:** Padrão, a imagem de hoje, sem nada escrito no hardware.
 - **Não se mistura** com os efeitos dos jogos nem com a Suavização: esses ficam no emulador.
 
