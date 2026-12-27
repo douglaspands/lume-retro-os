@@ -66,9 +66,11 @@ jogo e volta uma hora depois encontra o bichinho com uma hora a mais de vida, co
   tempo que o core mediu no próprio console. Limite de 40 s; o resto segue com o jogo aberto.
 - **Com o jogo aberto** (menu do Fn, suspensão, hora acertada), o que faltou é vivido em 10 ms de cada quadro,
   sem som e sem botões. O que falta fica no save, se o jogo for fechado no meio.
-- **Custo no PC:** 0,2 s por hora ausente. Eram 0,5 s: o programa do P1 nunca dorme (6 mil instruções por
-  segundo de vida), e cada acesso à memória fazia duas chamadas de registro que ninguém lia
-  (`0002-lume-catch-up-fast.patch`).
+- **Custo por hora ausente:** 1,5 s no R36S e 2,1 s no GA36, medido nos consoles em 2026-12-27; uma noite de 8 horas
+  leva 12 s e 17 s. O programa do P1 nunca espera parado (5.800 instruções por segundo de vida, com contadores
+  36 vezes por segundo), então nada pode ser pulado: o `0002-lume-catch-up-fast.patch` tira os registros que
+  ninguém lia e roda o programa já decodificado, num laço só, com o estado igual ao do caminho normal
+  (`tests/tamagotchi/fast_test.c`).
 - **Ausência de mais de dois dias:** vale um dia inteiro mais o resto do último. A hora na tela do bichinho
   fica certa, e ele já ficou sozinho por mais tempo do que aguenta.
 - **Opção** `tamalibretro_clock`: `follow` (de fábrica) ou `stop`, o tempo parado.

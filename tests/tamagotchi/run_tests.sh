@@ -36,6 +36,10 @@ pet_test() { # flags, output
 pet_test "" "$work/keep_test"
 "$work/keep_test" "$builddir/tamalibretro_libretro.so" 2> "$work/err" || { tail "$work/err"; exit 1; }
 
+gcc -O2 -w -fsanitize=address,undefined -fno-sanitize-recover=address -I"$builddir" -I"$builddir/tamalib" \
+	-o "$work/fast_test" "$REPO/tests/tamagotchi/fast_test.c"
+"$work/fast_test"
+
 san="-fsanitize=address,undefined -fno-sanitize-recover=address"
 make -C "$work/sanitized" platform=unix GIT_VERSION='" test"' CC="gcc $san" CXX="g++ $san" > "$work/san.log" 2>&1 \
 	|| { cat "$work/san.log"; exit 1; }
