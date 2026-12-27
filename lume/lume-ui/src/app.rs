@@ -746,6 +746,9 @@ pub struct App<S: SystemAdapter> {
     pub updating: Option<(usize, usize)>,
     /// asks the main loop to start `lume-index --progress`
     pub start_update: bool,
+    /// asks the main loop to let the games that live by the clock catch up (`live.rs`): after a
+    /// suspension and once the time was set (the main loop itself asks at the first frame)
+    pub start_live: bool,
     /// a long task running (its progress file, launcher-adjustments 5.3): its screen covers
     /// the launcher until it ends; and since when (the indeterminate bar's phase)
     pub long_task: Option<(String, lume_core::progress::Progress)>,
@@ -952,6 +955,7 @@ impl<S: SystemAdapter> App<S> {
             suspend_reply: None,
             updating: None,
             start_update: false,
+            start_live: false,
             long_task: None,
             task_since: Instant::now(),
             indet_phase: None,
@@ -1214,6 +1218,7 @@ impl<S: SystemAdapter> App<S> {
             Notice::Resume(_) => {
                 let was = std::mem::replace(&mut self.sleeping, false);
                 if was {
+                    self.start_live = true;
                     self.last_input = now; // the idle timer starts from the wake
                     // asleep from the idle state (18.2, or the power button on a dimmed screen):
                     // the waking press brings the light back too
@@ -3296,6 +3301,7 @@ impl<S: SystemAdapter> App<S> {
             Some(lume_core::clock::Status::Ok(_)) => {
                 self.time_asked = None;
                 self.clock_mark = self.clock_was_set();
+                self.start_live = true;
                 self.toast_key("time_done");
                 true
             }

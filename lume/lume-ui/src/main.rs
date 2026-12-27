@@ -255,6 +255,7 @@ fn main() -> ExitCode {
         });
     }
     let mut ui_written: Option<lume_core::contract::State> = None;
+    let live = lume_ui::live::Live::new(lume_ui::live::BIN.into(), lume_core::paths::storage(), lume_ui::live::SETTLE);
 
     const IDLE: Duration = Duration::from_secs(1);
     marks.mark("ready", monotonic_us());
@@ -309,9 +310,12 @@ fn main() -> ExitCode {
                     let _ = t.send(Ev::Shots(lume_core::shots::scan(&read)));
                 })
             });
+            // the boot and every return from a game come through here
+            app.start_live = true;
         }
         // suspended: the last frame is out, the answer to `suspend <seq>` goes now
         if let Some(seq) = app.suspend_reply.take() {
+            live.stop();
             if !lume_ui::input::answer_suspend(&link, seq) {
                 log(&format!("suspend_ok {seq} not sent"));
             }
@@ -327,10 +331,15 @@ fn main() -> ExitCode {
             }
         }
         if let Some(exit) = app.exit {
+            // whatever comes next (a game, RetroArch, power off) gets the whole CPU
+            live.stop();
             if matches!(exit, lume_ui::app::Exit::Launch) {
                 app.announce_loading();
             }
             break exit;
+        }
+        if std::mem::take(&mut app.start_live) {
+            live.start(app.live_jobs());
         }
         if app.start_update {
             app.start_update = false;

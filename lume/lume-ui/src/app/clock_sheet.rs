@@ -27,6 +27,11 @@ impl<S: SystemAdapter> App<S> {
         Some(ClockSheet { system: s.name.clone(), focus: 1 })
     }
 
+    /// The runs that let these games catch up while the player is in the menu.
+    pub fn live_jobs(&self) -> Vec<crate::live::Job> {
+        crate::live::jobs(&self.catalog, &self.dirs, &self.arch)
+    }
+
     /// "Set the time": the item of the Settings, already on its fields. B goes back to the game.
     pub(super) fn open_set_time(&mut self) {
         self.open_settings_from_menu();

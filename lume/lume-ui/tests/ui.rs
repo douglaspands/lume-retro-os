@@ -270,12 +270,15 @@ fn suspend_stops_drawing_answers_with_its_sequence_and_resume_redraws_once() {
     assert_eq!(canvas.frames, frames);
 
     // resume: one redraw of the current screen, no answer
+    assert!(!a.start_live);
     assert!(a.handle(Ev::Sleep(Notice::Resume(4))));
+    assert!(std::mem::take(&mut a.start_live), "the time asleep is lived");
     assert!(!a.sleeping);
     assert_eq!(a.suspend_reply, None);
     a.draw(&mut canvas);
     assert_eq!(canvas.frames, frames + 1);
     assert!(!a.handle(Ev::Sleep(Notice::Resume(4))), "a second resume has nothing to redraw");
+    assert!(!a.start_live);
     // the input works again
     assert!(a.handle(Ev::Input(Action::Right, false)));
 }
@@ -4675,7 +4678,9 @@ fn set_time_asks_then_requests_and_shows_the_answer() {
     // the service answers: the toast, the mark read, the clock appears
     fs::write(run.join("state"), format!("version 1\nresult {want} ok\npid {}\n", std::process::id())).unwrap();
     fs::write(c.root.join("storage/system/clock-set"), format!("manual {want}\n")).unwrap();
+    assert!(!a.start_live);
     assert!(a.handle(Ev::Tick));
+    assert!(a.start_live, "the games that live by the clock catch up");
     a.clock_fixed = Some("14:35".into());
     let cv = draw_texts(&mut a);
     assert!(cv.has_text("Time set") && clock_rect(&cv).is_some());
