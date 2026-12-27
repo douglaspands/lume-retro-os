@@ -204,7 +204,10 @@ impl Run {
                     log("link: search: another console is on the cable");
                     self.refresh_call_row(ov, Some(st.as_ref()));
                     if matches!(ov.menu.sheet(), Some(Sheet::Search { .. })) {
+                        // the search was to play together: the invitation goes at once, as from
+                        // the launcher (the user, 2026-12-26)
                         ov.menu.back_to_list();
+                        self.call_start(ov, pid);
                     }
                 } else {
                     log("link: search: no console on the cable");
