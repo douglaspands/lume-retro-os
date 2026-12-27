@@ -25,8 +25,8 @@
   const GOV = load('gov', {});                       // { idDoJogo: { core?, aspect?, shader? } }
   const CDEF = load('cdef', {});                     // { idDoConsole: { core?, aspect?, shader? } }
   const ASPECTS = ['core', '4:3'];
-  /* picture-smoothing 1.3: off, sharp (only the seam between two pixels), soft (bilinear); factory value by system (D5) */
-  const SMOOTH = ['off', 'sharp', 'soft'], SMOOTH_SYS = { cps1: 'sharp', cps2: 'sharp', snes: 'sharp', gba: 'sharp', wonderswan: 'sharp', doom: 'soft' };
+  /* picture-smoothing 1.3: off, soft (bilinear); Sharp left on 2026-12-27; factory value by system (D5) */
+  const SMOOTH = ['off', 'soft'], SMOOTH_SYS = { wonderswan: 'soft', msx: 'soft', msx2: 'soft', ngp: 'soft', ngpc: 'soft', doom: 'soft' };
   const SHADERS = ['none', 'scanlines', 'crt', 'lcd'];   // lista de exemplo: no app real vem dos shaders instalados no RetroArch
   const urlTheme = new URLSearchParams(location.search).get('tema');
   const env = { theme: urlTheme || load('theme', 'material-escuro'), wifi: load('dwifi', true), bt: load('dbt', true), lite: load('lite', false), res: load('res', '640x480'), demo: load('demo', true), real: load('real', false), ppi: load('ppi', 96) };

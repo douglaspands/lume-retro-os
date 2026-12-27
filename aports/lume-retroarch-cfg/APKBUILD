@@ -6,8 +6,8 @@
 # architecture (lume build, packages.build_noarch). No ELF file may be added to files/.
 pkgname=lume-retroarch-cfg
 pkgver=1.0
-pkgrel=2
-pkgdesc="RetroArch settings: per-console cfg, factory config, gamepad autoconfig and the Sharp shader"
+pkgrel=3
+pkgdesc="RetroArch settings: per-console cfg, factory config and gamepad autoconfig"
 url="https://example.invalid"
 arch="noarch"
 license="GPL-2.0-or-later"

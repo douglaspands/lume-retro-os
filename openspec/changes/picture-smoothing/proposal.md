@@ -8,10 +8,9 @@ uma opção no launcher para suavizar os pontos e uma avaliação de onde ela de
 
 ## What Changes
 
-- Linha nova **Suavizar** nas opções do console e do jogo no launcher, com três valores: **Desligado**,
-  **Nítido** (só a emenda entre dois pontos é misturada) e **Suave** (o bilinear comum da GPU).
-- Valor de fábrica por sistema no catálogo. Proposta: Nítido onde a ampliação é quebrada, Desligado onde é exata
-  ou quase. A lista final sai da escolha do usuário sobre as fotos e da medição de FPS.
+- Linha nova **Suavizar** nas opções do console e do jogo no launcher, com dois valores: **Desligado** e
+  **Suave** (o bilinear comum da GPU). O **Nítido**, um terceiro modo, foi medido e removido.
+- Valor de fábrica por sistema no catálogo: Suave nos consoles de imagem pequena, Desligado no resto.
 - O Doom, que hoje liga o bilinear por uma regra do core, passa a usar a mesma opção, com o mesmo resultado.
 - A opção só aparece nos emuladores do RetroArch.
 
@@ -29,8 +28,7 @@ Nenhuma.
 ## Impact
 
 - `lume/lume-core` (opções e catálogo), `lume/lume-ui` (linha do menu, textos em inglês, português e espanhol),
-  `aports/lume-games` (padrão por sistema), `aports/lume-retroarch-cfg` (shader próprio e a regra do Doom).
+  `aports/lume-games` (padrão por sistema), `aports/lume-retroarch-cfg` (a regra do Doom).
 - Documentos: `docs/CATALOG.md` e a página do menu do jogo na wiki.
-- GPU: um passo a mais no modo Nítido. O GA36 (Mali-400) é o caso crítico.
 - Não muda os efeitos da `game-integrity-effects`: eles agem na imagem original, antes da ampliação.
 - Fora do escopo: N64, que filtra as próprias texturas, e PSP, que não usa o RetroArch.

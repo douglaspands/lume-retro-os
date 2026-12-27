@@ -525,10 +525,10 @@ def test_smoothing_valid_absent_and_invalid():
     cat = copy.deepcopy(CAT)
     nes = next(s for s in cat["systems"] if s["id"] == "nes")
     assert "smooth" not in nes and catalog.validate(cat) == []
-    for good in ("off", "sharp", "soft"):
+    for good in ("off", "soft"):
         nes["smooth"] = good
         assert catalog.validate(cat) == []
-    for bad in ("blurry", "Sharp", "", True, None, ["sharp"], {}):
+    for bad in ("blurry", "sharp", "Soft", "", True, None, ["soft"], {}):
         nes["smooth"] = bad
         errs = catalog.validate(cat)
         assert any(e.startswith("nes:") and "smooth" in e for e in errs), bad

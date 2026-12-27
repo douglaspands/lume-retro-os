@@ -37,7 +37,7 @@ LIBRETRO_RUNNER = "retroarch"
 # pixels; "4:3" on the TV consoles, used to draw the save state pictures)
 OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect", "smooth", "key_map", "needs_clock"}
 # the picture smoothing of a system (picture-smoothing D5); absent = off
-SMOOTH_VALUES = ("off", "sharp", "soft")
+SMOOTH_VALUES = ("off", "soft")
 # the keys that the Controls screen of the Lume menu offers (msx-core 5.3); absent = no screen
 KEY_MAPS = ("msx", "colecovision")
 # A `bios` item of a system: any one of its `files` satisfies it. Optional (msx-core D5, D6):

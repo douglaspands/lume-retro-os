@@ -221,7 +221,7 @@ mod tests {
         let mut s = cat.systems.remove(cat.systems.iter().position(|s| s.id == "snes").unwrap());
         s.alt_cores = vec!["snes9x".into(), "bsnes".into()];
         // a default that is not "off", so that a test sees whether it came from the catalog
-        s.smooth = Smooth::Sharp;
+        s.smooth = Smooth::Soft;
         s
     }
 
@@ -261,8 +261,7 @@ mod tests {
         let (o, _d) = tmp("smooth");
         let s = snes();
         let of = |path: &str| o.resolve(&s, "aarch64", path).smooth;
-        assert_eq!(of("./a.sfc"), Smooth::Sharp);
-        o.set_system("snes", &Layer { smooth: Some(Smooth::Soft), ..Default::default() }).unwrap();
+        assert_eq!(of("./a.sfc"), Smooth::Soft);
         o.set_game(&s, "aarch64", "./b.sfc", Layer { smooth: Some(Smooth::Off), ..Default::default() }).unwrap();
         assert_eq!((of("./a.sfc"), of("./b.sfc")), (Smooth::Soft, Smooth::Off));
         assert!(!o.resolve(&s, "aarch64", "./a.sfc").has_game_options);
@@ -270,28 +269,30 @@ mod tests {
         let text = std::fs::read_to_string(o.games_file("snes")).unwrap();
         assert!(text.contains(r#"smooth = "off""#), "{text}");
         // the value the game would have anyway is not kept
-        o.set_game(&s, "aarch64", "./b.sfc", Layer { smooth: Some(Smooth::Soft), ..Default::default() }).unwrap();
+        o.set_system("snes", &Layer { smooth: Some(Smooth::Off), ..Default::default() }).unwrap();
+        o.set_game(&s, "aarch64", "./b.sfc", Layer { smooth: Some(Smooth::Off), ..Default::default() }).unwrap();
         assert!(!o.games_file("snes").exists());
+        assert_eq!((of("./a.sfc"), of("./b.sfc")), (Smooth::Off, Smooth::Off));
         // the console's choice differs from the catalog, so the catalog's value is an exception
-        o.set_game(&s, "aarch64", "./b.sfc", Layer { smooth: Some(Smooth::Sharp), ..Default::default() }).unwrap();
-        assert_eq!(of("./b.sfc"), Smooth::Sharp);
+        o.set_game(&s, "aarch64", "./b.sfc", Layer { smooth: Some(Smooth::Soft), ..Default::default() }).unwrap();
+        assert_eq!(of("./b.sfc"), Smooth::Soft);
     }
 
     #[test]
     fn clearing_the_smoothing() {
         let (o, _d) = tmp("smooth-clear");
         let s = snes();
-        let layer = Layer { aspect: Some("16:9".into()), smooth: Some(Smooth::Soft), ..Default::default() };
+        let layer = Layer { aspect: Some("16:9".into()), smooth: Some(Smooth::Off), ..Default::default() };
         o.set_game(&s, "aarch64", "./a.sfc", layer).unwrap();
         o.clear_game_field("snes", "./a.sfc", Field::Smooth).unwrap();
         assert_eq!(o.game("snes", "./a.sfc"), Layer { aspect: Some("16:9".into()), ..Default::default() });
         o.clear_games("snes").unwrap();
-        o.set_game(&s, "aarch64", "./a.sfc", Layer { smooth: Some(Smooth::Soft), ..Default::default() }).unwrap();
+        o.set_game(&s, "aarch64", "./a.sfc", Layer { smooth: Some(Smooth::Off), ..Default::default() }).unwrap();
         o.clear_game_field("snes", "./a.sfc", Field::Smooth).unwrap();
         assert!(!o.games_file("snes").exists());
         o.set_game(&s, "aarch64", "./a.sfc", Layer { smooth: Some(Smooth::Off), ..Default::default() }).unwrap();
         o.clear_games("snes").unwrap();
-        assert_eq!(o.resolve(&s, "aarch64", "./a.sfc").smooth, Smooth::Sharp);
+        assert_eq!(o.resolve(&s, "aarch64", "./a.sfc").smooth, Smooth::Soft);
     }
 
     fn write(path: PathBuf, text: &str) {
@@ -313,7 +314,7 @@ shader = "crt.glslp"
         );
         let e = o.resolve(&s, "aarch64", "./a.sfc");
         assert_eq!((e.aspect.as_deref(), e.shader.as_deref()), (Some("4:3"), Some("crt.glslp")));
-        assert_eq!(e.smooth, Smooth::Sharp);
+        assert_eq!(e.smooth, Smooth::Soft);
     }
 
     #[test]
@@ -336,21 +337,21 @@ shader = "crt.glslp"
 smooth = 2
 later = "x"
 ["./b.sfc"]
-smooth = "soft"
+smooth = "off"
 ["./c.sfc"]
-smooth = "xbr"
+smooth = "sharp"
 "#,
         );
         let a = o.resolve(&s, "aarch64", "./a.sfc");
-        assert_eq!((a.aspect.as_deref(), a.shader.as_deref(), a.smooth), (Some("4:3"), Some("crt.glslp"), Smooth::Sharp));
-        assert_eq!(o.resolve(&s, "aarch64", "./b.sfc").smooth, Smooth::Soft);
-        // nothing known in the entry: no exception, no badge
+        assert_eq!((a.aspect.as_deref(), a.shader.as_deref(), a.smooth), (Some("4:3"), Some("crt.glslp"), Smooth::Soft));
+        assert_eq!(o.resolve(&s, "aarch64", "./b.sfc").smooth, Smooth::Off);
+        // nothing known in the entry (Sharp left the menu on 2026-12-27): no exception, no badge
         assert!(!o.games("snes").contains_key("./c.sfc"));
         // a write of another game keeps the rest
         o.set_game(&s, "aarch64", "./d.sfc", Layer { aspect: Some("16:9".into()), ..Default::default() }).unwrap();
         let games = o.games("snes");
         assert_eq!(games["./a.sfc"].shader.as_deref(), Some("crt.glslp"));
-        assert_eq!(games["./b.sfc"].smooth, Some(Smooth::Soft));
+        assert_eq!(games["./b.sfc"].smooth, Some(Smooth::Off));
         assert_eq!(games.len(), 3);
     }
 

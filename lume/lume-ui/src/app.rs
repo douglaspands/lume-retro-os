@@ -902,7 +902,7 @@ impl<S: SystemAdapter> App<S> {
             catalog,
             runners,
             lib,
-            dirs: Dirs { storage: p.storage, cores: p.cores, share: p.share },
+            dirs: Dirs { storage: p.storage, cores: p.cores },
             arch: arch.into(),
             sys,
             screen: Screen::Dock,
@@ -4317,7 +4317,6 @@ impl<S: SystemAdapter> App<S> {
             },
             Row::Smooth => self.tr(match eff.smooth {
                 Smooth::Off => "smooth_off",
-                Smooth::Sharp => "smooth_sharp",
                 Smooth::Soft => "smooth_soft",
             }),
             Row::Shader => match eff.shader.as_deref() {

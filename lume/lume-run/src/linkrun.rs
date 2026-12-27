@@ -381,13 +381,13 @@ mod tests {
             assert!(!picture.iter().any(|k| m.retroarch.contains_key(*k)), "{}", m.id);
         }
         assert!(!MATCH_KEYS.iter().chain(NETPLAY_KEYS).any(|(k, _)| picture.contains(k)));
-        let run = ["ra", "--lume-set", "video_smooth=false", "--lume-set", "video_shader_enable=true", "--set-shader", "/s/lume-sharp.glslp", "-L", "c.so", "/r/a.gba"];
+        let run = ["ra", "--lume-set", "video_smooth=false", "--lume-set", "video_shader_enable=true", "--set-shader", "/s/crt.glslp", "-L", "c.so", "/r/a.gba"];
         let mut argv: Vec<String> = run.iter().map(|a| a.to_string()).collect();
         let plan = Plan { how: How::Netpacket, set: vec![("a".into(), "1".into())], args: netplay_args(LinkRole::Center, Ipv4Addr::UNSPECIFIED, 55435), options: None };
         apply(&mut argv, &plan);
         assert_eq!(
             argv,
-            ["ra", "--lume-set", "a=1", "--lume-set", "video_smooth=false", "--lume-set", "video_shader_enable=true", "--host", "--port", "55435", "--set-shader", "/s/lume-sharp.glslp", "-L", "c.so", "/r/a.gba"]
+            ["ra", "--lume-set", "a=1", "--lume-set", "video_smooth=false", "--lume-set", "video_shader_enable=true", "--host", "--port", "55435", "--set-shader", "/s/crt.glslp", "-L", "c.so", "/r/a.gba"]
         );
     }
 

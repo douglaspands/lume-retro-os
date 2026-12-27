@@ -520,11 +520,9 @@ do Fn+Y aparece na leitura da volta.
   o padrão dá aparece entre parênteses). Aspecto, Suavizar e Shader aparecem só nos cores do RetroArch;
   Overclock só num console que tem um ponto de fábrica para liberar; Overclock e Desempenho
   ciclam Padrão, Ligado e Desligado. Um jogo com opção própria ganha um ponto no canto da capa.
-  B volta ao menu do jogo. **Suavizar** (`picture-smoothing`) é Desligado, Nítido ou Suave, com o
+  B volta ao menu do jogo. **Suavizar** (`picture-smoothing`) é Desligado ou Suave, com o
   padrão de fábrica por sistema no catálogo (`smooth`, `docs/CATALOG.md`), e vale só na execução:
-  Suave liga o `video_smooth`, Nítido abre o preset `/usr/share/lume/shaders/lume-sharp.glslp` (um
-  shader escolhido pelo usuário vence; sem o arquivo, o jogo abre como Desligado, com uma linha no
-  log).
+  Suave liga o `video_smooth`.
 - **Incluir em favoritos** / **Remover dos favoritos**.
 
 As listas dos menus e das Configurações dão a volta: para baixo no último item vai ao primeiro.

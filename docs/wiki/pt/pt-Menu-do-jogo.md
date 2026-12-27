@@ -11,13 +11,13 @@
 | **Iniciar de um save state** | abre a lista dos save states do jogo, com a imagem de cada slot; ver [Save states](pt-Save-states-e-copias-do-save). "sem saves" quando não há nenhum; "N em outro core" quando os saves são de outro emulador |
 | **Emulador** | o emulador (core) deste jogo |
 | **Aspecto** | a proporção da imagem ("Do core" ou 4:3) |
-| **Suavizar** | como a imagem é ampliada para a tela: **Desligado** (cada ponto como é), **Nítido** (só a emenda entre dois pontos é misturada) ou **Suave** (a imagem toda é suavizada). Os consoles de imagem pequena (Neo Geo Pocket, WonderSwan e MSX) começam no Suave, como o Doom |
+| **Suavizar** | como a imagem é ampliada para a tela: **Desligado** (cada ponto como é) ou **Suave** (a imagem toda é suavizada). Os consoles de imagem pequena (Neo Geo Pocket, WonderSwan e MSX) começam no Suave, como o Doom |
 | **Shader** | um filtro de imagem (Nenhum, Scanlines, CRT, LCD) |
 | **Overclock** | mais velocidade para este jogo, com mais calor e menos bateria |
 | **Desempenho** | o processador sempre no máximo neste jogo (bem menos bateria) |
 | **Incluir em favoritos** | põe o jogo em Favoritos (★ quando já está) |
 
-Cada opção mostra **Padrão (valor)** enquanto o jogo segue o console, ou o valor do jogo, destacado, quando ele tem escolha própria. Voltar a **Padrão** apaga a escolha do jogo. Aspecto, Suavizar e Shader só existem nos emuladores do RetroArch. Com um shader escolhido, o Nítido não é aplicado. Um save state só funciona no emulador que o gravou: trocar o emulador troca a lista de saves.
+Cada opção mostra **Padrão (valor)** enquanto o jogo segue o console, ou o valor do jogo, destacado, quando ele tem escolha própria. Voltar a **Padrão** apaga a escolha do jogo. Aspecto, Suavizar e Shader só existem nos emuladores do RetroArch. Um save state só funciona no emulador que o gravou: trocar o emulador troca a lista de saves.
 
 ## Ao abrir e ao fechar o jogo
 

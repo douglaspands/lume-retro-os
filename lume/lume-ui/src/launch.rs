@@ -8,9 +8,8 @@
 //! (RetroArch makes the entry slot the current one). The shader goes as `--set-shader`,
 //! which RetroArch never saves, with `video_shader_enable=true`.
 //!
-//! The smoothing (picture-smoothing D2 to D4), for this run only: `video_smooth=true` for Soft,
-//! `false` otherwise; Sharp is Lume's own shader preset, unless the user chose a shader. Without
-//! the preset in the image, Sharp runs as Off.
+//! The smoothing (picture-smoothing D2), for this run only: `video_smooth=true` for Soft,
+//! `false` for Off.
 
 use std::path::{Path, PathBuf};
 
@@ -50,16 +49,9 @@ pub struct Request {
 pub struct Dirs {
     pub storage: PathBuf,
     pub cores: PathBuf,
-    /// the image's data (`/usr/share/lume`)
-    pub share: PathBuf,
 }
 
 impl Dirs {
-    /// The shader preset of the Sharp smoothing (lume-retroarch-cfg).
-    pub fn sharp_preset(&self) -> PathBuf {
-        self.share.join("shaders/lume-sharp.glslp")
-    }
-
     pub fn roms(&self) -> PathBuf {
         self.storage.join("roms")
     }
@@ -96,21 +88,8 @@ pub fn state_picture(prefix: &Path, slot: &str) -> PathBuf {
 }
 
 /// The picture of one run: whether RetroArch's bilinear filter is on, and the shader to load.
-/// A shader chosen by the user wins over Sharp; Soft still smooths the last scaling.
-fn picture(dirs: &Dirs, shader: Option<&str>, smooth: Smooth) -> (bool, Option<String>) {
-    let user = shader.filter(|s| !s.is_empty()).map(String::from);
-    let shader = user.or_else(|| {
-        if smooth != Smooth::Sharp {
-            return None;
-        }
-        let preset = dirs.sharp_preset();
-        if preset.is_file() {
-            return Some(preset.to_string_lossy().into_owned());
-        }
-        lume_core::log::line("lume-ui", &format!("smoothing off: {} is missing", preset.display()));
-        None
-    });
-    (smooth == Smooth::Soft, shader)
+fn picture(shader: Option<&str>, smooth: Smooth) -> (bool, Option<String>) {
+    (smooth == Smooth::Soft, shader.filter(|s| !s.is_empty()).map(String::from))
 }
 
 /// The request for a game with its effective options; `slot` for "Start from save state".
@@ -139,7 +118,7 @@ pub fn game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, path:
         extra.extend(set(&format!("aspect_ratio_index={aspect}")));
         extra.extend(set("auto_overrides_enable=false"));
         extra.extend(set("auto_shaders_enable=false"));
-        let (video_smooth, shader) = picture(dirs, eff.shader.as_deref(), eff.smooth);
+        let (video_smooth, shader) = picture(eff.shader.as_deref(), eff.smooth);
         extra.extend(set(&format!("video_smooth={video_smooth}")));
         if shader.is_some() {
             // --set-shader only works with shaders on
@@ -187,7 +166,7 @@ pub fn no_game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, co
     // the {rom} argument is the only empty one
     let mut argv: Vec<String> = runner.argv(&ctx).into_iter().filter(|a| !a.is_empty()).collect();
     let aspect = aspect_index("core").unwrap_or(22);
-    let (video_smooth, shader) = picture(dirs, None, smooth);
+    let (video_smooth, shader) = picture(None, smooth);
     let mut sets = vec![format!("aspect_ratio_index={aspect}"), "auto_overrides_enable=false".into(), "auto_shaders_enable=false".into(), format!("video_smooth={video_smooth}")];
     if shader.is_some() {
         sets.push("video_shader_enable=true".into());
@@ -280,16 +259,7 @@ mod tests {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let cat = Catalog::load(&lume_core::testdir::repo_catalog()).unwrap();
         let (runners, _) = lume_core::runner::load(&[repo.join("aports/lume-games/files/usr/share/lume/runners.d")], false);
-        (Dirs { storage: "/storage".into(), cores: "/usr/lib/libretro".into(), share: "/nonexistent".into() }, cat, runners["retroarch"].clone())
-    }
-
-    /// An image with the Sharp preset, in a folder of its own.
-    fn with_preset(dirs: &mut Dirs, name: &str) -> lume_core::testdir::TestDir {
-        let d = lume_core::testdir::TestDir::new(&format!("lume-launch-{name}"));
-        dirs.share = d.to_path_buf();
-        std::fs::create_dir_all(dirs.sharp_preset().parent().unwrap()).unwrap();
-        std::fs::write(dirs.sharp_preset(), "shaders = 1\n").unwrap();
-        d
+        (Dirs { storage: "/storage".into(), cores: "/usr/lib/libretro".into() }, cat, runners["retroarch"].clone())
     }
 
     fn picture_of(argv: &[String]) -> (Vec<&str>, Vec<&str>) {
@@ -300,9 +270,7 @@ mod tests {
 
     #[test]
     fn smoothing_of_one_run() {
-        let (mut dirs, cat, ra) = setup();
-        let _d = with_preset(&mut dirs, "smooth");
-        let preset = dirs.sharp_preset().to_string_lossy().into_owned();
+        let (dirs, cat, ra) = setup();
         let run = |smooth, shader: Option<&str>| {
             let mut e = eff("snes9x", None, shader);
             e.smooth = smooth;
@@ -311,36 +279,22 @@ mod tests {
         let off = run(Smooth::Off, None);
         assert_eq!(picture_of(&off), (vec!["video_smooth=false"], vec![]));
         assert_eq!(picture_of(&run(Smooth::Soft, None)), (vec!["video_smooth=true"], vec![]));
-        let sharp = run(Smooth::Sharp, None);
-        assert_eq!(picture_of(&sharp), (vec!["video_smooth=false", "video_shader_enable=true"], vec![preset.as_str()]));
         // the frontend script reads its pairs before any other argument
-        assert!(sharp.iter().position(|a| a == "--set-shader") > sharp.iter().rposition(|a| a == "--lume-set"));
-        // the user's shader wins over Sharp; an empty one is "None" chosen
-        assert_eq!(picture_of(&run(Smooth::Sharp, Some("/s/crt.glslp"))), (vec!["video_smooth=false", "video_shader_enable=true"], vec!["/s/crt.glslp"]));
+        let crt = run(Smooth::Off, Some("/s/crt.glslp"));
+        assert!(crt.iter().position(|a| a == "--set-shader") > crt.iter().rposition(|a| a == "--lume-set"));
+        assert_eq!(picture_of(&crt), (vec!["video_smooth=false", "video_shader_enable=true"], vec!["/s/crt.glslp"]));
         assert_eq!(picture_of(&run(Smooth::Soft, Some("/s/crt.glslp"))), (vec!["video_smooth=true", "video_shader_enable=true"], vec!["/s/crt.glslp"]));
-        assert_eq!(picture_of(&run(Smooth::Sharp, Some(""))).1, [preset.as_str()]);
-    }
-
-    #[test]
-    fn sharp_without_the_preset_runs_as_off() {
-        let (dirs, cat, ra) = setup();
-        let mut e = eff("snes9x", None, None);
-        e.smooth = Smooth::Sharp;
-        let sharp = game(&dirs, &cat, &ra, "snes", "./a.sfc", &e, None);
-        e.smooth = Smooth::Off;
-        assert_eq!(sharp.argv, game(&dirs, &cat, &ra, "snes", "./a.sfc", &e, None).argv);
+        // an empty one is "None" chosen
+        assert!(picture_of(&run(Smooth::Soft, Some(""))).1.is_empty());
     }
 
     #[test]
     fn smoothing_of_a_core_without_content() {
-        let (mut dirs, cat, ra) = setup();
-        let _d = with_preset(&mut dirs, "no-game");
+        let (dirs, cat, ra) = setup();
         let link = || "member 10.55.237.17:55435 single-pak".to_string();
         let of = |smooth| no_game(&dirs, &cat, &ra, "gba", "gpsp_lume", smooth, link()).argv;
         assert_eq!(picture_of(&of(Smooth::Soft)), (vec!["video_smooth=true"], vec![]));
-        let sharp = of(Smooth::Sharp);
-        assert_eq!(picture_of(&sharp).1, [dirs.sharp_preset().to_str().unwrap()]);
-        assert!(sharp.iter().position(|a| a == "--set-shader") > sharp.iter().rposition(|a| a == "--lume-set"));
+        assert_eq!(picture_of(&of(Smooth::Off)), (vec!["video_smooth=false"], vec![]));
     }
 
     #[test]

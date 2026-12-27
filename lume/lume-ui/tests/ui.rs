@@ -2908,9 +2908,9 @@ fn smoothing_row_in_both_sheets() {
     press(&mut a, Action::Y); // console options
     press(&mut a, Action::Down);
     press(&mut a, Action::Down);
-    // the catalog's value, plainly; then Off, Sharp, Soft and "Default" again
+    // the catalog's value, plainly; then Off, Soft and "Default" again
     assert!(draw_texts(&mut a).has_text("‹ Off ›"));
-    for (file, shown) in [("off", "‹ Off ›"), ("sharp", "‹ Sharp ›"), ("soft", "‹ Soft ›")] {
+    for (file, shown) in [("off", "‹ Off ›"), ("soft", "‹ Soft ›")] {
         press(&mut a, Action::Right);
         assert_eq!(saved(&system), format!("smooth = \"{file}\"\n"));
         assert!(draw_texts(&mut a).has_text(shown), "{file}");
@@ -2925,16 +2925,13 @@ fn smoothing_row_in_both_sheets() {
     press(&mut a, Action::Down);
     press(&mut a, Action::Down);
     assert!(draw_texts(&mut a).has_text("‹ Default (Soft) ›"));
-    // the value it would have anyway is "Default" itself: the steps are Off and Sharp
-    for (file, shown) in [("off", "‹ Off ›"), ("sharp", "‹ Sharp ›")] {
-        press(&mut a, Action::Right);
-        assert!(saved(&games).contains(&format!("smooth = \"{file}\"")), "{}", saved(&games));
-        assert!(draw_texts(&mut a).has_text(shown), "{file}");
-    }
+    // the value it would have anyway is "Default" itself: the only step is Off
+    press(&mut a, Action::Right);
+    assert!(saved(&games).contains("smooth = \"off\""), "{}", saved(&games));
+    assert!(draw_texts(&mut a).has_text("‹ Off ›"));
     press(&mut a, Action::Right);
     assert!(!games.exists());
     assert!(draw_texts(&mut a).has_text("‹ Default (Soft) ›"));
-    press(&mut a, Action::Left); // Sharp of its own
     press(&mut a, Action::Left); // Off
     press(&mut a, Action::B);
     press(&mut a, Action::B);
@@ -2942,30 +2939,6 @@ fn smoothing_row_in_both_sheets() {
     press(&mut a, Action::A); // Start
     let launch = fs::read_to_string(c.root.join("run/launch")).unwrap();
     assert!(launch.contains("arg=video_smooth=false\n") && !launch.contains("--set-shader"), "{launch}");
-}
-
-/// Sharp reaches RetroArch as the preset of the image.
-#[test]
-fn a_game_opens_with_the_preset_of_the_image() {
-    let c = card("smooth-preset", 1, false);
-    let share = c.root.join("share");
-    let preset = share.join("shaders/lume-sharp.glslp");
-    fs::create_dir_all(preset.parent().unwrap()).unwrap();
-    fs::write(&preset, "shaders = 1\n").unwrap();
-    std::os::unix::fs::symlink(repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), share.join("i18n")).unwrap();
-    let mut paths = common::paths(&c.root);
-    paths.share = share;
-    let mut a = App::new(paths, c.catalog.clone(), c.runners.clone(), "aarch64", FakeSystem::default());
-    let system = c.root.join("storage/system/lume/systems/snes.toml");
-    fs::create_dir_all(system.parent().unwrap()).unwrap();
-    fs::write(&system, "smooth = \"sharp\"\n").unwrap();
-    go_system(&mut a, "snes");
-    press(&mut a, Action::A);
-    press(&mut a, Action::A);
-    press(&mut a, Action::A); // Start
-    let launch = fs::read_to_string(c.root.join("run/launch")).unwrap();
-    assert!(launch.contains(&format!("arg=--set-shader\narg={}\n", preset.display())), "{launch}");
-    assert!(launch.contains("arg=video_shader_enable=true\n") && launch.contains("arg=video_smooth=false\n"), "{launch}");
 }
 
 /// The texts of the row in the three languages, in both sheets, at the three screen shapes.
@@ -2977,7 +2950,7 @@ fn smoothing_row_in_three_languages() {
         let mut c = card(&format!("smooth-lang-{w}x{h}"), 1, false);
         // a default to show; the widest value, Off, is measured below with the real font (the test
         // canvas counts every letter as wide)
-        c.catalog.systems.iter_mut().find(|s| s.id == "snes").unwrap().smooth = lume_core::catalog::Smooth::Sharp;
+        c.catalog.systems.iter_mut().find(|s| s.id == "snes").unwrap().smooth = lume_core::catalog::Smooth::Soft;
         let mut a = app(&c, FakeSystem::default());
         go_system(&mut a, "snes");
         press(&mut a, Action::A);
@@ -2989,22 +2962,22 @@ fn smoothing_row_in_three_languages() {
             }
             press(&mut a, Action::Down);
             press(&mut a, Action::Down);
-            for (lang, label, default, off, sharp, soft) in [
-                ("en", "Smoothing", "Default", "Off", "Sharp", "Soft"),
-                ("pt", "Suavizar", "Padrão", "Desligado", "Nítido", "Suave"),
-                ("es", "Suavizado", "Predet.", "Desactivado", "Nítido", "Suave"),
+            for (lang, label, default, off, soft) in [
+                ("en", "Smoothing", "Default", "Off", "Soft"),
+                ("pt", "Suavizar", "Padrão", "Desligado", "Suave"),
+                ("es", "Suavizado", "Predet.", "Desactivado", "Suave"),
             ] {
                 let tx = texts(lang);
                 assert_eq!(
-                    [tx.get("smooth"), tx.get("smooth_off"), tx.get("smooth_sharp"), tx.get("smooth_soft")],
-                    [label, off, sharp, soft],
+                    [tx.get("smooth"), tx.get("smooth_off"), tx.get("smooth_soft")],
+                    [label, off, soft],
                     "{lang}"
                 );
                 a.settings.language = lang.into();
                 a.texts = tx;
                 let mut cv = FakeCanvas::new(w, h);
                 a.draw(&mut cv);
-                let value = if game { format!("‹ {default} ({sharp}) ›") } else { format!("‹ {sharp} ›") };
+                let value = if game { format!("‹ {default} ({soft}) ›") } else { format!("‹ {soft} ›") };
                 assert!(cv.has_text(label) && cv.has_text(&value), "{lang} {w}x{h}: {:?}", cv.texts);
                 assert!(!cv.clipped.iter().any(|t| t == label || *t == value), "cut in {lang} {w}x{h}: {:?}", cv.clipped);
                 if let (Some(f), true) = (roboto.as_mut(), (w, h) == (640, 480)) {

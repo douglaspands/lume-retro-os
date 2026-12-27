@@ -50,21 +50,18 @@ impl Emulator {
 pub enum Smooth {
     #[default]
     Off,
-    /// only the seam between two dots is blended (D3)
-    Sharp,
     /// the bilinear filter of the GPU (D2)
     Soft,
 }
 
 impl Smooth {
     /// In the order of the menu.
-    pub const ALL: [Smooth; 3] = [Smooth::Off, Smooth::Sharp, Smooth::Soft];
+    pub const ALL: [Smooth; 2] = [Smooth::Off, Smooth::Soft];
 
     /// The form used in the options files and in the catalog.
     pub fn as_str(self) -> &'static str {
         match self {
             Smooth::Off => "off",
-            Smooth::Sharp => "sharp",
             Smooth::Soft => "soft",
         }
     }
@@ -738,7 +735,7 @@ mod tests {
             assert_eq!(cat.systems[0].smooth, v);
             assert_eq!(Smooth::parse(v.as_str()), Some(v));
         }
-        for bad in [r#", "smooth": "blurry""#, r#", "smooth": "Sharp""#, r#", "smooth": true"#, r#", "smooth": null"#] {
+        for bad in [r#", "smooth": "blurry""#, r#", "smooth": "Soft""#, r#", "smooth": "sharp""#, r#", "smooth": true"#, r#", "smooth": null"#] {
             assert!(catalog(bad).is_err(), "{bad}");
         }
         assert_eq!(Smooth::parse("blurry"), None);
