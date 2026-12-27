@@ -11,7 +11,7 @@
 # High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=134
+pkgrel=135
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -62,6 +62,7 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0029-netplay-log-the-state-checks.patch
 	0030-netplay-bind-address-from-a-file.patch
 	0031-sram-files-are-replaced-whole.patch
+	0032-kms-wait-for-the-screen.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -241,4 +242,5 @@ e1ac2c8dda4f392e2064b9f3394bd9d4adf2d434ff99560bb0be9f17c401d84d96a9340083877bcf
 30dd84e66b0bd20114d47c9daf013f9633b71b13e8c679a41514f381389fa5ba80a24dfc7381dd25282e5de2d7b163be8af45f0d70979461bf545ab04652c307  0029-netplay-log-the-state-checks.patch
 8bc28bc6537e43da1d238b360ce15dae1b385f30226fdda7f2c16fb69e95e62b194b76a61553cf119567efe07ce3ef441a96989b59de457d8ae07d61f32b365b  0030-netplay-bind-address-from-a-file.patch
 82d68ed58fe77a166269661f63ac9a1f2ef0a4a21eda62eb657afe296f9aa744824e1a62c865a73d64ea79af5bdf4ff4aa1afdf7e4a1e29f5e37a9766ee27700  0031-sram-files-are-replaced-whole.patch
+af240b7d6f5de24ad2c4577eee01d1164ed2883f3c5a214e9865d0c9ede4495a16db495214fbaa1d4e8e427e5010dad5b79df02818a1587189ad563346c9a566  0032-kms-wait-for-the-screen.patch
 "

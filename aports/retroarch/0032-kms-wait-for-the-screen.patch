@@ -1,0 +1,29 @@
+Lume: wait for the screen instead of giving up.
+
+The first program that opens the card while nobody holds the screen gets it, also when it does not
+want it. lume-menu opens it for the layer of the menu and gives it back at once; when that happened
+between the end of the launcher and the first picture of RetroArch, the mode was refused and the
+game did not open (GA36, 2026-12-27).
+
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -907,8 +907,17 @@
+    if (!(fb = (struct drm_fb*)gbm_bo_get_user_data(drm->bo)))
+       fb     = drm_fb_get_from_bo(drm->bo);
+ 
+-   if ((ret  = drmModeSetCrtc(g_drm_fd,
+-         g_crtc_id, fb->fb_id, 0, 0, &g_connector_id, 1, g_drm_mode)) < 0)
++   /* Lume: a program that opens the card while nobody holds the screen (lume-menu, for its
++    * layer) gets it for a moment and gives it back: ask again for up to a second */
++   for (i = 0; (ret = drmModeSetCrtc(g_drm_fd,
++         g_crtc_id, fb->fb_id, 0, 0, &g_connector_id, 1, g_drm_mode)) < 0 && i < 50; i++)
++   {
++      if (i == 0)
++         RARCH_WARN("[KMS] Another program holds the screen: waiting for it.\n");
++      usleep(20000);
++      drmSetMaster(g_drm_fd);
++   }
++   if (ret < 0)
+       goto error;
+ 
+    return true;

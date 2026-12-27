@@ -38,7 +38,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0028-netplay-a-line-of-what-a-match-does.patch",
            "0029-netplay-log-the-state-checks.patch",
            "0030-netplay-bind-address-from-a-file.patch",
-           "0031-sram-files-are-replaced-whole.patch"]
+           "0031-sram-files-are-replaced-whole.patch",
+           "0032-kms-wait-for-the-screen.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
