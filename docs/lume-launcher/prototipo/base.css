@@ -252,5 +252,9 @@ body.clean #tools, body.clean #themedesc, body.clean #help { display: none; }
 #o-edge .en.risk, .big.risk { color: var(--risk); }
 .rdot { position: absolute; display: block; width: 1em; height: 1em; box-sizing: border-box; border-radius: 50%; background: var(--risk); border: .18em solid var(--panel-bg-opaque); }
 .etrack .rdot { left: 50%; transform: translate(-50%, 50%); }
-.rbar { position: relative; }                       /* no BFC: the bar margins still collapse, so the rows below do not move */
+/* launcher-adjustments 23.2: the sample picture of "Cores" and the bars that grow from the middle */
+.csample { display: block; width: 100%; height: 5.875em; margin-bottom: .2em; border-radius: .25em; }   /* small corners: the black, the white and the ends of the hue strip stay whole */
+.bar.mid { position: relative; }
+.bar.mid::after { content: ''; position: absolute; left: calc(50% - 1px); top: 0; width: 2px; height: 100%; background: var(--fg); }
+.rbar { position: relative; }                      /* no BFC: the bar margins still collapse, so the rows below do not move */
 .rbar .rdot { top: 50%; transform: translate(-50%, -50%); }

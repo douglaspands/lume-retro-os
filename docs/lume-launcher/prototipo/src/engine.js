@@ -153,7 +153,7 @@
         <div id="toast"></div><div id="launch"></div><div id="dim"></div>
       </div>
     </div></div>
-    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-sys|card-sys-ok|card-sys-fail|card-nospare|card-exp|card-exp-confirm|card-exp-ok|card-exp-fail (&expande=parte|0)|card2|card2-confirm|card2-ok|card2-fail (&motivo=small|mounted|system|nocard|write|verify|other)|card2-full|sobre|sobre-lista (&pacote=N)|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao · fotos (21.1): tela=dock-fotos|dock-sem-fotos|fotos|fotos-ver|fotos-apagar|fotos-ver-apagar|fotos-fim (&fotos=0|1|muitas|corrompida) · BIOS do MSX (msx-core 2.3): tela=msx-bios|msx-bios-fita|msx-bios-um</div>`;
+    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-sys|card-sys-ok|card-sys-fail|card-nospare|card-exp|card-exp-confirm|card-exp-ok|card-exp-fail (&expande=parte|0)|card2|card2-confirm|card2-ok|card2-fail (&motivo=small|mounted|system|nocard|write|verify|other)|card2-full|sobre|sobre-lista (&pacote=N)|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao · fotos (21.1): tela=dock-fotos|dock-sem-fotos|fotos|fotos-ver|fotos-apagar|fotos-ver-apagar|fotos-fim (&fotos=0|1|muitas|corrompida) · BIOS do MSX (msx-core 2.3): tela=msx-bios|msx-bios-fita|msx-bios-um · cores da tela (23.2): tela=cores|cores-lista|cores-ajuste[-con|-temp|-volta] · em qualquer tela: &cores=std|vivid|film|water|ice|noir|custom · &ajuste=saturação,contraste,temperatura (−10 a 10)</div>`;
   const $ = (s, r) => (r || document).querySelector(s);
   const stage = $('#stage'), box = $('#box');
   const cssv = n => getComputedStyle(stage).getPropertyValue(n).trim();
@@ -954,6 +954,8 @@
     $('#s-set .spanel').innerHTML = S.sub ? subPanel() : panel(keys[S.si]);
     const cur = keys[S.si], adj = ['lang', 'theme', 'vol', 'bri'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime', 'lite', 'energy', 'about', 'usbssh'].includes(cur);
     hints($('#s-set .hints'), withFn(S.sub && S.sub.k === 'wifi' ? wf().hints() : S.sub && S.sub.k === 'settime' ? [['▲▼', t('chg')], ['◀▶', t('fld')], ['A', t('apply')], ['B', t('no')]]
+      : S.sub && S.sub.col ? Lume.colors.hints(t, S.sub.col)
+      : S.sub && S.sub.k === 'lite' && S.sub.i === TELA_COLORS ? [['▲▼', t('move')], ['A', t('openf')], ['B', t('back')]]
       : S.sub && S.sub.k === 'about' ? [['▲▼', t('move')], ['L1 R1', t('pkgJump')], ['B', t('back')]]
       : S.sub && (S.sub.k === 'lite' || S.sub.k === 'energy' || S.sub.k === 'usbssh' || (S.sub.k === 'gamesRow' && gamesRows()[S.sub.i] === 'adv')) ? [['▲▼', t('move')], ['◀▶', t('adj').replace('◀ ▶ ', '')], ['B', t('back')]]
       : S.sub ? [['▲▼', t('move')], ['A', t('sel')], ['B', t('back')]]
@@ -984,11 +986,15 @@
   const TELA = [
     { l: 'liteMode', on: () => env.lite, note: () => t('liteNote') },
     { l: 'clock', on: () => CLK.on, note: () => (CLK.set ? '' : t('clockNever')) },
+    { l: 'colors', val: () => t('col_' + Lume.colors.current()) },   // 23.2: opens the looks (src/colors.js); its note only with the focus
   ];
+  const TELA_COLORS = 2;
   function telaPanel(i) {
-    return `<h3>${t('lite')}</h3>` + TELA.map((r, j) => `<div class="row act${j === i ? ' sel' : ''}"><span>${t(r.l)}</span><span class="st">${t(r.on() ? 'on' : 'off')}</span></div>`).join('') +
-      TELA.map(r => r.note()).filter(Boolean).map(n => `<p class="note">${n}</p>`).join('');
+    const notes = i === TELA_COLORS ? [t('col_all')] : TELA.filter(r => r.note).map(r => r.note()).filter(Boolean);
+    return `<h3>${t('lite')}</h3>` + TELA.map((r, j) => `<div class="row act${j === i ? ' sel' : ''}"><span>${t(r.l)}</span><span class="st">${r.val ? r.val() : t(r.on() ? 'on' : 'off')}</span></div>`).join('') +
+      notes.map(n => `<p class="note">${n}</p>`).join('');
   }
+  const openColors = () => { S.sub = { k: 'lite', i: TELA_COLORS, col: Lume.colors.open() }; };
   function telaToggle(j) {
     if (j === 0) { env.lite = !env.lite; save('lite', env.lite); applyTheme(); }   // applyTheme sets the class and redraws
     else { CLK.on = !CLK.on; save('clkon', CLK.on); $('#clkpos').value = CLK.on ? CLK.pos : 'off'; }
@@ -1027,7 +1033,7 @@
     const k = S.sub.k, i = S.sub.i;
     if (k === 'energy') return energyPanel(i);
     if (k === 'card') return cardPanel(i);
-    if (k === 'lite') return telaPanel(i);
+    if (k === 'lite') return S.sub.col ? Lume.colors.panel(t, S.sub.col) : telaPanel(i);
     if (k === 'bri') return briPanel(i);
     if (k === 'settime') return timePanel(S.sub.f);
     if (k === 'wifi') return wf().panel(false);
@@ -1101,6 +1107,8 @@
     const keys = setKeys();
     if (S.sub) {
       if (S.sub.k === 'bt') { if (BT.key(k) === 'exit') S.sub = null; renderSettings(); return; }   // 7.1: the panel handles its own keys
+      if (S.sub.col) { if (Lume.colors.key(S.sub.col, k) === 'exit') S.sub.col = null; renderSettings(); return; }   // 23.2: B goes back to the Cores row
+      if (S.sub.k === 'lite' && S.sub.i === TELA_COLORS && (k === 'A' || k === 'L' || k === 'R')) { if (k !== 'L') openColors(); renderSettings(); return; }
       if (S.sub.k === 'settime') { timeKey(k); renderSettings(); return; }
       if (S.sub.k === 'about') { if (Lume.about.key(S.sub, k) === 'exit') S.sub = null; renderSettings(); return; }   // sdl3-runtime 7.1
       if (S.sub.k === 'wifi') { if (wf().key(k) === 'exit') { wf().leave(); S.sub = null; } renderSettings(); return; }
@@ -1346,7 +1354,15 @@
       renderMenu(); S.menu.i = S.menu.opts.findIndex(o => o.k === 'smooth'); renderMenu(); $('#o-menu').classList.add('on');
     }
     else if (n === 'tela') go('lite');                                // 15.6: the "Tela" panel previewed from the list
-    else if (n === 'time') go('settime');                                  // "Acertar a hora", preview
+    /* 23.2 (&cores=<look>, &ajuste=s,c,t): cores = the row in "Tela"; cores-lista = the looks; cores-ajuste[-con|-temp|-volta]
+       = "Personalizado", the focus on saturation, contrast, temperature or back to default */
+    else if (n === 'cores') go('lite', { i: TELA_COLORS });
+    else if (/^cores-(lista|ajuste(-con|-temp|-volta)?)$/.test(n || '')) {
+      go('lite'); openColors();
+      if (n !== 'cores-lista') { Lume.colors.choose('custom', true); S.sub.col = { i: Lume.colors.LOOKS.length - 1, adj: { con: 1, temp: 2, volta: 3 }[n.split('-')[2]] || 0 }; }
+      renderSettings();
+    }
+    else if (n === 'time') go('settime');                                 // "Acertar a hora", preview
     else if (n === 'time-set') { go('settime'); openTime(); renderSettings(); }
     else if (n === 'time-confirm') { go('settime'); openTime(); S.sub.f = 4; S.sub.v.mi = (S.sub.v.mi + 7) % 60; timeKey('A'); }
     else if (n === 'sys') openSys();                                      // over the Dock
@@ -1420,7 +1436,7 @@
     im.dataset.fb = '1'; im.src = art(Object.assign({}, g, { img: null }));
   }, true);
 
-  BR.apply(stage);
+  BR.apply(stage); Lume.colors.apply(stage);
   if (QS.has('limpo')) document.body.classList.add('clean');   // review page (revisao.html): only the screen, no tools
   buildDock(); bindTools(); applyBri(); applyTheme(); applyRes(); checkBattery();
   /* 1.3 review: &dock=<system id> starts the Dock focused on that system (with &consoles=catalogo for the whole catalog) */

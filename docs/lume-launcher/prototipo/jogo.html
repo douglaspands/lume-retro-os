@@ -157,6 +157,9 @@
   <script src="src/bri-risk.js"></script>
   <script src="src/i18n.js"></script>
   <script src="src/keys.js"></script>
+  <!-- launcher-adjustments 23.2: the screen colours cover the game and its menus too (&cores=, &ajuste=) -->
+  <script src="src/colors.js"></script>
+  <script>Lume.colors.apply(document.getElementById('stage'));</script>
   <script>
   /* launcher-adjustments 2.4: the Fn+Volume brightness line over a game (drawn by lume-menu on the device),
      with the risk zone of src/bri-risk.js. ?tela=edge keeps it up; F2/F3 = Fn+Volume down/up from any view. */
