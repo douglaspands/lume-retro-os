@@ -2,7 +2,7 @@
 """Every Tamagotchi of the card opens, runs at full speed and closes (tamagotchi-core 3.2, D8).
 
 No program is named: each line has the position in the list, the generation the core said, and the
-speed. The player's saves, states and lists are put back in the end.
+speed: with buttons pressed, then left alone until it sleeps. The player's saves, states and lists are put back in the end.
 
     .venv/bin/python tests/device/tama_speed.py --console r36s
 """
@@ -19,6 +19,8 @@ from msx_check import HOSTS, Check, speed_ok  # noqa: E402
 SYSTEM = "tamagotchi"
 ASIDE = "/storage/system/tama-speed"
 RUN_S = 45
+# the Paradise family switches itself off about 30 s after the last button
+ASLEEP_S = 50
 
 
 class Speed(Check):
@@ -40,11 +42,16 @@ class Speed(Check):
             return
         kinds = {x.split("[tamagotchi]")[1].strip()[:60] for x in self.log.log_since_mark("grep -F '[tamagotchi]'")
                  if "model" in x or "generation" in x}
-        time.sleep(15)
-        began = self.log.uptime()
-        time.sleep(RUN_S)
-        fps, nominal, _ = self.log.alone_speed(began)
-        self.result(f"position {position} {sorted(kinds) or ''}: full speed", speed_ok(fps, nominal), f"{fps} of {nominal}")
+        for what, quiet in (("played", 0), ("left alone", ASLEEP_S)):
+            time.sleep(quiet or 15)
+            began, end = self.log.uptime(), time.monotonic() + RUN_S
+            while time.monotonic() < end:
+                time.sleep(3)
+                if not quiet:
+                    self.keys("a")
+            fps, nominal, _ = self.log.alone_speed(began)
+            self.result(f"position {position} {sorted(kinds) or ''}: full speed {what}", speed_ok(fps, nominal),
+                        f"{fps} of {nominal}")
         self.result(f"position {position}: closes", self.close())
 
     def clean(self) -> None:

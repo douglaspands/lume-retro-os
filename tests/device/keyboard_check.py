@@ -202,7 +202,7 @@ class KeyboardCheck(Check):
         self.hid("key 17 1500")
         time.sleep(2)
         walked = changed(c, self.picture())
-        self.result("doom: W walks", walked > 0.15 and walked > 2 * still, f"{walked:.0%}")
+        self.result("doom: W walks", walked > still + 0.15, f"{walked:.0%}, {still:.0%} alone")
         self.result("doom: closes", self.close())
 
     def clean(self) -> None:

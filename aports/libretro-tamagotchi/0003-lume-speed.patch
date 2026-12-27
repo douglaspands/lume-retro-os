@@ -26,7 +26,25 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
      shown_enabled: Option<bool>,
      // --- sound: the firmware's buzzer, rebuilt from its PWM timer or voice table ---
      entry_sp: u32,
-@@ -167,6 +170,7 @@
+@@ -95,6 +98,17 @@
+         self.periph.pmu.deep_sleep_active || self.periph.snsys.power_down_active()
+     }
+ 
++    /// Lume: the program asked for the deep sleep and reached its WFI with no interrupt waiting: on
++    /// the toy the core has no power until the alarm or a button. Here the program went round its
++    /// waiting loop at full speed, which cost more than the game.
++    fn switched_off(&self) -> bool {
++        (self.periph.snsys.power_down_requested || self.periph.pmu.deep_sleep_active)
++            && !self.pix
++            && !self.cpu.nvic.anything_pending()
++            && !self.cpu.nvic.reset_requested
++            && matches!(self.bus.fetch_pair(self.cpu.regs.pc, &self.periph), Some((0xBF30, _)))
++    }
++
+     fn reset(&mut self) {
+         self.cpu.reset(&mut self.bus, &mut self.periph);
+         self.periph.uart.reinitialiser();
+@@ -167,6 +181,7 @@
              self.set_pin(PIN_ENC2, !b);
              // About 20 ms per phase, a gentle turn of the real wheel.
              self.dial_due = self.cpu.cycles + 1_920_000;
@@ -34,16 +52,18 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
          }
      }
  
-@@ -331,6 +335,8 @@
+@@ -331,6 +346,10 @@
          }
          let target = self.cpu.cycles.wrapping_add(cycles);
          let mut guard: u64 = 0;
++        // a state from before this field has it only in the register
++        self.periph.snsys.power_down_requested = self.periph.snsys.power_down_active();
 +        // the buttons and the serial line may have changed since the last call
 +        self.idle.stop(&mut self.cpu, &mut self.bus);
          while self.cpu.cycles < target {
              if self.periph.snsys.reveil_demande {
                  self.periph.snsys.reveil_demande = false;
-@@ -342,16 +348,25 @@
+@@ -342,16 +361,34 @@
                  }
              }
              self.tick_dial();
@@ -51,7 +71,10 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +            if !self.dial.is_empty() {
 +                limit = limit.min(self.dial_due);
 +            }
-+            self.idle.before(&mut self.cpu, &mut self.bus, &mut self.periph, limit);
++            let off = self.switched_off();
++            if !off {
++                self.idle.before(&mut self.cpu, &mut self.bus, &mut self.periph, limit);
++            }
              let before = self.cpu.cycles;
              if self.pix && before & 0x3FF < 8 {
                  if let Some(e) = self.bus.ext_mmio.as_mut() { e.tick(before); }
@@ -61,8 +84,14 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 -                _ => {
 -                    self.halted = true;
 -                    return;
++            if off {
++                // Lume: only the calendar goes on, and the screen's own signal
++                let cycles = limit.saturating_sub(before).clamp(1, NOTE_CHECK_CYCLES) as u32;
++                self.cpu.cycles += cycles as u64;
++                self.periph.port1.tick(cycles);
++                self.periph.snsys.tick(cycles);
 +            // Lume: the everyday instructions in one go; what is left is for `step`
-+            if !self.idle.enabled() || !self.cpu.run_fast(&mut self.bus, &mut self.periph, &mut self.idle, limit) {
++            } else if !self.idle.enabled() || !self.cpu.run_fast(&mut self.bus, &mut self.periph, &mut self.idle, limit) {
 +                match self.cpu.step(&mut self.bus, &mut self.periph) {
 +                    StepResult::Ok(_) => {}
 +                    _ => {
@@ -74,7 +103,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
              }
              if self.cpu.cycles < before {
                  self.next_note_check = 0;
-@@ -569,6 +584,8 @@
+@@ -569,6 +606,8 @@
          dial_due: 0,
          wall: None,
          halted: false,
@@ -83,7 +112,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
          shown_enabled: None,
          entry_sp: sp,
          entry_pc: pc,
-@@ -586,6 +603,11 @@
+@@ -586,6 +625,11 @@
      };
      if !image.was_encrypted && buf.starts_with(b"SNC7320") && len <= 8 << 20 {
          make_pix_board(&mut m);
@@ -95,7 +124,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
      }
      m.replace_battery();
      m.reset();
-@@ -699,6 +721,28 @@
+@@ -699,6 +743,28 @@
      if !snap.is_null() {
          drop(Box::from_raw(snap));
      }
@@ -124,7 +153,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
  }
  
  /// Test hook: writes the console's flash as the emulator sees it.
-@@ -935,6 +979,7 @@
+@@ -935,6 +1001,7 @@
              m.bus.flash.pages_salies.insert(p);
          }
      }
@@ -134,7 +163,7 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
      m.periph.snsys.secondes = rtc;
 --- /dev/null
 +++ b/third_party/capybara/cpu/fast.rs
-@@ -0,0 +1,1174 @@
+@@ -0,0 +1,1176 @@
 +//! Lume: the everyday instructions, decoded once and run without leaving the loop.
 +//!
 +//! `Cpu::step` decodes each instruction every time it runs and serves everything around it. This
@@ -688,6 +717,8 @@ sound after each frame (tests/tamagotchi/same_machine.rs).
 +            || self.is_halted
 +            || self.nvic.svc_pending
 +            || periph.snsys.reveil_demande
++            || periph.snsys.power_down_requested
++            || periph.pmu.deep_sleep_active
 +            || (self.nvic.en_attente && self.regs.mode == Mode::Thread && self.regs.primask == 0))
 +    }
 +
