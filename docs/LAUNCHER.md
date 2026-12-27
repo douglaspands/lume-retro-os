@@ -985,6 +985,26 @@ extensions = ["p8"]
 emulators = [{ runner = "meu-emulador" }]
 ```
 
+**Mudar ou criar um console sem compilar nada** (pedido do usuário, 2026-12-27). O launcher não tem console fixo
+no código: a lista vem do `systems.json` da imagem e destes arquivos do cartão. Campos de um `[[system]]`:
+
+| Campo | O que é | Num console que já existe |
+|---|---|---|
+| `id` | a pasta em `ROMS/roms/`, em `[a-z0-9]` | diz qual console mudar |
+| `name`, `abbr` | nome e sigla (até 5 letras) | trocam os da imagem |
+| `extensions` | tipos de arquivo, sem ponto | somam aos da imagem |
+| `emulators` | o primeiro é o padrão | somam, depois dos da imagem |
+| `smooth` | suavização de fábrica: `off` ou `soft` | troca |
+| `screen_aspect` | formato da tela, como `4:3` | troca |
+| `scan_depth` | níveis de subpasta (0 a 8) | troca |
+| `needs_clock` | `true`: só abre com a hora certa | troca |
+| `bios` | `[{ files = ["x.rom"], required = true }]` | troca a lista |
+
+O logo e as cores do console ficam no tema do cartão (`icons/<id>.png`, `icons/<id>.color.png` e `[systems.<id>]`,
+em `docs/lume-launcher/formato-de-tema.md`). Um campo errado recusa o arquivo inteiro, com uma linha no log, e a
+lista da imagem continua valendo. Só precisam de build um emulador que ainda não está na imagem, a tela de
+Controles (`key_map`) e as partidas entre consoles.
+
 Um core do RetroArch que não está no catálogo também entra assim:
 `emulators = [{ runner = "retroarch", core = "snes9x2005_plus" }]` (o arquivo
 `/usr/lib/libretro/snes9x2005_plus_libretro.so` precisa existir).

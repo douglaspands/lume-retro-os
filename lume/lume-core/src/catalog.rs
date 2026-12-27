@@ -2,8 +2,9 @@
 //! `ROMS/system/lume/systems.d/*.toml` (lume-launcher D5):
 //!
 //! ```toml
-//! [[system]]              # adds emulators to an existing system
-//! id = "snes"
+//! [[system]]              # changes an existing system: emulators and extensions are added,
+//! id = "snes"             # the other fields take the place of the image's
+//! name = "Super Famicom"
 //! emulators = [{ runner = "snes9x-sa" }]
 //!
 //! [[system]]              # or creates a new one
@@ -12,6 +13,7 @@
 //! abbr = "P8"
 //! extensions = ["p8", "png"]
 //! emulators = [{ runner = "pico8" }]
+//! smooth = "soft"         # optional, as scan_depth, screen_aspect, needs_clock and bios
 //! ```
 //!
 //! The emulator list of a system follows `lume_tool.catalog.emulators()`: the libretro cores
@@ -314,6 +316,7 @@ pub struct Catalog {
     pub runner_links: BTreeMap<String, Vec<LinkMode>>,
 }
 
+/// One console of a systems.d file: only what is written there counts.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CardSystem {
@@ -323,6 +326,11 @@ struct CardSystem {
     extensions: Option<Vec<String>>,
     #[serde(default)]
     emulators: Vec<Emulator>,
+    scan_depth: Option<u32>,
+    screen_aspect: Option<String>,
+    smooth: Option<Smooth>,
+    needs_clock: Option<bool>,
+    bios: Option<Vec<Bios>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -463,6 +471,95 @@ impl System {
     }
 }
 
+impl System {
+    fn empty(id: &str) -> System {
+        System {
+            id: id.into(),
+            name: String::new(),
+            abbr: String::new(),
+            extensions: Vec::new(),
+            core: None,
+            core_by_arch: BTreeMap::new(),
+            alt_cores: Vec::new(),
+            emulators: Vec::new(),
+            romset: None,
+            scan_depth: None,
+            screen_aspect: None,
+            smooth: Smooth::Off,
+            key_map: None,
+            needs_clock: false,
+            bios: Vec::new(),
+            folder_bios: Vec::new(),
+        }
+    }
+
+    /// What a systems.d file says of this system: emulators and extensions are added to the ones
+    /// there, any other field takes the place of the image's.
+    fn take_card(&mut self, cs: CardSystem) -> Result<(), String> {
+        let bad = |what: &str| Err(format!("{}: {what}", cs.id));
+        if let Some(name) = cs.name {
+            if name.trim().is_empty() {
+                return bad("name must not be empty");
+            }
+            if self.abbr.is_empty() {
+                self.abbr = name.chars().take(5).collect::<String>().to_uppercase();
+            }
+            self.name = name;
+        }
+        if let Some(abbr) = cs.abbr {
+            if abbr.is_empty() || abbr.chars().count() > 5 {
+                return bad("abbr must be 1 to 5 characters");
+            }
+            self.abbr = abbr;
+        }
+        if let Some(extensions) = cs.extensions {
+            if extensions.is_empty()
+                || extensions.iter().any(|e| e.is_empty() || !e.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
+            {
+                return bad("extensions must be lowercase, without a dot");
+            }
+            for e in extensions {
+                if !self.extensions.contains(&e) {
+                    self.extensions.push(e);
+                }
+            }
+        }
+        for e in cs.emulators {
+            if !self.emulators.contains(&e) {
+                self.emulators.push(e);
+            }
+        }
+        if let Some(depth) = cs.scan_depth {
+            if depth > 8 {
+                return bad("scan_depth must be 0 to 8");
+            }
+            self.scan_depth = Some(depth);
+        }
+        if let Some(aspect) = cs.screen_aspect {
+            let side = |v: &str| v.parse::<u32>().is_ok_and(|n| (1..=999).contains(&n));
+            if !aspect.split_once(':').is_some_and(|(w, h)| side(w) && side(h)) {
+                return bad("screen_aspect must be like \"4:3\"");
+            }
+            self.screen_aspect = Some(aspect);
+        }
+        if let Some(bios) = cs.bios {
+            if bios.iter().any(|b| b.files.is_empty() || b.files.iter().any(|f| f.is_empty() || f.contains('/'))) {
+                return bad("bios files must be file names");
+            }
+            self.folder_bios = folder_bios(&bios);
+            self.bios = bios;
+        }
+        self.smooth = cs.smooth.unwrap_or(self.smooth);
+        self.needs_clock = cs.needs_clock.unwrap_or(self.needs_clock);
+        Ok(())
+    }
+}
+
+/// BIOS listed for a system and found in its own folder (neogeo.zip).
+fn folder_bios(bios: &[Bios]) -> Vec<String> {
+    bios.iter().flat_map(|b| b.files.iter()).filter(|f| f.ends_with(".zip")).map(|f| f.to_lowercase()).collect()
+}
+
 impl Catalog {
     pub fn parse(text: &str) -> Result<Catalog, String> {
         let raw: RawCatalog = serde_json::from_str(text).map_err(|e| e.to_string())?;
@@ -473,14 +570,7 @@ impl Catalog {
             .systems
             .into_iter()
             .map(|mut s| {
-                // BIOS listed for a system and found in its own folder (neogeo.zip)
-                s.folder_bios = s
-                    .bios
-                    .iter()
-                    .flat_map(|b| b.files.iter())
-                    .filter(|f| f.ends_with(".zip"))
-                    .map(|f| f.to_lowercase())
-                    .collect();
+                s.folder_bios = folder_bios(&s.bios);
                 s
             })
             .collect();
@@ -562,50 +652,20 @@ impl Catalog {
                 return Err(format!("system id {:?} must be [a-z0-9]+", cs.id));
             }
             next.check_card_emulators(&cs.emulators, runners)?;
-            if let Some(s) = next.systems.iter_mut().find(|s| s.id == cs.id) {
-                if cs.name.is_some() || cs.abbr.is_some() || cs.extensions.is_some() {
-                    return Err(format!("{}: an existing system only takes emulators", cs.id));
-                }
-                for e in cs.emulators {
-                    if !s.emulators.contains(&e) {
-                        s.emulators.push(e);
+            let at = match next.systems.iter().position(|s| s.id == cs.id) {
+                Some(at) => at,
+                None => {
+                    if cs.name.is_none() || cs.extensions.is_none() {
+                        return Err(format!("{}: a new system needs name and extensions", cs.id));
                     }
+                    if cs.emulators.is_empty() {
+                        return Err(format!("{}: a new system needs emulators", cs.id));
+                    }
+                    next.systems.push(System::empty(&cs.id));
+                    next.systems.len() - 1
                 }
-                continue;
-            }
-            let (Some(name), Some(extensions)) = (cs.name, cs.extensions) else {
-                return Err(format!("{}: a new system needs name and extensions", cs.id));
             };
-            if cs.emulators.is_empty() {
-                return Err(format!("{}: a new system needs emulators", cs.id));
-            }
-            if extensions.is_empty()
-                || extensions.iter().any(|e| e.is_empty() || !e.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
-            {
-                return Err(format!("{}: extensions must be lowercase, without a dot", cs.id));
-            }
-            let abbr = cs.abbr.unwrap_or_else(|| name.chars().take(5).collect::<String>().to_uppercase());
-            if abbr.is_empty() || abbr.chars().count() > 5 {
-                return Err(format!("{}: abbr must be 1 to 5 characters", cs.id));
-            }
-            next.systems.push(System {
-                id: cs.id,
-                name,
-                abbr,
-                extensions,
-                core: None,
-                core_by_arch: BTreeMap::new(),
-                alt_cores: Vec::new(),
-                emulators: cs.emulators,
-                romset: None,
-                scan_depth: None,
-                screen_aspect: None,
-                smooth: Smooth::Off,
-                key_map: None,
-                needs_clock: false,
-                bios: Vec::new(),
-                folder_bios: Vec::new(),
-            });
+            next.systems[at].take_card(cs)?;
         }
         *self = next;
         Ok(())
@@ -1186,6 +1246,47 @@ emulators = [{ runner = "sh" }]
     }
 
     #[test]
+    fn the_card_describes_a_console_without_a_new_build() {
+        let mut cat = image_catalog();
+        let runners = image_runners();
+        let text = r#"
+[[system]]
+id = "ports"
+name = "My ports"
+abbr = "MP"
+
+[[system]]
+id = "snes"
+extensions = ["sfc", "fig2"]
+smooth = "soft"
+
+[[system]]
+id = "vectrex"
+name = "Vectrex"
+abbr = "VEC"
+extensions = ["vec", "zip"]
+emulators = [{ runner = "retroarch", core = "vecx" }]
+scan_depth = 2
+screen_aspect = "3:4"
+smooth = "soft"
+needs_clock = true
+bios = [{ files = ["fast.zip"], required = true }]
+"#;
+        let (depth, cores) = (cat.system("ports").unwrap().scan_depth, cat.system("snes").unwrap().emulators("armv7"));
+        cat.apply_card_text(text, &runners).unwrap();
+        let ports = cat.system("ports").unwrap();
+        assert_eq!((ports.name.as_str(), ports.abbr.as_str(), ports.scan_depth), ("My ports", "MP", depth));
+        let snes = cat.system("snes").unwrap();
+        assert_eq!((snes.name.as_str(), snes.smooth), ("Super Nintendo", Smooth::Soft));
+        assert!(snes.accepts("a.sfc") && snes.accepts("a.smc") && snes.accepts("a.fig2"));
+        assert_eq!(snes.emulators("armv7"), cores);
+        let v = cat.system("vectrex").unwrap();
+        assert_eq!((v.scan_depth, v.screen_aspect.as_deref(), v.smooth, v.needs_clock), (Some(2), Some("3:4"), Smooth::Soft, true));
+        assert_eq!(v.emulators("aarch64"), [Emulator::libretro("vecx")]);
+        assert!(v.accepts("a.zip") && !v.accepts("fast.zip"));
+    }
+
+    #[test]
     fn card_file_with_error_is_refused_whole() {
         let mut cat = image_catalog();
         let runners = image_runners();
@@ -1205,7 +1306,12 @@ emulators = [{ runner = "missing" }]
         assert!(err.contains("missing"));
         assert_eq!(cat.systems.len(), before);
         assert_eq!(cat.system("gb").unwrap().emulators.len(), 0);
-        assert!(cat.apply_card_text("[[system]]\nid = \"nes\"\nname = \"N\"\n", &runners).is_err());
+        // a value that is not valid, or a field that does not exist, refuses the file too
+        for bad in ["name = \" \"", "abbr = \"TOOLONG\"", "extensions = [\".NES\"]", "scan_depth = 9", "screen_aspect = \"wide\"",
+            "smooth = \"strong\"", "bios = [{ files = [\"../x\"] }]", "nome = \"N\""] {
+            assert!(cat.apply_card_text(&format!("[[system]]\nid = \"nes\"\n{bad}\n"), &runners).is_err(), "{bad}");
+        }
+        assert_eq!(cat.system("nes").unwrap().name, "NES");
         assert!(cat
             .apply_card_text("[[system]]\nid = \"nes\"\nemulators = [{ runner = \"retroarch\" }]\n", &runners)
             .unwrap_err()
