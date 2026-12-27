@@ -2,6 +2,24 @@
 
 ## ADDED Requirements
 
+### Requirement: Cores da tela com predefinições
+O sistema SHALL oferecer, nas configurações de tela do launcher, as predefinições de cor Padrão, Vivo e
+Suave e um ajuste Personalizado. A escolha SHALL valer igual para o launcher, os menus e os jogos, ficar
+gravada no cartão e não reduzir a velocidade dos jogos. De fábrica SHALL valer a Padrão, que não altera
+a imagem.
+
+#### Scenario: Predefinição escolhida
+- **WHEN** o usuário escolhe Vivo e abre um jogo
+- **THEN** o launcher, o jogo e o menu do Fn aparecem com as mesmas cores mais fortes
+
+#### Scenario: Volta ao padrão
+- **WHEN** o usuário escolhe Padrão
+- **THEN** a imagem é a mesma de um console em que a opção nunca foi usada
+
+#### Scenario: Depois de reiniciar
+- **WHEN** o console é reiniciado ou volta da suspensão
+- **THEN** a predefinição escolhida continua valendo
+
 ### Requirement: Cores por console no tema
 Um tema MUST poder declarar, por sistema, as cores do item do Dock (fundo e conteúdo, normal e em foco), herdadas como os outros tokens. O logo usado como máscara e a sigla MUST ser pintados nessas cores. Um sistema sem cores declaradas MUST usar as cores gerais do ícone. O tema Lume da imagem MUST trazer as cores oficiais dos logos dos consoles.
 

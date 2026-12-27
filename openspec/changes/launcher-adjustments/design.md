@@ -256,6 +256,22 @@ Pedido do usuário em 2026-12-17: mostrar a versão e as bibliotecas do sistema 
 - **Textos:** en, pt e es. Os nomes e as versões dos pacotes ficam como estão, sem tradução.
 - **Fora:** o changelog (P-90).
 
+### D14. Cores da tela na saída de vídeo (2026-12-27)
+A cor é ajustada no último passo antes do painel, no chip de vídeo, e não em cada programa. Assim vale igual para
+o launcher, os jogos, os menus e os avisos, e não usa CPU nem GPU.
+
+- **R36S (RK3326):** o bloco BCSH da saída (brilho, contraste, saturação e matiz). O kernel tem os endereços dele
+  (`PX30_BCSH_*`) e não os usa.
+- **GA36 (A33):** a correção de cor da saída do *backend*, uma matriz 3x3 com constantes (`SUN4I_BACKEND_OC*`).
+  O kernel também só tem os endereços.
+- **Interface:** a propriedade `CTM` padrão do DRM nos dois, num patch de kernel por driver. O BCSH não é uma
+  matriz livre: a 23.1 decide quais ajustes cabem nos dois, e só eles entram na tela.
+- **De fábrica:** Padrão, a imagem de hoje, sem nada escrito no hardware.
+- **Não se mistura** com os efeitos dos jogos nem com a Suavização: esses ficam no emulador.
+
+*Alternativa recusada:* um filtro em cada emulador e no launcher. Custa GPU em cada quadro, não pega os programas
+fora do RetroArch e deixaria menus e jogos com cores diferentes.
+
 ## Risks / Trade-offs
 
 - [A `lume-hud-actions` atrasa e os eventos do Fn não existem] → Esta change não começa o
