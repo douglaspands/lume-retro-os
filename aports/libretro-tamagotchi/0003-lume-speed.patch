@@ -1,0 +1,1981 @@
+Lume: the Paradise family runs faster, the same machine at the same cycle
+
+cpu/idle.rs adds up the turns of a waiting loop instead of running them, and cpu/fast.rs decodes the
+everyday instructions once and runs them without leaving the loop. Both are proved against the
+original interpreter: instruction by instruction (cargo test) and, on a program, state, picture and
+sound after each frame (tests/tamagotchi/same_machine.rs).
+
+--- a/paradise/src/lib.rs
++++ b/paradise/src/lib.rs
+@@ -17,6 +17,7 @@
+ 
+ use emulator::cpu::{Cpu, StepResult};
+ use emulator::mmu::MemoryBus;
++use emulator::cpu::idle::Idle;
+ use emulator::peripherals::gpio_port::{TE_DEMI_PERIODE, TE_PIN};
+ use emulator::peripherals::snsys::CYCLES_PAR_SECONDE;
+ use emulator::peripherals::{DisplayController, Peripherals};
+@@ -67,6 +68,8 @@
+     /// Host wall clock (seconds) matching `periph.snsys.secondes`, for RTC catch-up.
+     wall: Option<(u64, u32)>,
+     halted: bool,
++    /// Lume: the waiting loops are jumped over.
++    idle: Idle,
+     shown_enabled: Option<bool>,
+     // --- sound: the firmware's buzzer, rebuilt from its PWM timer or voice table ---
+     entry_sp: u32,
+@@ -167,6 +170,7 @@
+             self.set_pin(PIN_ENC2, !b);
+             // About 20 ms per phase, a gentle turn of the real wheel.
+             self.dial_due = self.cpu.cycles + 1_920_000;
++            self.idle.stop(&mut self.cpu, &mut self.bus);
+         }
+     }
+ 
+@@ -331,6 +335,8 @@
+         }
+         let target = self.cpu.cycles.wrapping_add(cycles);
+         let mut guard: u64 = 0;
++        // the buttons and the serial line may have changed since the last call
++        self.idle.stop(&mut self.cpu, &mut self.bus);
+         while self.cpu.cycles < target {
+             if self.periph.snsys.reveil_demande {
+                 self.periph.snsys.reveil_demande = false;
+@@ -342,16 +348,25 @@
+                 }
+             }
+             self.tick_dial();
++            let mut limit = target.min(self.next_note_check);
++            if !self.dial.is_empty() {
++                limit = limit.min(self.dial_due);
++            }
++            self.idle.before(&mut self.cpu, &mut self.bus, &mut self.periph, limit);
+             let before = self.cpu.cycles;
+             if self.pix && before & 0x3FF < 8 {
+                 if let Some(e) = self.bus.ext_mmio.as_mut() { e.tick(before); }
+             }
+-            match self.cpu.step(&mut self.bus, &mut self.periph) {
+-                StepResult::Ok(_) => {}
+-                _ => {
+-                    self.halted = true;
+-                    return;
++            // Lume: the everyday instructions in one go; what is left is for `step`
++            if !self.idle.enabled() || !self.cpu.run_fast(&mut self.bus, &mut self.periph, &mut self.idle, limit) {
++                match self.cpu.step(&mut self.bus, &mut self.periph) {
++                    StepResult::Ok(_) => {}
++                    _ => {
++                        self.halted = true;
++                        return;
++                    }
+                 }
++                self.idle.after(&self.cpu);
+             }
+             if self.cpu.cycles < before {
+                 self.next_note_check = 0;
+@@ -569,6 +584,8 @@
+         dial_due: 0,
+         wall: None,
+         halted: false,
++        // PDZ_EVERY_TURN: for the tests, to compare with
++        idle: Idle::new(std::env::var_os("PDZ_EVERY_TURN").is_none()),
+         shown_enabled: None,
+         entry_sp: sp,
+         entry_pc: pc,
+@@ -586,6 +603,7 @@
+     };
+     if !image.was_encrypted && buf.starts_with(b"SNC7320") && len <= 8 << 20 {
+         make_pix_board(&mut m);
++        m.idle = Idle::new(false); // its board also counts the cycles
+     }
+     m.replace_battery();
+     m.reset();
+@@ -699,6 +717,28 @@
+     if !snap.is_null() {
+         drop(Box::from_raw(snap));
+     }
++}
++
++/// Test hook: everything the program can see, in one number, and the cycles jumped over.
++#[no_mangle]
++pub unsafe extern "C" fn pdz_debug_state(m: *const Paradise, jumped: *mut u64) -> u64 {
++    let Some(m) = m.as_ref() else { return 0 };
++    let mut h = 0xCBF2_9CE4_8422_2325u64;
++    let mut add = |v: u64| h = (h ^ v).wrapping_mul(0x100_0000_01B3).rotate_left(23);
++    for w in m.bus.sram.data.chunks_exact(8).chain(m.bus.pram.data.chunks_exact(8)).chain(m.bus.sram.mailbox.chunks_exact(8)) {
++        add(u64::from_le_bytes(w.try_into().unwrap()));
++    }
++    for r in m.cpu.regs.r.iter().chain([&m.cpu.regs.pc, &m.cpu.regs.lr, &m.cpu.regs.msp, &m.cpu.regs.psp, &m.cpu.regs.xpsr]) {
++        add(*r as u64);
++    }
++    add(m.cpu.cycles);
++    add(m.cpu.nvic.syst_cvr as u64);
++    add(m.periph.snsys.secondes as u64);
++    add(m.bus.flash.revision);
++    if !jumped.is_null() {
++        *jumped = m.idle.jumped;
++    }
++    h
+ }
+ 
+ /// Test hook: writes the console's flash as the emulator sees it.
+@@ -935,6 +975,7 @@
+             m.bus.flash.pages_salies.insert(p);
+         }
+     }
++    m.bus.flash.code.forget();
+     m.bus.flash.revision = m.bus.flash.revision.wrapping_add(1);
+     m.periph.snsys.poser_registres(&regs);
+     m.periph.snsys.secondes = rtc;
+--- /dev/null
++++ b/third_party/capybara/cpu/fast.rs
+@@ -0,0 +1,1102 @@
++//! Lume: the everyday instructions, decoded once and run without leaving the loop.
++//!
++//! `Cpu::step` decodes each instruction every time it runs and serves everything around it. This
++//! loop keeps the registers and the flags in locals, takes each instruction already decoded from a
++//! table next to the memory that holds it, and leaves everything unusual to `step`: an instruction
++//! it does not know, an exception to take, a reset. The cycles, the moments at which the
++//! peripherals are served and what each instruction leaves behind are those of `step`.
++
++use super::idle::Idle;
++use super::{Cpu, Mode};
++use crate::emulator::mmu::{map, MemoryBus};
++use crate::emulator::peripherals::Peripherals;
++use alloc::{vec, vec::Vec};
++
++/// Decoded instructions, one for each half word of a memory; 0 is not decoded yet.
++/// Bits: 0-7 kind, 8-12 `a`, 15 the flags are left alone in an IT block, 16-20 `b`, 23 long,
++/// 24-31 `c`, 32-63 immediate.
++pub struct Code(Vec<u64>);
++
++impl Clone for Code {
++    /// The copy decodes again: the table of the flash is large and mostly empty.
++    fn clone(&self) -> Self {
++        Self::new(self.0.len() * 2)
++    }
++}
++
++impl Code {
++    pub fn new(bytes: usize) -> Self {
++        Self(vec![0; bytes / 2])
++    }
++
++    /// A byte changed: the instruction there, and a long one that began before it.
++    #[inline(always)]
++    pub fn changed(&mut self, at: usize) {
++        let i = at / 2;
++        if let Some(o) = self.0.get_mut(i) {
++            *o = 0;
++        }
++        if i > 0 {
++            if let Some(o) = self.0.get_mut(i - 1) {
++                *o = 0;
++            }
++        }
++    }
++
++    pub fn forget(&mut self) {
++        *self = Self::new(self.0.len() * 2);
++    }
++}
++
++// --- kinds
++const SLOW: u8 = 1;
++const NOP: u8 = 2;
++const IT: u8 = 3;
++const B: u8 = 4;
++const BCC: u8 = 5;
++const BL: u8 = 6;
++const CBZ: u8 = 7;
++const CBNZ: u8 = 8;
++const BX: u8 = 9;
++const BLX: u8 = 10;
++const LIT: u8 = 11;
++const ADR: u8 = 12;
++const ADDPC: u8 = 13;
++const MUL: u8 = 14;
++const MULS: u8 = 15;
++const MLA: u8 = 16;
++const MLS: u8 = 17;
++const SMULL: u8 = 18;
++const UMULL: u8 = 19;
++const SMLAL: u8 = 20;
++const UMLAL: u8 = 21;
++const SDIV: u8 = 22;
++const UDIV: u8 = 23;
++const BFI: u8 = 24;
++const UBFX: u8 = 25;
++const SBFX: u8 = 26;
++const MOVT: u8 = 27;
++const CLZ: u8 = 28;
++const REV: u8 = 29;
++const REV16: u8 = 30;
++const UXTB: u8 = 31;
++const UXTH: u8 = 32;
++const SXTB: u8 = 33;
++const SXTH: u8 = 34;
++const SHIFT: u8 = 35;
++const SHIFTS: u8 = 36;
++const TB: u8 = 37;
++const LDM: u8 = 38;
++const STM: u8 = 39;
++const LDRD: u8 = 40;
++const STRD: u8 = 41;
++const LDST: u8 = 42;
++// address: register + immediate; + 8: register + register << immediate
++const LDW: u8 = 44;
++const LDH: u8 = 45;
++const LDB: u8 = 46;
++const LDSH: u8 = 47;
++const LDSB: u8 = 48;
++const STW: u8 = 49;
++const STH: u8 = 50;
++const STB: u8 = 51;
++const BY_REG: u8 = 8;
++
++// data processing: ALU + 10 * operation + operand (+ 5 when it sets the flags)
++const ALU: u8 = 64;
++const AND: u8 = 0;
++const BIC: u8 = 1;
++const ORR: u8 = 2;
++const ORN: u8 = 3;
++const EOR: u8 = 4;
++const ADD: u8 = 5;
++const ADC: u8 = 6;
++const SBC: u8 = 7;
++const SUB: u8 = 8;
++const RSB: u8 = 9;
++const IMM: u8 = 0;
++const REG: u8 = 1;
++const LSL: u8 = 2;
++const LSR: u8 = 3;
++const ANY: u8 = 4;
++const FLAGS: u8 = 5;
++
++/// Registers that are not there: one that is always 0 and one that nobody reads.
++const ZERO: u32 = 16;
++const NONE: u32 = 17;
++
++const IMPLICIT: u64 = 1 << 15;
++const LONG: u64 = 1 << 23;
++
++const fn op(kind: u8, a: u32, b: u32, c: u32, imm: u32) -> u64 {
++    kind as u64 | (a as u64) << 8 | (b as u64) << 16 | (c as u64) << 24 | (imm as u64) << 32
++}
++
++const fn alu(operation: u8, operand: u8, a: u32, b: u32, c: u32, imm: u32) -> u64 {
++    op(ALU + 10 * operation + operand, a, b, c, imm)
++}
++
++fn decode(w: u16, w2: u16) -> u64 {
++    let w = w as u32;
++    if w >= 0xE800 {
++        return decode_long(w, w2 as u32) | LONG;
++    }
++    let (rd, rn, rm) = (w & 7, (w >> 3) & 7, (w >> 6) & 7);
++    let (r8, imm8) = ((w >> 8) & 7, w & 0xFF);
++    let imm5 = (w >> 6) & 31;
++    match w >> 12 {
++        0 | 1 => {
++            let decoded = match (w >> 11) & 3 {
++                0 if imm5 == 0 => alu(ORR, REG + FLAGS, rd, ZERO, rn, 0),
++                0 => alu(ORR, LSL + FLAGS, rd, ZERO, rn, imm5),
++                1 if imm5 != 0 => alu(ORR, LSR + FLAGS, rd, ZERO, rn, imm5),
++                1 => alu(ORR, ANY + FLAGS, rd, ZERO, rn, 1 << 8),
++                2 => alu(ORR, ANY + FLAGS, rd, ZERO, rn, 2 << 8 | imm5),
++                _ => {
++                    let operation = if w & 0x200 != 0 { SUB } else { ADD };
++                    if w & 0x400 != 0 {
++                        alu(operation, IMM + FLAGS, rd, rn, 0, rm)
++                    } else {
++                        alu(operation, REG + FLAGS, rd, rn, rm, 0)
++                    }
++                }
++            };
++            decoded | IMPLICIT
++        }
++        2 | 3 => match (w >> 11) & 3 {
++            0 => alu(ORR, IMM + FLAGS, r8, ZERO, 0, imm8) | IMPLICIT,
++            1 => alu(SUB, IMM + FLAGS, NONE, r8, 0, imm8),
++            2 => alu(ADD, IMM + FLAGS, r8, r8, 0, imm8) | IMPLICIT,
++            _ => alu(SUB, IMM + FLAGS, r8, r8, 0, imm8) | IMPLICIT,
++        },
++        4 if w & 0xC00 == 0 => {
++            let shift = |kind: u32| op(SHIFTS, rd, rd, rn, kind) | IMPLICIT;
++            let reg = |operation: u8| alu(operation, REG + FLAGS, rd, rd, rn, 0) | IMPLICIT;
++            match (w >> 6) & 15 {
++                0 => reg(AND),
++                1 => reg(EOR),
++                2 => shift(0),
++                3 => shift(1),
++                4 => shift(2),
++                5 => reg(ADC),
++                6 => reg(SBC),
++                7 => shift(3),
++                8 => alu(AND, REG + FLAGS, NONE, rd, rn, 0),
++                9 => alu(RSB, IMM + FLAGS, rd, rn, 0, 0) | IMPLICIT,
++                10 => alu(SUB, REG + FLAGS, NONE, rd, rn, 0),
++                11 => alu(ADD, REG + FLAGS, NONE, rd, rn, 0),
++                12 => reg(ORR),
++                13 => op(MULS, rd, rd, rn, 0) | IMPLICIT,
++                14 => reg(BIC),
++                _ => alu(ORN, REG + FLAGS, rd, ZERO, rn, 0) | IMPLICIT,
++            }
++        }
++        4 if w & 0xC00 == 0x400 => {
++            let (rm, rdn) = ((w >> 3) & 15, (w & 7) | ((w >> 4) & 8));
++            match (w >> 8) & 3 {
++                3 if rm == 15 => op(SLOW, 0, 0, 0, 0),
++                3 if w & 0x80 != 0 => op(BLX, 0, 0, rm, 0),
++                3 => op(BX, 0, 0, rm, 0),
++                _ if rdn == 15 => op(SLOW, 0, 0, 0, 0),
++                0 if rm == 15 => op(ADDPC, rdn, 0, 0, 0),
++                0 => alu(ADD, REG, rdn, rdn, rm, 0),
++                1 if rm != 15 => alu(SUB, REG + FLAGS, NONE, rdn, rm, 0),
++                2 if rm != 15 => alu(ORR, REG, rdn, ZERO, rm, 0),
++                _ => op(SLOW, 0, 0, 0, 0),
++            }
++        }
++        4 => op(LIT, r8, 0, 0, imm8 * 4),
++        5 => {
++            let kind = [STW, STH, STB, LDSB, LDW, LDH, LDB, LDSH][((w >> 9) & 7) as usize];
++            op(kind + BY_REG, rd, rn, rm, 0)
++        }
++        6 => op(if w & 0x800 != 0 { LDW } else { STW }, rd, rn, 0, imm5 * 4),
++        7 => op(if w & 0x800 != 0 { LDB } else { STB }, rd, rn, 0, imm5),
++        8 => op(if w & 0x800 != 0 { LDH } else { STH }, rd, rn, 0, imm5 * 2),
++        9 => op(if w & 0x800 != 0 { LDW } else { STW }, r8, 13, 0, imm8 * 4),
++        10 if w & 0x800 != 0 => alu(ADD, IMM, r8, 13, 0, imm8 * 4),
++        10 => op(ADR, r8, 0, 0, imm8 * 4),
++        11 => match w & 0xFF00 {
++            0xBF00 if w & 15 != 0 => op(IT, 0, 0, 0, imm8),
++            0xBF00 => op(NOP, 0, 0, 0, 0),
++            0xB000 if w & 0x80 != 0 => alu(SUB, IMM, 13, 13, 0, (w & 0x7F) * 4),
++            0xB000 => alu(ADD, IMM, 13, 13, 0, (w & 0x7F) * 4),
++            0xB200 => op([SXTH, SXTB, UXTH, UXTB][((w >> 6) & 3) as usize], rd, ZERO, rn, 0),
++            0xBA00 if w & 0xC0 == 0 => op(REV, rd, 0, rn, 0),
++            0xBA00 if w & 0xC0 == 0x40 => op(REV16, rd, 0, rn, 0),
++            0xB400 | 0xB500 => op(STM, 0, 13, 2, imm8 | (w & 0x100) << 6 | WRITE_BACK | BEFORE),
++            0xBC00 | 0xBD00 => op(LDM, 0, 13, 2, imm8 | (w & 0x100) << 7 | WRITE_BACK),
++            _ if w & 0xF500 == 0xB100 => {
++                op(if w & 0x800 != 0 { CBNZ } else { CBZ }, 0, 0, rd, 4 + ((w >> 9 & 1) << 6 | (w >> 3 & 31) << 1))
++            }
++            _ => op(SLOW, 0, 0, 0, 0),
++        },
++        12 if w & 0x800 != 0 => op(LDM, 0, r8, 2, imm8 | if imm8 & 1 << r8 != 0 { 0 } else { WRITE_BACK }),
++        12 => op(STM, 0, r8, 2, imm8 | WRITE_BACK),
++        13 if (w >> 8) & 15 < 14 => op(BCC, (w >> 8) & 15, 0, 2, (4 + (imm8 as u8 as i8 as i32) * 2) as u32),
++        14 => op(B, 0, 0, 2, (4 + (((w << 21) as i32) >> 20)) as u32),
++        _ => op(SLOW, 0, 0, 0, 0),
++    }
++}
++
++/// In the immediate of LDM and STM, above the list of registers.
++const WRITE_BACK: u32 = 1 << 16;
++const BEFORE: u32 = 1 << 17;
++/// In the immediate of LDST, above the offset.
++const ADD_BIT: u32 = 1 << 9;
++const PRE: u32 = 1 << 10;
++/// In the immediate of LDRD and STRD, above the offset.
++const PAIR_PRE: u32 = 1 << 30;
++const PAIR_BACK: u32 = 1 << 31;
++
++fn decode_long(w: u32, w2: u32) -> u64 {
++    let slow = op(SLOW, 0, 0, 0, 0);
++    let rn = w & 15;
++    let zero_or = |r: u32| if r == 15 { ZERO } else { r };
++    match w >> 8 {
++        0xF8 | 0xF9 => {
++            let (rt, load, signed, size) = (w2 >> 12, w & 0x10 != 0, w & 0x100 != 0, (w >> 5) & 3);
++            if size == 3 || (signed && !load) {
++                return slow;
++            }
++            let kind = match (load, size) {
++                (true, 2) => LDW,
++                (true, 1) => if signed { LDSH } else { LDH },
++                (true, _) => if signed { LDSB } else { LDB },
++                (false, 2) => STW,
++                (false, 1) => STH,
++                _ => STB,
++            };
++            if rn == 15 {
++                let offset = w2 & 0xFFF;
++                return if kind == LDW && rt != 15 {
++                    op(LIT, rt, 0, 0, if w & 0x80 != 0 { offset } else { offset.wrapping_neg() })
++                } else {
++                    slow
++                };
++            }
++            if w & 0x80 == 0 && w2 & 0x900 == 0x900 {
++                // with the base written back
++                if rt == 15 && kind != LDW {
++                    return slow;
++                }
++                let pre = if w2 & 0x400 != 0 { PRE } else { 0 };
++                return op(LDST, rt, rn, kind as u32, w2 & 0xFF | if w2 & 0x200 != 0 { ADD_BIT } else { 0 } | pre);
++            }
++            if rt == 15 {
++                return slow;
++            }
++            if w & 0x80 != 0 {
++                op(kind, rt, rn, 0, w2 & 0xFFF)
++            } else if w2 & 0x800 != 0 {
++                let offset = if w2 & 0x200 != 0 { w2 & 0xFF } else { (w2 & 0xFF).wrapping_neg() };
++                op(kind, rt, rn, 0, if w2 & 0x400 != 0 { offset } else { 0 })
++            } else if w2 & 15 == 15 {
++                slow
++            } else {
++                op(kind + BY_REG, rt, rn, w2 & 15, (w2 >> 4) & 3)
++            }
++        }
++        0xE8 | 0xE9 => {
++            if w & 0xFFF0 == 0xE8D0 && w2 & 0xFFE0 == 0xF000 {
++                return if w2 & 15 == 15 { slow } else { op(TB, 0, rn, w2 & 15, (w2 >> 4) & 1) };
++            }
++            let load = w & 0x10 != 0;
++            if w & 0xFE40 == 0xE840 && w & 0x120 != 0 {
++                let (rt, rt2) = (w2 >> 12, (w2 >> 8) & 15);
++                if rn == 15 || rt == 15 || rt2 == 15 {
++                    return slow;
++                }
++                let offset = (w2 & 0xFF) << 2;
++                let offset = if w & 0x80 != 0 { offset } else { offset.wrapping_neg() } & 0xFFFF;
++                let how = if w & 0x100 != 0 { PAIR_PRE } else { 0 } | if w & 0x20 != 0 { PAIR_BACK } else { 0 };
++                return op(if load { LDRD } else { STRD }, rt, rn, rt2, offset | how);
++            }
++            if w & 0xFE40 == 0xE800 && matches!((w >> 7) & 3, 1 | 2) && rn != 15 && (load || w2 & 0x8000 == 0) {
++                let how = if w & 0x20 != 0 { WRITE_BACK } else { 0 } | if (w >> 7) & 3 == 2 { BEFORE } else { 0 };
++                return op(if load { LDM } else { STM }, 0, rn, 3, w2 | how);
++            }
++            slow
++        }
++        0xEA | 0xEB => {
++            let rm = w2 & 15;
++            let (kind, amount) = ((w2 >> 4) & 3, (w2 >> 10) & 0x1C | (w2 >> 6) & 3);
++            let (operand, imm) = match (kind, amount) {
++                (0, 0) => (REG, 0),
++                (0, _) => (LSL, amount),
++                (1, 1..) => (LSR, amount),
++                _ => (ANY, kind << 8 | amount),
++            };
++            if rm == 15 { slow } else { data(w, w2, operand, rm, imm) }
++        }
++        0xF0..=0xF7 if w2 & 0x8000 != 0 => {
++            let (s, j1, j2) = ((w >> 10) & 1, (w2 >> 13) & 1, (w2 >> 11) & 1);
++            let far = s << 24 | (!(j1 ^ s) & 1) << 23 | (!(j2 ^ s) & 1) << 22 | (w & 0x3FF) << 12 | (w2 & 0x7FF) << 1;
++            let far = (((far << 7) as i32) >> 7) as u32;
++            match w2 & 0xD000 {
++                0xD000 => op(BL, 0, 0, 3, far.wrapping_add(4)),
++                0x9000 => op(B, 0, 0, 3, far.wrapping_add(4)),
++                0x8000 if (w >> 6) & 15 < 14 => {
++                    let near = s << 20 | j2 << 19 | j1 << 18 | (w & 0x3F) << 12 | (w2 & 0x7FF) << 1;
++                    let near = (((near << 11) as i32) >> 11) as u32;
++                    op(BCC, (w >> 6) & 15, 0, 3, near.wrapping_add(4))
++                }
++                _ if (w == 0xF3BF && w2 & 0xFF00 == 0x8F00) || (w == 0xF3AF && w2 & 0xFF00 == 0x8000) => op(NOP, 0, 0, 0, 0),
++                _ => slow,
++            }
++        }
++        0xF0..=0xF7 => {
++            let rd = (w2 >> 8) & 15;
++            let imm12 = (w >> 10 & 1) << 11 | (w2 >> 12 & 7) << 8 | w2 & 0xFF;
++            if w & 0x200 == 0 {
++                let (value, carry) = if imm12 & 0xC00 == 0 {
++                    let imm8 = imm12 & 0xFF;
++                    ([imm8, imm8 << 16 | imm8, imm8 << 24 | imm8 << 8, imm8.wrapping_mul(0x0101_0101)][(imm12 >> 8 & 3) as usize], 0)
++                } else {
++                    ((0x80 | imm12 & 0x7F).rotate_right(imm12 >> 7 & 31), 1)
++                };
++                return data(w, w2, IMM, carry, value);
++            }
++            if rd == 15 {
++                return slow;
++            }
++            let lsb = (w2 >> 12 & 7) << 2 | w2 >> 6 & 3;
++            match w & 0xFBF0 {
++                0xF240 => alu(ORR, IMM, rd, ZERO, 0, rn << 12 | imm12),
++                0xF2C0 => op(MOVT, rd, 0, 0, (rn << 12 | imm12) << 16),
++                0xF200 if rn == 15 => op(ADR, rd, 0, 0, imm12),
++                0xF2A0 if rn == 15 => op(ADR, rd, 0, 0, imm12.wrapping_neg()),
++                0xF200 => alu(ADD, IMM, rd, rn, 0, imm12),
++                0xF2A0 => alu(SUB, IMM, rd, rn, 0, imm12),
++                0xF360 if w2 & 31 >= lsb => {
++                    let mask = (((1u64 << ((w2 & 31) - lsb + 1)) - 1) << lsb) as u32;
++                    op(BFI, rd, zero_or(rn), lsb, mask)
++                }
++                0xF340 | 0xF3C0 if rn != 15 => {
++                    let mask = ((1u64 << ((w2 & 31) + 1)) - 1) as u32;
++                    op(if w & 0xF0 == 0x40 { SBFX } else { UBFX }, rd, rn, lsb, mask)
++                }
++                _ => slow,
++            }
++        }
++        0xFA => {
++            let (rd, rm) = ((w2 >> 8) & 15, w2 & 15);
++            if rd == 15 {
++                slow
++            } else if w & 0x80 == 0 && w2 & 0xF0F0 == 0xF000 {
++                if rm == 15 || rn == 15 {
++                    return slow;
++                }
++                op(if w & 0x10 != 0 { SHIFTS } else { SHIFT }, rd, rn, rm, (w >> 5) & 3)
++            } else if w & 0x80 == 0 && w2 & 0xF080 == 0xF080 && rm != 15 {
++                let kind = match w & 0xF0 {
++                    0x00 => SXTH,
++                    0x10 => UXTH,
++                    0x40 => SXTB,
++                    0x50 => UXTB,
++                    _ => return slow,
++                };
++                op(kind, rd, zero_or(rn), rm, ((w2 >> 4) & 3) * 8)
++            } else if w & 0xF0 == 0xB0 && w2 & 0xF0F0 == 0xF080 && rn != 15 {
++                op(CLZ, rd, 0, rn, 0)
++            } else {
++                slow
++            }
++        }
++        0xFB => {
++            let (hi, lo, rm, form) = ((w2 >> 8) & 15, w2 >> 12, w2 & 15, (w2 >> 4) & 15);
++            if rn == 15 || rm == 15 || hi == 15 {
++                return slow;
++            }
++            match (w & 0xF0, form) {
++                (0x00, _) if lo == 15 => op(MUL, hi, rn, rm, 0),
++                (0x00, 0) => op(MLA, hi, rn, rm, lo),
++                (0x00, 1) => op(MLS, hi, rn, rm, lo),
++                (0x90, 15) => op(SDIV, hi, rn, rm, 0),
++                (0xB0, 15) => op(UDIV, hi, rn, rm, 0),
++                _ if lo == 15 => slow,
++                (0x80, 0) => op(SMULL, hi, rn, rm, lo),
++                (0xA0, 0) => op(UMULL, hi, rn, rm, lo),
++                (0xC0, 0) => op(SMLAL, hi, rn, rm, lo),
++                (0xE0, 0) => op(UMLAL, hi, rn, rm, lo),
++                _ => slow,
++            }
++        }
++        _ => slow,
++    }
++}
++
++/// Data processing with a second operand already worked out.
++fn data(w: u32, w2: u32, operand: u8, c: u32, imm: u32) -> u64 {
++    let slow = op(SLOW, 0, 0, 0, 0);
++    let (rd, rn, code) = ((w2 >> 8) & 15, w & 15, (w >> 5) & 15);
++    let operation = match code {
++        0 => AND,
++        1 => BIC,
++        2 => ORR,
++        3 => ORN,
++        4 => EOR,
++        8 => ADD,
++        10 => ADC,
++        11 => SBC,
++        13 => SUB,
++        14 => RSB,
++        _ => return slow,
++    };
++    let rd = match rd {
++        15 if matches!(code, 0 | 4 | 8 | 13) => NONE,
++        15 => return slow,
++        _ => rd,
++    };
++    let flags = if w & 0x10 != 0 { FLAGS } else { 0 };
++    alu(operation, operand + flags, rd, if rn == 15 { ZERO } else { rn }, c, imm)
++}
++
++/// Shift by a register, or by an immediate already turned into an amount: value and carry.
++#[inline(always)]
++fn shift(kind: u32, v: u32, n: u32, carry: bool) -> (u32, bool) {
++    if n == 0 {
++        return (v, carry);
++    }
++    match kind {
++        0 if n < 32 => (v << n, v >> (32 - n) & 1 != 0),
++        0 => (0, n == 32 && v & 1 != 0),
++        1 if n < 32 => (v >> n, v >> (n - 1) & 1 != 0),
++        1 => (0, n == 32 && v >> 31 != 0),
++        2 if n < 32 => (((v as i32) >> n) as u32, v >> (n - 1) & 1 != 0),
++        2 => (((v as i32) >> 31) as u32, v >> 31 != 0),
++        _ => {
++            let r = v.rotate_right(n & 31);
++            (r, r >> 31 != 0)
++        }
++    }
++}
++
++/// The shifts written in the instruction: 0 is 32 for LSR and ASR, and RRX for ROR.
++#[inline(always)]
++fn shift_any(imm: u32, v: u32, carry: bool) -> (u32, bool) {
++    match (imm >> 8, imm & 31) {
++        (3, 0) => ((carry as u32) << 31 | v >> 1, v & 1 != 0),
++        (kind @ (1 | 2), 0) => shift(kind, v, 32, carry),
++        (kind, n) => shift(kind, v, n, carry),
++    }
++}
++
++/// Result, carry and overflow; the logical operations hand back the carry of the shift.
++#[inline(always)]
++fn compute(operation: u8, x: u32, y: u32, shifted: bool, carry: bool, over: bool) -> (u32, bool, bool) {
++    let sum = |x: u32, y: u32, c: bool| {
++        let wide = x as u64 + y as u64 + c as u64;
++        let r = wide as u32;
++        (r, wide >> 32 != 0, ((x ^ r) & (y ^ r)) >> 31 != 0)
++    };
++    let less = |x: u32, y: u32| {
++        let r = x.wrapping_sub(y);
++        (r, x >= y, ((x ^ y) & (x ^ r)) >> 31 != 0)
++    };
++    match operation {
++        AND => (x & y, shifted, over),
++        BIC => (x & !y, shifted, over),
++        ORR => (x | y, shifted, over),
++        ORN => (x | !y, shifted, over),
++        EOR => (x ^ y, shifted, over),
++        ADD => {
++            let r = x.wrapping_add(y);
++            (r, r < x, ((x ^ r) & (y ^ r)) >> 31 != 0)
++        }
++        ADC => sum(x, y, carry),
++        SBC => sum(x, !y, carry),
++        SUB => less(x, y),
++        _ => less(y, x),
++    }
++}
++
++const RAM_LAST: u32 = map::SRAM_SIZE as u32;
++const PRAM_LAST: u32 = map::PRAM_END + 1;
++const WINDOW: u32 = map::ICACHE_END - map::ICACHE_BASE + 1;
++
++/// `N` bytes at `at`; the caller has checked the end.
++#[inline(always)]
++unsafe fn take<const N: usize>(p: *const u8, at: u32) -> [u8; N] {
++    core::ptr::read_unaligned(p.add(at as usize) as *const [u8; N])
++}
++
++impl Cpu {
++    /// Nothing for `step` to do before the next instruction.
++    #[inline(always)]
++    fn plain_sailing(&self, periph: &Peripherals) -> bool {
++        !(self.nvic.reset_requested
++            || self.is_halted
++            || self.nvic.svc_pending
++            || periph.snsys.reveil_demande
++            || (self.nvic.en_attente && self.regs.mode == Mode::Thread && self.regs.primask == 0))
++    }
++
++    /// Runs instructions while the counter is under `limit`. False when the next one is for `step`
++    /// and none was run.
++    pub fn run_fast(&mut self, bus: &mut MemoryBus, periph: &mut Peripherals, idle: &mut Idle, limit: u64) -> bool {
++        if self.cycles >= limit || !self.plain_sailing(periph) {
++            return false;
++        }
++        if idle.looking {
++            self.run_loop::<true>(bus, periph, idle, limit)
++        } else {
++            let limit = limit.min(idle.next_look(self.cycles));
++            self.run_loop::<false>(bus, periph, idle, limit)
++        }
++    }
++
++    fn run_loop<const LOOK: bool>(&mut self, bus: &mut MemoryBus, periph: &mut Peripherals, idle: &mut Idle, limit: u64) -> bool {
++        // the direct accesses below rely on these sizes
++        if bus.sram.data.len() != map::SRAM_SIZE || bus.pram.data.len() != PRAM_LAST as usize {
++            return false;
++        }
++        let ram = bus.sram.data.as_mut_ptr();
++        let pram = bus.pram.data.as_ptr();
++
++        let mut r = [0u32; 32];
++        r[..13].copy_from_slice(&self.regs.r);
++        r[13] = self.regs.get_sp();
++        r[14] = self.regs.lr;
++        let mut pc = self.regs.pc;
++        let mut it = self.regs.itstate;
++        // the sign is that of `n`, zero is `z == 0`
++        let (mut n, mut z) = (self.regs.xpsr, !self.regs.xpsr & 0x4000_0000);
++        let (mut carry, mut over) = (self.regs.flag_c(), self.regs.flag_v());
++
++        // the counter is `base + pending`; `pending` is what the peripherals were not given yet
++        let mut pending = self.cycles_en_attente;
++        let mut base = self.cycles - u64::from(pending);
++        let until = |base: u64| limit.saturating_sub(base).min(u64::from(Self::GRAIN_PERIPHERIQUES)) as u32;
++        let mut stop = until(base);
++        let mut ran = false;
++        // what the last instruction gave to the peripherals
++        let mut cost;
++
++        macro_rules! reg {
++            ($i:expr) => {
++                r[($i & 31) as usize]
++            };
++        }
++        // Reads: the RAM and the PRAM here, the flash without side effects, the rest on the bus.
++        macro_rules! load {
++            ($at:expr, $n:literal, $ty:ty, $bus:ident) => {{
++                let at: u32 = $at;
++                let ram_at = at.wrapping_sub(map::SRAM_BASE);
++                if ram_at <= RAM_LAST - $n {
++                    <$ty>::from_le_bytes(unsafe { take(ram, ram_at) })
++                } else if at <= PRAM_LAST - $n {
++                    <$ty>::from_le_bytes(unsafe { take(pram, at) })
++                } else {
++                    let window_at = at.wrapping_sub(map::ICACHE_BASE);
++                    let flash_at = if window_at <= WINDOW - $n {
++                        periph.xip.flash_offset(window_at)
++                    } else {
++                        at.wrapping_sub(map::FLASH_BASE) as usize
++                    };
++                    if flash_at < 0x1000_0000 && flash_at + $n <= bus.flash.data.len() {
++                        <$ty>::from_le_bytes(unsafe { take(bus.flash.data.as_ptr(), flash_at as u32) })
++                    } else {
++                        bus.current_pc = pc;
++                        stop = 0;
++                        bus.$bus(at, periph, &self.nvic)
++                    }
++                }
++            }};
++        }
++        macro_rules! store {
++            ($at:expr, $n:literal, $value:expr, $bus:ident) => {{
++                let at: u32 = $at;
++                let value = $value;
++                let ram_at = at.wrapping_sub(map::SRAM_BASE);
++                if ram_at <= RAM_LAST - $n {
++                    if LOOK {
++                        bus.watch.ram_write(&bus.sram.data, ram_at as usize, $n);
++                    }
++                    unsafe { core::ptr::write_unaligned(ram.add(ram_at as usize) as *mut [u8; $n], value.to_le_bytes()) };
++                } else {
++                    bus.current_pc = pc;
++                    stop = 0;
++                    bus.$bus(at, value, periph, &mut self.nvic);
++                }
++            }};
++        }
++        macro_rules! holds {
++            ($cond:expr) => {{
++                let less = (n >> 31 != 0) != over;
++                match $cond {
++                    0 => z == 0,
++                    1 => z != 0,
++                    2 => carry,
++                    3 => !carry,
++                    4 => n >> 31 != 0,
++                    5 => n >> 31 == 0,
++                    6 => over,
++                    7 => !over,
++                    8 => carry && z != 0,
++                    9 => !carry || z == 0,
++                    10 => !less,
++                    11 => less,
++                    12 => z != 0 && !less,
++                    13 => z == 0 || less,
++                    _ => true,
++                }
++            }};
++        }
++
++        'run: loop {
++            // --- the decoded instruction
++            let (table, at): (*mut u64, usize) = if pc < map::PRAM_END - 3 {
++                (bus.pram.code.0.as_mut_ptr(), pc as usize)
++            } else {
++                let window_at = pc.wrapping_sub(map::ICACHE_BASE);
++                if window_at >= WINDOW - 4 {
++                    break;
++                }
++                let at = periph.xip.flash_offset(window_at);
++                if at & 1 != 0 || at + 4 > bus.flash.data.len() {
++                    break;
++                }
++                (bus.flash.code.0.as_mut_ptr(), at)
++            };
++            if pc < 2 {
++                break;
++            }
++            // both tables have one entry for each half word of their memory
++            let entry = unsafe { &mut *table.add(at / 2) };
++            let mut o = *entry;
++            if o as u8 == 0 {
++                let from = if pc < map::PRAM_END { pram } else { bus.flash.data.as_ptr() };
++                let b: [u8; 4] = unsafe { take(from, at as u32) };
++                o = decode(u16::from_le_bytes([b[0], b[1]]), u16::from_le_bytes([b[2], b[3]]));
++                *entry = o;
++            }
++            let mut kind = o as u8;
++            if kind == SLOW {
++                break;
++            }
++            let mut next = pc.wrapping_add(2 + (o >> 22 & 2) as u32);
++            let (a, b, c, imm) = ((o >> 8) as u32, (o >> 16) as u32, (o >> 24) as u32 & 0xFF, (o >> 32) as u32);
++            ran = true;
++
++            let mut skipped = false;
++            if it & 15 != 0 {
++                skipped = !holds!(it >> 4);
++                it = if it & 7 == 0 { 0 } else { it & 0xE0 | it << 1 & 0x1F };
++                if o & IMPLICIT != 0 {
++                    kind = match kind {
++                        MULS => MUL,
++                        SHIFTS => SHIFT,
++                        _ => kind - FLAGS,
++                    };
++                }
++            }
++
++            if skipped {
++                // counted, but not given to the peripherals
++                base += 1;
++                cost = 0;
++                stop = stop.min(until(base));
++            } else {
++                cost = 1;
++                macro_rules! data {
++                    ($operation:expr, $operand:expr, $flags:expr) => {{
++                        let x = reg!(b);
++                        let (y, shifted) = match $operand {
++                            IMM => (imm, if $flags && c != 0 { imm >> 31 != 0 } else { carry }),
++                            REG => (reg!(c), carry),
++                            LSL => {
++                                let v = reg!(c);
++                                (v << (imm & 31), v.wrapping_shr(32u32.wrapping_sub(imm)) & 1 != 0)
++                            }
++                            LSR => {
++                                let v = reg!(c);
++                                (v >> (imm & 31), v.wrapping_shr(imm.wrapping_sub(1)) & 1 != 0)
++                            }
++                            _ => shift_any(imm, reg!(c), carry),
++                        };
++                        let (value, c_out, v_out) = compute($operation, x, y, shifted, carry, over);
++                        reg!(a) = value;
++                        if $flags {
++                            n = value;
++                            z = value;
++                            carry = c_out;
++                            over = v_out;
++                        }
++                    }};
++                }
++                macro_rules! kinds {
++                    ($($name:ident $operation:ident $operand:ident $flags:literal;)*) => {
++                        $(const $name: u8 = ALU + 10 * $operation + $operand + if $flags { FLAGS } else { 0 };)*
++                        match kind {
++                            $($name => data!($operation, $operand, $flags),)*
++                            NOP => {}
++                            IT => it = imm as u8,
++                            B => {
++                                next = pc.wrapping_add(imm);
++                                cost = c;
++                            }
++                            BCC => {
++                                if holds!(a & 31) {
++                                    next = pc.wrapping_add(imm);
++                                    cost = c;
++                                }
++                            }
++                            BL => {
++                                r[14] = next | 1;
++                                next = pc.wrapping_add(imm);
++                                cost = 3;
++                            }
++                            CBZ => {
++                                if reg!(c) == 0 {
++                                    next = pc.wrapping_add(imm);
++                                    cost = 2;
++                                }
++                            }
++                            CBNZ => {
++                                if reg!(c) != 0 {
++                                    next = pc.wrapping_add(imm);
++                                    cost = 2;
++                                }
++                            }
++                            BX => {
++                                next = reg!(c) & !1;
++                                cost = 2;
++                            }
++                            BLX => {
++                                let to = reg!(c) & !1;
++                                r[14] = next | 1;
++                                next = to;
++                                cost = 2;
++                            }
++                            LIT => {
++                                reg!(a) = load!((pc.wrapping_add(4) & !3).wrapping_add(imm), 4, u32, read_u32);
++                                cost = 2;
++                            }
++                            ADR => reg!(a) = (pc.wrapping_add(4) & !3).wrapping_add(imm),
++                            ADDPC => reg!(a) = reg!(a).wrapping_add(pc.wrapping_add(4)),
++                            MUL => reg!(a) = reg!(b).wrapping_mul(reg!(c)),
++                            MULS => {
++                                let v = reg!(b).wrapping_mul(reg!(c));
++                                reg!(a) = v;
++                                n = v;
++                                z = v;
++                            }
++                            MLA => reg!(a) = reg!(imm).wrapping_add(reg!(b).wrapping_mul(reg!(c))),
++                            MLS => reg!(a) = reg!(imm).wrapping_sub(reg!(b).wrapping_mul(reg!(c))),
++                            SMULL | UMULL | SMLAL | UMLAL => {
++                                let (x, y) = (reg!(b), reg!(c));
++                                let mut p = if kind == SMULL || kind == SMLAL {
++                                    (x as i32 as i64).wrapping_mul(y as i32 as i64) as u64
++                                } else {
++                                    x as u64 * y as u64
++                                };
++                                if kind == SMLAL || kind == UMLAL {
++                                    p = p.wrapping_add((reg!(a) as u64) << 32 | reg!(imm) as u64);
++                                }
++                                reg!(imm) = p as u32;
++                                reg!(a) = (p >> 32) as u32;
++                                cost = 2;
++                            }
++                            SDIV => {
++                                let (x, y) = (reg!(b) as i32, reg!(c) as i32);
++                                reg!(a) = if y == 0 { 0 } else { x.wrapping_div(y) as u32 };
++                                cost = 2;
++                            }
++                            UDIV => {
++                                reg!(a) = reg!(b).checked_div(reg!(c)).unwrap_or(0);
++                                cost = 2;
++                            }
++                            BFI => reg!(a) = reg!(a) & !imm | reg!(b) << (c & 31) & imm,
++                            UBFX => reg!(a) = reg!(b) >> (c & 31) & imm,
++                            SBFX => {
++                                let v = reg!(b) >> (c & 31) & imm;
++                                reg!(a) = if v & (imm ^ imm >> 1) != 0 { v | !imm } else { v };
++                            }
++                            MOVT => reg!(a) = reg!(a) & 0xFFFF | imm,
++                            CLZ => reg!(a) = reg!(c).leading_zeros(),
++                            REV => reg!(a) = reg!(c).swap_bytes(),
++                            REV16 => reg!(a) = reg!(c).swap_bytes().rotate_left(16),
++                            UXTB => reg!(a) = reg!(b).wrapping_add(reg!(c).rotate_right(imm) as u8 as u32),
++                            UXTH => reg!(a) = reg!(b).wrapping_add(reg!(c).rotate_right(imm) as u16 as u32),
++                            SXTB => reg!(a) = reg!(b).wrapping_add(reg!(c).rotate_right(imm) as i8 as u32),
++                            SXTH => reg!(a) = reg!(b).wrapping_add(reg!(c).rotate_right(imm) as i16 as u32),
++                            SHIFT => reg!(a) = shift(imm, reg!(b), reg!(c) & 0xFF, carry).0,
++                            SHIFTS => {
++                                let (v, out) = shift(imm, reg!(b), reg!(c) & 0xFF, carry);
++                                reg!(a) = v;
++                                n = v;
++                                z = v;
++                                carry = out;
++                            }
++                            TB => {
++                                let from = if b & 31 == 15 { next } else { reg!(b) };
++                                let entry = if imm != 0 {
++                                    load!(from.wrapping_add(reg!(c) << 1), 2, u16, read_u16) as u32
++                                } else {
++                                    load!(from.wrapping_add(reg!(c)), 1, u8, read_u8) as u32
++                                };
++                                next = next.wrapping_add(entry << 1);
++                                cost = 2;
++                            }
++                            LDM | STM => {
++                                let first = reg!(b);
++                                let size = 4 * (imm & 0xFFFF).count_ones();
++                                let mut at = if imm & BEFORE != 0 { first.wrapping_sub(size) } else { first };
++                                let last = if imm & BEFORE != 0 { at } else { first.wrapping_add(size) };
++                                let mut list = imm & 0xFFFF;
++                                while list != 0 {
++                                    let i = list.trailing_zeros();
++                                    list &= list - 1;
++                                    if kind == STM {
++                                        store!(at, 4, reg!(i), write_u32);
++                                    } else {
++                                        let v = load!(at, 4, u32, read_u32);
++                                        if i == 15 {
++                                            next = v & !1;
++                                        } else {
++                                            reg!(i) = v;
++                                        }
++                                    }
++                                    at = at.wrapping_add(4);
++                                }
++                                if imm & WRITE_BACK != 0 {
++                                    reg!(b) = last;
++                                }
++                                cost = c;
++                            }
++                            LDRD | STRD => {
++                                let first = reg!(b);
++                                let moved = first.wrapping_add(imm as u16 as i16 as u32);
++                                let at = if imm & PAIR_PRE != 0 { moved } else { first };
++                                if kind == LDRD {
++                                    let x = load!(at, 4, u32, read_u32);
++                                    let y = load!(at.wrapping_add(4), 4, u32, read_u32);
++                                    reg!(a) = x;
++                                    reg!(c) = y;
++                                } else {
++                                    let (x, y) = (reg!(a), reg!(c));
++                                    store!(at, 4, x, write_u32);
++                                    store!(at.wrapping_add(4), 4, y, write_u32);
++                                }
++                                if imm & PAIR_BACK != 0 {
++                                    reg!(b) = moved;
++                                }
++                                cost = 3;
++                            }
++                            LDST => {
++                                let first = reg!(b);
++                                let by = imm & 0xFF;
++                                let moved = if imm & ADD_BIT != 0 { first.wrapping_add(by) } else { first.wrapping_sub(by) };
++                                let at = if imm & PRE != 0 { moved } else { first };
++                                match c as u8 {
++                                    LDW => {
++                                        let v = load!(at, 4, u32, read_u32);
++                                        if a & 31 == 15 {
++                                            next = v & !1;
++                                        } else {
++                                            reg!(a) = v;
++                                        }
++                                    }
++                                    LDH => reg!(a) = load!(at, 2, u16, read_u16) as u32,
++                                    LDB => reg!(a) = load!(at, 1, u8, read_u8) as u32,
++                                    LDSH => reg!(a) = load!(at, 2, u16, read_u16) as i16 as u32,
++                                    LDSB => reg!(a) = load!(at, 1, u8, read_u8) as i8 as u32,
++                                    STW => store!(at, 4, reg!(a), write_u32),
++                                    STH => store!(at, 2, reg!(a) as u16, write_u16),
++                                    _ => store!(at, 1, reg!(a) as u8, write_u8),
++                                }
++                                reg!(b) = moved;
++                                cost = 2;
++                            }
++                            _ => {
++                                cost = 2;
++                                let at = if kind >= LDW + BY_REG {
++                                    reg!(b).wrapping_add(reg!(c) << (imm & 3))
++                                } else {
++                                    reg!(b).wrapping_add(imm)
++                                };
++                                const LDW_R: u8 = LDW + BY_REG;
++                                const LDH_R: u8 = LDH + BY_REG;
++                                const LDB_R: u8 = LDB + BY_REG;
++                                const LDSH_R: u8 = LDSH + BY_REG;
++                                const LDSB_R: u8 = LDSB + BY_REG;
++                                const STW_R: u8 = STW + BY_REG;
++                                const STH_R: u8 = STH + BY_REG;
++                                match kind {
++                                    LDW | LDW_R => reg!(a) = load!(at, 4, u32, read_u32),
++                                    LDH | LDH_R => reg!(a) = load!(at, 2, u16, read_u16) as u32,
++                                    LDB | LDB_R => reg!(a) = load!(at, 1, u8, read_u8) as u32,
++                                    LDSH | LDSH_R => reg!(a) = load!(at, 2, u16, read_u16) as i16 as u32,
++                                    LDSB | LDSB_R => reg!(a) = load!(at, 1, u8, read_u8) as i8 as u32,
++                                    STW | STW_R => store!(at, 4, reg!(a), write_u32),
++                                    STH | STH_R => store!(at, 2, reg!(a) as u16, write_u16),
++                                    _ => store!(at, 1, reg!(a) as u8, write_u8),
++                                }
++                            }
++                        }
++                    };
++                }
++                kinds! {
++                    AND_I AND IMM false; AND_R AND REG false; AND_L AND LSL false; AND_G AND LSR false; AND_X AND ANY false;
++                    AND_IS AND IMM true; AND_RS AND REG true; AND_LS AND LSL true; AND_GS AND LSR true; AND_XS AND ANY true;
++                    BIC_I BIC IMM false; BIC_R BIC REG false; BIC_L BIC LSL false; BIC_G BIC LSR false; BIC_X BIC ANY false;
++                    BIC_IS BIC IMM true; BIC_RS BIC REG true; BIC_LS BIC LSL true; BIC_GS BIC LSR true; BIC_XS BIC ANY true;
++                    ORR_I ORR IMM false; ORR_R ORR REG false; ORR_L ORR LSL false; ORR_G ORR LSR false; ORR_X ORR ANY false;
++                    ORR_IS ORR IMM true; ORR_RS ORR REG true; ORR_LS ORR LSL true; ORR_GS ORR LSR true; ORR_XS ORR ANY true;
++                    ORN_I ORN IMM false; ORN_R ORN REG false; ORN_L ORN LSL false; ORN_G ORN LSR false; ORN_X ORN ANY false;
++                    ORN_IS ORN IMM true; ORN_RS ORN REG true; ORN_LS ORN LSL true; ORN_GS ORN LSR true; ORN_XS ORN ANY true;
++                    EOR_I EOR IMM false; EOR_R EOR REG false; EOR_L EOR LSL false; EOR_G EOR LSR false; EOR_X EOR ANY false;
++                    EOR_IS EOR IMM true; EOR_RS EOR REG true; EOR_LS EOR LSL true; EOR_GS EOR LSR true; EOR_XS EOR ANY true;
++                    ADD_I ADD IMM false; ADD_R ADD REG false; ADD_L ADD LSL false; ADD_G ADD LSR false; ADD_X ADD ANY false;
++                    ADD_IS ADD IMM true; ADD_RS ADD REG true; ADD_LS ADD LSL true; ADD_GS ADD LSR true; ADD_XS ADD ANY true;
++                    ADC_I ADC IMM false; ADC_R ADC REG false; ADC_L ADC LSL false; ADC_G ADC LSR false; ADC_X ADC ANY false;
++                    ADC_IS ADC IMM true; ADC_RS ADC REG true; ADC_LS ADC LSL true; ADC_GS ADC LSR true; ADC_XS ADC ANY true;
++                    SBC_I SBC IMM false; SBC_R SBC REG false; SBC_L SBC LSL false; SBC_G SBC LSR false; SBC_X SBC ANY false;
++                    SBC_IS SBC IMM true; SBC_RS SBC REG true; SBC_LS SBC LSL true; SBC_GS SBC LSR true; SBC_XS SBC ANY true;
++                    SUB_I SUB IMM false; SUB_R SUB REG false; SUB_L SUB LSL false; SUB_G SUB LSR false; SUB_X SUB ANY false;
++                    SUB_IS SUB IMM true; SUB_RS SUB REG true; SUB_LS SUB LSL true; SUB_GS SUB LSR true; SUB_XS SUB ANY true;
++                    RSB_I RSB IMM false; RSB_R RSB REG false; RSB_L RSB LSL false; RSB_G RSB LSR false; RSB_X RSB ANY false;
++                    RSB_IS RSB IMM true; RSB_RS RSB REG true; RSB_LS RSB LSL true; RSB_GS RSB LSR true; RSB_XS RSB ANY true;
++                }
++            }
++            pc = next;
++            pending += cost;
++
++            if LOOK {
++                idle.turn.push(cost);
++                if pc == idle.start.pc || idle.turn.len() >= super::idle::LONGEST || bus.watch.broken {
++                    stop = 0;
++                }
++            }
++            if pending >= stop {
++                // --- the end of `finish_execution`, and what `step` looks at before an instruction
++                if periph.dma.irq_a_lever {
++                    periph.dma.irq_a_lever = false;
++                    self.nvic.request_irq(crate::emulator::peripherals::dma::IRQ);
++                }
++                if pending >= Self::GRAIN_PERIPHERIQUES {
++                    if self.watching && u64::from(pending) >= self.next_event(periph) {
++                        self.event_seen = true;
++                    }
++                    base += u64::from(pending);
++                    let elapsed = pending;
++                    pending = 0;
++                    self.entretenir_peripheriques(elapsed, periph);
++                }
++                if base + u64::from(pending) >= limit || !self.plain_sailing(periph) {
++                    break 'run;
++                }
++                if LOOK && (self.event_seen || bus.watch.broken || pc == idle.start.pc || idle.turn.len() >= super::idle::LONGEST) {
++                    break 'run;
++                }
++                stop = until(base);
++            }
++        }
++
++        self.regs.r.copy_from_slice(&r[..13]);
++        self.regs.set_sp(r[13]);
++        self.regs.lr = r[14];
++        self.regs.pc = pc;
++        self.regs.itstate = it;
++        self.regs.xpsr = self.regs.xpsr & 0x0FFF_FFFF
++            | n & 0x8000_0000
++            | (z == 0) as u32 * 0x4000_0000
++            | carry as u32 * 0x2000_0000
++            | over as u32 * 0x1000_0000;
++        self.cycles = base + u64::from(pending);
++        self.cycles_en_attente = pending;
++        ran
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::super::StepResult;
++    use super::*;
++
++    fn random(seed: &mut u64) -> u32 {
++        *seed ^= *seed << 13;
++        *seed ^= *seed >> 7;
++        *seed ^= *seed << 17;
++        (*seed >> 16) as u32
++    }
++
++    /// Every encoding, with registers, flags and IT blocks drawn at random: one instruction in this
++    /// loop leaves what one instruction in `step` leaves.
++    #[test]
++    fn each_instruction_leaves_what_step_leaves() {
++        const AT: usize = 0x400;
++        let (mut bus, mut periph) = (MemoryBus::default(), Peripherals::default());
++        let (mut other_bus, mut other_periph) = (MemoryBus::default(), Peripherals::default());
++        let mut seed = 0x1234_5678_9ABC_DEF1u64;
++        let mut known = 0u32;
++        let mut tries = 0u32;
++        let ram: Vec<u8> = (0..map::SRAM_SIZE).map(|_| random(&mut seed) as u8).collect();
++        bus.sram.data.copy_from_slice(&ram);
++        other_bus.sram.data.copy_from_slice(&ram);
++        let first = (0..0xE800u32).flat_map(|w| [(w, 0u32); 24]);
++        let long = (0xE800..0x10000u32).flat_map(|w| [(w, 1u32); 700]);
++        for (w, wide) in first.chain(long) {
++            let mut w2 = random(&mut seed) & 0xFFFF;
++            // the second half word of the instructions in use, more often than by chance
++            if wide != 0 && w >> 8 == 0xFA && w2 & 1 != 0 {
++                w2 |= 0xF000;
++            }
++            if wide != 0 && w >> 8 == 0xFB && w2 & 1 != 0 {
++                w2 &= !0xF0;
++            }
++            let bytes = [w as u8, (w >> 8) as u8, w2 as u8, (w2 >> 8) as u8];
++            for (i, b) in bytes.into_iter().enumerate() {
++                bus.pram.write_u8(AT + i, b);
++                other_bus.pram.write_u8(AT + i, b);
++            }
++            if decode(w as u16, w2 as u16) as u8 == SLOW {
++                continue;
++            }
++            tries += 1;
++            let mut one = Cpu::new();
++            one.nvic.en_attente = false;
++            for i in 0..13 {
++                let v = random(&mut seed);
++                one.regs.r[i] = match v & 7 {
++                    0..=3 => map::SRAM_BASE + 0x8000 + (v >> 3 & 0x3_FFFF),
++                    4 => v >> 24,
++                    5 => 0xFFFF_FFFF - (v >> 26),
++                    6 => map::FLASH_BASE + (v >> 12),
++                    _ => v,
++                };
++                // away from the peripherals: they have a machine of their own
++                if one.regs.r[i] >> 28 == 4 || one.regs.r[i] >> 28 == 0xE {
++                    one.regs.r[i] &= 0x0FFF_FFFF;
++                }
++            }
++            one.regs.msp = map::SRAM_BASE + 0x4000 + (random(&mut seed) & 0xFFC);
++            one.regs.lr = random(&mut seed);
++            one.regs.xpsr = 0x0100_0000 | random(&mut seed) & 0xF000_0000;
++            if w & 3 == 1 {
++                one.regs.itstate = (random(&mut seed) % 14 << 4 | 1 + random(&mut seed) % 15) as u8;
++            }
++            one.regs.pc = AT as u32;
++            let mut two = one.clone();
++            // an address that the random registers sent to a peripheral: not for this test
++            if !matches!(one.step(&mut bus, &mut periph), StepResult::Ok(_)) {
++                continue;
++            }
++            let mut idle = Idle::new(false);
++            let limit = two.cycles + 1;
++            assert!(two.run_fast(&mut other_bus, &mut other_periph, &mut idle, limit), "{w:04x} {w2:04x} was not run");
++            assert!(one.regs == two.regs, "{w:04x} {w2:04x}:\n{:x?}\n{:x?}", one.regs, two.regs);
++            assert_eq!((one.cycles, one.cycles_en_attente), (two.cycles, two.cycles_en_attente), "{w:04x} {w2:04x}");
++            assert_eq!(one.is_halted, two.is_halted);
++            known += 1;
++            if known % 4096 == 0 {
++                assert!(bus.sram.data == other_bus.sram.data, "memory, up to {w:04x}");
++                assert!(bus.pram.data == other_bus.pram.data, "PRAM, up to {w:04x}");
++                assert!(bus.flash.revision == other_bus.flash.revision);
++            }
++        }
++        assert!(bus.sram.data == other_bus.sram.data && bus.pram.data == other_bus.pram.data);
++        assert!(known > 2_000_000, "only {known} of {tries}");
++    }
++}
+--- /dev/null
++++ b/third_party/capybara/cpu/idle.rs
+@@ -0,0 +1,391 @@
++//! Lume: the waiting loops of the firmware are not run turn by turn.
++//!
++//! The Paradise spends nearly all its instructions reading a pin until the screen's next frame. When
++//! the core comes back to an instruction with every register and every byte of memory as they were,
++//! and the turn read nothing that moves by itself, each next turn is the same until a peripheral
++//! has something to say. Those turns are added up at once: the cycles, and the moments at which the
++//! peripherals are served, are the ones that running them would have given, so the program finds
++//! the same machine at the same cycle.
++
++use super::{Cpu, Registers};
++use crate::emulator::mmu::MemoryBus;
++use crate::emulator::peripherals::snsys::CYCLES_PAR_SECONDE;
++use crate::emulator::peripherals::Peripherals;
++use alloc::vec::Vec;
++
++/// The longest turn looked at, in instructions.
++pub(super) const LONGEST: usize = 3000;
++/// Cycles between two looks, after looks that found nothing.
++const REST_MIN: u64 = 64;
++const REST_MAX: u64 = 32_768;
++
++/// What one turn did to the memory. Only the main RAM is followed; anything else ends the look.
++#[derive(Clone, Default)]
++pub struct Watch {
++    pub on: bool,
++    pub broken: bool,
++    /// Word offset in the RAM and what it held before the write, in order.
++    writes: Vec<(u32, u32)>,
++}
++
++impl Watch {
++    /// A write of `len` bytes at offset `at` of the main RAM is about to happen.
++    #[inline(always)]
++    pub fn ram_write(&mut self, data: &[u8], at: usize, len: usize) {
++        if self.on {
++            self.note(data, at & !3);
++            if (at & 3) + len > 4 {
++                self.note(data, (at & !3) + 4);
++            }
++        }
++    }
++
++    #[cold]
++    fn note(&mut self, data: &[u8], at: usize) {
++        match data.get(at..at + 4) {
++            Some(b) if self.writes.len() < LONGEST => self.writes.push((at as u32, word(b))),
++            _ => self.broken = true,
++        }
++    }
++
++    /// Something that a turn may not do: a register written, or read when it moves by itself.
++    #[inline(always)]
++    pub fn breaks(&mut self) {
++        self.broken = true;
++    }
++
++    /// Every word written holds what it held when the look began.
++    fn memory_is_back(&mut self, data: &[u8]) -> bool {
++        // stable: of the writes to one word, the first comes first
++        self.writes.sort_by_key(|w| w.0);
++        self.writes.dedup_by_key(|w| w.0);
++        self.writes.iter().all(|&(at, was)| word(&data[at as usize..at as usize + 4]) == was)
++    }
++}
++
++fn word(b: &[u8]) -> u32 {
++    u32::from_le_bytes([b[0], b[1], b[2], b[3]])
++}
++
++/// Looks for a waiting loop from time to time.
++#[derive(Clone)]
++pub struct Idle {
++    enabled: bool,
++    pub(super) looking: bool,
++    /// When the last look ended, and how long to leave the program alone after it.
++    since: u64,
++    rest: u64,
++    pub(super) start: Registers,
++    pending_look: bool,
++    cycles: u64,
++    /// Cycles that each instruction of the turn gave to the peripherals.
++    pub(super) turn: Vec<u32>,
++    /// Cycles jumped over so far.
++    pub jumped: u64,
++}
++
++impl Idle {
++    pub fn new(enabled: bool) -> Self {
++        Self {
++            enabled,
++            looking: false,
++            since: 0,
++            rest: 0,
++            start: Registers::default(),
++            pending_look: false,
++            cycles: 0,
++            turn: Vec::new(),
++            jumped: 0,
++        }
++    }
++
++    /// Before each instruction. `limit`: the cycle at which the caller has something of its own to
++    /// do; the counter stays under it.
++    #[inline(always)]
++    pub fn before(&mut self, cpu: &mut Cpu, bus: &mut MemoryBus, periph: &mut Peripherals, limit: u64) {
++        if self.looking {
++            if bus.watch.broken || cpu.event_seen || self.turn.len() >= LONGEST {
++                self.nothing(cpu, bus);
++            } else if cpu.regs.pc == self.start.pc && !self.turn.is_empty() {
++                self.back_at_the_start(cpu, bus, periph, limit);
++            }
++        } else if self.enabled && cpu.cycles.wrapping_sub(self.since) >= self.rest {
++            self.look(cpu, bus);
++        }
++    }
++
++    /// Whether the shortcuts are on: this one and the loop of fast.rs.
++    pub fn enabled(&self) -> bool {
++        self.enabled
++    }
++
++    /// The cycle of the next look, for a caller that does not ask before each instruction.
++    pub(super) fn next_look(&self, now: u64) -> u64 {
++        if !self.enabled {
++            u64::MAX
++        } else if now.wrapping_sub(self.since) >= self.rest {
++            now
++        } else {
++            self.since + self.rest
++        }
++    }
++
++    /// After each instruction.
++    #[inline(always)]
++    pub fn after(&mut self, cpu: &Cpu) {
++        if self.looking {
++            self.turn.push(cpu.last_added);
++        }
++    }
++
++    /// Forgets the look that is on: the machine was touched from outside.
++    pub fn stop(&mut self, cpu: &mut Cpu, bus: &mut MemoryBus) {
++        self.looking = false;
++        cpu.watching = false;
++        bus.watch.on = false;
++    }
++
++    #[cold]
++    fn look(&mut self, cpu: &mut Cpu, bus: &mut MemoryBus) {
++        self.looking = true;
++        self.start = cpu.regs.clone();
++        self.pending_look = cpu.nvic.en_attente;
++        self.cycles = cpu.cycles;
++        self.turn.clear();
++        cpu.watching = true;
++        cpu.event_seen = false;
++        bus.watch.on = true;
++        bus.watch.broken = false;
++        bus.watch.writes.clear();
++    }
++
++    #[cold]
++    fn nothing(&mut self, cpu: &mut Cpu, bus: &mut MemoryBus) {
++        self.stop(cpu, bus);
++        self.since = cpu.cycles;
++        self.rest = (self.rest * 2).clamp(REST_MIN, REST_MAX);
++    }
++
++    fn back_at_the_start(&mut self, cpu: &mut Cpu, bus: &mut MemoryBus, periph: &mut Peripherals, limit: u64) {
++        if cpu.regs != self.start || cpu.nvic.en_attente != self.pending_look || !bus.watch.memory_is_back(&bus.sram.data) {
++            // `memory_is_back` keeps the first value of each word, so the look can go on
++            return;
++        }
++        let turns = cpu.jump(&self.turn, cpu.cycles - self.cycles, periph, limit);
++        self.stop(cpu, bus);
++        self.jumped += turns * (cpu.cycles - self.cycles) / (turns + 1);
++        self.since = cpu.cycles;
++        self.rest = if turns > 0 { 0 } else { REST_MIN };
++    }
++}
++
++impl Cpu {
++    /// Cycles from the last service of the peripherals to the first one that would change
++    /// something; 0 when it is not known.
++    pub(super) fn next_event(&self, periph: &Peripherals) -> u64 {
++        let mut next = u64::MAX;
++        if periph.snsys.reveil_demande || periph.dma.irq_a_lever || periph.adc_pile.irq_a_lever || periph.tic.periode != 0 {
++            return 0;
++        }
++        if self.nvic.syst_csr & 1 != 0 {
++            next = next.min(u64::from(self.nvic.syst_cvr));
++        }
++        if periph.timers.timer0_ctrl & 1 != 0 {
++            next = next.min(u64::from(periph.timers.timer0_count));
++        }
++        for cycles in [periph.port1.next_edge(), periph.adc_pile.next_sample(), periph.uart.next_byte(), periph.snsys.next_second()] {
++            next = next.min(cycles);
++        }
++        next
++    }
++
++    /// Runs as many whole turns as fit before the next event and before `limit`. The core is at the
++    /// start of the turn. Returns how many.
++    fn jump(&mut self, turn: &[u32], length: u64, periph: &mut Peripherals, limit: u64) -> u64 {
++        let given: u64 = turn.iter().map(|&c| u64::from(c)).sum();
++        let most = match limit.checked_sub(self.cycles + 1) {
++            Some(left) if given > 0 => left / length,
++            _ => 0,
++        };
++        if most == 0 {
++            return 0;
++        }
++        let event = self.next_event(periph);
++        // from an instruction, with nothing pending: turns until the service, its instruction, cycles
++        let mut after: Vec<(u32, u32, u32)> = alloc::vec![(0, 0, 0); turn.len()];
++        let grain = u64::from(Self::GRAIN_PERIPHERIQUES);
++        let pending = u64::from(self.cycles_en_attente);
++
++        let walk = |from: usize, mut sum: u64| {
++            let (mut at, mut turns) = (from, 0u32);
++            loop {
++                sum += u64::from(turn[at]);
++                if sum >= grain {
++                    return (turns, at as u32, sum as u32);
++                }
++                at += 1;
++                if at == turn.len() {
++                    at = 0;
++                    turns += 1;
++                }
++            }
++        };
++        let (mut served, mut served_before, mut now) = (0u64, 0u64, 0u64);
++        let mut step = walk(0, pending);
++        let turns = loop {
++            let turn_of_it = now + u64::from(step.0);
++            if turn_of_it >= most {
++                served_before = served;
++                break most;
++            }
++            if turn_of_it > now || served == 0 {
++                // first service of this turn: until here everything belongs to whole turns
++                served_before = served;
++            }
++            if served + u64::from(step.2) >= event {
++                break turn_of_it;
++            }
++            served += u64::from(step.2);
++            now = turn_of_it;
++            let mut from = step.1 as usize + 1;
++            if from == turn.len() {
++                from = 0;
++                now += 1;
++                // the next service is of another turn, whatever `turns` it says
++                served_before = served;
++            }
++            if after[from].2 == 0 {
++                after[from] = walk(from, 0);
++            }
++            step = after[from];
++        };
++        if turns == 0 {
++            return 0;
++        }
++        self.cycles += turns * length;
++        self.cycles_en_attente = (pending + turns * given - served_before) as u32;
++        if served_before > 0 {
++            self.entretenir_peripheriques(served_before as u32, periph);
++        }
++        turns
++    }
++}
++
++impl crate::emulator::peripherals::GpioPort {
++    /// Cycles to the next change of the screen's frame signal.
++    fn next_edge(&self) -> u64 {
++        let Some((pin, half)) = self.periodique else { return u64::MAX };
++        let high = self.phase() < half;
++        if high != (self.entrees & (1 << pin) != 0) {
++            return 0;
++        }
++        if high { half - self.phase() } else { (half * 2).saturating_sub(self.phase()) }
++    }
++}
++
++impl crate::emulator::peripherals::AdcPile {
++    fn next_sample(&self) -> u64 {
++        if self.en_marche {
++            crate::emulator::peripherals::adc_pile::DUREE_CONVERSION.saturating_sub(self.phase())
++        } else {
++            u64::MAX
++        }
++    }
++}
++
++impl crate::emulator::peripherals::UartController {
++    /// The serial line is quiet, or it is not known when it speaks.
++    fn next_byte(&self) -> u64 {
++        if self.is_quiet() { u64::MAX } else { 0 }
++    }
++}
++
++impl crate::emulator::peripherals::SnSysRegisters {
++    fn next_second(&self) -> u64 {
++        CYCLES_PAR_SECONDE.saturating_sub(self.fraction())
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// A program that waits for the frame signal in a function with a stack, counts the frames and
++    /// the interrupts, and works a little on each: run turn by turn and with the jumps.
++    fn machine(work: u16, systick: u32) -> (Cpu, MemoryBus, Peripherals) {
++        let mut code: Vec<u16> = Vec::new();
++        // 0x100: r4 = port 1 (0x4001_9000), r5 = RAM, r6 = 0
++        code.extend([0x4C0F, 0x4D10, 0x2600]);
++        // wait high: push {r0,r1}; ldr r0,[r4]; str r0,[sp,#4]; movs r1,#0; str r1,[sp]; ldr r1,[sp,#4];
++        // pop {r2,r3}; lsls r1,r1,#21; bpl wait high   (bit 10 to the sign)
++        code.extend([0xB403, 0x6820, 0x9001, 0x2100, 0x9100, 0x9901, 0xBC0C, 0x0549, 0xD5F6]);
++        // wait low: ldr r0,[r4]; lsls r0,r0,#21; bmi wait low
++        code.extend([0x6820, 0x0540, 0xD4FC]);
++        // adds r6,#1; str r6,[r5]; movs r0,#work; subs r0,#1; bne; b wait high
++        code.extend([0x3601, 0x602E, 0x2000 | work, 0x3801, 0xD1FD, 0xE7ED]);
++        while (0x100 + code.len() * 2) % 4 != 0 || 0x100 + code.len() * 2 < 0x140 {
++            code.push(0xBF00);
++        }
++        let mut bus = MemoryBus::default();
++        let mut put = |at: usize, b: &[u8]| bus.pram.data[at..at + b.len()].copy_from_slice(b);
++        put(0, &0x1800_8000u32.to_le_bytes());
++        put(4, &0x101u32.to_le_bytes());
++        put(15 * 4, &0x181u32.to_le_bytes());
++        for (i, w) in code.iter().enumerate() {
++            put(0x100 + i * 2, &w.to_le_bytes());
++        }
++        put(0x140, &0x4001_9000u32.to_le_bytes());
++        put(0x144, &0x1800_0000u32.to_le_bytes());
++        // systick: ldr r0,=RAM+16; ldr r1,[r0]; adds r1,#1; b 0x190; str r1,[r0]; bx lr
++        for (i, w) in [0x4801u16, 0x6801, 0x3101, 0xE003].iter().enumerate() {
++            put(0x180 + i * 2, &w.to_le_bytes());
++        }
++        put(0x188, &0x1800_0010u32.to_le_bytes());
++        for (i, w) in [0x6001u16, 0x4770].iter().enumerate() {
++            put(0x190 + i * 2, &w.to_le_bytes());
++        }
++        let mut cpu = Cpu::new();
++        let mut periph = Peripherals::default();
++        cpu.reset(&mut bus, &mut periph);
++        cpu.nvic.syst_rvr = systick;
++        cpu.nvic.syst_cvr = systick;
++        cpu.nvic.syst_csr = if systick != 0 { 3 } else { 0 };
++        (cpu, bus, periph)
++    }
++
++    fn run(m: &mut (Cpu, MemoryBus, Peripherals), idle: &mut Idle, until: u64, mark: u64) {
++        let mut next = m.0.cycles + mark;
++        while m.0.cycles < until {
++            if m.0.cycles >= next {
++                next += mark;
++            }
++            idle.before(&mut m.0, &mut m.1, &mut m.2, until.min(next));
++            assert!(matches!(m.0.step(&mut m.1, &mut m.2), super::super::StepResult::Ok(_)));
++            idle.after(&m.0);
++        }
++    }
++
++    #[test]
++    fn the_jumps_leave_the_machine_that_the_turns_leave() {
++        for (work, systick) in [(1u16, 0u32), (200, 0), (7, 95_999), (90, 5_000), (3, 700)] {
++            let (mut plain, mut fast) = (machine(work, systick), machine(work, systick));
++            let (mut off, mut on) = (Idle::new(false), Idle::new(true));
++            for part in 1..=200u64 {
++                let until = part * 96_321 + part % 7;
++                run(&mut plain, &mut off, until, 96_000);
++                run(&mut fast, &mut on, until, 96_000);
++                assert_eq!(plain.0.cycles, fast.0.cycles, "cycles, work {work}, part {part}");
++                assert_eq!(plain.0.cycles_en_attente, fast.0.cycles_en_attente);
++                assert!(plain.0.regs == fast.0.regs, "registers, work {work}, part {part}");
++                assert_eq!(plain.0.nvic.syst_cvr, fast.0.nvic.syst_cvr);
++                assert!(plain.1.sram.data == fast.1.sram.data, "memory, work {work}, part {part}");
++                assert_eq!(plain.2.port1.phase(), fast.2.port1.phase());
++                assert_eq!(plain.2.snsys.fraction(), fast.2.snsys.fraction());
++            }
++            let frames = word(&fast.1.sram.data[0..4]);
++            assert!(frames >= 11, "{frames} frames");
++            assert_eq!(word(&fast.1.sram.data[16..20]) > 0, systick != 0);
++            assert!(on.jumped > if systick == 700 { 0 } else { 15_000_000 }, "jumped {} with a tick of {systick}", on.jumped);
++        }
++    }
++}
+--- a/third_party/capybara/cpu/mod.rs
++++ b/third_party/capybara/cpu/mod.rs
+@@ -1,4 +1,6 @@
+ pub mod disasm;
++pub mod fast;
++pub mod idle;
+ pub mod nvic;
+ pub mod registers;
+ pub mod thumb16;
+@@ -28,6 +30,11 @@
+     /// change rien a ce que le firmware observe et rend le coeur nettement plus
+     /// rapide.
+     cycles_en_attente: u32,
++    /// Lume (idle.rs): what the last instruction gave to the peripherals, and whether one of
++    /// them changed something, or an exception came or went, while a turn is looked at.
++    last_added: u32,
++    watching: bool,
++    event_seen: bool,
+ }
+ 
+ impl Default for Cpu {
+@@ -44,6 +51,9 @@
+             cycles: 0,
+             is_halted: false,
+             cycles_en_attente: 0,
++            last_added: 0,
++            watching: false,
++            event_seen: false,
+         }
+     }
+ 
+@@ -54,6 +64,7 @@
+         self.cycles = 0;
+         self.is_halted = false;
+         self.cycles_en_attente = 0;
++        self.event_seen = true;
+ 
+         // Fetch initial SP from 0x00000000 / VTOR
+         let sp = bus.read_u32(self.nvic.vtor, periph, &self.nvic);
+@@ -68,6 +79,7 @@
+     // Keep the interpreter's hot dispatch path in on-chip instruction RAM.
+     #[cfg_attr(target_arch = "xtensa", link_section = ".iram1.h717_cpu_step")]
+     pub fn step(&mut self, bus: &mut MemoryBus, periph: &mut Peripherals) -> StepResult {
++        self.last_added = 0;
+         if self.nvic.reset_requested {
+             // Paramix replaces PRAM before requesting a system reset. Boot the
+             // vectors now in RAM, without reloading the original flash image.
+@@ -225,6 +237,7 @@
+     #[inline(always)]
+     pub(crate) fn finish_execution(&mut self, cycles: u32, periph: &mut Peripherals) {
+         self.cycles += u64::from(cycles);
++        self.last_added = cycles;
+         if periph.dma.irq_a_lever {
+             periph.dma.irq_a_lever = false;
+             self.nvic.request_irq(crate::emulator::peripherals::dma::IRQ);
+@@ -232,6 +245,9 @@
+         self.cycles_en_attente += cycles;
+         if self.cycles_en_attente >= Self::GRAIN_PERIPHERIQUES {
+             let elapsed = self.cycles_en_attente;
++            if self.watching && u64::from(elapsed) >= self.next_event(periph) {
++                self.event_seen = true;
++            }
+             self.cycles_en_attente = 0;
+             self.entretenir_peripheriques(elapsed, periph);
+         }
+@@ -365,6 +381,7 @@
+         bus: &mut MemoryBus,
+         periph: &mut Peripherals,
+     ) {
++        self.event_seen = true;
+         let from_psp = self.regs.use_psp();
+         let mut sp = self.regs.get_sp();
+ 
+@@ -415,6 +432,7 @@
+     /// code interrompu.
+     fn exception_return(&mut self, bus: &mut MemoryBus, periph: &mut Peripherals) {
+         // EXC_RETURN selects the stack to unstack from (tamagotchi-libretro).
++        self.event_seen = true;
+         let exc_return = self.regs.pc | 1;
+         if exc_return & 0xF == 0xD {
+             self.regs.control |= 2;
+--- a/third_party/capybara/cpu/registers.rs
++++ b/third_party/capybara/cpu/registers.rs
+@@ -10,7 +10,7 @@
+     Process, // PSP
+ }
+ 
+-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
++#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+ pub struct Registers {
+     pub r: [u32; 13], // R0 - R12
+     pub msp: u32,     // Main Stack Pointer
+--- a/third_party/capybara/mmu/flash.rs
++++ b/third_party/capybara/mmu/flash.rs
+@@ -15,6 +15,8 @@
+     /// de savoir que la sauvegarde du jeu a bouge, et de la recopier sur le
+     /// disque, sans comparer seize mega-octets a chaque image.
+     pub revision: u64,
++    /// Lume: the instructions already decoded (cpu/fast.rs).
++    pub code: crate::emulator::cpu::fast::Code,
+ }
+ 
+ impl Default for SpiFlash {
+@@ -31,6 +33,7 @@
+             reference: Vec::new(),
+             pages_salies: alloc::collections::BTreeSet::new(),
+             revision: 0,
++            code: crate::emulator::cpu::fast::Code::new(size),
+         }
+     }
+ 
+@@ -39,6 +42,7 @@
+         if offset < self.size {
+             let copy_len = end - offset;
+             self.data[offset..end].copy_from_slice(&bytes[..copy_len]);
++            self.code.forget();
+         }
+     }
+ 
+@@ -70,6 +74,7 @@
+                 self.revision = self.revision.wrapping_add(1);
+             }
+             self.data[offset] = val;
++            self.code.changed(offset);
+             // Suivre la page permet aux instantanes de ne retenir que ce qui a
+             // vraiment change, au lieu de recopier seize mega-octets.
+             self.pages_salies.insert(offset / crate::emulator::etat::PAGE_FLASH);
+--- a/third_party/capybara/mmu/mod.rs
++++ b/third_party/capybara/mmu/mod.rs
+@@ -348,6 +348,8 @@
+     /// Empty on models without it.
+     pub ext_ram: Vec<u8>,
+     pub ext_mmio: Option<alloc::boxed::Box<dyn ExtMmio + Send>>,
++    /// Lume: what a turn of a waiting loop did to the memory (cpu/idle.rs).
++    pub watch: crate::emulator::cpu::idle::Watch,
+ }
+ 
+ /// tamagotchi-libretro: snapshots. The Pix's external peripheral is not
+@@ -363,6 +365,7 @@
+             mmio_trace: self.mmio_trace.clone(),
+             ext_ram: self.ext_ram.clone(),
+             ext_mmio: None,
++            watch: Default::default(),
+         }
+     }
+ }
+@@ -378,11 +381,18 @@
+             mmio_trace: MmioTrace::default(),
+             ext_ram: Vec::new(),
+             ext_mmio: None,
++            watch: Default::default(),
+         }
+     }
+ }
+ 
+ impl MemoryBus {
++    /// Lume (cpu/idle.rs): a register that reads the same until something is written to it or a
++    /// peripheral event comes, and whose reading changes nothing.
++    fn holds_still(addr: u32) -> bool {
++        !matches!(addr & !0xFFF, periph::UART1 | periph::USB | periph::FLASH_CTL | periph::TIMERS..=periph::TIMERS_LAST)
++    }
++
+     pub fn read_u8(&mut self, addr: u32, periph: &mut Peripherals, nvic: &Nvic) -> u8 {
+         // Memoire vive et PRAM d'abord : ce sont les deux zones que le code lit
+         // sans arret, et aucune des deux ne peut tomber dans un alias bit-band.
+@@ -420,6 +430,7 @@
+                 self.flash.read_u8((addr - map::FLASH_BASE) as usize)
+             }
+             0xE000_E000..=0xE000_EFFF => {
++                self.watch.breaks();
+                 let val = nvic.read_reg(addr & !3);
+                 ((val >> ((addr & 3) * 8)) & 0xFF) as u8
+             }
+@@ -449,6 +460,11 @@
+             }
+             self.write_u8(target, byte, periph, nvic);
+             return;
++        }
++        if (map::SRAM_BASE..=map::SRAM_END).contains(&addr) {
++            self.watch.ram_write(&self.sram.data, (addr - map::SRAM_BASE) as usize, 1);
++        } else {
++            self.watch.breaks();
+         }
+         match addr {
+             map::PRAM_BASE..=map::PRAM_END => self.pram.write_u8(addr as usize, val),
+@@ -581,6 +597,7 @@
+         if (map::SRAM_BASE..map::SRAM_END).contains(&addr) {
+             let i = (addr - map::SRAM_BASE) as usize;
+             if i + 1 < self.sram.data.len() {
++                self.watch.ram_write(&self.sram.data, i, 2);
+                 self.sram.data[i] = (val & 0xFF) as u8;
+                 self.sram.data[i + 1] = (val >> 8) as u8;
+                 return;
+@@ -628,7 +645,10 @@
+         // de ce que fait deja write_u32.
+         match addr {
+             0x4000_0000..=0x4FFF_FFFF => return self.read_mmio_u32(addr & !3, periph),
+-            0xE000_E000..=0xE000_EFFF => return nvic.read_reg(addr & !3),
++            0xE000_E000..=0xE000_EFFF => {
++                self.watch.breaks();
++                return nvic.read_reg(addr & !3);
++            }
+             _ => {}
+         }
+         let b0 = self.read_u8(addr, periph, nvic) as u32;
+@@ -646,11 +666,13 @@
+         if (map::SRAM_BASE..map::SRAM_END).contains(&addr) {
+             let i = (addr - map::SRAM_BASE) as usize;
+             if i + 3 < self.sram.data.len() {
++                self.watch.ram_write(&self.sram.data, i, 4);
+                 self.sram.data[i..i + 4].copy_from_slice(&val.to_le_bytes());
+                 return;
+             }
+         } else if addr >= 0x3000_0000 && ((addr - 0x3000_0000) as usize) + 3 < self.ext_ram.len() {
+             let i = (addr - 0x3000_0000) as usize;
++            self.watch.breaks();
+             self.ext_ram[i..i + 4].copy_from_slice(&val.to_le_bytes());
+             return;
+         }
+@@ -666,7 +688,10 @@
+         }
+         match addr {
+             0x4000_0000..=0x4FFF_FFFF => self.write_mmio_u32(addr, val, periph),
+-            0xE000_E000..=0xE000_EFFF => nvic.write_reg(addr, val),
++            0xE000_E000..=0xE000_EFFF => {
++                self.watch.breaks();
++                nvic.write_reg(addr, val)
++            }
+             _ => {
+                 self.write_u8(addr, (val & 0xFF) as u8, periph, nvic);
+                 self.write_u8(addr + 1, ((val >> 8) & 0xFF) as u8, periph, nvic);
+@@ -849,6 +874,9 @@
+ 
+     fn read_mmio_u32(&mut self, addr: u32, p: &mut Peripherals) -> u32 {
+         let pc = self.current_pc;
++        if self.watch.on && !Self::holds_still(addr) {
++            self.watch.breaks();
++        }
+         let valeur = self.lire_mmio(addr, p);
+         // La valeur rendue n'est connue qu'apres le dispatch : journaliser avant
+         // aurait consigne zero pour toutes les lectures.
+@@ -918,6 +946,7 @@
+ 
+     fn write_mmio_u32(&mut self, addr: u32, val: u32, p: &mut Peripherals) {
+         let pc = self.current_pc;
++        self.watch.breaks();
+         self.mmio_trace.record_any_write(addr, val, pc);
+         let page = addr & !0xFFF;
+         let off = addr & 0xFFF;
+--- a/third_party/capybara/mmu/pram.rs
++++ b/third_party/capybara/mmu/pram.rs
+@@ -1,4 +1,5 @@
+ use alloc::{vec, vec::Vec};
++use crate::emulator::cpu::fast::Code;
+ /// RAM programme (PRAM) mappee a 0x00000000.
+ ///
+ /// Le bootrom y recopie le code utilisateur dechiffre depuis la flash, puis
+@@ -8,6 +9,8 @@
+ pub struct Pram {
+     pub data: Vec<u8>,
+     pub loaded: bool,
++    /// Lume: the instructions already decoded (cpu/fast.rs).
++    pub code: Code,
+ }
+ 
+ pub const PRAM_SIZE: usize = 64 * 1024;
+@@ -20,7 +23,7 @@
+ 
+ impl Pram {
+     pub fn new() -> Self {
+-        Self { data: vec![0; PRAM_SIZE], loaded: false }
++        Self { data: vec![0; PRAM_SIZE], loaded: false, code: Code::new(PRAM_SIZE) }
+     }
+ 
+     pub fn load(&mut self, bytes: &[u8]) {
+@@ -28,11 +31,13 @@
+         self.data[..len].copy_from_slice(&bytes[..len]);
+         self.data[len..].fill(0);
+         self.loaded = true;
++        self.code.forget();
+     }
+ 
+     pub fn clear(&mut self) {
+         self.data.fill(0);
+         self.loaded = false;
++        self.code.forget();
+     }
+ 
+     pub fn read_u8(&self, offset: usize) -> u8 {
+@@ -42,6 +47,7 @@
+     pub fn write_u8(&mut self, offset: usize, val: u8) {
+         if let Some(b) = self.data.get_mut(offset) {
+             *b = val;
++            self.code.changed(offset);
+         }
+     }
+ 
+--- a/third_party/capybara/peripherals/adc_pile.rs
++++ b/third_party/capybara/peripherals/adc_pile.rs
+@@ -71,6 +71,11 @@
+ }
+ 
+ impl AdcPile {
++    /// Lume (idle.rs): how far the conversion is.
++    pub(crate) fn phase(&self) -> u64 {
++        self.cycles
++    }
++
+     pub fn handles(offset: u32) -> bool {
+         matches!(offset, CTRL | COMMANDE | RESULTAT)
+     }
+--- a/third_party/capybara/peripherals/gpio_port.rs
++++ b/third_party/capybara/peripherals/gpio_port.rs
+@@ -92,6 +92,11 @@
+         Self { periodique: Some((TE_PIN, TE_DEMI_PERIODE)), ..Self::default() }
+     }
+ 
++    /// Lume (idle.rs): where the periodic signal is in its period.
++    pub(crate) fn phase(&self) -> u64 {
++        self.cycles
++    }
++
+     pub fn handles(offset: u32) -> bool {
+         matches!(offset, DATA | DIRECTION | MODE | IRQ_ENABLE | IRQ_STATUS | IRQ_CLEAR)
+     }
+--- a/third_party/capybara/peripherals/snsys.rs
++++ b/third_party/capybara/peripherals/snsys.rs
+@@ -40,6 +40,11 @@
+ }
+ 
+ impl SnSysRegisters {
++    /// Lume (idle.rs): cycles since the last whole second.
++    pub(crate) fn fraction(&self) -> u64 {
++        self.reste
++    }
++
+     pub fn power_down_active(&self) -> bool {
+         // The register is also present in snapshots made before the explicit
+         // flag existed. It is the hardware source of truth after migration.
+--- a/third_party/capybara/peripherals/uart.rs
++++ b/third_party/capybara/peripherals/uart.rs
+@@ -442,6 +442,12 @@
+         self.rx_timeout && (self.ier & 0x01) != 0 && !self.rx_fifo.is_empty()
+     }
+ 
++    /// Lume (idle.rs): nothing to send or to receive, and no interrupt to raise.
++    pub(crate) fn is_quiet(&self) -> bool {
++        self.tx_fifo.is_empty() && self.rx_in.is_empty() && self.rx_fifo.is_empty() && !self.irq_pending
++            && self.ier & 0x12 == 0 && (self.ier & 0x04 == 0 || self.lsr() & 0x9E == 0)
++    }
++
+     fn evaluer_irq(&mut self) {
+         let rls = (self.ier & 0x04) != 0 && (self.lsr() & 0x9E) != 0;
+         let thre = (self.ier & 0x02) != 0 && self.tx_fifo.len() < UART_FIFO_DEPTH;

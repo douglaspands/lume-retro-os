@@ -1,0 +1,2211 @@
+Lume: the pet lives while the console is off
+
+The state of the pet is the save memory, written by the frontend, and the time that went by with the
+game closed is lived when it opens, by the clock of the console. The classic pets live it much
+faster than frame by frame: deps/tamalib/lume_fast.h runs the same instructions with less work
+around each one.
+
+--- a/Makefile
++++ b/Makefile
+@@ -35,7 +35,7 @@
+   LIBS := -lpthread -ldl -lm
+ endif
+ 
+-CFLAGS += -O2 -fPIC -std=c99 -Wall -Wno-unused-function -D_POSIX_C_SOURCE=200809L \
++CFLAGS += -O3 -fPIC -std=c99 -Wall -Wno-unused-function -D_POSIX_C_SOURCE=200809L \
+           -Iinclude -Isrc -Ideps/tamalib
+ SOURCES := src/core.c src/m6502.c src/tamago.c src/conn.c src/s1c33.c src/colour.c src/pn512.c src/arm9.c src/meets.c src/unsp.c src/gpl_ppu.c src/gpl_spu.c src/smart.c src/unzip.c deps/tamalib/cpu.c deps/tamalib/hw.c deps/tamalib/tamalib.c
+ OBJECTS := $(SOURCES:.c=.o)
+--- a/deps/tamalib/cpu.c
++++ b/deps/tamalib/cpu.c
+@@ -19,6 +19,7 @@
+  */
+ #include "cpu.h"
+ #include "hw.h"
++#include <string.h>
+ #include "hal.h"
+ 
+ #define TICK_FREQUENCY				32768 // Hz
+@@ -165,6 +166,25 @@
+ 
+ static input_port_t inputs[INPUT_PORT_NUM] = {{0}};
+ 
++/* Lume: a long time is lived fast, see lume_fast.h */
++#define OP_PSET					0
++#define OP_EI					58
++#define OP_NONE					108 /* no instruction */
++#define IS_FLAT(n)				((n) < MEM_RAM_SIZE || ((n) >= MEM_DISPLAY1_ADDR && (n) < MEM_DISPLAY1_ADDR + MEM_DISPLAY1_SIZE) \
++						|| ((n) >= MEM_DISPLAY2_ADDR && (n) < MEM_DISPLAY2_ADDR + MEM_DISPLAY2_SIZE))
++static bool_t catching_up = 0;
++static bool_t any_triggered = 1; /* 0: no line of the table below is triggered */
++static bool_t lazy_timers = 0;   /* the timers are as they were at the tick timers_at */
++static bool_t timers_set = 0;    /* the program changed a timer or a mask */
++static bool_t recording = 0;
++static u32_t timers_at = 0;
++static u8_t flat[MEMORY_SIZE];   /* the memory while catching up; of the I/O, what is_seen() says */
++static bool_t prompt = 0;        /* the program timer interrupts: its flag is never late */
++static u8_t previous_cycles = 0; /* of the last instruction */
++static void sync_timers(u32_t now);
++static void rec_read(u12_t n, u4_t v);
++static void rec_write(u12_t n);
++
+ /* Interrupts (in priority order) */
+ static interrupt_t interrupts[INT_SLOT_NUM] = {
+ 	{0x0, 0x0, 0, 0x0C}, // Prog timer
+@@ -302,10 +322,14 @@
+ {
+ 	/* Set the factor flag no matter what */
+ 	interrupts[slot].factor_flag_reg = interrupts[slot].factor_flag_reg | (0x1 << bit);
++	if (slot == INT_PROG_TIMER_SLOT) {
++		flat[REG_PROG_INT_FACTOR_FLAGS] = interrupts[slot].factor_flag_reg;
++	}
+ 
+ 	/* Trigger the INT only if not masked */
+ 	if (interrupts[slot].mask_reg & (0x1 << bit)) {
+ 		interrupts[slot].triggered = 1;
++		any_triggered = 1;
+ 	}
+ }
+ 
+@@ -656,61 +680,103 @@
+ static u4_t get_memory(u12_t n)
+ {
+ 	u4_t res = 0;
++	bool_t was_recording;
++
++	if (catching_up) {
++		if (n < MEM_IO_ADDR) {
++			if (recording) {
++				rec_read(n, flat[n]);
++			}
++			return flat[n];
++		}
++		was_recording = recording;
++		recording = 0;
++		if (n == REG_K00_K03_INPUT_PORT || n == REG_K10_K13_INPUT_PORT) {
++			if (was_recording) {
++				recording = 1;
++				rec_read(n, flat[n]);
++			}
++			return flat[n];
++		}
++		if (n == REG_PROG_INT_FACTOR_FLAGS && lazy_timers && prompt) {
++			res = flat[n];
++			if (was_recording) {
++				recording = 1;
++				rec_read(n, res);
++				rec_write(n);
++			}
++			flat[n] = 0;
++			interrupts[INT_PROG_TIMER_SLOT].factor_flag_reg = 0;
++			return res;
++		}
++		if (lazy_timers && !timers_set) { /* once for an instruction */
++			sync_timers(timers_at);
++		}
++		if (n == REG_PROG_INT_FACTOR_FLAGS) {
++			flat[n] = 0; /* read below, and cleared by it */
++		}
++	}
+ 
+ 	if (n < MEM_RAM_SIZE) {
+ 		/* RAM */
+-		g_hal->log(LOG_MEMORY, "RAM              - ");
+ 		res = GET_RAM_MEMORY(memory, n);
+ 	} else if (n >= MEM_DISPLAY1_ADDR && n < (MEM_DISPLAY1_ADDR + MEM_DISPLAY1_SIZE)) {
+ 		/* Display Memory 1 */
+-		g_hal->log(LOG_MEMORY, "Display Memory 1 - ");
+ 		res = GET_DISP1_MEMORY(memory, n);
+ 	} else if (n >= MEM_DISPLAY2_ADDR && n < (MEM_DISPLAY2_ADDR + MEM_DISPLAY2_SIZE)) {
+ 		/* Display Memory 2 */
+-		g_hal->log(LOG_MEMORY, "Display Memory 2 - ");
+ 		res = GET_DISP2_MEMORY(memory, n);
+ 	} else if (n >= MEM_IO_ADDR && n < (MEM_IO_ADDR + MEM_IO_SIZE)) {
+ 		/* I/O Memory */
+-		g_hal->log(LOG_MEMORY, "I/O              - ");
+ 		res = get_io(n);
+ 	} else {
+ 		g_hal->log(LOG_ERROR, "Read from invalid memory address 0x%03X - PC = 0x%04X\n", n, pc);
+ 		return 0;
+ 	}
+ 
+-	g_hal->log(LOG_MEMORY, "Read  0x%X - Address 0x%03X - PC = 0x%04X\n", res, n, pc);
+ 
+ 	return res;
+ }
+ 
+ static void set_memory(u12_t n, u4_t v)
+ {
++	if (catching_up) {
++		if (n < MEM_IO_ADDR) {
++			if (IS_FLAT(n)) {
++				flat[n] = v & 0xF;
++				if (recording) {
++					rec_write(n);
++				}
++			}
++			return;
++		}
++		recording = 0;
++		if (lazy_timers && !timers_set) { /* once for an instruction */
++			sync_timers(timers_at);
++			timers_set = 1;
++		}
++	}
++
+ 	/* Cache any data written to a valid address, and process it */
+ 	if (n < MEM_RAM_SIZE) {
+ 		/* RAM */
+ 		SET_RAM_MEMORY(memory, n, v);
+-		g_hal->log(LOG_MEMORY, "RAM              - ");
+ 	} else if (n >= MEM_DISPLAY1_ADDR && n < (MEM_DISPLAY1_ADDR + MEM_DISPLAY1_SIZE)) {
+ 		/* Display Memory 1 */
+ 		SET_DISP1_MEMORY(memory, n, v);
+ 		set_lcd(n, v);
+-		g_hal->log(LOG_MEMORY, "Display Memory 1 - ");
+ 	} else if (n >= MEM_DISPLAY2_ADDR && n < (MEM_DISPLAY2_ADDR + MEM_DISPLAY2_SIZE)) {
+ 		/* Display Memory 2 */
+ 		SET_DISP2_MEMORY(memory, n, v);
+ 		set_lcd(n, v);
+-		g_hal->log(LOG_MEMORY, "Display Memory 2 - ");
+ 	} else if (n >= MEM_IO_ADDR && n < (MEM_IO_ADDR + MEM_IO_SIZE)) {
+ 		/* I/O Memory */
+ 		SET_IO_MEMORY(memory, n, v);
+ 		set_io(n, v);
+-		g_hal->log(LOG_MEMORY, "I/O              - ");
+ 	} else {
+ 		g_hal->log(LOG_ERROR, "Write 0x%X to invalid memory address 0x%03X - PC = 0x%04X\n", v, n, pc);
+ 		return;
+ 	}
+-
+-	g_hal->log(LOG_MEMORY, "Write 0x%X - Address 0x%03X - PC = 0x%04X\n", v, n, pc);
+ }
+ 
+ void cpu_refresh_hw(void)
+@@ -2003,6 +2069,7 @@
+ 	/* Process interrupts in priority order */
+ 	for (i = 0; i < INT_SLOT_NUM; i++) {
+ 		if (interrupts[i].triggered) {
++			any_triggered = 0;
+ 			g_hal->log(LOG_INT, "Interrupt %s (%u) triggered\n", interrupt_names[i], i);
+ 			SET_M((sp - 1) & 0xFF, PCP);
+ 			SET_M((sp - 2) & 0xFF, PCSH);
+@@ -2016,49 +2083,13 @@
+ 
+ 			ref_ts = wait_for_cycles(ref_ts, 12);
+ 			interrupts[i].triggered = 0;
++			for (i++; i < INT_SLOT_NUM; i++) {
++				any_triggered |= interrupts[i].triggered;
++			}
+ 			return;
+ 		}
+ 	}
+-}
+-
+-static void print_state(u8_t op_num, u12_t op, u13_t addr)
+-{
+-	u8_t i;
+-
+-	if (!g_hal->is_log_enabled(LOG_CPU)) {
+-		return;
+-	}
+-
+-	g_hal->log(LOG_CPU, "0x%04X: ", addr);
+-
+-	if (call_depth < 100) {
+-		for (i = 0; i < call_depth; i++) {
+-			g_hal->log(LOG_CPU, "  ");
+-		}
+-	} else {
+-		/* Something went wrong with the call depth */
+-		g_hal->log(LOG_CPU, "<<< ");
+-	}
+-
+-	if (ops[op_num].mask_arg0 != 0) {
+-		/* Two arguments */
+-		g_hal->log(LOG_CPU, ops[op_num].log, (op & ops[op_num].mask_arg0) >> ops[op_num].shift_arg0, op & ~(ops[op_num].mask | ops[op_num].mask_arg0));
+-	} else {
+-		/* One argument */
+-		g_hal->log(LOG_CPU, ops[op_num].log, (op & ~ops[op_num].mask) >> ops[op_num].shift_arg0);
+-	}
+-
+-	if (call_depth < 10) {
+-		for (i = 0; i < (10 - call_depth); i++) {
+-			g_hal->log(LOG_CPU, "  ");
+-		}
+-	}
+-
+-	g_hal->log(LOG_CPU, " ; 0x%03X - ", op);
+-	for (i = 0; i < 12; i++) {
+-		g_hal->log(LOG_CPU, "%s", ((op >> (11 - i)) & 0x1) ? "1" : "0");
+-	}
+-	g_hal->log(LOG_CPU, " - PC = 0x%04X, SP = 0x%02X, NP = 0x%02X, X = 0x%03X, Y = 0x%03X, A = 0x%X, B = 0x%X, F = 0x%X\n", pc, sp, np, x, y, a, b, flags);
++	any_triggered = 0;
+ }
+ 
+ static void handle_timers(void)
+@@ -2167,6 +2198,7 @@
+ 			}
+ 		} while (tick_counter - prog_timer_timestamp >= TIMER_256HZ_PERIOD);
+ 	}
++	timers_at = tick_counter;
+ }
+ 
+ void cpu_reset(void)
+@@ -2225,11 +2257,15 @@
+ 	cpu_sync_ref_timestamp();
+ }
+ 
++#include "lume_fast.h"
++
+ bool_t cpu_init(const u12_t *program, breakpoint_t *breakpoints, u32_t freq)
+ {
+ 	g_program = program;
+ 	g_breakpoints = breakpoints;
+ 	ts_freq = freq;
++	decode(program);
++	fast_forget();
+ 
+ 	cpu_reset();
+ 
+@@ -2245,7 +2281,6 @@
+ 	u12_t op;
+ 	u8_t i = 0;
+ 	breakpoint_t *bp = g_breakpoints;
+-	static u8_t previous_cycles = 0;
+ 
+ 	if (!cpu_halted) {
+ 		op = g_program[pc];
+@@ -2267,9 +2302,6 @@
+ 		}
+ 
+ 		next_pc = (pc + 1) & 0x1FFF;
+-
+-		/* Display the operation along with the current state of the processor */
+-		print_state(i, op, pc);
+ 
+ 		/* Match the speed of the real processor
+ 		* NOTE: For better accuracy, the final wait should happen here, however
+--- a/deps/tamalib/cpu.h
++++ b/deps/tamalib/cpu.h
+@@ -64,7 +64,7 @@
+  * on MCUs since it is constant) instead of iterating over the list of supported OP codes, which significantly
+  * reduces the number of operations needed to execute each instruction.
+  */
+-#define OP_LOOKUP_TABLE				0
++#define OP_LOOKUP_TABLE				1
+ #endif
+ 
+ #if LOW_FOOTPRINT
+@@ -227,4 +227,7 @@
+ 
+ int cpu_step(void);
+ 
++void cpu_catch_up(int on);
++u32_t cpu_run_for(u32_t ticks);
++
+ #endif /* _CPU_H_ */
+--- /dev/null
++++ b/deps/tamalib/lume_fast.h
+@@ -0,0 +1,630 @@
++/*
++ * Lume: a long time is lived fast. Part of cpu.c (it is included at its end).
++ *
++ * While the time that went by with the game closed is caught up (cpu_catch_up), nobody looks at the
++ * screen, so it is drawn only at the end, and:
++ *  - the program runs from a decoded copy, in one loop;
++ *  - the timers are not looked at after each instruction: the next interrupt is known, and what the
++ *    program can read of them is worked out when it reads it;
++ *  - a halted processor goes straight to the next interrupt;
++ *  - the program of a pet goes the same way thousands of times an hour. A stretch of it, from a
++ *    jump to another one, is a function of the registers and of the memory it reads: what it did is
++ *    written down once, and done again without running it when all of that is the same.
++ * The state is the one that cpu_step() leaves (tests/tamagotchi/fast_test.c).
++ */
++#ifndef LUME_FAST_H
++#define LUME_FAST_H
++
++#include <stdint.h>
++
++typedef struct {
++	u8_t op, arg0, arg1, cycles;
++} code_t;
++
++static code_t code[8192];
++
++static void decode(const u12_t *program)
++{
++	u32_t i;
++	u12_t op;
++	const op_t *o;
++
++	for (i = 0; i < 8192; i++) {
++		op = program[i] & 0xFFF;
++		o = &ops[op_lookup_table[op]];
++		code[i].op = o - ops;
++		code[i].cycles = o->cycles;
++		if (o->mask_arg0 != 0) {
++			code[i].arg0 = (op & o->mask_arg0) >> o->shift_arg0;
++			code[i].arg1 = op & ~(o->mask | o->mask_arg0);
++		} else {
++			code[i].arg0 = (op & ~o->mask) >> o->shift_arg0;
++			code[i].arg1 = 0;
++		}
++	}
++}
++
++/* ---- the timers ---- */
++
++static u32_t deadline; /* the tick of the next interrupt, or of the end of the run */
++
++static void sync_clock(u32_t *since, u32_t period, u12_t reg, u8_t bit, int slot_bit, u32_t now)
++{
++	u32_t n = (now - *since) / period;
++	u4_t was;
++
++	if (n == 0) {
++		return;
++	}
++	*since += n * period;
++	was = (GET_IO_MEMORY(memory, reg) >> bit) & 0x1;
++	if (n & 1) {
++		SET_IO_MEMORY(memory, reg, GET_IO_MEMORY(memory, reg) ^ (0x1 << bit));
++	}
++	if (slot_bit >= 0 && (n > 1 || was)) {
++		generate_interrupt(INT_CLOCK_TIMER_SLOT, slot_bit);
++	}
++}
++
++/* What handle_timers() would have done at each instruction until that tick */
++static void sync_timers(u32_t now)
++{
++	sync_clock(&clk_timer_2hz_timestamp, TIMER_2HZ_PERIOD, REG_CLOCK_TIMER_DATA_2, 3, 3, now);
++	sync_clock(&clk_timer_4hz_timestamp, TIMER_4HZ_PERIOD, REG_CLOCK_TIMER_DATA_2, 2, 2, now);
++	sync_clock(&clk_timer_8hz_timestamp, TIMER_8HZ_PERIOD, REG_CLOCK_TIMER_DATA_2, 1, -1, now);
++	sync_clock(&clk_timer_16hz_timestamp, TIMER_16HZ_PERIOD, REG_CLOCK_TIMER_DATA_2, 0, 1, now);
++	sync_clock(&clk_timer_32hz_timestamp, TIMER_32HZ_PERIOD, REG_CLOCK_TIMER_DATA_1, 3, -1, now);
++	sync_clock(&clk_timer_64hz_timestamp, TIMER_64HZ_PERIOD, REG_CLOCK_TIMER_DATA_1, 2, 0, now);
++	sync_clock(&clk_timer_128hz_timestamp, TIMER_128HZ_PERIOD, REG_CLOCK_TIMER_DATA_1, 1, -1, now);
++	sync_clock(&clk_timer_256hz_timestamp, TIMER_256HZ_PERIOD, REG_CLOCK_TIMER_DATA_1, 0, -1, now);
++
++	while (prog_timer_enabled && now - prog_timer_timestamp >= TIMER_256HZ_PERIOD) {
++		prog_timer_timestamp += TIMER_256HZ_PERIOD;
++		prog_timer_data--;
++		if (prog_timer_data == 0) {
++			prog_timer_data = prog_timer_rld;
++			generate_interrupt(INT_PROG_TIMER_SLOT, 0);
++		}
++	}
++}
++
++static void sooner(u32_t at)
++{
++	if (at - timers_at < deadline - timers_at) {
++		deadline = at;
++	}
++}
++
++/* The timers are as they are at the tick timers_at */
++static void next_deadline(u32_t end)
++{
++	static const struct {
++		u32_t *since, period;
++		u12_t reg;
++		u8_t bit;
++	} falls[4] = { /* the bits of the mask of the clock timer */
++		{ &clk_timer_64hz_timestamp, TIMER_64HZ_PERIOD, REG_CLOCK_TIMER_DATA_1, 2 },
++		{ &clk_timer_16hz_timestamp, TIMER_16HZ_PERIOD, REG_CLOCK_TIMER_DATA_2, 0 },
++		{ &clk_timer_4hz_timestamp, TIMER_4HZ_PERIOD, REG_CLOCK_TIMER_DATA_2, 2 },
++		{ &clk_timer_2hz_timestamp, TIMER_2HZ_PERIOD, REG_CLOCK_TIMER_DATA_2, 3 },
++	};
++	u8_t i;
++
++	deadline = end;
++	prompt = prog_timer_enabled && (interrupts[INT_PROG_TIMER_SLOT].mask_reg & 0x1);
++	for (i = 0; i < 4; i++) {
++		if ((interrupts[INT_CLOCK_TIMER_SLOT].mask_reg >> i) & 0x1) {
++			/* on the falling edge */
++			sooner(*falls[i].since + falls[i].period * (((GET_IO_MEMORY(memory, falls[i].reg) >> falls[i].bit) & 0x1) ? 1 : 2));
++		}
++	}
++	if (prog_timer_enabled && (interrupts[INT_PROG_TIMER_SLOT].mask_reg & 0x1)) {
++		sooner(prog_timer_timestamp + TIMER_256HZ_PERIOD * (prog_timer_data ? prog_timer_data : 256));
++	}
++}
++
++/* ---- the stretches that were already run ---- */
++
++#define MAX_READS    32
++#define MAX_WRITES   32
++#ifndef MIN_STEPS
++#define MIN_STEPS    16
++#endif
++#define SHAPES       4
++#ifndef HEADS
++#define HEADS        2048 /* powers of two */
++#define RESULTS      8192
++#endif
++
++typedef struct {
++	u32_t id; /* 0: none */
++	u8_t reads;
++	uint16_t addr[MAX_READS];
++} shape_t;
++
++typedef struct {
++	uint64_t start; /* the registers */
++	shape_t shape[SHAPES];
++	u8_t next;
++} head_t;
++
++typedef struct {
++	uint64_t read[2]; /* the values of the addresses of the shape */
++	uint64_t end;
++	u32_t shape;
++	uint16_t ticks;
++	int8_t depth, depth_low;
++	u8_t writes;
++	u8_t value[MAX_WRITES];
++	uint16_t addr[MAX_WRITES];
++} result_t;
++
++static head_t heads[HEADS];
++static result_t results[RESULTS];
++static u32_t shapes_made;
++
++static struct {
++	uint64_t start;
++	u32_t from;
++	u32_t steps;
++	int depth, depth_low;
++	u8_t reads, writes;
++	uint16_t read_addr[MAX_READS], write_addr[MAX_WRITES];
++	u8_t read_value[MAX_READS];
++} rec;
++
++static u32_t rec_mark;           /* of this recording, in the two below */
++static u32_t rec_known[MEMORY_SIZE]; /* read or written by it */
++static u32_t rec_written[MEMORY_SIZE];
++
++static void fast_forget(void)
++{
++	memset(heads, 0, sizeof(heads));
++	memset(results, 0, sizeof(results));
++	shapes_made = 0;
++	recording = 0;
++}
++
++static void rec_read(u12_t n, u4_t v)
++{
++	if (rec_known[n] == rec_mark) {
++		return;
++	}
++	if (rec.reads == MAX_READS) {
++		recording = 0;
++		return;
++	}
++	rec_known[n] = rec_mark;
++	rec.read_addr[rec.reads] = n;
++	rec.read_value[rec.reads++] = v;
++}
++
++static void rec_write(u12_t n)
++{
++	rec_known[n] = rec_mark;
++	if (rec_written[n] == rec_mark) {
++		return;
++	}
++	if (rec.writes == MAX_WRITES) {
++		recording = 0;
++		return;
++	}
++	rec_written[n] = rec_mark;
++	rec.write_addr[rec.writes++] = n;
++}
++
++/* All that an instruction can see but the memory: np is the page of pc after a jump */
++static inline uint64_t pack_registers(void)
++{
++	return (uint64_t)pc | (uint64_t)a << 13 | (uint64_t)b << 17 | (uint64_t)x << 21 | (uint64_t)y << 33 | (uint64_t)sp << 45
++		| (uint64_t)flags << 53 | (uint64_t)previous_cycles << 57 | (uint64_t)prompt << 61 | (uint64_t)1 << 63;
++}
++
++static inline void unpack_registers(uint64_t r)
++{
++	pc = r & 0x1FFF;
++	a = (r >> 13) & 0xF;
++	b = (r >> 17) & 0xF;
++	x = (r >> 21) & 0xFFF;
++	y = (r >> 33) & 0xFFF;
++	sp = (r >> 45) & 0xFF;
++	flags = (r >> 53) & 0xF;
++	previous_cycles = (r >> 57) & 0xF;
++	np = (pc >> 8) & 0x1F;
++}
++
++static inline u32_t mix(uint64_t v)
++{
++	v *= 0x9E3779B97F4A7C15ull;
++	return (u32_t)(v >> 40);
++}
++
++static inline result_t *result_of(u32_t shape, const uint64_t read[2])
++{
++	return &results[mix(read[0] ^ (read[1] * 0xD6E8FEB86659FD93ull) ^ ((uint64_t)shape << 32 | shape)) & (RESULTS - 1)];
++}
++
++static inline head_t *head_of(uint64_t start)
++{
++	return &heads[mix(start) & (HEADS - 1)];
++}
++
++/* From here to the next stretch, if it was already run with the same memory: 0: no */
++static inline int replay(uint64_t start)
++{
++	head_t *h = head_of(start);
++	result_t *r;
++	const shape_t *s;
++	uint64_t read[2];
++	u32_t i, k;
++
++	if (h->start != start) {
++		return 0;
++	}
++	for (k = 0; k < SHAPES && h->shape[k].id; k++) {
++		s = &h->shape[k];
++		read[0] = read[1] = 0;
++		for (i = 0; i < s->reads && i < 16; i++) {
++			read[0] = read[0] << 4 | flat[s->addr[i]];
++		}
++		for (; i < s->reads; i++) {
++			read[1] = read[1] << 4 | flat[s->addr[i]];
++		}
++		r = result_of(s->id, read);
++		if (r->shape != s->id || r->read[0] != read[0] || r->read[1] != read[1]) {
++			continue;
++		}
++		if ((int)(deadline - tick_counter) <= (int)r->ticks) {
++			return -1; /* an interrupt comes in the middle of it */
++		}
++		for (i = 0; i < r->writes; i++) {
++			flat[r->addr[i]] = r->value[i];
++		}
++		interrupts[INT_PROG_TIMER_SLOT].factor_flag_reg = flat[REG_PROG_INT_FACTOR_FLAGS];
++		unpack_registers(r->end);
++		tick_counter += r->ticks;
++		call_depth = ((int)call_depth > -r->depth_low ? (int)call_depth : -r->depth_low) + r->depth;
++		return 1;
++	}
++	return 0;
++}
++
++static void rec_start(uint64_t start)
++{
++	rec.start = start;
++	rec.from = tick_counter;
++	rec.steps = 0;
++	rec.depth = rec.depth_low = 0;
++	rec.reads = rec.writes = 0;
++	if (++rec_mark == 0) {
++		memset(rec_known, 0, sizeof(rec_known));
++		memset(rec_written, 0, sizeof(rec_written));
++		rec_mark = 1;
++	}
++	recording = 1;
++}
++
++static void rec_end(void)
++{
++	head_t *h = head_of(rec.start);
++	shape_t *s = NULL;
++	result_t *r;
++	uint64_t read[2] = {0, 0};
++	u32_t i, k;
++
++	recording = 0;
++	if (h->start != rec.start) {
++		memset(h, 0, sizeof(*h));
++		h->start = rec.start;
++	}
++	for (k = 0; k < SHAPES && h->shape[k].id; k++) {
++		if (h->shape[k].reads == rec.reads && !memcmp(h->shape[k].addr, rec.read_addr, rec.reads * sizeof(uint16_t))) {
++			s = &h->shape[k];
++			break;
++		}
++	}
++	if (s == NULL) {
++		s = &h->shape[k < SHAPES ? k : h->next++ % SHAPES];
++		if (++shapes_made == 0) {
++			fast_forget();
++			return;
++		}
++		s->id = shapes_made;
++		s->reads = rec.reads;
++		memcpy(s->addr, rec.read_addr, sizeof(s->addr));
++	}
++	for (i = 0; i < rec.reads; i++) {
++		read[i / 16] = read[i / 16] << 4 | rec.read_value[i];
++	}
++	r = result_of(s->id, read);
++	r->shape = s->id;
++	r->read[0] = read[0];
++	r->read[1] = read[1];
++	r->end = pack_registers();
++	r->ticks = tick_counter - rec.from;
++	r->depth = rec.depth;
++	r->depth_low = rec.depth_low;
++	r->writes = rec.writes;
++	for (i = 0; i < rec.writes; i++) {
++		r->addr[i] = rec.write_addr[i];
++		r->value[i] = flat[rec.write_addr[i]];
++	}
++}
++
++/* ---- the program ---- */
++
++static void flat_load(void)
++{
++	u32_t n;
++
++	memset(flat, 0, sizeof(flat));
++	for (n = 0; n < MEM_IO_ADDR; n++) {
++		if (IS_FLAT(n)) {
++			flat[n] = GET_MEMORY(memory, n);
++		}
++	}
++}
++
++static void flat_store(void)
++{
++	u32_t n;
++
++	for (n = 0; n < MEM_IO_ADDR; n++) {
++		if (IS_FLAT(n)) {
++			SET_MEMORY(memory, n, flat[n]);
++		}
++	}
++}
++
++/* The lines of ops[], in its order */
++static inline __attribute__((always_inline)) void run_op(code_t c)
++{
++	switch (c.op) {
++		case 0: op_pset_cb(c.arg0, c.arg1); break;
++		case 1: op_jp_cb(c.arg0, c.arg1); break;
++		case 2: op_jp_c_cb(c.arg0, c.arg1); break;
++		case 3: op_jp_nc_cb(c.arg0, c.arg1); break;
++		case 4: op_jp_z_cb(c.arg0, c.arg1); break;
++		case 5: op_jp_nz_cb(c.arg0, c.arg1); break;
++		case 6: op_jpba_cb(c.arg0, c.arg1); break;
++		case 7: op_call_cb(c.arg0, c.arg1); break;
++		case 8: op_calz_cb(c.arg0, c.arg1); break;
++		case 9: op_ret_cb(c.arg0, c.arg1); break;
++		case 10: op_rets_cb(c.arg0, c.arg1); break;
++		case 11: op_retd_cb(c.arg0, c.arg1); break;
++		case 12: op_nop5_cb(c.arg0, c.arg1); break;
++		case 13: op_nop7_cb(c.arg0, c.arg1); break;
++		case 14: op_halt_cb(c.arg0, c.arg1); break;
++		case 15: op_inc_x_cb(c.arg0, c.arg1); break;
++		case 16: op_inc_y_cb(c.arg0, c.arg1); break;
++		case 17: op_ld_x_cb(c.arg0, c.arg1); break;
++		case 18: op_ld_y_cb(c.arg0, c.arg1); break;
++		case 19: op_ld_xp_r_cb(c.arg0, c.arg1); break;
++		case 20: op_ld_xh_r_cb(c.arg0, c.arg1); break;
++		case 21: op_ld_xl_r_cb(c.arg0, c.arg1); break;
++		case 22: op_ld_yp_r_cb(c.arg0, c.arg1); break;
++		case 23: op_ld_yh_r_cb(c.arg0, c.arg1); break;
++		case 24: op_ld_yl_r_cb(c.arg0, c.arg1); break;
++		case 25: op_ld_r_xp_cb(c.arg0, c.arg1); break;
++		case 26: op_ld_r_xh_cb(c.arg0, c.arg1); break;
++		case 27: op_ld_r_xl_cb(c.arg0, c.arg1); break;
++		case 28: op_ld_r_yp_cb(c.arg0, c.arg1); break;
++		case 29: op_ld_r_yh_cb(c.arg0, c.arg1); break;
++		case 30: op_ld_r_yl_cb(c.arg0, c.arg1); break;
++		case 31: op_adc_xh_cb(c.arg0, c.arg1); break;
++		case 32: op_adc_xl_cb(c.arg0, c.arg1); break;
++		case 33: op_adc_yh_cb(c.arg0, c.arg1); break;
++		case 34: op_adc_yl_cb(c.arg0, c.arg1); break;
++		case 35: op_cp_xh_cb(c.arg0, c.arg1); break;
++		case 36: op_cp_xl_cb(c.arg0, c.arg1); break;
++		case 37: op_cp_yh_cb(c.arg0, c.arg1); break;
++		case 38: op_cp_yl_cb(c.arg0, c.arg1); break;
++		case 39: op_ld_r_i_cb(c.arg0, c.arg1); break;
++		case 40: op_ld_r_q_cb(c.arg0, c.arg1); break;
++		case 41: op_ld_a_mn_cb(c.arg0, c.arg1); break;
++		case 42: op_ld_b_mn_cb(c.arg0, c.arg1); break;
++		case 43: op_ld_mn_a_cb(c.arg0, c.arg1); break;
++		case 44: op_ld_mn_b_cb(c.arg0, c.arg1); break;
++		case 45: op_ldpx_mx_cb(c.arg0, c.arg1); break;
++		case 46: op_ldpx_r_cb(c.arg0, c.arg1); break;
++		case 47: op_ldpy_my_cb(c.arg0, c.arg1); break;
++		case 48: op_ldpy_r_cb(c.arg0, c.arg1); break;
++		case 49: op_lbpx_cb(c.arg0, c.arg1); break;
++		case 50: op_set_cb(c.arg0, c.arg1); break;
++		case 51: op_rst_cb(c.arg0, c.arg1); break;
++		case 52: op_scf_cb(c.arg0, c.arg1); break;
++		case 53: op_rcf_cb(c.arg0, c.arg1); break;
++		case 54: op_szf_cb(c.arg0, c.arg1); break;
++		case 55: op_rzf_cb(c.arg0, c.arg1); break;
++		case 56: op_sdf_cb(c.arg0, c.arg1); break;
++		case 57: op_rdf_cb(c.arg0, c.arg1); break;
++		case 58: op_ei_cb(c.arg0, c.arg1); break;
++		case 59: op_di_cb(c.arg0, c.arg1); break;
++		case 60: op_inc_sp_cb(c.arg0, c.arg1); break;
++		case 61: op_dec_sp_cb(c.arg0, c.arg1); break;
++		case 62: op_push_r_cb(c.arg0, c.arg1); break;
++		case 63: op_push_xp_cb(c.arg0, c.arg1); break;
++		case 64: op_push_xh_cb(c.arg0, c.arg1); break;
++		case 65: op_push_xl_cb(c.arg0, c.arg1); break;
++		case 66: op_push_yp_cb(c.arg0, c.arg1); break;
++		case 67: op_push_yh_cb(c.arg0, c.arg1); break;
++		case 68: op_push_yl_cb(c.arg0, c.arg1); break;
++		case 69: op_push_f_cb(c.arg0, c.arg1); break;
++		case 70: op_pop_r_cb(c.arg0, c.arg1); break;
++		case 71: op_pop_xp_cb(c.arg0, c.arg1); break;
++		case 72: op_pop_xh_cb(c.arg0, c.arg1); break;
++		case 73: op_pop_xl_cb(c.arg0, c.arg1); break;
++		case 74: op_pop_yp_cb(c.arg0, c.arg1); break;
++		case 75: op_pop_yh_cb(c.arg0, c.arg1); break;
++		case 76: op_pop_yl_cb(c.arg0, c.arg1); break;
++		case 77: op_pop_f_cb(c.arg0, c.arg1); break;
++		case 78: op_ld_sph_r_cb(c.arg0, c.arg1); break;
++		case 79: op_ld_spl_r_cb(c.arg0, c.arg1); break;
++		case 80: op_ld_r_sph_cb(c.arg0, c.arg1); break;
++		case 81: op_ld_r_spl_cb(c.arg0, c.arg1); break;
++		case 82: op_add_r_i_cb(c.arg0, c.arg1); break;
++		case 83: op_add_r_q_cb(c.arg0, c.arg1); break;
++		case 84: op_adc_r_i_cb(c.arg0, c.arg1); break;
++		case 85: op_adc_r_q_cb(c.arg0, c.arg1); break;
++		case 86: op_sub_cb(c.arg0, c.arg1); break;
++		case 87: op_sbc_r_i_cb(c.arg0, c.arg1); break;
++		case 88: op_sbc_r_q_cb(c.arg0, c.arg1); break;
++		case 89: op_and_r_i_cb(c.arg0, c.arg1); break;
++		case 90: op_and_r_q_cb(c.arg0, c.arg1); break;
++		case 91: op_or_r_i_cb(c.arg0, c.arg1); break;
++		case 92: op_or_r_q_cb(c.arg0, c.arg1); break;
++		case 93: op_xor_r_i_cb(c.arg0, c.arg1); break;
++		case 94: op_xor_r_q_cb(c.arg0, c.arg1); break;
++		case 95: op_cp_r_i_cb(c.arg0, c.arg1); break;
++		case 96: op_cp_r_q_cb(c.arg0, c.arg1); break;
++		case 97: op_fan_r_i_cb(c.arg0, c.arg1); break;
++		case 98: op_fan_r_q_cb(c.arg0, c.arg1); break;
++		case 99: op_rlc_cb(c.arg0, c.arg1); break;
++		case 100: op_rrc_cb(c.arg0, c.arg1); break;
++		case 101: op_inc_mn_cb(c.arg0, c.arg1); break;
++		case 102: op_dec_mn_cb(c.arg0, c.arg1); break;
++		case 103: op_acpx_cb(c.arg0, c.arg1); break;
++		case 104: op_acpy_cb(c.arg0, c.arg1); break;
++		case 105: op_scpx_cb(c.arg0, c.arg1); break;
++		case 106: op_scpy_cb(c.arg0, c.arg1); break;
++		case 107: op_not_cb(c.arg0, c.arg1); break;
++	}
++}
++
++/* As fast as possible, with the screen drawn only at the end */
++void cpu_catch_up(int on)
++{
++	if (on && !catching_up) {
++		flat_load();
++		any_triggered = 1; /* a state may have been loaded */
++		if (tick_counter - timers_at > 12) {
++			timers_at = tick_counter;
++		}
++	} else if (!on && catching_up) {
++		flat_store();
++		catching_up = 0;
++		cpu_refresh_hw();
++	}
++	catching_up = on;
++}
++
++static void run_fast(u32_t from, u32_t ticks)
++{
++	const u32_t end = from + ticks;
++	uint64_t start;
++	code_t c;
++	u13_t after;
++	int jumped = 0, found;
++
++	timers_set = 1;
++	recording = 0;
++	flat[REG_K00_K03_INPUT_PORT] = inputs[0].states;
++	flat[REG_K10_K13_INPUT_PORT] = inputs[1].states;
++	flat[REG_PROG_INT_FACTOR_FLAGS] = interrupts[INT_PROG_TIMER_SLOT].factor_flag_reg;
++
++	while (tick_counter - from < ticks) {
++		if (cpu_frequency != OSC1_FREQUENCY) {
++			/* The fast clock is for a moment only: one instruction at a time */
++			lazy_timers = 0;
++			sync_timers(timers_at);
++			if (cpu_step()) {
++				return;
++			}
++			timers_set = 1;
++			jumped = 0;
++			continue;
++		}
++		if (timers_set) {
++			sync_timers(timers_at);
++			next_deadline(end);
++			timers_set = 0;
++			lazy_timers = 1;
++		}
++
++		if (cpu_halted) {
++			/* It counts by 5 until something wakes it up */
++			previous_cycles = 0;
++			if ((int)(deadline - tick_counter) > 5 && !(any_triggered && I)) {
++				tick_counter += (deadline - tick_counter + 4) / 5 * 5;
++			} else {
++				tick_counter += 5;
++			}
++			c.op = OP_NONE;
++			jumped = 0;
++		} else {
++			if (jumped && !any_triggered) {
++				if (recording && rec.steps >= MIN_STEPS) {
++					rec_end();
++				}
++				if (!recording) {
++					start = pack_registers();
++					while ((found = replay(start)) > 0) {
++						start = pack_registers();
++						timers_at = tick_counter;
++					}
++					if (found == 0) {
++						rec_start(start);
++					}
++				}
++			}
++
++			c = code[pc];
++			if (c.op == OP_NONE) {
++				return;
++			}
++			after = (pc + 1) & 0x1FFF;
++			next_pc = after;
++			tick_counter += previous_cycles;
++			run_op(c);
++			jumped = c.op != OP_PSET && next_pc != after;
++			pc = next_pc;
++			previous_cycles = c.cycles;
++			if (c.op != OP_PSET) {
++				np = (pc >> 8) & 0x1F;
++			}
++			if (recording) {
++				rec.steps++;
++				if (c.op == 7 || c.op == 8) {
++					rec.depth++;
++				} else if (c.op >= 9 && c.op <= 11 && --rec.depth < rec.depth_low) {
++					rec.depth_low = rec.depth;
++				}
++				if (rec.steps > 100 || cpu_halted) {
++					recording = 0;
++				}
++			}
++		}
++
++		timers_at = tick_counter;
++		if ((int)(tick_counter - deadline) >= 0 || timers_set) { /* it may be from before this run */
++			recording = 0;
++			sync_timers(timers_at);
++			next_deadline(end);
++			timers_set = 0;
++		}
++		if (any_triggered && c.op != OP_PSET && c.op != OP_EI && I) {
++			recording = 0;
++			process_interrupts();
++			jumped = 1;
++		}
++	}
++}
++
++/* Runs for so many ticks, or a few more; returns how many it was (less: the program is stopped) */
++u32_t cpu_run_for(u32_t ticks)
++{
++	u32_t from = tick_counter;
++
++	if (catching_up && g_breakpoints == NULL) {
++		run_fast(from, ticks);
++		lazy_timers = 0;
++		recording = 0;
++		sync_timers(timers_at);
++	} else {
++		while (tick_counter - from < ticks && !cpu_step()) {
++		}
++	}
++	return tick_counter - from;
++}
++
++#endif
+--- a/src/core.c
++++ b/src/core.c
+@@ -202,6 +202,16 @@
+   text(((int)g.w - w) / 2, y, s, c, scale);
+ }
+ 
++/* In the language of the system: English, Portuguese or Spanish. */
++static const char *in_language(const char *en, const char *pt, const char *es)
++{
++  unsigned language = RETRO_LANGUAGE_ENGLISH;
++  environ_cb(RETRO_ENVIRONMENT_GET_LANGUAGE, &language);
++  if (language == RETRO_LANGUAGE_PORTUGUESE_BRAZIL || language == RETRO_LANGUAGE_PORTUGUESE_PORTUGAL)
++    return pt;
++  return language == RETRO_LANGUAGE_SPANISH ? es : en;
++}
++
+ static int read_file(const char *path, uint8_t **out, size_t *len)
+ {
+   FILE *f = fopen(path, "rb");
+@@ -255,10 +265,17 @@
+ 
+ static void make_save_path(const char *ext)
+ {
++  static const char *const archives[] = { ".zip#", ".ZIP#", ".7z#", ".7Z#" };
+   const char *dir = NULL;
+-  char name[512];
++  char name[512], path[1024];
+   char *dot;
+-  snprintf(name, sizeof(name), "%s", g.content_path[0] ? base_name(g.content_path) : "tamagotchi");
++  size_t i;
++  /* a game in an archive: the save has the name of the archive, not of the file inside */
++  snprintf(path, sizeof(path), "%s", g.content_path);
++  for (i = 0; i < sizeof(archives) / sizeof(*archives); i++)
++    if ((dot = strstr(path, archives[i])) != NULL)
++      *strchr(dot, '#') = 0;
++  snprintf(name, sizeof(name), "%s", path[0] ? base_name(path) : "tamagotchi");
+   dot = strrchr(name, '.');
+   if (dot)
+     *dot = 0;
+@@ -266,6 +283,8 @@
+     dir = g.system_dir[0] ? g.system_dir : ".";
+   snprintf(g.save_path, sizeof(g.save_path), "%s/%s.%s", dir, name, ext);
+ }
++
++#include "lume_keep.h"
+ 
+ static unsigned cpu_count(void)
+ {
+@@ -391,6 +410,8 @@
+ #define GET(p, sz) memcpy((p), in, (sz)); in += (sz);
+   CL_FIELDS(GET)
+ #undef GET
++  /* any file at all: no register leaves its size */
++  *s->pc &= 0x1FFF; *s->x &= 0xFFF; *s->y &= 0xFFF; *s->a &= 0xF; *s->b &= 0xF; *s->np &= 0x1F; *s->flags &= 0xF;
+   tamalib_refresh_hw();
+ }
+ 
+@@ -406,7 +427,7 @@
+   memcpy(buf + 8, &g.rom_crc, 4);
+   memcpy(buf + 12, &now, 8);
+   cl_state_save(buf + 20);
+-  write_file(g.save_path, buf, 20 + n);
++  keep_write(g.save_path, buf, 20 + n);
+   free(buf);
+ }
+ 
+@@ -416,20 +437,14 @@
+   size_t len = 0;
+   uint32_t crc;
+   uint64_t saved;
+-  if (!read_file(g.save_path, &buf, &len))
++  if (!keep_read(g.save_path, &buf, &len))
+     return;
+   if (len == 20 + cl_state_size() && !memcmp(buf, CL_MAGIC, 8)) {
+     memcpy(&crc, buf + 8, 4);
+     memcpy(&saved, buf + 12, 8);
+     if (crc == g.rom_crc) {
+-      uint64_t now = (uint64_t)time(NULL);
+       cl_state_load(buf + 20);
+-      if (g.keep_time && now > saved) {
+-        uint64_t away = now - saved;
+-        if (away > 7 * 24 * 3600)
+-          away = 7 * 24 * 3600;
+-        g.catchup_ticks = away * 32768ull;
+-      }
++      keep_accept(saved);
+       logf_(RETRO_LOG_INFO, "restored classic save (%s)", g.save_path);
+     }
+   }
+@@ -490,16 +505,6 @@
+   return 1;
+ }
+ 
+-static void cl_run_ticks(uint32_t ticks)
+-{
+-  const state_t *s = cpu_get_state();
+-  uint32_t start = *s->tick_counter;
+-  while ((uint32_t)(*s->tick_counter - start) < ticks) {
+-    tamalib_set_exec_mode(EXEC_MODE_RUN);
+-    tamalib_step();
+-  }
+-}
+-
+ static void cl_draw(void)
+ {
+   unsigned x, y, i, sx, sy;
+@@ -542,37 +547,25 @@
+ static void cl_frame(void)
+ {
+   uint32_t ticks;
+-  clock_t t0;
+-
+-  hw_set_button(BTN_LEFT, joy(RETRO_DEVICE_ID_JOYPAD_Y) || joy(RETRO_DEVICE_ID_JOYPAD_LEFT));
+-  hw_set_button(BTN_MIDDLE, joy(RETRO_DEVICE_ID_JOYPAD_B) || joy(RETRO_DEVICE_ID_JOYPAD_DOWN));
+-  hw_set_button(BTN_RIGHT, joy(RETRO_DEVICE_ID_JOYPAD_A) || joy(RETRO_DEVICE_ID_JOYPAD_RIGHT));
+-
+-  /* Pay back time spent closed in slices, so the frontend stays responsive. */
+-  if (g.catchup_ticks) {
+-    t0 = clock();
+-    while (g.catchup_ticks && (clock() - t0) < CLOCKS_PER_SEC / 80) {
+-      uint32_t n = g.catchup_ticks > 32768 ? 32768 : (uint32_t)g.catchup_ticks;
+-      cl_run_ticks(n);
+-      g.catchup_ticks -= n;
+-    }
+-  }
+-
+-  g.tick_frac += 32768.0 / FPS;
+-  ticks = (uint32_t)g.tick_frac;
+-  g.tick_frac -= ticks;
+-  cl_run_ticks(ticks);
++
++  hw_set_button(BTN_LEFT, !keep.late && (joy(RETRO_DEVICE_ID_JOYPAD_Y) || joy(RETRO_DEVICE_ID_JOYPAD_LEFT)));
++  hw_set_button(BTN_MIDDLE, !keep.late && (joy(RETRO_DEVICE_ID_JOYPAD_B) || joy(RETRO_DEVICE_ID_JOYPAD_DOWN)));
++  hw_set_button(BTN_RIGHT, !keep.late && (joy(RETRO_DEVICE_ID_JOYPAD_A) || joy(RETRO_DEVICE_ID_JOYPAD_RIGHT)));
++
++  if (!keep.late) {
++    g.tick_frac += 32768.0 / FPS;
++    ticks = (uint32_t)g.tick_frac;
++    g.tick_frac -= ticks;
++    cpu_run_for(keep_pace(ticks)); /* less when the program stopped on something it cannot run */
++  }
+ 
+   cl_draw();
+-  if (g.catchup_ticks) {
+-    char line[32];
+-    snprintf(line, sizeof(line), "CATCHING UP %luH", (unsigned long)(g.catchup_ticks / 32768 / 3600));
+-    text_center(2, line, g.lcd_on, 1);
+-  }
+-  cl_audio();
++  keep_text();
++  if (!keep.late)
++    cl_audio();
+ 
+   /* The toy has no save button: keep the state on disk once a minute. */
+-  if (g.frames - g.last_save_frame >= 60 * FPS) {
++  if (g.frames - g.last_save_frame >= KEEP_EVERY) {
+     g.last_save_frame = g.frames;
+     cl_write_save();
+   }
+@@ -793,7 +786,7 @@
+     snprintf(g.save_path2, sizeof(g.save_path2), "%s/%s.link.pdzsav", dir, name);
+   else
+     snprintf(g.save_path2, sizeof(g.save_path2), "%s/%s.pdzsav", dir, name);
+-  if (read_file(g.save_path2, &save, &save_len)) {
++  if (keep_read(g.save_path2, &save, &save_len)) {
+     if (pdz_restore(g.pdz2, save, save_len, g.keep_time ? pdz_wall() : 0))
+       logf_(RETRO_LOG_INFO, "restored link partner save (%s)", g.save_path2);
+     else
+@@ -833,7 +826,7 @@
+   buf = (uint8_t *)malloc(n);
+   if (!buf) return;
+   pdz_save(g.pdz2, now, buf, n);
+-  write_file(g.save_path2, buf, n);
++  keep_write(g.save_path2, buf, n);
+   free(buf);
+   g.saved_revision2 = pdz_flash_revision(g.pdz2);
+ }
+@@ -919,11 +912,14 @@
+     pdz_set_jade_forest(g.pdz, strstr(lower, "jade") || strstr(lower, "forest"));
+   }
+ 
+-  if (read_file(g.save_path, &save, &save_len)) {
+-    if (pdz_restore(g.pdz, save, save_len, g.keep_time ? pdz_wall() : 0))
++  if (keep_read(g.save_path, &save, &save_len)) {
++    if (pdz_restore(g.pdz, save, save_len, g.keep_time ? pdz_wall() : 0)) {
++      keep_accept(0);
+       logf_(RETRO_LOG_INFO, "restored Paradise save (%s)", g.save_path);
++    }
+     free(save);
+   }
++  keep_read_done();
+   pdz_clock(g.pdz, pdz_wall());
+   g.saved_revision = pdz_flash_revision(g.pdz);
+   g.phase_pdz = PDZ_RUNNING;
+@@ -949,7 +945,7 @@
+     snprintf(g.model, sizeof(g.model), "My Lab Tamagotchi");
+   if (pdz_is_pix(g.pdz)) {
+     snprintf(g.model, sizeof(g.model), "Tamagotchi Pix (experimental)");
+-    osd("Tamagotchi Pix: experimental (no camera or touch yet)", 300);
++    osd(in_language("Tamagotchi Pix: experimental (no camera or touch yet)", "Tamagotchi Pix: experimental (ainda sem câmera nem toque)", "Tamagotchi Pix: experimental (aún sin cámara ni táctil)"), 300);
+   }
+   fill(0);
+ }
+@@ -966,7 +962,7 @@
+   if (!buf)
+     return;
+   pdz_save(g.pdz, now, buf, n);
+-  write_file(g.save_path, buf, n);
++  keep_write(g.save_path, buf, n);
+   free(buf);
+   g.saved_revision = pdz_flash_revision(g.pdz);
+ }
+@@ -1037,7 +1033,7 @@
+   g.search = pdz_key_search_start(data, len, cpu_count());
+   g.search_started = time(NULL);
+   g.phase_pdz = PDZ_KEY_SEARCH;
+-  osd("First boot: finding this Tamagotchi's device key (one time only)", 300);
++  osd(in_language("First boot: finding this Tamagotchi's device key (one time only)", "Primeira vez: procurando a chave deste Tamagotchi (só acontece uma vez)", "Primera vez: buscando la clave de este Tamagotchi (solo ocurre una vez)"), 300);
+   return 1;
+ }
+ 
+@@ -1050,8 +1046,8 @@
+   fill(rgb(0x18, 0x1C, 0x3A));
+   text_center(14, "TAMAGOTCHI", rgb(0xFF, 0x8C, 0xD8), 2);
+   text_center(32, "PARADISE", rgb(0x8C, 0xE0, 0xFF), 2);
+-  text_center(56, "FIRST BOOT:", 0xFFFF, 1);
+-  text_center(66, "FINDING DEVICE KEY", 0xFFFF, 1);
++  text_center(56, in_language("FIRST BOOT:", "PRIMEIRA VEZ:", "PRIMERA VEZ:"), 0xFFFF, 1);
++  text_center(66, in_language("FINDING DEVICE KEY", "PROCURANDO A CHAVE", "BUSCANDO LA CLAVE"), 0xFFFF, 1);
+   if (pct > 100)
+     pct = 100;
+   bar = (g.w - 20) * pct / 100;
+@@ -1060,7 +1056,7 @@
+       g.fb[y * g.w + x] = x - 10 < bar ? rgb(0xFF, 0x8C, 0xD8) : rgb(0x40, 0x44, 0x70);
+   snprintf(line, sizeof(line), "%u%%  %lds", pct, secs);
+   text_center(98, line, 0xFFFF, 1);
+-  text_center(112, "ONLY HAPPENS ONCE", rgb(0xA0, 0xA0, 0xC0), 1);
++  text_center(112, in_language("ONLY HAPPENS ONCE", "SO ACONTECE UMA VEZ", "SOLO OCURRE UNA VEZ"), rgb(0xA0, 0xA0, 0xC0), 1);
+ }
+ 
+ /* Wall clock for the running Paradise consoles. test/drive.c can move it
+@@ -1112,7 +1108,7 @@
+         }
+       }
+       logf_(RETRO_LOG_INFO, "device key %08x saved", (unsigned)key);
+-      osd("Device key found and saved", 180);
++      osd(in_language("Device key found and saved", "Chave encontrada e guardada", "Clave encontrada y guardada"), 180);
+       pdz_start(key, 1);
+     } else {
+       g.phase_pdz = PDZ_FAILED;
+@@ -1120,10 +1116,10 @@
+   }
+   if (g.phase_pdz == PDZ_FAILED) {
+     fill(rgb(0x30, 0, 0));
+-    text_center(40, "THIS DUMP", 0xFFFF, 1);
+-    text_center(52, "DID NOT BOOT", 0xFFFF, 1);
+-    text_center(72, "CHECK THAT IT IS A", 0xFFFF, 1);
+-    text_center(84, "FULL 16MB FLASH DUMP", 0xFFFF, 1);
++    text_center(40, in_language("THIS DUMP", "ESTE ARQUIVO", "ESTE ARCHIVO"), 0xFFFF, 1);
++    text_center(52, in_language("DID NOT BOOT", "NAO ABRIU", "NO ABRIO"), 0xFFFF, 1);
++    text_center(72, in_language("CHECK THAT IT IS A", "ELE PRECISA TER", "DEBE TENER"), 0xFFFF, 1);
++    text_center(84, in_language("FULL 16MB FLASH DUMP", "OS 16 MB COMPLETOS", "LOS 16 MB COMPLETOS"), 0xFFFF, 1);
+     return;
+   }
+ 
+@@ -1256,7 +1252,7 @@
+   memcpy(buf, TG_MAGIC_FILE, 8);
+   memcpy(buf + 8, &now, 8);
+   tg_state_save(buf + 16);
+-  write_file(g.save_path, buf, 16 + n);
++  keep_write(g.save_path, buf, 16 + n);
+   free(buf);
+ }
+ 
+@@ -1264,17 +1260,12 @@
+ {
+   uint8_t *buf = NULL;
+   size_t len = 0;
+-  uint64_t saved, now = (uint64_t)time(NULL);
+-  if (!read_file(g.save_path, &buf, &len))
++  uint64_t saved;
++  if (!keep_read(g.save_path, &buf, &len))
+     return;
+   if (len >= 16 && !memcmp(buf, TG_MAGIC_FILE, 8) && tg_state_load(buf + 16, len - 16)) {
+     memcpy(&saved, buf + 8, 8);
+-    if (g.keep_time && now > saved) {
+-      uint64_t away = now - saved;
+-      if (away > 7 * 24 * 3600)
+-        away = 7 * 24 * 3600;
+-      g.tg_catchup = away * (uint64_t)TG_FCPU;
+-    }
++    keep_accept(saved);
+     logf_(RETRO_LOG_INFO, "restored Tama-Go save (%s)", g.save_path);
+   }
+   free(buf);
+@@ -1313,13 +1304,11 @@
+   if (joy(RETRO_DEVICE_ID_JOYPAD_B) || joy(RETRO_DEVICE_ID_JOYPAD_DOWN)) mask |= 2;
+   if (joy(RETRO_DEVICE_ID_JOYPAD_A) || joy(RETRO_DEVICE_ID_JOYPAD_RIGHT)) mask |= 4;
+ 
+-  if (g.tg_catchup) {
+-    tg_set_buttons(0);
+-    g.tg_catchup -= tg_run_budget(g.tg_catchup, 12);
+-  }
+-  tg_set_buttons(mask);
+-  tg_run(TG_FCPU / FPS);
+-  {
++  if (!keep.late) {
++    tg_set_buttons(mask);
++    tg_run(keep_pace(TG_FCPU / FPS));
++  }
++  if (!keep.late) {
+     int16_t mono[AUDIO_FRAME];
+     tg_audio(mono, AUDIO_FRAME, AUDIO_RATE);
+     for (i = 0; i < AUDIO_FRAME; i++)
+@@ -1342,12 +1331,8 @@
+     int top = i < 5 ? 5 : TG_ICON_H + TG_LCD_H * TG_SCALE + 5;
+     text(cx - w / 2, top, name, icons[i] ? g.lcd_on : g.lcd_off, 1);
+   }
+-  if (g.tg_catchup) {
+-    char line[32];
+-    snprintf(line, sizeof(line), "CATCHING UP %luH", (unsigned long)(g.tg_catchup / TG_FCPU / 3600));
+-    text_center(TG_ICON_H + 2, line, g.lcd_on, 1);
+-  }
+-  if (g.frames - g.last_save_frame >= 60 * FPS) {
++  keep_text();
++  if (g.frames - g.last_save_frame >= KEEP_EVERY) {
+     g.last_save_frame = g.frames;
+     tg_write_save();
+   }
+@@ -1373,7 +1358,7 @@
+   memcpy(buf + 8, &now, 8);
+   cn_state_save(buf + 16);
+   cn_select(0);
+-  write_file(path, buf, 16 + n);
++  keep_write(path, buf, 16 + n);
+   free(buf);
+ }
+ 
+@@ -1389,12 +1374,14 @@
+   uint8_t *buf = NULL;
+   size_t len = 0;
+   uint64_t saved, now = (uint64_t)time(NULL);
+-  if (!read_file(path, &buf, &len))
++  if (!keep_read(path, &buf, &len))
+     return;
+   cn_select(which);
+   if (len >= 16 && !memcmp(buf, CN_MAGIC_FILE, 8) && cn_state_load(buf + 16, len - 16)) {
+     memcpy(&saved, buf + 8, 8);
+-    if (g.keep_time && now > saved) {
++    if (which == 0) {
++      keep_accept(saved);
++    } else if (g.keep_time && now > saved) {
+       uint64_t away = now - saved;
+       if (away > 7 * 24 * 3600)
+         away = 7 * 24 * 3600;
+@@ -1501,12 +1488,8 @@
+     g.prev_select = sel;
+   }
+ 
+-  if (g.cn_catchup || g.cn_catchup2) {
++  if (g.cn_catchup || g.cn_catchup2 || keep.arrived) {
+     /* time away runs unlinked, each console on its own */
+-    if (g.cn_catchup) {
+-      cn_set_buttons(0);
+-      g.cn_catchup -= cn_run_budget(g.cn_catchup, 12);
+-    }
+     if (g.cn_catchup2) {
+       cn_select(1);
+       cn_set_buttons(0);
+@@ -1517,8 +1500,10 @@
+       cn_link_start();
+   }
+   if (!g.cn_linked) {
+-    cn_set_buttons(mask);
+-    cn_run(CN_FCPU / FPS);
++    if (!keep.late) {
++      cn_set_buttons(mask);
++      cn_run(keep_pace(CN_FCPU / FPS));
++    }
+   } else if (!g.cn_catchup && !g.cn_catchup2) {
+     cn_select(0);
+     cn_set_buttons(g.focus == 0 ? mask : 0);
+@@ -1558,13 +1543,8 @@
+       for (x = 0; x < CN_LCD_W * CN_SCALE; x++)
+         g.fb[y * g.w + (g.focus ? x2 : CN_PAD) + x] = on;
+   }
+-  if (g.cn_catchup || g.cn_catchup2) {
+-    char line[32];
+-    uint64_t c = g.cn_catchup > g.cn_catchup2 ? g.cn_catchup : g.cn_catchup2;
+-    snprintf(line, sizeof(line), "CATCHING UP %luH", (unsigned long)(c / CN_FCPU / 3600));
+-    text_center(1, line, g.lcd_on, 1);
+-  }
+-  if (g.frames - g.last_save_frame >= 60 * FPS) {
++  keep_text();
++  if (g.frames - g.last_save_frame >= KEEP_EVERY) {
+     g.last_save_frame = g.frames;
+     cn_write_save();
+   }
+@@ -1603,7 +1583,7 @@
+   buf = (uint8_t *)malloc(n);
+   if (buf) {
+     co_save(buf);
+-    write_file(path, buf, n);
++    keep_write(path, buf, n);
+     free(buf);
+   }
+   co_select(0);
+@@ -1621,9 +1601,11 @@
+   uint8_t *buf = NULL;
+   size_t blen = 0;
+   co_select(which);
+-  if (read_file(path, &buf, &blen)) {
++  if (keep_read(path, &buf, &blen)) {
+     if (co_load_save(buf, blen)) {
+       co_reset();
++      if (which == 0)
++        keep_accept(0);
+       logf_(RETRO_LOG_INFO, "restored colour Tamagotchi save (%s)", path);
+     }
+     free(buf);
+@@ -1764,8 +1746,8 @@
+     co_select(0);
+   }
+   if (co_catching_up())
+-    text_center(2, "CATCHING UP", 0xFFFF, 1);
+-  if (g.frames - g.last_save_frame >= 60 * FPS) {
++    text_center(2, in_language("CATCHING UP", "ATUALIZANDO", "ACTUALIZANDO"), 0xFFFF, 1);
++  if (g.frames - g.last_save_frame >= KEEP_EVERY) {
+     g.last_save_frame = g.frames;
+     co_write_save();
+   }
+@@ -1783,7 +1765,7 @@
+   n = mt_save_size();
+   if (n > 20 + 8 + 256 && (buf = (uint8_t *)malloc(n)) != NULL) {
+     mt_save(buf);
+-    write_file(path, buf, n);
++    keep_write(path, buf, n);
+     free(buf);
+   }
+   mt_select(0);
+@@ -1801,9 +1783,11 @@
+   uint8_t *buf = NULL;
+   size_t blen = 0;
+   mt_select(which);
+-  if (read_file(path, &buf, &blen)) {
++  if (keep_read(path, &buf, &blen)) {
+     if (mt_load_save(buf, blen)) {
+       mt_reset();
++      if (which == 0)
++        keep_accept(0);
+       logf_(RETRO_LOG_INFO, "restored Meets/On save (%s)", path);
+     }
+     free(buf);
+@@ -1963,7 +1947,7 @@
+   buf = (uint8_t *)malloc(n);
+   if (buf) {
+     sm_save(buf);
+-    write_file(path, buf, n);
++    keep_write(path, buf, n);
+     free(buf);
+   }
+   sm_select(0);
+@@ -1981,9 +1965,11 @@
+   uint8_t *buf = NULL;
+   size_t blen = 0;
+   sm_select(which);
+-  if (read_file(path, &buf, &blen)) {
++  if (keep_read(path, &buf, &blen)) {
+     if (sm_load_save(buf, blen)) {
+       sm_reset();
++      if (which == 0)
++        keep_accept(0);
+       logf_(RETRO_LOG_INFO, "restored Smart save (%s)", path);
+     }
+     free(buf);
+@@ -2058,7 +2044,7 @@
+   g.h = SM_LCD_H;
+   make_save_path("smsav");
+   if (!sm_boot_ok())
+-    osd("This Smart dump looks damaged: its boot checksum doesn't match, so it may not start", 600);
++    osd(in_language("This Smart dump looks damaged: its boot checksum doesn't match, so it may not start", "Este arquivo do Smart parece danificado e pode não abrir", "Este archivo del Smart parece dañado y puede no abrir"), 600);
+   sm_read_save_slot(0, g.save_path);
+   g.sm_linked = 0;
+   if (g.link_opt)
+@@ -2376,6 +2362,61 @@
+   return g.pdz && !g.pdz2 ? pdz_link_take(g.pdz, out, cap) : 0;
+ }
+ 
++/* What lume_keep.h asks of the running model. */
++static void model_write(void)
++{
++  if (g.be == BE_CLASSIC)
++    cl_write_save();
++  else if (g.be == BE_TAMAGO)
++    tg_write_save();
++  else if (g.be == BE_CONN)
++    cn_write_save_slot(0, g.save_path);
++}
++
++static void model_read(void)
++{
++  if (g.be == BE_CLASSIC)
++    cl_read_save();
++  else if (g.be == BE_TAMAGO)
++    tg_read_save();
++  else if (g.be == BE_CONN)
++    cn_read_save();
++}
++
++/* A piece of the time away, in silence and without buttons. */
++static void model_catch_up(int64_t us)
++{
++  int64_t from = now_us();
++  uint32_t second, n, done;
++  uint64_t *left = owed(&second);
++  if (g.be == BE_CLASSIC) {
++    hw_set_button(BTN_LEFT, 0);
++    hw_set_button(BTN_MIDDLE, 0);
++    hw_set_button(BTN_RIGHT, 0);
++    cpu_catch_up(1);
++  } else if (g.be == BE_TAMAGO) {
++    tg_set_buttons(0);
++  } else {
++    cn_set_buttons(0);
++  }
++  while (*left && now_us() - from < us) {
++    n = g.be == BE_CLASSIC ? 8192 : second / 32;
++    if (n > *left)
++      n = (uint32_t)*left;
++    done = n;
++    if (g.be == BE_CLASSIC)
++      done = cpu_run_for(n);
++    else if (g.be == BE_TAMAGO)
++      tg_run(n);
++    else
++      cn_run(n);
++    /* no time went by: the program stopped on something it cannot run */
++    *left -= !done || done > *left ? *left : done;
++  }
++  if (g.be == BE_CLASSIC)
++    cpu_catch_up(0);
++}
++
+ void retro_init(void)
+ {
+   struct retro_log_callback logging;
+@@ -2459,12 +2500,16 @@
+     }
+   }
+ 
++  keep_begin(data, len);
++  keep_alone();
+   if (cl_load(data, len) || tgo_load(data, len) || cn_load(data, len) || colour_load(data, len) || meets_load(data, len) || smart_load(data, len) || pdz_load(data, len)) {
+     char msg[96];
+     snprintf(msg, sizeof(msg), "%s", g.model);
+     logf_(RETRO_LOG_INFO, "loaded %s (%u bytes)", g.model, (unsigned)len);
+-    if (g.be != BE_PARADISE)
++    if (g.be != BE_PARADISE) {
+       osd(msg, 180);
++      keep_read_done();
++    }
+     free(owned);
+     return true;
+   }
+@@ -2524,6 +2569,7 @@
+     }
+     free(g.dump);
+   }
++  keep_written();
+   g.pdz2 = NULL;
+   g.search = NULL;
+   g.pdz = NULL;
+@@ -2538,6 +2584,7 @@
+     read_options();
+   input_poll_cb();
+   memset(g.audio, 0, sizeof(g.audio));
++  keep_frame();
+ 
+   if (g.be == BE_CLASSIC)
+     cl_frame();
+@@ -2593,7 +2640,7 @@
+ unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
+ 
+ /* Save states: classic models only (Paradise keeps its own flash save). */
+-size_t retro_serialize_size(void)
++static size_t model_state_size(void)
+ {
+   if (g.be == BE_CLASSIC)
+     return 8 + cl_state_size();
+@@ -2610,63 +2657,100 @@
+   return 0;
+ }
+ 
+-bool retro_serialize(void *data, size_t size)
+-{
+-  if (g.be == BE_SMART && size >= retro_serialize_size()) {
++static bool model_serialize(void *data, size_t size)
++{
++  if (g.be == BE_SMART && size >= model_state_size()) {
+     memcpy(data, "TAMASM01", 8);
+     sm_state_save((uint8_t *)data + 8);
+     return true;
+   }
+-  if (g.be == BE_MEETS && size >= retro_serialize_size()) {
++  if (g.be == BE_MEETS && size >= model_state_size()) {
+     memcpy(data, "TAMAMT01", 8);
+     mt_state_save((uint8_t *)data + 8);
+     return true;
+   }
+-  if (g.be == BE_COLOUR && size >= retro_serialize_size()) {
++  if (g.be == BE_COLOUR && size >= model_state_size()) {
+     memcpy(data, "TAMACO01", 8);
+     co_state_save((uint8_t *)data + 8);
+     return true;
+   }
+-  if (g.be == BE_CONN && size >= retro_serialize_size()) {
++  if (g.be == BE_CONN && size >= model_state_size()) {
+     memcpy(data, CN_MAGIC_FILE, 8);
+     cn_state_save((uint8_t *)data + 8);
+     return true;
+   }
+-  if (g.be == BE_TAMAGO && size >= retro_serialize_size()) {
++  if (g.be == BE_TAMAGO && size >= model_state_size()) {
+     memcpy(data, TG_MAGIC_FILE, 8);
+     tg_state_save((uint8_t *)data + 8);
+     return true;
+   }
+-  if (g.be != BE_CLASSIC || size < retro_serialize_size())
++  if (g.be != BE_CLASSIC || size < model_state_size())
+     return false;
+   memcpy(data, CL_MAGIC, 8);
+   cl_state_save((uint8_t *)data + 8);
+   return true;
+ }
+ 
+-bool retro_unserialize(const void *data, size_t size)
++static bool model_unserialize(const void *data, size_t size)
+ {
+   if (g.be == BE_SMART)
+-    return size >= retro_serialize_size() && !memcmp(data, "TAMASM01", 8)
++    return size >= model_state_size() && !memcmp(data, "TAMASM01", 8)
+         && sm_state_load((const uint8_t *)data + 8, size - 8);
+   if (g.be == BE_MEETS)
+-    return size >= retro_serialize_size() && !memcmp(data, "TAMAMT01", 8)
++    return size >= model_state_size() && !memcmp(data, "TAMAMT01", 8)
+         && mt_state_load((const uint8_t *)data + 8, size - 8);
+   if (g.be == BE_COLOUR)
+     return size > 8 && !memcmp(data, "TAMACO01", 8) /* older, shorter states load too */
+         && co_state_load((const uint8_t *)data + 8, size - 8);
+   if (g.be == BE_CONN)
+-    return size >= retro_serialize_size() && !memcmp(data, CN_MAGIC_FILE, 8)
++    return size >= model_state_size() && !memcmp(data, CN_MAGIC_FILE, 8)
+         && cn_state_load((const uint8_t *)data + 8, size - 8);
+   if (g.be == BE_TAMAGO)
+-    return size >= retro_serialize_size() && !memcmp(data, TG_MAGIC_FILE, 8)
++    return size >= model_state_size() && !memcmp(data, TG_MAGIC_FILE, 8)
+         && tg_state_load((const uint8_t *)data + 8, size - 8);
+-  if (g.be != BE_CLASSIC || size < retro_serialize_size() || memcmp(data, CL_MAGIC, 8))
++  if (g.be != BE_CLASSIC || size < model_state_size() || memcmp(data, CL_MAGIC, 8))
+     return false;
+   cl_state_load((const uint8_t *)data + 8);
+   return true;
+ }
+ 
++/* At the end of the state: how far the pet had lived. */
++#define STAMP "LUMELIVE"
++#define STAMP_SIZE 16
++
++size_t retro_serialize_size(void)
++{
++  size_t n = model_state_size();
++  return n ? n + STAMP_SIZE : 0;
++}
++
++bool retro_serialize(void *data, size_t size)
++{
++  size_t n = model_state_size();
++  int64_t to = lived_to();
++  if (!n || size < n + STAMP_SIZE || !model_serialize(data, n))
++    return false;
++  memcpy((uint8_t *)data + n, STAMP, 8);
++  memcpy((uint8_t *)data + n + 8, &to, 8);
++  return true;
++}
++
++bool retro_unserialize(const void *data, size_t size)
++{
++  size_t n = model_state_size();
++  int64_t to;
++  if (n && size >= n + STAMP_SIZE && !memcmp((const uint8_t *)data + n, STAMP, 8)) {
++    memcpy(&to, (const uint8_t *)data + n + 8, 8);
++    if (keep_has_it(to))
++      return true;
++    size = n;
++  }
++  if (!model_unserialize(data, size))
++    return false;
++  keep_state_loaded();
++  return true;
++}
++
+ void *retro_get_memory_data(unsigned id)
+ {
+   if (g.be == BE_CLASSIC && id == RETRO_MEMORY_SYSTEM_RAM)
+--- /dev/null
++++ b/src/lume_keep.h
+@@ -0,0 +1,564 @@
++/*
++ * Lume: the pet is kept, and lives by the clock of the console.
++ *
++ * Part of core.c (it is included there, after its helpers). Every model writes its save through
++ * keep_write() and reads it through keep_read(). The file is the one of upstream with a trailer:
++ * whose clock it was, and a checksum. It is written by a thread, on the side, and takes the place
++ * of the old one only when it is whole on the card.
++ *
++ * The models that have no clock of their own (the classic ones, the Tama-Go and the Connection)
++ * live the time that went by with the game closed or paused, at full speed, when the player is
++ * back. The others read the console's clock themselves.
++ *
++ * The system also does it ahead, with the player in the menu (lume_pet_live.c, retro_tama_live()):
++ * then there is nothing left to wait for when the game opens.
++ */
++#ifndef LUME_KEEP_H
++#define LUME_KEEP_H
++
++#include <fcntl.h>
++#include <pthread.h>
++#include <signal.h>
++#include <stddef.h>
++#include <sys/file.h>
++
++#define KEEP_MAGIC    "LUMEKEEP"
++#define KEEP_VERSION  1
++#define KEEP_EVERY    (30 * FPS)
++
++typedef struct {
++  char magic[8];
++  uint32_t version;
++  uint32_t rom;       /* CRC of the program */
++  int64_t pet_time;   /* the real time the pet has lived to, "owed" included */
++  int64_t clock;      /* what the console's clock said then */
++  uint64_t owed;      /* seconds of it still to live */
++  int64_t played;     /* how far it had lived when the player left it */
++  uint32_t mark;      /* who had set the clock (CRC of the mark), 0: nobody */
++  uint32_t known;     /* pet_time comes from a clock that somebody had set */
++  uint32_t stopped;   /* the option: its time stands still with the game closed */
++  uint32_t crc;       /* of the save and of all the above */
++} keep_t;
++
++/* Of an absence longer than two days, one whole day and the rest of the last one are lived: the
++ * hour on its screen is right, and nobody took care of it for longer than it can stand.
++ *
++ * The consoles lose the time when the battery runs out, and go on from the last one they wrote
++ * down, until Wi-Fi, a PC or the player sets it. So the clock is only trusted for how far it
++ * moved, unless it goes back or somebody set it: then what counts is the pet's own time. The
++ * system leaves a mark, a file, each time somebody sets the clock. */
++#define DAY           86400
++#define CATCH_UP_FROM 5          /* s: less is a slow frame, not a pause */
++#define CATCH_UP_US   12000      /* of each frame */
++#define OPENING_US    40000000   /* at most, before the first frame; the rest with the game open */
++#define OPENING_LOOK  200000     /* us: how fast this console goes is known after it */
++#define CLOCK_SANE    1767225600 /* 2026-01-01: before it the console has no time at all */
++#define CLOCK_WAIT    (4 * FPS)  /* the mark comes a little after the time */
++#define CLOCK_WRONG   3600       /* s: an absence this long can be taken back */
++#define CLOCK_MARK    "/storage/system/clock-set"
++#define BEFORE        ".before"  /* the pet before the last long absence */
++#define LIVE_FROM     300        /* s: less is lived when the game opens, at once */
++#define LIVE_LOCK     "/run/user/1000/lume/pet.lock"
++
++static struct {
++  uint32_t rom;
++  const char *suffix;     /* of the file that is written or read now */
++  int pending;            /* a save was read, and no model has taken it yet */
++  int has_trailer;
++  keep_t trailer;         /* of that save */
++
++  int running;            /* the first frame has run */
++  int late;               /* this frame: the pet is still catching up */
++  int arrived;            /* this frame: it has just caught up */
++  int live;               /* no player: the system runs it ahead */
++  int lived;              /* and it did live something */
++  int64_t played;
++  int64_t clock_last;     /* the console's clock in the last frame, or in the save */
++  int64_t pet_time;
++  uint32_t mark;
++  int known;
++  unsigned wait;          /* frames since the clock jumped; 0: it did not */
++  int slow;               /* ticks that the frames of a slower screen leave behind */
++
++  pthread_t thread;
++  int writing;
++} keep;
++
++typedef struct {
++  char path[1100];
++  size_t len;
++  uint8_t data[];
++} keep_job_t;
++
++/* core.c */
++static void model_write(void);
++static void model_read(void);
++static void model_catch_up(int64_t us);
++
++/* How much the running model still has to live; NULL: it follows the clock by itself. */
++static uint64_t *owed(uint32_t *second)
++{
++  switch (g.be) {
++  case BE_CLASSIC: *second = 32768; return &g.catchup_ticks;
++  case BE_TAMAGO: *second = TG_FCPU; return &g.tg_catchup;
++  case BE_CONN: *second = CN_FCPU; return &g.cn_catchup;
++  default: *second = 1; return NULL;
++  }
++}
++
++static int64_t now_us(void)
++{
++  struct timespec t;
++  clock_gettime(CLOCK_MONOTONIC, &t);
++  return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
++}
++
++/* The real time the pet has lived to. */
++static int64_t lived_to(void)
++{
++  uint32_t second;
++  uint64_t *left = owed(&second);
++  return keep.pet_time - (left ? (int64_t)(*left / second) : 0);
++}
++
++/* ---- the files ---- */
++
++static uint32_t crc32_more(uint32_t c, const uint8_t *d, size_t n)
++{
++  static uint32_t table[256];
++  uint32_t v;
++  int i, k;
++  if (!table[1])
++    for (i = 255; i >= 0; i--) {
++      for (v = (uint32_t)i, k = 0; k < 8; k++)
++        v = (v & 1) ? (v >> 1) ^ 0xEDB88320u : v >> 1;
++      table[i] = v;
++    }
++  while (n--)
++    c = (c >> 8) ^ table[(c ^ *d++) & 0xFF];
++  return c;
++}
++
++static uint32_t crc32_of(const void *d, size_t n)
++{
++  return ~crc32_more(~0u, (const uint8_t *)d, n);
++}
++
++/* The old file is there until the new one is whole on the card. */
++static int put_file(const char *path, const void *data, size_t len)
++{
++  char tmp[1200];
++  FILE *f;
++  int ok;
++  snprintf(tmp, sizeof(tmp), "%s.tmp", path);
++  f = fopen(tmp, "wb");
++  if (!f)
++    return 0;
++  ok = fwrite(data, 1, len, f) == len && !fflush(f) && !fsync(fileno(f));
++  ok = !fclose(f) && ok;
++  if (!ok || rename(tmp, path)) {
++    remove(tmp);
++    return 0;
++  }
++  return 1;
++}
++
++static void *write_job(void *arg)
++{
++  keep_job_t *job = (keep_job_t *)arg;
++  if (!put_file(job->path, job->data, job->len))
++    fprintf(stderr, "[tamagotchi] keep: the save could not be written\n");
++  free(job);
++  return NULL;
++}
++
++static void keep_written(void)
++{
++  if (keep.writing)
++    pthread_join(keep.thread, NULL);
++  keep.writing = 0;
++}
++
++static int keep_write(const char *path, const void *data, size_t len)
++{
++  keep_job_t *job = (keep_job_t *)malloc(sizeof(*job) + len + sizeof(keep_t));
++  uint32_t second;
++  uint64_t *left = owed(&second);
++  keep_t t;
++  if (!job)
++    return 0;
++  if (keep.live && !keep.lived && !*keep.suffix) {
++    free(job); /* nothing happened: the card is left alone */
++    return 1;
++  }
++  memset(&t, 0, sizeof(t));
++  memcpy(t.magic, KEEP_MAGIC, 8);
++  t.version = KEEP_VERSION;
++  t.rom = keep.rom;
++  t.pet_time = keep.pet_time;
++  t.clock = keep.clock_last;
++  t.owed = left ? *left / second : 0;
++  t.played = keep.live ? keep.played : lived_to();
++  t.stopped = !g.keep_time;
++  t.mark = keep.mark;
++  t.known = (uint32_t)keep.known;
++  snprintf(job->path, sizeof(job->path), "%s%s", path, keep.suffix);
++  memcpy(job->data, data, len);
++  t.crc = ~crc32_more(crc32_more(~0u, job->data, len), (const uint8_t *)&t, offsetof(keep_t, crc));
++  memcpy(job->data + len, &t, sizeof(t));
++  job->len = len + sizeof(t);
++  keep_written();
++  if (pthread_create(&keep.thread, NULL, write_job, job))
++    write_job(job);
++  else
++    keep.writing = 1;
++  return 1;
++}
++
++/* A save that no model takes stays on the card, under another name. */
++static void keep_aside(const char *path)
++{
++  char other[1200];
++  int i;
++  for (i = 1; i <= 9; i++) {
++    snprintf(other, sizeof(other), "%s.damaged%d", path, i);
++    if (access(other, F_OK) || i == 9)
++      break;
++  }
++  if (!rename(path, other))
++    fprintf(stderr, "[tamagotchi] keep: the save is damaged or of another program: put aside, a new pet\n");
++}
++
++/* The save without its trailer. A file without one, of the core as upstream has it, is taken too. */
++static int keep_read(const char *path, uint8_t **out, size_t *len)
++{
++  char name[1100];
++  int main_one = !strcmp(path, g.save_path);
++  keep_t t;
++  snprintf(name, sizeof(name), "%s%s", path, keep.suffix);
++  keep_written();
++  if (!read_file(name, out, len))
++    return 0;
++  if (main_one) {
++    keep.pending = 1;
++    keep.has_trailer = 0;
++  }
++  if (*len <= sizeof(t))
++    return 1;
++  memcpy(&t, *out + *len - sizeof(t), sizeof(t));
++  if (memcmp(t.magic, KEEP_MAGIC, 8))
++    return 1;
++  *len -= sizeof(t);
++  if (t.version != KEEP_VERSION || t.rom != keep.rom
++      || t.crc != ~crc32_more(crc32_more(~0u, *out, *len), (const uint8_t *)&t, offsetof(keep_t, crc))) {
++    if (main_one || t.rom == keep.rom) {
++      free(*out);
++      *out = NULL;
++      return 0;
++    }
++    return 1; /* the partner of a link has a program of its own */
++  }
++  if (main_one) {
++    keep.has_trailer = 1;
++    keep.trailer = t;
++  }
++  return 1;
++}
++
++/* ---- the clock ---- */
++
++static uint32_t mark_read(void)
++{
++  const char *path = getenv("LUME_CLOCK_MARK");
++  char text[128];
++  size_t n;
++  FILE *f = fopen(path ? path : CLOCK_MARK, "r");
++  if (!f)
++    return 0;
++  n = fread(text, 1, sizeof(text), f);
++  fclose(f);
++  return n ? crc32_of(text, n) | 1 : 0;
++}
++
++static void keep_begin(const void *rom, size_t len)
++{
++  memset(&keep, 0, sizeof(keep));
++  keep.suffix = "";
++  keep.rom = crc32_of(rom, len);
++  keep.clock_last = keep.pet_time = (int64_t)time(NULL);
++  keep.mark = mark_read();
++  keep.known = keep.mark != 0;
++  keep.live = getenv("LUME_PET_LIVE") != NULL;
++}
++
++/* The model took the save: from here on the pet's time is the one of the save. `saved` is the time
++ * in the file of upstream, for one without the trailer (0: it has none). */
++static void keep_accept(uint64_t saved)
++{
++  uint32_t second;
++  uint64_t *left = owed(&second);
++  keep.pending = 0;
++  if (keep.has_trailer) {
++    keep.pet_time = keep.trailer.pet_time;
++    keep.clock_last = keep.trailer.clock;
++    keep.mark = keep.trailer.mark;
++    keep.known = keep.trailer.known != 0;
++    keep.played = keep.trailer.played;
++    if (keep.live)
++      g.keep_time = !keep.trailer.stopped;
++    if (left)
++      *left = !g.keep_time ? 0 : (keep.trailer.owed < 3 * DAY ? keep.trailer.owed : 3 * DAY) * second;
++  } else if (saved) {
++    keep.pet_time = keep.clock_last = (int64_t)saved;
++  }
++  fprintf(stderr, "[tamagotchi] keep: the pet is back from the save\n");
++}
++
++/* After the save was read: one that no model took is not lost. */
++static void keep_read_done(void)
++{
++  if (keep.pending)
++    keep_aside(g.save_path);
++  keep.pending = 0;
++}
++
++/* The system may be running this pet ahead: it is asked to leave, and saves first. */
++static void keep_alone(void)
++{
++  const char *path = getenv("LUME_PET_LOCK");
++  char text[32] = "";
++  struct timespec nap = { 0, 5000000 };
++  int fd, i, pid;
++  if (keep.live)
++    return;
++  fd = open(path ? path : LIVE_LOCK, O_RDONLY | O_CLOEXEC);
++  if (fd < 0)
++    return;
++  for (i = 0; flock(fd, LOCK_EX | LOCK_NB) && i < 1200; i++) {
++    if (i == 0 || i == 800) { /* 4 s later it is stuck; the file on the card is whole all the same */
++      if (pread(fd, text, sizeof(text) - 1, 0) > 0 && (pid = atoi(text)) > 1)
++        kill(pid, i ? SIGKILL : SIGTERM);
++    }
++    nanosleep(&nap, NULL);
++  }
++  close(fd);
++}
++
++/* The pet was alone for that long. */
++static void clock_away(int64_t gap)
++{
++  uint32_t second;
++  uint64_t *left = owed(&second);
++  if (!g.keep_time || gap < CATCH_UP_FROM)
++    return;
++  if (gap >= CLOCK_WRONG) {
++    keep.suffix = BEFORE;
++    model_write();
++    keep.suffix = "";
++  }
++  gap += (int64_t)(*left / second);
++  if (gap >= 2 * DAY)
++    gap = DAY + gap % DAY;
++  *left = (uint64_t)gap * second;
++  fprintf(stderr, "[tamagotchi] clock: %u s to catch up\n", (unsigned)gap);
++}
++
++/* The time that made the pet live a long absence was wrong: that did not happen. */
++static void clock_take_back(int64_t now)
++{
++  char name[1100];
++  uint8_t *buf = NULL;
++  size_t len = 0;
++  int ok;
++  if (keep.pet_time - now < CLOCK_WRONG)
++    return;
++  keep.suffix = BEFORE;
++  ok = keep_read(g.save_path, &buf, &len) && keep.has_trailer
++      && keep.trailer.pet_time < keep.pet_time - CLOCK_WRONG;
++  free(buf);
++  if (ok) {
++    model_read();
++    fprintf(stderr, "[tamagotchi] clock: it was wrong: the pet is back to before it\n");
++    snprintf(name, sizeof(name), "%s%s", g.save_path, BEFORE);
++    remove(name);
++  }
++  keep.suffix = "";
++  keep.pending = 0;
++}
++
++/* Each frame: how long the pet stood still while the console's clock went on. */
++static void clock_look(int start)
++{
++  int64_t now = (int64_t)time(NULL), moved = now - keep.clock_last;
++  uint32_t mark;
++  int set;
++
++  if (!start && !keep.wait && moved >= 0 && moved < CATCH_UP_FROM) {
++    keep.clock_last = now;
++    keep.pet_time += moved;
++    if (keep.late) {
++      uint32_t second;
++      uint64_t *left = owed(&second);
++      *left += (uint64_t)moved * second; /* it does not live its present meanwhile */
++    } else {
++      keep.slow += (int)moved * 32768;
++    }
++    if (keep.slow > 10 * 32768)
++      keep.slow = 10 * 32768;
++    return;
++  }
++  /* a jump: who made it is known a little later, and the game goes on meanwhile */
++  if (!start && ++keep.wait < CLOCK_WAIT)
++    return;
++  moved -= keep.wait / FPS;
++  keep.pet_time += keep.wait / FPS;
++  keep.wait = 0;
++  keep.slow = 0;
++  mark = mark_read();
++  set = mark && mark != keep.mark;
++
++  if (set && keep.known) {
++    clock_take_back(now);
++    clock_away(now - keep.pet_time);
++    keep.pet_time = now;
++  } else if (set) {
++    /* the first time that somebody sets it: how long the pet was alone before is not known */
++    fprintf(stderr, "[tamagotchi] clock: set for the first time\n");
++    keep.pet_time = now;
++  } else if (moved >= 0 && keep.clock_last >= CLOCK_SANE) {
++    clock_away(moved);
++    keep.pet_time += moved;
++  } else if (moved < 0) {
++    fprintf(stderr, "[tamagotchi] clock: the console lost the time: the pet goes on from where it was\n");
++  }
++  if (mark) {
++    keep.mark = mark;
++    keep.known = 1;
++  }
++  keep.clock_last = now;
++}
++
++static void clock_catch_up(int64_t us)
++{
++  uint32_t second;
++  uint64_t *left = owed(&second);
++  model_catch_up(us);
++  if (!*left)
++    fprintf(stderr, "[tamagotchi] clock: the pet is on time\n");
++}
++
++/* The absence before the game was opened is lived before its first frame, under the opening screen
++ * of the system: it shows the step while the file of LUME_LOAD_AWAY says how long it takes, in
++ * hundredths of a second. */
++static void clock_opening(void)
++{
++  const char *path = getenv("LUME_LOAD_AWAY");
++  int64_t from = now_us(), took;
++  uint32_t second;
++  uint64_t *left = owed(&second), all = *left;
++  FILE *f;
++
++  clock_catch_up(OPENING_LOOK);
++  if (*left && path && (f = fopen(path, "w")) != NULL) {
++    took = now_us() - from;
++    fprintf(f, "%u\n", (unsigned)((double)took / 10000 * (double)*left / (double)(all - *left + 1)) + 1);
++    fclose(f);
++  }
++  if (*left)
++    clock_catch_up(OPENING_US);
++  fprintf(stderr, "[tamagotchi] clock: %u ms before the first frame\n", (unsigned)((now_us() - from) / 1000));
++}
++
++/* Before each frame of the model. */
++static void keep_frame(void)
++{
++  uint32_t second;
++  uint64_t *left = owed(&second);
++  int start = !keep.running;
++  keep.running = 1;
++  keep.arrived = 0;
++  if (!left)
++    return;
++  clock_look(start);
++  keep.arrived = *left != 0;
++  if (start && *left)
++    clock_opening();
++  else if (*left)
++    clock_catch_up(CATCH_UP_US);
++  keep.late = *left != 0;
++  keep.arrived = keep.arrived && !keep.late;
++}
++
++/* What the model runs in a frame. The screens of the consoles are a little slower than 60 Hz: the
++ * pet does not fall behind the clock for that. */
++static uint32_t keep_pace(uint32_t base)
++{
++  int more;
++  if (!g.keep_time)
++    return base;
++  keep.slow -= 32768 / FPS;
++  if (keep.slow < -32768)
++    keep.slow = -32768;
++  if (keep.slow <= 32768)
++    return base;
++  more = keep.slow - 32768 < 64 ? keep.slow - 32768 : 64;
++  keep.slow -= more;
++  return base + (uint32_t)((uint64_t)base * (uint32_t)more / (32768 / FPS));
++}
++
++/* No player: the time away is lived for that long, in the background. Returns the seconds left. */
++RETRO_API int64_t retro_tama_live(int64_t us)
++{
++  uint32_t second;
++  uint64_t *left = owed(&second), before;
++  if (!left || !keep.live || !keep.has_trailer)
++    return 0;
++  if (!keep.running) {
++    keep.running = 1;
++    clock_look(1);
++    if (*left / second < LIVE_FROM)
++      *left = 0;
++  }
++  if (!*left)
++    return 0;
++  before = *left;
++  keep.lived = 1;
++  model_catch_up(us);
++  if (*left >= before)
++    *left = 0; /* its program is stopped */
++  return *left ? (int64_t)(*left / second) + 1 : 0;
++}
++
++/* A save state before the first frame. The one made when the player left is the pet of the save,
++ * and the save may have gone on since: that one stays. */
++static int keep_has_it(int64_t stamp)
++{
++  uint32_t second;
++  return owed(&second) && !keep.running && keep.has_trailer && stamp >= keep.played - 2 && stamp <= lived_to() + 2;
++}
++
++/* A state was loaded: with the game open it is what the player wants, as it is. */
++static void keep_state_loaded(void)
++{
++  uint32_t second;
++  uint64_t *left = owed(&second);
++  if (left && keep.running)
++    *left = 0;
++  keep.slow = 0;
++}
++
++/* What is left of a long absence, while the buttons do nothing. */
++static void keep_text(void)
++{
++  uint32_t second;
++  uint64_t *left = owed(&second);
++  unsigned hours;
++  char line[32];
++  if (!left || *left / second < 3600)
++    return;
++  hours = (unsigned)(*left / second / 3600);
++  snprintf(line, sizeof(line), "%s %uH", in_language("TIME AWAY", "TEMPO FORA", "TIEMPO FUERA"), hours);
++  text_center(2, line, g.lcd_on, 1);
++}
++
++#endif

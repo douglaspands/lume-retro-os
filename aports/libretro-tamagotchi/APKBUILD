@@ -24,7 +24,9 @@ source="$pkgname-$_commit.tar.gz::https://github.com/TryTheSauceBoss/tamagotchi-
 	https://static.crates.io/crates/quote/quote-1.0.47.crate
 	https://static.crates.io/crates/proc-macro2/proc-macro2-1.0.107.crate
 	https://static.crates.io/crates/unicode-ident/unicode-ident-1.0.27.crate
-	0001-lume-zip-bounds.patch"
+	0001-lume-zip-bounds.patch
+	0002-lume-keep-the-pet.patch
+	0003-lume-speed.patch"
 builddir="$srcdir/tamagotchi-libretro-$_commit"
 options="!check"
 
@@ -40,12 +42,23 @@ prepare() {
 		> "$builddir"/paradise/.cargo/config.toml
 }
 
+# the CPU of each console, as in the _lume builds of the other cores
+case "$CARCH" in
+armv7) _cpu="-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard" _rust=cortex-a7 ;;
+aarch64) _cpu="-mcpu=cortex-a35" _rust=cortex-a35 ;;
+*) _cpu= _rust= ;;
+esac
+
 build() {
+	export CFLAGS="$CFLAGS $_cpu"
+	[ -z "$_rust" ] || export RUSTFLAGS="$RUSTFLAGS -C target-cpu=$_rust"
 	make
+	${CC:-cc} $CFLAGS -O2 -Wall -Iinclude -o lume-pet-live "$startdir"/lume_pet_live.c -ldl
 }
 
 package() {
 	install -Dm755 tamagotchi_libretro.so "$pkgdir"/usr/lib/libretro/tamagotchi_libretro.so
+	install -Dm755 lume-pet-live "$pkgdir"/usr/libexec/lume/lume-pet-live
 }
 sha512sums="
 cd11cf0505d129bb01093f04812d5093ea50a511a6e794643e0abb441f2f40efc1e561b70016ef41447fc30d5c079b118a53ce3b5ca1d7b015714849a80893bf  libretro-tamagotchi-7a671916f75a1a53a15cecf4a206d863b8da0545.tar.gz
@@ -57,4 +70,6 @@ f8878e5ec1ace8d71d356f13fe50180bbd2e8aa19637674d993a51b5bfb7a484716b094c78d39d8f
 c109d5509624a57156e0eae22a3aec89a1a163623e8b4e376a13d872a46e4bf6855ee3cd4428c07cdf5c22f2284b6ce755f9cc7e075480e4587ce4f2d40fa903  proc-macro2-1.0.107.crate
 c952d72be2eea9d70114072a1aabd17573ac672e23f3a549d2a2b6375d14215eb1f0a2dc00c89819eb40f26341a6e24c54cb7be1fe92494d9c01b5941ce25670  unicode-ident-1.0.27.crate
 e64da2bfa5f17ca97c50de1c8888c32c7e98fade8f42dd5e2ccbd34169ebbe3afef5f3f9cf44898a8fdc89327825cbb2b606b36eae9b87a794c37e8fa62ff117  0001-lume-zip-bounds.patch
+bc389fa4edc88697ea2afba7eb45ac8246cf10a991d304f3913b4af19426791a622eb019cc354f4ded1b5bd7645288dcaa00bfa80ebe02f9ae26efeee7a77cd7  0002-lume-keep-the-pet.patch
+fd2339f545e653582b13cdea7b3efa63a6eecc35267fbab84f7e72117d7a5219affaf12e2f59b62aba871dbc0149684b9d9cb6c4d8903202719c15be88d5774e  0003-lume-speed.patch
 "
