@@ -111,6 +111,30 @@ O roteiro abre os modelos pela posição na lista. Os documentos registram o res
 sem dizer de onde vieram as ROMs nem quantas havia. Os testes no PC usam ROMs geradas pelo próprio teste. Um
 modelo que ninguém pôde testar aparece como "não testado", nunca como aprovado.
 
+### D8. O Paradise em velocidade cheia: código nativo
+O processador do Paradise é interpretado instrução por instrução, e a cena mais pesada redesenha a tela sem
+parar: 575 mil instruções por quadro. O `0003-lume-speed.patch` faz três coisas, sem mudar a máquina emulada:
+
+1. soma de uma vez as voltas do laço que só espera a tela (`cpu/idle.rs`);
+2. decodifica uma vez as instruções comuns (`cpu/fast.rs`);
+3. traduz os trechos mais usados para instruções do próprio console, como o dynarec do gpSP (`cpu/jit`, com
+   `a64.rs` para o R36S e `a32.rs` para o GA36). O que o tradutor não conhece volta para o item 2.
+
+| Cena mais pesada, por quadro | Sem o item 3 | Com ele | Um quadro dura |
+|---|---|---|---|
+| R36S | 42,6 ms | 11,3 ms | 16,7 ms |
+| GA36 | 44,8 ms | 15,6 ms | 16,7 ms |
+
+**Prova de que é a mesma máquina** (`tests/tamagotchi/build_native_test.sh`, nos dois tipos de processador): 3000
+programas aleatórios deixam os mesmos registradores, flags, ciclos e memória; e um programa inteiro, comparado com o
+interpretador original, tem estado, imagem e som iguais em todos os quadros conferidos.
+
+**Frequência da tela: 60 Hz.** Nenhuma fonte pública a informa. O programa configura o controlador da tela com
+`B1h: 08 3B 3B`, o valor de fábrica de um [ST7735S][st7735s] para 132x132, e a fórmula do manual dá 850 kHz /
+(56 x 252) = 60,2 Hz. Que o chip seja dessa família é dedução pelos comandos, não leitura da peça.
+
+[st7735s]: https://cdn.sparkfun.com/assets/9/0/2/5/8/ST7735S_v1.1.pdf
+
 ## Risks / Trade-offs
 
 - **[Core novo com defeitos]** → commit fixo, medição antes da escolha e o TamaLIBretro como reserva.

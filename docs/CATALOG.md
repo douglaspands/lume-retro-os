@@ -236,6 +236,13 @@ tecla). **A confirmar na prova com o usuário (tarefa 4.2).**
 Os outros dois perfis da opção `bluemsx_lume_pad`, escolhidos por jogo: `joystick` (a direção e o
 A só no joystick) e `keyboard` (a direção e o A só nas teclas, e o B no Graph).
 
+**Teclado e mouse de verdade** (`msx-core` D12), no MSX, no MSX2 e no Doom, por USB ou Bluetooth. Com esses
+cores (`retroarch-core.keys`) nenhuma tecla vale como botão do controle nem como atalho do RetroArch: cada uma é
+só a tecla do computador. O controle, o Fn e o menu continuam como sempre. No MSX o mouse entra na porta 1, e a
+porta é de quem foi usado por último: o mouse ao mover ou clicar, o controle ao apertar a direção, A ou B. Numa
+partida entre consoles, as duas portas são joysticks. No Doom, teclado, mouse e controle valem juntos. O
+ColecoVision não é um computador e fica de fora. No GA36, teclado e mouse pedem um hub com fonte própria.
+
 **Botões do ColecoVision** (`msx-core` D10). **A confirmar na prova com o usuário (tarefa 4.2).**
 
 | Botão | ColecoVision |

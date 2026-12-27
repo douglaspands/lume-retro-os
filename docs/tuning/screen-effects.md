@@ -489,7 +489,7 @@ configuração de fábrica; **P** palpite, sem fonte achada. "Hoje" é sempre C,
 | SG-1000 | provável: mesmo chip, F; jogos P | nada: o filtro do core só vale no Game Gear | medir; se confirmar, liberar a mistura que já existe | rastro de um quadro |
 | Master System | revezamento de sprites, F: [fórum][smsflick]; transparência P | nada; `no_sprite_limit` desligado | medir antes | rastro; avisos firmes |
 | Atari 2600 | sim, F: [revezamento e telas planas][a26] | `stella_phosphor` automático | nada além da 2.2 | só no jogo detectado |
-| NES | sim, M | nada | **recusado pelo usuário** (4.1) | rastro |
+| NES | sim, M | `fceumm_steady_sprites` ligado (D15) | nada além da 2.9 | medido nos consoles: velocidade cheia em 8 de 8 jogos nos dois; no GA36 o trabalho do jogo é o mesmo (x1,00) |
 | Super Nintendo | não sustentado, M | nada | recusado pelo usuário (4.1) | — |
 | Mega Drive, Sega CD e 32X | piscar existe, M (teto); transparência por piscar P | nada | nada por enquanto | — |
 | Neo Geo | sim, M e F: [wiki de desenvolvimento][neodev], [relato no MAME][haze], [fórum][samsho] | nada | **filtro** (acima) | baixo com a mistura seletiva |

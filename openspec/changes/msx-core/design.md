@@ -245,6 +245,20 @@ console antigo recuse a partida em vez de sair de sincronia.
 fica num menu que o Lume esconde; e descobrir as teclas observando o que o jogo lê, porque a BIOS lê o
 teclado inteiro a cada quadro.
 
+### D12. Teclado e mouse de verdade (usuário, 2026-12-27)
+Vale para os sistemas que são computadores (MSX e MSX2) e para o Doom.
+
+- **Tecla é só tecla.** O RetroArch também lia o teclado como controle e como atalho. As linhas desses cores no
+  `retroarch-core.keys` desligam isso só enquanto o jogo deles está aberto.
+- **O mouse do MSX.** O blueMSX emula o aparelho, mas no libretro ninguém o movia. O `0012-lume-mouse.patch` o liga
+  ao mouse real, na porta 1. A porta é de quem foi usado por último, sem opção para escolher. Com um mouse
+  ligado, o jogo começa com ele na porta, porque muitos programas só o procuram ao abrir.
+- **Partida entre consoles:** as duas portas são joysticks. O mouse não viaja.
+- **Doom:** o `0004-lume-keyboard-mouse.patch` lê os dois ao lado do controle.
+
+**Prova automática** (`tests/device/keyboard_check.py`, 2026-12-27), com teclado e mouse virtuais e um cartucho do
+próprio projeto: 16 de 16 em cada console. Falta o usuário conferir com aparelhos de verdade.
+
 ## Decisões tomadas sem o usuário (noite de 2026-12-26)
 
 O usuário autorizou decidir ajustes e melhorias durante a noite, com cada decisão anotada aqui para ele

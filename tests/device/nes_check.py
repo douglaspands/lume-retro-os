@@ -27,7 +27,8 @@ OPTIONS = "/storage/system/retroarch/config/FCEUmm/FCEUmm.opt"
 KEY = "fceumm_steady_sprites"
 MOST_COST = 1.10            # the filter may add this much to the work of the whole game, not more
 WINDOW_S = 10
-MEASURE = (f"p=$(pidof retroarch | cut -d' ' -f1); u() {{ awk '{{print $14+$15}}' /proc/$p/stat; }}; a=$(u); f=0; "
+# every process with the name is added up: the first of pidof gave no work at all once
+MEASURE = (f"u() {{ for p in $(pidof retroarch); do cat /proc/$p/stat; done | awk '{{t += $14 + $15}} END {{print t + 0}}'; }}; a=$(u); f=0; "
            f"for i in $(seq {WINDOW_S}); do sleep 1; "
            "f=$((f + $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq))); done; "
            "b=$(u); echo $a $b $f")
