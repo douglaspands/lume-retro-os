@@ -232,9 +232,15 @@ _log_civil() {
 # The file is made by appending nothing, never by truncating: lume-run may create it and write a
 # game line between the test and here (2026-12-16, overclock-and-factory-settings 2.9: game end
 # lines missing right after a flush made the device scripts wait for a close that had happened).
+# Born with mode 666 (umask 0, no process): between the creation and a chmod (a fork, some ms on
+# a loaded console) the line of lume-run was refused and lost (2026-12-26, a game start line).
 events_file() {
+	local mask
 	[ -e "$LOGS_RAM/events.pending" ] && return 0
+	mask=$(umask)
+	umask 000
 	: >> "$LOGS_RAM/events.pending"
+	umask "$mask"
 	chmod 666 "$LOGS_RAM/events.pending" 2>/dev/null
 	return 0
 }

@@ -51,6 +51,9 @@ check "events: the game user creates the buffer again after a flush" 'grep -q "e
 rm -f "$LOGS_RAM/events.pending"
 events_file
 check "events: the flush leaves an empty buffer with mode 666" '[ "$(stat -c %a $LOGS_RAM/events.pending)" = 666 ] && [ ! -s $LOGS_RAM/events.pending ]'
+rm -f "$LOGS_RAM/events.pending"
+( umask 077; chmod() { :; }; events_file )
+check "events: born with mode 666, before any chmod" '[ "$(stat -c %a $LOGS_RAM/events.pending)" = 666 ]'
 check "logs_flush: recreates the buffer after the drain" 'grep -A1 "_drain \"\$LOGS_RAM/events.pending\"" aports/lume-core/files/usr/libexec/lume/logs.sh | grep -q events_file'
 check "session: shares the events buffer with the game user" 'grep -q "events_shared game" aports/lume-core/files/usr/libexec/lume/session'
 

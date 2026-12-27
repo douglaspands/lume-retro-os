@@ -265,11 +265,11 @@ static void event(const char *cat, const char *res, const char *fmt, ...)
 	first_line(p, bn, sizeof(bn));
 	snprintf(line, sizeof(line), "%s %s %s %s %s\n", log_ts, *bn ? bn : "0", cat, res, d);
 	path(p, sizeof(p), "%s/events.pending", logs_ram);
-	if (access(p, F_OK)) {
-		append(p, "", 0666);
-		chmod(p, 0666);  /* shared with lume-run (logs.sh events_file) */
-	}
+	/* shared with lume-run (logs.sh events_file): born with mode 666, never refused to it */
+	mode_t mask = umask(0);
+
 	append(p, line, 0666);
+	umask(mask);
 }
 
 static long trace_bytes = -1;

@@ -38,7 +38,42 @@ pub fn append_in(dir: &Path, category: &str, ok: bool, detail: &str) {
     let boot = if boot.is_empty() { "0".to_string() } else { boot };
     let line = format!("{} {boot} {category} {} {detail}\n", now(), if ok { "OK" } else { "FAIL" });
     let _ = std::fs::create_dir_all(dir);
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(PENDING)) {
-        let _ = f.write_all(line.as_bytes());
+    // the services make the file again after each flush: refused for the moment before it is
+    // open to every user, so a few more tries (50 ms at most), then the line is dropped
+    for _ in 0..REFUSED_TRIES {
+        match std::fs::OpenOptions::new().create(true).append(true).open(dir.join(PENDING)) {
+            Ok(mut f) => {
+                let _ = f.write_all(line.as_bytes());
+                return;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => std::thread::sleep(REFUSED_WAIT),
+            Err(_) => return,
+        }
+    }
+}
+
+const REFUSED_TRIES: u32 = 10;
+const REFUSED_WAIT: std::time::Duration = std::time::Duration::from_millis(5);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_buffer_closed_for_a_moment_does_not_lose_the_line() {
+        let d = crate::testdir::TestDir::create("events-refused");
+        let p = d.join(PENDING);
+        std::fs::write(&p, "").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o444)).unwrap();
+        let q = p.clone();
+        let opener = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(12));
+            std::fs::set_permissions(&q, std::fs::Permissions::from_mode(0o666)).unwrap();
+        });
+        append_in(&d, "game", true, "snes retroarch x start");
+        opener.join().unwrap();
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.ends_with(" 0 game OK snes retroarch x start\n") && text.lines().count() == 1, "{text}");
     }
 }
