@@ -157,6 +157,9 @@ PGO_FLAGS = ("-fprofile-partial-training -fprofile-correction -Wno-missing-profi
 # instrumentation, so the profile matches the official build; the profile goes to the card,
 # under PGO_CARD_DIR/<core id>, named relative to the build folder already.
 PGO_TRAIN = {
+    # SNES: the Super FX games keep the GA36 at its top clock and below full speed (95%), the R36S
+    # at the edge of it (2026-12-27); each console its own profile
+    "libretro-snes9x2005-plus": ("armv7", "aarch64"),
     "libretro-fbneo": ("armv7",),
     "libretro-mame2003-plus": ("armv7",),
     # N64, limited by the CPU on both consoles: each one trains its own profile (2026-12-18)
