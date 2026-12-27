@@ -552,8 +552,8 @@ def test_tamagotchi_is_one_system_that_needs_the_right_time():
     # tamagotchi-core D1, D2, D4
     by_id = {s["id"]: s for s in CAT["systems"]}
     tama = by_id["tamagotchi"]
-    assert (tama["name"], tama["abbr"], tama["core"]) == ("Tamagotchi", "TAMA", "tamalibretro")
-    assert tama["extensions"] == ["b", "bin", "rom", "zip", "7z"]
+    assert (tama["name"], tama["abbr"], tama["core"]) == ("Tamagotchi", "TAMA", "tamagotchi")
+    assert tama["extensions"] == ["b", "bin", "rom", "u4", "u5", "zip", "7z"]
     assert tama["bios"] == [] and tama["alt_cores"] == []
     assert [i for i, s in by_id.items() if s.get("needs_clock")] == ["tamagotchi"]
     cat = copy.deepcopy(CAT)

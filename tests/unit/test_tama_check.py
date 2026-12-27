@@ -7,8 +7,8 @@ sys.path.insert(0, str(REPO_ROOT / "tests/device"))
 
 import tama_check  # noqa: E402
 
-LINES = ["[tamalibretro] keep: the pet is back from the save", "[tamalibretro] clock: 3612 s to catch up",
-         "lume-run: loading: the time away after 2500 ms, 1800 ms to go", "[tamalibretro] clock: 1920 ms before the first frame"]
+LINES = ["[tamagotchi] keep: the pet is back from the save", "[tamagotchi] clock: 3612 s to catch up",
+         "lume-run: loading: the time away after 2500 ms, 1800 ms to go", "[tamagotchi] clock: 1920 ms before the first frame"]
 
 
 def test_the_absence_and_its_cost_are_read_from_the_log():
@@ -17,7 +17,7 @@ def test_the_absence_and_its_cost_are_read_from_the_log():
 
 
 def test_the_lines_are_the_ones_the_core_and_lume_run_write():
-    core = "".join(p.read_text() for p in (REPO_ROOT / "aports/libretro-tamalibretro").glob("*.patch"))
+    core = "".join(p.read_text() for p in (REPO_ROOT / "aports/libretro-tamagotchi").glob("*.patch"))
     for text in ("the pet is back from the save", "s to catch up", "ms before the first frame", "the pet is on time",
                  "it was wrong: the pet is back to before it"):
         assert text in core, text

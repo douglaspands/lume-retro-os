@@ -1242,8 +1242,8 @@ def test_corename_fixture_covers_every_installed_core():
     aports = {p.removeprefix("libretro-").replace("-", "_")
               for v in cores_lume.VARIANTS for p in (v.upstream, v.package)}
     assert cores <= set(_corenames())
-    # (tamagotchi-core 1.1: an upstream build only, no _lume variant)
-    assert set(_corenames()) <= aports | {"tamalibretro"}
+    # (tamagotchi-core 1.2: one package, no _lume variant)
+    assert set(_corenames()) <= aports | {"tamagotchi"}
 
 
 def test_factory_option_folders_are_corenames_of_installed_cores():

@@ -526,7 +526,7 @@ mod tests {
         let d = tmpdir("away");
         let (clock, publ) = clocked(&d, "load");
         let store = d.join("step-times");
-        let publ = publ.learning(&store, "retroarch/tamalibretro");
+        let publ = publ.learning(&store, "retroarch/tamagotchi");
         let file = d.join(AWAY_FILE);
         let t0 = Instant::now();
         let mut w = LoadWatch::start(publ, Some(9), None, Some(file.clone()), t0);
@@ -553,7 +553,7 @@ mod tests {
         w.on_reply("GET_STATUS PLAYING tama,x,crc32=0,frames=1");
         assert_eq!((read(&d, "load").state, w.finished()), (State::Done, true));
         let learned = fs::read_to_string(&store).unwrap();
-        assert!(learned.contains("tamalibretro 3 ") && !learned.contains("tamalibretro 4 "), "{learned}");
+        assert!(learned.contains("tamagotchi 3 ") && !learned.contains("tamagotchi 4 "), "{learned}");
         assert!(!lume_core::loading::text("pt", AWAY_STEP).is_empty() && lume_core::loading::text("pt", AWAY_STEP) != AWAY_STEP);
     }
 

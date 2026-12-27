@@ -490,9 +490,9 @@ quick:
 
 		memcpy(copy, save, size);
 		if (i == 0)
-			copy[500] ^= 1;
+			copy[size / 3] ^= 1;
 		else if (i == 1)
-			memset(copy + 1000, 0, size - 1000);
+			memset(copy + size / 2, 0, size - size / 2);
 		else
 			copy[8]++;
 		open_core(copy, size, rom, sizeof(rom));

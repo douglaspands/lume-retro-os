@@ -160,10 +160,10 @@ def test_baseline_plan_file_is_valid():
     # 4.2, 4.3), with the user's ROMs; prboom_lto_lume (doom-core 4.8) in its own A/B plans,
     # doom-cores and doom-alsathread; bluemsx_lto_lume (msx-core) in its own A/B plan,
     # bluemsx-cores (task 3.2); mednafen_wswan_lume (wonderswan-core) in wswan-cores,
-    # mednafen_ngp_lto_lume (neogeo-pocket-core) in ngp-cores; tamalibretro (tamagotchi-core) in
+    # mednafen_ngp_lto_lume (neogeo-pocket-core) in ngp-cores; tamagotchi (tamagotchi-core) in
     # tests/device/tama_check.py
     own_plans = {"stella_lume", "parallel_n64_lume", "prboom_lto_lume",
-                 "bluemsx_lto_lume", "mednafen_wswan_lume", "mednafen_ngp_lto_lume", "tamalibretro"}
+                 "bluemsx_lto_lume", "mednafen_wswan_lume", "mednafen_ngp_lto_lume", "tamagotchi"}
     assert defaults - own_plans <= tested, defaults - tested
 
 

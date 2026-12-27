@@ -25,7 +25,7 @@ SYSTEM = "tamagotchi"
 ASIDE = "/storage/system/tama-check"
 LOST = "/storage/system/clock-lost"
 HOUR = 3600
-LOOK = "grep -E '\\[tamalibretro\\]|lume-run: loading:'"
+LOOK = "grep -E '\\[tamagotchi\\]|lume-run: loading:'"
 
 
 def numbers(lines: list[str], pattern: str) -> list[int]:
@@ -88,11 +88,11 @@ class Tama(Check):
         fps, nominal, _ = self.log.alone_speed(began)
         self.result("full speed", speed_ok(fps, nominal), f"{fps} of {nominal}")
         self.result("closes", self.close())
-        self.result("the save is on the card", bool(self.sh(f"ls {SAVES}/{SYSTEM}/*.srm 2>/dev/null || true").strip()))
+        self.result("the save is on the card", bool(self.sh(f"ls {SAVES}/{SYSTEM}/*sav {SAVES}/{SYSTEM}/*.tama 2>/dev/null || true").strip()))
         self.result("opens where it was", self.open() and self.said("the pet is back from the save"))
 
-        self.sh(f"rm -f {SAVES}/{SYSTEM}/*.srm ; sync")
-        ok = self.until(lambda: bool(self.sh(f"ls {SAVES}/{SYSTEM}/*.srm 2>/dev/null || true").strip()), 50)
+        self.sh(f"rm -f {SAVES}/{SYSTEM}/* ; sync")
+        ok = self.until(lambda: bool(self.sh(f"ls {SAVES}/{SYSTEM}/*sav {SAVES}/{SYSTEM}/*.tama 2>/dev/null || true").strip()), 50)
         self.sh("killall -9 retroarch")
         self.until(lambda: not self.running(), 10)
         self.driver.wait_ready()

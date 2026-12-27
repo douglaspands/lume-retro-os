@@ -104,4 +104,4 @@ bluemsx_lto_lume = "blueMSX (Lume, LTO)"
 mednafen_wswan_lto_lume = "Beetle WonderSwan (Lume, LTO)"
 mednafen_ngp_lto_lume = "Beetle NeoPop (Lume, LTO)"
 # Tamagotchi (tamagotchi-core): library_name of the core
-tamalibretro = "TamaLIBretro"
+tamagotchi = "Tamagotchi"

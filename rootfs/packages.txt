@@ -201,8 +201,8 @@ libretro-bluemsx-lto-lume
 # each console, the only core of the system; no BIOS file
 libretro-mednafen-wswan-lume
 
-# Tamagotchi (tamagotchi-core): TamaLIBretro, the first model (P1); no BIOS file
-libretro-tamalibretro
+# Tamagotchi (tamagotchi-core): one core for many generations, picked by the ROM; no BIOS file
+libretro-tamagotchi
 
 # Neo Geo Pocket and Neo Geo Pocket Color (neogeo-pocket-core): Beetle NeoPop with the CPU
 # flags of each console, the only core of the system; no BIOS file

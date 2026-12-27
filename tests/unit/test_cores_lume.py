@@ -81,8 +81,8 @@ def test_every_core_of_the_image_has_a_lume_build():
     # core too; the Doom one since doom-core 4.8)
     bases = [p.removesuffix("-lume").removesuffix("-pgo").removesuffix("-lto") for p in image]
     assert sorted(b for b in set(bases) if bases.count(b) > 1) == sorted(cl.UPSTREAM_ALSO_IN_IMAGE)
-    # (the Tamagotchi has only its upstream build: a 32 kHz 4-bit chip, tamagotchi-core 1.1)
-    assert set(bases) - {"libretro-tamalibretro"} <= {v.upstream for v in PLAIN}
+    # (the Tamagotchi has one package, with the CPU flags of each console in it, tamagotchi-core 1.2)
+    assert set(bases) - {"libretro-tamagotchi"} <= {v.upstream for v in PLAIN}
     assert {p for p in image if p.endswith("-lume")} == set(cl.ADOPTED)
     assert CYCLONE_IDS == ["libretro-mame2000-cyclone-lume", "libretro-mame2003-plus-cyclone-lume"]
 

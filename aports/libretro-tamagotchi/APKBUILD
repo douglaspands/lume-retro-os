@@ -1,5 +1,5 @@
-# Lume Retro OS local package (not in Alpine). NOT in the image: the second candidate of
-# tamagotchi-core (1.2, D1), measured against libretro-tamalibretro; one of the two stays.
+# Lume Retro OS local package (not in Alpine). The core of the Tamagotchi (tamagotchi-core, D1): it
+# took the place of TamaLIBretro, which only knew the first model (the user, 2026-12-27).
 # tamagotchi-libretro: one core for many Tamagotchi generations, picked by the ROM. The classic ones
 # run on the same TamaLIB. Upstream has no release: the commit is pinned (2026-12-27).
 #
@@ -58,7 +58,8 @@ build() {
 
 package() {
 	install -Dm755 tamagotchi_libretro.so "$pkgdir"/usr/lib/libretro/tamagotchi_libretro.so
-	install -Dm755 lume-pet-live "$pkgdir"/usr/libexec/lume/lume-pet-live
+	install -Dm644 tamagotchi_libretro.info "$pkgdir"/usr/share/libretro/info/tamagotchi_libretro.info
+	install -Dm755 lume-pet-live "$pkgdir"/usr/bin/lume-pet-live
 }
 sha512sums="
 cd11cf0505d129bb01093f04812d5093ea50a511a6e794643e0abb441f2f40efc1e561b70016ef41447fc30d5c079b118a53ce3b5ca1d7b015714849a80893bf  libretro-tamagotchi-7a671916f75a1a53a15cecf4a206d863b8da0545.tar.gz

@@ -204,10 +204,10 @@ Regras:
     solta em `bios/`, obrigatória para todo jogo; não há uma livre.
   - **Nenhuma BIOS proprietária** vai na imagem: o `package()` do aport tem uma lista fechada.
 
-**Tamagotchi** (`tamagotchi-core`): sistema `tamagotchi` (`TAMA`), `.b`, `.bin`, `.rom`, `.zip` e `.7z`, core
-`tamalibretro` (só o P1), sem BIOS. Os botões do aparelho, da esquerda para a direita: Y, B e A, ou esquerda,
+**Tamagotchi** (`tamagotchi-core`): sistema `tamagotchi` (`TAMA`), `.b`, `.bin`, `.rom`, `.u4`, `.u5`, `.zip` e
+`.7z`, core `tamagotchi` (várias gerações, escolhida pela ROM: dos clássicos ao Paradise), sem BIOS. Os botões do aparelho, da esquerda para a direita: Y, B e A, ou esquerda,
 baixo e direita. O bichinho é gravado sozinho e, ao abrir, vive o tempo em que o jogo ficou fechado (opção
-`tamalibretro_clock`: `follow` ou `stop`).
+`tama_keep_time`: `enabled` ou `disabled`).
 
 **Persistência da TV** (pedido do usuário, 2026-12-26; `0008-lume-tv-persistence.patch`): no MSX e no
 ColecoVision, cada imagem é metade do quadro anterior, como no fósforo da TV de tubo. Os jogos revezavam
