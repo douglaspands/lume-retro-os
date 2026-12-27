@@ -6,7 +6,7 @@
 MERGE. Nenhum nó TREE.
 Outras changes ativas no branch, que dividem esses recursos: `msx-core`, `wonderswan-core`,
 `neogeo-pocket-core`, `usb-link-stability`, `tamagotchi-core`, `lume-link`, `release-pipeline`,
-`lume-tennis`, `r36s-gpu-wake`, `lume-integration`, `launcher-adjustments` e `battery-tracking`.
+`lume-tennis`, `lume-integration`, `launcher-adjustments` e `battery-tracking`.
 **Espera externa:** a 3.1 vem depois do build que o usuário vai jogar (MSX, Neo Geo Pocket e WonderSwan) e
 não divide a janela com as provas dele.
 

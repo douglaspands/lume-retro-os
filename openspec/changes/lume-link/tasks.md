@@ -4,7 +4,7 @@
 
 Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
 
-**Recursos exclusivos:** `CPU` (um build pesado por vez, sob a proteção de calor), `ARCH:armv7` e `ARCH:aarch64` (um `lume pkg` por arquitetura), `GA36`, `R36S`, `USUARIO` (ação física ou olho humano), `MERGE` (um merge por vez). Sem nó `TREE`. Valem também para as outras changes ativas que usam os aparelhos ou o build: `launcher-adjustments`, `battery-tracking`, `fast-boot`, `lume-integration` e `r36s-gpu-wake` (a `psp-n64-portmaster` foi arquivada em 2026-12-20). Em especial a `fast-boot` mexe no boot, que a 9.1 mede.
+**Recursos exclusivos:** `CPU` (um build pesado por vez, sob a proteção de calor), `ARCH:armv7` e `ARCH:aarch64` (um `lume pkg` por arquitetura), `GA36`, `R36S`, `USUARIO` (ação física ou olho humano), `MERGE` (um merge por vez). Sem nó `TREE`. Valem também para as outras changes ativas que usam os aparelhos ou o build: `launcher-adjustments`, `battery-tracking`, `fast-boot` e `lume-integration` (a `psp-n64-portmaster` foi arquivada em 2026-12-20). Em especial a `fast-boot` mexe no boot, que a 9.1 mede.
 
 **Executores:** `AG` = subagente em `out/worktrees/<nó>` (código e teste de unidade); `PR` = sessão principal (merge, build, aparelho, aprovação do usuário).
 

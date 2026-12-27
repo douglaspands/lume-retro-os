@@ -6,7 +6,7 @@
 Nenhum nó TREE.
 Outras changes ativas no branch, que dividem esses recursos: `game-integrity-effects`, `msx-core`,
 `wonderswan-core`, `neogeo-pocket-core`, `usb-link-stability`, `tamagotchi-core`, `lume-link`,
-`release-pipeline`, `lume-tennis`, `r36s-gpu-wake`, `lume-integration`, `launcher-adjustments` e
+`release-pipeline`, `lume-tennis`, `lume-integration`, `launcher-adjustments` e
 `battery-tracking`.
 
 | Nó | Depende de | Recursos | Executor | Modelo | Onda |

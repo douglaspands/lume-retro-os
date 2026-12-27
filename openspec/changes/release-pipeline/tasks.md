@@ -5,8 +5,8 @@
 **Recursos exclusivos:** `CPU` (um build pesado por vez), `GA36`, `R36S`,
 `USUARIO` (ação, decisão ou olho humano), `MERGE` (um por vez) e `GITHUB` (nó que escreve no
 repositório do GitHub: precisa do pedido do usuário). São divididos com as outras changes ativas:
-`lume-link`, `lume-tennis`, `launcher-adjustments`, `lume-integration`, `battery-tracking` e
-`r36s-gpu-wake`. Nenhum nó `TREE`.
+`lume-link`, `lume-tennis`, `launcher-adjustments`, `lume-integration` e
+`battery-tracking`. Nenhum nó `TREE`.
 
 | Nó | Depende de | Recursos | Executor | Modelo | Onda |
 | :--- | :--- | :--- | :--- | :--- | :--- |

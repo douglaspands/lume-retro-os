@@ -2,7 +2,7 @@
 
 ## Grafo de execução
 
-**Recursos exclusivos:** `GA36`, `R36S`, `USUARIO`, `MERGE`. Esta change não usa `CPU`, `ARCH` nem `TREE`: não há build. Outras changes ativas no branch que dividem os consoles: `lume-link`, `launcher-adjustments`, `battery-tracking`, `lume-integration`, `r36s-gpu-wake`.
+**Recursos exclusivos:** `GA36`, `R36S`, `USUARIO`, `MERGE`. Esta change não usa `CPU`, `ARCH` nem `TREE`: não há build. Outras changes ativas no branch que dividem os consoles: `lume-link`, `launcher-adjustments`, `battery-tracking`, `lume-integration`.
 
 | Nó | Depende de | Recursos | Executor | Modelo | Onda |
 |---|---|---|---|---|---|

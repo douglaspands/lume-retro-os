@@ -5,7 +5,7 @@
 **Recursos exclusivos:** CPU (um build pesado por vez), ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO, MERGE.
 Nenhum nó TREE.
 Outras changes ativas no branch, que dividem esses recursos: `neogeo-pocket-core`, `tamagotchi-core`, `msx-core`,
-`wonderswan-core`, `lume-link`, `release-pipeline`, `lume-tennis`, `r36s-gpu-wake`, `lume-integration`,
+`wonderswan-core`, `lume-link`, `release-pipeline`, `lume-tennis`, `lume-integration`,
 `launcher-adjustments` e `battery-tracking`.
 **Cuidado:** enquanto a 2.1 ou a 2.2 roda, nenhum `push` nem teste de outra change usa o mesmo console.
 
@@ -42,6 +42,9 @@ Ondas:
 Janelas de aparelho:
 - **Com o usuário:** 2.1 e 2.2 (trocar cabo e porta, uns 5 minutos por rodada) e 4.1 (tirar e ligar o cabo).
 - **Sem o usuário, os dois consoles no cabo:** 2.3 e as partes paradas e de cópia da 4.1.
+
+> 2026-12-27: a change `r36s-gpu-wake` foi removida a pedido do usuário; a investigação das quedas do R36S
+> segue só aqui. O patch `0038` do kernel e o teste `tests/device/gpu_wake.py` ficam no projeto.
 
 ## 1. Preparação
 

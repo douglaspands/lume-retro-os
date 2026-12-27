@@ -5,7 +5,7 @@
 **Recursos exclusivos:** CPU (um build pesado por vez), ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO,
 MERGE. Nenhum nó TREE.
 Outras changes ativas no branch, que dividem esses recursos: `lume-link`, `release-pipeline`,
-`lume-tennis`, `r36s-gpu-wake`, `lume-integration`, `launcher-adjustments` e `battery-tracking`.
+`lume-tennis`, `lume-integration`, `launcher-adjustments` e `battery-tracking`.
 
 | Nó | Depende de | Recursos | Executor | Modelo | Onda |
 |---|---|---|---|---|---|

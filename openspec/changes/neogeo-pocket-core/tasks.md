@@ -5,7 +5,7 @@
 **Recursos exclusivos:** CPU (um build pesado por vez), ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO,
 MERGE. Nenhum nó TREE.
 Outras changes ativas no branch, que dividem esses recursos: `msx-core`, `wonderswan-core`, `lume-link`,
-`release-pipeline`, `lume-tennis`, `r36s-gpu-wake`, `lume-integration`, `launcher-adjustments` e
+`release-pipeline`, `lume-tennis`, `lume-integration`, `launcher-adjustments` e
 `battery-tracking`.
 **Espera externa:** a 4.3 parte do build do WonderSwan escolhido na `wonderswan-core` (3.2 dela); a 5.2 parte
 da `msx-core` com a 4.1 dela concluída.

@@ -5,7 +5,7 @@
 **Recursos exclusivos:** CPU (um build pesado por vez), ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO,
 MERGE. Nenhum nó TREE.
 Outras changes ativas no branch, que dividem esses recursos: `msx-core`, `lume-link`, `release-pipeline`,
-`lume-tennis`, `r36s-gpu-wake`, `lume-integration`, `launcher-adjustments` e `battery-tracking`.
+`lume-tennis`, `lume-integration`, `launcher-adjustments` e `battery-tracking`.
 **Espera externa:** a onda 1 pode ir em paralelo com a `msx-core`; a 1.3 e a 2.1 partem do branch com a
 1.3 dela mesclada (mesmos arquivos); a 3.1 vem depois do build da `msx-core` ou no mesmo.
 
