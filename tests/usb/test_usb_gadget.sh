@@ -883,7 +883,8 @@ rm -f "$SF"
 ### flag with the game's pid) and the port is free; it keeps the host role only for a Lume console.
 AF="$W/link-auto"
 # PROBE_JITTER=0: a fixed period here; the random part has its own test (lume-link 5.6)
-export LINK_AUTO="$AF" PROBE_EVERY=1 PROBE_WAIT=0.5 PROBE_POLL=0.1 PROBE_JITTER=0 USB_DEVICES="$W/usbbus"
+# PROBE_IDLE_EVERY=0: only the games of the flag; the standby probes have their own test (5.11)
+export LINK_AUTO="$AF" PROBE_IDLE_EVERY=0 PROBE_EVERY=1 PROBE_WAIT=0.5 PROBE_POLL=0.1 PROBE_JITTER=0 USB_DEVICES="$W/usbbus"
 mkdir -p "$W/usbbus/usb1"   # the root hub of the port: not a device that answered
 echo "not attached" > "$W/udc/ff300000.usb/state"
 # every change of VBUS (the regulator), in order
@@ -985,6 +986,57 @@ echo $GAME > "$AF"
 until_cs 300 '[ "$(cat $RS)" = host ]'
 kill -TERM $RUN; wait $RUN
 check "auto link: TERM during a probe leaves the device role and VBUS off" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+### lume-link 5.11: with no game that links by itself the R36S still looks, less often, so an
+### invitation from the GA36 (which cannot power the cable) finds it
+kill $GAME 2>/dev/null
+rm -f "$AF" "$EV" "$L"; rm -rf "$W/net/usb1" "$W/usbbus/1-1"
+echo "not attached" > "$W/udc/ff300000.usb/state"
+n=$(vbus_on)
+PROBE_IDLE_EVERY=2 $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 300 '[ -p "$W/run/wake" ]'
+sleep 5
+check "standby link: no game: probes at the slower period" '[ $(($(vbus_on) - n)) -ge 1 ] && [ $(($(vbus_on) - n)) -le 3 ]'
+check "standby link: told once, never in the events" '[ "$(grep -c "standby link: the port is free" $W/run.out)" = 1 ] && ! grep -q "auto link" "$EV"'
+peer lume &
+until_cs 800 '[ -s "$L" ] && grep -q "another console on usb1" $W/run.out'
+check "standby link: another console found: lume-link the centre" 'grep -q "start center" "$L" && alive $(linkpid usb1)'
+# a game that links by itself comes and goes: the link stays, the same process
+p=$(linkpid usb1)
+sleep 1000 & GAME=$!
+echo $GAME > "$AF"
+sleep 1.5
+kill $GAME
+rm -f "$AF"
+sleep 1.5
+check "standby link: the link stays when such a game closes" 'alive $p && [ "$(linkpid usb1)" = "$p" ] && [ "$(cat $RS)" = host ] && [ "$(cat $REG)" = enabled ]'
+kill -TERM $RUN; wait $RUN
+check "standby link: TERM leaves the device role and VBUS off" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+rm -rf "$W/net/usb1" "$W/usbbus/1-1"
+# a PC on the cable: never a probe
+echo configured > "$W/udc/ff300000.usb/state"
+n=$(vbus_on)
+PROBE_IDLE_EVERY=1 $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 300 '[ -p "$W/run/wake" ]'
+sleep 3
+check "standby link: a PC on the cable: VBUS never on" '[ "$(vbus_on)" = $n ] && [ "$(cat $REG)" = disabled ]'
+kill -TERM $RUN; wait $RUN
+# something that is not a console answers: left alone after one whole wait
+echo "not attached" > "$W/udc/ff300000.usb/state"
+PROBE_IDLE_EVERY=1 $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 300 '[ -p "$W/run/wake" ]'
+peer other &
+until_cs 900 'grep -q "auto link: the device on the cable is not a Lume console" $W/run.out'
+n=$(vbus_on)
+sleep 3
+check "standby link: a device that is not a console is left alone" 'grep -q "is not a Lume console" $W/run.out && [ "$(vbus_on)" = $n ] && [ "$(cat $REG)" = disabled ]'
+kill -TERM $RUN; wait $RUN
+rm -rf "$W/usbbus/1-1"
+# the next tests have the game of the flag open
+sleep 1000 & GAME=$!
+echo $GAME > "$AF"
 # the R36S PHY has no VBUS sensing: after the PC's cable comes out the UDC stays "configured"
 # (seen on the device, 2026-12-21); the PMIC's VBUS reading frees the port, never while it is 1
 mkdir -p "$W/pw2/rk817-charger"
@@ -1003,6 +1055,47 @@ until_cs 500 'grep -q "auto link: probing for another console" "$EV" 2>/dev/null
 check "auto link: the PC cable out (UDC still configured, no VBUS for 1 s): probing" 'grep -q "auto link: probing for another console" "$EV" && [ "$(vbus_on)" -gt $n ]'
 kill -TERM $RUN; wait $RUN
 check "auto link: TERM after that leaves the device role and VBUS off" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+
+### lume-link 5.12: the cable out with the UDC still "configured" (seen on the R36S, 2026-12-26):
+### the gadget lets go once, a search from the menu then powers the cable; VBUS back: again.
+U="$W/udc/ff300000.usb"
+echo 1 > "$W/pw2/rk817-charger/online"
+echo configured > "$U/state"; : > "$U/soft_connect"
+echo 1 > "$W/net/usb0/carrier"
+rm -f "$EV" "$AF" "$SF"
+PROBE_IDLE_EVERY=0 POWER_CLASS="$W/pw2" PORT_FREE_AFTER=1 $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 300 'grep -q " usb OK network: up on usb0" "$EV" 2>/dev/null'
+sleep 2
+check "stale UDC: a PC on the cable is left alone" '[ ! -s "$U/soft_connect" ]'
+echo 0 > "$W/pw2/rk817-charger/online"
+echo $GAME > "$SF"
+until_cs 500 '[ "$(cat "$U/soft_connect")" = connect ]'
+check "stale UDC: no power for 1 s: the old connection let go, said" 'grep -q " usb OK device: let go of the old connection (no power on the cable for 1 s)$" "$EV"'
+check "stale UDC: the search asked meanwhile waits" '[ -e "$SF" ] && ! grep -q "link search" "$EV"'
+sleep 2
+check "stale UDC: once, not every round" '[ "$(grep -c "let go of the old" "$EV")" = 1 ]'
+echo "not attached" > "$U/state"
+until_cs 500 '[ "$(cat $RS)" = host ]'
+check "stale UDC: then the search powers the cable" '[ ! -e "$SF" ] && grep -q "link search: asked from the game menu, console-host on" "$EV" && ! grep -q "the member looks for the centre again" "$EV"'
+kill -TERM $RUN; wait $RUN
+: > "$U/soft_connect"
+echo 1 > "$W/pw2/rk817-charger/online"
+echo configured > "$U/state"
+rm -f "$EV"
+PROBE_IDLE_EVERY=0 POWER_CLASS="$W/pw2" PORT_FREE_AFTER=30 $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 300 'grep -q " usb OK network: up on usb0" "$EV" 2>/dev/null'
+echo 0 > "$W/pw2/rk817-charger/online"
+sleep 3
+echo 1 > "$W/pw2/rk817-charger/online"
+until_cs 500 '[ "$(cat "$U/soft_connect")" = connect ]'
+check "stale UDC: the power back: connects to the PC again" 'grep -q "let go of the old connection (the power of the cable went and came back)$" "$EV"'
+kill -TERM $RUN; wait $RUN
+rm -f "$U/soft_connect" "$SF"
+echo "not attached" > "$U/state"
+echo 0 > "$W/net/usb0/carrier"
+echo $GAME > "$AF"
 
 ### lume-link 5.6: two R36S on one C-C cable. The first to probe powers the cable and is the
 ### centre; the other one reads VBUS on the PMIC, never writes the host role, and is a device.
@@ -1118,7 +1211,7 @@ echo "not attached" > "$W/udc/ff300000.usb/state"
 kill -TERM $RUN; wait $RUN
 kill $GAME
 rm -f "$AF"
-unset LUME_LINK REGULATOR_CLASS MODPROBE CONSOLE_HOST_WAIT LINK_AUTO PROBE_EVERY PROBE_WAIT PROBE_POLL PROBE_JITTER USB_DEVICES LINK_SEARCH
+unset LUME_LINK REGULATOR_CLASS MODPROBE CONSOLE_HOST_WAIT LINK_AUTO PROBE_IDLE_EVERY PROBE_EVERY PROBE_WAIT PROBE_POLL PROBE_JITTER USB_DEVICES LINK_SEARCH
 rm -rf "$W/udc/"*; mkdir -p "$W/udc/musb-hdrc.2.auto"
 
 # processes: none per round with everything still (cable in, network up, VBUS read). PIDs are

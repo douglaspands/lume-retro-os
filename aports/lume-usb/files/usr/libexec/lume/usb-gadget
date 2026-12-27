@@ -709,16 +709,22 @@ ch_tick() {
 # (a link it found goes off too) or a PC comes. One line per change of state, never per probe.
 # Two R36S on one cable (5.6): the period has a random part (probe_next), VBUS is read again
 # right before the host role, and VBUS from the other R36S stops the probing (port_free).
-# Cost: no process while the flag is absent (one failed open per round); while probing, VBUS
+# Cost: no process per round (one failed open while the flag is absent); while probing, VBUS
 # on ~1.5 s of every ~5-7 s and a few rounds of builtins (docs/LUME-LINK.md, "Ligação
 # automática").
+# With no such game (lume-link 5.11): the same probes, every PROBE_IDLE_EVERY seconds, in the
+# launcher and over any game. The GA36 cannot power the cable nor ask for it, so without them an
+# invitation from it never reached this console. A link found stays while the other console is on
+# the cable, whatever opens or closes. PROBE_IDLE_EVERY=0: only the games of the flag.
 LINK_AUTO=${LINK_AUTO:-/run/user/1000/lume/link-auto}
 PROBE_EVERY=${PROBE_EVERY:-5}
+PROBE_IDLE_EVERY=${PROBE_IDLE_EVERY:-10}
 PROBE_WAIT=${PROBE_WAIT:-1.5}
 PROBE_POLL=${PROBE_POLL:-0.25}
 USB_DEVICES=${USB_DEVICES:-/sys/bus/usb/devices}
 # PROBE: "" (not probing), "on", "blocked" (a device that is not a Lume console is on the cable)
-PROBE="" PROBE_NEXT=0 CH_FOUND=0
+# PROBE_FOR: what the probes are for, "game" (the flag) or "idle"; PROBE_PERIOD: their period
+PROBE="" PROBE_NEXT=0 CH_FOUND=0 PROBE_FOR="" PROBE_PERIOD=$PROBE_EVERY
 
 # a USB device enumerated on a port of this host (1-1, 2-1.3; not the root hubs, not interfaces)
 usb_peer_seen() {
@@ -803,7 +809,49 @@ port_free() {
 	return 1
 }
 
-# The next probe in PROBE_EVERY s, give or take up to PROBE_JITTER s at random: two R36S that
+# The UDC of the R36S does not see the cable come out: it stays "configured" and the network up
+# (2026-12-26: for 65 minutes, so a search from the menu only waited, on both consoles, and a PC
+# plugged again saw nothing). With a role switch and no VBUS for PORT_FREE_AFTER s, or VBUS gone
+# and back, the gadget lets go and connects again (soft_connect): the state then says the truth,
+# and a PC that is there enumerates it again. Once for each time VBUS goes away. Never on the
+# GA36: its VBUS reading flickers with the PC there (its J1), and it sees the cable by itself.
+STALE_SINCE="" STALE_DONE=0
+stale_watch() {
+	local why=""
+	[ -n "$USB_ROLE_FILE" ] && [ -z "$CH" ] || return 0
+	if [ "$USB_ST" != configured ]; then
+		STALE_SINCE="" STALE_DONE=0
+		return 0
+	fi
+	vbus_online
+	case "$USB_VBUS" in
+	*:0)
+		uptime_cs
+		[ -n "$STALE_SINCE" ] || STALE_SINCE=$USB_UP
+		[ "$STALE_DONE" = 0 ] || return 0
+		to_cs "$PORT_FREE_AFTER"
+		[ $((USB_UP - STALE_SINCE)) -ge "$USB_CS" ] || return 0
+		why="no power on the cable for $PORT_FREE_AFTER s"
+		STALE_DONE=1
+		;;
+	*:1)
+		[ -n "$STALE_SINCE" ] || return 0
+		STALE_SINCE="" STALE_DONE=0
+		why="the power of the cable went and came back"
+		;;
+	*) return 0 ;;
+	esac
+	[ -e "$UDC_CLASS/$USB_UDC/soft_connect" ] || return 0
+	echo disconnect 2>/dev/null >"$UDC_CLASS/$USB_UDC/soft_connect" || return 0
+	sleep 0.2
+	echo connect 2>/dev/null >"$UDC_CLASS/$USB_UDC/soft_connect"
+	say "gadget let go of the old connection ($why)"
+	event usb OK "device: let go of the old connection ($why)"
+	udc_read_state
+	return 0
+}
+
+# The next probe in PROBE_PERIOD s, give or take up to PROBE_JITTER s at random: two R36S that
 # probed together do not do it again. $RANDOM of the shell (busybox ash), or without it a
 # small generator seeded once from the console's own address (its serial) and the pid.
 PROBE_JITTER=${PROBE_JITTER:-2}
@@ -811,7 +859,7 @@ PROBE_SEED=""
 probe_next() {
 	local base j r a
 	uptime_cs
-	to_cs "$PROBE_EVERY"
+	to_cs "$PROBE_PERIOD"
 	base=$USB_CS
 	to_cs "$PROBE_JITTER"
 	j=$USB_CS
@@ -831,15 +879,18 @@ probe_next() {
 	PROBE_NEXT=$((USB_UP + base))
 }
 
+PROBE_IDLE_SAID=""
 probe_watch() {
-	local pid="" why=""
+	local pid="" why="" for=game
 	# the GA36 has no role switch: never
 	[ -n "$USB_ROLE_FILE" ] || return 0
 	# console-host of the search from the game menu is not the probe's
 	[ -n "$CH" ] && [ "$CH_PROBE" = 0 ] && return 0
 	if ! read -r pid 2>/dev/null <"$LINK_AUTO" || [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
-		why="no game waits for a link"
-	elif [ -z "$CH" ]; then
+		for=idle
+		[ "$PROBE_IDLE_EVERY" = 0 ] && why="no game waits for a link"
+	fi
+	if [ -z "$why" ] && [ -z "$CH" ]; then
 		port_free
 		case $? in
 		1) why="a PC or another console powers the cable (UDC $USB_ST, VBUS ${USB_VBUS:-unknown})" ;;
@@ -852,10 +903,22 @@ probe_watch() {
 		probe_stop "$why"
 		return 0
 	fi
-	if [ -z "$PROBE" ]; then
-		PROBE=on PROBE_NEXT=0
-		say "auto link: a game that links by itself is open and the port is free: probing the cable for another console every $PROBE_EVERY s"
-		event usb OK "auto link: probing for another console every $PROBE_EVERY s"
+	if [ -z "$PROBE" ] || [ "$PROBE_FOR" != "$for" ]; then
+		# a game that waits looks at once, also past a device that was not a console; the end of
+		# it only slows the probes down, and leaves such a device alone
+		[ "$PROBE" = blocked ] && [ "$for" = idle ] || PROBE=on
+		PROBE_FOR=$for
+		if [ "$for" = game ]; then
+			PROBE_PERIOD=$PROBE_EVERY PROBE_NEXT=0
+			say "auto link: a game that links by itself is open and the port is free: probing the cable for another console every $PROBE_EVERY s"
+			event usb OK "auto link: probing for another console every $PROBE_EVERY s"
+		else
+			PROBE_PERIOD=$PROBE_IDLE_EVERY
+			probe_next
+			# told once per service run: the change comes with every link menu of a game
+			[ -n "$PROBE_IDLE_SAID" ] || say "standby link: the port is free: looking for another console every $PROBE_IDLE_EVERY s"
+			PROBE_IDLE_SAID=1
+		fi
 	fi
 	[ "$PROBE" = on ] || return 0
 	[ -z "$CH" ] || return 0
@@ -875,23 +938,24 @@ probe_stop() {  # why
 	[ -n "$PROBE" ] || return 0
 	PROBE=""
 	[ -n "$CH" ] && [ "$CH_PROBE" = 1 ] && ch_off "$1"
+	[ "$PROBE_FOR" = game ] || return 0
 	say "auto link: stopped probing ($1)"
 	event usb OK "auto link: stopped probing ($1)"
 	return 0
 }
 
-# ch_off of a console-host the probe owned: the next probe in PROBE_EVERY seconds
+# ch_off of a console-host the probe owned: the next probe in PROBE_PERIOD seconds
 probe_after_off() {
 	[ "$CH_PROBE" = 1 ] || return 0
 	probe_next
 	[ "$PROBE" = on ] || return 0
 	if [ "$CH_FOUND" = 1 ]; then
-		say "auto link: the link ended, probing again every $PROBE_EVERY s"
+		say "auto link: the link ended, probing again every $PROBE_PERIOD s"
 		event usb OK "auto link: the link ended, probing again"
 	elif [ "$CH_EXT" = 1 ]; then
 		PROBE=blocked
-		say "auto link: the device on the cable is not a Lume console: no more probes while this game is open"
-		event usb OK "auto link: a USB device that is not a Lume console is on the cable, no more probes for this game"
+		say "auto link: the device on the cable is not a Lume console: no more probes for now"
+		event usb OK "auto link: a USB device that is not a Lume console is on the cable, no more probes for now"
 	fi
 	return 0
 }
@@ -909,6 +973,11 @@ LINK_SEARCH=${LINK_SEARCH:-/run/user/1000/lume/link-search}
 search_watch() {
 	local pid=""
 	read -r pid 2>/dev/null <"$LINK_SEARCH" || return 0
+	# the cable that carried this network is out (R36S): the search waits for stale_watch
+	if [ "$NET_UP" = 1 ] && [ -n "$USB_ROLE_FILE" ] && [ -z "$CH" ] && [ -e "$UDC_CLASS/$USB_UDC/soft_connect" ]; then
+		vbus_online
+		case "$USB_VBUS" in *:0) return 0 ;; esac
+	fi
 	rm -f "$LINK_SEARCH"
 	case $pid in '' | *[!0-9]*) return 0 ;; esac
 	kill -0 "$pid" 2>/dev/null || return 0
@@ -1495,6 +1564,7 @@ usb_tick() {
 	udc_read_state
 	if [ -n "$CH" ]; then ch_tick; else role_watch; fi
 	nopower_watch
+	stale_watch
 	probe_watch
 	search_watch
 	[ "$USB_ST" = configured ] || gadget_watch

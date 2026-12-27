@@ -1152,6 +1152,33 @@ Pedido do usuário (2026-12-21): com um jogo de GBA aberto, ligar um cabo USB-C 
 
 **Pontos abertos.** Um PC ligado durante os ~1,5 s de uma sondagem fica com duas fontes de VBUS nesse instante (o papel host não lê o estado do UDC); um pendrive USB-C ligado direto no R36S com o jogo aberto recebe VBUS em pulsos até as sondagens pararem (uma espera de 20 s); os textos dos avisos novos ainda não passaram pelo protótipo; o netplay cliente com `-e` no `gpsp` não foi visto no aparelho; o launcher (5.2) ainda não usa `play.auto` (não há tela de convite ainda).
 
+### Procura sozinha e conexão velha (5.11, 2026-12-26)
+
+**O que acontecia.** Só o R36S alimenta o cabo, e só sondava com um jogo de GBA ou GB aberto. Nos
+outros jogos dependia da busca do menu, que também falhava: a PHY do R36S não sente o cabo sair, o UDC
+ficava `configured` (medido: 65 minutos) e a rede do gadget seguia de pé. A busca no R36S caía então
+no caminho do membro ("procurar o centro"), e a do GA36 é sempre essa: os dois esperavam.
+
+**A conexão velha (`stale_watch`).** Só em console com role switch, com o UDC `configured`:
+
+- sem VBUS por `PORT_FREE_AFTER` (3 s), ou com o VBUS que caiu e voltou, o serviço escreve
+  `disconnect` e `connect` em `soft_connect`. O estado passa a `not attached` e a rede cai; um PC
+  que esteja ali enumera de novo. Uma vez por queda do VBUS, com uma linha no `events.log`;
+- uma busca pedida nesse intervalo espera, em vez de seguir como membro;
+- nunca no GA36: a leitura de VBUS dele oscila com o PC ligado.
+
+**A procura sozinha.** Com a porta livre, o R36S sonda a cada `PROBE_IDLE_EVERY` (10 s; 0 desliga),
+no launcher e sobre qualquer jogo, sem linha de log por sondagem. Achado o outro console, a sessão
+fica de pé até o cabo sair, então o convite do GA36 chega. Um aparelho que não é um Lume para a procura.
+
+**Custo e risco.** O cabo fica com 5 V por ~1,5 s a cada ~10 s, sem nada pendurado; a corrente não foi
+medida. Um PC ligado durante uma sondagem encontra duas fontes de VBUS por até ~1,5 s, como já
+acontecia com um jogo de GBA aberto.
+
+**Não coberto.** Às 21:00 de 2026-12-26 o PC perdeu o R36S 0,3 s depois de enumerar, com o VBUS sempre
+em 1 nas leituras: sem queda vista, nada dispara a religação. Não havia sondagem rodando. Uma queda
+mais curta que uma volta do laço também não é vista.
+
 ### Entrar na partida com o jogo aberto (5.8)
 
 Pedido do usuário (2026-12-21): na ligação automática, o jogo do membro não pode reiniciar. Código e testes de 2026-12-21, só no PC; a prova nos consoles está pendente.
