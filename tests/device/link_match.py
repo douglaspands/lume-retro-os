@@ -322,6 +322,11 @@ def patched_script(text: str, args: str) -> str:
     out, n = re.subn(r'--verbose "\$@"', lambda _: f'--verbose {args} "$@"', text)
     if n != 2:
         raise SystemExit(f"the frontend script changed: {n} places to add the arguments, expected 2")
+    if "--host" in args:
+        # lume-run names a file for the address (RetroArch patch 0030) and writes it when the game
+        # is called to a match: nobody calls this one, so the host listens without it
+        shebang, rest = out.split("\n", 1)
+        out = f"{shebang}\nunset LUME_NETPLAY_BIND\n{rest}"
     return out
 
 
