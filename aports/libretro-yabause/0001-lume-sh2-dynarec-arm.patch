@@ -1,0 +1,1892 @@
+Lume: the SH-2 recompiler for 32-bit ARM (Ari64), on by default (yabause_sh2_core).
+
+Upstream carries it as dead code: the libretro core never registered it, it did not compile
+with a current GCC, its assembly was not linked and called memory functions by old signatures.
+- linkage_arm.s: position independent (musl refuses text relocations), the memory functions of
+  today, one CPU for each slice as the interpreter does, so the main loop has a single path.
+- Code that cannot be translated (outside RAM and BIOS, unknown opcodes) goes to the interpreter.
+- NEGC, ADDV and SUBV, that were missing.
+Faults found by running random code on both cores and comparing registers and memory:
+- XTRCT Rn,Rn; LDC/RTE with bits of SR that do not exist; DIV1 with a negative divisor.
+- TAS.B, AND.B, XOR.B, OR.B: the address was not loaded when its register had no host register.
+- A register that moves between host registers was read again from memory, or lost when dirty.
+- Liveness: instructions that read T, MACH and MACL did not say so, delay slots included; and
+  the last instruction of a block used what an older block had left.
+- CMP/EQ and TST with an immediate left a known constant out of its register.
+
+diff --git a/yabause/src/libretro/Makefile b/yabause/src/libretro/Makefile
+index 05585d1..02b33dc 100644
+--- a/yabause/src/libretro/Makefile
++++ b/yabause/src/libretro/Makefile
+@@ -535,7 +535,7 @@ ifeq ($(HAVE_FSEEKO), 1)
+ 	FLAGS += -DHAVE_FSEEKO
+ endif
+ 
+-OBJECTS += $(OBJECTS_C) $(OBJECTS_CXX)
++OBJECTS += $(OBJECTS_C) $(OBJECTS_CXX) $(OBJECTS_S)
+ 
+ LDFLAGS += $(fpic) $(SHARED)
+ FLAGS += $(fpic)
+@@ -668,7 +668,7 @@ endif
+ 	$(CC_AS) $(CFLAGS) -c $^ -o $@
+ 
+ %.s.o: %.s
+-	$(CC_AS) $(CFLAGS) -c $^ -o $@
++	$(CC) $(CFLAGS) -c $^ -o $@
+ 
+ %.cpp.o: %.cpp
+ 	$(CXX) -c $(OBJOUT)$@ $< $(CXXFLAGS)
+diff --git a/yabause/src/libretro/Makefile.common b/yabause/src/libretro/Makefile.common
+index 4f34901..6d15ecd 100644
+--- a/yabause/src/libretro/Makefile.common
++++ b/yabause/src/libretro/Makefile.common
+@@ -145,10 +145,10 @@ ifneq ($(DYNAREC),0)
+ FLAGS += -DSH2_DYNAREC
+ SOURCES_C += $(SOURCE_DIR)/sh2_dynarec/sh2_dynarec.c
+ ifeq ($(DYNAREC),3)
+-OBJECTS_S += $(SOURCE_DIR)/sh2_dynarec/linkage_arm.s
++OBJECTS_S += $(SOURCE_DIR)/sh2_dynarec/linkage_arm.s.o
+ endif
+ ifeq ($(DYNAREC),2)
+-OBJECTS_S += $(SOURCE_DIR)/sh2_dynarec/linkage_x64.s
++OBJECTS_S += $(SOURCE_DIR)/sh2_dynarec/linkage_x64.s.o
+ endif
+ endif
+ 
+diff --git a/yabause/src/libretro/libretro.c b/yabause/src/libretro/libretro.c
+index a5c771f..bd43455 100644
+--- a/yabause/src/libretro/libretro.c
++++ b/yabause/src/libretro/libretro.c
+@@ -30,10 +30,15 @@
+ #include "m68kcore.h"
+ #include "vidogl.h"
+ #include "vidsoft.h"
++#include "sh2core.h"
++#include "sh2int.h"
+ #include "libretro_core_options.h"
+ #ifdef HAVE_PLAY_JIT
+ #include "sh2_jit.h"
+ #endif
++#ifdef SH2_DYNAREC
++#include "sh2_dynarec/sh2_dynarec.h"
++#endif
+ 
+ yabauseinit_struct yinit;
+ 
+@@ -55,6 +60,7 @@ static bool hle_bios_force = false;
+ static bool frameskip_enable = false;
+ static int addon_cart_type = CART_NONE;
+ static int numthreads = 1;
++static int sh2_core = SH2CORE_INTERPRETER;
+ 
+ static bool libretro_supports_bitmasks = false;
+ static int16_t libretro_input_bitmask[12] = {-1,};
+@@ -466,6 +472,9 @@ M68K_struct *M68KCoreList[] = {
+ SH2Interface_struct *SH2CoreList[] = {
+     &SH2Interpreter,
+     &SH2DebugInterpreter,
++#ifdef SH2_DYNAREC
++    &SH2Dynarec,
++#endif
+ #ifdef HAVE_PLAY_JIT
+     &SH2Jit,
+ #endif
+@@ -727,6 +736,17 @@ static void check_variables(void)
+          multitap[1] = 1;
+    }
+ 
++#ifdef SH2_DYNAREC
++   var.key = "yabause_sh2_core";
++   var.value = NULL;
++   sh2_core = SH2CORE_DYNAREC;
++   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++   {
++      if (strcmp(var.value, "interpreter") == 0)
++         sh2_core = SH2CORE_INTERPRETER;
++   }
++#endif
++
+    var.key = "yabause_numthreads";
+    var.value = NULL;
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+@@ -1053,6 +1073,11 @@ bool retro_load_game(const struct retro_game_info *info)
+       log_cb(RETRO_LOG_WARN, "HLE bios is enabled, you should use a real bios, expect lots of issues otherwise\n");
+    }
+ 
++   // The previous game of this session is not a disc of this one
++   disk_total = 0;
++   disk_index = 0;
++   disk_tray_open = false;
++
+    extract_basename(game_basename, info->path, sizeof(game_basename));
+    extract_directory(g_roms_dir, info->path, sizeof(g_roms_dir));
+ 
+@@ -1102,7 +1127,7 @@ bool retro_load_game(const struct retro_game_info *info)
+    yinit.use_scu_dsp_jit      = 1;
+    yinit.use_scsp_dsp_dynarec = 1;
+ #else
+-   yinit.sh2coretype          = SH2CORE_INTERPRETER;
++   yinit.sh2coretype          = sh2_core;
+ #endif
+    yinit.vidcoretype          = VIDCORE_SOFT;
+    yinit.sndcoretype          = SNDCORE_LIBRETRO;
+@@ -1190,9 +1215,7 @@ void retro_deinit(void)
+ 
+ void retro_reset(void)
+ {
+-   YabauseResetButton();
+-   YabauseInit(&yinit);
+-   YabauseSetDecilineMode(1);
++   YabauseReset();
+ }
+ 
+ void retro_run(void)
+diff --git a/yabause/src/libretro/libretro_core_options.h b/yabause/src/libretro/libretro_core_options.h
+index d62b525..b5a989e 100644
+--- a/yabause/src/libretro/libretro_core_options.h
++++ b/yabause/src/libretro/libretro_core_options.h
+@@ -107,6 +107,22 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+       },
+       "disabled"
+    },
++#ifdef SH2_DYNAREC
++   {
++      "yabause_sh2_core",
++      "SH-2 CPU Core (Restart Required)",
++      NULL,
++      "The dynamic recompiler translates the program to native code. The interpreter is much slower, and is only useful to compare.",
++      NULL,
++      NULL,
++      {
++         { "dynarec", "Dynamic Recompiler" },
++         { "interpreter", "Interpreter" },
++         { NULL, NULL},
++      },
++      "dynarec"
++   },
++#endif
+ #ifdef HAVE_THREADS
+    {
+       "yabause_numthreads",
+diff --git a/yabause/src/sh2_dynarec/assem_arm.c b/yabause/src/sh2_dynarec/assem_arm.c
+index f0f1e33..1a206b8 100644
+--- a/yabause/src/sh2_dynarec/assem_arm.c
++++ b/yabause/src/sh2_dynarec/assem_arm.c
+@@ -24,10 +24,6 @@ ALIGNED(8) extern u32 mini_ht_master[32][2];
+ ALIGNED(8) extern u32 mini_ht_slave[32][2];
+ ALIGNED(4) extern u8 restore_candidate[512];
+ 
+-void FASTCALL WriteInvalidateLong(u32 addr, u32 val);
+-void FASTCALL WriteInvalidateWord(u32 addr, u32 val);
+-void FASTCALL WriteInvalidateByte(u32 addr, u32 val);
+-void FASTCALL WriteInvalidateByteSwapped(u32 addr, u32 val);
+ 
+ void jump_vaddr_r0_master();
+ void jump_vaddr_r1_master();
+@@ -162,7 +158,7 @@ void set_jump_target_fillslot(int addr,u32 target,int copy)
+ }
+ 
+ /* Literal pool */
+-add_literal(int addr,int val)
++void add_literal(int addr,int val)
+ {
+   literals[literalcount][0]=addr;
+   literals[literalcount][1]=val;
+@@ -1630,20 +1626,37 @@ void emit_cmppl(int s, int sr, int temp)
+   emit_cmpimm(s,0);
+   emit_orrgt_imm(sr,1,sr);
+ }
+-void emit_addc(int s, int t, int sr)
++void emit_addc(int s1, int s2, int t, int sr)
+ {
+   emit_lsrs_imm(sr,1,sr);
+-  emit_adcs(s,t,t);
++  emit_adcs(s1,s2,t);
+   emit_adc(sr,sr,sr);
+ }
+-void emit_subc(int s, int t, int sr)
++void emit_subc(int s1, int s2, int t, int sr) // s1-s2
+ {
+   emit_xorimm(sr,1,sr);
+   emit_lsrs_imm(sr,1,sr);
+-  emit_sbcs(t,s,t);
++  emit_sbcs(s1,s2,t);
+   emit_adc(sr,sr,sr);
+   emit_xorimm(sr,1,sr);
+ }
++static void emit_orrvs_1(int sr)
++{
++  assem_debug("orrvs %s,%s,#1\n",regname[sr],regname[sr]);
++  output_w32(0x63800001|rd_rn_rm(sr,sr,0));
++}
++void emit_addv(int s1, int s2, int t, int sr)
++{
++  emit_andimm(sr,~1,sr);
++  emit_adds(s1,s2,t);
++  emit_orrvs_1(sr);
++}
++void emit_subv(int s1, int s2, int t, int sr) // s1-s2
++{
++  emit_andimm(sr,~1,sr);
++  emit_subs(s1,s2,t);
++  emit_orrvs_1(sr);
++}
+ void emit_shrsr(int t, int sr)
+ {
+   emit_andimm(sr,~1,sr);
+@@ -1831,24 +1844,13 @@ void emit_cmpstr(int s1, int s2, int sr, int temp)
+ }
+ void emit_negc(int rs, int rt, int sr)
+ {
+-assert(0);
+-/*
+-  assert(rs>=0&&rs<8);
+-  if(rt<0) {
+-    emit_shrimm(sr,1,sr); // Get C flag
+-    emit_jc((int)out+10); // 6
+-    emit_neg(rs,rs); // 2
+-    emit_neg(rs,rs); // 2
+-    emit_adc(sr,sr); // Save C flag
+-  }else{
+-    if(rs!=rt) emit_mov(rs,rt);
+-    emit_shrimm(sr,1,sr); // Get C flag
+-    emit_jc((int)out+9); // 6
+-    emit_addimm(rt,-1,rt); // 3
+-    emit_adc(sr,sr); // Save C flag
+-    emit_not(rt,rt);
+-  }
+-*/
++  // The borrow is the inverse of the carry
++  emit_xorimm(sr,1,sr);
++  emit_lsrs_imm(sr,1,sr);
++  assem_debug("rscs %s,%s,#0\n",regname[rt],regname[rs]);
++  output_w32(0xe2f00000|rd_rn_rm(rt,rs,0));
++  emit_adc(sr,sr,sr);
++  emit_xorimm(sr,1,sr);
+ }
+ 
+ void emit_readword_indexed(int offset, int rs, int rt)
+@@ -2791,11 +2793,11 @@ void do_readstub(int n)
+     emit_loadreg(CCREG,2);
+   }
+   if(type==LOADB_STUB)
+-    emit_call((int)MappedMemoryReadByteNocache);
++    emit_call((int)sh2_dynarec_read_byte);
+   if(type==LOADW_STUB)
+-    emit_call((int)MappedMemoryReadWordNocache);
++    emit_call((int)sh2_dynarec_read_word);
+   if(type==LOADL_STUB)
+-    emit_call((int)MappedMemoryReadLongNocache);
++    emit_call((int)sh2_dynarec_read_long);
+   if(type==LOADS_STUB)
+   {
+     // RTE instruction, pop PC and SR from stack
+@@ -2803,7 +2805,7 @@ void do_readstub(int n)
+     assert(pc>=0);
+     if(rs<4||rs==12)
+       emit_writeword(rs,(int)&dynarec_local+24);
+-    emit_call((int)MappedMemoryReadLongNocache);
++    emit_call((int)sh2_dynarec_read_long);
+     if(rs==1||rs==2||rs==3||rs==12)
+       emit_readword((int)&dynarec_local+24,rs);
+     if(pc==0) {
+@@ -2821,7 +2823,7 @@ void do_readstub(int n)
+       }else
+         emit_addimm(rs,4,0);
+     }
+-    emit_call((int)MappedMemoryReadLongNocache);
++    emit_call((int)sh2_dynarec_read_long);
+     assert(rt>=0);
+     if(rt!=0) emit_mov(0,rt);
+     if(pc<4||pc==12)
+@@ -2859,11 +2861,11 @@ void inline_readstub(int type, int i, u32 addr, signed char regmap[], int target
+   save_regs(reglist);
+   emit_movimm(addr,0);
+   if(type==LOADB_STUB)
+-    emit_call((int)MappedMemoryReadByteNocache);
++    emit_call((int)sh2_dynarec_read_byte);
+   if(type==LOADW_STUB)
+-    emit_call((int)MappedMemoryReadWordNocache);
++    emit_call((int)sh2_dynarec_read_word);
+   if(type==LOADL_STUB)
+-    emit_call((int)MappedMemoryReadLongNocache);
++    emit_call((int)sh2_dynarec_read_long);
+   assert(type!=LOADS_STUB);
+   if(type==LOADB_STUB)
+   {
+@@ -2926,11 +2928,11 @@ void do_writestub(int n)
+   //wb_dirtys(i_regs->regmap_entry,i_regs->was32,i_regs->wasdirty&~(1<<addr)&(real_rs<0?-1:~(1<<real_rs)));
+   
+   if(type==STOREB_STUB)
+-    emit_call((int)WriteInvalidateByteSwapped);
++    emit_call((int)sh2_dynarec_write_byte_swapped);
+   if(type==STOREW_STUB)
+-    emit_call((int)WriteInvalidateWord);
++    emit_call((int)sh2_dynarec_write_word);
+   if(type==STOREL_STUB)
+-    emit_call((int)WriteInvalidateLong);
++    emit_call((int)sh2_dynarec_write_long);
+   
+   restore_regs(reglist);
+   emit_jmp(stubs[n][2]); // return address
+@@ -2948,11 +2950,11 @@ void inline_writestub(int type, int i, u32 addr, signed char regmap[], int targe
+   if(rt!=1) emit_mov(rt,1);
+   emit_movimm(addr,0); // FIXME - should be able to move the existing value
+   if(type==STOREB_STUB)
+-    emit_call((int)WriteInvalidateByte);
++    emit_call((int)sh2_dynarec_write_byte);
+   if(type==STOREW_STUB)
+-    emit_call((int)WriteInvalidateWord);
++    emit_call((int)sh2_dynarec_write_word);
+   if(type==STOREL_STUB)
+-    emit_call((int)WriteInvalidateLong);
++    emit_call((int)sh2_dynarec_write_long);
+   restore_regs(reglist);
+ }
+ 
+@@ -2980,7 +2982,7 @@ void do_rmwstub(int n)
+     emit_writeword(0,(int)&dynarec_local+24);
+   
+   //if(i_regmap[HOST_CCREG]==CCREG) emit_storereg(CCREG,HOST_CCREG);//DEBUG
+-  emit_call((int)MappedMemoryReadByteNocache);
++  emit_call((int)sh2_dynarec_read_byte);
+   //emit_mov(0,1);
+   if(type==RMWA_STUB)
+     emit_andimm(0,imm[i],1);
+@@ -2997,7 +2999,7 @@ void do_rmwstub(int n)
+   else
+     emit_mov(rs,0);
+   //emit_call((int)MappedMemoryWriteByte);
+-  emit_call((int)WriteInvalidateByte);
++  emit_call((int)sh2_dynarec_write_byte);
+   
+   restore_regs(reglist);
+ 
+@@ -3296,11 +3298,9 @@ void do_clear_cache()
+             if(bitmap&(1<<j)) {
+               end+=4096;
+               j++;
+-            }else{
+-              __clear_cache((void *)start,(void *)end);
+-              break;
+-            }
++            }else break;
+           }
++          __clear_cache((void *)start,(void *)end+1);
+         }
+       }
+       needs_clear_cache[i]=0;
+diff --git a/yabause/src/sh2_dynarec/assem_arm.h b/yabause/src/sh2_dynarec/assem_arm.h
+index 345cde8..6d8c303 100644
+--- a/yabause/src/sh2_dynarec/assem_arm.h
++++ b/yabause/src/sh2_dynarec/assem_arm.h
+@@ -3,6 +3,17 @@
+ #define EXCLUDE_REG 11
+ #define SLAVERA_REG 8
+ 
++#if defined(__ARM_ARCH) && __ARM_ARCH >= 7
++#ifndef HAVE_ARMv7
++#define HAVE_ARMv7 1
++#endif
++#endif
++#if defined(__ARM_ARCH) && __ARM_ARCH >= 6
++#ifndef HAVE_ARMv6
++#define HAVE_ARMv6 1
++#endif
++#endif
++
+ #define HOST_IMM8 1
+ #define HAVE_CMOV_IMM 1
+ #define CORTEX_A8_BRANCH_PREDICTION_HACK 1
+diff --git a/yabause/src/sh2_dynarec/linkage_arm.s b/yabause/src/sh2_dynarec/linkage_arm.s
+index 6fee45a..d934e69 100644
+--- a/yabause/src/sh2_dynarec/linkage_arm.s
++++ b/yabause/src/sh2_dynarec/linkage_arm.s
+@@ -53,7 +53,7 @@ sh2_dynarec_target:
+ 	.type	dynarec_local, %object
+ 	.size	dynarec_local, 64
+ dynarec_local:
+-	.space	64+88+12+88+12+28+256+256+512+4194304
++	.space	64+88+12+88+12+4+256+256+512+4194304
+ master_reg = dynarec_local + 64
+ 	.type	master_reg, %object
+ 	.size	master_reg, 88
+@@ -79,25 +79,7 @@ slave_ip = slave_pc + 4
+ 	.type	slave_ip, %object
+ 	.size	slave_ip, 4
+ 
+-m68kcenticycles = slave_ip + 4
+-	.type	m68kcenticycles, %object
+-	.size	m68kcenticycles, 4
+-m68kcycles = m68kcenticycles + 4
+-	.type	m68kcycles, %object
+-	.size	m68kcycles, 4
+-decilinecount = m68kcycles + 4
+-	.type	decilinecount, %object
+-	.size	decilinecount, 4
+-decilinecycles = decilinecount + 4
+-	.type	decilinecycles, %object
+-	.size	decilinecycles, 4
+-sh2cycles = decilinecycles + 4
+-	.type	sh2cycles, %object
+-	.size	sh2cycles, 4
+-scucycles = sh2cycles + 4
+-	.type	scucycles, %object
+-	.size	scucycles, 4
+-rccount = scucycles + 4
++rccount = slave_ip + 4
+ 	.type	rccount, %object
+ 	.size	rccount, 4
+ 
+@@ -114,314 +96,56 @@ memory_map = restore_candidate + 512
+ 	.type	memory_map, %object
+ 	.size	memory_map, 4194304
+ 
++/* Address of a symbol, relative to the PC, so that the shared object has no
++   text relocations.  The symbols are hidden, thus resolved by the linker. */
++	.macro	load_addr reg, sym
++	.hidden	\sym
++	movw	\reg, #:lower16:(\sym - (.Lpc\@ + 8))
++	movt	\reg, #:upper16:(\sym - (.Lpc\@ + 8))
++.Lpc\@:
++	add	\reg, pc, \reg
++	.endm
++
+ 	.text
+ 	.align	2
+-	.global	YabauseDynarecOneFrameExec
+-	.type	YabauseDynarecOneFrameExec, %function
+-YabauseDynarecOneFrameExec:
+-	ldr	r12, .dlptr
+-	str	r0, [r12, #m68kcycles-dynarec_local-28]
+-	str	r1, [r12, #m68kcenticycles-dynarec_local-28]
+-	mov	r2, #0
+-	stmia	r12, {r4, r5, r6, r7, r8, r9, sl, fp, lr}
+-	sub	fp, r12, #28
+-	str	r2, [r12, #decilinecount-dynarec_local-28]
+-	ldr	r14, [r12, #master_ip-dynarec_local-28]
+-newline:
+-	/*movw	r0, #:lower16:decilinestop_p*/
+-	/*movt	r0, #:upper16:decilinestop_p*/
+-	ldr	r0, .dspptr
+-	/*movw	r1, #:lower16:yabsys_timing_bits*/
+-	/*movt	r1, #:upper16:yabsys_timing_bits*/
+-	ldr	r1, .ytbptr
+-	/*movw	r2, #:lower16:SH2CycleFrac_p*/
+-	ldr	r2, .scfptr
+-	ldr	r0, [r0] /* pointer to decilinestop */
+-	/*movt	r2, #:upper16:SH2CycleFrac_p*/
+-	/*movw	r3, #:lower16:yabsys_timing_mask*/
+-	ldr	r3, .ytmptr
+-	ldr	r1, [r1] /* yabsys_timing_bits */
+-	/*movt	r3, #:upper16:yabsys_timing_mask*/
+-	ldr	r2, [r2] /* pointer to SH2CycleFrac */
+-	ldr	r0, [r0] /* decilinestop */
+-	ldr	r3, [r3] /* yabsys_timing_mask */
+-	ldr	r4, [r2] /* SH2CycleFrac */
+-	add	r5, r0, r0 /* decilinestop*2 */
+-	lsr	r6, r0, r1 /* decilinecycles = decilinestop>>yabsys_timing_bits*/
+-	add	r5, r5, r0, lsl #3 /* cyclesinc=decilinestop*10 */
+-	str	r6, [fp, #decilinecycles-dynarec_local]
+-	add	r1, r1, #1 /* yabsys_timing_bits+1 */
+-	add	r6, r6, r6, lsl #3 /* decilinecycles*9 */
+-	add	r3, r3, r3
+-	add	r5, r5, r4 /* cyclesinc+=SH2CycleFrac */
+-	/*movw	r7, #:lower16:MSH2*/
+-	/*movt	r7, #:upper16:MSH2*/
+-	ldr	r7, .msh2ptr
+-	orr	r3, r3, #1 /* ((YABSYS_TIMING_MASK << 1) | 1) */
+-	/*movw	r8, #:lower16:NumberOfInterruptsOffset*/
+-	/*movt	r8, #:upper16:NumberOfInterruptsOffset*/
+-	ldr	r8, .nioptr
+-	and	r3, r5, r3 /* SH2CycleFrac &= ... */
+-	lsr	r5, r5, r1 /* scucycles */
+-	/*movw	r9, #:lower16:CurrentSH2*/
+-	/*movt	r9, #:upper16:CurrentSH2*/
+-	ldr	r9, .csh2ptr
+-	ldr	r7, [r7] /* MSH2 */
+-	ldr	r8, [r8] /* NumberOfInterruptsOffset */
+-	str	r5, [fp, #scucycles-dynarec_local]
+-	add	r5, r5, r5 /* sh2cycles=scucycles*2 */
+-	str	r3, [r2] /* SH2CycleFrac */
+-	sub	r6, r5, r6 /* sh2cycles(full line) -= decilinecycles*9 */
+-	ldr	r12, [r7, r8]
+-	str	r6, [fp, #sh2cycles-dynarec_local]
+-	str	r7, [r9] /* CurrentSH2 */
+-	tst	r12, r12
+-	bne	master_handle_interrupts
+-	ldr	r10, [fp, #master_cc-dynarec_local]
+-	sub	r10, r10, r6
+-	mov	pc, r14
+-master_handle_interrupts:
+-	str	r14, [fp, #master_ip-dynarec_local]
+-	bl	DynarecMasterHandleInterrupts
+-	ldr	r10, [fp, #master_cc-dynarec_local]
+-	ldr	r14, [fp, #master_ip-dynarec_local]
+-	sub	r10, r10, r6
+-	mov	pc, r14
+-.dlptr:
+-	.word	dynarec_local+28
+-.dspptr:
+-	.word	decilinestop_p
+-.ytbptr:
+-	.word	yabsys_timing_bits
+-.scfptr:
+-	.word	SH2CycleFrac_p
+-.ytmptr:
+-	.word	yabsys_timing_mask
+-.msh2ptr:
+-	.word	MSH2
+-.ssh2ptr:
+-	.word	SSH2
+-.nioptr:
+-	.word	NumberOfInterruptsOffset
+-.csh2ptr:
+-	.word	CurrentSH2
+-.lcpptr:
+-	.word	linecount_p
+-.vlcpptr:
+-	.word	vblanklinecount_p
+-.mlcpptr:
+-	.word	maxlinecount_p
+-.dupptr:
+-	.word	decilineusec_p
+-.ufpptr:
+-	.word	UsecFrac_p
+-.scptr:
+-	.word	saved_centicycles
+-.icptr:
+-	.word	invalidate_count
+-.ccptr:
+-	.word	cached_code
+-	.size	YabauseDynarecOneFrameExec, .-YabauseDynarecOneFrameExec
++	.global	sh2_dynarec_run
++	.type	sh2_dynarec_run, %function
++/* int sh2_dynarec_run(int cycle_count, void *entry)
++   Runs translated code until the cycle count is no longer negative, and
++   returns the count.  The code leaves through one of the exits below. */
++sh2_dynarec_run:
++	push	{r4, r5, r6, r7, r8, r9, r10, r11, r12, lr}
++	load_addr fp, dynarec_local
++	mov	r10, r0
++	mov	pc, r1
++	.size	sh2_dynarec_run, .-sh2_dynarec_run
+ 
+-	.global	slave_entry
+-	.type	slave_entry, %function
+-slave_entry:
+-	ldr	r0, [fp, #sh2cycles-dynarec_local]
+-	str	r10, [fp, #master_cc-dynarec_local]
++	.global	master_exit
++	.type	master_exit, %function
++/* Called from the master's code; lr = where to continue */
++master_exit:
+ 	str	r14, [fp, #master_ip-dynarec_local]
+-	bl	FRTExec
+-	ldr	r0, [fp, #sh2cycles-dynarec_local]
+-	bl	WDTExec
+-	ldr	r4, [fp, #slave_ip-dynarec_local]
+-	/*movw	r7, #:lower16:SSH2*/
+-	/*movt	r7, #:upper16:SSH2*/
+-	ldr	r7, .ssh2ptr
+-	tst	r4, r4
+-	beq	cc_interrupt_master
+-	/*movw	r8, #:lower16:NumberOfInterruptsOffset*/
+-	ldr	r6, [fp, #sh2cycles-dynarec_local]
+-	/*movt	r8, #:upper16:NumberOfInterruptsOffset*/
+-	ldr	r8, .nioptr
+-	/*movw	r9, #:lower16:CurrentSH2*/
+-	ldr	r9, .csh2ptr
+-	ldr	r7, [r7]
+-	/*movt	r9, #:upper16:CurrentSH2*/
+-	ldr	r8, [r8]
+-	str	r7, [r9] /* CurrentSH2 */
+-	ldr	r12, [r7, r8]
+-	tst	r12, r12
+-	bne	slave_handle_interrupts
+-	ldr	r10, [fp, #slave_cc-dynarec_local]
+-	sub	r10, r10, r6
+-	mov	pc, r4
+-slave_handle_interrupts:
+-	bl	DynarecSlaveHandleInterrupts
+-	ldr	r10, [fp, #slave_cc-dynarec_local]
+-	sub	r10, r10, r6
+-	ldr	pc, [fp, #slave_ip-dynarec_local]
+-	.size	slave_entry, .-slave_entry
++	mov	r0, r10
++	pop	{r4, r5, r6, r7, r8, r9, r10, r11, r12, pc}
++	.size	master_exit, .-master_exit
+ 
+-	.global	cc_interrupt
+-	.type	cc_interrupt, %function
+-cc_interrupt:
+-	ldr	r0, [fp, #sh2cycles-dynarec_local]
+-	str	r10, [fp, #slave_cc-dynarec_local]
++	.global	slave_exit
++	.type	slave_exit, %function
++/* Jumped to from the slave's code; r8 = where to continue */
++slave_exit:
+ 	str	r8, [fp, #slave_ip-dynarec_local]
+-	bl	FRTExec
+-	ldr	r0, [fp, #sh2cycles-dynarec_local]
+-	bl	WDTExec
+-	.size	cc_interrupt, .-cc_interrupt
+-	.global	cc_interrupt_master
+-	.type	cc_interrupt_master, %function
+-cc_interrupt_master:
+-	ldr	r0, [fp, #decilinecount-dynarec_local]
+-	ldr	r6, [fp, #decilinecycles-dynarec_local]
+-	cmp	r0, #8
+-	add	r0, r0, #1
+-	bhi	.A3
+-	str	r0, [fp, #decilinecount-dynarec_local]
+-	beq	.A2
+-	str	r6, [fp, #sh2cycles-dynarec_local]
+-	ldr	r14, [fp, #master_ip-dynarec_local]
+-.A1:
+-	/*movw	r7, #:lower16:MSH2*/
+-	/*movt	r7, #:upper16:MSH2*/
+-	/*movw	r8, #:lower16:NumberOfInterruptsOffset*/
+-	/*movt	r8, #:upper16:NumberOfInterruptsOffset*/
+-	/*movw	r9, #:lower16:CurrentSH2*/
+-	/*movt	r9, #:upper16:CurrentSH2*/
+-	ldr	r7, .msh2ptr
+-	ldr	r8, .nioptr
+-	ldr	r9, .csh2ptr
+-	ldr	r7, [r7] /* MSH2 */
+-	ldr	r8, [r8] /* NumberOfInterruptsOffset */
+-	ldr	r12, [r7, r8]
+-	str	r7, [r9] /* CurrentSH2 */
+-	tst	r12, r12
+-	bne	master_handle_interrupts
+-	ldr	r10, [fp, #master_cc-dynarec_local]
+-	sub	r10, r10, r6
+-	mov	pc, r14
+-.A2:
+-	bl	Vdp2HBlankIN
+-	ldr	r14, [fp, #master_ip-dynarec_local]
+-	b	.A1
+-.A3:
+-	ldr	r0, [fp, #scucycles-dynarec_local]
+-	bl	ScuExec
+-	/*movw	r4, #:lower16:linecount_p*/
+-	/*movt	r4, #:upper16:linecount_p*/
+-	ldr	r4, .lcpptr
+-	bl	M68KSync
+-	/*movw	r5, #:lower16:vblanklinecount_p*/
+-	/*movt	r5, #:upper16:vblanklinecount_p*/
+-	ldr	r5, .vlcpptr
+-	bl	Vdp2HBlankOUT
+-	/*movw	r6, #:lower16:maxlinecount_p*/
+-	/*movt	r6, #:upper16:maxlinecount_p*/
+-	ldr	r6, .mlcpptr
+-	bl	ScspExec
+-	ldr	r4, [r4] /* pointer to linecount */
+-	ldr	r5, [r5] /* pointer to vblanklinecount */
+-	ldr	r6, [r6] /* pointer to maxlinecount */
+-	mov	r0, #0
+-	ldr	r7, [r4] /* linecount */
+-	ldr	r5, [r5] /* vblanklinecount */
+-	ldr	r6, [r6] /* maxlinecount */
+-	add	r7, r7, #1
+-	str	r0, [fp, #decilinecount-dynarec_local]
+-	cmp	r5, r7 /* linecount==vblanklinecount ? */
+-	beq	vblankin
+-	cmp	r6, r7 /* linecount==maxlinecount ? */
+-	strne	r7, [r4] /* linecount++ */
+-	bleq	Vdp2VBlankOUT
+-nextline:
+-	/* finishline */
+-      /*const u32 usecinc = yabsys.DecilineUsec * 10;*/
+-	/*movw	r3, #:lower16:decilineusec_p*/
+-	/*movt	r3, #:upper16:decilineusec_p*/
+-	ldr	r3, .dupptr
+-	/*movw	r5, #:lower16:UsecFrac_p*/
+-	/*movt	r5, #:upper16:UsecFrac_p*/
+-	ldr	r5, .ufpptr
+-	/*movw	r8, #:lower16:yabsys_timing_bits*/
+-	/*movt	r8, #:upper16:yabsys_timing_bits*/
+-	ldr	r8, .ytbptr
+-	/*movw	r9, #:lower16:yabsys_timing_mask*/
+-	/*movt	r9, #:upper16:yabsys_timing_mask*/
+-	ldr	r9, .ytmptr
+-	ldr	r3, [r3] /* pointer to decilineusec */
+-	ldr	r5, [r5] /* pointer to usecfrac */
+-	ldr	r8, [r8] /* yabsys_timing_bits */
+-	ldr	r3, [r3] /* decilineusec */
+-	ldr	r0, [r5] /* usecfrac */
+-	ldr	r9, [r9] /* yabsys_timing_mask */
+-	add	r0, r0, r3, lsl #3 /* UsecFrac += yabsys.DecilineUsec * 8 */
+-	add	r0, r0, r3, lsl #1 /* UsecFrac += yabsys.DecilineUsec * 2 */
+-	str	r0, [r5]
+-	lsr	r0, r0, r8
+-	bl	SmpcExec
+-	/* SmpcExec may modify UsecFrac; must reload it */
+-	ldr	r10, [r5] /* usecfrac */
+-	lsr	r0, r10, r8
+-	and	r10, r10, r9
+-	bl	Cs2Exec
+-	/*movw	r8, #:lower16:saved_centicycles*/
+-	str	r10, [r5] /* usecfrac */
+-	/*movt	r8, #:upper16:saved_centicycles*/
+-	ldr	r8, .scptr
+-	ldr	r1, [fp, #m68kcenticycles-dynarec_local]
+-	ldr	r2, [r8]
+-	ldr	r0, [fp, #m68kcycles-dynarec_local]
+-	add	r2, r2, r1
+-	cmp	r2, #100
+-	subcs	r2, r2, #100
+-	addcs	r0, r0, #1
+-	str	r2, [r8] /* saved_centicycles */
+-	bl	M68KExec
+-	ldr	r14, [fp, #master_ip-dynarec_local]
+-	eors	r1, r6, r7 /* linecount==maxlinecount ? */
+-	bne	newline
+-nextframe:
+-	str	r1, [r4] /* linecount=0 */
+-	bl	M68KSync
+-	ldr	r2, [fp, #rccount-dynarec_local]
+-	/*movw	r0, #:lower16:invalidate_count /* FIX: Put into dynarec_local? */
+-	add	r3, fp, #restore_candidate-dynarec_local
+-	/*movt	r0, #:upper16:invalidate_count*/
+-	ldr	r0, .icptr
+-	add	r2, r2, #1
+-	and	r2, r2, #0x3f
+-	str	r2, [fp, #rccount-dynarec_local]
+-	ldr	r4, [r3, r2, lsl #2]
+-	str	r1, [r0] /* invalidate_count=0 */
+-	tst	r4, r4
+-	bne	.A5
+-.A4:
+-	add     r12, fp, #28
+-	ldmia   r12, {r4, r5, r6, r7, r8, r9, sl, fp, pc}
+-.A5:
+-	/* Move 'dirty' blocks to the 'clean' list */
+-	lsl	r5, r2, #5
+-	str	r1, [r3, r2, lsl #2]
+-.A6:
+-	lsrs	r4, r4, #1
+-	mov	r0, r5
+-	add	r5, r5, #1
+-	blcs	clean_blocks
+-	tst	r5, #31
+-	bne	.A6
+-	b	.A4
+-vblankin:
+-	str	r7, [r4] /* linecount++ */
+-	bl	SmpcINTBACKEnd
+-	add	r0, r0, #0 /* NOP for Cortex-A8 branch predictor */
+-	bl	Vdp2VBlankIN
+-	add	r0, r0, #0 /* NOP for Cortex-A8 branch predictor */
+-	bl	CheatDoPatches
+-	add	r0, r0, #0 /* NOP for Cortex-A8 branch predictor */
+-	b	nextline
+-	.size	cc_interrupt_master, .-cc_interrupt_master
++	mov	r0, r10
++	pop	{r4, r5, r6, r7, r8, r9, r10, r11, r12, pc}
++	.size	slave_exit, .-slave_exit
++
++	.global	untranslated_exit
++	.type	untranslated_exit, %function
++/* The next instruction can't be translated; its address is already in
++   master_pc or slave_pc, and the entry pointer is null */
++untranslated_exit:
++	mov	r0, r10
++	pop	{r4, r5, r6, r7, r8, r9, r10, r11, r12, pc}
++	.size	untranslated_exit, .-untranslated_exit
+ 
+ 	.align	2
+ 	.global	dyna_linker
+@@ -430,7 +154,7 @@ dyna_linker:
+ 	/* r0 = virtual target address */
+ 	/* r1 = instruction to patch */
+ 	mov	r6, #2048
+-	ldr	r3, .jiptr
++	load_addr r3, jump_in
+ 	mvn	r2, #0x20000
+ 	ldr	r7, [r1]
+ 	sub	r6, r6, #1
+@@ -465,9 +189,9 @@ dyna_linker:
+ 	mov	pc, r4
+ .B3:
+ 	/* hash_table lookup */
+-	ldr	r3, .jdptr
++	load_addr r3, jump_dirty
+ 	eor	r4, r0, r0, lsl #16
+-	ldr	r6, .htptr
++	load_addr r6, hash_table
+ 	lsr	r4, r4, #12
+ 	bic	r4, r4, #15
+ 	ldr	r5, [r3, r2, lsl #2]
+@@ -503,14 +227,9 @@ dyna_linker:
+ 	mov	r0, r4
+ 	mov	r1, r5
+ 	beq	dyna_linker
+-	/* shouldn't happen */
+-	b	.-8
+-.jiptr:
+-	.word	jump_in
+-.jdptr:
+-	.word	jump_dirty
+-.htptr:
+-	.word	hash_table
++	/* can't be translated: get_addr returns the exit to the interpreter */
++	bl	get_addr
++	mov	pc, r0
+ 	.align	2
+ 	.global	jump_vaddr_r0_master
+ 	.type	jump_vaddr_r0_master, %function
+@@ -673,7 +392,7 @@ jump_vaddr_slave:
+ 	.global	jump_vaddr
+ 	.type	jump_vaddr, %function
+ jump_vaddr:
+-	ldr	r1, .htptr
++	load_addr r1, hash_table
+ 	mvn	r3, #15
+ 	and	r2, r3, r2, lsr #12
+ 	ldr	r2, [r1, r2]!
+@@ -722,71 +441,6 @@ verify_code:
+ 	mov	pc, r0
+ 	.size	verify_code, .-verify_code
+ 
+-	.align	2
+-	.global	WriteInvalidateLong
+-	.type	WriteInvalidateLong, %function
+-WriteInvalidateLong:
+-	/*movw	r12, #:lower16:cached_code*/
+-	lsr	r2, r0, #17
+-	/*movt	r12, #:upper16:cached_code*/
+-	ldr	r12, .ccptr
+-	lsr	r3, r0, #12
+-	ldr	r2, [r12, r2, lsl #2]
+-	mov	r12, #1
+-	tst	r12, r2, ror r3
+-	beq	MappedMemoryWriteLongNocache
+-	push	{r0, r1, r2, lr}
+-	bl	invalidate_addr
+-	pop	{r0, r1, r2, lr}
+-	b	MappedMemoryWriteLongNocache
+-	.size	WriteInvalidateLong, .-WriteInvalidateLong
+-	.align	2
+-	.global	WriteInvalidateWord
+-	.type	WriteInvalidateWord, %function
+-WriteInvalidateWord:
+-	/*movw	r12, #:lower16:cached_code*/
+-	lsr	r2, r0, #17
+-	/*movt	r12, #:upper16:cached_code*/
+-	ldr	r12, .ccptr
+-	lsr	r3, r0, #12
+-	bic	r1, r1, #0xFF000000
+-	ldr	r2, [r12, r2, lsl #2]
+-	mov	r12, #1
+-	/*movt	r1, #0*/
+-	/*uxth	r1, r1*/
+-	bic	r1, r1, #0xFF0000
+-	tst	r12, r2, ror r3
+-	beq	MappedMemoryWriteWordNocache
+-	push	{r0, r1, r2, lr}
+-	bl	invalidate_addr
+-	pop	{r0, r1, r2, lr}
+-	b	MappedMemoryWriteWordNocache
+-	.size	WriteInvalidateWord, .-WriteInvalidateWord
+-	.align	2
+-	.global	WriteInvalidateByteSwapped
+-	.type	WriteInvalidateByteSwapped, %function
+-WriteInvalidateByteSwapped:
+-	eor	r0, r0, #1
+-	.size	WriteInvalidateByteSwapped, .-WriteInvalidateByteSwapped
+-	.global	WriteInvalidateByte
+-	.type	WriteInvalidateByte, %function
+-WriteInvalidateByte:
+-	/*movw	r12, #:lower16:cached_code*/
+-	lsr	r2, r0, #17
+-	/*movt	r12, #:upper16:cached_code*/
+-	ldr	r12, .ccptr
+-	lsr	r3, r0, #12
+-	ldr	r2, [r12, r2, lsl #2]
+-	mov	r12, #1
+-	and	r1, r1, #0xff
+-	tst	r12, r2, ror r3
+-	beq	MappedMemoryWriteByteNocache
+-	push	{r0, r1, r2, lr}
+-	bl	invalidate_addr
+-	pop	{r0, r1, r2, lr}
+-	b	MappedMemoryWriteByteNocache
+-	.size	WriteInvalidateByte, .-WriteInvalidateByte
+-
+ 	.align	2
+ 	.global	div1
+ 	.type	div1, %function
+@@ -842,8 +496,7 @@ div1_negative_divisor:
+ 	bic	r2, r2, #0x80 /* clear (shifted) Q bit */
+ 	and	r3, r3, #1
+ 	orrs	r5, r4, r5 /* zero if old_Q==1 && rn==old_rn */
+-	/*eoreq	r3, r3, #1 /* invert result for old_Q==1 && rn==old_rn */
+-	eorne	r3, r3, #1 /* don't invert result for old_Q==1 && rn==old_rn */
++	eoreq	r3, r3, #1 /* invert result for old_Q==1 && rn==old_rn */
+ 	orr	r2, r3, r2, lsl #1 /* New T = (Q==M) */
+ 	orr	r2, r2, r3, lsl #8 /* save new Q (=T) */
+ 	mov	pc, lr
+@@ -862,10 +515,10 @@ macl:
+ 	mov	r8, r0 /* MACL */
+ 	mov	r9, r1 /* MACH */
+ 	mov	r0, r6
+-	bl	MappedMemoryReadLongNocache
++	bl	sh2_dynarec_read_long
+ 	mov	r10, r0
+ 	mov	r0, r5
+-	bl	MappedMemoryReadLongNocache
++	bl	sh2_dynarec_read_long
+ 	add	r5, r5, #4
+ 	add	r6, r6, #4
+ 	mov	r12, r0
+@@ -899,11 +552,11 @@ macw:
+ 	mov	r8, r0 /* MACL */
+ 	mov	r9, r1 /* MACH */
+ 	mov	r0, r6
+-	bl	MappedMemoryReadWordNocache
++	bl	sh2_dynarec_read_word
+ 	/*sxth	r10, r0*/
+ 	lsl	r10, r0, #16
+ 	mov	r0, r5
+-	bl	MappedMemoryReadWordNocache
++	bl	sh2_dynarec_read_word
+ 	add	r5, r5, #2
+ 	add	r6, r6, #2
+ 	lsl	r12, r0, #16
+@@ -925,40 +578,6 @@ macw_saturation:
+ 	mov	pc, lr
+ 	.size	macw, .-macw
+ 
+-	.align	2
+-	.global	master_handle_bios
+-	.type	master_handle_bios, %function
+-master_handle_bios:
+-	/*movw	r1, #:lower16:MSH2*/
+-	str	r0, [fp, #master_pc-dynarec_local]
+-	/*movt	r1, #:upper16:MSH2*/
+-	ldr	r1, .msh2ptr
+-	str	r10, [fp, #master_cc-dynarec_local]
+-	str	r14, [fp, #master_ip-dynarec_local]
+-	ldr	r0, [r1] /* MSH2 */
+-	bl	BiosHandleFunc
+-	ldr	r14, [fp, #master_ip-dynarec_local]
+-	ldr	r10, [fp, #master_cc-dynarec_local]
+-	mov	pc, lr
+-	.size	master_handle_bios, .-master_handle_bios
+-
+-	.align	2
+-	.global	slave_handle_bios
+-	.type	slave_handle_bios, %function
+-slave_handle_bios:
+-	/*movw	r1, #:lower16:SSH2*/
+-	str	r0, [fp, #slave_pc-dynarec_local]
+-	/*movt	r1, #:upper16:SSH2*/
+-	ldr	r1, .ssh2ptr
+-	str	r10, [fp, #slave_cc-dynarec_local]
+-	str	r14, [fp, #slave_ip-dynarec_local]
+-	ldr	r0, [r1] /* SSH2 */
+-	bl	BiosHandleFunc
+-	ldr	r14, [fp, #slave_ip-dynarec_local]
+-	ldr	r10, [fp, #slave_cc-dynarec_local]
+-	mov	pc, lr
+-	.size	slave_handle_bios, .-slave_handle_bios
+-
+ /* __clear_cache syscall for Linux OS with broken libraries */
+ 	.align	2
+ 	.global	clear_cache
+diff --git a/yabause/src/sh2_dynarec/sh2_dynarec.c b/yabause/src/sh2_dynarec/sh2_dynarec.c
+index 6148c3e..7f52f7f 100644
+--- a/yabause/src/sh2_dynarec/sh2_dynarec.c
++++ b/yabause/src/sh2_dynarec/sh2_dynarec.c
+@@ -149,6 +149,7 @@ struct ll_entry
+ #define MACH 19 // MACH
+ #define MACL 20 // MACL
+ #define PR   21 // Return address
++#define SR_MASK 0x3F3 // the other bits read as zero
+ #define TBIT 22 // T bit, seperate from SR
+ 
+ #define CCREG 23 // Cycle count
+@@ -226,14 +227,21 @@ void invalidate_addr(u32 addr);
+ void remove_hash(int vaddr);
+ void dyna_linker();
+ void verify_code();
+-void cc_interrupt();
+-void cc_interrupt_master();
+-void slave_entry();
++int sh2_dynarec_run(int cycle_count, void *entry);
++void master_exit();
++void slave_exit();
++void untranslated_exit();
+ void div1();
+ void macl();
+ void macw();
+-void master_handle_bios();
+-void slave_handle_bios();
++u32 sh2_dynarec_read_byte(u32 addr);
++u32 sh2_dynarec_read_word(u32 addr);
++u32 sh2_dynarec_read_long(u32 addr);
++void sh2_dynarec_write_byte(u32 addr, u32 val);
++void sh2_dynarec_write_byte_swapped(u32 addr, u32 val);
++void sh2_dynarec_write_word(u32 addr, u32 val);
++void sh2_dynarec_write_long(u32 addr, u32 val);
++void add_to_linker(int addr,int target,int ext);
+ 
+ // Needed by assembler
+ void wb_register(signed char r,signed char regmap[],u32 dirty);
+@@ -337,7 +345,13 @@ void *get_addr(u32 vaddr)
+     }
+     head=head->next;
+   }
+-  sh2_recompile_block(vaddr);
++  if(sh2_recompile_block(vaddr)) {
++    // Not in an area that can be translated: leave this address to the
++    // interpreter (see SH2DynarecExec)
++    if(vaddr&1) { slave_pc=vaddr&~1; slave_ip=0; }
++    else { master_pc=vaddr; master_ip=0; }
++    return (void *)untranslated_exit;
++  }
+   return get_addr(vaddr);
+ }
+ // Look up address in hash table first
+@@ -868,6 +882,7 @@ void invalidate_page(u32 page)
+ {
+   struct ll_entry *head;
+   struct ll_entry *next;
++  if(page>=2048) return;
+   head=jump_in[page];
+   jump_in[page]=0;
+   while(head!=NULL) {
+@@ -1014,6 +1029,8 @@ void invalidate_all_pages()
+     }
+   }
+   memset(cached_code_words,0,262144);
++  // Where the CPUs were going to continue was translated from the old memory
++  master_ip=slave_ip=0;
+   #ifdef __arm__
+   __clear_cache((void *)BASE_ADDR,(void *)BASE_ADDR+(1<<TARGET_SIZE_2));
+   #endif
+@@ -1360,6 +1377,7 @@ void imm8_alloc(struct regstat *current,int i)
+     else clear_const(current,rt1[i]);
+   }
+   else if(opcode[i]==0x8) { // CMP/EQ
++    clear_const(current,rs1[i]); // The value is needed in the register
+     alloc_reg(current,i,SR); // Liveness analysis on TBIT?
+     dirty_reg(current,SR);
+     alloc_reg_temp(current,i,-1);
+@@ -1367,6 +1385,7 @@ void imm8_alloc(struct regstat *current,int i)
+   }
+   else if(opcode[i]==12) {
+     if(opcode2[i]==8) { // TST
++      clear_const(current,rs1[i]); // The value is needed in the register
+       alloc_reg(current,i,SR); // Liveness analysis on TBIT?
+       dirty_reg(current,SR);
+       alloc_reg_temp(current,i,-1);
+@@ -1445,8 +1464,9 @@ void load_alloc(struct regstat *current,int i)
+ 
+   // Need a register to load from memory_map
+   alloc_reg(current,i,MOREG);
+-  if(rt1[i]==TBIT||get_reg(current->regmap,rt1[i])<0) {
++  if(rt1[i]==TBIT||get_reg(current->regmap,rt1[i])<0||((current->u>>rt1[i])&1)) {
+     // dummy load, but we still need a register to calculate the address
++    // (an unneeded target that has a register is about to lose it)
+     alloc_reg_temp(current,i,-1);
+     minimum_free_regs[i]=1;
+   }
+@@ -1944,22 +1964,24 @@ void alu_assemble(int i,struct regstat *i_regs)
+     }
+     else
+     {
+-      signed char s,t,sr,temp;
++      signed char s1,s2,t,sr;
++      s1=get_reg(i_regs->regmap,rs1[i]);
++      s2=get_reg(i_regs->regmap,rs2[i]);
+       t=get_reg(i_regs->regmap,rt1[i]);
+-      if(t>=0) {
+-        s=get_reg(i_regs->regmap,rs1[i]);
+-        sr=get_reg(i_regs->regmap,SR);
+-        temp=get_reg(i_regs->regmap,-1);
+-        assert(s>=0);
+-        //assert(s2==t);
+-        if(opcode2[i]==8) emit_sub(t,s,t);
+-        if(opcode2[i]==10) emit_subc(s,t,sr);
+-        //if(opcode2[i]==11) emit_subv(s,sr,temp);
+-        assert(opcode2[i]!=11);
+-        if(opcode2[i]==12) emit_add(s,t,t);
+-        if(opcode2[i]==14) emit_addc(s,t,sr);
+-        //if(opcode2[i]==15) emit_addv(s,sr,temp);
+-        assert(opcode2[i]!=15);
++      sr=get_reg(i_regs->regmap,SR);
++      if(opcode2[i]&3) {
++        // T is a result as well, needed even when the register is not
++        if(t<0) t=HOST_TEMPREG;
++        assert(s1>=0&&s2>=0&&sr>=0);
++        if(opcode2[i]==10) emit_subc(s2,s1,t,sr);
++        if(opcode2[i]==11) emit_subv(s2,s1,t,sr);
++        if(opcode2[i]==14) emit_addc(s2,s1,t,sr);
++        if(opcode2[i]==15) emit_addv(s2,s1,t,sr);
++      }
++      else if(t>=0) {
++        assert(s1>=0&&s2>=0);
++        if(opcode2[i]==8) emit_sub(s2,s1,t);
++        if(opcode2[i]==12) emit_add(s1,s2,t);
+       }
+     }
+   }
+@@ -1971,8 +1993,7 @@ void alu_assemble(int i,struct regstat *i_regs)
+     assert(sr>=0);
+     if(opcode2[i]==0) {
+       t=get_reg(i_regs->regmap,rt1[i]);
+-      assert(t>=0); // FIXME - Liveness analysis
+-      assert(s==t);
++      assert(t<0||s==t);
+       emit_dt(s,sr);
+     }
+     else if(opcode2[i]==1) emit_cmppz(s,sr);
+@@ -1985,7 +2006,8 @@ void alu_assemble(int i,struct regstat *i_regs)
+   if(opcode[i]==6) { // NOT/SWAP/NEG
+     int s=get_reg(i_regs->regmap,rs1[i]);
+     int t=get_reg(i_regs->regmap,rt1[i]);
+-    if(s<0) {
++    if(opcode2[i]==10&&t<0) t=HOST_TEMPREG; // NEGC: T may be all that is needed
++    if(s<0&&t>=0) {
+       // FIXME: Preload?
+       emit_loadreg(rs1[i],t);
+       s=t;
+@@ -1998,7 +2020,6 @@ void alu_assemble(int i,struct regstat *i_regs)
+     }
+     if(opcode2[i]==10) { // NEGC
+       int sr=get_reg(i_regs->regmap,SR);
+-      if(i_regs->u&(1LL<<rt1[i])) t=-1;
+       assert(sr>=0);
+       emit_negc(s,t,sr);
+     }
+@@ -2114,7 +2135,7 @@ void shiftimm_assemble(int i,struct regstat *i_regs)
+       s=get_reg(i_regs->regmap,rs1[i]);
+       t=get_reg(i_regs->regmap,rt1[i]);
+       sr=get_reg(i_regs->regmap,SR);
+-      assert(s==t);
++      assert(t<0||s==t);
+       if(opcode2[i]==0) // SHLL/SHAL
+       {
+         if(i_regs->u&(1LL<<TBIT)) emit_shlimm(s,1,s);
+@@ -2180,7 +2201,10 @@ void shiftimm_assemble(int i,struct regstat *i_regs)
+     s=get_reg(i_regs->regmap,rs1[i]);
+     t=get_reg(i_regs->regmap,rt1[i]);
+     assert(rs2[i]==rt1[i]);
+-    emit_shrdimm(t,s,16,t);
++    if(t>=0) {
++      if(s==t) emit_rorimm(t,16,t);
++      else emit_shrdimm(t,s,16,t);
++    }
+   }
+ }
+ 
+@@ -2337,6 +2361,7 @@ void load_assemble(int i,struct regstat *i_regs)
+     else
+       inline_readstub(LOADL_STUB,i,constaddr,i_regs->regmap,rt1[i],ccadj[i],reglist);
+   }
++  if(rt1[i]==SR&&!dummy) emit_andimm(t,SR_MASK,t); // LDC.L
+   if(addrmode[i]==POSTINC) {
+     if(!((i_regs->wasdoingcp>>s)&1)) {
+       if(!(i_regs->u&(1LL<<rt2[i]))&&rt1[i]!=rt2[i]) 
+@@ -2530,7 +2555,8 @@ void rmw_assemble(int i,struct regstat *i_regs)
+   int dualindex=(addrmode[i]==GBRIND);
+   unsigned int hr;
+   u32 reglist=0;
+-  t=get_reg(i_regs->regmap,-1);
++  t=get_reg(i_regs->regmap,AGEN1+(i&1)); // as in address_generation
++  if(t<0) t=get_reg(i_regs->regmap,-1);
+   s=get_reg(i_regs->regmap,rs1[i]);
+   o=get_reg(i_regs->regmap,rs2[i]);
+   for(hr=0;hr<HOST_REGS;hr++) {
+@@ -2760,6 +2786,7 @@ void mov_assemble(int i,struct regstat *i_regs)
+     s=get_reg(i_regs->regmap,rs1[i]);
+     if(s>=0) {if(s!=t) emit_mov(s,t);}
+     else emit_loadreg(rs1[i],t);
++    if(rt1[i]==SR) emit_andimm(t,SR_MASK,t); // LDC
+   }
+ }
+ 
+@@ -2971,6 +2998,41 @@ void wb_invalidate(signed char pre[],signed char entry[],u32 dirty, u64 u)
+ }
+ #endif
+ 
++// The same at a branch, from regs[i] to branch_regs[i].  clean_registers may
++// have cleared the dirty bit of the new place of a register that moves, so
++// the value has to be in memory as well.
++static void wb_invalidate_branch(signed char pre[],signed char entry[],u32 dirty,u64 u)
++{
++  int hr;
++  for(hr=0;hr<HOST_REGS;hr++) {
++    if(hr!=EXCLUDE_REG&&pre[hr]>=0&&pre[hr]<TEMPREG&&pre[hr]!=entry[hr]) {
++      if(((dirty>>hr)&1)&&!((u>>pre[hr])&1)&&get_reg(entry,pre[hr])>=0)
++        emit_storereg(pre[hr],hr);
++    }
++  }
++  wb_invalidate(pre,entry,dirty,u);
++}
++
++// What an instruction needs besides rs1..rs3.  The T bit lives in SR: one that
++// reads T needs SR too, and DIV1, which has SR as its source, needs T.
++// MAC.L and MAC.W add to MACH and MACL.
++static u64 implied_needs(u64 u,int i)
++{
++  if(rs1[i]==TBIT||rs2[i]==TBIT||rs3[i]==TBIT) u&=~(1LL<<SR);
++  if(itype[i]==COMPLEX&&opcode[i]==3) u&=~(1LL<<TBIT);
++  if(itype[i]==COMPLEX&&opcode2[i]==15) u&=~((1LL<<MACH)|(1LL<<MACL));
++  return u;
++}
++
++// What a delay slot leaves unneeded, given what is unneeded after it
++static u64 ds_unneeded_regs(u64 u,int i)
++{
++  if(rs1[i]>=0) u&=~(1LL<<rs1[i]);
++  if(rs2[i]>=0) u&=~(1LL<<rs2[i]);
++  if(rs3[i]>=0) u&=~(1LL<<rs3[i]);
++  return implied_needs(u,i);
++}
++
+ // Load the specified registers
+ // This only loads the registers given as arguments because
+ // we don't want to load things that will be overwritten
+@@ -2983,7 +3045,9 @@ void load_regs(signed char entry[],signed char regmap[],int rs1,int rs2,int rs3)
+   // Load 32-bit regs
+   for(hr=0;hr<HOST_REGS;hr++) {
+     if(hr!=EXCLUDE_REG&&regmap[hr]>=0) {
+-      if(entry[hr]!=regmap[hr]) {
++      // A register that entry has elsewhere was moved by wb_invalidate, and
++      // the copy in memory may be old
++      if(entry[hr]!=regmap[hr]&&get_reg(entry,regmap[hr])<0) {
+         if(regmap[hr]==rs1||regmap[hr]==rs2||regmap[hr]==rs3)
+         {
+           emit_loadreg(regmap[hr],hr);
+@@ -3061,7 +3125,7 @@ void address_generation(int i,struct regstat *i_regs,signed char entry[])
+         else offset=-(1<<((opcode[i]==4)?2:(opcode2[i]&3)));
+       }
+       if(rs<0) {
+-        if(itype[i]==LOAD) {
++        if(itype[i]==LOAD||itype[i]==RMW) {
+           if(!entry||entry[ra]!=rs1[i])
+             emit_loadreg(rs1[i],ra);
+         }
+@@ -3661,10 +3725,10 @@ void do_ccstub(int n)
+   if(stubs[n][3]) emit_addimm(HOST_CCREG,CLOCK_DIVIDER*stubs[n][3],HOST_CCREG);
+   if(slave) {
+     emit_load_return_address(SLAVERA_REG);
+-    emit_jmp((pointer)cc_interrupt);
++    emit_jmp((pointer)slave_exit);
+   }
+   else {
+-    emit_call((pointer)slave_entry);
++    emit_call((pointer)master_exit);
+   }
+   if(stubs[n][3]&&stubs[n][6]!=NODS) emit_addimm(HOST_CCREG,-CLOCK_DIVIDER*stubs[n][3],HOST_CCREG);
+   if(stubs[n][6]==TAKEN) {
+@@ -3755,7 +3819,7 @@ void ujump_assemble(int i,struct regstat *i_regs)
+   ds_assemble(i+1,i_regs);
+   bc_unneeded=regs[i].u;
+   bc_unneeded|=1LL<<rt1[i];
+-  wb_invalidate(regs[i].regmap,branch_regs[i].regmap,regs[i].dirty,
++  wb_invalidate_branch(regs[i].regmap,branch_regs[i].regmap,regs[i].dirty,
+                 bc_unneeded);
+   load_regs(regs[i].regmap,branch_regs[i].regmap,CCREG,CCREG,CCREG);
+   if(rt1[i]==PR) {
+@@ -3887,7 +3951,7 @@ void rjump_assemble(int i,struct regstat *i_regs)
+   bc_unneeded=regs[i].u;
+   bc_unneeded|=1LL<<rt1[i];
+   bc_unneeded&=~(1LL<<rs1[i]);
+-  wb_invalidate(regs[i].regmap,branch_regs[i].regmap,regs[i].dirty,
++  wb_invalidate_branch(regs[i].regmap,branch_regs[i].regmap,regs[i].dirty,
+                 bc_unneeded);
+   load_regs(regs[i].regmap,branch_regs[i].regmap,rs1[i],CCREG,CCREG);
+   if(rt1[i]==PR) {
+@@ -3954,6 +4018,7 @@ void rjump_assemble(int i,struct regstat *i_regs)
+     emit_rorimm(sr,16,sr);
+     assert(jaddr);
+     add_stub(LOADS_STUB,jaddr,(int)out,i,sp,(int)(&branch_regs[i]),ccadj[i],reglist);
++    emit_andimm(sr,SR_MASK,sr);
+     store_regs_bt(branch_regs[i].regmap,branch_regs[i].dirty,-1);
+     emit_addimm_and_set_flags(CLOCK_DIVIDER*(ccadj[i]+cycles[i]+cycles[i+1]),HOST_CCREG);
+     add_stub(CC_STUB,(int)out,jump_vaddr_reg[slave][temp],0,i,-1,TAKEN,0);
+@@ -4203,7 +4268,7 @@ void sjump_assemble(int i,struct regstat *i_regs)
+     ds_assemble(i+1,i_regs);
+     bc_unneeded=regs[i].u;
+     bc_unneeded&=~((1LL<<rs1[i])|(1LL<<rs2[i]));
+-    wb_invalidate(regs[i].regmap,branch_regs[i].regmap,regs[i].dirty,
++    wb_invalidate_branch(regs[i].regmap,branch_regs[i].regmap,regs[i].dirty,
+                   bc_unneeded);
+     load_regs(regs[i].regmap,branch_regs[i].regmap,CCREG,SR,SR);
+     cc=get_reg(branch_regs[i].regmap,CCREG);
+@@ -4326,12 +4391,12 @@ void sjump_assemble(int i,struct regstat *i_regs)
+       }
+     } // if(!unconditional)
+     ds_unneeded=regs[i].u;
+-    ds_unneeded&=~((1LL<<rs1[i+1])|(1LL<<rs2[i+1])|(1LL<<rs3[i+1]));
++    ds_unneeded=ds_unneeded_regs(ds_unneeded,i+1);
+     // branch taken
+     if(!nop) {
+       if(taken) set_jump_target(taken,(int)out);
+       assem_debug("1:\n");
+-      wb_invalidate(regs[i].regmap,branch_regs[i].regmap,regs[i].dirty,
++      wb_invalidate_branch(regs[i].regmap,branch_regs[i].regmap,regs[i].dirty,
+                     ds_unneeded);
+       // load regs
+       load_regs(regs[i].regmap,branch_regs[i].regmap,rs1[i+1],rs2[i+1],rs3[i+1]);
+@@ -4372,7 +4437,7 @@ void sjump_assemble(int i,struct regstat *i_regs)
+       if(nottaken1) set_jump_target(nottaken1,(int)out);
+       set_jump_target(nottaken,(int)out);
+       assem_debug("2:\n");
+-      wb_invalidate(regs[i].regmap,branch_regs[i].regmap,regs[i].dirty,
++      wb_invalidate_branch(regs[i].regmap,branch_regs[i].regmap,regs[i].dirty,
+                     ds_unneeded);
+       load_regs(regs[i].regmap,branch_regs[i].regmap,rs1[i+1],rs2[i+1],rs3[i+1]);
+       address_generation(i+1,&branch_regs[i],0);
+@@ -4474,12 +4539,11 @@ void bios_assemble(int i,struct regstat *i_regs)
+   assert(ccreg==HOST_CCREG);
+   assert(!is_delayslot);
+   emit_movimm(start+i*2,0);
+-  //emit_writeword(0,slave?(int)&slave_pc:(int)&master_pc);
++  emit_writeword(0,slave?(int)&slave_pc:(int)&master_pc);
++  emit_zeroreg(0);
++  emit_writeword(0,slave?(int)&slave_ip:(int)&master_ip);
+   emit_addimm(HOST_CCREG,CLOCK_DIVIDER*ccadj[i],HOST_CCREG);
+-  if(slave)
+-    emit_call((pointer)slave_handle_bios); // Probably doesn't work
+-  else
+-    emit_call((pointer)master_handle_bios);
++  emit_jmp((pointer)untranslated_exit); // The interpreter calls the function
+ }
+ 
+ // Basic liveness analysis for SH2 registers
+@@ -4512,6 +4576,7 @@ void unneeded_registers(int istart,int iend,int r)
+           if(rs1[i+1]>=0) u&=~(1LL<<rs1[i+1]);
+           if(rs2[i+1]>=0) u&=~(1LL<<rs2[i+1]);
+           if(rs3[i+1]>=0) u&=~(1LL<<rs3[i+1]);
++          u=implied_needs(u,i+1);
+         }
+       }
+       else
+@@ -4536,12 +4601,14 @@ void unneeded_registers(int istart,int iend,int r)
+             if(rs1[i+1]>=0) temp_u&=~(1LL<<rs1[i+1]);
+             if(rs2[i+1]>=0) temp_u&=~(1LL<<rs2[i+1]);
+             if(rs3[i+1]>=0) temp_u&=~(1LL<<rs3[i+1]);
++            temp_u=implied_needs(temp_u,i+1);
+           }
+           if(rt1[i]>=0) temp_u|=1LL<<rt1[i];
+           if(rt2[i]>=0) temp_u|=1LL<<rt2[i];
+           if(rs1[i]>=0) temp_u&=~(1LL<<rs1[i]);
+           if(rs2[i]>=0) temp_u&=~(1LL<<rs2[i]);
+           if(rs3[i]>=0) temp_u&=~(1LL<<rs3[i]);
++          temp_u=implied_needs(temp_u,i);
+           unneeded_reg[i]=temp_u;
+           // Only go three levels deep.  This recursion can take an
+           // excessive amount of time if there are a lot of nested loops.
+@@ -4566,6 +4633,7 @@ void unneeded_registers(int istart,int iend,int r)
+             if(rs1[i+1]>=0) u&=~(1LL<<rs1[i+1]);
+             if(rs2[i+1]>=0) u&=~(1LL<<rs2[i+1]);
+             if(rs3[i+1]>=0) u&=~(1LL<<rs3[i+1]);
++            u=implied_needs(u,i+1);
+           } else {
+             // Conditional branch
+             b=unneeded_reg[(ba[i]-start)>>1];
+@@ -4579,6 +4647,7 @@ void unneeded_registers(int istart,int iend,int r)
+               if(rs1[i+1]>=0) b&=~(1LL<<rs1[i+1]);
+               if(rs2[i+1]>=0) b&=~(1LL<<rs2[i+1]);
+               if(rs3[i+1]>=0) b&=~(1LL<<rs3[i+1]);
++              b=implied_needs(b,i+1);
+             }
+             u&=b;
+             // Always need stack and status in case of interrupt
+@@ -4615,12 +4684,13 @@ void unneeded_registers(int istart,int iend,int r)
+     //u=uu=0; // DEBUG
+     //tdep=(~uu>>rt1[i])&1;
+     // Written registers are unneeded
+-    if(rt1[i]>=0) u|=1LL<<rt1[i];
+-    if(rt2[i]>=0) u|=1LL<<rt2[i];
++    if(rt1[i]>=0 && rt1[i]!=MACH && rt1[i]!=MACL) u|=1LL<<rt1[i];
++    if(rt2[i]>=0 && rt2[i]!=MACH && rt2[i]!=MACL) u|=1LL<<rt2[i];
+     // Accessed registers are needed
+     if(rs1[i]>=0) u&=~(1LL<<rs1[i]);
+     if(rs2[i]>=0) u&=~(1LL<<rs2[i]);
+     if(rs3[i]>=0) u&=~(1LL<<rs3[i]);
++    u=implied_needs(u,i);
+     // Source-target dependencies
+     //uu&=~(tdep<<dep1[i]);
+     //uu&=~(tdep<<dep2[i]);
+@@ -5239,7 +5309,7 @@ void sh2_dynarec_init()
+   if (mmap (out, 1<<TARGET_SIZE_2,
+             PROT_READ | PROT_WRITE | PROT_EXEC,
+             MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS,
+-            -1, 0) <= 0) {printf("mmap() failed\n");}
++            -1, 0) == MAP_FAILED) {printf("mmap() failed\n");}
+   //for(n=0x80000;n<0x80800;n++)
+   //  invalid_code[n]=1;
+   for(n=0;n<131072;n++)
+@@ -5255,10 +5325,12 @@ void sh2_dynarec_init()
+   expirep=16384; // Expiry pointer, +2 blocks
+   literalcount=0;
+   stop_after_jal=0;
++  #ifdef __x86_64__
+   if (mmap ((void *)0x80000000, 4194304,
+             PROT_READ | PROT_WRITE,
+             MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS,
+-            -1, 0) <= 0) {printf("mmap() failed\n");}
++            -1, 0) == MAP_FAILED) {printf("mmap() failed\n");}
++  #endif
+ 
+   // This has to be done after BiosRom etc are allocated
+   for(n=0;n<1048576;n++) {
+@@ -5309,19 +5381,31 @@ void sh2_dynarec_init()
+ void SH2DynarecReset(SH2_struct *context) {
+ 
+   //printf("SH2DynarecReset\n");
+-  if(context==MSH2) master_cc=0;
+-  if(context==SSH2) { slave_ip=(void*)0; slave_cc=0; }
++  if(context==MSH2) master_ip=(void*)0;
++  if(context==SSH2) slave_ip=(void*)0;
+ }
+ 
+ void sh2_dynarec_cleanup()
+ {
+   int n;
+-  if (munmap ((void *)BASE_ADDR, 1<<TARGET_SIZE_2) < 0) {printf("munmap() failed\n");}
++  if (mmap ((void *)BASE_ADDR, 1<<TARGET_SIZE_2, PROT_READ | PROT_WRITE,
++            MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS,
++            -1, 0) == MAP_FAILED) {printf("mmap() failed\n");}
+   for(n=0;n<2048;n++) ll_clear(jump_in+n);
+   for(n=0;n<2048;n++) ll_clear(jump_out+n);
+   for(n=0;n<2048;n++) ll_clear(jump_dirty+n);
+ }
+ 
++// Code outside the BIOS and the work RAM (cartridge, video RAM), and the
++// functions of the emulated BIOS, are left to the interpreter
++static int can_translate(u32 pc)
++{
++  pc&=~0x20000000;
++  if(yabsys.emulatebios&&pc>=0x200&&pc<0x600) return 0;
++  return pc<0x00100000||(pc>=0x00200000&&pc<0x00300000)||
++         (pc>=0x06000000&&pc<0x08000000);
++}
++
+ int sh2_recompile_block(int addr)
+ {
+   pointer beginning;
+@@ -5363,10 +5447,8 @@ int sh2_recompile_block(int addr)
+     source = (u16 *)((char *)HighWram+(start & 0xFFFFF));
+     pagelimit = (addr|0xFFFFF) + 1;
+   }
+-  else {
+-    printf("Compile at bogus memory address: %x \n", (int)addr);
+-    exit(1);
+-  }
++  else return -1;
++  if (!can_translate(start)) return -1;
+   //printf("source= %x\n",(int)source);
+   
+   alignedsource=(void *)(((pointer)source)&~3);
+@@ -5629,6 +5711,11 @@ int sh2_recompile_block(int addr)
+       case 0x0E: strcpy(insn[i],"MOV"); type=IMM8; break;
+       default: strcpy(insn[i],"???"); type=NI; break;
+     }
++    // System registers that don't exist, and a register divided by itself
++    if((op==0&&(op2==2||op2==10)&&op3>2)||
++       (op==4&&(op2==2||op2==3||op2==6||op2==7||op2==10||op2==14)&&op3>2)||
++       (op==3&&op2==4&&((source[i]>>8)&0xf)==((source[i]>>4)&0xf)))
++      type=NI;
+     itype[i]=type;
+     addrmode[i]=mode;
+     opcode2[i]=op2;
+@@ -6100,6 +6187,15 @@ int sh2_recompile_block(int addr)
+       done=stop_after_jal=1;
+       printf("Disabled speculative precompilation\n");
+     }
++    // Invalid instructions are left to the interpreter, which raises the
++    // exception: the block ends before one, or before the branch if it is in
++    // a delay slot
++    if(itype[i]==NI) {
++      if(i>0&&(itype[i-1]==UJUMP||itype[i-1]==RJUMP||itype[i-1]==SJUMP)) i--;
++      if(i==0) return -1;
++      i--;
++      done=1;
++    }
+     if(!done&&i<MAXBLOCK-1) {
+       // Constant propagation
+       //if(i>0&&(itype[i-1]==UJUMP||itype[i-1]==RJUMP)) isconst[i+1]=0;
+@@ -6201,7 +6297,7 @@ int sh2_recompile_block(int addr)
+         if(rs1[i+1]>=0) current.u&=~(1LL<<rs1[i+1]);
+         if(rs2[i+1]>=0) current.u&=~(1LL<<rs2[i+1]);
+         if(rs3[i+1]>=0) current.u&=~(1LL<<rs3[i+1]);
+-        if(rs1[i+1]==TBIT||rs2[i+1]==TBIT) current.u&=~(1LL<<SR);
++        current.u=implied_needs(current.u,i+1);
+         if(rt1[i+1]==TBIT||rt2[i+1]==TBIT) current.u&=~(1LL<<SR);
+         //current.u&=~((1LL<<rs1[i])|(1LL<<rs2[i]));
+         if(rs1[i]>=0) current.u&=~(1LL<<rs1[i]);
+@@ -6224,10 +6320,11 @@ int sh2_recompile_block(int addr)
+         if(rs1[i]>=0) current.u&=~(1LL<<rs1[i]);
+         if(rs2[i]>=0) current.u&=~(1LL<<rs2[i]);
+         if(rs3[i]>=0) current.u&=~(1LL<<rs3[i]);
+-        if(rs1[i]==TBIT||rs2[i]==TBIT) current.u&=~(1LL<<SR);
++        current.u=implied_needs(current.u,i);
+         if(rt1[i]==TBIT||rt2[i]==TBIT) current.u&=~(1LL<<SR);
+       } else {
+         current.u=0;
++        regs[i].u=0;
+       }
+     }
+     is_ds[i]=ds;
+@@ -6240,7 +6337,7 @@ int sh2_recompile_block(int addr)
+       }else{
+         current.u=branch_unneeded_reg[i-1];
+       }
+-      current.u&=~((1LL<<rs1[i])|(1LL<<rs2[i]));
++      current.u=ds_unneeded_regs(current.u,i);
+       memcpy(&temp,&current,sizeof(current));
+       temp.wasdirty=temp.dirty;
+       // TODO: Take into account unconditional branches, as below
+@@ -6544,7 +6641,7 @@ int sh2_recompile_block(int addr)
+           if(rt1[i]==TBIT||rt2[i]==TBIT||rt1[i]==SR||rt2[i]==SR||itype[i]==COMPLEX) {
+             // The delay slot overwrote the branch condition
+             // Delay slot goes after the test (in order)
+-            current.u=branch_unneeded_reg[i-1]&~((1LL<<rs1[i])|(1LL<<rs2[i]));
++            current.u=ds_unneeded_regs(branch_unneeded_reg[i-1],i);
+             delayslot_alloc(&current,i);
+             current.isdoingcp=0;
+           }
+@@ -6832,10 +6929,13 @@ int sh2_recompile_block(int addr)
+              itype[i+1]==RMW || itype[i+1]==PCREL ||
+              itype[i+1]==SYSTEM || source[i]==0x002B /* RTE */ )
+             temp1=MOREG;
+-          if(itype[i+1]==COMPLEX) {
++          if(itype[i+1]==COMPLEX&&opcode2[i+1]==15) { // MAC
+             temp1=MACH;
+             temp2=MACL;
+           }
++          // When the branch goes first, only branch_regs has what the delay
++          // slot allocates.  Here the register may hold something else.
++          int own1=ooo[i]?temp1:-1,own2=ooo[i]?temp2:-1;
+           if(regs[i].regmap[hr]!=rs1[i] && regs[i].regmap[hr]!=rs2[i] && regs[i].regmap[hr]!=rs3[i] && 
+              regs[i].regmap[hr]!=rt1[i] && regs[i].regmap[hr]!=rt2[i] &&
+              regs[i].regmap[hr]!=rs1[i+1] && regs[i].regmap[hr]!=rs2[i+1] && regs[i].regmap[hr]!=rs3[i+1] &&
+@@ -6843,7 +6943,7 @@ int sh2_recompile_block(int addr)
+              regs[i].regmap[hr]!=RHASH && regs[i].regmap[hr]!=RHTBL &&
+              regs[i].regmap[hr]!=RTEMP && regs[i].regmap[hr]!=PTEMP &&
+              regs[i].regmap[hr]!=CCREG &&
+-             regs[i].regmap[hr]!=temp1 && regs[i].regmap[hr]!=temp2 )
++             regs[i].regmap[hr]!=own1 && regs[i].regmap[hr]!=own2 )
+           {
+             regs[i].regmap[hr]=-1;
+             regs[i].isdoingcp&=~(1<<hr);
+@@ -6882,7 +6982,7 @@ int sh2_recompile_block(int addr)
+             if(itype[i]==LOAD || itype[i]==STORE || itype[i]==RMW ||
+                itype[i]==PCREL || itype[i]==SYSTEM )
+               temp1=MOREG;
+-            if(itype[i]==COMPLEX) {
++            if(itype[i]==COMPLEX&&opcode2[i]==15) { // MAC
+               temp1=MACH;
+               temp2=MACL;
+             }
+@@ -7955,8 +8055,9 @@ int sh2_recompile_block(int addr)
+       }
+       else
+       {
+-        store_regs_bt(regs[i-2].regmap,regs[i-2].dirty,start+i*2);
+-        assert(regs[i-2].regmap[HOST_CCREG]==CCREG);
++        // Not taken: the registers are where the delay slot left them
++        store_regs_bt(branch_regs[i-2].regmap,branch_regs[i-2].dirty,start+i*2);
++        assert(branch_regs[i-2].regmap[HOST_CCREG]==CCREG);
+       }
+       add_to_linker((int)out,start+i*2,0);
+       emit_jmp(0);
+@@ -8168,46 +8269,68 @@ int sh2_recompile_block(int addr)
+ 
+ #include "../sh2core.h"
+ 
+-extern int framecounter;
+-void DynarecMasterHandleInterrupts()
++#include "../sh2int.h"
++
++void SH2DynarecGetRegisters(SH2_struct *context, sh2regs_struct *regs);
++void SH2DynarecSetRegisters(SH2_struct *context, const sh2regs_struct *regs);
++
++/* Memory access from the translated code */
++
++static SH2_struct *current_sh2;
++
++static INLINE void invalidate_written(u32 addr)
+ {
+-  if (MSH2->interrupts[MSH2->NumberOfInterrupts-1].level > ((master_reg[SR]>>4)&0xF))
+-  {
+-    master_reg[15] -= 4;
+-    MappedMemoryWriteLongNocache(MSH2, master_reg[15], master_reg[SR]);
+-    master_reg[15] -= 4;
+-    MappedMemoryWriteLongNocache(MSH2, master_reg[15], master_pc);
+-    master_reg[SR] &= 0xFFFFFF0F;
+-    master_reg[SR] |= (MSH2->interrupts[MSH2->NumberOfInterrupts-1].level)<<4;
+-    master_pc = MappedMemoryReadLongNocache(MSH2, master_reg[VBR] + (MSH2->interrupts[MSH2->NumberOfInterrupts-1].vector << 2));
+-    master_ip = get_addr_ht(master_pc);
+-    MSH2->NumberOfInterrupts--;
+-    MSH2->isIdle = 0;
+-    MSH2->isSleeping = 0;
+-  }
+-  //printf("DynarecMasterHandleInterrupts pc=%x ip=%x\n",master_pc,(int)master_ip);
+-  //printf("master_cc=%d slave_cc=%d\n",master_cc,slave_cc);
+-  //printf("frame=%d\n",framecounter);
+-}
+-
+-void DynarecSlaveHandleInterrupts()
+-{
+-  if (SSH2->interrupts[SSH2->NumberOfInterrupts-1].level > ((slave_reg[SR]>>4)&0xF))
+-  {
+-    slave_reg[15] -= 4;
+-    MappedMemoryWriteLongNocache(SSH2, slave_reg[15], slave_reg[SR]);
+-    slave_reg[15] -= 4;
+-    MappedMemoryWriteLongNocache(SSH2, slave_reg[15], slave_pc);
+-    slave_reg[SR] &= 0xFFFFFF0F;
+-    slave_reg[SR] |= (SSH2->interrupts[SSH2->NumberOfInterrupts-1].level)<<4;
+-    slave_pc = MappedMemoryReadLongNocache(SSH2, slave_reg[VBR] + (SSH2->interrupts[SSH2->NumberOfInterrupts-1].vector << 2));
+-    slave_ip = get_addr_ht(slave_pc|1);
+-    SSH2->NumberOfInterrupts--;
+-    SSH2->isIdle = 0;
+-    SSH2->isSleeping = 0;
+-  }
+-  //printf("DynarecSlaveHandleInterrupts pc=%x ip=%x\n",slave_pc,(int)slave_ip);
+-  //printf("master_cc=%d slave_cc=%d\n",master_cc,slave_cc);
++  if((cached_code[addr>>15]>>((addr>>12)&7))&1) invalidate_addr(addr);
++}
++
++u32 sh2_dynarec_read_byte(u32 addr)
++{
++  return MappedMemoryReadByteNocache(current_sh2, addr);
++}
++u32 sh2_dynarec_read_word(u32 addr)
++{
++  return MappedMemoryReadWordNocache(current_sh2, addr);
++}
++u32 sh2_dynarec_read_long(u32 addr)
++{
++  return MappedMemoryReadLongNocache(current_sh2, addr);
++}
++void sh2_dynarec_write_byte(u32 addr, u32 val)
++{
++  invalidate_written(addr);
++  MappedMemoryWriteByteNocache(current_sh2, addr, val);
++}
++void sh2_dynarec_write_byte_swapped(u32 addr, u32 val)
++{
++  sh2_dynarec_write_byte(addr^1, val);
++}
++void sh2_dynarec_write_word(u32 addr, u32 val)
++{
++  invalidate_written(addr);
++  MappedMemoryWriteWordNocache(current_sh2, addr, val);
++}
++void sh2_dynarec_write_long(u32 addr, u32 val)
++{
++  invalidate_written(addr);
++  MappedMemoryWriteLongNocache(current_sh2, addr, val);
++}
++
++/* Memory writes from the interpreter and from the emulated BIOS */
++
++static void FASTCALL notify_write_byte(SH2_struct *sh, u32 addr, u8 val)
++{
++  invalidate_written(addr);
++  MappedMemoryWriteByteNocache(sh, addr, val);
++}
++static void FASTCALL notify_write_word(SH2_struct *sh, u32 addr, u16 val)
++{
++  invalidate_written(addr);
++  MappedMemoryWriteWordNocache(sh, addr, val);
++}
++static void FASTCALL notify_write_long(SH2_struct *sh, u32 addr, u32 val)
++{
++  invalidate_written(addr);
++  MappedMemoryWriteLongNocache(sh, addr, val);
+ }
+ 
+ void SH2InterpreterSendInterrupt(SH2_struct *context, u8 level, u8 vector);
+@@ -8216,16 +8339,93 @@ int SH2InterpreterGetInterrupts(SH2_struct *context,
+ void SH2InterpreterSetInterrupts(SH2_struct *context, int num_interrupts,
+                                  const interrupt_struct interrupts[MAX_INTERRUPTS]);
+ 
+-int SH2DynarecInit(enum SHMODELTYPE model, SH2_struct *msh, SH2_struct *ssh) {return 0;}
++int SH2DynarecInit(enum SHMODELTYPE model, SH2_struct *msh, SH2_struct *ssh)
++{
++  // The interpreter runs what can't be translated
++  if(SH2InterpreterInit(model,msh,ssh)!=0) return -1;
++  msh->MappedMemoryWriteByte=ssh->MappedMemoryWriteByte=notify_write_byte;
++  msh->MappedMemoryWriteWord=ssh->MappedMemoryWriteWord=notify_write_word;
++  msh->MappedMemoryWriteLong=ssh->MappedMemoryWriteLong=notify_write_long;
++  return 0;
++}
+ 
+ void SH2DynarecDeInit() {
+   sh2_dynarec_cleanup();
++  SH2InterpreterDeInit();
++}
++
++static void handle_interrupts(SH2_struct *context, int *reg, int *pc, void **ip)
++{
++  interrupt_struct *irq=&context->interrupts[context->NumberOfInterrupts-1];
++  if(irq->level<=((reg[SR]>>4)&0xF)) return;
++  reg[15]-=4;
++  context->MappedMemoryWriteLong(context,reg[15],reg[SR]);
++  reg[15]-=4;
++  context->MappedMemoryWriteLong(context,reg[15],*pc);
++  reg[SR]=(reg[SR]&0xFFFFFF0F)|(irq->level<<4);
++  *pc=context->MappedMemoryReadLong(context,reg[VBR]+(irq->vector<<2));
++  *ip=0;
++  context->NumberOfInterrupts--;
++  context->isIdle=0;
++  context->isSleeping=0;
+ }
+-   
++
++// Interpret until the program is back to where it can be translated
++static int interpret(SH2_struct *context, int cc)
++{
++  SH2DynarecGetRegisters(context,&context->regs);
++  context->cycles=0;
++  do {
++    u32 pc=context->regs.PC;
++    context->instruction=((fetchfunc *)context->fetchlist)[(pc>>20)&0xFF](context,pc);
++    ((opcodefunc *)context->opcodes)[context->instruction](context);
++  } while(cc+(int)context->cycles<0&&!can_translate(context->regs.PC));
++  SH2DynarecSetRegisters(context,&context->regs);
++  return cc+(int)context->cycles;
++}
++
+ void FASTCALL SH2DynarecExec(SH2_struct *context, u32 cycles) {
+-  printf("SH2DynarecExec called! oops\n");
+-  printf("master_ip=%x\n",(int)master_ip);
+-  exit(1);
++  int is_slave=(context==SSH2);
++  int *reg=is_slave?slave_reg:master_reg;
++  int *pc=is_slave?&slave_pc:&master_pc;
++  void **ip=is_slave?&slave_ip:&master_ip;
++  int cc=(int)context->cycles-(int)cycles;
++
++  current_sh2=context;
++  if(context->NumberOfInterrupts!=0) handle_interrupts(context,reg,pc,ip);
++
++  while(cc<0) {
++    // Code that is about to be overwritten must be translated again
++    if(*ip&&(((u32)*ip-(u32)out)&((1<<TARGET_SIZE_2)-1))<4*MAX_OUTPUT_BLOCK_SIZE)
++      *ip=0;
++    if(!*ip) {
++      if(!can_translate(*pc)) {
++        cc=interpret(context,cc);
++        continue;
++      }
++      *ip=get_addr_ht(*pc|is_slave);
++      if(*ip==(void *)untranslated_exit) { // An invalid instruction
++        cc=interpret(context,cc);
++        continue;
++      }
++    }
++    cc=sh2_dynarec_run(cc,*ip);
++  }
++  context->cycles=cc+cycles;
++}
++
++// Once per frame: move the blocks that proved to be unmodified to the clean
++// list, a few pages at a time
++void sh2_dynarec_end_frame(void)
++{
++  static u32 slot;
++  u32 bits,page;
++  slot=(slot+1)&0x3f;
++  invalidate_count=0;
++  bits=((u32 *)restore_candidate)[slot];
++  ((u32 *)restore_candidate)[slot]=0;
++  for(page=slot<<5;bits;page++,bits>>=1)
++    if(bits&1) clean_blocks(page);
+ }
+ 
+ u32 SH2DynarecGetSR(SH2_struct *context)
+@@ -8333,11 +8533,11 @@ void SH2DynarecSetPC(SH2_struct *context, u32 value) {
+   //printf("SH2DynarecSetPC(%s,%x)\n",(context==MSH2)?"master":"slave",value);
+   if(context==MSH2) {
+     master_pc=value;
+-    master_ip=get_addr_ht(value);
++    master_ip=0;
+   }
+   else {
+     slave_pc=value;
+-    slave_ip=get_addr_ht(value+1);
++    slave_ip=0;
+   }
+ }
+ 
+@@ -8425,16 +8625,3 @@ SH2Interface_struct SH2Dynarec = {
+ 
+    SH2DynarecWriteNotify
+ };
+-
+-u32 * decilinestop_p = &yabsys.DecilineStop;
+-u32 * decilineusec_p = &yabsys.DecilineUsec;
+-u32 * SH2CycleFrac_p = &yabsys.SH2CycleFrac;
+-u32 * UsecFrac_p = &yabsys.UsecFrac;
+-//u32 decilinecycles = yabsys.DecilineStop >> YABSYS_TIMING_BITS;
+-u32 yabsys_timing_bits = YABSYS_TIMING_BITS;
+-u32 yabsys_timing_mask = YABSYS_TIMING_MASK;
+-int * linecount_p = &yabsys.LineCount;
+-int * vblanklinecount_p = &yabsys.VBlankLineCount;
+-int * maxlinecount_p = &yabsys.MaxLineCount;
+-
+-void * NumberOfInterruptsOffset = &((SH2_struct *)0)->NumberOfInterrupts;
+diff --git a/yabause/src/sh2_dynarec/sh2_dynarec.h b/yabause/src/sh2_dynarec/sh2_dynarec.h
+index cd92423..adb05a9 100644
+--- a/yabause/src/sh2_dynarec/sh2_dynarec.h
++++ b/yabause/src/sh2_dynarec/sh2_dynarec.h
+@@ -7,6 +7,6 @@ void sh2_dynarec_init(void);
+ int verify_dirty(pointer addr);
+ void invalidate_all_pages(void);
+ 
+-void YabauseDynarecOneFrameExec(int, int);
++void sh2_dynarec_end_frame(void);
+ 
+ #endif
+diff --git a/yabause/src/yabause.c b/yabause/src/yabause.c
+index 854bc2e..92c28e9 100755
+--- a/yabause/src/yabause.c
++++ b/yabause/src/yabause.c
+@@ -654,16 +654,6 @@ int YabauseEmulate(void) {
+    
+    DoMovie();
+ 
+-   #if defined(SH2_DYNAREC)
+-   if(SH2Core->id==2) {
+-     if (yabsys.IsPal)
+-       YabauseDynarecOneFrameExec(722,0); // m68kcycles,m68kcenticycles
+-     else
+-       YabauseDynarecOneFrameExec(716,20);
+-     return 0;
+-   }
+-   #endif
+-
+    while (!oneframeexec)
+    {
+       PROFILE_START("Total Emulation");
+@@ -832,7 +822,7 @@ int YabauseEmulate(void) {
+          saved_scsp_cycles -= scsp_integer_part << SCSP_FRACTIONAL_BITS;
+       }
+ #endif
+-      if(yabsys.use_cd_block_lle)
++      if(yabsys.use_cd_block_lle)
+       {
+          u32 sh1_integer_part = 0;
+          u32 cdd_integer_part = 0;
+@@ -855,6 +845,11 @@ int YabauseEmulate(void) {
+    M68KSync();
+ #endif
+ 
++#if defined(SH2_DYNAREC)
++   if (SH2Core->id == SH2CORE_DYNAREC)
++      sh2_dynarec_end_frame();
++#endif
++
+ #ifdef YAB_WANT_SSF
+ 
+    if (yabsys.playing_ssf)

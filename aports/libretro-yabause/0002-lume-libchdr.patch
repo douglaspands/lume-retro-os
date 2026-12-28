@@ -1,0 +1,58 @@
+Lume: libchdr from the aport (src/libchdr-lume) instead of the bundled copy, that knows neither
+zstd (cdzs) nor the present FLAC decoder (cdfl): the CDs of the project use both.
+
+diff --git a/yabause/src/libretro/Makefile.common b/yabause/src/libretro/Makefile.common
+index 6d15ecd..8776638 100644
+--- a/yabause/src/libretro/Makefile.common
++++ b/yabause/src/libretro/Makefile.common
+@@ -2,10 +2,9 @@ SOURCE_DIR := $(CORE_DIR)/..
+ ifeq ($(LIBRETRO_COMM_DIR),)
+ LIBRETRO_COMM_DIR := $(CORE_DIR)/libretro-common
+ endif
+-LIBCHDR_DIR := $(SOURCE_DIR)/libchdr
+-LZMA_DIR := $(LIBCHDR_DIR)/deps/lzma-19.00
+-FLAC_DIR := $(LIBCHDR_DIR)/deps/flac-1.3.3
+-ZLIB_DIR := $(LIBCHDR_DIR)/deps/zlib-1.2.11
++# libchdr 0.3.0 or newer: the copy in $(SOURCE_DIR)/libchdr has no zstd
++LIBCHDR_DIR ?= $(SOURCE_DIR)/libchdr-lume
++ZLIB_DIR := $(SOURCE_DIR)/libchdr/deps/zlib-1.2.11
+ 
+ FLAGS += -D__LIBRETRO__ -DNO_CLI -DHAVE_SYS_TIME_H -DHAVE_GETTIMEOFDAY -DHAVE_STDINT_H=1 -DVERSION=\"0.9.15\"
+ 
+@@ -14,9 +13,6 @@ INCLUDE_DIRS := $(CORE_DIR) \
+ 	$(LIBRETRO_COMM_DIR)/include \
+ 	$(SOURCE_DIR)/musashi \
+ 	$(LIBCHDR_DIR)/include \
+-	$(LZMA_DIR)/include \
+-	$(FLAC_DIR)/include \
+-	$(FLAC_DIR)/src/include \
+ 	$(ZLIB_DIR)
+ 
+ OBJECTS_S :=
+@@ -56,24 +52,8 @@ SOURCES_C := $(SOURCE_DIR)/osdcore.c \
+ ifeq ($(ENABLE_CHD), 1)
+ 	# chd also requires zlib
+ 	ENABLE_ZLIB = 1
+-	FLAGS += -DENABLE_CHD=1 -DHAVE_LROUND -D_7ZIP_ST -DFLAC__HAS_OGG=0 -DFLAC__NO_DLL -DPACKAGE_VERSION=\"1.3.3\"
+-	SOURCES_C +=  	$(LIBCHDR_DIR)/src/libchdr_chd.c \
+-		$(LIBCHDR_DIR)/src/libchdr_bitstream.c \
+-		$(LIBCHDR_DIR)/src/libchdr_huffman.c \
+-		$(LIBCHDR_DIR)/src/libchdr_flac.c \
+-		$(LIBCHDR_DIR)/src/libchdr_cdrom.c \
+-		$(FLAC_DIR)/src/stream_decoder.c \
+-		$(FLAC_DIR)/src/format.c \
+-		$(FLAC_DIR)/src/bitreader.c \
+-		$(FLAC_DIR)/src/crc.c \
+-		$(FLAC_DIR)/src/memory.c \
+-		$(FLAC_DIR)/src/lpc.c \
+-		$(FLAC_DIR)/src/cpu.c \
+-		$(FLAC_DIR)/src/md5.c \
+-		$(FLAC_DIR)/src/fixed.c \
+-		$(LZMA_DIR)/src/LzmaEnc.c \
+-		$(LZMA_DIR)/src/LzFind.c \
+-		$(LZMA_DIR)/src/LzmaDec.c
++	FLAGS += -DENABLE_CHD=1
++	SOURCES_C += $(LIBCHDR_DIR)/unity.c
+ endif
+ 
+ ifeq ($(ENABLE_ZLIB), 1)

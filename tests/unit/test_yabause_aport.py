@@ -1,0 +1,99 @@
+"""saturn-emulator 2.1 (D3, D4, D11): the shape of the Yabause aport and of its test program.
+
+What the core does is proved in the armv7 builder (tests/yabause); here, what would silently
+bring back the interpreter, the old CHD reader or a single thread.
+"""
+
+import hashlib
+import re
+import subprocess
+import sys
+
+import pytest
+
+from lume_tool.packages import aport_arches, local_aports
+from lume_tool.paths import REPO_ROOT
+from lume_tool.targets import get_target
+
+APORT = REPO_ROOT / "aports/libretro-yabause"
+APKBUILD = (APORT / "APKBUILD").read_text()
+COMMIT = "80f30ebb54f5799b5eab577cef4fffb94c9f5ece"
+LIBCHDR = "0.3.0"
+PATCHES = ["0001-lume-sh2-dynarec-arm.patch", "0002-lume-libchdr.patch",
+           "0003-lume-video-threads.patch", "0004-lume-sound-thread.patch",
+           "0005-lume-saved-states.patch"]
+TOOLS = REPO_ROOT / "tests/yabause"
+
+
+def _added(patch):
+    # some files of upstream have CRLF line ends
+    return [line[1:].rstrip("\r\n") for line in (APORT / patch).read_bytes().decode("latin-1").split("\n")
+            if line.startswith("+")]
+
+
+def test_aport_is_pinned_and_only_for_the_32_bit_console():
+    assert f'_commit="{COMMIT}"' in APKBUILD
+    assert f'_libchdr_ver="{LIBCHDR}"' in APKBUILD
+    assert "https://github.com/libretro/yabause/archive/$_commit.tar.gz" in APKBUILD
+    assert "https://github.com/rtissera/libchdr/archive/refs/tags/v$_libchdr_ver.tar.gz" in APKBUILD
+    assert aport_arches(APORT / "APKBUILD") == ["armv7"]
+    assert "libretro-yabause" in local_aports(get_target("ga36"))
+    assert "libretro-yabause" not in local_aports(get_target("r36s"))
+
+
+def test_sources_are_pinned_by_their_checksum():
+    sums = {n: h for h, n in re.findall(r"^([0-9a-f]{128})  (\S+)$", APKBUILD, re.M)}
+    assert sorted(sums) == sorted([f"libretro-yabause-{COMMIT}.tar.gz",
+                                   f"libchdr-{LIBCHDR}.tar.gz", *PATCHES])
+    for name in PATCHES:
+        assert hashlib.sha512((APORT / name).read_bytes()).hexdigest() == sums[name], name
+
+
+def test_the_patches_are_applied_in_order():
+    source = re.search(r'^source="([^"]*)"$', APKBUILD, re.M).group(1).split()
+    assert [s for s in source if s.endswith(".patch")] == PATCHES
+    assert sorted(p.name for p in APORT.iterdir()) == [*PATCHES, "APKBUILD"]
+
+
+def test_build_asks_for_the_arm_recompiler_threads_and_the_cpu_of_the_console():
+    script = ('CFLAGS="-Os"; CXXFLAGS="-Os"; srcdir=/x\n'
+              'make() { printf "%s\\n" "$CFLAGS" "$CXXFLAGS" "$@"; }\n. "$1"\nbuild\n')
+    out = subprocess.run(["sh", "-c", script, "sh", str(APORT / "APKBUILD")],
+                         capture_output=True, text=True, check=True).stdout.splitlines()
+    flags = "-Os -marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"
+    assert out[:2] == [flags, flags]
+    assert {"platform=unix-armv", "DYNAREC=3", "HAVE_THREADS=1", f"GIT_VERSION={COMMIT[:7]}"} <= set(out)
+
+
+def test_the_libchdr_of_the_aport_is_the_one_built():
+    assert 'cp -r "$srcdir/libchdr-$_libchdr_ver" yabause/src/libchdr-lume' in APKBUILD
+    assert "LIBCHDR_DIR ?= $(SOURCE_DIR)/libchdr-lume" in _added(PATCHES[1])
+
+
+@pytest.mark.parametrize("patch,key,default", [
+    (PATCHES[0], "yabause_sh2_core", "dynarec"),
+    (PATCHES[2], "yabause_numthreads", "4"),
+    (PATCHES[3], "yabause_sound_thread", "enabled"),
+])
+def test_recompiler_and_threads_are_on_by_default(patch, key, default):
+    text = (APORT / patch).read_bytes().decode("latin-1")
+    # the default follows the list of values, that ends in { NULL, NULL}
+    option = text[text.index(f'"{key}",\n'):]
+    found = re.search(r'\{ NULL, NULL\},\n[ +]\s*\},\n(?:-.*\n)?[ +]\s*"([^"]*)"\n', option)
+    assert found and found.group(1) == default
+
+
+def test_no_check_of_the_recompiler_left_from_the_tests():
+    # an assert that fails would close the whole frontend
+    assert not [x for p in PATCHES for x in _added(p) if "undef NDEBUG" in x]
+
+
+def test_the_test_disc_is_the_same_for_the_same_seed(tmp_path):
+    def make(name, *args):
+        subprocess.run([sys.executable, str(TOOLS / "make_disc.py"), str(tmp_path / name), *args],
+                       check=True)
+        return (tmp_path / name).read_bytes()
+
+    one = make("a.iso", "--seed", "3")
+    assert one == make("b.iso", "--seed", "3") != make("c.iso", "--seed", "4")
+    assert one.startswith(b"SEGA SEGASATURN ")
