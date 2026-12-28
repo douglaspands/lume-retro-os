@@ -1,8 +1,7 @@
 # emulator-code-tuning 2.2: the SNES core of the image against a test build of it, in RetroArch, on
 # the Super FX games of the card (their positions: tests/device/core_try.py superfx).
-#   .venv/bin/python tests/device/core_try.py --console ga36 install snes9x2005_plus_try_lume new.so --like snes9x2005_plus_lume
-#   .venv/bin/python tests/device/tuning_ab.py snes-superfx-ga36 --console ga36 --warmup 30 --measure 60
-#   .venv/bin/python tests/device/core_try.py --console ga36 remove snes9x2005_plus_try_lume
+#   .venv/bin/python tests/device/core_try.py --console ga36 ab snes9x2005_plus_try_lume new.so \
+#       --like snes9x2005_plus_lume --plan snes-superfx-ga36
 description = "A test build of the SNES core on the Super FX games"
 consoles = ["ga36"]
 

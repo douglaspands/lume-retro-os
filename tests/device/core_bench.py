@@ -66,7 +66,7 @@ class Bench:
 
     def put_back(self, old: list[str]) -> int:
         self.sh(f"echo {int(old[1])} > {POLICY}/scaling_max_freq; echo {int(old[0])} > {POLICY}/scaling_min_freq; "
-                f"echo {shlex.quote(old[2])} > {POLICY}/scaling_governor; rm -rf {RAM}")
+                f"echo {shlex.quote(old[2])} > {POLICY}/scaling_governor; pkill -f '^{RAM}/framelog '; rm -rf {RAM}")
         left = self.limits()
         print("clock limits put back" if left == old else f"CLOCK LIMITS NOT BACK: {left} was {old}")
         return int(left != old)
@@ -104,7 +104,8 @@ def main() -> int:
         raise SystemExit("error: a game is open on the console")
     old = b.limits()
     print("clock limits found:", *old)
-    b.sh(f"rm -rf {RAM}; mkdir -p {RAM}")
+    # a run whose connection dropped goes on alone and would share the CPU with this one
+    b.sh(f"pkill -f '^{RAM}/framelog '; rm -rf {RAM}; mkdir -p {RAM}")
     try:
         b.put(args.tool, "framelog")
         for name, path in builds.items():

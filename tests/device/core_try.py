@@ -5,14 +5,20 @@
     .venv/bin/python tests/device/core_try.py --console ga36 install snes9x2005_plus_try_lume new.so \\
         --like snes9x2005_plus_lume
     .venv/bin/python tests/device/core_try.py --console ga36 remove snes9x2005_plus_try_lume
+    .venv/bin/python tests/device/core_try.py --console ga36 ab snes9x2005_plus_try_lume new.so \\
+        --like snes9x2005_plus_lume --plan snes-superfx-ga36 [--measure 45]
     .venv/bin/python tests/device/core_try.py --console ga36 superfx
 
+`ab` installs, runs the plan with tuning_ab.py and removes the core at the end, whatever happens; its
+report goes to --out, not to docs/tuning (a test build is not a core of the image).
 `superfx` prints the positions of the Super FX games in the list of the launcher, the ones the plans
 of tuning_ab.py take. No name of a game is printed.
 """
 from __future__ import annotations
 
 import argparse
+import signal
+import subprocess
 import sys
 from pathlib import Path
 
@@ -41,17 +47,22 @@ def superfx_command() -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--console", required=True, choices=("ga36", "r36s"))
-    ap.add_argument("what", choices=("install", "remove", "superfx"))
+    ap.add_argument("what", choices=("install", "remove", "ab", "superfx"))
     ap.add_argument("core", nargs="?", help="id of the test core, ending in _try_lume")
     ap.add_argument("library", nargs="?", type=Path)
     ap.add_argument("--like", help="core of the image whose .info it takes")
+    ap.add_argument("--plan", help="ab: the plan of tuning_ab.py")
+    ap.add_argument("--measure", type=int, default=45, help="ab: seconds measured in each run")
+    ap.add_argument("--out", type=Path, default=Path("cache/tmp/core-try"), help="ab: folder of the report")
     args = ap.parse_args()
     if args.what != "superfx" and not tuning.CORE_RE.fullmatch(args.core or ""):
         ap.error("the id of the test core is needed")
     if args.what != "superfx" and not args.core.endswith("_try_lume"):
         ap.error("the id of a test core ends in _try_lume: a core of the image is never replaced")
-    if args.what == "install" and not (args.library and tuning.CORE_RE.fullmatch(args.like or "")):
-        ap.error("install needs the library and --like")
+    if args.what in ("install", "ab") and not (args.library and tuning.CORE_RE.fullmatch(args.like or "")):
+        ap.error("install and ab need the library and --like")
+    if args.what == "ab" and not args.plan:
+        ap.error("ab needs --plan")
     host = push.cable_host(args.console)
     dev.which_console(host, args.console)
     if args.what == "superfx":
@@ -65,7 +76,17 @@ def main() -> int:
     rc, out = dev._ssh_send(host)(f"cat > {so} && chmod 755 {so} && cp {INFO_DIR}/{args.like}_libretro.info {info}",
                                   args.library.read_bytes())
     print(f"{args.core} installed in RAM" if rc == 0 else f"error: {out.strip()}")
-    return rc
+    if rc or args.what == "install":
+        return rc
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))
+    args.out.mkdir(parents=True, exist_ok=True)
+    try:
+        return subprocess.run([sys.executable, "-u", str(Path(__file__).with_name("tuning_ab.py")), args.plan,
+                               "--console", args.console, "--measure", str(args.measure), "--report-dir", str(args.out),
+                               "--results", str(args.out / f"{args.console}.jsonl")]).returncode
+    finally:
+        dev.run_capture(host, f"rm -f {so} {info}")
+        print(f"{args.core} removed")
 
 
 if __name__ == "__main__":
