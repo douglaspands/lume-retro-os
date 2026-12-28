@@ -1,0 +1,392 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 04:05:29 -0300
+Subject: [PATCH] rsp-hle: NEON for the audio mixer and the resampler
+
+The envelope mixers, the plain mixer and the resampler of the HLE audio worked
+one sample at a time. They are now done eight at a time, with the rounding and
+the saturation of the vector unit they stand for (vqrdmulh is its vmulf), and
+fall back to the scalar code where the buffers overlap or wrap.
+
+In game 3 alist_envmix_audio1 was 12% of the GA36's thread and is 1.5%. Measured
+together with the CP0 patch: game 3, GA36 29.31, 24.65, 29.66 and R36S 27.28,
+23.38, 27.33.
+(Emulation thread, ms per frame over the same 1500 frames, runs without,
+with, without; GA36 = Cortex-A7 + Mali-400, R36S = Cortex-A35 + Mali-G31.)
+
+Origin: written for Lume.
+How to check after an upgrade: tools/core-ab-harness/staterun.c, "trace 2400
+-s 10" with the angrylion renderer, gives the same hashes of the whole state,
+of the sound and of the pictures with and without this patch, on armv7 and on
+aarch64 (the two are in the same lockstep matches).
+The sound of the trace covers this patch.
+---
+ mupen64plus-rsp-hle/src/alist.c      |  57 +++++++
+ mupen64plus-rsp-hle/src/alist_neon.h | 236 +++++++++++++++++++++++++++
+ 2 files changed, 293 insertions(+)
+ create mode 100644 mupen64plus-rsp-hle/src/alist_neon.h
+
+diff --git a/mupen64plus-rsp-hle/src/alist.c b/mupen64plus-rsp-hle/src/alist.c
+index 91e3a99..84f5894 100644
+--- a/mupen64plus-rsp-hle/src/alist.c
++++ b/mupen64plus-rsp-hle/src/alist.c
+@@ -556,6 +556,11 @@ static void ev_sqv(struct hle_t* hle, const ev_vr vr, uint16_t dmem)
+         *alist_s16(hle, (uint16_t)((dmem + 2*i) & 0xffe)) = vr[i];
+ }
+ 
++#if defined(__ARM_NEON) && !defined(MSB_FIRST)
++#define ALIST_NEON 1
++#include "alist_neon.h"
++#endif
++
+ void alist_envmix_audio1(
+         struct hle_t* hle,
+         bool init,
+@@ -702,6 +707,10 @@ void alist_envmix_audio1(
+         p_wr += wstep;
+     }
+ 
++#ifdef ALIST_NEON
++    envmix_neon_blocks(hle, aux, p_in, p_dl, p_dr, p_wl, p_wr, remaining,
++                       v20, v21, v18, v19, v24);
++#else
+     /* ---- 0x1cf0: left advance (entered by both paths) ---- */
+     ev_vmudl(v23, v21, v24, 2);
+     ev_vmadm(v23, v20, v24, 2);
+@@ -779,6 +788,8 @@ void alist_envmix_audio1(
+         p_wr += wstep; /* j delay slot */
+     }
+ 
++#endif
++
+     /* ---- 0x1dfc: rhi/rlo/params join lhi/llo in the slab, and the DMA
+      * writes the whole 0x50-byte slab image out.  rhi is this block's
+      * clamped value; rlo is this block's advanced low half. ---- */
+@@ -1096,6 +1107,27 @@ void alist_envmix_ge_lanes(
+         wet    = save_buffer[39];
+     }
+ 
++#ifdef ALIST_NEON
++    {
++        const int16_t* const buf[5] = { in, dl, dr, wl, wr };
++
++        if (envmix_neon_disjoint(buf, n, blocks * 8)) {
++            for (m = 0; m < blocks; ++m) {
++                const int16x8_t l = envmix_neon_lanes(lane[0], rt[0], tgt[0], !init || m != 0);
++                const int16x8_t r = envmix_neon_lanes(lane[1], rt[1], tgt[1], !init || m != 0);
++                const int16x8_t v = vrev32q_s16(vld1q_s16(in + m * 8));
++
++                envmix_neon_mix_at(dl + m * 8, v, vqrdmulhq_n_s16(l, dry));
++                envmix_neon_mix_at(dr + m * 8, v, vqrdmulhq_n_s16(r, dry));
++                if (aux) {
++                    envmix_neon_mix_at(wl + m * 8, v, vqrdmulhq_n_s16(l, wet));
++                    envmix_neon_mix_at(wr + m * 8, v, vqrdmulhq_n_s16(r, wet));
++                }
++            }
++            blocks = 0;
++        }
++    }
++#endif
+     for (m = 0; m < blocks; ++m) {
+         int c;
+         int16_t l_vol[8], r_vol[8];
+@@ -1483,25 +1515,37 @@ void alist_mix(struct hle_t* hle, uint16_t dmemo, uint16_t dmemi, uint16_t count
+  * mixes depend on that order. */
+ static void mix8(int16_t* r, const int16_t* d, const int16_t* s, int16_t gain)
+ {
++#ifdef ALIST_NEON
++    vst1q_s16(r, envmix_neon_mix(vld1q_s16(d), vld1q_s16(s), vdupq_n_s16(gain)));
++#else
+     unsigned i;
+     for (i = 0; i < 8; ++i) {
+         r[i] = d[i];
+         sample_mix(&r[i], s[i], gain);
+     }
++#endif
+ }
+ 
+ static void load8(struct hle_t* hle, int16_t* v, uint16_t dmem)
+ {
++#ifdef ALIST_NEON
++    vst1q_s16(v, envmix_neon_load(hle, dmem));
++#else
+     unsigned i;
+     for (i = 0; i < 8; ++i)
+         v[i] = *alist_s16(hle, (uint16_t)(dmem + 2*i));
++#endif
+ }
+ 
+ static void store8(struct hle_t* hle, uint16_t dmem, const int16_t* v)
+ {
++#ifdef ALIST_NEON
++    envmix_neon_store(hle, vld1q_s16(v), dmem);
++#else
+     unsigned i;
+     for (i = 0; i < 8; ++i)
+         *alist_s16(hle, (uint16_t)(dmem + 2*i)) = v[i];
++#endif
+ }
+ 
+ void alist_move_audio(struct hle_t* hle, uint16_t dmemo, uint16_t dmemi, uint16_t count)
+@@ -1869,6 +1913,19 @@ void alist_resample_audio(
+         int16_t block[8];
+         unsigned lane, batch = count < 8 ? count : 8;
+ 
++#ifdef ALIST_NEON
++        if (batch == 8 && !resample_hq_enabled()
++         && resample_neon_block(hle, &ipos, &pitch_accu, pitch, block)) {
++            if ((opos & 0xfff) <= 0x7f8 && (opos & 1) == 0)
++                vst1q_s16((int16_t*)hle->alist_buffer + (opos & 0xfff), vrev32q_s16(vld1q_s16(block)));
++            else
++                for (lane = 0; lane < 8; ++lane)
++                    *sample(hle, opos + lane) = block[lane];
++            opos += 8;
++            count -= 8;
++            continue;
++        }
++#endif
+         for (lane = 0; lane < batch; ++lane) {
+             const int16_t* lut = RESAMPLE_LUT + ((pitch_accu & 0xfc00) >> 8);
+             int16_t hq_out;
+diff --git a/mupen64plus-rsp-hle/src/alist_neon.h b/mupen64plus-rsp-hle/src/alist_neon.h
+new file mode 100644
+index 0000000..7de591d
+--- /dev/null
++++ b/mupen64plus-rsp-hle/src/alist_neon.h
+@@ -0,0 +1,236 @@
++/*
++ * NEON forms of the hot loops of the audio HLE (included by alist.c): the envelope
++ * mixers, the mixer and the resampler of the plain audio microcode.
++ *
++ * Copyright (C) 2026 Lume contributors
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ *
++ * The block loop of alist_envmix_audio1() steps a lane-exact model of the RSP
++ * vector unit, one operation and one lane at a time.  This one gives the same
++ * bytes, from three identities of that model:
++ *
++ *  - vmudl/vmadm/vmadn/vmadh over (hi:lo) x (rate_hi:rate_lo) leave exactly
++ *    ACC = (vol * rate) >> 16, vol and rate being 32-bit; the high half read
++ *    with SIGNED_CLAMP_AM and the low one with SIGNED_CLAMP_AL are the two
++ *    halves of ACC saturated to 32 bits: vqshrn_n_s64(vmull_s32(vol, rate), 16);
++ *  - vge and vcl start with ne = co = vce = 0 here (vsub, vge and vcl clear
++ *    them), so vge is a signed maximum and vcl an unsigned minimum.  The comp
++ *    and clip bits they leave are only ever copied, never used;
++ *  - vmulf is vqrdmulh, and vmulf(dst, 0x7fff) + vmacf(in, gain) is
++ *    clamp((dst * 0x7fff + in * gain + 0x4000) >> 15), whose sum fits 32 bits.
++ *
++ * Loads and stores keep the order of the microcode, for buffers that overlap.
++ */
++#ifndef ALIST_NEON_H
++#define ALIST_NEON_H
++
++#include <arm_neon.h>
++
++/* The two samples of each 32-bit word are swapped in DMEM. */
++static int16x8_t envmix_neon_load(struct hle_t* hle, uint16_t dmem)
++{
++    if ((dmem & 3) == 0 && (dmem & 0xfff) <= 0xff0)
++        return vrev32q_s16(vreinterpretq_s16_u8(vld1q_u8(hle->alist_buffer + (dmem & 0xfff))));
++    else {
++        ev_vr v;
++        ev_lqv(hle, v, dmem);
++        return vld1q_s16(v);
++    }
++}
++
++static void envmix_neon_store(struct hle_t* hle, int16x8_t v, uint16_t dmem)
++{
++    if ((dmem & 3) == 0 && (dmem & 0xfff) <= 0xff0)
++        vst1q_u8(hle->alist_buffer + (dmem & 0xfff), vreinterpretq_u8_s16(vrev32q_s16(v)));
++    else {
++        ev_vr t;
++        vst1q_s16(t, v);
++        ev_sqv(hle, t, dmem);
++    }
++}
++
++/* one block of the ramp: vol = saturate32((vol * rate) >> 16) */
++static void envmix_neon_advance(int16x8_t* hi, int16x8_t* lo, int32x2_t rate)
++{
++    const int16x8x2_t z = vzipq_s16(*lo, *hi);
++    const int32x4_t a = vreinterpretq_s32_s16(z.val[0]);
++    const int32x4_t b = vreinterpretq_s32_s16(z.val[1]);
++    const int32x4_t na = vcombine_s32(
++            vqshrn_n_s64(vmull_s32(vget_low_s32(a), rate), 16),
++            vqshrn_n_s64(vmull_s32(vget_high_s32(a), rate), 16));
++    const int32x4_t nb = vcombine_s32(
++            vqshrn_n_s64(vmull_s32(vget_low_s32(b), rate), 16),
++            vqshrn_n_s64(vmull_s32(vget_high_s32(b), rate), 16));
++    const int16x8x2_t u = vuzpq_s16(vreinterpretq_s16_s32(na), vreinterpretq_s16_s32(nb));
++
++    *lo = u.val[0];
++    *hi = u.val[1];
++}
++
++static int16x8_t envmix_neon_clamp(int16x8_t hi, int16x8_t target, int rising)
++{
++    return rising
++        ? vreinterpretq_s16_u16(vminq_u16(vreinterpretq_u16_s16(hi), vreinterpretq_u16_s16(target)))
++        : vmaxq_s16(hi, target);
++}
++
++static int16x8_t envmix_neon_mix(int16x8_t dst, int16x8_t in, int16x8_t gain)
++{
++    const int16x4_t att = vdup_n_s16(0x7fff);
++    int32x4_t a = vmull_s16(vget_low_s16(dst), att);
++    int32x4_t b = vmull_s16(vget_high_s16(dst), att);
++
++    a = vmlal_s16(a, vget_low_s16(in), vget_low_s16(gain));
++    b = vmlal_s16(b, vget_high_s16(in), vget_high_s16(gain));
++    return vcombine_s16(vqrshrn_n_s32(a, 15), vqrshrn_n_s32(b, 15));
++}
++
++/* From 0x1cf0 to the end of the block loop.  v20/v21, v18/v19 and v24 are the
++ * registers of the microcode; the first four come back as the loop leaves them. */
++static void envmix_neon_blocks(struct hle_t* hle, bool aux,
++        uint16_t p_in, uint16_t p_dl, uint16_t p_dr, uint16_t p_wl, uint16_t p_wr,
++        int32_t remaining, ev_vr v20, ev_vr v21, ev_vr v18, ev_vr v19, const ev_vr v24)
++{
++    const int32x2_t rate_l = vdup_n_s32((int32_t)(((uint32_t)(uint16_t)v24[1] << 16) | (uint16_t)v24[2]));
++    const int32x2_t rate_r = vdup_n_s32((int32_t)(((uint32_t)(uint16_t)v24[4] << 16) | (uint16_t)v24[5]));
++    const int16x8_t target_l = vdupq_n_s16(v24[0]), target_r = vdupq_n_s16(v24[3]);
++    const int rising_l = v24[1] > 0, rising_r = v24[4] > 0;
++    const int16_t dry = v24[6], wet = v24[7];
++    const uint16_t wstep = aux ? 0x10 : 0;
++    int16x8_t lhi = vld1q_s16(v20), llo = vld1q_s16(v21);
++    int16x8_t rhi = vld1q_s16(v18), rlo = vld1q_s16(v19);
++
++    envmix_neon_advance(&lhi, &llo, rate_l);
++    for (;;) {
++        const int16x8_t in = envmix_neon_load(hle, p_in);
++        int16x8_t dl, dr, wl, wr;
++
++        lhi = envmix_neon_clamp(lhi, target_l, rising_l);
++        envmix_neon_advance(&rhi, &rlo, rate_r);
++        dl = envmix_neon_load(hle, p_dl);
++        dr = envmix_neon_load(hle, p_dr);
++        wl = wr = vdupq_n_s16(0);
++        if (aux) {
++            wl = envmix_neon_load(hle, p_wl);
++            wr = envmix_neon_load(hle, p_wr);
++        }
++        envmix_neon_store(hle, envmix_neon_mix(dl, in, vqrdmulhq_n_s16(lhi, dry)), p_dl);
++        envmix_neon_store(hle, lhi, ALIST_AUDIO_STATE_SLAB);
++        envmix_neon_store(hle, llo, ALIST_AUDIO_STATE_SLAB + 0x10);
++        rhi = envmix_neon_clamp(rhi, target_r, rising_r);
++        if (aux)
++            envmix_neon_store(hle, envmix_neon_mix(wl, in, vqrdmulhq_n_s16(lhi, wet)), p_wl);
++        envmix_neon_advance(&lhi, &llo, rate_l);
++        envmix_neon_store(hle, envmix_neon_mix(dr, in, vqrdmulhq_n_s16(rhi, dry)), p_dr);
++        if (aux)
++            envmix_neon_store(hle, envmix_neon_mix(wr, in, vqrdmulhq_n_s16(rhi, wet)), p_wr);
++        remaining -= 0x10;
++        if (remaining <= 0)
++            break;
++        p_in += 0x10;
++        p_dl += 0x10;
++        p_dr += 0x10;
++        p_wl += wstep;
++        p_wr += wstep;
++    }
++
++    vst1q_s16(v20, lhi);
++    vst1q_s16(v21, llo);
++    vst1q_s16(v18, rhi);
++    vst1q_s16(v19, rlo);
++}
++
++/* One block of alist_envmix_ge_lanes() for one channel: step the eight 32-bit
++ * lanes (the low halves wrap, the high ones saturate), clamp the high halves to
++ * the target.  Returns them. */
++static int16x8_t envmix_neon_lanes(int32_t* lane, int32_t rate, int16_t target, bool step)
++{
++    const bool ascend = (int16_t)((uint32_t)rate >> 16) > 0;
++    const int32x4_t rt = vdupq_n_s32(rate);
++    int32x4_t a = vld1q_s32(lane), b = vld1q_s32(lane + 4);
++    int16x8_t hi, lo;
++    int16x8x2_t z;
++
++    if (step) {
++        const int32x4_t wa = vaddq_s32(a, rt), wb = vaddq_s32(b, rt);
++
++        lo = vcombine_s16(vmovn_s32(wa), vmovn_s32(wb));
++        hi = vcombine_s16(vshrn_n_s32(vqaddq_s32(a, rt), 16), vshrn_n_s32(vqaddq_s32(b, rt), 16));
++    }
++    else {
++        lo = vcombine_s16(vmovn_s32(a), vmovn_s32(b));
++        hi = vcombine_s16(vshrn_n_s32(a, 16), vshrn_n_s32(b, 16));
++    }
++    hi = ascend ? vminq_s16(hi, vdupq_n_s16(target)) : vmaxq_s16(hi, vdupq_n_s16(target));
++    z = vzipq_s16(lo, hi);
++    vst1q_s32(lane, vreinterpretq_s32_s16(z.val[0]));
++    vst1q_s32(lane + 4, vreinterpretq_s32_s16(z.val[1]));
++    return hi;
++}
++
++/* No buffer of the n + 1 reaches into another: then the order of the loads and
++ * stores inside a block does not matter. */
++static bool envmix_neon_disjoint(const int16_t* const* buf, size_t n, size_t samples)
++{
++    size_t i, j;
++
++    for (i = 0; i <= n; ++i)
++        for (j = 0; j < i; ++j)
++            if (buf[i] < buf[j] + samples && buf[j] < buf[i] + samples)
++                return false;
++    return true;
++}
++
++static void envmix_neon_mix_at(int16_t* dst, int16x8_t in, int16x8_t gain)
++{
++    vst1q_s16(dst, vrev32q_s16(envmix_neon_mix(vrev32q_s16(vld1q_s16(dst)), in, gain)));
++}
++
++/* the four samples from pos; the caller has seen that they do not wrap */
++static int16x4_t resample_neon_load(const struct hle_t* hle, unsigned pos)
++{
++    const int16_t* p = (const int16_t*)hle->alist_buffer + (pos & 0xffe);
++
++    if (pos & 1) {
++        const int16x8_t v = vrev32q_s16(vld1q_s16(p));
++        return vext_s16(vget_low_s16(v), vget_high_s16(v), 1);
++    }
++    return vrev32_s16(vld1_s16(p));
++}
++
++/* Eight samples of the four-tap resampler: sat(sat(q0+q1) + sat(q2+q3)), with
++ * q = vmulf(sample, tap).  All are read before any is stored, as in the
++ * microcode.  Returns false, with nothing done, when the input may wrap. */
++static bool resample_neon_block(struct hle_t* hle, uint16_t* ipos, uint32_t* accu, uint32_t pitch, int16_t* out)
++{
++    unsigned pos = *ipos & 0xfff, lane;
++    uint32_t frac = *accu;
++
++    if (pos + ((frac + 8 * (uint64_t)pitch) >> 16) > 0x7f0)
++        return false;
++    for (lane = 0; lane < 8; lane += 4) {
++        int16x4_t x[4], t[4];
++        int16x8x2_t s;
++        int16x4x2_t u;
++        int16x8_t pair;
++        unsigned i;
++
++        for (i = 0; i < 4; ++i) {
++            x[i] = resample_neon_load(hle, pos);
++            t[i] = vld1_s16(RESAMPLE_LUT + ((frac & 0xfc00) >> 8));
++            frac += pitch;
++            pos += frac >> 16;
++            frac &= 0xffff;
++        }
++        s = vuzpq_s16(vqrdmulhq_s16(vcombine_s16(x[0], x[1]), vcombine_s16(t[0], t[1])),
++                      vqrdmulhq_s16(vcombine_s16(x[2], x[3]), vcombine_s16(t[2], t[3])));
++        pair = vqaddq_s16(s.val[0], s.val[1]);
++        u = vuzp_s16(vget_low_s16(pair), vget_high_s16(pair));
++        vst1_s16(out + lane, vqadd_s16(u.val[0], u.val[1]));
++    }
++    *ipos = (uint16_t)(*ipos + (pos - (*ipos & 0xfff)));
++    *accu = frac;
++    return true;
++}
++
++#endif

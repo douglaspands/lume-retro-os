@@ -1,0 +1,166 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 04:05:29 -0300
+Subject: [PATCH] glide64: a NEON hash for the texture cache where there is no
+ CRC32
+
+The textures and palettes in TMEM were hashed with a table-driven CRC-32: 10% of
+the emulation thread on a Cortex-A7, up to 400 KB a frame, with 8 KB of tables
+in a 32 KB level 1 cache. The value is only the key of the texture cache, so
+armv7 now uses a multiply-xor hash of 16 bytes a step. Processors with the CRC32
+instructions keep it.
+
+Textures, measured together with the uniform cache (1.5% at most): GA36 game 3
+22.43, 20.99, 22.46; game 4 17.04, 16.47, 17.01; game 1 15.70, 15.12, 15.52.
+Palettes alone: game 1 15.09, 14.58, 15.10; game 3 20.66, 20.38, 20.76; game 4
+16.47, 16.26, 16.46. aarch64 keeps its CRC32 instructions: nothing changes there.
+(Emulation thread, ms per frame over the same 1500 frames, runs without,
+with, without; GA36 = Cortex-A7 + Mali-400, R36S = Cortex-A35 + Mali-G31.)
+
+Origin: written for Lume.
+How to check after an upgrade: the same pictures with Glide64, on armv7.
+---
+ .../src/Glide64/TexCache.c                    |  6 ++
+ .../src/Glide64/glide64_rdp.c                 |  6 +-
+ .../src/Glide64/tex_hash_neon.h               | 77 +++++++++++++++++++
+ 3 files changed, 86 insertions(+), 3 deletions(-)
+ create mode 100644 mupen64plus-video-glide64/src/Glide64/tex_hash_neon.h
+
+diff --git a/mupen64plus-video-glide64/src/Glide64/TexCache.c b/mupen64plus-video-glide64/src/Glide64/TexCache.c
+index 33dec59..dd4c8c6 100644
+--- a/mupen64plus-video-glide64/src/Glide64/TexCache.c
++++ b/mupen64plus-video-glide64/src/Glide64/TexCache.c
+@@ -184,8 +184,13 @@ void ClearCache(void)
+    clock_hand = 0;
+ }
+ 
++#include "tex_hash_neon.h"
++
+ static uint32_t textureCRC(uint32_t crc, uint8_t *addr, int width, int height, int line)
+ {
++#ifdef TEX_HASH_NEON
++   return tex_hash_neon(crc, addr, width, height, line);
++#else
+    const size_t len = sizeof(uint32_t) * 2 * width;
+ 
+    /* rows one after the other: one run, long enough for the carry-less
+@@ -201,6 +206,7 @@ static uint32_t textureCRC(uint32_t crc, uint8_t *addr, int width, int height, i
+    }
+ 
+    return crc;
++#endif
+ }
+ 
+ /* Gets information for either t0 or t1, checks if in cache & fills tex_found */
+diff --git a/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c b/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c
+index 70e291d..13bd7fb 100644
+--- a/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c
++++ b/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c
+@@ -37,12 +37,12 @@
+ //****************************************************************
+ 
+ #include <math.h>
+-#include <encodings/crc32.h>
+ #include "Gfx_1.3.h"
+ #include "3dmath.h"
+ #include "Util.h"
+ #include "Combine.h"
+ #include "TexCache.h"
++#include "tex_hash_neon.h"
+ #include "Framebuffer_glide64.h"
+ #include "Glide64_UCode.h"
+ #include "GlideExtensions.h"
+@@ -1171,8 +1171,8 @@ void load_palette (uint32_t addr, uint16_t start, uint16_t count)
+    if (end == start) // it can be if count < 16
+       end = start + 1;
+    for (p = start; p < end; p++)
+-      rdp.pal_8_crc[p] = encoding_crc32( 0xFFFFFFFF, (const uint8_t*)&rdp.pal_8[(p << 4)], 32 );
+-   gDP.paletteCRC256   = encoding_crc32( 0xFFFFFFFF, (const uint8_t*)rdp.pal_8_crc, 64 );
++      rdp.pal_8_crc[p] = tex_hash_run( 0xFFFFFFFF, (const uint8_t*)&rdp.pal_8[(p << 4)], 32 );
++   gDP.paletteCRC256   = tex_hash_run( 0xFFFFFFFF, (const uint8_t*)rdp.pal_8_crc, 64 );
+ }
+ 
+ static void rdp_loadtlut(uint32_t w0, uint32_t w1)
+diff --git a/mupen64plus-video-glide64/src/Glide64/tex_hash_neon.h b/mupen64plus-video-glide64/src/Glide64/tex_hash_neon.h
+new file mode 100644
+index 0000000..6bf5b43
+--- /dev/null
++++ b/mupen64plus-video-glide64/src/Glide64/tex_hash_neon.h
+@@ -0,0 +1,77 @@
++/*
++ * Texture cache key for ARM processors with NEON and without the CRC32
++ * instructions: the texels (TexCache.c, in the place of textureCRC()) and the
++ * palettes, whose hash is the seed of the texels' (glide64_rdp.c).
++ *
++ * Copyright (C) 2026 Lume contributors
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ *
++ * The key says which texture of the cache TMEM holds; it is never stored nor
++ * compared with anything else, so any good 32-bit hash does.  CRC-32 without
++ * instructions for it goes through 8 KB of tables, which on a Cortex-A7 is a
++ * quarter of the L1 cache for every texture; this one reads 16 bytes a step and
++ * no table.  Each step is a bijection of the state for given data and of the
++ * data for a given state (xor, odd multiply, xor of the high half), so two rows
++ * that differ in one word of a lane never meet.
++ */
++#ifndef TEX_HASH_NEON_H
++#define TEX_HASH_NEON_H
++
++#include <stddef.h>
++#include <stdint.h>
++#include <encodings/crc32.h>
++#include <retro_inline.h>
++
++#if defined(__ARM_NEON) && !defined(__aarch64__) && !defined(__ARM_FEATURE_CRC32)
++#define TEX_HASH_NEON 1
++#include <arm_neon.h>
++
++static uint32_t tex_hash_neon(uint32_t seed, const uint8_t *addr, int width, int height, int line)
++{
++   static const uint32_t start[4] = { 0x9E3779B1u, 0x85EBCA77u, 0xC2B2AE3Du, 0x27D4EB2Fu };
++   const uint32x4_t prime = vdupq_n_u32(0x9E3779B1u);
++   uint32x4_t h = veorq_u32(vld1q_u32(start), vdupq_n_u32(seed));
++   uint32_t lane[4], r;
++   int i;
++
++   while (height-- > 0)
++   {
++      for (i = width; i >= 2; i -= 2)
++      {
++         h = vmulq_u32(veorq_u32(h, vreinterpretq_u32_u8(vld1q_u8(addr))), prime);
++         h = veorq_u32(h, vshrq_n_u32(h, 15));
++         addr += 16;
++      }
++      if (i > 0)
++      {
++         h = vmulq_u32(veorq_u32(h, vreinterpretq_u32_u8(vcombine_u8(vld1_u8(addr), vdup_n_u8(0)))), prime);
++         h = veorq_u32(h, vshrq_n_u32(h, 15));
++         addr += 8;
++      }
++      addr += line;
++   }
++
++   vst1q_u32(lane, h);
++   r = seed;
++   for (i = 0; i < 4; i++)
++   {
++      r = (r ^ lane[i]) * 0x85EBCA77u;
++      r ^= r >> 13;
++      r *= 0xC2B2AE3Du;
++      r ^= r >> 16;
++   }
++   return r;
++}
++#endif
++
++/* @len bytes in one run, a multiple of 16 */
++static INLINE uint32_t tex_hash_run(uint32_t seed, const uint8_t *addr, size_t len)
++{
++#ifdef TEX_HASH_NEON
++   return tex_hash_neon(seed, addr, (int)(len >> 3), 1, 0);
++#else
++   return encoding_crc32(seed, addr, len);
++#endif
++}
++
++#endif

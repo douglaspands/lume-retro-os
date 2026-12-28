@@ -1,0 +1,290 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 04:05:28 -0300
+Subject: [PATCH] ari64: CP0 moves and ERET without the interpreter
+
+Every MFC0, MTC0 and ERET called the interpreter's form of the instruction,
+which looks for the live CP0 registers behind a run-time test of the backend
+about ten times. A game that turns the interrupts off and on around each queue
+operation, or polls Count, spent up to 37% of the emulation thread there.
+
+The recompiled code now loads the registers that are only stored by itself, and
+calls short functions made for this backend for Count, Status and EPC. ERET
+finds the 64-bit registers four at a time (NEON). Same registers, same order,
+same cycle count.
+
+Measured together with the envelope mixer of the audio patch and, on the
+R36S, with the block links: game 1, GA36 23.81, 17.24, 23.76 and R36S 26.18,
+17.32, 26.20. In that game these moves were 35% of the GA36's thread and
+are 8% now. ERET and EPC came later, together with the address cache and the
+resampler: see the patch of the address cache.
+(Emulation thread, ms per frame over the same 1500 frames, runs without,
+with, without; GA36 = Cortex-A7 + Mali-400, R36S = Cortex-A35 + Mali-G31.)
+
+Origin: written for Lume.
+How to check after an upgrade: tools/core-ab-harness/staterun.c, "trace 2400
+-s 10" with the angrylion renderer, gives the same hashes of the whole state,
+of the sound and of the pictures with and without this patch, on armv7 and on
+aarch64 (the two are in the same lockstep matches).
+If upstream stops calling cached_interp_MFC0/MTC0 from its *_new helpers, leave
+this patch out.
+---
+ .../device/r4300/new_dynarec/arm/assem_arm.c  |   3 +
+ .../r4300/new_dynarec/arm64/assem_arm64.c     |   3 +
+ .../src/device/r4300/new_dynarec/lume_cp0.h   | 151 ++++++++++++++++++
+ .../device/r4300/new_dynarec/new_dynarec.c    |  23 ++-
+ 4 files changed, 167 insertions(+), 13 deletions(-)
+ create mode 100644 mupen64plus-core/src/device/r4300/new_dynarec/lume_cp0.h
+
+diff --git a/mupen64plus-core/src/device/r4300/new_dynarec/arm/assem_arm.c b/mupen64plus-core/src/device/r4300/new_dynarec/arm/assem_arm.c
+index 6cc43be..b1dbc43 100644
+--- a/mupen64plus-core/src/device/r4300/new_dynarec/arm/assem_arm.c
++++ b/mupen64plus-core/src/device/r4300/new_dynarec/arm/assem_arm.c
+@@ -123,6 +123,9 @@ static u_int jump_table_symbols[] = {
+   (int)TLBWR_new,
+   (int)MFC0_new,
+   (int)MTC0_new,
++  (int)lume_MFC0_count,
++  (int)lume_MTC0_status,
++  (int)lume_MTC0_epc,
+   (int)jump_vaddr_r0,
+   (int)jump_vaddr_r1,
+   (int)jump_vaddr_r2,
+diff --git a/mupen64plus-core/src/device/r4300/new_dynarec/arm64/assem_arm64.c b/mupen64plus-core/src/device/r4300/new_dynarec/arm64/assem_arm64.c
+index 9c31b79..1706cc1 100644
+--- a/mupen64plus-core/src/device/r4300/new_dynarec/arm64/assem_arm64.c
++++ b/mupen64plus-core/src/device/r4300/new_dynarec/arm64/assem_arm64.c
+@@ -141,6 +141,9 @@ static uintptr_t jump_table_symbols[] = {
+   (intptr_t)TLBWR_new,
+   (intptr_t)MFC0_new,
+   (intptr_t)MTC0_new,
++  (intptr_t)lume_MFC0_count,
++  (intptr_t)lume_MTC0_status,
++  (intptr_t)lume_MTC0_epc,
+   (intptr_t)jump_vaddr_x0,
+   (intptr_t)jump_vaddr_x1,
+   (intptr_t)jump_vaddr_x2,
+diff --git a/mupen64plus-core/src/device/r4300/new_dynarec/lume_cp0.h b/mupen64plus-core/src/device/r4300/new_dynarec/lume_cp0.h
+new file mode 100644
+index 0000000..03a9ba4
+--- /dev/null
++++ b/mupen64plus-core/src/device/r4300/new_dynarec/lume_cp0.h
+@@ -0,0 +1,151 @@
++/*
++ * CP0 moves of the ari64 recompiler without the interpreter in the way
++ * (included by new_dynarec.c, before its *_new helpers).
++ *
++ * Copyright (C) 2026 Lume contributors
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ *
++ * Every MFC0/MTC0 went through cached_interp_MFC0/MTC0, which look for the
++ * live CP0 registers behind a run-time test of the backend, about ten times
++ * for each instruction.  Games disable and restore the interrupts around each
++ * queue operation and read Count in their waits, so on a small in-order CPU
++ * that was the largest part of the CPU time of some of them.
++ *
++ * Here the backend is known.  Each function does what its interpreter form
++ * does, in the same order, and leaves the same registers: Status, Cause, Count,
++ * the CP0 latch, the pending interrupt and the cycle count.
++ */
++
++#if defined(__ARM_NEON)
++#include <arm_neon.h>
++#endif
++
++/* MFC0 of a register that is only stored: the recompiled code loads it. */
++static int lume_mfc0_is_plain(int copr)
++{
++  return copr!=CP0_RANDOM_REG && copr!=CP0_COUNT_REG && copr!=CP0_UNUSED_7
++      && !(copr>=CP0_UNUSED_21 && copr<=CP0_UNUSED_25) && copr!=CP0_UNUSED_31;
++}
++
++static void lume_MFC0_count(int copr, int count)
++{
++  struct r4300_core* r4300 = &g_dev.r4300;
++  struct new_dynarec_hot_state* state = &r4300->new_dynarec_hot_state;
++  uint32_t now = r4300->cp0.next_interrupt + state->cycle_count + count;
++
++  (void)copr;
++  state->pending_exception = 0;
++  state->cp0_regs[CP0_COUNT_REG] = now;
++  state->rt = (int32_t)now;
++}
++
++/* r4300_check_interrupt() of the RCP's line, called only where it has more to
++ * do than to set the line in Cause. */
++static void lume_rcp_line(struct r4300_core* r4300, uint32_t* cp0_regs)
++{
++  const uint32_t* mi = r4300->mi->regs;
++  uint32_t status = cp0_regs[CP0_STATUS_REG];
++  uint32_t cause = cp0_regs[CP0_CAUSE_REG] & ~CP0_CAUSE_IP2;
++
++  if (mi[MI_INTR_REG] & mi[MI_INTR_MASK_REG])
++    cause |= CP0_CAUSE_IP2;
++  cp0_regs[CP0_CAUSE_REG] = cause;
++  if ((status & (CP0_STATUS_IE | CP0_STATUS_EXL | CP0_STATUS_ERL)) == CP0_STATUS_IE
++   && (status & cause & UINT32_C(0xFF00)))
++    r4300_check_interrupt(r4300, CP0_CAUSE_IP2, cause & CP0_CAUSE_IP2);
++}
++
++/* ERET up to the test of the next interrupt. */
++static void lume_eret(struct r4300_core* r4300)
++{
++  struct new_dynarec_hot_state* state = &r4300->new_dynarec_hot_state;
++  uint32_t* cp0_regs = state->cp0_regs;
++  uint32_t status = cp0_regs[CP0_STATUS_REG];
++
++  cp0_regs[CP0_COUNT_REG] = r4300->cp0.next_interrupt + state->cycle_count;
++  if (status & CP0_STATUS_ERL) {
++    status &= ~CP0_STATUS_ERL;
++    state->pcaddr = cp0_regs[CP0_ERROREPC_REG];
++  }
++  else {
++    status &= ~CP0_STATUS_EXL;
++    state->pcaddr = cp0_regs[CP0_EPC_REG];
++  }
++  cp0_regs[CP0_STATUS_REG] = status;
++  r4300->llbit = 0;
++  r4300->delay_slot = 0;
++  lume_rcp_line(r4300, cp0_regs);
++  r4300->cp0.last_addr = state->pcaddr;
++  state->pending_exception = 0;
++}
++
++/* A bit for each register that is not the sign extension of its low half. */
++static uint32_t lume_wide_regs(const int64_t* regs)
++{
++#if defined(__ARM_NEON) && !defined(MSB_FIRST)
++  static const uint32_t first[4] = { 1, 2, 4, 8 };
++  uint32x4_t bit = vld1q_u32(first), sum = vdupq_n_u32(0);
++  uint32x2_t two;
++  int i;
++
++  for (i = 0; i < 32; i += 4) {
++    int32x4x2_t r = vld2q_s32((const int32_t*)(regs + i));
++    uint32x4_t narrow = vceqq_s32(r.val[1], vshrq_n_s32(r.val[0], 31));
++    sum = vorrq_u32(sum, vbicq_u32(bit, narrow));
++    bit = vshlq_n_u32(bit, 4);
++  }
++  two = vorr_u32(vget_low_u32(sum), vget_high_u32(sum));
++  return vget_lane_u32(vpadd_u32(two, two), 0);
++#else
++  uint32_t wide = 0;
++  int i;
++
++  for (i = 0; i < 32; i++)
++    wide |= (uint32_t)(((int)(regs[i] >> 32) ^ ((int)regs[i] >> 31)) != 0) << i;
++  return wide;
++#endif
++}
++
++/* EPC, which every return to a thread writes. */
++static void lume_MTC0_epc(int copr, int count, int pcaddr)
++{
++  struct r4300_core* r4300 = &g_dev.r4300;
++  struct new_dynarec_hot_state* state = &r4300->new_dynarec_hot_state;
++
++  (void)copr; (void)count;
++  state->pending_exception = 0;
++  state->pcaddr = pcaddr;
++  r4300->delay_slot = 0;
++  state->cp0_latch = (int32_t)state->rt;
++  state->cp0_regs[CP0_EPC_REG] = (uint32_t)state->rt;
++}
++
++static void lume_MTC0_status(int copr, int count, int pcaddr)
++{
++  struct r4300_core* r4300 = &g_dev.r4300;
++  struct new_dynarec_hot_state* state = &r4300->new_dynarec_hot_state;
++  uint32_t* cp0_regs = state->cp0_regs;
++  uint32_t status;
++
++  (void)copr;
++  state->cycle_count += count;
++  state->pending_exception = 0;
++  state->pcaddr = pcaddr + 4;
++  r4300->delay_slot = 0;
++  state->cp0_latch = (int32_t)state->rt;
++
++  status = (uint32_t)state->rt & ~UINT32_C(0x080000); /* 19th bit isn't writable */
++  if ((status ^ cp0_regs[CP0_STATUS_REG]) & CP0_STATUS_FR)
++    set_fpr_pointers(&r4300->cp1, status);
++  cp0_regs[CP0_STATUS_REG] = status;
++  cp0_regs[CP0_COUNT_REG] = r4300->cp0.next_interrupt + state->cycle_count;
++  lume_rcp_line(r4300, cp0_regs);
++
++  if (state->cycle_count >= 0) {
++    r4300->cp0.interrupt_unsafe_state |= INTR_UNSAFE_R4300;
++    gen_interrupt(r4300);
++    r4300->cp0.interrupt_unsafe_state &= ~INTR_UNSAFE_R4300;
++  }
++  if (!state->pending_exception)
++    state->cycle_count -= count;
++}
+diff --git a/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c b/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
+index fd48492..6d45e22 100644
+--- a/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
++++ b/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
+@@ -1941,18 +1941,14 @@ void* SYSCALL_new(void)
+     return get_addr_ht(state->pcaddr);
+ }
+ 
++#include "lume_cp0.h"
++
+ void* ERET_new(void)
+ {
+     struct r4300_core* r4300 = &g_dev.r4300;
+     struct new_dynarec_hot_state* state = &r4300->new_dynarec_hot_state;
+ 
+-    cp0_update_count(r4300);
+-    state->pcaddr = cp0_return_from_exception(r4300);
+-    r4300->llbit = 0;
+-    r4300->delay_slot = 0;
+-    r4300_check_interrupt(r4300, CP0_CAUSE_IP2, r4300->mi->regs[MI_INTR_REG] & r4300->mi->regs[MI_INTR_MASK_REG]); // ???
+-    r4300->cp0.last_addr = state->pcaddr;
+-    state->pending_exception = 0;
++    lume_eret(r4300);
+     if (state->cycle_count >= 0) { gen_interrupt(r4300); }
+ 
+     if(state->stop)
+@@ -1962,9 +1958,7 @@ void* ERET_new(void)
+         return get_addr_ht(state->pcaddr);
+     else
+     {
+-        uint32_t is64 = 0;
+-        for(int i=0;i<32;i++)
+-            is64 |= (((int)(state->regs[i]>>32)^((int)state->regs[i]>>31))!=0)<<i;
++        uint32_t is64 = lume_wide_regs(state->regs);
+ 
+         is64 |= (((int)(state->hi>>32)^((int)state->hi>>31))!=0);
+         is64 |= (((int)(state->lo>>32)^((int)state->lo>>31))!=0);
+@@ -5802,7 +5796,10 @@ static void cop0_assemble(int i,struct regstat *i_regs)
+     if(rt1[i]) {
+       signed char t=get_reg(i_regs->regmap,rt1[i]);
+       char copr=(source[i]>>11)&0x1f;
+-      if(t>=0) {
++      if(t>=0&&lume_mfc0_is_plain(copr)) {
++        emit_readword((intptr_t)&g_dev.r4300.new_dynarec_hot_state.cp0_regs[(int)copr],t);
++      }
++      else if(t>=0) {
+         reglist&=~(1<<t);
+ 
+         int cc=get_reg(i_regs->regmap,CCREG);
+@@ -5821,7 +5818,7 @@ static void cop0_assemble(int i,struct regstat *i_regs)
+ #else
+         emit_movimm(copr,ARG1_REG);
+         emit_movimm(CLOCK_DIVIDER*ccadj[i],ARG2_REG);
+-        emit_call((intptr_t)MFC0_new);
++        emit_call(copr==CP0_COUNT_REG?(intptr_t)lume_MFC0_count:(intptr_t)MFC0_new);
+ #endif
+ 
+         restore_regs(reglist);
+@@ -5895,7 +5892,7 @@ static void cop0_assemble(int i,struct regstat *i_regs)
+     emit_movimm(copr,ARG1_REG);
+     emit_movimm(CLOCK_DIVIDER*(ccadj[i]+(copr==CP0_STATUS_REG||copr==CP0_CAUSE_REG)),ARG2_REG);
+     emit_movimm(start+i*4,ARG3_REG);
+-    emit_call((intptr_t)MTC0_new);
++    emit_call(copr==CP0_STATUS_REG?(intptr_t)lume_MTC0_status:copr==CP0_EPC_REG?(intptr_t)lume_MTC0_epc:(intptr_t)MTC0_new);
+ #endif
+ 
+     restore_regs(reglist);

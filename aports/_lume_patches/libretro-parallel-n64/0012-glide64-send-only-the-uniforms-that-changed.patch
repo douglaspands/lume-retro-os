@@ -1,0 +1,132 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 04:05:29 -0300
+Subject: [PATCH] glide64: send only the uniforms that changed
+
+A change of combiner sent all the uniforms of the program again. GL keeps them
+with each program, so each is now compared with the last value sent.
+
+GA36: game 1 15.33, 15.15, 15.33; game 4 16.63, 16.40, 16.70; game 3 no gain.
+R36S: no gain in the three games.
+(Emulation thread, ms per frame over the same 1500 frames, runs without,
+with, without; GA36 = Cortex-A7 + Mali-400, R36S = Cortex-A35 + Mali-G31.)
+
+Origin: written for Lume.
+How to check after an upgrade: the same pictures with Glide64. The gain is small
+and the patch touches many lines of upstream: leave it out if it gets in the way.
+---
+ .../src/Glitch64/glitch64_combiner.c          | 82 +++++++++++++------
+ 1 file changed, 58 insertions(+), 24 deletions(-)
+
+diff --git a/mupen64plus-video-glide64/src/Glitch64/glitch64_combiner.c b/mupen64plus-video-glide64/src/Glitch64/glitch64_combiner.c
+index dc666d7..e7f3f8b 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/glitch64_combiner.c
++++ b/mupen64plus-video-glide64/src/Glitch64/glitch64_combiner.c
+@@ -81,6 +81,9 @@ typedef struct _shader_program_key
+    /* its program still linking (1), or left for the next session (2):
+     * the shared program draws for it until then */
+    int pending;
++   /* the uniforms the program has (send_uniform), once all were sent */
++   int sent_all;
++   float sent[48];
+ } shader_program_key;
+ 
+ static int alpha_ref, alpha_func;
+@@ -129,7 +132,7 @@ static GLuint vertex_shader_object;
+ GLuint program_object_default;
+ 
+ static void init_depth_shader(void);
+-static void n64_upload(const shader_program_key *prog);
++static void n64_upload(shader_program_key *prog);
+ 
+ #if defined(HAVE_OPENGLES) // Desktop GL fix
+ #define GLSL_VERSION "100"
+@@ -1011,34 +1014,65 @@ void init_combiner(void)
+    combiner_cache_load();
+ }
+ 
+-static void n64_upload(const shader_program_key *prog)
++/* @n floats to a uniform of the bound program, unless it has them: GL keeps
++ * the uniforms with each program. @at is their place in prog->sent. */
++static void send_uniform(shader_program_key *prog, unsigned at, unsigned n, int location, const float *v)
+ {
+-   glUniform4fv(prog->n64Prim_location, 1, n64_values[0]);
+-   glUniform4fv(prog->n64Env_location, 1, n64_values[1]);
+-   glUniform4fv(prog->n64Const_location, 1, n64_values[2]);
+-   glUniform4fv(prog->n64Level_location, 1, n64_values[3]);
+-   glUniform3fv(prog->n64KeyCenter_location, 1, n64_key_values[0]);
+-   glUniform3fv(prog->n64KeyScale_location, 1, n64_key_values[1]);
+-   glUniform4fv(prog->n64Convert_location, 1, n64_convert);
+-   glUniform3f(prog->fogColor_location, g_gdp.fog_color.r / 255.0f, g_gdp.fog_color.g / 255.0f,
+-         g_gdp.fog_color.b / 255.0f);
+-   glUniform1f(prog->fogAlpha_location, g_gdp.fog_color.a / 255.0f);
+-   glUniform3f(prog->n64Blend_location, g_gdp.blend_color.r / 255.0f, g_gdp.blend_color.g / 255.0f,
+-         g_gdp.blend_color.b / 255.0f);
++   if (location < 0 || (prog->sent_all && !memcmp(&prog->sent[at], v, n * sizeof(float))))
++      return;
++   memcpy(&prog->sent[at], v, n * sizeof(float));
++   switch (n)
++   {
++      case 1:
++         glUniform1f(location, v[0]);
++         break;
++      case 3:
++         glUniform3fv(location, 1, v);
++         break;
++      default:
++         glUniform4fv(location, 1, v);
++         break;
++   }
+ }
+ 
+-static void update_uniforms(const shader_program_key *prog)
++static void n64_upload(shader_program_key *prog)
+ {
+-   glUniform1i(prog->texture0_location, 0);
+-   glUniform1i(prog->texture1_location, 1);
+-   glUniform3f(prog->vertexOffset_location, (GLfloat)width / 2.f, (GLfloat)height / 2.f, 1.0f);
+-   glUniform4f(prog->textureSizes_location,
+-         (float)tex_width[0], (float)tex_height[0], (float)tex_width[1], (float)tex_height[1]);
+-   glUniform4f(prog->exactSizes_location,
+-         (float)tex_exactWidth[0], (float)tex_exactHeight[0],
+-         (float)tex_exactWidth[1], (float)tex_exactHeight[1]);
+-   glUniform1f(prog->alphaRef_location, alpha_test ? alpha_ref/255.0f : -1.0f);
++   const float fog[4] = { g_gdp.fog_color.r / 255.0f, g_gdp.fog_color.g / 255.0f,
++         g_gdp.fog_color.b / 255.0f, g_gdp.fog_color.a / 255.0f };
++   const float blend[3] = { g_gdp.blend_color.r / 255.0f, g_gdp.blend_color.g / 255.0f,
++         g_gdp.blend_color.b / 255.0f };
++
++   send_uniform(prog, 0,  4, prog->n64Prim_location, n64_values[0]);
++   send_uniform(prog, 4,  4, prog->n64Env_location, n64_values[1]);
++   send_uniform(prog, 8,  4, prog->n64Const_location, n64_values[2]);
++   send_uniform(prog, 12, 4, prog->n64Level_location, n64_values[3]);
++   send_uniform(prog, 16, 3, prog->n64KeyCenter_location, n64_key_values[0]);
++   send_uniform(prog, 19, 3, prog->n64KeyScale_location, n64_key_values[1]);
++   send_uniform(prog, 22, 4, prog->n64Convert_location, n64_convert);
++   send_uniform(prog, 26, 3, prog->fogColor_location, fog);
++   send_uniform(prog, 29, 1, prog->fogAlpha_location, &fog[3]);
++   send_uniform(prog, 30, 3, prog->n64Blend_location, blend);
++}
++
++static void update_uniforms(shader_program_key *prog)
++{
++   const float offset[3] = { (GLfloat)width / 2.f, (GLfloat)height / 2.f, 1.0f };
++   const float sizes[4] = { (float)tex_width[0], (float)tex_height[0], (float)tex_width[1], (float)tex_height[1] };
++   const float exact[4] = { (float)tex_exactWidth[0], (float)tex_exactHeight[0],
++         (float)tex_exactWidth[1], (float)tex_exactHeight[1] };
++   const float ref = alpha_test ? alpha_ref/255.0f : -1.0f;
++
++   if (!prog->sent_all)
++   {
++      glUniform1i(prog->texture0_location, 0);
++      glUniform1i(prog->texture1_location, 1);
++   }
++   send_uniform(prog, 33, 3, prog->vertexOffset_location, offset);
++   send_uniform(prog, 36, 4, prog->textureSizes_location, sizes);
++   send_uniform(prog, 40, 4, prog->exactSizes_location, exact);
++   send_uniform(prog, 44, 1, prog->alphaRef_location, &ref);
+    n64_upload(prog);
++   prog->sent_all = 1;
+ }
+ 
+ #ifndef GL_COMPLETION_STATUS_KHR
