@@ -432,6 +432,7 @@ imagem do jogo não muda de tamanho nem de lugar. A arte fica em `/usr/share/lum
 - **Outra proporção:** com 4:3, 16:9 ou tela cheia escolhida pelo usuário, a borda não aparece.
 - **Pelo cartão:** `border = ""` num `[[system]]` de `systems.d` desliga.
 - **PSP:** roda fora do RetroArch, sem este campo: o `ppsspp-run` passa a arte ao PPSSPP (`LUME_BORDER`).
+  Uma arte de 640x480 em `ROMS/system/lume/borders/psp.png`, no cartão, vence a da imagem.
 
 ## Turbo no X e no Y
 

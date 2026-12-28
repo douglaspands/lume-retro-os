@@ -14,9 +14,11 @@ import random
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 W, H, S = 640, 480, 4
+# OFL; the package julietaula-montserrat-fonts of Fedora
+FONT = "/usr/share/fonts/julietaula-montserrat-fonts/Montserrat-Light.otf"
 
 # art: (label, width / height of the picture); "-up" is the art of a picture taller than wide
 SCREENS = {
@@ -31,7 +33,7 @@ SCREENS = {
     "psp": ("PSP", 480 / 272),
 }
 
-# shell, darker shell, glass around the screen
+# shell, darker shell, glass around the screen (psp: edge of the screen, next to the picture, name)
 COLORS = {
     "gb": ("#c9c6bf", "#a3a099", "#646875"),
     "gbc": ("#7a58b5", "#533a86", "#1a1a20"),
@@ -41,7 +43,7 @@ COLORS = {
     "wonderswan": ("#d5dbe3", "#a3acb8", "#262a32"),
     "wonderswan-up": ("#d5dbe3", "#a3acb8", "#262a32"),
     "tamagotchi": ("#f29ac0", "#d8699b", "#fff3c4"),
-    "psp": ("#25262c", "#101114", "#050506"),
+    "psp": ("#101114", "#08080a", "#d6d9df"),
 }
 
 
@@ -81,6 +83,20 @@ def cross(cx, cy, r, arm):
     def draw(d):
         rrect(cx - r, cy - arm, cx + r, cy + arm, 2.5)(d)
         rrect(cx - arm, cy - r, cx + arm, cy + r, 2.5)(d)
+    return draw
+
+
+def word(text, cx, cy, size, gap):
+    """A name in plain letters, centred on the point, with `gap` between them."""
+    font = ImageFont.truetype(FONT, size * S)
+    boxes = [font.getbbox(c) for c in text]
+    ref = font.getbbox("P")
+
+    def draw(d):
+        x = cx * S - (sum(b[2] - b[0] for b in boxes) + gap * S * (len(text) - 1)) / 2
+        for c, b in zip(text, boxes):
+            d.text((x - b[0], cy * S - (ref[1] + ref[3]) / 2), c, font=font, fill=255)
+            x += b[2] - b[0] + gap * S
     return draw
 
 
@@ -233,20 +249,14 @@ def art(sid: str) -> Image.Image:
         for i, cy in enumerate((H - 122, H - 82, H - 42)):
             a.button(cr, cy, 11, "#ffd23f")
             a.paint(disc(cl + (9 if i % 2 else -9), cy, 6.5), ("#ffffff", "#ffe27a", "#8fe0e8")[i])
-    elif sid == "psp":                            # 58 px above and below
-        a.paint(rrect(0, y0 - 12, W, y1 + 12, 0), "#000000", 1)
-        a.paint(rrect(0, y0 - 11, W, y1 + 11, 0), glass)
-        a.paint(lambda d: d.polygon([(0, 0), (W * S, 0), (W * S, 14 * S), (0, 40 * S)], fill=255), "#ffffff", 5, alpha=0.10)
-        for x in (-24, W - 136):
-            a.raised(rrect(x, -14, x + 160, 20, 14), "#585b66")
-            a.paint(rrect(x + 8, 2, x + 152, 6, 2), "#ffffff", 1.5, alpha=0.35)
-        a.lamp(W - 160, 14, "#4cd964", 2.8)
-        a.lamp(W - 178, 14, "#7a5a18", 2.8)
-        a.paint(rrect(0, H - 34, W, H - 33, 0), "#ffffff", 0.4, alpha=0.18)
-        for x, w in ((96, 46), (160, 30), (200, 30), (300, 40), (356, 30), (430, 46), (490, 46)):
-            a.pill(x, H - 25, w, 12, "#4a4d57")
-        a.slots(26, H - 22, 5, 9, 4, 8)
-        a.slots(W - 66, H - 22, 5, 9, 4, 8)
+    elif sid == "psp":                            # 58 px above and below: plain, only the name
+        d = ImageDraw.Draw(a.im)
+        for y in range(H * S):                    # each bar from the edge of the screen to the picture
+            d.line([(0, y), (W * S, y)], fill=mix(shell, edge, min(1.0, min(y, H * S - 1 - y) / (y0 * S))))
+        cy = (y1 + H) / 2
+        a.paint(word("PSP", W / 2, cy, 15, 10), glass)
+        for x in (W / 2 - 170, W / 2 + 52):
+            a.paint(rrect(x, cy - 0.5, x + 118, cy + 0.25, 0), glass, alpha=0.28)
     return a.done(sid)
 
 

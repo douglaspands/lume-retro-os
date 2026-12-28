@@ -113,7 +113,8 @@ menu do sistema da `device-fixes` já mesclado.
 | 25.1 | — | — | PR | — | 3 | |
 | 25.2 | 25.1 | — | PR | — | 4 | |
 | 25.3 | 25.1 | CPU | PR | — | 4 | |
-| 25.4 | 25.2, 25.3 | GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
+| 25.5 | 25.3 | — | PR | — | 4 | |
+| 25.4 | 25.2, 25.3, 25.5 | GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
 | 26.1 | — | — | PR | — | 3 | |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.11, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
@@ -482,6 +483,7 @@ O usuário: "eu quero que construa bordas para todos os portateis emulados no co
 - [x] 25.1 (feita em 2026-12-28; medida na 25.2 e na 25.3) Desenhos próprios (`docs/lume-launcher/prototipo/borders/`), sem marca nem logotipo, feitos para os 640x480 da tela: Game Boy, Game Boy Color, GBA, Neo Geo Pocket e Color, WonderSwan (deitado e em pé), Tamagotchi e PSP (o Game Gear já enche a tela em 4:3). Verificação: a imagem do jogo tem o mesmo tamanho e lugar de hoje, e nenhum ponto preto sobra fora dela.
 - [x] 25.2 (feita em 2026-12-28: patch 0034 do RetroArch e campo `border` do catálogo; no PC, com GLES 2 a 640x480 e um core de teste, cada ponto fora do jogo é igual ao desenho, e o jogo fica no mesmo lugar com e sem a borda) As bordas nos sistemas do RetroArch, desenhadas só sobre as faixas. Com outra proporção escolhida pelo usuário, a borda não aparece. Verificação: testes do launcher e das medidas; captura no PC.
 - [x] 25.3 (feita em 2026-12-28: patch 0003 do PPSSPP, ligado pelo `ppsspp-run`; no PC, com GLES 2 a 640x480, as linhas 0 a 57 e 421 a 479 são iguais ao desenho em todos os pontos, o jogo fica nas mesmas linhas com e sem a borda, e sem o arquivo nada muda; o Vulkan do R36S fica para a 25.4) A borda no PSP, que roda fora do RetroArch. Verificação: captura no PC.
+- [x] 25.5 (pedido do usuário, 2026-12-28) A borda do PSP sem botões nem gatilhos: quase preta, só o nome entre duas linhas finas, em letra comum. O `ppsspp-run` usa antes a arte do cartão (`ROMS/system/lume/borders/psp.png`), se houver. Verificação: teste do `ppsspp-run`; a imagem no console fica para a 25.4.
 - [ ] 25.4 Prova nos dois consoles, com o usuário: cada portátil com a borda, velocidade igual com e sem ela, o menu do Fn, as fotos e o save state como antes. Verificação: anotada no `docs/BRINGUP-*.md`, sem nome de jogo.
 
 ## 26. A linha Shader sai das opções (pedido do usuário, 2026-12-28)

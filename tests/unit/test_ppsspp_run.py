@@ -36,11 +36,15 @@ def _run(tmp_path, board: str, env_extra=None):
 
 def test_the_border_goes_to_ppsspp_when_the_image_has_it(tmp_path):
     # launcher-adjustments 25.3
-    env = {"LUME_BORDERS": str(tmp_path / "borders")}
+    env = {"LUME_BORDERS": str(tmp_path / "borders"), "LUME_CARD_BORDERS": str(tmp_path / "card")}
     assert _run(tmp_path, "r36s", env_extra=env)[0]["border"] == ""
     (tmp_path / "borders").mkdir()
     (tmp_path / "borders/psp.png").write_bytes(b"x")
     assert _run(tmp_path, "r36s", env_extra=env)[0]["border"] == str(tmp_path / "borders/psp.png")
+    # the art of the user on the card wins
+    (tmp_path / "card").mkdir()
+    (tmp_path / "card/psp.png").write_bytes(b"x")
+    assert _run(tmp_path, "r36s", env_extra=env)[0]["border"] == str(tmp_path / "card/psp.png")
 
 
 def test_mimalloc_is_preloaded_only_for_the_bench(tmp_path):
