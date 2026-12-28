@@ -1,0 +1,342 @@
+Lume: saved states that go on as the game would. They lacked the 68000 of Musashi, the CD block's
+buffers and partitions, the watchdog, the VDP1's two framebuffers and the fractions of the
+clock. The size is now constant, as libretro asks.
+
+diff --git a/yabause/src/cs2.c b/yabause/src/cs2.c
+index 76d69b4..d1e1a3e 100644
+--- a/yabause/src/cs2.c
++++ b/yabause/src/cs2.c
+@@ -24,6 +24,7 @@
+ 
+ #include <stdlib.h>
+ #include <ctype.h>
++#include <stdint.h>
+ #include "cs2.h"
+ #include "debug.h"
+ #include "error.h"
+@@ -4243,12 +4244,49 @@ u8 Cs2GetRegionID(void)
+  * @param[in]  fp File pointer to write to
+  * \return size of data written
+  */
++#ifdef __LIBRETRO__
++// The pointers of Cs2 are into itself: in a saved state they are offsets.
++// The numbers kept next to some of them are not always up to date.
++static void Cs2MovePointers(Cs2 *area, uintptr_t distance) {
++   int i, i2;
++#define MOVE_POINTER(p) if (p) (p) = (void *)((uintptr_t)(p) + distance)
++   MOVE_POINTER(area->outconcddev);
++   MOVE_POINTER(area->outconmpegfb);
++   MOVE_POINTER(area->outconmpegbuf);
++   MOVE_POINTER(area->outconmpegrom);
++   MOVE_POINTER(area->outconhost);
++   MOVE_POINTER(area->datatranspartition);
++   for (i = 0; i < MAX_SELECTORS; i++)
++      for (i2 = 0; i2 < MAX_BLOCKS; i2++)
++         MOVE_POINTER(area->partition[i].block[i2]);
++#undef MOVE_POINTER
++}
++#endif
++
+ int Cs2SaveState(void ** stream) {
+    int offset, i;
+    IOCheck_struct check = { 0, 0 };
+ 
+    // This is mostly kludge, but it will have to do until I have time to rewrite it all
+ 
++#ifdef __LIBRETRO__
++   // All of it: a transfer may be under way
++   {
++      CDInterface *cdi = Cs2Area->cdi;
++      const char *mpegpath = Cs2Area->mpegpath;
++
++      offset = MemStateWriteHeader(stream, "CS2 ", 3);
++      Cs2Area->cdi = NULL;
++      Cs2Area->mpegpath = NULL;
++      Cs2MovePointers(Cs2Area, -(uintptr_t)Cs2Area);
++      MemStateWrite((void *) Cs2Area, sizeof(Cs2), 1, stream);
++      Cs2MovePointers(Cs2Area, (uintptr_t)Cs2Area);
++      Cs2Area->cdi = cdi;
++      Cs2Area->mpegpath = mpegpath;
++   }
++   return MemStateFinishHeader(stream, offset);
++#endif
++
+    offset = MemStateWriteHeader(stream, "CS2 ", 2);
+ 
+    // Write cart type
+@@ -4346,10 +4384,31 @@ int Cs2SaveState(void ** stream) {
+  * @param[in]  fp File pointer to read from
+  * \return size of data read
+  */
++#ifdef __LIBRETRO__
++static int Cs2LoadWhole(const void * stream, int size) {
++   CDInterface *cdi = Cs2Area->cdi;
++   const char *mpegpath = Cs2Area->mpegpath;
++
++   if (size != sizeof(Cs2))
++      return -1;
++   MemStateRead((void *)Cs2Area, sizeof(Cs2), 1, stream);
++
++   Cs2Area->cdi = cdi;
++   Cs2Area->mpegpath = mpegpath;
++   Cs2MovePointers(Cs2Area, (uintptr_t)Cs2Area);
++   return size;
++}
++#endif
++
+ int Cs2LoadState(const void * stream, int version, int size) {
+    int i, i2;
+    IOCheck_struct check = { 0, 0 };
+ 
++#ifdef __LIBRETRO__
++   if (version > 2)
++      return Cs2LoadWhole(stream, size);
++#endif
++
+    // This is mostly kludge, but it will have to do until I have time to rewrite it all
+ 
+    // Read cart type
+diff --git a/yabause/src/m68kmusashi.c b/yabause/src/m68kmusashi.c
+index be8eb5b..1eeacdb 100644
+--- a/yabause/src/m68kmusashi.c
++++ b/yabause/src/m68kmusashi.c
+@@ -22,8 +22,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA
+ */
+ 
+ #include "m68kmusashi.h"
++#include <stddef.h>
+ #include "musashi/m68k.h"
+ #include "m68kcore.h"
++#include "memory.h"
+ #include "musashi/m68kcpu.h"
+ 
+ struct ReadWriteFuncs
+@@ -165,10 +167,15 @@ static void M68KMusashiSetWriteW(M68K_WRITE *Func) {
+    rw_funcs.w_16 = Func;
+ }
+ 
++// The registers and the timing, not the pointers to the tables and callbacks
++#define M68K_STATE_SIZE offsetof(m68ki_cpu_core, cyc_instruction)
++
+ static void M68KMusashiSaveState(void ** stream) {
++   MemStateWrite((void *)&m68ki_cpu, M68K_STATE_SIZE, 1, stream);
+ }
+ 
+ static void M68KMusashiLoadState(const void * stream) {
++   MemStateRead((void *)&m68ki_cpu, M68K_STATE_SIZE, 1, stream);
+ }
+ 
+ M68K_struct M68KMusashi = {
+diff --git a/yabause/src/memory.c b/yabause/src/memory.c
+index 438a106..f2164c9 100644
+--- a/yabause/src/memory.c
++++ b/yabause/src/memory.c
+@@ -1520,6 +1520,12 @@ int YabSaveStateStream(void ** stream)
+    MemStateWrite((void *)&yabsys.CurSH2FreqType, sizeof(int), 1, stream);
+    MemStateWrite((void *)&yabsys.IsPal, sizeof(int), 1, stream);
+ 
++#ifdef __LIBRETRO__
++   // The frontend keeps its own picture of a state
++   MemStateWrite((void *)&yabsys.UsecFrac, sizeof(u32), 1, stream);
++   MemStateWrite((void *)&yabsys.SH2CycleFrac, sizeof(u32), 1, stream);
++   VIDSoftSaveState(stream);
++#else
+    VIDCore->GetGlSize(&outputwidth, &outputheight);
+ 
+    totalsize=outputwidth * outputheight * sizeof(u32);
+@@ -1543,6 +1549,8 @@ int YabSaveStateStream(void ** stream)
+    MemStateWrite((void *)&outputheight, sizeof(outputheight), 1, stream);
+ 
+    MemStateWrite((void *)buf, totalsize, 1, stream);
++   free(buf);
++#endif
+ 
+    movieposition=MemStateGetOffset();
+    //write the movie to the end of the savestate
+@@ -1554,8 +1562,6 @@ int YabSaveStateStream(void ** stream)
+    MemStateWriteOffset((void *)&i, sizeof(i), 1, stream, 8);
+    MemStateWriteOffset((void *)&movieposition, sizeof(movieposition), 1, stream, 16);
+ 
+-   free(buf);
+-
+    OSDPushMessage(OSDMSG_STATUS, 150, "STATE SAVED");
+ 
+    return 0;
+@@ -1775,10 +1781,15 @@ int YabLoadStateStream(const void * stream, size_t size_stream)
+    MemStateRead((void *)&yabsys.CurSH2FreqType, sizeof(int), 1, stream);
+    MemStateRead((void *)&yabsys.IsPal, sizeof(int), 1, stream);
+    YabauseChangeTiming(yabsys.CurSH2FreqType);
+-   yabsys.UsecFrac = (temp32 << YABSYS_TIMING_BITS) * temp / 10;
++   yabsys.UsecFrac = ((u64)temp32 << YABSYS_TIMING_BITS) * 10 / temp;
+ 
+    if (headerversion > 1) {
+ 
++#ifdef __LIBRETRO__
++   MemStateRead((void *)&yabsys.UsecFrac, sizeof(u32), 1, stream);
++   MemStateRead((void *)&yabsys.SH2CycleFrac, sizeof(u32), 1, stream);
++   VIDSoftLoadState(stream);
++#else
+    MemStateRead((void *)&outputwidth, sizeof(outputwidth), 1, stream);
+    MemStateRead((void *)&outputheight, sizeof(outputheight), 1, stream);
+ 
+@@ -1807,6 +1818,7 @@ int YabLoadStateStream(const void * stream, size_t size_stream)
+    #endif
+    YuiSwapBuffers();
+    free(buf);
++#endif
+ 
+    MemStateSetOffset(movieposition);
+    MovieReadState(stream);
+diff --git a/yabause/src/sh2core.c b/yabause/src/sh2core.c
+index 2663ffe..5c1873d 100644
+--- a/yabause/src/sh2core.c
++++ b/yabause/src/sh2core.c
+@@ -2905,6 +2905,9 @@ int SH2SaveState(SH2_struct *context, void ** stream)
+    MemStateWrite((void *)&context->isslave, sizeof(u8), 1, stream);
+    MemStateWrite((void *)&context->isIdle, sizeof(u8), 1, stream);
+    MemStateWrite((void *)&context->instruction, sizeof(u16), 1, stream);
++#ifdef __LIBRETRO__
++   MemStateWrite((void *)&context->wdt, sizeof(context->wdt), 1, stream);
++#endif
+ 
+    return MemStateFinishHeader(stream, offset);
+ }
+@@ -2943,6 +2946,9 @@ int SH2LoadState(SH2_struct *context, const void * stream, UNUSED int version, i
+    MemStateRead((void *)&context->isslave, sizeof(u8), 1, stream);
+    MemStateRead((void *)&context->isIdle, sizeof(u8), 1, stream);
+    MemStateRead((void *)&context->instruction, sizeof(u16), 1, stream);
++#ifdef __LIBRETRO__
++   MemStateRead((void *)&context->wdt, sizeof(context->wdt), 1, stream);
++#endif
+ 
+    #if defined(SH2_DYNAREC)
+    if(SH2Core->id==2) {
+diff --git a/yabause/src/smpc.c b/yabause/src/smpc.c
+index 9189f03..2bd6b48 100644
+--- a/yabause/src/smpc.c
++++ b/yabause/src/smpc.c
+@@ -893,6 +893,10 @@ int SmpcSaveState(void ** stream)
+    // Write internal variables
+    MemStateWrite((void *)SmpcInternalVars, sizeof(SmpcInternal), 1, stream);
+ 
++#ifdef __LIBRETRO__
++   MemStateWrite((void *)&intback_wait_for_line, sizeof(int), 1, stream);
++#endif
++
+    // Write ID's of currently emulated peripherals(fix me)
+ 
+    return MemStateFinishHeader(stream, offset);
+@@ -932,6 +936,10 @@ int SmpcLoadState(const void * stream, int version, int size)
+    else
+       MemStateRead((void *)SmpcInternalVars, sizeof(SmpcInternal), 1, stream);
+ 
++#ifdef __LIBRETRO__
++   MemStateRead((void *)&intback_wait_for_line, sizeof(int), 1, stream);
++#endif
++
+    // Read ID's of currently emulated peripherals(fix me)
+ 
+    return size;
+diff --git a/yabause/src/vdp1.c b/yabause/src/vdp1.c
+index 009225e..705c839 100644
+--- a/yabause/src/vdp1.c
++++ b/yabause/src/vdp1.c
+@@ -680,7 +680,7 @@ void FASTCALL Vdp1ReadCommand(vdp1cmd_struct *cmd, u32 addr, u8* ram) {
+ int Vdp1SaveState(void ** stream)
+ {
+    int offset;
+-#ifdef IMPROVED_SAVESTATES
++#if defined(IMPROVED_SAVESTATES) && !defined(__LIBRETRO__) // see VIDSoftSaveState
+    int i = 0;
+    u8 back_framebuffer[0x40000] = { 0 };
+ #endif
+@@ -693,7 +693,7 @@ int Vdp1SaveState(void ** stream)
+    // Write VDP1 ram
+    MemStateWrite((void *)Vdp1Ram, 0x80000, 1, stream);
+ 
+-#ifdef IMPROVED_SAVESTATES
++#if defined(IMPROVED_SAVESTATES) && !defined(__LIBRETRO__) // see VIDSoftSaveState
+    for (i = 0; i < 0x40000; i++)
+       back_framebuffer[i] = Vdp1FrameBufferReadByte(i);
+ 
+@@ -706,7 +706,7 @@ int Vdp1SaveState(void ** stream)
+ 
+ int Vdp1LoadState(const void * stream, UNUSED int version, int size)
+ {
+-#ifdef IMPROVED_SAVESTATES
++#if defined(IMPROVED_SAVESTATES) && !defined(__LIBRETRO__) // see VIDSoftSaveState
+    int i = 0;
+    u8 back_framebuffer[0x40000] = { 0 };
+ #endif
+@@ -717,7 +717,7 @@ int Vdp1LoadState(const void * stream, UNUSED int version, int size)
+    // Read VDP1 ram
+    MemStateRead((void *)Vdp1Ram, 0x80000, 1, stream);
+ 
+-#ifdef IMPROVED_SAVESTATES
++#if defined(IMPROVED_SAVESTATES) && !defined(__LIBRETRO__) // see VIDSoftSaveState
+    MemStateRead((void *)back_framebuffer, 0x40000, 1, stream);
+ 
+    for (i = 0; i < 0x40000; i++)
+diff --git a/yabause/src/vidsoft.c b/yabause/src/vidsoft.c
+index dbbdece..dbcf8e8 100644
+--- a/yabause/src/vidsoft.c
++++ b/yabause/src/vidsoft.c
+@@ -4009,6 +4009,45 @@ void VIDSoftVdp2DrawScreens(void)
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
++// The frame being drawn is made again after the load: what it is made from is
++// saved, not the picture
++void VIDSoftSaveState(void ** stream)
++{
++   VidsoftWaitForVdp1Thread();
++   MemStateWrite(vdp1frontframebuffer, 0x40000, 1, stream);
++   MemStateWrite(vdp1backframebuffer, 0x40000, 1, stream);
++   MemStateWrite(&vdp1width, sizeof(vdp1width), 1, stream);
++   MemStateWrite(&vdp1height, sizeof(vdp1height), 1, stream);
++   MemStateWrite(&vdp1pixelsize, sizeof(vdp1pixelsize), 1, stream);
++   MemStateWrite(&Vdp1External, sizeof(Vdp1External), 1, stream);
++   MemStateWrite(&vdp2_is_odd_frame, sizeof(vdp2_is_odd_frame), 1, stream);
++   MemStateWrite(Vdp2Lines, sizeof(Vdp2), 270, stream);
++   MemStateWrite(cell_scroll_data, sizeof(struct CellScrollData), 270, stream);
++}
++
++void VIDSoftLoadState(const void * stream)
++{
++   VidsoftWaitForVdp1Thread();
++   WorkersWait(vdp2_workers);
++   MemStateRead(vdp1frontframebuffer, 0x40000, 1, stream);
++   MemStateRead(vdp1backframebuffer, 0x40000, 1, stream);
++   MemStateRead(&vdp1width, sizeof(vdp1width), 1, stream);
++   MemStateRead(&vdp1height, sizeof(vdp1height), 1, stream);
++   MemStateRead(&vdp1pixelsize, sizeof(vdp1pixelsize), 1, stream);
++   MemStateRead(&Vdp1External, sizeof(Vdp1External), 1, stream);
++   MemStateRead(&vdp2_is_odd_frame, sizeof(vdp2_is_odd_frame), 1, stream);
++   MemStateRead(Vdp2Lines, sizeof(Vdp2), 270, stream);
++   MemStateRead(cell_scroll_data, sizeof(struct CellScrollData), 270, stream);
++
++   VIDSoftVdp2DrawStart();
++   if (Vdp2Regs->TVMD & 0x8000)
++      VIDSoftVdp2DrawScreens();
++   else
++      VIDSoftVdp2DispOff();
++}
++
++//////////////////////////////////////////////////////////////////////////////
++
+ void VIDSoftVdp2DrawScreen(int screen)
+ {
+    frame.color_mode = Vdp2Internal.ColorMode;
+diff --git a/yabause/src/vidsoft.h b/yabause/src/vidsoft.h
+index db32bb4..6c18f5d 100644
+--- a/yabause/src/vidsoft.h
++++ b/yabause/src/vidsoft.h
+@@ -40,4 +40,8 @@ void VIDSoftSetVdp1ThreadEnable(int b);
+ 
+ void VidsoftWaitForVdp1Thread(void);
+ 
++void VIDSoftSaveState(void ** stream);
++
++void VIDSoftLoadState(const void * stream);
++
+ #endif

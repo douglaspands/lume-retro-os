@@ -1,0 +1,895 @@
+Lume: the 68000 and the SCSP in a thread of their own (yabause_sound_thread, on by default).
+
+The emulation sends slices of time and the writes of the SH-2 in one ordered queue, and waits
+for the thread before it reads the sound memory or registers and at the end of the frame. The
+sound is the same with and without the thread.
+
+diff --git a/yabause/src/libretro/Makefile.common b/yabause/src/libretro/Makefile.common
+index e31856b..7f53216 100644
+--- a/yabause/src/libretro/Makefile.common
++++ b/yabause/src/libretro/Makefile.common
+@@ -6,7 +6,7 @@ endif
+ LIBCHDR_DIR ?= $(SOURCE_DIR)/libchdr-lume
+ ZLIB_DIR := $(SOURCE_DIR)/libchdr/deps/zlib-1.2.11
+ 
+-FLAGS += -D__LIBRETRO__ -DNO_CLI -DHAVE_SYS_TIME_H -DHAVE_GETTIMEOFDAY -DHAVE_STDINT_H=1 -DVERSION=\"0.9.15\"
++FLAGS += -D__LIBRETRO__ -DIMPROVED_SAVESTATES -DNO_CLI -DHAVE_SYS_TIME_H -DHAVE_GETTIMEOFDAY -DHAVE_STDINT_H=1 -DVERSION=\"0.9.15\"
+ 
+ INCLUDE_DIRS := $(CORE_DIR) \
+ 	$(SOURCE_DIR) \
+diff --git a/yabause/src/libretro/libretro.c b/yabause/src/libretro/libretro.c
+index 646fcb7..d986994 100644
+--- a/yabause/src/libretro/libretro.c
++++ b/yabause/src/libretro/libretro.c
+@@ -60,6 +60,7 @@ static bool hle_bios_force = false;
+ static bool frameskip_enable = false;
+ static int addon_cart_type = CART_NONE;
+ static int numthreads = 4;
++static bool sound_thread = true;
+ static int sh2_core = SH2CORE_INTERPRETER;
+ 
+ static bool libretro_supports_bitmasks = false;
+@@ -642,7 +643,12 @@ bool retro_serialize(void *data, size_t size)
+    int error = YabSaveStateBuffer (&buffer, &out_size);
+    ScspUnMuteAudio(SCSP_MUTE_SYSTEM);
+ 
+-   memcpy(data, buffer, size);
++   if (error)
++      return false;
++   if (out_size > size)
++      error = -1;
++   else
++      memcpy(data, buffer, out_size);
+ 
+    free(buffer);
+ 
+@@ -754,6 +760,11 @@ static void check_variables(void)
+       numthreads = atoi(var.value);
+    }
+ 
++   var.key = "yabause_sound_thread";
++   var.value = NULL;
++   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++      sound_thread = strcmp(var.value, "disabled") != 0;
++
+ }
+ 
+ static int does_file_exist(const char *filename)
+@@ -1137,6 +1148,7 @@ bool retro_load_game(const struct retro_game_info *info)
+ #ifdef HAVE_THREADS
+    yinit.usethreads           = 1;
+    yinit.numthreads           = numthreads;
++   yinit.use_sound_thread     = sound_thread;
+ #else
+    yinit.usethreads           = 0;
+ #endif
+diff --git a/yabause/src/libretro/libretro_core_options.h b/yabause/src/libretro/libretro_core_options.h
+index 9cf88c9..866a128 100644
+--- a/yabause/src/libretro/libretro_core_options.h
++++ b/yabause/src/libretro/libretro_core_options.h
+@@ -140,6 +140,20 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+       },
+       "4"
+    },
++   {
++      "yabause_sound_thread",
++      "Sound Thread (Restart Required)",
++      NULL,
++      "Runs the sound processor and the sound chip in a thread of their own. The sound is the same.",
++      NULL,
++      NULL,
++      {
++         { "enabled", NULL },
++         { "disabled", NULL },
++         { NULL, NULL},
++      },
++      "enabled"
++   },
+ #endif
+    { NULL, NULL, NULL, NULL, NULL, NULL, {{0}}, NULL },
+ };
+diff --git a/yabause/src/scsp.c b/yabause/src/scsp.c
+index d46d52e..b162dd7 100644
+--- a/yabause/src/scsp.c
++++ b/yabause/src/scsp.c
+@@ -97,6 +97,10 @@
+ #include "scu.h"
+ #include "yabause.h"
+ #include "scsp.h"
++#include "workers.h"
++#ifdef HAVE_THREADS
++#include "rthreads/rthreads.h"
++#endif
+ #include "scspdsp.h"
+ #include "scsp_dsp_jit.h"
+ #if 0
+@@ -4451,6 +4455,8 @@ static u32 scspsoundbufsize;    // scspsoundlen * scspsoundbufs
+ static u32 scspsoundgenpos;     // Offset of next byte to generate
+ static u32 scspsoundoutleft;    // Samples not yet sent to host driver
+ 
++static u32 sound_irqs;
++
+ static int
+ scsp_alloc_bufs (void)
+ {
+@@ -4474,6 +4480,7 @@ scsp_alloc_bufs (void)
+ static u8 IsM68KRunning;
+ static s32 FASTCALL (*m68kexecptr)(s32 cycles);  // M68K->Exec or M68KExecBP
+ static s32 savedcycles;  // Cycles left over from the last M68KExec() call
++extern int saved_centicycles;
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
+@@ -4534,8 +4541,298 @@ c68k_interrupt_handler (u32 level)
+ static void
+ scu_interrupt_handler (void)
+ {
+-  // send interrupt to scu
+-  ScuSendSoundRequest ();
++  // the emulation's thread sends it to the scu, see SoundTick
++  sound_irqs++;
++}
++
++//////////////////////////////////////////////////////////////////////////////
++// Sound queue
++//
++// The 68000 and the SCSP live behind a queue of commands: time to run, end of
++// a line, writes from the SH-2 side. The sound thread runs them in the order
++// they were queued; with the thread off each one runs at once. A read from the
++// SH-2 side waits for the queue to be empty, so it sees what it would see
++// without the thread. An interrupt from the SCSP to the SCU reaches the
++// SH-2 at a fixed point: two ticks (see below) after the one it happened in,
++// thread or not, so the thread never changes what the machine does.
++//////////////////////////////////////////////////////////////////////////////
++
++enum
++{
++  SOUND_EXEC,                   // run the 68000 for `data` cycles
++  SOUND_LINE,                   // a line ended: timers, samples
++  SOUND_TICK,                   // report the interrupts so far
++  SOUND_REG8, SOUND_REG16, SOUND_REG32,
++  SOUND_RAM8, SOUND_RAM16, SOUND_RAM32
++};
++
++#define SOUND_QUEUE_SIZE   4096 // commands, a power of two
++#define SOUND_TICK_LINES   8    // lines per tick: 0.5 ms
++#define SOUND_PIECE_LINES  8    // lines per piece of the samples
++
++static struct { u32 op, data; } sound_queue[SOUND_QUEUE_SIZE];
++static u32 sound_queued;        // commands queued, written by the emulation
++static u32 sound_run;           // commands run, written by the sound thread
++static u32 sound_cycles;        // 68000 cycles not queued yet
++
++static u32 sound_piece_pos;     // samples of this frame already made
++static u32 sound_irqs;          // interrupts to the SCU so far
++static struct { u32 irqs, enabled; } sound_report[4];   // at each tick
++
++static u32 sound_line;          // the emulation's side of scsptiming1
++static u32 sound_ticks;         // ticks queued in this frame
++static u32 sound_tick_pos[4];   // where in the queue they are
++static u32 sound_irqs_seen;
++static u32 sound_tick_lines = SOUND_TICK_LINES;
++
++static void SoundRunLine (void);
++static void SoundRamPutByte (u32 addr, u8 val);
++static void SoundRamPutWord (u32 addr, u16 val);
++static void SoundRamPutLong (u32 addr, u32 val);
++static void SoundRunCycles (s32 cycles);
++
++static void
++SoundRunCommand (u32 op, u32 data)
++{
++  u32 addr = op & 0xFFFFFF;
++
++  switch (op >> 24)
++    {
++    case SOUND_EXEC:
++      SoundRunCycles ((s32)data);
++      break;
++    case SOUND_LINE:
++      SoundRunLine ();
++      break;
++    case SOUND_TICK:
++      sound_report[data & 3].irqs = sound_irqs;
++      sound_report[data & 3].enabled = scsp.mcieb;
++      break;
++    case SOUND_REG8:
++      scsp_w_b (addr, data);
++      break;
++    case SOUND_REG16:
++      scsp_w_w (addr, data);
++      break;
++    case SOUND_REG32:
++      scsp_w_d (addr, data);
++      break;
++    case SOUND_RAM8:
++      SoundRamPutByte (addr, data);
++      break;
++    case SOUND_RAM16:
++      SoundRamPutWord (addr, data);
++      break;
++    case SOUND_RAM32:
++      SoundRamPutLong (addr, data);
++      break;
++    }
++}
++
++#ifdef HAVE_THREADS
++
++static sthread_t *sound_thread;
++static slock_t *sound_lock;
++static scond_t *sound_more;     // the thread waits here for commands
++static scond_t *sound_less;     // and the emulation here for the thread
++static int sound_idle, sound_waited, sound_quit;
++static u32 sound_wait_pos;
++
++#define SOUND_GET(v)       __atomic_load_n (&(v), __ATOMIC_ACQUIRE)
++#define SOUND_PUT(v, x)    __atomic_store_n (&(v), (x), __ATOMIC_RELEASE)
++#define SOUND_FENCE()      __atomic_thread_fence (__ATOMIC_SEQ_CST)
++
++static void
++SoundThread (UNUSED void *data)
++{
++  u32 pos = SOUND_GET (sound_run);
++
++  WorkersNameThread ("sat-sound");
++  for (;;)
++    {
++      if (pos == SOUND_GET (sound_queued))
++        {
++          int quit;
++          slock_lock (sound_lock);
++          SOUND_PUT (sound_idle, 1);
++          SOUND_FENCE ();
++          while (pos == SOUND_GET (sound_queued) && !sound_quit)
++            scond_wait (sound_more, sound_lock);
++          SOUND_PUT (sound_idle, 0);
++          quit = pos == SOUND_GET (sound_queued) && sound_quit;
++          slock_unlock (sound_lock);
++          if (quit)
++            return;
++        }
++
++      SoundRunCommand (sound_queue[pos % SOUND_QUEUE_SIZE].op,
++                       sound_queue[pos % SOUND_QUEUE_SIZE].data);
++      pos++;
++      SOUND_PUT (sound_run, pos);
++      SOUND_FENCE ();
++      if (SOUND_GET (sound_waited) && (s32)(pos - SOUND_GET (sound_wait_pos)) >= 0)
++        {
++          slock_lock (sound_lock);
++          scond_signal (sound_less);
++          slock_unlock (sound_lock);
++        }
++    }
++}
++
++// Makes the thread look at the queue
++static void
++SoundKick (void)
++{
++  if (sound_thread == NULL)
++    return;
++  SOUND_FENCE ();
++  if (SOUND_GET (sound_idle))
++    {
++      slock_lock (sound_lock);
++      scond_signal (sound_more);
++      slock_unlock (sound_lock);
++    }
++}
++
++// Waits until the thread ran the commands before pos
++static void
++SoundWaitFor (u32 pos)
++{
++  int i;
++
++  if (sound_thread == NULL || (s32)(SOUND_GET (sound_run) - pos) >= 0)
++    return;
++  SoundKick ();
++  // It is often almost there
++  for (i = 0; i < 200; i++)
++    if ((s32)(SOUND_GET (sound_run) - pos) >= 0)
++      return;
++  slock_lock (sound_lock);
++  SOUND_PUT (sound_wait_pos, pos);
++  SOUND_PUT (sound_waited, 1);
++  SOUND_FENCE ();
++  while ((s32)(SOUND_GET (sound_run) - pos) < 0)
++    scond_wait (sound_less, sound_lock);
++  SOUND_PUT (sound_waited, 0);
++  slock_unlock (sound_lock);
++}
++
++static void
++SoundPut (u32 op, u32 data)
++{
++  if (sound_thread == NULL)
++    {
++      SoundRunCommand (op, data);
++      return;
++    }
++  if (sound_queued - SOUND_GET (sound_run) == SOUND_QUEUE_SIZE)
++    SoundWaitFor (sound_queued - SOUND_QUEUE_SIZE / 2);
++  sound_queue[sound_queued % SOUND_QUEUE_SIZE].op = op;
++  sound_queue[sound_queued % SOUND_QUEUE_SIZE].data = data;
++  SOUND_PUT (sound_queued, sound_queued + 1);
++}
++
++#else
++
++static void SoundKick (void) { }
++static void SoundWaitFor (UNUSED u32 pos) { }
++static void SoundPut (u32 op, u32 data) { SoundRunCommand (op, data); }
++
++#endif
++
++static void
++SoundQueue (int command, u32 addr, u32 data)
++{
++  if (sound_cycles)
++    {
++      u32 cycles = sound_cycles;
++      sound_cycles = 0;
++      SoundPut (SOUND_EXEC << 24, cycles);
++    }
++  SoundPut (((u32)command << 24) | (addr & 0xFFFFFF), data);
++}
++
++// After this the emulation's thread may touch the 68000 and the SCSP
++static void
++SoundSync (void)
++{
++  if (sound_cycles)
++    {
++      u32 cycles = sound_cycles;
++      sound_cycles = 0;
++      SoundPut (SOUND_EXEC << 24, cycles);
++    }
++  SoundWaitFor (sound_queued);
++}
++
++static void
++SoundPassInterrupts (u32 irqs)
++{
++  if (irqs != sound_irqs_seen)
++    {
++      sound_irqs_seen = irqs;
++      ScuSendSoundRequest ();
++    }
++}
++
++static void
++SoundTick (void)
++{
++  u32 tick = sound_ticks++;
++
++  SoundQueue (SOUND_TICK, 0, tick);
++  sound_tick_pos[tick & 3] = sound_queued;
++  SoundKick ();
++  if (tick >= 2)
++    {
++      tick = (tick - 2) & 3;
++      SoundWaitFor (sound_tick_pos[tick]);
++      // Pass the interrupts sooner when the program asked for them
++      sound_tick_lines = sound_report[tick].enabled ? 1 : SOUND_TICK_LINES;
++      SoundPassInterrupts (sound_report[tick].irqs);
++    }
++}
++
++void
++ScspSetThreadEnable (int enable)
++{
++#ifdef HAVE_THREADS
++  if (sound_thread)
++    {
++      SoundSync ();
++      slock_lock (sound_lock);
++      sound_quit = 1;
++      scond_signal (sound_more);
++      slock_unlock (sound_lock);
++      sthread_join (sound_thread);
++      sound_thread = NULL;
++      scond_free (sound_more);
++      scond_free (sound_less);
++      slock_free (sound_lock);
++      sound_quit = 0;
++    }
++  if (enable)
++    {
++      sound_lock = slock_new ();
++      sound_more = scond_new ();
++      sound_less = scond_new ();
++      sound_queued = sound_run = 0;
++      sound_idle = sound_waited = 0;
++      sound_thread = sthread_create (SoundThread, NULL);
++    }
++#endif
++}
++
++static void
++SoundQueueReset (void)
++{
++  sound_queued = sound_run = 0;
++  sound_cycles = 0;
++  sound_piece_pos = 0;
++  sound_irqs = sound_irqs_seen = 0;
++  sound_line = 0;
++  sound_ticks = 0;
++  sound_tick_lines = SOUND_TICK_LINES;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -4543,6 +4840,7 @@ scu_interrupt_handler (void)
+ u8 FASTCALL
+ ScspReadByte (u32 addr)
+ {
++   SoundSync ();
+    return scsp_r_b(addr);
+ }
+ 
+@@ -4551,7 +4849,7 @@ ScspReadByte (u32 addr)
+ void FASTCALL
+ ScspWriteByte (u32 addr, u8 val)
+ {
+-   scsp_w_b(addr, val);
++   SoundQueue (SOUND_REG8, addr, val);
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -4559,6 +4857,7 @@ ScspWriteByte (u32 addr, u8 val)
+ u16 FASTCALL
+ ScspReadWord (u32 addr)
+ {
++   SoundSync ();
+    return scsp_r_w(addr);
+ }
+ 
+@@ -4567,7 +4866,7 @@ ScspReadWord (u32 addr)
+ void FASTCALL
+ ScspWriteWord (u32 addr, u16 val)
+ {
+-   scsp_w_w(addr, val);
++   SoundQueue (SOUND_REG16, addr, val);
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -4575,6 +4874,7 @@ ScspWriteWord (u32 addr, u16 val)
+ u32 FASTCALL
+ ScspReadLong (u32 addr)
+ {
++   SoundSync ();
+    return scsp_r_d(addr);
+ }
+ 
+@@ -4583,7 +4883,7 @@ ScspReadLong (u32 addr)
+ void FASTCALL
+ ScspWriteLong (u32 addr, u32 val)
+ {
+-   scsp_w_d(addr, val);
++   SoundQueue (SOUND_REG32, addr, val);
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -4592,6 +4892,7 @@ u8 FASTCALL
+ SoundRamReadByte (u32 addr)
+ {
+   addr &= 0xFFFFF;
++  SoundSync ();
+ 
+   // If mem4b is set, mirror ram every 256k
+   if (scsp.mem4b == 0)
+@@ -4606,6 +4907,12 @@ SoundRamReadByte (u32 addr)
+ 
+ void FASTCALL
+ SoundRamWriteByte (u32 addr, u8 val)
++{
++  SoundQueue (SOUND_RAM8, addr & 0xFFFFF, val);
++}
++
++static void
++SoundRamPutByte (u32 addr, u8 val)
+ {
+   addr &= 0xFFFFF;
+ 
+@@ -4625,6 +4932,7 @@ u16 FASTCALL
+ SoundRamReadWord (u32 addr)
+ {
+   addr &= 0xFFFFF;
++  SoundSync ();
+ 
+   if (scsp.mem4b == 0)
+     addr &= 0x3FFFF;
+@@ -4638,6 +4946,12 @@ SoundRamReadWord (u32 addr)
+ 
+ void FASTCALL
+ SoundRamWriteWord (u32 addr, u16 val)
++{
++  SoundQueue (SOUND_RAM16, addr & 0xFFFFF, val);
++}
++
++static void
++SoundRamPutWord (u32 addr, u16 val)
+ {
+   addr &= 0xFFFFF;
+ 
+@@ -4657,6 +4971,7 @@ u32 FASTCALL
+ SoundRamReadLong (u32 addr)
+ {
+   addr &= 0xFFFFF;
++  SoundSync ();
+ 
+   // If mem4b is set, mirror ram every 256k
+   if (scsp.mem4b == 0)
+@@ -4671,6 +4986,12 @@ SoundRamReadLong (u32 addr)
+ 
+ void FASTCALL
+ SoundRamWriteLong (u32 addr, u32 val)
++{
++  SoundQueue (SOUND_RAM32, addr & 0xFFFFF, val);
++}
++
++static void
++SoundRamPutLong (u32 addr, u32 val)
+ {
+   addr &= 0xFFFFF;
+ 
+@@ -4831,6 +5152,10 @@ ScspInit (int coreid)
+   // Reset output pointers
+   scspsoundgenpos = 0;
+   scspsoundoutleft = 0;
++  cdda_next_in = 0;
++  cdda_out_left = 0;
++  savedcycles = 0;
++  SoundQueueReset ();
+ 
+   return ScspChangeSoundCore (coreid);
+ }
+@@ -4893,6 +5218,10 @@ ScspChangeSoundCore (int coreid)
+ void
+ ScspDeInit (void)
+ {
++  ScspSetThreadEnable (0);
++  free (ScspInternalVars);
++  ScspInternalVars = NULL;
++
+   if (scspchannel[0].data32)
+     free(scspchannel[0].data32);
+   scspchannel[0].data32 = NULL;
+@@ -4917,6 +5246,7 @@ ScspDeInit (void)
+ void
+ M68KStart (void)
+ {
++  SoundSync ();
+   M68K->Reset ();
+   savedcycles = 0;
+   IsM68KRunning = 1;
+@@ -4927,6 +5257,7 @@ M68KStart (void)
+ void
+ M68KStop (void)
+ {
++  SoundSync ();
+   IsM68KRunning = 0;
+ }
+ 
+@@ -4935,6 +5266,7 @@ M68KStop (void)
+ void
+ ScspReset (void)
+ {
++  SoundSync ();
+   scsp_reset();
+ }
+ 
+@@ -4943,6 +5275,10 @@ ScspReset (void)
+ int
+ ScspChangeVideoFormat (int type)
+ {
++  SoundSync ();
++  sound_piece_pos = 0;
++  scspsoundgenpos = 0;
++  scspsoundoutleft = 0;
+   scspsoundlen = 44100 / (type ? 50 : 60);
+   scsplines = type ? 313 : 263;
+   scspsoundbufsize = scspsoundlen * scspsoundbufs;
+@@ -4964,8 +5300,15 @@ __attribute__((noinline))
+ #endif
+ static s32 FASTCALL M68KExecBP (s32 cycles);
+ 
++// Queued with the next command: slices of a line in a row are one
+ void
+ M68KExec (s32 cycles)
++{
++  sound_cycles += cycles;
++}
++
++static void
++SoundRunCycles (s32 cycles)
+ {
+   s32 newcycles = savedcycles - cycles;
+   if (LIKELY(IsM68KRunning))
+@@ -5063,6 +5406,7 @@ M68KExecBP (s32 cycles)
+ void
+ M68KStep (void)
+ {
++  SoundSync ();
+   M68K->Exec(1);
+ }
+ 
+@@ -5113,6 +5457,8 @@ ScspConvert32uto16s (s32 *srcL, s32 *srcR, s16 *dst, u32 len)
+ void
+ ScspReceiveCDDA (const u8 *sector)
+ {	
++   SoundSync ();
++
+    // If buffer is half empty or less, boost timing for a bit until we've buffered a few sectors
+    if (cdda_out_left < (sizeof(cddabuf.data) / 2))
+    {
+@@ -5147,6 +5493,7 @@ ScspReceiveCDDA (const u8 *sector)
+ 
+ void ScspReceiveMpeg (const u8 *samples, int len)
+ {
++  SoundSync ();
+   memcpy(cddabuf.data+cdda_next_in, samples, len);
+ 
+   if (sizeof(cddabuf.data)-cdda_next_in <= len)
+@@ -5180,11 +5527,52 @@ void new_scsp_update_samples(s32 *bufL, s32 *bufR, int scspsoundlen)
+    new_scsp_outbuf_pos = 0;
+ }
+ 
+-void
+-ScspExec ()
++// Makes the samples of this frame up to `end`, with the state of now
++static void
++SoundMakeSamples (u32 end)
+ {
+-  u32 audiosize;
++  s32 *bufL, *bufR;
++
++  if (sound_piece_pos == 0)
++    {
++      if (scspsoundgenpos + scspsoundlen > scspsoundbufsize)
++        scspsoundgenpos = 0;
+ 
++      if (scspsoundoutleft + scspsoundlen > scspsoundbufsize)
++        {
++          u32 overrun = (scspsoundoutleft + scspsoundlen) - scspsoundbufsize;
++          SCSPLOG("WARNING: Sound buffer overrun, %lu samples\n", (long)overrun);
++          scspsoundoutleft -= overrun;
++        }
++
++      memset(&scspchannel[0].data32[scspsoundgenpos], 0, sizeof(u32) * scspsoundlen);
++      memset(&scspchannel[1].data32[scspsoundgenpos], 0, sizeof(u32) * scspsoundlen);
++    }
++
++  bufL = (s32 *)&scspchannel[0].data32[scspsoundgenpos + sound_piece_pos];
++  bufR = (s32 *)&scspchannel[1].data32[scspsoundgenpos + sound_piece_pos];
++  if (use_new_scsp)
++    {
++      if (end == scspsoundlen)
++        new_scsp_update_samples(bufL, bufR, scspsoundlen);
++    }
++  else if (end > sound_piece_pos)
++    {
++      scsp_update(bufL, bufR, end - sound_piece_pos);
++      sound_piece_pos = end;
++    }
++
++  if (end == scspsoundlen)
++    {
++      sound_piece_pos = 0;
++      scspsoundgenpos += scspsoundlen;
++      scspsoundoutleft += scspsoundlen;
++    }
++}
++
++static void
++SoundRunLine (void)
++{
+   ScspInternalVars->scsptiming2 +=
+     ((scspsoundlen << 16) + scsplines / 2) / scsplines;
+   if (!use_new_scsp)
+@@ -5193,36 +5581,37 @@ ScspExec ()
+   ScspInternalVars->scsptiming1++;
+ 
+   if (ScspInternalVars->scsptiming1 >= scsplines)
+-  {
+-     s32 *bufL, *bufR;
++    {
++      ScspInternalVars->scsptiming1 = 0;
++      ScspInternalVars->scsptiming2 = 0;
++      SoundMakeSamples (scspsoundlen);
++    }
++  else if (ScspInternalVars->scsptiming1 % SOUND_PIECE_LINES == 0)
++    SoundMakeSamples (ScspInternalVars->scsptiming1 * scspsoundlen / scsplines);
+ 
+-     ScspInternalVars->scsptiming1 -= scsplines;
+-     ScspInternalVars->scsptiming2 = 0;
++  if (!use_new_scsp)
++    scsp_update_monitor();
++}
+ 
+-     // Update sound buffers
+-     if (scspsoundgenpos + scspsoundlen > scspsoundbufsize)
+-        scspsoundgenpos = 0;
++void
++ScspExec ()
++{
++  u32 audiosize;
+ 
+-     if (scspsoundoutleft + scspsoundlen > scspsoundbufsize)
+-     {
+-        u32 overrun = (scspsoundoutleft + scspsoundlen) -
+-           scspsoundbufsize;
+-        SCSPLOG("WARNING: Sound buffer overrun, %lu samples\n",
+-           (long)overrun);
+-        scspsoundoutleft -= overrun;
+-     }
++  SoundQueue (SOUND_LINE, 0, 0);
++  if (++sound_line < scsplines)
++    {
++      if (sound_line % sound_tick_lines == 0)
++        SoundTick ();
++      return;
++    }
+ 
+-     bufL = (s32 *)&scspchannel[0].data32[scspsoundgenpos];
+-     bufR = (s32 *)&scspchannel[1].data32[scspsoundgenpos];
+-     memset(bufL, 0, sizeof(u32) * scspsoundlen);
+-     memset(bufR, 0, sizeof(u32) * scspsoundlen);
+-     if (use_new_scsp)
+-        new_scsp_update_samples(bufL, bufR, scspsoundlen);
+-     else
+-        scsp_update(bufL, bufR, scspsoundlen);
+-     scspsoundgenpos += scspsoundlen;
+-     scspsoundoutleft += scspsoundlen;
+-  }
++  // The frame ends with nothing left behind
++  sound_line = 0;
++  sound_ticks = 0;
++  SoundSync ();
++  sound_tick_lines = scsp.mcieb ? 1 : SOUND_TICK_LINES;
++  SoundPassInterrupts (sound_irqs);
+ 
+   while (scspsoundoutleft > 0 &&
+      (audiosize = SNDCore->GetAudioSpace()) > 0)
+@@ -5248,9 +5637,6 @@ ScspExec ()
+ #endif
+   }
+ 
+-  if (!use_new_scsp)
+-     scsp_update_monitor();
+-
+ #ifdef USE_SCSPMIDI
+   // Process Midi ports
+   while (scsp.midincnt < 4)
+@@ -5288,6 +5674,8 @@ M68KGetRegisters (m68kregs_struct *regs)
+ {
+   int i;
+ 
++  SoundSync ();
++
+   if (regs != NULL)
+     {
+       for (i = 0; i < 8; i++)
+@@ -5308,6 +5696,8 @@ M68KSetRegisters (m68kregs_struct *regs)
+ {
+   int i;
+ 
++  SoundSync ();
++
+   if (regs != NULL)
+     {
+       for (i = 0; i < 8; i++)
+@@ -5465,7 +5855,8 @@ SoundSaveState (void ** stream)
+   u8 nextphase;
+   IOCheck_struct check = { 0, 0 };
+ 
+-  offset = MemStateWriteHeader(stream, "SCSP", 2);
++  SoundSync ();
++  offset = MemStateWriteHeader(stream, "SCSP", 3);
+ 
+   // Save 68k registers first
+   MemStateWrite((void *)&IsM68KRunning, 1, 1, stream);
+@@ -5636,6 +6027,15 @@ SoundSaveState (void ** stream)
+ 
+   MemStateWrite((void *)scsp.stack, 4, 32 * 2, stream);
+ 
++  // Version 3: the time already spent and the CD audio not played yet
++  MemStateWrite((void *)&ScspInternalVars->scsptiming1, 4, 1, stream);
++  MemStateWrite((void *)&ScspInternalVars->scsptiming2, 4, 1, stream);
++  MemStateWrite((void *)&savedcycles, 4, 1, stream);
++  MemStateWrite((void *)&saved_centicycles, 4, 1, stream);
++  MemStateWrite((void *)&cdda_next_in, 4, 1, stream);
++  MemStateWrite((void *)&cdda_out_left, 4, 1, stream);
++  MemStateWrite((void *)cddabuf.data, 1, sizeof(cddabuf.data), stream);
++
+   return MemStateFinishHeader(stream, offset);
+ }
+ 
+@@ -5649,6 +6049,8 @@ SoundLoadState (const void * stream, int version, int size)
+   u8 nextphase;
+   IOCheck_struct check = { 0, 0 };
+ 
++  SoundSync ();
++
+   // Read 68k registers first
+   MemStateRead((void *)&IsM68KRunning, 1, 1, stream);
+ 
+@@ -5688,7 +6090,8 @@ SoundLoadState (const void * stream, int version, int size)
+             scsp_slot_set_w (i, 0x1E - i2, scsp_slot_get_w (i, 0x1E - i2));
+         }
+ 
+-      scsp_set_w (0x402, scsp_get_w (0x402));
++      // Not through scsp_get_w: this register reads as 0
++      scsp_set_w (0x402, *(u16 *)&scsp_ccr[0x402 ^ 2]);
+ 
+       // Read slot internal variables
+       for (i = 0; i < 32; i++)
+@@ -5866,6 +6269,30 @@ SoundLoadState (const void * stream, int version, int size)
+       MemStateRead((void *)scsp.stack, 4, 32 * 2, stream);
+     }
+ 
++  if (version > 2)
++    {
++      MemStateRead((void *)&ScspInternalVars->scsptiming1, 4, 1, stream);
++      MemStateRead((void *)&ScspInternalVars->scsptiming2, 4, 1, stream);
++      MemStateRead((void *)&savedcycles, 4, 1, stream);
++      MemStateRead((void *)&saved_centicycles, 4, 1, stream);
++      MemStateRead((void *)&cdda_next_in, 4, 1, stream);
++      MemStateRead((void *)&cdda_out_left, 4, 1, stream);
++      MemStateRead((void *)cddabuf.data, 1, sizeof(cddabuf.data), stream);
++      cdda_next_in %= sizeof(cddabuf.data);
++      if (cdda_out_left > sizeof(cddabuf.data))
++        cdda_out_left = 0;
++      if (ScspInternalVars->scsptiming1 >= scsplines)
++        ScspInternalVars->scsptiming1 = 0;
++    }
++  else
++    cdda_out_left = 0;
++
++  sound_line = ScspInternalVars->scsptiming1;
++  sound_piece_pos = 0;
++  sound_ticks = 0;
++  sound_tick_lines = scsp.mcieb ? 1 : SOUND_TICK_LINES;
++  sound_irqs_seen = sound_irqs;
++
+   return size;
+ }
+ 
+diff --git a/yabause/src/scsp.h b/yabause/src/scsp.h
+index 41918c7..b959a53 100644
+--- a/yabause/src/scsp.h
++++ b/yabause/src/scsp.h
+@@ -104,6 +104,7 @@ void FASTCALL Sh2SoundRamWriteLong(SH2_struct *sh, u32 addr, u32 val);
+ int ScspInit(int coreid);
+ int ScspChangeSoundCore(int coreid);
+ void ScspDeInit(void);
++void ScspSetThreadEnable(int enable);
+ void M68KStart(void);
+ void M68KStop(void);
+ void ScspReset(void);
+diff --git a/yabause/src/yabause.c b/yabause/src/yabause.c
+index 292a403..3f8cc46 100755
+--- a/yabause/src/yabause.c
++++ b/yabause/src/yabause.c
+@@ -429,6 +429,7 @@ int YabauseInit(yabauseinit_struct *init)
+    yabsys.use_scsp_dsp_jit = init->use_scsp_dsp_dynarec;
+ 
+    scsp_set_use_new(init->use_new_scsp);
++   ScspSetThreadEnable(init->use_sound_thread);
+ 
+    return 0;
+ }
+diff --git a/yabause/src/yabause.h b/yabause/src/yabause.h
+index 0393bbd..be40744 100644
+--- a/yabause/src/yabause.h
++++ b/yabause/src/yabause.h
+@@ -51,6 +51,7 @@ typedef struct
+    u32 basetime;   // Initial time in clocksync mode (0 = start w/ system time)
+    int usethreads;
+    int numthreads;
++   int use_sound_thread;
+    int osdcoretype;
+    int skip_load;//skip loading in YabauseInit so tests can be run without a bios
+    int play_ssf;

@@ -46,6 +46,7 @@ X11, Wayland, Qt, SDL2 e PulseAudio. `ldd` mostra `libGLESv2`, `libEGL`, `libgbm
 | libretro-mame2000 | novo; core de arcade medido e fora da imagem (`game-experience-tuning` 10.5; MAME 0.37b5); build padrão do upstream, sem flags por CPU e sem `ARM=1` (só liga assembly ARM de 32 bits); licença MAME não comercial | `181b42e5` |
 | libretro-fbalpha2012 | novo; o FB Alpha 2012 completo (todas as placas), core padrão do arcade, do CPS-1, do CPS-2 e do Neo Geo (`game-experience-tuning` 10.5); build padrão do upstream, sem flags por CPU; licença do FB Alpha, não comercial | `0ce31536` |
 | libretro-pcsx-rearmed | testing, atualizado (inclui armv7) | `7b0e8f8f` |
+| libretro-yabause | novo, Saturn, só `armv7` (`saturn-emulator` 2.1): recompilador ARM de 32 bits do SH-2 religado e corrigido, libchdr 0.3.0 (zstd e FLAC), vídeo e som em threads próprias; flags do Cortex-A7 no próprio APKBUILD | `80f30ebb` |
 | libretro-mednafen-pce-fast | novo, PC Engine/TurboGrafx-16 e PCE-CD (`game-experience-tuning` D8; build padrão do upstream, sem flags por CPU; o `.info` vem do `libretro-core-info`) | `2de1ce1c` |
 
 Os cores `fceumm`, `nestopia`, `gambatte` e `gpsp` vêm do Alpine v3.25 (as cópias de

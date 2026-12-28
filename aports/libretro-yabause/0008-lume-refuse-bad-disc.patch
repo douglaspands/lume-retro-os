@@ -1,0 +1,23 @@
+Lume: a disc that cannot be opened is refused.
+
+The core changed it for an empty drive and told the frontend that all was well: the player
+was left in the menu of the BIOS, with no word about the disc.
+
+diff --git a/yabause/src/libretro/libretro.c b/yabause/src/libretro/libretro.c
+index 3071084..54ae64b 100644
+--- a/yabause/src/libretro/libretro.c
++++ b/yabause/src/libretro/libretro.c
+@@ -1164,6 +1164,13 @@ bool retro_load_game(const struct retro_game_info *info)
+    ret = YabauseInit(&yinit);
+    OSDChangeCore(OSDCORE_DUMMY);
+    YabauseSetDecilineMode(1);
++   if (Cs2Area && Cs2Area->cdi && Cs2Area->cdi->id == CDCORE_DUMMY)
++   {
++      // Without this the console starts with no disc, in the menu of its BIOS
++      log_cb(RETRO_LOG_ERROR, "Aborting, the disc is missing or damaged: %s\n", yinit.cdpath);
++      YabauseDeInit();
++      return false;
++   }
+    if (!ret)
+       set_video_format();
+ 

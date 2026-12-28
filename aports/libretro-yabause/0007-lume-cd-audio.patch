@@ -1,0 +1,51 @@
+Lume: the audio tracks play with no filter connected to the drive, or with the buffer full.
+
+On the console the audio goes from the drive straight to the sound chip. Here it was read
+under the conditions of the data sectors: a program that disconnects the drive from the
+filters before it plays a track had no music.
+
+diff --git a/yabause/src/cs2.c b/yabause/src/cs2.c
+index d1e1a3e..35d2a6a 100644
+--- a/yabause/src/cs2.c
++++ b/yabause/src/cs2.c
+@@ -4044,6 +4044,13 @@ partition_struct * Cs2ReadUnFilteredSector(u32 rufsFAD) {
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
++static int Cs2IsAudioTrack(u32 FAD) {
++  u8 track = Cs2FADToTrack(FAD);
++  return track != 0 && track != 0xFF && !(Cs2Area->TOC[track - 1] & 0x40000000);
++}
++
++//////////////////////////////////////////////////////////////////////////////
++
+ /*!
+  * Read Sector Data with Filtering
+  * @param[in]  rfsFAD    Frame Address to read
+@@ -4056,8 +4063,12 @@ int Cs2ReadFilteredSector(u32 rfsFAD, partition_struct **partition) {
+   int isaudio = 0;
+   const u8 *sector;
+ 
+-  if (Cs2Area->outconcddev != NULL && !Cs2Area->isbufferfull)
+-  {     
++  // The audio goes straight to the sound chip: it needs no filter and no
++  // room in the buffer, that a game may leave full while the music plays
++  const int isdataready = Cs2Area->outconcddev != NULL && !Cs2Area->isbufferfull;
++
++  if (isdataready || Cs2IsAudioTrack(rfsFAD))
++  {
+      // read a sector using cd interface function
+      if ((sector = Cs2FetchSector(rfsFAD, Cs2Area->workblock.data)) == NULL)
+      {
+@@ -4081,6 +4092,11 @@ int Cs2ReadFilteredSector(u32 rfsFAD, partition_struct **partition) {
+         *partition = NULL;
+         return 0;
+      }
++     else if (!isdataready)
++     {
++        *partition = NULL;
++        return -1;
++     }
+      else if (sector[0xF] == 0x02)
+      {
+         // if it's form 2 data the sector size should be 2324
