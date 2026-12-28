@@ -130,15 +130,22 @@ pub fn next(kind: Kind, seen: Seen, owner_alive: bool, full: bool) -> Next {
     }
 }
 
+/// The steps of a game's opening without the time away.
+const LOAD_STEPS: u32 = 3;
+
 /// When the last run of the bar starts (task 16.9), on the uptime clock in ms; None while the
 /// wait goes on. The task ended done: from the time of that write (the program that waits for
 /// this screen, the launcher after a game or the session powering off, counts from it too).
 /// The next program's picture came under our overlay first (a game's first frame before
 /// lume-run wrote done): from now. A failed task has no run (it stops at its number).
+///
+/// A game that lives by the clock has one step more, the time away (tamagotchi-core D4), and
+/// RetroArch puts a black picture on the screen before it: only done ends that wait. It
+/// was black for up to 40 s (2026-12-27).
 pub fn finish_start(p: &Progress, seen: Seen, now_ms: u64) -> Option<u64> {
     if p.state == progress::State::Done {
         Some((p.t * 10).min(now_ms))
-    } else if seen == Seen::Covered && p.state == progress::State::Run {
+    } else if seen == Seen::Covered && p.state == progress::State::Run && p.total <= LOAD_STEPS {
         Some(now_ms)
     } else {
         None
@@ -542,6 +549,21 @@ mod tests {
         assert_eq!(finish_start(&p, Seen::Ours, 10_300), Some(10_300), "a clock behind the file: from now");
         p.state = State::Fail;
         assert_eq!(finish_start(&p, Seen::Covered, 10_500), None, "a failure has no run");
+    }
+
+    /// tamagotchi-core D4: RetroArch's black picture comes before the time away is lived; the
+    /// screen stays over it until the first frame (done), before and during that step.
+    #[test]
+    fn the_time_away_is_not_a_black_screen() {
+        let mut p = Progress::steps(3, 4, "ld_l3");
+        p.t = 1_000;
+        assert_eq!(finish_start(&p, Seen::Covered, 10_500), None, "the core has not said yet how long it takes");
+        let mut p = Progress::steps(4, 4, "ld_away").with_expect(4_000);
+        p.t = 1_100;
+        assert_eq!(finish_start(&p, Seen::Covered, 40_000), None, "the time away is being lived");
+        p.state = State::Done;
+        p.t = 4_500;
+        assert_eq!(finish_start(&p, Seen::Covered, 45_100), Some(45_000), "the first frame");
     }
 
     /// Task 16.9: the loop's turns at the end of a game opening, on a fake clock and screen:
