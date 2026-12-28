@@ -1,0 +1,217 @@
+Vulkan: draws without index buffers on Mesa's PanVK (emulator-code-tuning 2.1).
+
+Why: on the job manager GPUs (Mali-G31 of the R36S) PanVK turns every vkCmdDrawIndexed into an
+indirect draw. Each one gets three more GPU jobs, in a serial chain: a value write, a compute job
+that searches the lowest and highest index and a compute job that patches the draw. PPSSPP sends
+about 1500 small draws per frame in a heavy game, and the GPU spent its time on those jobs.
+What: the vertices are written in drawing order and sent with vkCmdDraw. Triangle strips stay
+strips, joined by triangles without area. A list that repeats its vertices more than 3 times on
+average, tessellation and the software depth raster keep the index buffer. Flat shaded strips
+stay lists, so every triangle keeps the vertex that gives its color.
+Gain (R36S, 1200/400 MHz, same save state, A,B,A): PSP game 1 5.8 -> 13.3 -> 5.8 frames per second
+(19% -> 44% of the PSP's speed); PSP game 2 3.8 -> 7.8 -> 3.8 (7% -> 13%).
+Picture: a recorded frame of game 1 replayed with and without the patch, no dot differs.
+Only with VK_DRIVER_ID_MESA_PANVK; other drivers draw as before.
+Origin: written for Lume Retro OS from the reading of PanVK's jm/panvk_vX_cmd_draw.c (Mesa 26.3.1).
+After an upgrade: the log has "Lume: draws without index buffers"; measure with
+tests/device/psp_profile.py. If a newer PanVK draws indexed at full speed, drop this patch.
+
+--- a/GPU/Vulkan/DrawEngineVulkan.cpp
++++ b/GPU/Vulkan/DrawEngineVulkan.cpp
+@@ -41,6 +41,7 @@
+ #include "GPU/Vulkan/ShaderManagerVulkan.h"
+ #include "GPU/Vulkan/PipelineManagerVulkan.h"
+ #include "GPU/Vulkan/FramebufferManagerVulkan.h"
++#include "GPU/Vulkan/UnindexedDraw.h"
+ 
+ using namespace PPSSPP_VK;
+ 
+@@ -77,6 +78,7 @@ void DrawEngineVulkan::InitDeviceObjects() {
+ 
+ 	pushUBO_ = (VulkanPushPool *)draw_->GetNativeObject(Draw::NativeObject::PUSH_POOL);
+ 	pushVertex_ = new VulkanPushPool(vulkan, "pushVertex", 4 * 1024 * 1024, 256, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
++	preferUnindexed_ = UnindexedDraw::Preferred(vulkan);
+ 	pushIndex_ = new VulkanPushPool(vulkan, "pushIndex", 512 * 1024, 64, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+ 
+ 	VkSamplerCreateInfo samp{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
+@@ -250,7 +252,10 @@ void DrawEngineVulkan::Flush() {
+ 		uint32_t vbOffset;
+ 
+ 		VkBuffer vbuf = VK_NULL_HANDLE;
+-		if (applySkinInDecode_ && (lastVType_ & GE_VTYPE_WEIGHT_MASK)) {
++		const bool unindexed = preferUnindexed_ && !tess && !useDepthRaster_ && !CollectedPureDraw();
++		if (unindexed) {
++			DecodeVerts(dec_, decoded_);
++		} else if (applySkinInDecode_ && (lastVType_ & GE_VTYPE_WEIGHT_MASK)) {
+ 			// If software skinning, we're predecoding into "decoded". So make sure we're done, then push that content.
+ 			DecodeVerts(dec_, decoded_);
+ 			VkDeviceSize size = numDecodedVerts_ * dec_->GetDecVtxFmt().stride;
+@@ -267,7 +272,27 @@ void DrawEngineVulkan::Flush() {
+ 		int vertexCount;
+ 		int maxIndex;
+ 		bool useElements;
+-		DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, false);
++		if (unindexed) {
++			// The lists of the index generator and a strip differ in the last vertex of every other
++			// triangle, the one that gives a flat shaded triangle its color.
++			vertexCount = gstate.getShadeMode() == GE_SHADE_FLAT ? 0 :
++				UnindexedDraw::JoinStrips(drawInds_, numDrawInds_, drawVertexOffsets_, decIndex_, RemainingIndices(decIndex_));
++			prim = GE_PRIM_TRIANGLE_STRIP;
++			useElements = false;
++			if (!vertexCount) {
++				DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, false);
++				useElements = vertexCount > numDecodedVerts_ * UnindexedDraw::MAX_REUSE;
++			}
++			const int stride = dec_->GetDecVtxFmt().stride;
++			const int count = useElements ? numDecodedVerts_ : vertexCount;
++			u8 *dest = (u8 *)pushVertex_->Allocate(count * stride, 4, &vbuf, &vbOffset);
++			if (useElements)
++				memcpy(dest, decoded_, count * stride);
++			else
++				UnindexedDraw::Gather(dest, decoded_, stride, decIndex_, count);
++		} else {
++			DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, false);
++		}
+ 
+ 		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
+ 		if (gstate.isModeThrough()) {
+@@ -552,9 +577,16 @@ void DrawEngineVulkan::Flush() {
+ 			PROFILE_THIS_SCOPE("renderman_q");
+ 
+ 			VkBuffer vbuf, ibuf;
+-			u32 vbOffset = (uint32_t)pushVertex_->Push(result.drawBuffer, numDecodedVerts_ * sizeof(TransformedVertex), 4, &vbuf);
+-			u32 ibOffset = (uint32_t)pushIndex_->Push(inds, sizeof(short) * result.drawNumTrans, 4, &ibuf);
+-			renderManager->DrawIndexed(descSetIndex, ARRAY_SIZE(dynamicUBOOffsets), dynamicUBOOffsets, vbuf, vbOffset, ibuf, ibOffset, result.drawNumTrans, 1);
++			if (preferUnindexed_ && result.drawNumTrans <= UnindexedDraw::MAX_TRANSFORMED) {
++				u32 vbOffset;
++				u8 *dest = (u8 *)pushVertex_->Allocate(result.drawNumTrans * sizeof(TransformedVertex), 4, &vbuf, &vbOffset);
++				UnindexedDraw::GatherFixed<sizeof(TransformedVertex)>(dest, (const u8 *)result.drawBuffer, inds, result.drawNumTrans);
++				renderManager->Draw(descSetIndex, ARRAY_SIZE(dynamicUBOOffsets), dynamicUBOOffsets, vbuf, vbOffset, result.drawNumTrans);
++			} else {
++				u32 vbOffset = (uint32_t)pushVertex_->Push(result.drawBuffer, numDecodedVerts_ * sizeof(TransformedVertex), 4, &vbuf);
++				u32 ibOffset = (uint32_t)pushIndex_->Push(inds, sizeof(short) * result.drawNumTrans, 4, &ibuf);
++				renderManager->DrawIndexed(descSetIndex, ARRAY_SIZE(dynamicUBOOffsets), dynamicUBOOffsets, vbuf, vbOffset, ibuf, ibOffset, result.drawNumTrans, 1);
++			}
+ 		} else if (result.action == SW_CLEAR) {
+ 			// Note: we won't get here if the clear is alpha but not color, or color but not alpha.
+ 			bool clearColor = gstate.isClearModeColorMask();
+--- a/GPU/Vulkan/DrawEngineVulkan.h
++++ b/GPU/Vulkan/DrawEngineVulkan.h
+@@ -173,6 +173,7 @@ private:
+ 	VKRPipelineLayout *pipelineLayout_ = nullptr;
+ 	VulkanPipeline *lastPipeline_ = nullptr;
+ 	VkDescriptorSet lastDs_ = VK_NULL_HANDLE;
++	bool preferUnindexed_ = false;  // Lume: see UnindexedDraw.h
+ 
+ 	// Secondary texture for shader blending
+ 	VkImageView boundSecondary_ = VK_NULL_HANDLE;
+--- /dev/null
++++ b/GPU/Vulkan/UnindexedDraw.h
+@@ -0,0 +1,107 @@
++// Lume Retro OS: draws without an index buffer (emulator-code-tuning).
++//
++// Some drivers handle an indexed draw much worse than a plain one. Mesa's PanVK on the job manager
++// GPUs (Bifrost, Mali-G31) does not read the index buffer on the CPU, so it turns every
++// vkCmdDrawIndexed into an indirect draw: three more GPU jobs per draw, in a serial chain (a value
++// write, a compute job that searches the lowest and highest index, a compute job that patches the
++// draw). Here the vertices are written in drawing order instead, for vkCmdDraw.
++
++#pragma once
++
++#include <cstring>
++
++#include "Common/CommonTypes.h"
++#include "Common/GPU/Vulkan/VulkanContext.h"
++#include "GPU/ge_constants.h"
++
++namespace UnindexedDraw {
++
++// Whether the driver is the one described above.
++inline bool Preferred(VulkanContext *vulkan) {
++	if (!vkGetPhysicalDeviceProperties2)
++		return false;
++	VkPhysicalDeviceDriverProperties driver{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
++	VkPhysicalDeviceProperties2 props{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver };
++	vkGetPhysicalDeviceProperties2(vulkan->GetCurrentPhysicalDevice(), &props);
++	const bool preferred = driver.driverID == VK_DRIVER_ID_MESA_PANVK;
++	INFO_LOG(Log::G3D, "Lume: draws %s index buffers (driver %d)", preferred ? "without" : "with", (int)driver.driverID);
++	return preferred;
++}
++
++// A list that names each vertex more often than this stays indexed: the vertex work would grow more
++// than the jobs save.
++constexpr int MAX_REUSE = 3;
++constexpr int MAX_TRANSFORMED = 4096;
++
++// Copies vertices in the order of the index list. The common strides get a fixed size copy.
++template <int N>
++inline void GatherFixed(u8 *dest, const u8 *src, const u16 *inds, int count) {
++	for (int i = 0; i < count; i++)
++		memcpy(dest + i * N, src + inds[i] * N, N);
++}
++
++inline void Gather(u8 *dest, const u8 *src, int stride, const u16 *inds, int count) {
++	switch (stride) {
++	case 12: GatherFixed<12>(dest, src, inds, count); break;
++	case 16: GatherFixed<16>(dest, src, inds, count); break;
++	case 20: GatherFixed<20>(dest, src, inds, count); break;
++	case 24: GatherFixed<24>(dest, src, inds, count); break;
++	case 28: GatherFixed<28>(dest, src, inds, count); break;
++	case 32: GatherFixed<32>(dest, src, inds, count); break;
++	case 36: GatherFixed<36>(dest, src, inds, count); break;
++	case 40: GatherFixed<40>(dest, src, inds, count); break;
++	default:
++		for (int i = 0; i < count; i++)
++			memcpy(dest + i * stride, src + inds[i] * stride, stride);
++		break;
++	}
++}
++
++template <class T>
++inline u16 *AppendStrip(u16 *out, const u16 *begin, const T *inds, int count, int offset, bool clockwise) {
++	const auto index = [&](int i) { return (u16)((inds ? (int)inds[i] : i) + offset); };
++	if (out != begin) {
++		// Two repeated vertices join the strips with triangles that have no area.
++		*out = out[-1];
++		out++;
++		*out++ = index(0);
++	}
++	// The winding alternates along the strip: a clockwise one has to start at an even vertex.
++	if ((((out - begin) & 1) == 0) != clockwise)
++		*out++ = index(0);
++	for (int i = 0; i < count; i++)
++		*out++ = index(i);
++	return out;
++}
++
++// Joins all the strips of a flush in one. Returns the number of vertices, 0 if there is anything
++// but strips or not enough room. Draws is an array of DrawEngineCommon::DeferredInds.
++template <class Draws>
++inline int JoinStrips(const Draws *draws, int numDraws, const u32 *vertexOffsets, u16 *out, int maxInds) {
++	int total = 0;
++	for (int i = 0; i < numDraws; i++) {
++		if (draws[i].prim != GE_PRIM_TRIANGLE_STRIP)
++			return 0;
++		total += draws[i].vertexCount + 3;
++	}
++	if (total > maxInds)
++		return 0;
++	u16 *p = out;
++	for (int i = 0; i < numDraws; i++) {
++		const auto &d = draws[i];
++		const int offset = (int)vertexOffsets[d.vertDecodeIndex] + d.offset;
++		switch (d.indexType) {
++		case GE_VTYPE_IDX_8BIT >> GE_VTYPE_IDX_SHIFT:
++			p = AppendStrip(p, out, (const u8 *)d.inds, d.vertexCount, offset, d.clockwise); break;
++		case GE_VTYPE_IDX_16BIT >> GE_VTYPE_IDX_SHIFT:
++			p = AppendStrip(p, out, (const u16 *)d.inds, d.vertexCount, offset, d.clockwise); break;
++		case GE_VTYPE_IDX_32BIT >> GE_VTYPE_IDX_SHIFT:
++			p = AppendStrip(p, out, (const u32 *)d.inds, d.vertexCount, offset, d.clockwise); break;
++		default:
++			p = AppendStrip(p, out, (const u8 *)nullptr, d.vertexCount, offset, d.clockwise); break;
++		}
++	}
++	return (int)(p - out);
++}
++
++}  // namespace UnindexedDraw

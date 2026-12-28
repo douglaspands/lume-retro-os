@@ -1,0 +1,197 @@
+Vulkan: a command buffer for each render pass on Mesa's PanVK (emulator-code-tuning 2.1).
+
+Why: on the job manager GPUs (Mali-G31 of the R36S) PanVK submits each render pass on its own, twice
+(vertex and fragment job), and each time gives the kernel all the memory of the whole command
+buffer, which the kernel looks up and locks one by one. The cost is passes times memory. A game
+with 50 passes and 125000 vertices per frame kept the render thread at 97% of a core, 73% of it in
+the kernel's panfrost submission.
+What: after each pass of the frame's command buffer a new one is taken from the same pool, so each
+submission carries the memory of its own pass. They are submitted together, in the same order.
+Gain (R36S, 1200/400 MHz, same save state, on top of 0004 and 0007, A,B,B,A): PSP game 2 8.1 ->
+10.5, 10.6 -> 8.0 frames per second (14% -> 19% of the PSP's speed), render thread 97% -> 44% of a
+core.
+Picture: recorded frames of games 1 and 2 replayed with and without 0004, 0007 and 0008, no dot
+differs.
+Only with VK_DRIVER_ID_MESA_PANVK.
+Origin: written for Lume Retro OS from a profile and the reading of PanVK's jm/panvk_vX_gpu_queue.c
+(Mesa 26.3.1), which has a FIXME on it.
+After an upgrade: every command buffer of cmdPoolMain must be submitted by FrameData::Submit and be
+free for use again after the pool's reset. If PanVK lists the memory per batch, drop this patch.
+
+--- a/Common/GPU/Vulkan/VulkanFrameData.cpp
++++ b/Common/GPU/Vulkan/VulkanFrameData.cpp
+@@ -165,9 +165,37 @@ VkCommandBuffer FrameData::GetInitCmd(VulkanContext *vulkan) {
+ 	return initCmd;
+ }
+ 
++VkCommandBuffer FrameData::NextMainCmd(VulkanContext *vulkan) {
++	VkResult res = vkEndCommandBuffer(mainCmd);
++	_assert_msg_(res == VK_SUCCESS, "vkEndCommandBuffer failed (pass)! result=%s", VulkanResultToString(res));
++	closedCmds.push_back(mainCmd);
++
++	if (spareCmds.empty()) {
++		VkCommandBufferAllocateInfo cmd_alloc = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
++		cmd_alloc.commandPool = cmdPoolMain;
++		cmd_alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
++		cmd_alloc.commandBufferCount = 1;
++		res = vkAllocateCommandBuffers(vulkan->GetDevice(), &cmd_alloc, &mainCmd);
++		_assert_msg_(res == VK_SUCCESS, "vkAllocateCommandBuffers failed (pass)! result=%s", VulkanResultToString(res));
++	} else {
++		mainCmd = spareCmds.back();
++		spareCmds.pop_back();
++	}
++
++	VkCommandBufferBeginInfo begin{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
++	begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
++	res = vkBeginCommandBuffer(mainCmd, &begin);
++	_assert_msg_(res == VK_SUCCESS, "vkBeginCommandBuffer failed (pass)! result=%s", VulkanResultToString(res));
++	return mainCmd;
++}
++
++void FrameData::ReuseMainCmds() {
++	spareCmds.insert(spareCmds.end(), submittedCmds.begin(), submittedCmds.end());
++	submittedCmds.clear();
++}
++
+ void FrameData::Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataShared &sharedData) {
+-	VkCommandBuffer cmdBufs[3];
+-	int numCmdBufs = 0;
++	std::vector<VkCommandBuffer> cmdBufs;
+ 
+ 	VkFence fenceToTrigger = VK_NULL_HANDLE;
+ 
+@@ -178,7 +206,7 @@ void FrameData::Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataSha
+ 		}
+ 
+ 		VkResult res = vkEndCommandBuffer(initCmd);
+-		cmdBufs[numCmdBufs++] = initCmd;
++		cmdBufs.push_back(initCmd);
+ 
+ 		_assert_msg_(res == VK_SUCCESS, "vkEndCommandBuffer failed (init)! result=%s", VulkanResultToString(res));
+ 		hasInitCommands = false;
+@@ -192,7 +220,12 @@ void FrameData::Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataSha
+ 		VkResult res = vkEndCommandBuffer(mainCmd);
+ 		_assert_msg_(res == VK_SUCCESS, "vkEndCommandBuffer failed (main)! result=%s", VulkanResultToString(res));
+ 
+-		cmdBufs[numCmdBufs++] = mainCmd;
++		for (VkCommandBuffer cmd : closedCmds) {
++			cmdBufs.push_back(cmd);
++			submittedCmds.push_back(cmd);
++		}
++		closedCmds.clear();
++		cmdBufs.push_back(mainCmd);
+ 		hasMainCommands = false;
+ 	}
+ 
+@@ -202,7 +235,7 @@ void FrameData::Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataSha
+ 
+ 		_assert_msg_(res == VK_SUCCESS, "vkEndCommandBuffer failed (present)! result=%s", VulkanResultToString(res));
+ 
+-		cmdBufs[numCmdBufs++] = presentCmd;
++		cmdBufs.push_back(presentCmd);
+ 		hasPresentCommands = false;
+ 	}
+ 
+@@ -211,7 +244,7 @@ void FrameData::Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataSha
+ 		fenceToTrigger = fence;
+ 	}
+ 
+-	if (!numCmdBufs && fenceToTrigger == VK_NULL_HANDLE) {
++	if (cmdBufs.empty() && fenceToTrigger == VK_NULL_HANDLE) {
+ 		// Nothing to do.
+ 		return;
+ 	}
+@@ -224,8 +257,8 @@ void FrameData::Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataSha
+ 		submit_info.pWaitSemaphores = &acquireSemaphore;
+ 		submit_info.pWaitDstStageMask = waitStage;
+ 	}
+-	submit_info.commandBufferCount = (uint32_t)numCmdBufs;
+-	submit_info.pCommandBuffers = cmdBufs;
++	submit_info.commandBufferCount = (uint32_t)cmdBufs.size();
++	submit_info.pCommandBuffers = cmdBufs.data();
+ 	if (type == FrameSubmitType::FinishFrame && !skipSwap) {
+ 		submit_info.signalSemaphoreCount = 1;
+ 		submit_info.pSignalSemaphores = &sharedData.swapchainImages_[curSwapchainImage].renderingCompleteSemaphore;
+--- a/Common/GPU/Vulkan/VulkanFrameData.h
++++ b/Common/GPU/Vulkan/VulkanFrameData.h
+@@ -4,6 +4,7 @@
+ 
+ #include <mutex>
+ #include <condition_variable>
++#include <vector>
+ 
+ #include "Common/GPU/Vulkan/VulkanContext.h"
+ #include "Common/Data/Collections/Hashmaps.h"
+@@ -105,6 +106,11 @@ struct FrameData {
+ 	VkCommandBuffer mainCmd = VK_NULL_HANDLE;
+ 	VkCommandBuffer presentCmd = VK_NULL_HANDLE;
+ 
++	// Lume: the command buffers of mainCmd's earlier render passes, see NextMainCmd.
++	std::vector<VkCommandBuffer> closedCmds;
++	std::vector<VkCommandBuffer> submittedCmds;
++	std::vector<VkCommandBuffer> spareCmds;
++
+ 	bool hasInitCommands = false;
+ 	bool hasMainCommands = false;
+ 	bool hasPresentCommands = false;
+@@ -138,6 +144,11 @@ struct FrameData {
+ 	// Generally called from the main thread, unlike most of the rest.
+ 	VkCommandBuffer GetInitCmd(VulkanContext *vulkan);
+ 
++	// Lume: closes mainCmd, to be submitted before a fresh one that takes its place.
++	VkCommandBuffer NextMainCmd(VulkanContext *vulkan);
++	// Lume: after the reset of cmdPoolMain.
++	void ReuseMainCmds();
++
+ 	// Submits pending command buffers.
+ 	void Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataShared &shared);
+ 
+--- a/Common/GPU/Vulkan/VulkanQueueRunner.cpp
++++ b/Common/GPU/Vulkan/VulkanQueueRunner.cpp
+@@ -282,6 +282,18 @@ void VulkanQueueRunner::PreprocessSteps(std::vector<VKRStep *> &steps) {
+ 	}
+ }
+ 
++// Lume Retro OS: one command buffer for each render pass on PanVK (emulator-code-tuning). For every
++// pass it hands the kernel all the buffers of the whole command buffer, twice (vertex and fragment
++// job): with one command buffer for the frame the render thread spends its time locking them.
++static bool PrefersCommandBufferPerPass(VulkanContext *vulkan) {
++	if (!vkGetPhysicalDeviceProperties2)
++		return false;
++	VkPhysicalDeviceDriverProperties driver{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
++	VkPhysicalDeviceProperties2 props{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver };
++	vkGetPhysicalDeviceProperties2(vulkan->GetCurrentPhysicalDevice(), &props);
++	return driver.driverID == VK_DRIVER_ID_MESA_PANVK;
++}
++
+ void VulkanQueueRunner::RunSteps(std::vector<VKRStep *> &steps, int curFrame, FrameData &frameData, FrameDataShared &frameDataShared, bool keepSteps) {
+ 	QueueProfileContext *profile = frameData.profile.enabled ? &frameData.profile : nullptr;
+ 
+@@ -289,6 +301,7 @@ void VulkanQueueRunner::RunSteps(std::vector<VKRStep *> &steps, int curFrame, Fr
+ 		profile->cpuStartTime = time_now_d();
+ 
+ 	bool emitLabels = vulkan_->Extensions().EXT_debug_utils;
++	static const bool splitPasses = PrefersCommandBufferPerPass(vulkan_);
+ 
+ 	VkCommandBuffer cmd = frameData.hasPresentCommands ? frameData.presentCmd : frameData.mainCmd;
+ 
+@@ -380,6 +393,9 @@ void VulkanQueueRunner::RunSteps(std::vector<VKRStep *> &steps, int curFrame, Fr
+ 		if (emitLabels) {
+ 			vkCmdEndDebugUtilsLabelEXT(cmd);
+ 		}
++
++		if (splitPasses && step.stepType == VKRStepType::RENDER && cmd == frameData.mainCmd && i + 1 < steps.size())
++			cmd = frameData.NextMainCmd(vulkan_);
+ 	}
+ 
+ 	// Deleting all in one go should be easier on the instruction cache than deleting
+--- a/Common/GPU/Vulkan/VulkanRenderManager.cpp
++++ b/Common/GPU/Vulkan/VulkanRenderManager.cpp
+@@ -1642,6 +1642,7 @@ void VulkanRenderManager::Run(VKRRenderThreadTask &task) {
+ 		// Effectively resets both main and present command buffers, since they both live in this pool.
+ 		// We always record main commands first, so we don't need to reset the present command buffer separately.
+ 		vkResetCommandPool(vulkan_->GetDevice(), frameData.cmdPoolMain, 0);
++		frameData.ReuseMainCmds();
+ 
+ 		VkCommandBufferBeginInfo begin{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+ 		begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;

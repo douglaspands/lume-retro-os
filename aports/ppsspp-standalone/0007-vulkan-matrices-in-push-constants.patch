@@ -1,0 +1,336 @@
+Vulkan: the matrices of a draw in push constants (emulator-code-tuning 2.1, P-147).
+
+Why: every new matrix writes the whole uniform block (UB_VS_FS_Base) again and binds the descriptor
+set at a new offset. For each bind PanVK runs a compute job that copies the descriptors, and the
+vertex shader loads the block from memory for each vertex.
+What: 240 bytes (projection, view, world, texture scale, depth and cull range, ambient) go in push
+constants, sent when one of them changed. The set is bound only when it or its offsets changed. The
+push command of the render manager keeps a pointer, not a copy, so the other commands stay small.
+Gain (R36S, 1200/400 MHz, same save state, on top of 0004, A,B,A): PSP game 1 13.3 -> 15.3 -> 13.3
+frames per second (44% -> 51% of the PSP's speed); the constants alone gave 14.9, the skipped binds
+alone nothing.
+Picture: recorded frames of games 1 and 2 replayed with and without 0004, 0007 and 0008, no dot
+differs.
+Only when the driver has 240 bytes of push constants (Vulkan promises 128); PanVK has 256.
+Origin: written for Lume Retro OS, the path (a) of P-147.
+After an upgrade: the names in DrawConstantsCode::Declare must still be in ub_baseStr
+(GPU/Common/ShaderUniforms.h), and a new uniform that the vertex shader reads under one of
+DIRTY_ONLY_PUSHED must be added to the block or taken out of that mask.
+
+--- a/Common/GPU/Vulkan/VulkanQueueRunner.cpp
++++ b/Common/GPU/Vulkan/VulkanQueueRunner.cpp
+@@ -956,6 +956,31 @@ void VulkanQueueRunner::LogReadbackImage(const VKRStep &step) {
+ 	INFO_LOG(Log::G3D, "%s", StepToString(vulkan_, step).c_str());
+ }
+ 
++// Lume Retro OS: what the draws of a render pass have bound (emulator-code-tuning).
++struct LumePassState {
++	VkPipelineLayout layout = VK_NULL_HANDLE;
++	VkDescriptorSet set = VK_NULL_HANDLE;
++	uint32_t offsets[3]{};
++	const VkRenderData *push = nullptr;  // waits for the next draw with a pipeline
++
++	// With the matrices in the push constants many draws bind the same set at the same offsets.
++	// Each bind costs PanVK a compute job that copies the descriptors again.
++	bool NeedsBind(VkPipelineLayout newLayout, VkDescriptorSet newSet, int count, const uint32_t *newOffsets) {
++		if (newSet == set && newLayout == layout && !memcmp(offsets, newOffsets, count * sizeof(uint32_t)))
++			return false;
++		layout = newLayout;
++		set = newSet;
++		memcpy(offsets, newOffsets, count * sizeof(uint32_t));
++		return true;
++	}
++
++	void Push(VkCommandBuffer cmd, VkPipelineLayout pipelineLayout) {
++		if (push)
++			vkCmdPushConstants(cmd, pipelineLayout, push->push.stages, push->push.offset, push->push.size, push->push.data);
++		push = nullptr;
++	}
++};
++
+ void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer cmd, int curFrame, QueueProfileContext &profile) {
+ 	for (size_t i = 0; i < step.preTransitions.size(); i++) {
+ 		const TransitionRequest &iter = step.preTransitions[i];
+@@ -1052,6 +1077,7 @@ void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer c
+ 	int lastStencilReference = -1;
+ 
+ 	const RenderPassType rpType = step.render.renderPassType;
++	LumePassState lumeState;
+ 
+ 	for (size_t i = 0; i < commands.size(); i++) {
+ 		const VkRenderData &c = commands[i];
+@@ -1157,9 +1183,7 @@ void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer c
+ 		}
+ 
+ 		case VKRRenderCommand::PUSH_CONSTANTS:
+-			if (pipelineOK) {
+-				vkCmdPushConstants(cmd, pipelineLayout, c.push.stages, c.push.offset, c.push.size, c.push.data);
+-			}
++			lumeState.push = &c;
+ 			break;
+ 
+ 		case VKRRenderCommand::STENCIL:
+@@ -1181,7 +1205,9 @@ void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer c
+ 			if (pipelineOK) {
+ 				VkDescriptorSet set = (*descSets)[c.drawIndexed.descSetIndex].set;
+ 				_dbg_assert_(set != VK_NULL_HANDLE);
+-				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &set, c.drawIndexed.numUboOffsets, c.drawIndexed.uboOffsets);
++				if (lumeState.NeedsBind(pipelineLayout, set, c.drawIndexed.numUboOffsets, c.drawIndexed.uboOffsets))
++					vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &set, c.drawIndexed.numUboOffsets, c.drawIndexed.uboOffsets);
++				lumeState.Push(cmd, pipelineLayout);
+ 				vkCmdBindIndexBuffer(cmd, c.drawIndexed.ibuffer, c.drawIndexed.ioffset, VK_INDEX_TYPE_UINT16);
+ 				VkDeviceSize voffset = c.drawIndexed.voffset;
+ 				vkCmdBindVertexBuffers(cmd, 0, 1, &c.drawIndexed.vbuffer, &voffset);
+@@ -1193,7 +1219,9 @@ void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer c
+ 			if (pipelineOK) {
+ 				VkDescriptorSet set = (*descSets)[c.drawIndexed.descSetIndex].set;
+ 				_dbg_assert_(set != VK_NULL_HANDLE);
+-				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &set, c.draw.numUboOffsets, c.draw.uboOffsets);
++				if (lumeState.NeedsBind(pipelineLayout, set, c.draw.numUboOffsets, c.draw.uboOffsets))
++					vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &set, c.draw.numUboOffsets, c.draw.uboOffsets);
++				lumeState.Push(cmd, pipelineLayout);
+ 				if (c.draw.vbuffer) {
+ 					vkCmdBindVertexBuffers(cmd, 0, 1, &c.draw.vbuffer, &c.draw.voffset);
+ 				}
+--- a/Common/GPU/Vulkan/VulkanQueueRunner.h
++++ b/Common/GPU/Vulkan/VulkanQueueRunner.h
+@@ -105,7 +105,7 @@ struct VkRenderData {
+ 			VkShaderStageFlags stages;
+ 			uint8_t offset;
+ 			uint8_t size;
+-			uint8_t data[40];  // Should be enough for now.
++			const void *data;  // Lume: kept by the caller until the frame was run
+ 		} push;
+ 		struct {
+ 			const char *annotation;
+--- a/Common/GPU/Vulkan/VulkanRenderManager.cpp
++++ b/Common/GPU/Vulkan/VulkanRenderManager.cpp
+@@ -1738,7 +1738,7 @@ void VulkanRenderManager::ResetStats() {
+ 	renderCPUTimeMs_.Reset();
+ }
+ 
+-VKRPipelineLayout *VulkanRenderManager::CreatePipelineLayout(BindingType *bindingTypes, size_t bindingTypesCount, bool geoShadersEnabled, const char *tag) {
++VKRPipelineLayout *VulkanRenderManager::CreatePipelineLayout(BindingType *bindingTypes, size_t bindingTypesCount, bool geoShadersEnabled, const char *tag, uint32_t vertexPushSize) {
+ 	VKRPipelineLayout *layout = new VKRPipelineLayout();
+ 	layout->SetTag(tag);
+ 	layout->bindingTypesCount = (uint32_t)bindingTypesCount;
+@@ -1800,6 +1800,9 @@ VKRPipelineLayout *VulkanRenderManager::CreatePipelineLayout(BindingType *bindin
+ 	VkDescriptorSetLayout setLayouts[1] = { layout->descriptorSetLayout };
+ 	pl.setLayoutCount = ARRAY_SIZE(setLayouts);
+ 	pl.pSetLayouts = setLayouts;
++	const VkPushConstantRange pushRange{ VK_SHADER_STAGE_VERTEX_BIT, 0, vertexPushSize };
++	pl.pushConstantRangeCount = vertexPushSize ? 1 : 0;
++	pl.pPushConstantRanges = &pushRange;
+ 	res = vkCreatePipelineLayout(vulkan_->GetDevice(), &pl, nullptr, &layout->pipelineLayout);
+ 	_assert_(VK_SUCCESS == res && layout->pipelineLayout);
+ 
+--- a/Common/GPU/Vulkan/VulkanRenderManager.h
++++ b/Common/GPU/Vulkan/VulkanRenderManager.h
+@@ -282,7 +282,7 @@ public:
+ 	// WARNING: desc must stick around during the lifetime of the pipeline! It's not enough to build it on the stack and drop it.
+ 	VKRGraphicsPipeline *CreateGraphicsPipeline(VKRGraphicsPipelineDesc *desc, PipelineFlags pipelineFlags, uint32_t variantBitmask, VkSampleCountFlagBits sampleCount, bool cacheLoad, const char *tag);
+ 
+-	VKRPipelineLayout *CreatePipelineLayout(BindingType *bindingTypes, size_t bindingCount, bool geoShadersEnabled, const char *tag);
++	VKRPipelineLayout *CreatePipelineLayout(BindingType *bindingTypes, size_t bindingCount, bool geoShadersEnabled, const char *tag, uint32_t vertexPushSize = 0);
+ 	void DestroyPipelineLayout(VKRPipelineLayout *pipelineLayout);
+ 
+ 	void ReportBadStateForDraw();
+@@ -399,15 +399,15 @@ public:
+ 		data.blendColor.color = color;
+ 	}
+ 
+-	void PushConstants(VkShaderStageFlags stages, int offset, int size, void *constants) {
++	void PushConstants(VkShaderStageFlags stages, int offset, int size, const void *constants) {
+ 		_dbg_assert_(curRenderStep_ && curRenderStep_->stepType == VKRStepType::RENDER);
+-		_dbg_assert_(size + offset < 40);
++		_dbg_assert_(size + offset <= 255);
+ 		VkRenderData &data = curRenderStep_->commands.push_uninitialized();
+ 		data.cmd = VKRRenderCommand::PUSH_CONSTANTS;
+ 		data.push.stages = stages;
+ 		data.push.offset = offset;
+ 		data.push.size = size;
+-		memcpy(data.push.data, constants, size);
++		data.push.data = constants;
+ 	}
+ 
+ 	void Clear(uint32_t clearColor, float clearZ, int clearStencil, int clearMask);
+--- a/GPU/Common/VertexShaderGenerator.cpp
++++ b/GPU/Common/VertexShaderGenerator.cpp
+@@ -244,7 +244,10 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
+ 	if (compat.shaderLanguage == GLSL_VULKAN) {
+ 		WRITE(p, "\n");
+ 
+-		WRITE(p, "layout (std140, set = 0, binding = %d) uniform baseVars {\n%s};\n", DRAW_BINDING_DYNUBO_BASE, ub_baseStr);
++		std::string baseStr = ub_baseStr;
++		if (g_drawConstantsPushed)
++			WRITE(p, "%s", DrawConstantsCode::Declare(&baseStr).c_str());
++		WRITE(p, "layout (std140, set = 0, binding = %d) uniform baseVars {\n%s};\n", DRAW_BINDING_DYNUBO_BASE, baseStr.c_str());
+ 		if (enableLighting || doShadeMapping)
+ 			WRITE(p, "layout (std140, set = 0, binding = %d) uniform lightVars {\n%s};\n", DRAW_BINDING_DYNUBO_LIGHT, ub_vs_lightsStr);
+ 		if (enableBones)
+--- /dev/null
++++ b/GPU/Vulkan/DrawConstants.h
+@@ -0,0 +1,87 @@
++// Lume Retro OS: the vertex uniforms that change on most draws, as push constants
++// (emulator-code-tuning, P-147).
++//
++// The matrices of a draw normally go through a uniform buffer: every change writes the whole block
++// (UB_VS_FS_Base) and the shader loads it from memory for each vertex. Mali keeps push constants in
++// registers. The block in the uniform buffer keeps its layout (in the vertex shader the names get the
++// prefix ubo_ and are not read), so the fragment and geometry shaders do not change.
++
++#pragma once
++
++#include <cstring>
++#include <memory>
++#include <string>
++#include <vector>
++
++#include "Common/GPU/Vulkan/VulkanLoader.h"
++#include "GPU/Common/ShaderUniforms.h"
++#include "GPU/GPUState.h"
++
++// Same order as the push_constant block of the vertex shader (std430).
++struct DrawConstants {
++	float proj[16];
++	float view[12];
++	float world[12];
++	float uvScaleOffset[4];
++	float depthRange[4];
++	float matAmbient[4];
++	float cullRangeMin[4];
++	float cullRangeMax[4];
++
++	void Set(const UB_VS_FS_Base &ub) {
++		memcpy(proj, ub.proj, sizeof(proj));
++		memcpy(view, ub.view, sizeof(view));
++		memcpy(world, ub.world, sizeof(world));
++		memcpy(uvScaleOffset, ub.uvScaleOffset, sizeof(uvScaleOffset));
++		memcpy(depthRange, ub.depthRange, sizeof(depthRange));
++		memcpy(matAmbient, ub.matAmbient, sizeof(matAmbient));
++		memcpy(cullRangeMin, ub.cullRangeMin, sizeof(cullRangeMin));
++		memcpy(cullRangeMax, ub.cullRangeMax, sizeof(cullRangeMax));
++	}
++};
++static_assert(sizeof(DrawConstants) == 240, "see DrawConstantsCode::Init");
++
++// Set once by Init, before the pipeline layout and the first shader are made.
++inline bool g_drawConstantsPushed = false;
++
++namespace DrawConstantsCode {
++
++// Vulkan promises only 128 bytes of push constants. Returns the bytes for the pipeline layout.
++inline uint32_t Init(const VkPhysicalDeviceLimits &limits) {
++	g_drawConstantsPushed = limits.maxPushConstantsSize >= sizeof(DrawConstants);
++	return g_drawConstantsPushed ? (uint32_t)sizeof(DrawConstants) : 0;
++}
++
++// The declarations of the vertex shader: the pushed block, and the uniform block with the same
++// names out of the way.
++inline std::string Declare(std::string *uniformBlock) {
++	for (const char *name : { "u_proj;", "u_view;", "u_world;", "u_uvscaleoffset;", "u_depthRange;", "u_matambientalpha;", "u_cullRangeMin;", "u_cullRangeMax;" })
++		uniformBlock->insert(uniformBlock->find(name), "ubo_");
++	return "layout (push_constant, std430) uniform drawVars {\n"
++		"  mat4 u_proj;\n  mat3x4 u_view;\n  mat3x4 u_world;\n  vec4 u_uvscaleoffset;\n  vec4 u_depthRange;\n"
++		"  vec4 u_matambientalpha;\n  vec4 u_cullRangeMin;\n  vec4 u_cullRangeMax;\n};\n";
++}
++
++}  // namespace DrawConstantsCode
++
++// What the vertex shader only reads from the push constants: no new uniform block for these.
++constexpr uint64_t DIRTY_ONLY_PUSHED = DIRTY_WORLDMATRIX | DIRTY_VIEWMATRIX | DIRTY_UVSCALEOFFSET | DIRTY_MATAMBIENTALPHA;
++constexpr uint64_t DIRTY_PUSHED = DIRTY_ONLY_PUSHED | DIRTY_PROJMATRIX | DIRTY_PROJTHROUGHMATRIX | DIRTY_DEPTHRANGE | DIRTY_CULLRANGE;
++
++// The render thread reads the constants after the draw was recorded: they stay at the same address
++// until the frame slot comes around again.
++class DrawConstantsArena {
++public:
++	void Reset() { used_ = 0; }
++	DrawConstants *Next() {
++		if (used_ == blocks_.size() * BLOCK)
++			blocks_.emplace_back(new DrawConstants[BLOCK]);
++		DrawConstants *p = &blocks_[used_ / BLOCK][used_ % BLOCK];
++		used_++;
++		return p;
++	}
++private:
++	static constexpr size_t BLOCK = 256;
++	std::vector<std::unique_ptr<DrawConstants[]>> blocks_;
++	size_t used_ = 0;
++};
+--- a/GPU/Vulkan/DrawEngineVulkan.cpp
++++ b/GPU/Vulkan/DrawEngineVulkan.cpp
+@@ -74,7 +74,8 @@ void DrawEngineVulkan::InitDeviceObjects() {
+ 	VkDevice device = vulkan->GetDevice();
+ 
+ 	VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+-	pipelineLayout_ = renderManager->CreatePipelineLayout(bindingTypes, ARRAY_SIZE(bindingTypes), draw_->GetDeviceCaps().geometryShaderSupported, "drawengine_layout");
++	pipelineLayout_ = renderManager->CreatePipelineLayout(bindingTypes, ARRAY_SIZE(bindingTypes), draw_->GetDeviceCaps().geometryShaderSupported, "drawengine_layout",
++		DrawConstantsCode::Init(vulkan->GetPhysicalDeviceProperties().properties.limits));
+ 
+ 	pushUBO_ = (VulkanPushPool *)draw_->GetNativeObject(Draw::NativeObject::PUSH_POOL);
+ 	pushVertex_ = new VulkanPushPool(vulkan, "pushVertex", 4 * 1024 * 1024, 256, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+@@ -160,6 +161,9 @@ void DrawEngineVulkan::BeginFrame() {
+ 
+ 	lastPipeline_ = nullptr;
+ 
++	drawConstantsLost_ = true;
++	drawConstants_[((VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT))->GetCurFrame()].Reset();
++
+ 	// These will be re-bound if needed, let's not let old bindings linger around too long.
+ 	boundDepal_ = VK_NULL_HANDLE;
+ 	boundSecondary_ = VK_NULL_HANDLE;
+@@ -206,6 +210,7 @@ void DrawEngineVulkan::Invalidate(InvalidationCallbackFlags flags) {
+ 		// Dirty everything that has dynamic state that will need re-recording.
+ 		gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_BLEND_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+ 		lastPipeline_ = nullptr;
++		drawConstantsLost_ = true;
+ 	}
+ }
+ 
+@@ -630,6 +635,16 @@ void DrawEngineVulkan::ResetAfterDraw() {
+ }
+ 
+ void DrawEngineVulkan::UpdateUBOs() {
++	if (g_drawConstantsPushed) {
++		if (drawConstantsLost_ || (dirtyUniforms_ & DIRTY_PUSHED)) {
++			auto *renderManager = (VulkanRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
++			DrawConstants *constants = drawConstants_[renderManager->GetVulkanContext()->GetCurFrame()].Next();
++			constants->Set(shaderManager_->BaseUniforms());
++			renderManager->PushConstants(VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(*constants), constants);
++			drawConstantsLost_ = false;
++		}
++		dirtyUniforms_ &= ~DIRTY_ONLY_PUSHED;
++	}
+ 	if ((dirtyUniforms_ & DIRTY_BASE_UNIFORMS) || baseBuf == VK_NULL_HANDLE) {
+ 		baseUBOOffset = shaderManager_->PushBaseBuffer(pushUBO_, &baseBuf);
+ 		dirtyUniforms_ &= ~DIRTY_BASE_UNIFORMS;
+--- a/GPU/Vulkan/DrawEngineVulkan.h
++++ b/GPU/Vulkan/DrawEngineVulkan.h
+@@ -41,6 +41,7 @@
+ #include "GPU/Common/IndexGenerator.h"
+ #include "GPU/Common/VertexDecoderCommon.h"
+ #include "GPU/Common/DrawEngineCommon.h"
++#include "GPU/Vulkan/DrawConstants.h"
+ #include "GPU/Common/GPUStateUtils.h"
+ #include "GPU/Vulkan/StateMappingVulkan.h"
+ #include "GPU/Vulkan/VulkanRenderManager.h"
+@@ -215,6 +216,8 @@ private:
+ 	VkBuffer baseBuf = VK_NULL_HANDLE;
+ 	VkBuffer lightBuf = VK_NULL_HANDLE;
+ 	VkBuffer boneBuf = VK_NULL_HANDLE;
++	bool drawConstantsLost_ = true;  // Lume: a new render pass starts without them
++	DrawConstantsArena drawConstants_[VulkanContext::MAX_INFLIGHT_FRAMES];
+ 	VkImageView imageView = VK_NULL_HANDLE;
+ 	VkSampler sampler = VK_NULL_HANDLE;
+ 
+--- a/GPU/Vulkan/ShaderManagerVulkan.h
++++ b/GPU/Vulkan/ShaderManagerVulkan.h
+@@ -148,6 +148,7 @@ public:
+ 	bool IsLightDirty() { return true; }
+ 	bool IsBoneDirty() { return true; }
+ 
++	const UB_VS_FS_Base &BaseUniforms() const { return uniforms_->ub_base; }
+ 	uint32_t PushBaseBuffer(VulkanPushPool *dest, VkBuffer *buf) const {
+ 		return dest->Push(&uniforms_->ub_base, sizeof(uniforms_->ub_base), uboAlignment_, buf);
+ 	}
