@@ -1,0 +1,25 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] neogeo: the copies inside the program ROM may overlap
+
+Several games of this driver put their program in order at the load with memcpy() from one part of
+the ROM to another that overlaps it: undefined in C. With the fortified headers of Alpine the
+compiler sees it and puts a trap in the place of the copy, so the game closed at the load
+(Trace/breakpoint trap) on both consoles. The current FBNeo uses memmove() there.
+
+The whole file takes memmove() and no line of a game changes: it only runs at the load.
+
+After an upgrade: drop it if d_neogeo.cpp has no memcpy() with Neo68KROMActive on both sides.
+
+--- a/src/burn/drv/neogeo/d_neogeo.cpp
++++ b/src/burn/drv/neogeo/d_neogeo.cpp
+@@ -3,6 +3,10 @@
+ #include "neogeo.h"
+ #include "bitswap.h"
+
++/* Lume: LUME-NEOGEO-OVERLAP: the copies inside the program ROM may overlap */
++#undef memcpy
++#define memcpy memmove
++
+ #if !defined ROM_VERIFY
+ 	// enable to match Neo Geo BIOS to MAME's (also affects dipswitches -- leaves only the MVS BIOS option)
+ 	// #define ROM_VERIFY
