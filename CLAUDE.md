@@ -69,6 +69,17 @@ O guardrail (`scripts/guardrail.py`, regras em `policy.toml`) aplica as decisõe
   os nós com o modelo de cada um e esperar a aprovação ou as trocas pedidas; a troca entra na
   tabela do `tasks.md`. Nenhum subagente é criado sem essa aprovação.
 
+## Uma sessão por assunto (regra do projeto, usuário, 2026-12-28)
+
+- **Sessão de change:** com várias changes ativas, cada assunto tem a sua sessão, com worktree em
+  `out/worktrees/<change>` e branch `wt/<change>`. Ela lê só os artefatos da change dela e o texto de
+  abertura, e entrega commits no branch dela mais o `tasks.md` atualizado.
+- **Sessão coordenadora:** a do checkout principal. Só ela faz merge, build da imagem e instalação, e
+  controla quem usa os consoles. As outras pedem a ela (`SendMessage`) ou ao usuário antes de usar um.
+- **O `tasks.md` é a parede:** o que um assunto precisa saber do outro fica escrito lá, não na conversa.
+- **Subagente** só para tarefa fechada: um assunto, pedido curto, relatório de até uma página.
+- **Assunto novo** que apareça numa sessão de change vai para a coordenadora, não é resolvido ali.
+
 ## Teste sem o console: perguntar pelo emulador x86 (regra do projeto)
 
 - Sempre que um teste ou uma prova precisar de um console (GA36 ou R36S) e ele não estiver no
