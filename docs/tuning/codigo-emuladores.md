@@ -135,6 +135,24 @@ pelo core novo abre e segue. O salvamento do próprio jogo é outro arquivo e n�
 **Não provado:** nenhum jogo de teste monta a lista aos poucos. A escolha entre os dois caminhos só tem o
 teste de unidade (`tests/unit/test_parallel_n64_patches.py`), com listas feitas à mão.
 
+### O que falta para 100% no R36S (2026-12-28, em andamento)
+
+Perfil da mesma cena no R36S, com os patches 0013 e 0014: core 28,9%, libgallium 22,7% (espalhado, sem um
+ponto quente), kernel 20,5%, código gerado pelo dynarec 20,4%, musl 3,6%, RetroArch 3,6%. Cada quadro
+custa uns 20,4 ms de CPU e 23,3 ms de relógio; o alvo é 16,7 ms.
+
+- **Menos chamadas GL repetidas não bastou.** Três mudanças no Glide64, fora da imagem, tiram quase todas as
+  chamadas de parâmetro de textura (de 548 para 0,3 por imagem) e poucas das outras (desenhos, de 132 para
+  127). No console, A,B,B,A: 20,25, 19,49, 19,77 e 20,13 ms; 70,1, 72,4, 70,7 e 71,3%. São uns 3% de CPU,
+  e o ganho de velocidade fica perto da variação entre as rodadas.
+- **Faltas de página:** 90.283 em 600 quadros, uns 150 por quadro; 80% na musl (quase tudo `memcpy`) e 20%
+  na libgallium. Nos números do kernel, faltas e mapeamentos somam 7,7% do tempo.
+- **A GPU ficou em 200 MHz em todas as leituras** (uma a cada 12 s; o teto é 520). Não está provado que ela
+  seja um limite. Um piso mais alto não foi testado: `gpu_min=480000000` já travou o console duas vezes
+  (`r36s.conf`).
+- **`mesa_glthread` não serve aqui:** depende de `map_unsynchronized_thread_safe`, que nenhum driver gallium
+  do Mesa 26.3.1 liga.
+
 **Lição da prova:** comparar o core novo com o da imagem não acha um defeito que os dois têm. Em jogo
 novo, olhar também a imagem.
 
