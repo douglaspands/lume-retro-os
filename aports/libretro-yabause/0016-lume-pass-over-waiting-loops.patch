@@ -1,0 +1,206 @@
+Lume: the recompiler passes over the turns of a waiting loop (saturn-emulator 5.2).
+
+A program waits for the screen or for the other processor by reading the same memory over and over,
+often for most of the time of one SH-2. When one turn of the loop leaves every register as it was
+and the loop writes nothing and calls nothing, the other turns of the slice are equal, because what
+it reads only changes between slices. One turn runs, the others only count their cycles, and the
+slice ends at the same instruction with the same count. A loop may also count its turns in a
+register, for a timeout or a delay: the count of all the turns goes there at once. The one trace of
+it is in the stack: an interrupt saves the registers the program no longer uses, and those may hold
+another old value.
+
+diff --git a/yabause/src/sh2_dynarec/sh2_dynarec.c b/yabause/src/sh2_dynarec/sh2_dynarec.c
+--- a/yabause/src/sh2_dynarec/sh2_dynarec.c
++++ b/yabause/src/sh2_dynarec/sh2_dynarec.c
+@@ -8384,6 +8384,162 @@
+   return cc+(int)context->cycles;
+ }
+ 
++// Waiting loops: a program that waits for the other processor or for the screen
++// reads the same memory over and over.  When one turn of such a loop leaves
++// every register as it was and the loop writes nothing, the next turns of this
++// slice are all the same (what it reads only changes between slices), and only
++// their cycles count.  A register may count the turns (add #n,Rn or dt Rn, for a
++// timeout or a delay) when the loop does nothing else with it.
++#define WAIT_LOOP_LENGTH 32 // instructions
++#define WAIT_LOOP_EXITS 6 // branches in a turn
++#define WAIT_LOOPS 64
++static u32 slice_end_pc[2];
++// The loops checked in this frame, by where a slice begins in them: checking one
++// takes longer than what it saves in a slice
++static struct { u32 start,first,last; void *ip; int waits; u16 adds,dts; } wait_loops[2][WAIT_LOOPS];
++
++// Code that is about to be overwritten must be translated again
++static int entry_expired(void *ip)
++{
++  return (((u32)ip-(u32)out)&((1<<TARGET_SIZE_2)-1))<4*MAX_OUTPUT_BLOCK_SIZE;
++}
++
++// The registers (bits 0-15) an instruction of such a loop reads or writes,
++// not counting add #n,Rn and dt Rn
++static u32 op_registers(u32 op)
++{
++  u32 n=1<<((op>>8)&0xF),m=1<<((op>>4)&0xF);
++  switch(op>>12) {
++    case 0: return n|m|1;
++    case 4: return (op&0xF)>=0xC?n|m:n;
++    case 7: case 9: case 0xD: case 0xE: return n;
++    case 8: return (op&0x900)==0x900?0:m|1; // branches have no register
++    case 0xA: return 0;
++    case 0xC: return 1;
++    default: return n|m;
++  }
++}
++
++// Whether the code from first to the branch back to it, which comes at last or
++// later, neither writes to memory nor calls anything.  adds and dts: the
++// registers that only count the turns
++static int loop_only_reads(SH2_struct *context, u32 first, u32 last, u16 *adds, u16 *dts)
++{
++  u32 pc,used=0,add=0,dt=0;
++  int closed=0; // 1: the instruction after the branch also belongs to the loop
++  // the branch that closes the loop, and with it where the loop begins
++  for(pc=last;pc<last+WAIT_LOOP_LENGTH*2;pc+=2) {
++    u32 op=((fetchfunc *)context->fetchlist)[(pc>>20)&0xFF](context,pc),target=pc+2;
++    if((op&0xF900)==0x8900) target=pc+4+(s32)(signed char)op*2; // bt, bf, bt/s, bf/s
++    else if((op>>12)==10) target=pc+4+(((s32)(op<<20))>>19); // bra
++    if(target<=first) {
++      first=target;
++      break;
++    }
++  }
++  for(pc=first;pc<first+WAIT_LOOP_LENGTH*2;pc+=2) {
++    u32 op=((fetchfunc *)context->fetchlist)[(pc>>20)&0xFF](context,pc);
++    u32 low=op&0xF,target=0,branch=0;
++    switch(op>>12) {
++      case 0: // mov to @(R0,Rn), mac.l; bsrf, braf, rts, sleep, rte
++        if((low>=4&&low<=6)||low==0xF||low==3||low==0xB) return 0;
++        break;
++      case 1: return 0; // mov.l to @(disp,Rn)
++      case 2: if(low<=6) return 0; // mov to @Rn, @-Rn
++        break;
++      case 4: // sts.l and stc.l to @-Rn; jsr, tas, jmp; mac.w
++        if(low==2||low==3||low==0xB||low==0xF) return 0;
++        break;
++      case 8:
++        if((op&0xE00)==0) return 0; // mov to @(disp,Rn)
++        if((op&0x900)==0x900) { // bt, bf, bt/s, bf/s
++          target=pc+4+(s32)(signed char)op*2;
++          branch=1;
++        }
++        break;
++      case 10: target=pc+4+(((s32)(op<<20))>>19); // bra
++        branch=1;
++        break;
++      case 11: return 0; // bsr
++      case 12: // mov to @(disp,GBR), trapa; and.b, xor.b, or.b
++        if((op&0xF00)<=0x300||(op&0xF00)>=0xD00) return 0;
++        break;
++      case 15: return 0;
++    }
++    if(closed&&branch) return 0;
++    if((op>>12)==7) add|=op_registers(op);
++    else if((op&0xF0FF)==0x4010) {
++      used|=dt&op_registers(op); // twice in a turn
++      dt|=op_registers(op);
++    }
++    else used|=op_registers(op);
++    if(!closed&&target==first&&pc>=last) {
++      if((op>>12)==8&&!(op&0x400)) closed=2; // no delay slot
++      else {
++        closed=1;
++        continue;
++      }
++    }
++    if(closed) {
++      *adds=add&~(dt|used);
++      *dts=dt&~(add|used);
++      return 1;
++    }
++  }
++  return 0;
++}
++
++// Runs one turn of the loop at *pc and passes over the turns that would be equal.
++// The count that comes back is negative when there is more to run.
++static int pass_waiting(SH2_struct *context, int *reg, int *pc, void **ip, int cc)
++{
++  u32 before[22],changed=0,counted=0;
++  u32 start=*pc,first=start,last=start;
++  void *entry=*ip;
++  u32 turns;
++  int i,turn=0,known;
++  typeof(&wait_loops[0][0]) loop=&wait_loops[context==SSH2][(start>>1)%WAIT_LOOPS];
++  known=loop->start==start&&loop->ip==entry&&entry;
++  if(known&&!loop->waits) return cc;
++  for(i=0;i<22;i++) before[i]=reg[i];
++  for(i=0;i<WAIT_LOOP_EXITS;i++) {
++    if(!*ip||entry_expired(*ip)) return cc+turn;
++    turn+=sh2_dynarec_run(-1,*ip)+1; // to the next branch
++    if(cc+turn>=0) return cc+turn;
++    if(*pc==start) break;
++    if((u32)*pc<first) first=*pc;
++    if((u32)*pc>last) last=*pc;
++    if(last-first>=WAIT_LOOP_LENGTH*2) return cc+turn;
++  }
++  if(i==WAIT_LOOP_EXITS) return cc+turn;
++  for(i=16;i<22;i++) changed|=before[i]^reg[i];
++  if(changed) return cc+turn;
++  for(i=0;i<16;i++) {
++    before[i]=reg[i]-before[i]; // from here on, what a turn adds
++    if(before[i]) counted|=1<<i;
++  }
++  if(known&&(counted&~(loop->adds|loop->dts))) return cc+turn;
++  if(!known||first<loop->first||last>loop->last) {
++    loop->start=start;
++    loop->first=first;
++    loop->last=last;
++    loop->ip=entry;
++    loop->adds=loop->dts=0;
++    loop->waits=loop_only_reads(context,first,last,&loop->adds,&loop->dts);
++  }
++  cc+=turn;
++  if(!loop->waits||(counted&~(loop->adds|loop->dts))) return cc;
++  turns=(-cc-1)/turn;
++  if(counted) {
++    // a dt that gets to zero ends the loop: that turn is not one of these
++    for(i=0;i<16;i++)
++      if(((counted&loop->dts)>>i)&1&&turns>(u32)reg[i]-1) turns=(u32)reg[i]-1;
++    for(i=0;i<16;i++)
++      if((counted>>i)&1) reg[i]+=before[i]*turns;
++  }
++  return cc+(int)turns*turn;
++}
++
+ void FASTCALL SH2DynarecExec(SH2_struct *context, u32 cycles) {
+   int is_slave=(context==SSH2);
+   int *reg=is_slave?slave_reg:master_reg;
+@@ -8394,10 +8550,9 @@
+   current_sh2=context;
+   if(context->NumberOfInterrupts!=0) handle_interrupts(context,reg,pc,ip);
+ 
++  if((u32)*pc==slice_end_pc[is_slave]&&cc<-1) cc=pass_waiting(context,reg,pc,ip,cc);
+   while(cc<0) {
+-    // Code that is about to be overwritten must be translated again
+-    if(*ip&&(((u32)*ip-(u32)out)&((1<<TARGET_SIZE_2)-1))<4*MAX_OUTPUT_BLOCK_SIZE)
+-      *ip=0;
++    if(*ip&&entry_expired(*ip)) *ip=0;
+     if(!*ip) {
+       if(!can_translate(*pc)) {
+         cc=interpret(context,cc);
+@@ -8411,6 +8566,7 @@
+     }
+     cc=sh2_dynarec_run(cc,*ip);
+   }
++  slice_end_pc[is_slave]=*pc;
+   context->cycles=cc+cycles;
+ }
+ 
+@@ -8422,6 +8578,7 @@
+   u32 bits,page;
+   slot=(slot+1)&0x3f;
+   invalidate_count=0;
++  memset(wait_loops,0,sizeof(wait_loops)); // the code may change
+   bits=((u32 *)restore_candidate)[slot];
+   ((u32 *)restore_candidate)[slot]=0;
+   for(page=slot<<5;bits;page++,bits>>=1)

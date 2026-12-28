@@ -1,0 +1,62 @@
+Lume: the registers of each line follow what the game wrote in the VBlank (saturn-emulator 5.2).
+
+The picture of a field is composed at its start, from the registers as they are and from those
+recorded at each line of the field before. A game that keeps two backgrounds and shows them in
+turn had, in the field of the change, the new one off by the old lines and the old one off by the
+new registers: a black field at every change, a strong flicker. A register that had one value in
+all the lines of the last field now takes the current one; one the game writes line by line stays
+as it was recorded.
+
+diff --git a/yabause/src/vidsoft.c b/yabause/src/vidsoft.c
+--- a/yabause/src/vidsoft.c
++++ b/yabause/src/vidsoft.c
+@@ -4188,9 +4188,49 @@
+       IsSpriteWindowEnabled(regs->WCTLD));
+ }
+ 
++/* The picture is made at the start of a field, from the registers as they are now and from those of
++   each line of the field before. A register the game wrote in the VBlank between them had two
++   values: a game that shows one background and then the other had both off in the field of the
++   change. A register that kept one value for the whole picture takes the new one; one written
++   line by line stays as it was recorded. */
++static void VidsoftLinesFollowVBlank(void)
++{
++   const int words = sizeof(Vdp2) / sizeof(u16);
++   const u16 *now = (const u16 *)Vdp2Regs;
++   const u16 *first = (const u16 *)Vdp2Lines;
++   u8 varies[sizeof(Vdp2) / sizeof(u16)];
++   int height = yabsys.VBlankLineCount - 1;
++   int line, i, any = 0;
++
++   if (height > 256)
++      height = 256;
++   memset(varies, 0, sizeof(varies));
++   for (line = 1; line < height; line++)
++   {
++      const u16 *r = (const u16 *)(Vdp2Lines + line);
++      if (memcmp(r, first, sizeof(Vdp2)) == 0)
++         continue;
++      any = 1;
++      for (i = 0; i < words; i++)
++         varies[i] |= r[i] != first[i];
++   }
++   if (!any)
++   {
++      if (memcmp(now, first, sizeof(Vdp2)) != 0)
++         for (line = 0; line < height; line++)
++            memcpy(Vdp2Lines + line, now, sizeof(Vdp2));
++      return;
++   }
++   for (i = 0; i < words; i++)
++      if (!varies[i] && now[i] != first[i])
++         for (line = 0; line < height; line++)
++            ((u16 *)(Vdp2Lines + line))[i] = now[i];
++}
++
+ //everything the jobs read, as it is now
+ static void VidsoftTakeFrame(void)
+ {
++   VidsoftLinesFollowVBlank();
+    if (vdp2_workers)
+    {
+       memcpy(vdp2_copy.lines, Vdp2Lines, sizeof(Vdp2) * 270);

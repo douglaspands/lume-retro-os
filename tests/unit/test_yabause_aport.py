@@ -24,7 +24,11 @@ PATCHES = ["0001-lume-sh2-dynarec-arm.patch", "0002-lume-libchdr.patch",
            "0005-lume-saved-states.patch", "0006-lume-50hz-discs.patch",
            "0007-lume-cd-audio.patch", "0008-lume-refuse-bad-disc.patch",
            "0009-lume-frame-skipping-by-default.patch", "0010-lume-buttons-by-position.patch",
-           "0011-lume-draw-at-the-frame-change.patch", "0012-lume-fast-lines.patch"]
+           "0011-lume-draw-at-the-frame-change.patch", "0012-lume-fast-lines.patch",
+           "0013-lume-skipped-frames-keep-the-vdp1.patch",
+           "0014-lume-line-registers-of-the-new-field.patch",
+           "0015-lume-copy-only-written-video-ram.patch",
+           "0016-lume-pass-over-waiting-loops.patch"]
 TOOLS = REPO_ROOT / "tests/yabause"
 
 

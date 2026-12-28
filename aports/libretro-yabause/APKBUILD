@@ -13,6 +13,10 @@
 #   0009, 0010 frame skipping and buttons
 #   0011 the VDP1 draws its list at the frame change, not at every field
 #   0012 the VDP1's lines without a call for every point
+#   0013 a skipped frame loses only the VDP2
+#   0014 no black field when a game changes backgrounds
+#   0015 the threads' copies take only the written pages
+#   0016 loops that only wait are passed over
 pkgname=libretro-yabause
 pkgver=0_git20261228
 pkgrel=1
@@ -36,6 +40,10 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/yabause/archive/$_
 	0010-lume-buttons-by-position.patch
 	0011-lume-draw-at-the-frame-change.patch
 	0012-lume-fast-lines.patch
+	0013-lume-skipped-frames-keep-the-vdp1.patch
+	0014-lume-line-registers-of-the-new-field.patch
+	0015-lume-copy-only-written-video-ram.patch
+	0016-lume-pass-over-waiting-loops.patch
 	"
 builddir="$srcdir/yabause-$_commit"
 options="!check" # tests/yabause in the project
@@ -77,4 +85,8 @@ f79d394007065ec9ac00a6343b28f2e7bff8d87bbebbedf9d574807fd217058207d63d4c3145a95c
 f1c4a8fac5f21df9090d6c39c52b77a1c3518ef8586aeac824e44b19ebef0ff8ce8fb4c6a06dd38bb3a0da62e9b9f3900693cbb13841e0857469d46a5f7061d4  0010-lume-buttons-by-position.patch
 0c8154c97befe207018bfcfd6d40021df8f1f22b8145071cf5e27c51dafa44540a9a4efda3dfac2f3e01ce6dd61311d4453f0c6530b6e83947d696dd76ded1b1  0011-lume-draw-at-the-frame-change.patch
 b2bccaf2819bf0358d18e39414c742fd3a986585dc59d608e62b3b26aaa870c978152436bfa760784721ac5908651edc715a2718f4e72048e5fc43bcedec53f5  0012-lume-fast-lines.patch
+2c01a9b82db8bec996ea64559bb017af6c6d723c7e759cf8ddaa0728f18219eacaf98c73511a681264d23a26157ffdf45f12bcc6d5449a3d62e5a6a0ac31881c  0013-lume-skipped-frames-keep-the-vdp1.patch
+755434fc741f213ebd7fb1114bab36cf2e9d8bc222000ef6b47ec0ec44b9d53f08b6e696dcd7b1d9a34d222ab27b9e08308dc18aaeebf6d349121765e7676e2f  0014-lume-line-registers-of-the-new-field.patch
+778e6308f80f7501700e1b110665e861b4cb9494531687b4f4f074e675e0f3b4671fdc1da633797509e1caad207b99db03926905f45e1f99fd0d697967fc0d67  0015-lume-copy-only-written-video-ram.patch
+877d362207f9e4f77c886c3601eabfee91a63db8842060d1816f73f27822d9a7db616588937336664615ed49964934a0b62c4753c73040185b9438e7bddb69c7  0016-lume-pass-over-waiting-loops.patch
 "
