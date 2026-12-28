@@ -182,3 +182,73 @@ Regras da mistura:
 Entra como sistema novo: cartões antigos ganham a pasta no próximo início, e nada dos outros sistemas muda.
 Para voltar atrás, tirar o sistema do catálogo e o pacote da imagem; os saves ficam no cartão. O sistema só
 aparece num console depois de passar na prova dele.
+
+## Achados da 2.1
+
+Aport `aports/libretro-yabause/`, só `armv7`. Tudo abaixo foi provado no PC, com o core armv7 sob a QEMU.
+A velocidade no console e a saída de som real são da 2.2.
+
+**Base: `libretro/yabause` no commit `80f30ebb` (GPL-2.0 ou posterior).** Outras lidas e recusadas:
+| Projeto | Motivo |
+|---|---|
+| `yabasanshiro` e `yabasanshiro-pirry` | os dois chips de vídeo exigem OpenGL ES 3; o `lima` só tem o 2 |
+| Kronos | desenho por OpenGL 4.3 de computador |
+| Beetle Saturn | preciso, mas sem recompilador: pesado demais para o Cortex-A7 |
+| Ymir | GPLv3 e C++ de computador; serviu só de referência |
+
+Peças de fora: `libchdr` 0.3.0 (BSD, com zstd, LZMA e dr_flac) no lugar da cópia antiga. O resto são
+patches nossos sobre a base.
+
+**Recompilador (patch 0001).** O do Ari64 para ARM de 32 bits estava no código, mas morto: não era registrado
+no core libretro, não compilava com o GCC de hoje, o assembly não entrava na biblioteca e chamava a memória com
+assinaturas antigas. Voltou a funcionar sem relocação em código (a musl recusa) e é o padrão. O que ele não
+traduz (código fora da RAM e da BIOS, instrução desconhecida) vai para o interpretador.
+- Para achar erros, `tests/yabause/make_disc.py` gera discos livres com código aleatório nas duas CPUs, e o
+  teste compara registradores, MACH, MACL, SR e memória de cada bloco com o interpretador. No começo, 24 de 24
+  discos davam diferença; no fim, as últimas 99 sementes dão igual.
+- Os erros eram do código original: `XTRCT Rn,Rn`; `LDC` e `RTE` com bits do SR que não existem; `DIV1` com
+  divisor negativo; `TAS.B`, `AND.B`, `XOR.B` e `OR.B` sem o endereço; registrador perdido ou relido velho ao
+  mudar de lugar; T, MACH e MACL dados como livres cedo demais, também no delay slot e no fim do bloco;
+  constante que não ia para o registrador no `CMP/EQ` e no `TST` imediatos. `NEGC`, `ADDV` e `SUBV` faltavam.
+
+**Threads (patches 0003 e 0004).** Com quatro núcleos:
+| Thread | Trabalho |
+|---|---|
+| a do RetroArch | os dois SH-2, SCU e seu DSP, SMPC, bloco do CD e a leitura do CHD |
+| `sat-vdp1-0` | desenho dos sprites e polígonos (VDP1) |
+| `sat-vdp2-0`, `sat-vdp2-1` | camadas de fundo e composição do quadro (VDP2), em faixas de 32 linhas |
+| `sat-sound` | 68000 e SCSP |
+
+As threads da base liam registradores e memória que o jogo mudava, e a imagem dependia da sorte. Agora cada
+trabalho leva uma cópia do que lê, e a emulação espera onde o jogo veria o resultado.
+**As threads não mudam o resultado:** imagem, som e RAM são iguais em todos os quadros, com e sem elas.
+
+**Recompilador contra interpretador:** nos discos livres, em 3.000 quadros, imagem, som e RAM são iguais em todos
+(`tests/yabause/run_tests.sh`). Em programas grandes, que não esperam só pelo quadro, há diferença de tempo:
+- O interpretador pula laços de espera, e o recompilador não. É a causa da primeira diferença achada; sem o
+  pulo, os quadros com imagem diferente caem de 483 para 15 em 2.500.
+- O interpretador para na instrução em que acaba a fatia de tempo, e o recompilador, no fim do bloco. No fim do
+  quadro, um pode estar um passo à frente num laço de cópia: diferem o contador e o byte que está sendo escrito.
+- Nos dois casos a RAM volta a ficar igual poucos quadros depois, o que um erro de conta não faria. Uma
+  animação pode sair um ou mais quadros antes ou depois.
+
+**Erros da base que não eram do recompilador:**
+- Disco de região de 50 Hz rodava em tempo de 60 Hz e era anunciado como 50: jogo lento e som fora do tom
+  (patch 0006).
+- As faixas de áudio do CD só tocavam com um filtro ligado ao leitor e espaço no buffer: o programa que
+  desliga o filtro antes da música ficava mudo (patch 0007).
+- Disco ausente ou estragado virava um leitor vazio, e o jogador caía no menu da BIOS. Agora o core recusa a
+  abertura e diz o motivo no log (patch 0008).
+- O save state não guardava o 68000, os buffers do CD, o watchdog e as duas telas do VDP1 (patch 0005).
+
+**Opções do core:** `yabause_sh2_core` (`dynarec`; `interpreter` para comparar), `yabause_numthreads` (1 a 4;
+padrão 4) e `yabause_sound_thread` (`enabled`; `disabled`). A BIOS vem da pasta `system`
+(`saturn_bios.bin`, `sega_101.bin` ou `mpr-17933.bin`); sem nenhuma, vale a embutida.
+
+**Limites conhecidos:**
+- O recompilador não pula os laços de espera, como o interpretador faz. Pular é o primeiro ganho a medir na D9.
+- Código escrito por um espelho da RAM (0x06100000 em diante) não invalida o já traduzido. Não vimos programa
+  que faça isso.
+- `.cue` com um `.bin` só e três faixas ou mais soma os tempos errado (erro da base). O formato do projeto é o
+  `.chd`, que está certo.
+- O `mesh` sai em grade, como na base: é a tarefa 4.2.
