@@ -4,6 +4,7 @@ import pytest
 
 from lume_tool import catalog, pkglists
 from lume_tool.paths import REPO_ROOT
+from lume_tool.targets import get_target
 
 CAT = catalog.load()
 
@@ -15,7 +16,10 @@ def test_catalog_is_valid():
 def test_every_core_has_package_in_common_list():
     common = set(pkglists.common_packages())
     missing = catalog.referenced_packages(CAT) - common
-    assert missing == set(), f"cores without a package in packages.txt: {missing}"
+    # the Saturn has one emulator per console (saturn-emulator D1): each in its own image
+    assert missing == {"libretro-yabause"}, f"cores without a package in packages.txt: {missing}"
+    assert "libretro-yabause" in pkglists.hw_packages(get_target("ga36"))
+    assert "yabasanshiro-standalone" in pkglists.hw_packages(get_target("r36s"))
 
 
 def test_systems_match_design_table():
@@ -227,6 +231,8 @@ def test_systems_match_design_table():
 PER_CONSOLE_CORES: dict = {
     # 2026-12-02 (psp-n64-portmaster) the R36S took mupen64plus_next for the N64; 2026-12-03 it
     # went back to parallel_n64, faster on the R36S too (the user)
+    # saturn-emulator D1 to D3: the R36S plays it outside RetroArch (runner saturn)
+    "saturn": {"armv7": "yabause"},
 }
 
 
@@ -360,8 +366,9 @@ def test_emulators_derived_from_core_fields():
     for s in CAT["systems"]:
         for arch in ("x86_64", "aarch64", "armv7"):
             emus = catalog.emulators(s, arch)
-            if s["id"] == "saturn":    # offered on no console yet (saturn-emulator 3.1)
-                assert emus == []
+            if s["id"] == "saturn":    # one emulator per console, none in the vm
+                assert emus == {"armv7": [{"runner": "retroarch", "core": "yabause"}],
+                                "aarch64": [{"runner": "saturn"}]}.get(arch, [])
                 continue
             assert emus, s["id"]
             if s["core"] is not None:
@@ -373,7 +380,7 @@ def test_emulators_derived_from_core_fields():
 
 def test_image_runners_are_valid():
     runners = catalog.load_runners()
-    assert set(runners) == {"retroarch", "love", "sh", "port", "ppsspp"}
+    assert set(runners) == {"retroarch", "love", "sh", "port", "ppsspp", "saturn"}
     for r in runners.values():
         assert catalog.validate_runner(r) == [], r["id"]
     assert runners["retroarch"]["kind"] == "libretro"
@@ -405,6 +412,13 @@ def test_image_runners_are_valid():
     assert runners["ppsspp"]["exec"] == ["/usr/libexec/lume/ppsspp-run", "{rom}"]
     ppsspp_run = REPO_ROOT / "aports/lume-games/files/usr/libexec/lume/ppsspp-run"
     assert ppsspp_run.is_file() and ppsspp_run.stat().st_mode & 0o111
+    # the Saturn of the R36S (saturn-emulator D7) takes the same keys
+    saturn = runners["saturn"]
+    assert (saturn["kind"], saturn["quit"], saturn["timeout"]) == ("native", "sigterm", 10)
+    assert saturn["actions"] == runners["ppsspp"]["actions"] and "overlay" not in saturn
+    assert saturn["exec"] == ["/usr/libexec/lume/saturn-run", "{rom}"]
+    saturn_run = REPO_ROOT / "aports/lume-games/files/usr/libexec/lume/saturn-run"
+    assert saturn_run.is_file() and saturn_run.stat().st_mode & 0o111
 
 
 def test_validator_refuses_missing_runner():
@@ -606,41 +620,42 @@ def test_x_and_y_are_the_turbo_where_the_pad_has_two_buttons():
     assert any(e.startswith("msx:") and "turbo_xy" in e for e in catalog.validate(cat))
 
 
-# saturn-emulator 3.1: the runner of the R36S (task 3.4) and the core of the GA36 (task 2.1) do
-# not exist yet, so the tests turn the system on with stand-ins
-FAKE_RUNNER = {"id": "saturn", "kind": "native", "exec": ["/usr/libexec/lume/saturn-run", "{rom}"],
-               "quit": "sigterm", "timeout": 5}
-
-
 def saturn_of(cat: dict) -> dict:
     return next(s for s in cat["systems"] if s["id"] == "saturn")
+
+
+def hidden_saturn() -> dict:
+    """The catalog with the Saturn as it was before its emulators: offered on no console."""
+    cat = copy.deepcopy(CAT)
+    saturn_of(cat).update(core_by_arch={}, emulators_by_arch={})
+    return cat
 
 
 def shown_on(system: dict) -> set[str]:
     return {a for a in ("x86_64", "aarch64", "armv7") if catalog.offered(system, a)}
 
 
-def test_saturn_is_in_the_catalog_and_hidden_on_every_console():
+def test_saturn_is_offered_on_both_consoles():
     s = saturn_of(CAT)
     assert (s["name"], s["abbr"], s["screen_aspect"]) == ("Sega Saturn", "SAT", "4:3")
     assert s["extensions"] == ["chd", "cue", "ccd", "mds", "m3u"]
     assert s["bios"] == []    # the choice of the BIOS is task 3.2
-    assert shown_on(s) == set()
-    # it is the only system no console offers
-    assert [x["id"] for x in CAT["systems"] if not shown_on(x)] == ["saturn"]
+    assert shown_on(s) == {"aarch64", "armv7"}
+    # every system is offered somewhere, and one without emulators would be hidden, not an error
+    assert [x["id"] for x in CAT["systems"] if not shown_on(x)] == []
+    assert catalog.validate(hidden_saturn()) == [] and not shown_on(saturn_of(hidden_saturn()))
 
 
 def test_a_system_turned_on_for_the_r36s_only():
-    cat = copy.deepcopy(CAT)
+    cat = hidden_saturn()
     saturn_of(cat)["emulators_by_arch"] = {"aarch64": [{"runner": "saturn"}]}
-    runners = catalog.load_runners() | {"saturn": FAKE_RUNNER}
-    assert catalog.validate(cat, runners) == []
+    assert catalog.validate(cat) == []
     assert shown_on(saturn_of(cat)) == {"aarch64"}
     assert catalog.emulators(saturn_of(cat), "aarch64") == [{"runner": "saturn"}]
 
 
 def test_a_system_turned_on_for_the_ga36_only_and_then_both():
-    cat = copy.deepcopy(CAT)
+    cat = hidden_saturn()
     cat["cores"]["standin"] = {"package": "libretro-standin", "file": "standin_libretro.so"}
     s = saturn_of(cat)
     s["core_by_arch"] = {"armv7": "standin"}
@@ -650,7 +665,7 @@ def test_a_system_turned_on_for_the_ga36_only_and_then_both():
     assert "libretro-standin" in catalog.referenced_packages(cat)
     # both approved: one emulator on each console
     s["emulators_by_arch"] = {"aarch64": [{"runner": "saturn"}]}
-    assert catalog.validate(cat, catalog.load_runners() | {"saturn": FAKE_RUNNER}) == []
+    assert catalog.validate(cat) == []
     for arch in ("aarch64", "armv7"):
         assert len(catalog.emulators(s, arch)) == 1, arch
 
@@ -659,14 +674,14 @@ def test_validator_checks_the_emulators_by_arch():
     for bad, why in (({"mips": [{"runner": "love"}]}, "emulators_by_arch"),
                      ([{"runner": "love"}], "emulators_by_arch"),
                      ({"aarch64": []}, "with none"),
-                     ({"aarch64": [{"runner": "saturn"}]}, "not installed"),
+                     ({"aarch64": [{"runner": "nope"}]}, "not installed"),
                      ({"aarch64": [{"runner": "retroarch"}]}, "core/alt_cores")):
-        cat = copy.deepcopy(CAT)
+        cat = hidden_saturn()
         saturn_of(cat)["emulators_by_arch"] = bad
         errs = catalog.validate(cat)
         assert any(e.startswith("saturn:") and why in e for e in errs), (bad, errs)
     # without the mark, a system with no emulator is still a mistake
-    cat = copy.deepcopy(CAT)
+    cat = hidden_saturn()
     del saturn_of(cat)["emulators_by_arch"]
     assert any(e.startswith("saturn:") and "needs emulators" in e for e in catalog.validate(cat))
 

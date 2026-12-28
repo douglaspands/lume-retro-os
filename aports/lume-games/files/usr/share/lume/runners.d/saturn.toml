@@ -1,0 +1,18 @@
+# Saturn on the R36S (saturn-emulator D7): Yaba Sanshiro (yabasanshiro-standalone), through
+# saturn-run (the saves on the card, the BIOS, the buttons, the ArkOS pad persona). SDL2 turns
+# SIGTERM into a quit event, and the program writes the saves before it ends. Fn+B opens and
+# closes its menu: lume-input taps Escape on its "Lume Keys" keyboard. The GA36 plays the Saturn
+# with a RetroArch core.
+[runner]
+id = "saturn"
+kind = "native"
+exec = ["/usr/libexec/lume/saturn-run", "{rom}"]
+quit = "sigterm"
+timeout = 10
+
+[runner.actions]
+app_menu = "key:KEY_ESC"
+# the system's save state slots, as with PPSSPP: lume-run writes the slot (LUME_STATE_SLOT) and
+# taps F2 or F4 on "Lume Keys" (yabasanshiro-standalone, 0007-lume-state-slots.patch)
+save_state = "key:KEY_F2"
+load_state = "key:KEY_F4"

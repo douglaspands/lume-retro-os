@@ -22,7 +22,8 @@ LIBCHDR = "0.3.0"
 PATCHES = ["0001-lume-sh2-dynarec-arm.patch", "0002-lume-libchdr.patch",
            "0003-lume-video-threads.patch", "0004-lume-sound-thread.patch",
            "0005-lume-saved-states.patch", "0006-lume-50hz-discs.patch",
-           "0007-lume-cd-audio.patch", "0008-lume-refuse-bad-disc.patch"]
+           "0007-lume-cd-audio.patch", "0008-lume-refuse-bad-disc.patch",
+           "0009-lume-frame-skipping-by-default.patch"]
 TOOLS = REPO_ROOT / "tests/yabause"
 
 
@@ -98,3 +99,12 @@ def test_the_test_disc_is_the_same_for_the_same_seed(tmp_path):
     one = make("a.iso", "--seed", "3")
     assert one == make("b.iso", "--seed", "3") != make("c.iso", "--seed", "4")
     assert one.startswith(b"SEGA SEGASATURN ")
+
+
+def test_frame_skipping_is_on_by_default():
+    # D4: the GA36 keeps the speed of the game and drops only drawing
+    lines = (APORT / PATCHES[8]).read_text().splitlines()
+    assert '-      "disabled"' in lines and '+      "enabled"' in lines
+    # the first option of the table is yabause_frameskip: the next one starts right after it
+    at = lines.index('+      "enabled"')
+    assert lines[at + 1:at + 4] == ["    },", "    {", '       "yabause_force_hle_bios",']

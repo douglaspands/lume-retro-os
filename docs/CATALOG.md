@@ -215,19 +215,24 @@ direcional, e X ou Start o aperta. O bichinho é gravado sozinho e, ao abrir, vi
 `tama_keep_time`: `enabled` ou `disabled`).
 
 **Sega Saturn** (`saturn-emulator`; pedido do usuário, 2026-12-27): sistema `saturn` ("Sega Saturn",
-`SAT`, `4:3`), `.chd`, `.cue`, `.ccd`, `.mds` e `.m3u`, com o `.chd` como formato preferido. **Ainda
-oculto nos dois consoles:** não há emulador no catálogo, e cada console só o mostra depois da prova
-dele. Jogos de vários discos usam um `.m3u`; os discos numa subpasta que começa com ponto não entram
-na lista. Nenhuma BIOS no catálogo: a escolha por jogo é a tarefa 3.2.
+`SAT`, `4:3`), `.chd`, `.cue`, `.ccd`, `.mds` e `.m3u`, com o `.chd` como formato preferido. Jogos de
+vários discos usam um `.m3u`; os discos numa subpasta que começa com ponto não entram na lista.
 
-Para mostrar o sistema num console, no `systems.json`:
-
-| Console | Edição na entrada `saturn` | Também |
+| | R36S | GA36 |
 |---|---|---|
-| R36S | `"emulators_by_arch": {"aarch64": [{"runner": "saturn"}]}` | o `runners.d/saturn.toml` (tarefa 3.4) e o pacote em `board/r36s/hw-packages.txt` |
-| GA36 | `"core_by_arch": {"armv7": "<core>"}` | o `<core>` em `cores` e o pacote dele em `board/ga36/hw-packages.txt` |
+| Emulador | Yaba Sanshiro, fora do RetroArch (`yabasanshiro-standalone`, runner `saturn`) | core `yabause` (`libretro-yabause`) |
+| No catálogo | `"emulators_by_arch": {"aarch64": [{"runner": "saturn"}]}` | `"core_by_arch": {"armv7": "yabause"}` |
+| Pacote | `board/r36s/hw-packages.txt` | `board/ga36/hw-packages.txt` |
+| Pulo de desenho | desligado | ligado de fábrica (`yabause_frameskip`): só o desenho é pulado, o jogo e o som seguem |
+| Saves | `saves/saturn/.yabasanshiro/backup.bin`, um arquivo para todos os jogos | `saves/`, do RetroArch |
+| Fn+B | menu do emulador | menu do RetroArch |
 
-O nome do runner e o do core são os que as tarefas 3.4 e 2.1 derem. O `LEIA-ME.txt` muda sozinho.
+- **BIOS:** a original é opcional, em `bios/` (`saturn_bios.bin`, `sega_101.bin` ou `mpr-17933.bin`, nesta
+  ordem). Sem ela, os dois usam a BIOS livre embutida. A escolha por jogo é a tarefa 3.2.
+- **Botões no R36S, por posição:** A, B e C do Saturn são esquerda, baixo e direita; X, Y e Z são L1, cima
+  e R1; L e R são L2 e R2. O `saturn-run` refaz o mapa a cada abertura, a partir de
+  `factory/saturn/es_input.cfg`: um mapa trocado no menu do emulador vale até o jogo fechar.
+- **Save state no R36S:** os slots do sistema (Fn+R1, Fn+L1 e o menu Lume), como no PSP.
 
 **Persistência da TV** (pedido do usuário, 2026-12-26; `0008-lume-tv-persistence.patch`): no MSX e no
 ColecoVision, cada imagem é metade do quadro anterior, como no fósforo da TV de tubo. Os jogos revezavam

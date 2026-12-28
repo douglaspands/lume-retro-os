@@ -1,0 +1,92 @@
+Lume Retro OS: the save state slots of the system (saturn-emulator D7).
+
+As with PPSSPP: the launcher owns the slot. The program writes where the states and their pictures
+of this game are to LUME_STATE_INFO, and F2 (save) and F4 (load) take the slot from
+LUME_STATE_SLOT. They go the way of the emulator's own menu, which stops the video thread and
+takes the picture, without showing it. A state is written next to the old one and takes its place
+only when it is whole.
+
+diff --git a/yabause/src/retro_arena/main.cpp b/yabause/src/retro_arena/main.cpp
+index 3036f2d..6cef752 100644
+--- a/yabause/src/retro_arena/main.cpp
++++ b/yabause/src/retro_arena/main.cpp
+@@ -480,6 +480,36 @@ int yabauseinit()
+   return 0;
+ }
+ 
++/* Lume Retro OS: the save state slots of the system (saturn-emulator D7), as with PPSSPP. The
++   launcher owns the slot: it reads where this game's states are from LUME_STATE_INFO, written
++   here once the game is open, and writes the slot in LUME_STATE_SLOT before it presses F2 (save)
++   or F4 (load). Without the variables the keys use slot 0. */
++static const int LUME_SLOTS = 10;
++
++static void lumeWriteStateInfo(){
++  const char *info = getenv("LUME_STATE_INFO");
++  if( info == NULL || info[0] == 0 || cdip == NULL ) return;
++  std::string tmp = std::string(info) + ".tmp";
++  FILE *f = fopen(tmp.c_str(), "w");
++  if( f == NULL ) return;
++  fprintf(f, "state=%s/%s_{slot}.yss\n", s_savepath, cdip->itemnum);
++  fprintf(f, "picture=%s/%s_{slot}.png\n", s_savepath, cdip->itemnum);
++  fprintf(f, "slots=%d\n", LUME_SLOTS);
++  fclose(f);
++  rename(tmp.c_str(), info);
++}
++
++static int lumeStateSlot(){
++  int slot = 0;
++  const char *path = getenv("LUME_STATE_SLOT");
++  FILE *f = (path != NULL && path[0] != 0) ? fopen(path, "r") : NULL;
++  if( f != NULL ){
++    if( fscanf(f, "%d", &slot) != 1 || slot < 0 || slot >= LUME_SLOTS ) slot = 0;
++    fclose(f);
++  }
++  return slot;
++}
++
+ int main(int argc, char** argv)
+ {
+   inputmng = InputManager::getInstance();
+@@ -740,6 +770,7 @@ int main(int argc, char** argv)
+   menu->setLoadStateEventCode(evLoadState);
+ 
+   std::string tmpfilename = home_dir + "tmp.png";
++  lumeWriteStateInfo();
+ 
+   //struct sched_param thread_param;
+   //thread_param.sched_priority = 15; //sched_get_priority_max(SCHED_FIFO);
+@@ -769,6 +800,21 @@ int main(int argc, char** argv)
+         GlCleanShutdown();
+         return 0;
+       }
++      else if( e.type == SDL_KEYDOWN && !menu_show &&
++               (e.key.keysym.sym == SDLK_F2 || e.key.keysym.sym == SDLK_F4) ){
++        /* the way of the menu: opening it stops the video thread and takes the picture,
++           and the save or load closes it. Both are handled before anything is drawn. */
++        if( !e.key.repeat ){
++          SDL_Event ev = {};
++          ev.type = evToggleMenu;
++          SDL_PushEvent(&ev);
++          SDL_Event act = {};
++          act.type = (e.key.keysym.sym == SDLK_F2) ? evSaveState : evLoadState;
++          act.user.code = lumeStateSlot();
++          SDL_PushEvent(&act);
++        }
++        continue;
++      }
+       else if( e.type == evUpdateConfig ){
+           inputmng->updateConfig();
+       }
+@@ -874,7 +920,11 @@ int main(int argc, char** argv)
+         YUI_LOG("MSG_SAVE_STATE");
+ 
+         snprintf(last_state_filename, 256, "%s/%s_%d.yss", s_savepath, cdip->itemnum, e.user.code);
+-        ret = YabSaveState(last_state_filename);
++        /* the old state stays until the new one is whole */
++        std::string part = std::string(last_state_filename) + ".tmp";
++        ret = YabSaveState(part.c_str());
++        if( ret == 0 ) ret = rename(part.c_str(), last_state_filename);
++        if( ret != 0 ) unlink(part.c_str());
+         if( ret == 0 ){
+           char pngname[256];
+           snprintf(pngname,256,"%s/%s_%d.png", s_savepath, cdip->itemnum, e.user.code);

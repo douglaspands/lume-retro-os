@@ -1,0 +1,17 @@
+Lume: frame skipping on by default (yabause_frameskip; saturn-emulator D4).
+
+The game and its sound keep their speed and only drawing is skipped. Measured on the GA36: the
+same scene at 46% of the speed with every picture drawn and at 97% with skipping.
+
+diff --git a/yabause/src/libretro/libretro_core_options.h b/yabause/src/libretro/libretro_core_options.h
+--- a/yabause/src/libretro/libretro_core_options.h
++++ b/yabause/src/libretro/libretro_core_options.h
+@@ -48,7 +48,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+          { "enabled", NULL },
+          { NULL, NULL},
+       },
+-      "disabled"
++      "enabled"
+    },
+    {
+       "yabause_force_hle_bios",

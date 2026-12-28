@@ -62,6 +62,7 @@ def read(plan=R36S, cond=None, text=None, metrics=METRICS, refresh=59.02):
 def test_the_plans_cover_the_variants_of_the_tasks():
     r = {v.name: v for v in R36S.variants}
     assert not R36S.base.overclock and R36S.base.disc == "chd" and not R36S.base.frameskip
+    assert r["skip"].frameskip and not r["skip"].overclock
     assert r["gpu-520"].overclock and r["disc-cue"].disc == "cue" and not r["threads-off"].threads
     g = {(v.overclock, v.frameskip, v.threads) for v in (GA36.base, *GA36.variants)}
     assert {(o, s, True) for o in (False, True) for s in (False, True)} <= g

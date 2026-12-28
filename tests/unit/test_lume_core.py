@@ -208,6 +208,10 @@ ADDED_AFTER_MOVE = {
     "usr/share/lume/runners.d/ppsspp.toml",
     "usr/share/lume/factory/ppsspp/ppsspp.ini",
     "usr/share/lume/factory/ppsspp/controls.ini",
+    # saturn-emulator D6, D7: the Saturn of the R36S (runner saturn)
+    "usr/libexec/lume/saturn-run",
+    "usr/share/lume/runners.d/saturn.toml",
+    "usr/share/lume/factory/saturn/es_input.cfg",
     # launcher-adjustments 7 (2026-12-19): a Bluetooth dongle plugged with the console on (lume-net)
     "etc/udev/rules.d/92-lume-bluetooth.rules",
     # the arcade titles by romset (lume-games)

@@ -1,0 +1,61 @@
+#!/bin/sh
+# saturn-run: the "saturn" runner of Lume Retro OS (saturn-emulator D6, D7). Opens a Saturn disc
+# in Yaba Sanshiro (yabasanshiro-standalone, R36S only) as the game user, inside the game's
+# cgroup (lume-run), so Fn+Start and "End game" end it.
+#
+#  - HOME=<saves>/saturn: the program keeps everything in $HOME/.yabasanshiro (backup.bin, the
+#    saves of every game; the save states; its settings), so it all stays on the card;
+#  - the BIOS: the original one when the card has it (the names the GA36's core takes too), else
+#    the free one inside the emulator;
+#  - the buttons, by position (D6): the program makes its map from an EmulationStation file, so
+#    the factory one goes there and the map is made again at every start. A map kept from an
+#    earlier game names the pad by SDL's number of that session, and with another number no
+#    button works;
+#  - every picture is drawn (-nf, D4) and the picture has the size the game made it (-r 3);
+#  - exec through lume-persona: the built-in pad is ArkOS's "GO-Super Gamepad" while the game
+#    runs, the pad the factory file names.
+#
+# usage: saturn-run GAME
+# LUME_SATURN_BIN, LUME_SATURN_PAD (the factory file), LUME_SAVES (/storage/saves), LUME_BIOS
+# (/storage/bios), LUME_PERSONA (lume-persona) change for the tests.
+set -u
+
+rom="${1:-}"
+if [ -z "$rom" ] || [ ! -f "$rom" ]; then
+	echo "usage: saturn-run GAME (a Saturn disc: .chd, .cue, .ccd, .mds, .m3u)" >&2
+	exit 2
+fi
+case "$rom" in
+/*) ;;
+*) rom="$PWD/$rom" ;;
+esac
+BIN="${LUME_SATURN_BIN:-/usr/bin/yabasanshiro}"
+PAD="${LUME_SATURN_PAD:-/usr/share/lume/factory/saturn/es_input.cfg}"
+BIOS="${LUME_BIOS:-/storage/bios}"
+
+# the caches of the libraries do not follow HOME to the card
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-${HOME:-/home/game}/.cache}"
+export HOME="${LUME_SAVES:-/storage/saves}/saturn"
+mkdir -p "$HOME/.yabasanshiro" "$HOME/.emulationstation" || exit 1
+cp "$PAD" "$HOME/.emulationstation/es_input.cfg" || exit 1
+# es_temporaryinput.cfg would win over it
+rm -f "$HOME/.yabasanshiro/keymapv2.json" "$HOME/.emulationstation/es_temporaryinput.cfg"
+
+export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
+# the program asks SDL for libEGL.so and libGLESv2.so, which Alpine does not have
+export SDL_VIDEO_EGL_DRIVER=libEGL.so.1 SDL_VIDEO_GL_DRIVER=libGLESv2.so.2
+
+set -- "$BIN" -r 3 -nf -i "$rom"
+for name in saturn_bios.bin sega_101.bin mpr-17933.bin; do
+	if [ -f "$BIOS/$name" ]; then
+		set -- "$@" -b "$BIOS/$name"
+		echo "saturn-run: original BIOS" >&2
+		break
+	fi
+done
+
+PERSONA="${LUME_PERSONA:-/usr/libexec/lume/lume-persona}"
+if [ -x "$PERSONA" ]; then
+	exec "$PERSONA" arkos "$@"
+fi
+exec "$@"

@@ -15,13 +15,14 @@ from lume_tool.targets import get_target
 APORT = REPO_ROOT / "aports/yabasanshiro-standalone"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "381d4ad9e7118c928231513413318fe18fae138b"
-OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH = PATCHES = [
+OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS = PATCHES = [
     "0001-build-offline-with-system-libraries.patch",
     "0002-leave-retroachievements-out.patch",
     "0003-musl-mesa-and-help.patch",
     "0004-measuring-switches.patch",
     "0005-disc-errors.patch",
     "0006-framebuffer-fetch-of-mesa.patch",
+    "0007-lume-state-slots.patch",
 ]
 
 
@@ -150,3 +151,13 @@ def test_the_package_holds_the_program_and_the_licenses(tmp_path):
     for name in ("LICENSE", "THIRD-PARTY-NOTICES.md", "LICENSE.libchdr"):
         assert name in out
     assert 'license="GPL-2.0-or-later AND BSD-3-Clause"' in APKBUILD
+
+
+def test_the_state_slots_of_the_system():
+    # D7: what lume-run reads (lume/lume-run/src/slots.rs) and the keys of runners.d/saturn.toml
+    added = "\n".join(_lines(SLOTS, "+"))
+    for text in ('getenv("LUME_STATE_INFO")', 'getenv("LUME_STATE_SLOT")', "state=%s/%s_{slot}.yss",
+                 "picture=%s/%s_{slot}.png", "slots=%d", "SDLK_F2", "SDLK_F4"):
+        assert text in added, text
+    # the old state stays until the new one is whole
+    assert "YabSaveState(part.c_str())" in added and "rename(part.c_str(), last_state_filename)" in added

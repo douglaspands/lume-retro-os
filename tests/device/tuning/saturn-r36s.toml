@@ -25,6 +25,11 @@ overclock = true
 name = "disc-cue"
 disc = "cue"
 
+# the emulator skips only while it is late, at most every second picture
+[[variant]]
+name = "skip"
+frameskip = true
+
 # runs only with --threads-switch: the program has no switch of its own to turn its threads off,
 # so the build of the proof must obey SATURN_THREADS=0 (without it this would measure nothing)
 [[variant]]

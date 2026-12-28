@@ -148,18 +148,20 @@ def test_neo_geo_pocket_in_leiame():
 
 
 def test_saturn_in_leiame():
-    # saturn-emulator 3.1: CHD first, discs by .m3u, optional BIOS; hidden until each proof
+    # saturn-emulator 3.1: CHD first, discs by .m3u, optional BIOS
     saturn = _section(leiame.render(), "saturn")
     assert ".chd, .cue, .ccd, .mds, .m3u" in saturn
     assert "Prefira o disco em .chd" in saturn and "crie um .m3u" in saturn
     assert "BIOS original é opcional" in saturn and "BIOS (" not in saturn
-    assert "Em preparação" in saturn
+    assert "Em preparação" not in saturn and "não aparece" not in saturn
     assert "Em preparação" not in _section(leiame.render(), "sega32x")
 
 
 def test_leiame_of_a_system_on_one_console():
     cat = catalog.load()
     saturn = next(s for s in cat["systems"] if s["id"] == "saturn")
+    saturn.update(core_by_arch={}, emulators_by_arch={})
+    assert "Em preparação" in _section(leiame.render(cat), "saturn")
     saturn["emulators_by_arch"] = {"aarch64": [{"runner": "saturn"}]}
     block = _section(leiame.render(cat), "saturn")
     assert "só no R36S: no GA36 este sistema não aparece" in block and "Em preparação" not in block

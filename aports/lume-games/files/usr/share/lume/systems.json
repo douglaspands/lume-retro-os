@@ -128,10 +128,10 @@
       "abbr": "SAT",
       "extensions": ["chd", "cue", "ccd", "mds", "m3u"],
       "core": null,
-      "core_by_arch": {},
+      "core_by_arch": {"armv7": "yabause"},
       "alt_cores": [],
       "emulators": [],
-      "emulators_by_arch": {},
+      "emulators_by_arch": {"aarch64": [{"runner": "saturn"}]},
       "bios": [],
       "romset": null
     },
@@ -527,6 +527,7 @@
       {"id": "lan", "max": 4, "how": "game", "same": ["core_version", "game"]}]
   },
   "cores": {
+    "yabause": {"package": "libretro-yabause", "file": "yabause_libretro.so"},
     "fceumm_lume": {"package": "libretro-fceumm-lume", "file": "fceumm_lume_libretro.so", "link": [
       {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"], "systems": ["nes"],
        "retroarch": {"netplay_input_latency_frames_min": "1", "netplay_input_latency_frames_range": "2", "netplay_check_frames": "600", "netplay_client_swap_input": "true", "run_ahead_enabled": "false", "preemptive_frames_enable": "false"}}]},
