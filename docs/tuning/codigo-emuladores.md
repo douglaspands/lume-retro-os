@@ -88,3 +88,36 @@ O ponto mais caro era do próprio core: as instruções que ligam e desligam as 
 - **PGO:** 14 funções no armv7 e 15 no aarch64 não combinam mais com o perfil. Os ganhos acima já contam essa perda.
 - **Para vigiar:** uma medição no GA36 parou antes do primeiro quadro, numa versão intermediária. Não se repetiu, e a causa não foi encontrada.
 - **O que resta** é quase todo do Mesa e do kernel, fora do alcance desta change (D4).
+
+## PSP: `ppsspp-standalone`, patches 0004 a 0008 (tarefa 2.1)
+
+2026-12-28. Mesmo save state, clock fixo (R36S 1200/400 MHz, GA36 1200/408 MHz). A é o PPSSPP da imagem anterior; B tem os cinco patches. A porcentagem é da velocidade do PSP real.
+
+| Console | Jogo | A | B | A de novo |
+|---|---|---|---|---|
+| R36S | 1 | 5,8 quadros/s (19%) | **15,4 (cerca de 51%)** | 5,8 |
+| R36S | 2 | o programa fechou, sem valor | **10,9 (cerca de 19%)** | 3,7 (7%) |
+| GA36 | 1 | 5,3 (17,6%) | **7,6 (25,7%)** | 5,2 |
+
+Esses dois jogos continuam abaixo da velocidade do PSP: o ganho é grande, mas não basta para a velocidade cheia.
+
+**Onde o tempo era gasto:**
+
+- **R36S, jogo 1:** na GPU. O PanVK transforma cada desenho com índices em um indireto, com mais três trabalhos em série, e são cerca de 1500 desenhos por quadro. Depois dos patches a GPU ainda é o limite.
+- **R36S, jogo 2:** o mesmo, e depois a thread de desenho, com 97% de um núcleo, quase tudo no kernel. Com o 0008 ela cai para 44%.
+- **GA36, jogo 1:** na CPU, na thread do OpenGL, e não na GPU como se pensava. O driver procura índices em memória sem cache e percorre uma lista que cresce a cada desenho.
+
+| Patch | O que faz | Medido (quadros/s, A / B / A) |
+|---|---|---|
+| 0004 | desenha sem índices no PanVK | R36S 1: 5,8 / 13,3 / 5,8; R36S 2: 3,8 / 7,8 / 3,8 |
+| 0005 | índices na memória do programa, no OpenGL ES 2 | GA36 1: 5,2 / 6,0 / 5,2 |
+| 0006 | trabalhos mais curtos para o lima | GA36 1: 6,0 / 7,6 / 6,1 |
+| 0007 | matrizes em push constants (P-147, caminho a) | R36S 1: 13,3 / 15,3 / 13,3; R36S 2: sem ganho |
+| 0008 | um command buffer por passada no PanVK | R36S 2: 8,1 / 10,5 e 10,6 / 8,0; R36S 1: sem ganho |
+
+- **A imagem é a mesma:** um quadro gravado de cada jogo, repetido com o programa de antes e o novo, sem nenhum ponto diferente (R36S 1 e 2, GA36 1).
+- **Recusados, sem ganho:** grupos de 768 vértices, área de índices menor, só pular as ligações repetidas, e `memcpy` em NEON.
+- **Nada mudou nas opções**, na resolução, no pulo de quadros nem no clock emulado.
+- **Para vigiar:** o PPSSPP de antes fechou sozinho duas vezes no R36S durante as medições, com a causa desconhecida. O novo não fechou em nenhuma, mas foram poucas.
+- **Limites da prova:** dois jogos, uma cena cada. O jogo 2 não foi medido no GA36.
+- **O que resta** está no Mesa: o vértice de um quadro não roda junto com os pontos do quadro anterior.
