@@ -1,7 +1,7 @@
 #!/bin/sh
 # tamagotchi-core (D3, D4, D5, D8): build the pinned core with the Lume patches, as the aport does, and
 # run its tests: the processor of the Paradise family, one instruction at a time and with its jumps
-# (cargo test); the fast loop of the classic models (fast_test.c); the pet kept and living the time
+# (cargo test); the fast loops of the classic models and of the Connection (fast_test.c, conn_test.c); the pet kept and living the time
 # away (keep_test.c), on the core and on a build with the sanitizers. About three minutes. In two steps,
 # with the repository at /repo, as no image has both cargo and patch: the builder makes the source
 # tree in an empty folder, the Rust image builds and tests it. The pinned sources come from
@@ -69,6 +69,9 @@ san="-fsanitize=address,undefined -fno-sanitize-recover=address"
 
 gcc -O2 -w $san -Ideps/tamalib -o "$work/fast_test" "$REPO/tests/tamagotchi/fast_test.c"
 "$work/fast_test"
+
+gcc -O2 -w $san -Isrc -o "$work/conn_test" "$REPO/tests/tamagotchi/conn_test.c" src/m6502.c
+"$work/conn_test" 150
 
 gcc -O2 -Wall -Wextra -Werror $san -Isrc -o "$work/dial_test" "$REPO/tests/tamagotchi/dial_test.c" -lm
 "$work/dial_test"

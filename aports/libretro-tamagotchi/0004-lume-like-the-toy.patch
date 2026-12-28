@@ -129,7 +129,7 @@ family also turns with the right stick, going round (src/lume_dial.h, tests/tama
    }
    keep_text();
    if (g.frames - g.last_save_frame >= KEEP_EVERY) {
-@@ -2466,6 +2486,8 @@
+@@ -2467,6 +2487,8 @@
      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X, "Dial press (Paradise)" },
      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "Dial left (Paradise)" },
      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "Dial right (Paradise)" },

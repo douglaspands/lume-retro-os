@@ -79,6 +79,15 @@ jogo e volta uma hora depois encontra o bichinho com uma hora a mais de vida, co
   36 vezes por segundo), então nada pode ser pulado: o `0002-lume-catch-up-fast.patch` tira os registros que
   ninguém lia e roda o programa já decodificado, num laço só, com o estado igual ao do caminho normal
   (`tests/tamagotchi/fast_test.c`).
+- **O Connection V3** (2026-12-27): o GA36 levava 57 s por hora ausente, e uma noite passaria de 7 minutos. O
+  `src/lume_conn.h` (patch 0002) roda as mesmas instruções com menos trabalho em volta de cada uma e anota o que
+  cada trecho entre duas esperas do programa fez; quando ele recomeça igual, o resultado é aplicado de uma vez. No
+  PC, 1 hora foi de 2,6 s para 0,3 s, e 8 horas levam 1,1 s. O estado é idêntico ao do caminho normal
+  (`tests/tamagotchi/conn_test.c`). Falta medir nos consoles.
+- **No menu, também um jogo com um arquivo por idioma** (`NOME/pt/NOME.bin`, saves em `NOME [pt]`): o
+  `lume-pet-live` procura o bichinho em cada idioma.
+- **A tela de abertura fica até o primeiro quadro do jogo:** o RetroArch põe uma imagem preta antes de o core viver
+  o tempo fora, e a tela saía ali, com até 40 s de tela preta (2026-12-27).
 - **Ausência de mais de dois dias:** vale um dia inteiro mais o resto do último. A hora na tela do bichinho
   fica certa, e ele já ficou sozinho por mais tempo do que aguenta.
 - **Opção** `tamalibretro_clock`: `follow` (de fábrica) ou `stop`, o tempo parado.

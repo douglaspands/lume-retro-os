@@ -3,7 +3,8 @@ Lume: the pet lives while the console is off
 The state of the pet is the save memory, written by the frontend, and the time that went by with the
 game closed is lived when it opens, by the clock of the console. The classic pets live it much
 faster than frame by frame: deps/tamalib/lume_fast.h runs the same instructions with less work
-around each one.
+around each one. So does src/lume_conn.h for the Connection, which also writes down what each
+stretch between two waits of its program did, and does it at once when it starts the same again.
 
 --- a/Makefile
 +++ b/Makefile
@@ -938,6 +939,62 @@ around each one.
 +}
 +
 +#endif
+--- a/src/conn.c
++++ b/src/conn.c
+@@ -413,6 +413,10 @@
+   return T2;
+ }
+ 
++/* lume_conn.h */
++static void run_fast(uint64_t end);
++static void memo_forget(void);
++
+ int cn_probe(const uint8_t *r, size_t len)
+ {
+   uint16_t rst, nmi, irq;
+@@ -454,6 +458,7 @@
+   }
+   cur = 0;
+   ir_linked = 0;
++  memo_forget();
+ }
+ 
+ void cn_select(int which)
+@@ -467,6 +472,7 @@
+   if (!cn_probe(r, len))
+     return 0;
+   cur = 1;
++  memo_forget();
+   free(rom);
+   rom = (uint8_t *)malloc(len);
+   if (!rom) {
+@@ -606,9 +612,10 @@
+   return zp >= 0x40 && s.ram[zp] == 0;
+ }
+ 
++
+ void cn_run(uint64_t cycles)
+ {
+-  run_to(s.now + cycles);
++  run_fast(s.now + cycles);
+ }
+ 
+ static void run_to(uint64_t end)
+@@ -663,7 +670,7 @@
+ 
+ uint64_t cn_run_budget(uint64_t cycles, unsigned max_ms)
+ {
+-  uint64_t done = 0, chunk = CN_FCPU / 16;
++  uint64_t done = 0, chunk = CN_FCPU;
+   clock_t start = clock();
+   while (done < cycles) {
+     uint64_t n = cycles - done < chunk ? cycles - done : chunk;
+@@ -763,3 +770,5 @@
+   return s.ram;
+ }
+ #endif
++
++#include "lume_conn.h"
 --- a/src/core.c
 +++ b/src/core.c
 @@ -202,6 +202,16 @@
@@ -1422,7 +1479,7 @@ around each one.
    sm_read_save_slot(0, g.save_path);
    g.sm_linked = 0;
    if (g.link_opt)
-@@ -2376,6 +2362,61 @@
+@@ -2376,6 +2362,62 @@
    return g.pdz && !g.pdz2 ? pdz_link_take(g.pdz, out, cap) : 0;
  }
  
@@ -1464,7 +1521,8 @@ around each one.
 +    cn_set_buttons(0);
 +  }
 +  while (*left && now_us() - from < us) {
-+    n = g.be == BE_CLASSIC ? 8192 : second / 32;
++    /* the Connection is quick in long pieces only: lume_conn.h */
++    n = g.be == BE_CLASSIC ? 8192 : g.be == BE_CONN ? 2 * second : second / 32;
 +    if (n > *left)
 +      n = (uint32_t)*left;
 +    done = n;
@@ -1484,7 +1542,7 @@ around each one.
  void retro_init(void)
  {
    struct retro_log_callback logging;
-@@ -2459,12 +2500,16 @@
+@@ -2459,12 +2501,16 @@
      }
    }
  
@@ -1502,7 +1560,7 @@ around each one.
      free(owned);
      return true;
    }
-@@ -2524,6 +2569,7 @@
+@@ -2524,6 +2570,7 @@
      }
      free(g.dump);
    }
@@ -1510,7 +1568,7 @@ around each one.
    g.pdz2 = NULL;
    g.search = NULL;
    g.pdz = NULL;
-@@ -2538,6 +2584,7 @@
+@@ -2538,6 +2585,7 @@
      read_options();
    input_poll_cb();
    memset(g.audio, 0, sizeof(g.audio));
@@ -1518,7 +1576,7 @@ around each one.
  
    if (g.be == BE_CLASSIC)
      cl_frame();
-@@ -2593,7 +2640,7 @@
+@@ -2593,7 +2641,7 @@
  unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
  
  /* Save states: classic models only (Paradise keeps its own flash save). */
@@ -1527,7 +1585,7 @@ around each one.
  {
    if (g.be == BE_CLASSIC)
      return 8 + cl_state_size();
-@@ -2610,63 +2657,100 @@
+@@ -2610,63 +2658,100 @@
    return 0;
  }
  
@@ -1642,6 +1700,526 @@ around each one.
  void *retro_get_memory_data(unsigned id)
  {
    if (g.be == BE_CLASSIC && id == RETRO_MEMORY_SYSTEM_RAM)
+--- /dev/null
++++ b/src/lume_conn.h
+@@ -0,0 +1,452 @@
++/*
++ * Lume: the Connection runs its program with less work around each instruction.
++ *
++ * Part of conn.c (it is included there, at its end). The instructions are the ones of m6502.c, built
++ * again here with the memory read directly: the ROM page is looked up when the program changes it and
++ * not at each byte, and the interrupts are looked at when one can happen. run_to() stays for two
++ * consoles in a link, and is what tests/tamagotchi/conn_test.c compares this with: the state is the
++ * same after any number of cycles.
++ */
++#include <stddef.h>
++#undef s
++#undef rom
++#undef rom_len
++#undef pages
++
++static struct {
++  cn_state_t *m;
++  const uint8_t *map[4];  /* what each 16 KB of the address space shows */
++  uint64_t until;         /* the next moment that something happens by itself */
++  uint32_t left;          /* cycles to it */
++  int touched;            /* a register was written: look at the interrupts again */
++} run;
++
++static void run_map(void)
++{
++  const uint8_t *page = roms[cur] + (run.m->bank % pagesv[cur]) * PAGE;
++  run.map[0] = run.m->ram;
++  run.map[1] = page + 0x4000;
++  run.map[2] = page;
++  run.map[3] = roms[cur] + 0x4000;
++}
++
++static __attribute__((noinline)) uint8_t run_read_io(uint16_t a)
++{
++  run.m->now = run.until - run.left; /* some of them tell the time */
++  return bus_read_io(a);
++}
++
++static __attribute__((noinline)) void run_write_io(uint16_t a, uint8_t v)
++{
++  run.m->now = run.until - run.left;
++  bus_write(NULL, a, v);
++  if (a == 0)
++    run_map();
++  run.touched = 1;
++}
++
++static inline __attribute__((always_inline)) uint8_t run_read(uint16_t a)
++{
++  if (__builtin_expect(a < 0x40, 0))
++    return run_read_io(a);
++  return run.map[a >> 14][a & 0x3FFF];
++}
++
++static inline __attribute__((always_inline)) void run_write(uint16_t a, uint8_t v)
++{
++  if (__builtin_expect(a < 0x40, 0))
++    run_write_io(a, v);
++  else if (a < 0x4000)
++    run.m->ram[a] = v;
++}
++
++#define RD(a)    run_read((uint16_t)(a))
++#define WR(a, v) run_write((uint16_t)(a), (uint8_t)(v))
++#define NAMED(f) run_##f
++#include "lume_conn_cpu.h"
++#undef NAMED
++
++/* idle_loop(), for an instruction already known to be the first of one */
++static int run_waits(const m6502_t *c, const uint8_t *at)
++{
++  return at[2] == 0xF0 && at[3] == 0xFC && !(c->p & M6502_I) && c->pc >= 0xC000 && c->pc <= 0xFFFC && at[1] >= 0x40 && run.m->ram[at[1]] == 0;
++}
++
++/* ---- what a stretch did ----
++ *
++ * Alone, the pet does the same again and again: the program wakes 256 times a second, counts, and waits.
++ * A stretch goes from one wait to the next, with the interrupts that come in the middle. What it did is
++ * written down the first time: the bytes it read before writing them, the ones it left, and how long it
++ * took. When it starts again with the same registers, the same time to the next interrupts and the same
++ * bytes, it ends the same. A stretch that touches the tone timer, moves the EEPROM or turns the voltage
++ * detector is never written down. */
++#define MEMO_ROOM   (3u << 20)          /* bytes; full: everything is forgotten */
++#define MEMO_HEADS  4096u
++#ifndef MEMO_PIECE
++#define MEMO_PIECE  2000u               /* cycles: a longer stretch is written down in pieces */
++#endif
++#define MEMO_BYTES  3000                /* that it reads, and that it leaves, at most */
++#define MEMO_WALK   4096                /* ways to go on from the same registers, at most */
++#define AT_IO(a)    (uint16_t)(offsetof(cn_state_t, io) + (a))
++#define AT_RAM(a)   (uint16_t)(offsetof(cn_state_t, ram) + (a))
++
++typedef struct {
++  uint32_t to32, to64, to2;             /* cycles to the next ticks */
++  uint16_t pc;
++  uint8_t a, x, y, s, p;
++  uint8_t ist, ien, bank, keys, pad;
++  i2c_t i2c;
++} memo_key_t;
++
++typedef struct {
++  uint16_t at;                          /* offset in cn_state_t */
++  uint8_t v, pad;
++} memo_byte_t;
++
++typedef struct memo {
++  struct memo *next;
++  memo_key_t from;
++  uint32_t cycles;
++  uint32_t on32, on64, on2;             /* how far the ticks went */
++  uint16_t pc;
++  uint8_t a, x, y, s, p, ist, ien, bank;
++  uint16_t reads, writes;
++  memo_byte_t bytes[];
++} memo_t;
++
++static struct {
++  uint8_t *room;
++  size_t used;
++  memo_t *heads[MEMO_HEADS];
++  int no;                               /* no memory for it */
++  /* the one being written down */
++  int bad;
++  unsigned reads, writes;
++  memo_byte_t in[MEMO_BYTES];
++  uint16_t out[MEMO_BYTES];
++  uint8_t seen[sizeof(cn_state_t)];     /* 1: read, 2: written */
++  unsigned long again, fresh;
++} memo;
++
++static void memo_forget(void)
++{
++  memo.used = 0;
++  memset(memo.heads, 0, sizeof(memo.heads));
++}
++
++static void memo_read(uint16_t at)
++{
++  if (memo.seen[at])
++    return;
++  if (memo.reads == MEMO_BYTES) {
++    memo.bad = 1;
++    return;
++  }
++  memo.seen[at] = 1;
++  memo.in[memo.reads].at = at;
++  memo.in[memo.reads].pad = 0;
++  memo.in[memo.reads++].v = ((const uint8_t *)&st[cur])[at];
++}
++
++static void memo_write(uint16_t at)
++{
++  if (memo.seen[at] & 2)
++    return;
++  if (memo.writes == MEMO_BYTES) {
++    memo.bad = 1;
++    return;
++  }
++  memo.seen[at] |= 2;
++  memo.out[memo.writes++] = at;
++}
++
++static uint8_t memo_bus_read(void *u, uint16_t a)
++{
++  if (a < 0x40) {
++    switch (a) {
++    case 0x01: break; /* in the key */
++    case 0x09: memo_read(AT_IO(0x09)); memo_read(AT_IO(0x2D)); break;
++    case 0x0A: memo_read(AT_IO(0x0A)); memo_read(AT_IO(0x2A)); break;
++    case 0x10: case 0x11: memo.bad = 1; break; /* the time */
++    default: memo_read(AT_IO(a)); break;
++    }
++  } else if (a < 0x4000) {
++    memo_read(AT_RAM(a));
++  }
++  return bus_read(u, a);
++}
++
++static void memo_bus_write(void *u, uint16_t a, uint8_t v)
++{
++  cn_state_t *m = &st[cur];
++  if (a < 0x40) {
++    i2c_t was = m->i2c;
++    switch (a) {
++    case 0x01: case 0x02: break;
++    case 0x0F: case 0x10: case 0x11: memo.bad = 1; break;
++    case 0x38:
++      memo_read(AT_IO(a));
++      memo.bad |= m->io[a] != v;
++      break;
++    case 0x09: case 0x2D:
++      memo_read(AT_IO(0x09));
++      memo_read(AT_IO(0x2D));
++      memo_write(AT_IO(a));
++      break;
++    default: memo_write(AT_IO(a)); break;
++    }
++    bus_write(u, a, v);
++    memo.bad |= memcmp(&was, &m->i2c, sizeof(was)) != 0;
++    return;
++  }
++  if (a < 0x4000)
++    memo_write(AT_RAM(a));
++  bus_write(u, a, v);
++}
++
++static void memo_key(const cn_state_t *m, memo_key_t *k)
++{
++  memset(k, 0, sizeof(*k));
++  k->to32 = (uint32_t)(m->next32 - m->now);
++  k->to64 = (uint32_t)(m->next64 - m->now);
++  k->to2 = (uint32_t)(m->next2 - m->now);
++  k->pc = m->cpu.pc;
++  k->a = m->cpu.a; k->x = m->cpu.x; k->y = m->cpu.y; k->s = m->cpu.s; k->p = m->cpu.p;
++  k->ist = m->ist; k->ien = m->ien; k->bank = m->bank; k->keys = m->keys;
++  k->i2c = m->i2c;
++}
++
++static __attribute__((noinline)) uint8_t memo_read_io(uint16_t a)
++{
++  run.m->now = run.until - run.left;
++  return memo_bus_read(NULL, a);
++}
++
++static __attribute__((noinline)) void memo_write_io(uint16_t a, uint8_t v)
++{
++  run.m->now = run.until - run.left;
++  memo_bus_write(NULL, a, v);
++  if (a == 0)
++    run_map();
++  run.touched = 1;
++}
++
++static inline __attribute__((always_inline)) uint8_t memo_see(uint16_t a)
++{
++  if (a >= 0x4000)
++    return run.map[a >> 14][a & 0x3FFF];
++  if (__builtin_expect(a < 0x40, 0))
++    return memo_read_io(a);
++  if (!memo.seen[AT_RAM(a)])
++    memo_read(AT_RAM(a));
++  return run.m->ram[a];
++}
++
++static inline __attribute__((always_inline)) void memo_put(uint16_t a, uint8_t v)
++{
++  if (a >= 0x4000)
++    return;
++  if (__builtin_expect(a < 0x40, 0)) {
++    memo_write_io(a, v);
++    return;
++  }
++  if (!(memo.seen[AT_RAM(a)] & 2))
++    memo_write(AT_RAM(a));
++  run.m->ram[a] = v;
++}
++
++/* the same processor once more, looking at what it touches */
++#undef RD
++#undef WR
++#define RD(a)    memo_see((uint16_t)(a))
++#define WR(a, v) memo_put((uint16_t)(a), (uint8_t)(v))
++#define NAMED(f) memo_##f
++#include "lume_conn_cpu.h"
++#undef NAMED
++
++/* Runs the stretch and writes it down, to the next wait or for MEMO_PIECE cycles. */
++static void memo_learn(cn_state_t *m, const memo_key_t *from, memo_t **head, uint64_t end)
++{
++  uint64_t start = m->now, was32 = m->next32, was64 = m->next64, was2 = m->next2;
++  uint64_t last = start + MEMO_PIECE;
++  unsigned i;
++  size_t size;
++  memo_t *e;
++
++  memo.bad = 0;
++  memo.reads = memo.writes = 0;
++  run.m = m;
++  run_map();
++  m->cpu.read = memo_bus_read; /* for events() */
++  m->cpu.write = memo_bus_write;
++  while (m->now < last && !memo.bad && !idle_loop()) {
++    int asked = (m->ist & m->ien) != 0;
++    run.until = next_event();
++    if (run.until > last)
++      run.until = last;
++    run.left = run.until > m->now ? (uint32_t)(run.until - m->now) : 0;
++    run.until = m->now + run.left;
++    run.touched = 0;
++    do {
++      const uint8_t *at = run.map[m->cpu.pc >> 14] + (m->cpu.pc & 0x3FFF);
++      uint32_t cycles;
++      if (*at == 0xA5 && run_waits(&m->cpu, at))
++        break;
++      cycles = (uint32_t)memo_cpu_step(&m->cpu);
++      if (cycles >= run.left) {
++        run.until += cycles - run.left;
++        run.left = 0;
++        break;
++      }
++      run.left -= cycles;
++    } while (!run.touched && (!asked || (m->cpu.p & M6502_I)));
++    m->now = run.until - run.left;
++    events();
++  }
++  m->cpu.read = bus_read;
++  m->cpu.write = bus_write;
++  for (i = 0; i < memo.reads; i++)
++    memo.seen[memo.in[i].at] = 0;
++  for (i = 0; i < memo.writes; i++)
++    memo.seen[memo.out[i]] = 0;
++  if (memo.bad || m->now > end)
++    return;
++  size = (sizeof(*e) + (memo.reads + memo.writes) * sizeof(memo_byte_t) + 7) & ~(size_t)7;
++  if (memo.used + size > MEMO_ROOM)
++    memo_forget();
++  e = (memo_t *)(void *)(memo.room + memo.used);
++  memo.used += size;
++  e->from = *from;
++  e->cycles = (uint32_t)(m->now - start);
++  e->on32 = (uint32_t)(m->next32 - was32);
++  e->on64 = (uint32_t)(m->next64 - was64);
++  e->on2 = (uint32_t)(m->next2 - was2);
++  e->pc = m->cpu.pc;
++  e->a = m->cpu.a; e->x = m->cpu.x; e->y = m->cpu.y; e->s = m->cpu.s; e->p = m->cpu.p;
++  e->ist = m->ist; e->ien = m->ien; e->bank = m->bank;
++  e->reads = (uint16_t)memo.reads;
++  e->writes = (uint16_t)memo.writes;
++  memcpy(e->bytes, memo.in, memo.reads * sizeof(memo_byte_t));
++  for (i = 0; i < memo.writes; i++) {
++    memo_byte_t *b = &e->bytes[memo.reads + i];
++    b->at = memo.out[i];
++    b->v = ((const uint8_t *)m)[b->at];
++    b->pad = 0;
++  }
++  e->next = *head;
++  *head = e;
++}
++
++/* The program has just been woken: the whole stretch at once. 0: it is not one to write down. */
++static int memo_run(cn_state_t *m, uint64_t end)
++{
++  memo_key_t key;
++  memo_t **head, **link, *e;
++  uint32_t h = 2166136261u, word;
++  unsigned i, walk = 0;
++
++  if (m->nextnmi || nmi_active() || ir_linked)
++    return 0;
++  memo_key(m, &key);
++  for (i = 0; i + 4 <= sizeof(key); i += 4) {
++    memcpy(&word, (const uint8_t *)&key + i, 4);
++    h = (h ^ word) * 16777619u;
++    h ^= h >> 15;
++  }
++  head = &memo.heads[h % MEMO_HEADS];
++  for (link = head; (e = *link) != NULL; link = &e->next, walk++) {
++    const memo_byte_t *b = e->bytes, *stop = b + e->reads;
++    if (memcmp(&e->from, &key, sizeof(key)))
++      continue;
++    while (b < stop && ((const uint8_t *)m)[b->at] == b->v)
++      b++;
++    if (b < stop)
++      continue;
++    if (e->cycles > end - m->now)
++      return 0;
++    for (stop += e->writes; b < stop; b++)
++      ((uint8_t *)m)[b->at] = b->v;
++    m->now += e->cycles;
++    m->next32 += e->on32;
++    m->next64 += e->on64;
++    m->next2 += e->on2;
++    m->cpu.pc = e->pc;
++    m->cpu.a = e->a; m->cpu.x = e->x; m->cpu.y = e->y; m->cpu.s = e->s; m->cpu.p = e->p;
++    m->ist = e->ist; m->ien = e->ien; m->bank = e->bank;
++    if (link != head) { /* the next time it is the first */
++      *link = e->next;
++      e->next = *head;
++      *head = e;
++    }
++    memo.again++;
++    return 1;
++  }
++  if (walk >= MEMO_WALK || end - m->now < 2 * MEMO_PIECE)
++    return 0;
++  memo.fresh++;
++  memo_learn(m, &key, head, end);
++  return 1;
++}
++
++static int memo_ready(void)
++{
++  if (!memo.room && !memo.no) {
++    memo.room = (uint8_t *)malloc(MEMO_ROOM);
++    memo.no = !memo.room;
++  }
++  return !memo.no;
++}
++
++static void run_fast(uint64_t end)
++{
++  cn_state_t *m = &st[cur];
++  m6502_t *c = &m->cpu;
++  int remember;
++  if (!roms[cur])
++    return;
++  /* with the player there, a frame is too short for it */
++  remember = m->now < end && end - m->now >= CN_FCPU / 2 && memo_ready();
++  run.m = m;
++  run_map();
++  while (m->now < end) {
++    int asked = (m->ist & m->ien) != 0, waited = 0;
++    run.until = next_event();
++    if (run.until > end)
++      run.until = end;
++    if (run.until <= m->now) {
++      run_to(m->now + 1);
++      run_map();
++      continue;
++    }
++    run.left = (uint32_t)(run.until - m->now);
++    run.touched = 0;
++    do {
++      const uint8_t *at = run.map[c->pc >> 14] + (c->pc & 0x3FFF);
++      uint32_t cycles;
++      if (*at == 0xA5 && run_waits(c, at)) {
++        run.left = 0;
++        waited = 1;
++        break;
++      }
++      cycles = (uint32_t)run_cpu_step(c);
++      if (cycles >= run.left) {
++        run.until += cycles - run.left; /* it ends a little after */
++        run.left = 0;
++        break;
++      }
++      run.left -= cycles;
++    } while (!run.touched && (!asked || (c->p & M6502_I)));
++    m->now = run.until - run.left;
++    events();
++    if (remember && waited) {
++      while (m->now < end && memo_run(m, end)) {
++        if (m->now < end && idle_loop()) {
++          uint64_t n = next_event();
++          m->now = n < end ? n : end;
++          events();
++        }
++      }
++      run_map();
++    }
++  }
++}
+--- /dev/null
++++ b/src/lume_conn_cpu.h
+@@ -0,0 +1,62 @@
++/* Lume: m6502.c once more, with the RD and WR of who includes this and its own names: NAMED(x). */
++#define rd16 NAMED(rd16)
++#define rd16_bug NAMED(rd16_bug)
++#define push NAMED(push)
++#define pop NAMED(pop)
++#define setnz NAMED(setnz)
++#define fetch NAMED(fetch)
++#define fetch16 NAMED(fetch16)
++#define adc NAMED(adc)
++#define sbc NAMED(sbc)
++#define cmp NAMED(cmp)
++#define asl NAMED(asl)
++#define lsr NAMED(lsr)
++#define rol NAMED(rol)
++#define ror NAMED(ror)
++#define branch NAMED(branch)
++#define a_zp NAMED(a_zp)
++#define a_zpx NAMED(a_zpx)
++#define a_zpy NAMED(a_zpy)
++#define a_abs NAMED(a_abs)
++#define a_absx NAMED(a_absx)
++#define a_absy NAMED(a_absy)
++#define a_indx NAMED(a_indx)
++#define a_indy NAMED(a_indy)
++#define g1_addr NAMED(g1_addr)
++#define m6502_reset NAMED(cpu_reset)
++#define m6502_irq NAMED(cpu_irq)
++#define m6502_nmi NAMED(cpu_nmi)
++#define m6502_step NAMED(cpu_step)
++static void m6502_reset(m6502_t *c);
++static int m6502_irq(m6502_t *c, uint16_t vector);
++static void m6502_nmi(m6502_t *c, uint16_t vector);
++static int m6502_step(m6502_t *c);
++#include "m6502.c"
++#undef rd16
++#undef rd16_bug
++#undef push
++#undef pop
++#undef setnz
++#undef fetch
++#undef fetch16
++#undef adc
++#undef sbc
++#undef cmp
++#undef asl
++#undef lsr
++#undef rol
++#undef ror
++#undef branch
++#undef a_zp
++#undef a_zpx
++#undef a_zpy
++#undef a_abs
++#undef a_absx
++#undef a_absy
++#undef a_indx
++#undef a_indy
++#undef g1_addr
++#undef m6502_reset
++#undef m6502_irq
++#undef m6502_nmi
++#undef m6502_step
 --- /dev/null
 +++ b/src/lume_keep.h
 @@ -0,0 +1,564 @@
@@ -2209,3 +2787,16 @@ around each one.
 +}
 +
 +#endif
+--- a/src/m6502.c
++++ b/src/m6502.c
+@@ -2,8 +2,10 @@
+  * Copyright (C) 2026 the tamagotchi-libretro authors. GPLv3. */
+ #include "m6502.h"
+ 
++#ifndef RD /* lume_conn.h has its own */
+ #define RD(a)    c->read(c->user, (uint16_t)(a))
+ #define WR(a, v) c->write(c->user, (uint16_t)(a), (uint8_t)(v))
++#endif
+ 
+ static uint16_t rd16(m6502_t *c, uint16_t a)
+ {
