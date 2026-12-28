@@ -83,6 +83,15 @@ rules:
       prova anotada. Um nó TREE de uma change bloqueia os nós das outras
       enquanto roda, e ele mesmo atualiza as tasks abertas delas (nomes,
       caminhos, comandos) no mesmo merge.
+    - >-
+      Tuning de código (regra do projeto, usuário, 2026-12-28): toda task de
+      desempenho MUST propor uma mudança que vale para todos os jogos do
+      sistema, e a verificação dela MUST medir velocidade, imagem e som, antes
+      e depois, em mais de um jogo diferente, não só no relatado. O que só serve
+      para um jogo é uma task separada, ligada a ele pelo nome ou pela
+      identificação, com o recurso USUARIO e a pergunta ao usuário (ganho, risco
+      e por que não há forma geral) antes de qualquer código. Na dúvida entre
+      geral e específico, a task segue pelo geral.
 
 operations:
   apply:
@@ -113,6 +122,11 @@ operations:
         suíte de unidade completa, as suítes de shell e o teste da VM, e só
         então as worktrees da onda seguinte são criadas a partir do branch com o
         resultado.
+      - >-
+        Tuning de código: o pedido a cada subagente MUST dizer que só entram
+        mudanças gerais, válidas para todos os jogos do sistema. Um achado que só
+        serve para um jogo não é implementado: vem no relatório, e a sessão
+        principal pergunta ao usuário antes. Na dúvida, seguir pelo geral.
 skillsScope: project
 
 # Project context (optional)

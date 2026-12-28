@@ -80,6 +80,15 @@ O guardrail (`scripts/guardrail.py`, regras em `policy.toml`) aplica as decisõe
   bateria, sem cpufreq nem DRAM do console, controle só se houver um gamepad no PC ou um
   dispositivo virtual da QEMU.
 
+## Tuning de código: vale para todos os jogos (regra do projeto, usuário, 2026-12-28)
+
+- **Toda melhoria de tuning vale para todos os jogos do sistema**, não só para o jogo relatado, e é
+  provada (velocidade, imagem e som, antes e depois) em mais de um jogo diferente.
+- **O que só serve para um jogo** fica separado e ligado a ele pelo nome ou pela identificação, e só
+  é implementado depois de **perguntar ao usuário**, com o ganho, o risco e por que não há forma geral.
+  Subagente não decide: descreve no relatório.
+- **Na dúvida entre geral e específico, seguir sempre pelo geral.**
+
 ## Pendências (regra do projeto)
 
 - `docs/PENDENCIAS.md` lista **só o que exige uma change própria** (design novo, capacidade nova, refatoração grande ou fora do escopo da change ativa). Ao ser perguntado sobre pendências, ou antes de propor uma change, consultar esse arquivo.

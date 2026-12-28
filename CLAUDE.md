@@ -112,6 +112,21 @@ O guardrail (`scripts/guardrail.py`, regras em `policy.toml`) aplica as decisõe
 - Vale para core novo e para os que já estão na imagem. O efeito é provado no PC pixel a pixel e
   medido nos dois consoles (velocidade cheia), e o usuário confere a imagem.
 
+## Tuning de código: vale para todos os jogos (regra do projeto, usuário, 2026-12-28)
+
+- **Toda melhoria de tuning vale para todos os jogos do sistema**, não só para o jogo relatado: mudança
+  geral no código do emulador, no core ou no padrão do sistema. O jogo relatado é um exemplo do
+  problema e entra como uma das referências.
+- **Prova:** medir velocidade, imagem e som, antes e depois, no jogo relatado e em outros jogos
+  diferentes do mesmo sistema (leve, pesado, 2D, 3D), nos consoles que levam a mudança. Se um deles
+  piorar, a mudança não entra como geral.
+- **Exceção, só com a aprovação do usuário:** o que é muito específico (opção, patch ou teste que só
+  serve para um jogo) fica separado e ligado àquele jogo pelo nome ou pela identificação dele, nunca
+  escondido no código geral. **Perguntar sempre antes de implementar**, caso a caso, com o ganho, o
+  risco e por que não há forma geral. No repositório público, perguntar também como identificar o jogo.
+- **Na dúvida entre geral e específico, seguir sempre pelo geral.**
+- Subagente não decide exceção: ele a descreve no relatório, e a sessão principal pergunta.
+
 ## Pendências (regra do projeto)
 
 - `docs/PENDENCIAS.md` lista **só o que exige uma change própria** (design novo, capacidade nova, refatoração grande ou fora do escopo da change ativa). Ao ser perguntado sobre pendências, ou antes de propor uma change, consultar esse arquivo.
