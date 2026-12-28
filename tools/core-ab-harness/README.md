@@ -94,7 +94,11 @@ kernel), com `-c` os contadores do processador. Compilar estático na arquitetur
 gcc -O2 -static -Wall -o cache/tmp/framecost-<arch> tools/core-ab-harness/framecost.c
 ```
 
-Quem abre o jogo, monta o core de teste em RAM e repõe tudo no fim é o `tests/device/n64_bench.py`.
+Com `-l <quadro>` pede ao RetroArch, nesse quadro, o save state do slot atual, para medir uma cena longe
+do começo do jogo.
+
+Quem abre o jogo, monta o core de teste em RAM e repõe tudo no fim é o `tests/device/n64_bench.py`
+(`--state <arquivo>` põe o save state no console e o tira no fim).
 
 ## `state_scan.py`: o estado de cada jogo igual em 32 e 64 bits
 

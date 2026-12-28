@@ -9,17 +9,20 @@ the run was. The wall time of the same frames gives the speed (100% is the game'
 
     .venv/bin/python tests/device/n64_bench.py --console r36s --tool cache/tmp/framecost-aarch64 \\
         --core A=cache/tmp/out/a.so --core B=cache/tmp/out/b.so --runs A,B,A --games 1,3,4 \\
-        [--from-frame 1500] [--to-frame 4500] [--profile DIR] [--counters]
+        [--from-frame 1500] [--to-frame 4500] [--profile DIR] [--counters] \\
+        [--state FILE --load-frame 300]
 
 --core NAME=image uses the core of the image. A core under test is mounted over the image's (in RAM:
 gone at the end and at any reboot), so the core id, the options and the profile of the power service
 stay the same. The saves, states and game lists of the system are put back in the end. Games are
-positions in the launcher's list; no name is printed. The tool is tools/core-ab-harness/framecost.c.
+positions in the launcher's list; no name is printed. --state starts one game from a save state: it is
+loaded at --load-frame, and the measured frames count from the boot as before. The tool is tools/core-ab-harness/framecost.c.
 """
 from __future__ import annotations
 
 import argparse
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -76,6 +79,10 @@ class Bench(Check):
         self.sh(f"for d in saves states ; do [ ! -d {ASIDE}/$d ] || {{ rm -rf /storage/$d/{SYSTEM} && "
                 f"cp -a {ASIDE}/$d /storage/$d/{SYSTEM} ; }} ; done ; rm -rf {ASIDE} ; sync")
 
+    def state_path(self, position: int) -> str:
+        """The state of slot 0 of a game (the folder is put back by back())."""
+        return f"/storage/states/{SYSTEM}/{Path(self.games(SYSTEM)[position - 1]).stem}.state"
+
     def umount(self) -> None:
         self.sh(f"while grep -q ' {CORE} ' /proc/mounts ; do umount {CORE} || break ; done")
 
@@ -116,6 +123,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--from-frame", type=int, default=1500)
     ap.add_argument("--to-frame", type=int, default=4500)
     ap.add_argument("--timeout", type=int, default=240)
+    ap.add_argument("--state", type=Path, help="start from this save state (one game only)")
+    ap.add_argument("--load-frame", type=int, default=300, help="load --state at this frame")
     ap.add_argument("--profile", type=Path, help="sample the program counter and keep the answers here")
     ap.add_argument("--event", help="sample on this raw event (0x17: L2 refill) and not on the time")
     ap.add_argument("--counters", action="store_true")
@@ -127,6 +136,8 @@ def main(argv: list[str] | None = None) -> int:
     runs = args.runs.split(",")
     if set(runs) - set(cores) and not args.recover:
         raise SystemExit("a run names a core that was not given")
+    if args.state and ("," in args.games or args.load_frame + 30 > args.from_frame):
+        raise SystemExit("--state takes one game, and --from-frame at least 30 frames after --load-frame")
     c = Bench(args.console, HOSTS[args.console], None)
     if args.recover:
         # only after a run of this script: its folder of saves is the witness
@@ -143,7 +154,8 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"{args.console}: a game is open: nothing was done")
     if c.sh(f"[ -e {ASIDE} ] && echo yes || true").strip():
         raise SystemExit(f"{args.console}: {ASIDE} was left by another run: put the saves back first")
-    extra = ("-p 997 " if args.profile else "") + (f"-e {int(args.event, 0)} " if args.event else "") + ("-c" if args.counters else "")
+    extra = (f"-l {args.load_frame} " if args.state else "") + ("-p 997 " if args.profile else "") + (f"-e {int(args.event, 0)} " if args.event else "") + ("-c" if args.counters else "")
+    placed = None
     c.aside()
     try:
         c.umount()
@@ -152,6 +164,9 @@ def main(argv: list[str] | None = None) -> int:
         for name, path in cores.items():
             if path != "image":
                 c.send(Path(path).read_bytes(), f"{WORK}/{name}.so")
+        if args.state:
+            placed = c.state_path(int(args.games))
+            c.send(args.state.read_bytes(), shlex.quote(placed))
         for position in map(int, args.games.split(",")):
             for i, name in enumerate(runs, 1):
                 c.umount()
@@ -175,6 +190,8 @@ def main(argv: list[str] | None = None) -> int:
         if c.running():
             c.close()
         c.umount()
+        if placed:
+            c.sh(f"rm -f {shlex.quote(placed)}")
         c.back()
         c.lists_back()
         c.sh(f"rm -rf {WORK} ; lume-index ; sync")
