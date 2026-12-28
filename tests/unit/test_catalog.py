@@ -21,7 +21,7 @@ def test_every_core_has_package_in_common_list():
 def test_systems_match_design_table():
     ids = [s["id"] for s in CAT["systems"]]
     assert ids == ["nes", "snes", "mastersystem", "gamegear", "sg1000", "megadrive", "segacd",
-                   "sega32x", "gb", "gbc", "gba", "wonderswan", "ngp", "ngpc", "tamagotchi",
+                   "sega32x", "saturn", "gb", "gbc", "gba", "wonderswan", "ngp", "ngpc", "tamagotchi",
                    "pcengine", "pcenginecd", "atari2600",
                    "arcade", "cps1",
                    "cps2", "cps3", "neogeo", "psx", "n64", "psp", "doom", "msx", "msx2",
@@ -360,6 +360,9 @@ def test_emulators_derived_from_core_fields():
     for s in CAT["systems"]:
         for arch in ("x86_64", "aarch64", "armv7"):
             emus = catalog.emulators(s, arch)
+            if s["id"] == "saturn":    # offered on no console yet (saturn-emulator 3.1)
+                assert emus == []
+                continue
             assert emus, s["id"]
             if s["core"] is not None:
                 assert emus[0] == {"runner": "retroarch", "core": catalog.default_core(s, arch)}
@@ -479,7 +482,9 @@ def test_new_folders_created_without_deleting(tmp_path):
     assert (tmp_path / "roms/colecovision").is_dir()
     # wonderswan-core: and the WonderSwan one
     assert (tmp_path / "roms/wonderswan").is_dir()
-    # neogeo-pocket-core: and the Neo Geo Pocket ones
+    # neogeo-pocket-core: and the Neo Geo Pocket ones; saturn-emulator: the Saturn one, created
+    # while the system is still hidden
+    assert (tmp_path / "roms/saturn").is_dir()
     assert (tmp_path / "roms/ngp").is_dir() and (tmp_path / "roms/ngpc").is_dir()
     assert (old / "game.md").read_bytes() == b"x"
 
@@ -561,6 +566,71 @@ def test_tamagotchi_is_one_system_that_needs_the_right_time():
     for bad in (False, "yes", 1.5, None):
         nes["needs_clock"] = bad
         assert any(e.startswith("nes:") and "needs_clock" in e for e in catalog.validate(cat)), bad
+
+
+# saturn-emulator 3.1: the runner of the R36S (task 3.4) and the core of the GA36 (task 2.1) do
+# not exist yet, so the tests turn the system on with stand-ins
+FAKE_RUNNER = {"id": "saturn", "kind": "native", "exec": ["/usr/libexec/lume/saturn-run", "{rom}"],
+               "quit": "sigterm", "timeout": 5}
+
+
+def saturn_of(cat: dict) -> dict:
+    return next(s for s in cat["systems"] if s["id"] == "saturn")
+
+
+def shown_on(system: dict) -> set[str]:
+    return {a for a in ("x86_64", "aarch64", "armv7") if catalog.offered(system, a)}
+
+
+def test_saturn_is_in_the_catalog_and_hidden_on_every_console():
+    s = saturn_of(CAT)
+    assert (s["name"], s["abbr"], s["screen_aspect"]) == ("Sega Saturn", "SAT", "4:3")
+    assert s["extensions"] == ["chd", "cue", "ccd", "mds", "m3u"]
+    assert s["bios"] == []    # the choice of the BIOS is task 3.2
+    assert shown_on(s) == set()
+    # it is the only system no console offers
+    assert [x["id"] for x in CAT["systems"] if not shown_on(x)] == ["saturn"]
+
+
+def test_a_system_turned_on_for_the_r36s_only():
+    cat = copy.deepcopy(CAT)
+    saturn_of(cat)["emulators_by_arch"] = {"aarch64": [{"runner": "saturn"}]}
+    runners = catalog.load_runners() | {"saturn": FAKE_RUNNER}
+    assert catalog.validate(cat, runners) == []
+    assert shown_on(saturn_of(cat)) == {"aarch64"}
+    assert catalog.emulators(saturn_of(cat), "aarch64") == [{"runner": "saturn"}]
+
+
+def test_a_system_turned_on_for_the_ga36_only_and_then_both():
+    cat = copy.deepcopy(CAT)
+    cat["cores"]["standin"] = {"package": "libretro-standin", "file": "standin_libretro.so"}
+    s = saturn_of(cat)
+    s["core_by_arch"] = {"armv7": "standin"}
+    assert catalog.validate(cat) == []
+    assert shown_on(s) == {"armv7"}
+    assert catalog.emulators(s, "armv7") == [{"runner": "retroarch", "core": "standin"}]
+    assert "libretro-standin" in catalog.referenced_packages(cat)
+    # both approved: one emulator on each console
+    s["emulators_by_arch"] = {"aarch64": [{"runner": "saturn"}]}
+    assert catalog.validate(cat, catalog.load_runners() | {"saturn": FAKE_RUNNER}) == []
+    for arch in ("aarch64", "armv7"):
+        assert len(catalog.emulators(s, arch)) == 1, arch
+
+
+def test_validator_checks_the_emulators_by_arch():
+    for bad, why in (({"mips": [{"runner": "love"}]}, "emulators_by_arch"),
+                     ([{"runner": "love"}], "emulators_by_arch"),
+                     ({"aarch64": []}, "with none"),
+                     ({"aarch64": [{"runner": "saturn"}]}, "not installed"),
+                     ({"aarch64": [{"runner": "retroarch"}]}, "core/alt_cores")):
+        cat = copy.deepcopy(CAT)
+        saturn_of(cat)["emulators_by_arch"] = bad
+        errs = catalog.validate(cat)
+        assert any(e.startswith("saturn:") and why in e for e in errs), (bad, errs)
+    # without the mark, a system with no emulator is still a mistake
+    cat = copy.deepcopy(CAT)
+    del saturn_of(cat)["emulators_by_arch"]
+    assert any(e.startswith("saturn:") and "needs emulators" in e for e in catalog.validate(cat))
 
 
 def test_validator_romset_must_be_null_or_text():

@@ -109,6 +109,20 @@
       "romset": null
     },
     {
+      "id": "saturn",
+      "screen_aspect": "4:3",
+      "name": "Sega Saturn",
+      "abbr": "SAT",
+      "extensions": ["chd", "cue", "ccd", "mds", "m3u"],
+      "core": null,
+      "core_by_arch": {},
+      "alt_cores": [],
+      "emulators": [],
+      "emulators_by_arch": {},
+      "bios": [],
+      "romset": null
+    },
+    {
       "id": "gb",
       "name": "Game Boy",
       "abbr": "GB",

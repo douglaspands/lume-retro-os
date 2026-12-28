@@ -226,6 +226,11 @@ pub struct System {
     pub alt_cores: Vec<String>,
     #[serde(default)]
     pub emulators: Vec<Emulator>,
+    /// more emulators, only on the architecture named (saturn-emulator 3.1): as `core_by_arch`,
+    /// for runners that are not libretro. A system with no emulator on an architecture is not
+    /// offered there ([`Catalog::retain_offered`])
+    #[serde(default)]
+    pub emulators_by_arch: BTreeMap<String, Vec<Emulator>>,
     #[serde(default)]
     pub romset: Option<String>,
     /// How many folder levels below `roms/<id>/` the scan enters (0 = only the folder itself);
@@ -314,6 +319,8 @@ pub struct Catalog {
     /// the link modes of native runners by runner id (lume-link 13.2, `how = "game"`: the game
     /// plays over the network itself); in a match the runner id stands for the core
     pub runner_links: BTreeMap<String, Vec<LinkMode>>,
+    /// ids of the systems [`Catalog::retain_offered`] took out of `systems`
+    pub not_offered: Vec<String>,
 }
 
 /// One console of a systems.d file: only what is written there counts.
@@ -446,7 +453,7 @@ impl System {
                 }
             }
         }
-        for e in &self.emulators {
+        for e in self.emulators.iter().chain(self.emulators_by_arch.get(arch).into_iter().flatten()) {
             if !out.contains(e) {
                 out.push(e.clone());
             }
@@ -482,6 +489,7 @@ impl System {
             core_by_arch: BTreeMap::new(),
             alt_cores: Vec::new(),
             emulators: Vec::new(),
+            emulators_by_arch: BTreeMap::new(),
             romset: None,
             scan_depth: None,
             screen_aspect: None,
@@ -574,12 +582,21 @@ impl Catalog {
                 s
             })
             .collect();
-        Ok(Catalog { systems, cores: raw.cores, runner_links: raw.runner_links })
+        Ok(Catalog { systems, cores: raw.cores, runner_links: raw.runner_links, not_offered: Vec::new() })
     }
 
     pub fn load(path: &Path) -> Result<Catalog, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         Catalog::parse(&text)
+    }
+
+    /// Takes out the systems with no emulator on `arch` (saturn-emulator 3.1): the console
+    /// does not index them, so the launcher does not show them even with games in the folder.
+    /// The folder is still created at boot.
+    pub fn retain_offered(&mut self, arch: &str) {
+        let (offered, hidden): (Vec<System>, Vec<System>) = std::mem::take(&mut self.systems).into_iter().partition(|s| !s.emulators(arch).is_empty());
+        self.systems = offered;
+        self.not_offered = hidden.into_iter().map(|s| s.id).collect();
     }
 
     pub fn system(&self, id: &str) -> Option<&System> {
@@ -716,6 +733,8 @@ pub fn load_all(prog: &str, check_exec: bool) -> Result<Loaded, String> {
     for (file, e) in catalog.apply_card_dir(&card.join("systems.d"), &runners) {
         crate::log::line(prog, &format!("systems file {} refused: {e}", file.display()));
     }
+    // after the card: a card that gives a hidden system an emulator of its own shows it
+    catalog.retain_offered(&crate::paths::arch());
     Ok(Loaded { catalog, runners })
 }
 
@@ -1284,6 +1303,38 @@ bios = [{ files = ["fast.zip"], required = true }]
         assert_eq!((v.scan_depth, v.screen_aspect.as_deref(), v.smooth, v.needs_clock), (Some(2), Some("3:4"), Smooth::Soft, true));
         assert_eq!(v.emulators("aarch64"), [Emulator::libretro("vecx")]);
         assert!(v.accepts("a.zip") && !v.accepts("fast.zip"));
+    }
+
+    #[test]
+    fn a_system_with_no_emulator_on_the_architecture_is_not_offered() {
+        // saturn-emulator 3.1: hidden on every console until each passes its proof
+        let image = image_catalog();
+        let saturn = image.system("saturn").unwrap();
+        assert_eq!(saturn.extensions, ["chd", "cue", "ccd", "mds", "m3u"]);
+        for arch in ["x86_64", "aarch64", "armv7"] {
+            let mut cat = image.clone();
+            cat.retain_offered(arch);
+            assert!(cat.system("saturn").is_none(), "{arch}");
+            assert_eq!(cat.not_offered, ["saturn"], "{arch}");
+            assert_eq!(cat.systems.len(), image.systems.len() - 1, "{arch}");
+        }
+        // turned on for one console: the R36S by a runner, the GA36 by a core
+        let runner = Emulator { runner: "saturn".into(), core: None };
+        let mut r36s = image.clone();
+        let s = r36s.systems.iter_mut().find(|s| s.id == "saturn").unwrap();
+        s.emulators_by_arch.insert("aarch64".into(), vec![runner.clone()]);
+        let mut ga36 = image.clone();
+        let s = ga36.systems.iter_mut().find(|s| s.id == "saturn").unwrap();
+        s.core_by_arch.insert("armv7".into(), "standin".into());
+        for (cat, on, off, emulator) in [(r36s, "aarch64", "armv7", runner), (ga36, "armv7", "aarch64", Emulator::libretro("standin"))] {
+            let mut shown = cat.clone();
+            shown.retain_offered(on);
+            assert_eq!(shown.system("saturn").unwrap().emulators(on), [emulator]);
+            assert!(shown.not_offered.is_empty(), "{on}");
+            let mut hidden = cat.clone();
+            hidden.retain_offered(off);
+            assert!(hidden.system("saturn").is_none(), "{off}");
+        }
     }
 
     #[test]
