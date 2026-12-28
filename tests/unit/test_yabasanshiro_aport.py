@@ -15,7 +15,7 @@ from lume_tool.targets import get_target
 APORT = REPO_ROOT / "aports/yabasanshiro-standalone"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "381d4ad9e7118c928231513413318fe18fae138b"
-OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL = PATCHES = [
+OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP = PATCHES = [
     "0001-build-offline-with-system-libraries.patch",
     "0002-leave-retroachievements-out.patch",
     "0003-musl-mesa-and-help.patch",
@@ -25,6 +25,7 @@ OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL = PATCHES = [
     "0007-lume-state-slots.patch",
     "0008-lume-output-level.patch",
     "0009-european-discs-at-50-hz.patch",
+    "0010-lume-dsp-program-decoded-once.patch",
 ]
 
 
@@ -196,3 +197,12 @@ def test_a_european_disc_runs_at_50_hz():
     assert _patch(PAL).index(" res = YabauseInit(&yinit);") < _patch(PAL).index("+  if (res == 0 && Smpc")
     # a state made at 60 Hz does not bring the 60 Hz back
     assert "if (pal && !yabsys.IsPal)" in added and "yabsys.MaxLineCount = 313;" in added
+
+
+def test_the_dsp_program_is_decoded_only_when_it_changes():
+    added, removed = "\n".join(_lines(DSP, "+")), "\n".join(_lines(DSP, "-"))
+    assert "dsp_decode(&s_ops[c++], dsp->mpro[i]);" in added
+    assert "dsp_run_op(dsp, &r, &s_ops[k], ram16, mdec_ct, ring_mask, rbp12);" in added
+    assert "dsp_step(dsp, &r, dsp->mpro[s_np_idx[k]]" in removed
+    # the sum of the last step goes to the next sample, whose program is not known yet
+    assert "(i == c - 1) ? DOP_SHIFTER : s_ops[i + 1].flags;" in added
