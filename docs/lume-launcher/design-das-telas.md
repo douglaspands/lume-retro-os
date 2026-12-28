@@ -703,6 +703,7 @@ Contraste pela fórmula do WCAG 2.x, calculado no protótipo em 2026-11-30. "Fun
 | nes (NES) | `#e60012` / `#ffffff` | `#ffffff` / `#e60012` | 4,80 | 3,76 | vermelho do logo Nintendo em www.nintendo.co.jp (folha de estilo do site) |
 | snes (SNES) | `#4f43ae` / `#ffffff` | `#ffffff` / `#4f43ae` | 7,65 | 2,36 | **não confirmada**: roxo do logo norte-americano do Super NES, do exemplo da D6; sem guia de marca nem arquivo oficial |
 | mastersystem (SMS), gamegear (GG), sg1000 (SG), megadrive (MD), segacd (SCD), sega32x (32X) | `#117bbd` / `#ffffff` | `#ffffff` / `#117bbd` | 4,57 | 3,95 | logo SEGA no cabeçalho de www.sega.co.jp (vetor, `#117bbd`); o mesmo azul para todos os Sega |
+| saturn (SAT) | `#7b2d8e` / `#ffffff` | `#ffffff` / `#7b2d8e` | 8,05 | 2,25 | paleta Lume (`saturn-emulator` 3.1): nenhuma cor publicada pela marca foi lida, e o azul SEGA já serve a sete sistemas; violeta próprio |
 | cps1 (CPS1), cps2 (CPS2), cps3 (CPS3) | `#15359e` / `#fdd400` | `#fdd400` / `#15359e` | 7,17 | 1,75 | ícone do logo CAPCOM em www.capcom.com (raster amostrado; marca US 85538272 reivindica azul e amarelo) |
 | neogeo (NEO) | `#0080bf` / `#ffffff` | `#ffffff` / `#0080bf` | 4,34 | 4,17 | logo NEOGEO mini em snk-corp.co.jp/us/neogeomini (vetor; o dourado `#828056` ficou de fora, abaixo de 3:1) |
 | psx (PS1) | `#0070d1` / `#ffffff` | `#ffffff` / `#0070d1` | 4,95 | 3,65 | logo PlayStation na barra de www.playstation.com (vetor, `#0070d1`) |
@@ -786,6 +787,7 @@ Tema `lume-marcas` da imagem (en "Lume Brands", pt e es "Lume Marcas"; D12), ao 
 | neogeo (NEO) | `#0080bf` | `#0080bf` | 3,59 | `#005e8c` | 3,09 | foco escurecido |
 | psx (PS1) | `#0070d1` | `#0070d1` | 3,14 | `#005aa8` | 3,04 | foco escurecido |
 | love (LÖVE) | `#e74a99` | `#e74a99` | 4,33 | `#aa1761` | 3,06 | foco escurecido |
+| saturn (SAT) | sem marca | `#a63dc0` (o violeta `#7b2d8e` clareado) | 3,00 | `#7b2d8e` | 3,53 | paleta Lume |
 | msx (MSX) | `#000000` | `#ffffff` | 15,56 | `#000000` | 9,21 | branco no normal, preto no foco |
 | msx2 (MSX2) | `#da0b17` | `#db0b17` | 3,02 | `#b70913` | 3,01 | sigla clareada e foco escurecido |
 | colecovision (COL) | sem marca | `#ffb74d` (`caution`) | 8,99 | `#0F171E` (`bg`) | 7,93 | paleta Lume |

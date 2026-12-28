@@ -94,6 +94,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `core_by_arch` | objeto `{arch: core}` | core padrão numa arquitetura (`x86_64`, `aarch64`, `armv7`) |
 | `alt_cores` | lista de cores | cores alternativos instalados; **só o arcade** (`arcade`, `cps1` a `cps3`, `neogeo`) tem alternativos, porque algumas placas só abrem num core. Todo outro sistema tem `[]`: a imagem leva só o core escolhido (decisão do usuário, 2026-12-21). Um arquivo do cartão que ainda nomeie um core que saiu da imagem cai no core padrão (`options::resolve_layers`) |
 | `emulators` | lista de `{runner, core?}` | emuladores que não são cores do RetroArch, depois dos cores (ver abaixo) |
+| `emulators_by_arch` | objeto `{arch: [emuladores]}`, **opcional** | mais emuladores que não são cores do RetroArch, só na arquitetura citada (o `core_by_arch` dos runners; `saturn-emulator` 3.1). Uma arquitetura citada tem pelo menos um. O campo presente, mesmo `{}`, marca um sistema oferecido console por console ("Sistema oferecido por console", abaixo) |
 | `bios` | lista de `{files, required, note, extensions?, set?}` | BIOS aceitas em `ROMS/bios/` (a do Neo Geo, `neogeo.zip`, vai em `roms/neogeo/`, como diz a `note`); `files` são nomes alternativos. `extensions` (opcional; `msx-core` D6): os tipos de jogo que precisam do item, sem `zip` nem `7z` (num pacote vale o arquivo de dentro); sem o campo, nada é conferido antes de abrir. `set` (opcional, só com `extensions`): conjuntos alternativos; os itens do mesmo conjunto são todos necessários e basta um conjunto completo |
 | `romset` | texto ou `null` | `null` nos sistemas comuns; nos de arcade, o romset que o core padrão aceita (o `LEIA-ME.txt` o imprime) |
 | `scan_depth` | inteiro de 0 a 8, **opcional** | quantos níveis de subpasta o indexador entra abaixo de `roms/<id>/` (0 = só a própria pasta); sem o campo, 8. Só o `ports` usa `0`: os `.sh` auxiliares de cada port e a pasta `PortMaster/` não viram jogos |
@@ -209,6 +210,21 @@ Regras:
 baixo e direita. No Paradise, o disco gira com o analógico direito rodado em círculo, com L e R ou com o
 direcional, e X ou Start o aperta. O bichinho é gravado sozinho e, ao abrir, vive o tempo em que o jogo ficou fechado (opção
 `tama_keep_time`: `enabled` ou `disabled`).
+
+**Sega Saturn** (`saturn-emulator`; pedido do usuário, 2026-12-27): sistema `saturn` ("Sega Saturn",
+`SAT`, `4:3`), `.chd`, `.cue`, `.ccd`, `.mds` e `.m3u`, com o `.chd` como formato preferido. **Ainda
+oculto nos dois consoles:** não há emulador no catálogo, e cada console só o mostra depois da prova
+dele. Jogos de vários discos usam um `.m3u`; os discos numa subpasta que começa com ponto não entram
+na lista. Nenhuma BIOS no catálogo: a escolha por jogo é a tarefa 3.2.
+
+Para mostrar o sistema num console, no `systems.json`:
+
+| Console | Edição na entrada `saturn` | Também |
+|---|---|---|
+| R36S | `"emulators_by_arch": {"aarch64": [{"runner": "saturn"}]}` | o `runners.d/saturn.toml` (tarefa 3.4) e o pacote em `board/r36s/hw-packages.txt` |
+| GA36 | `"core_by_arch": {"armv7": "<core>"}` | o `<core>` em `cores` e o pacote dele em `board/ga36/hw-packages.txt` |
+
+O nome do runner e o do core são os que as tarefas 3.4 e 2.1 derem. O `LEIA-ME.txt` muda sozinho.
 
 **Persistência da TV** (pedido do usuário, 2026-12-26; `0008-lume-tv-persistence.patch`): no MSX e no
 ColecoVision, cada imagem é metade do quadro anterior, como no fósforo da TV de tubo. Os jogos revezavam
@@ -380,7 +396,7 @@ regra no `lume-core`) tem o primeiro item como padrão:
 
 1. os cores do RetroArch, pelo runner `retroarch`: o core padrão da arquitetura, depois `core`
    e os `alt_cores`, sem repetir;
-2. os itens de `emulators`, na ordem.
+2. os itens de `emulators`, na ordem, e depois os de `emulators_by_arch` da arquitetura.
 
 Assim os cores ficam num lugar só, e o `lume-playlists` continua lendo `core`. O validador
 recusa:
@@ -388,10 +404,22 @@ recusa:
 - runner citado que não está em `/usr/share/lume/runners.d/` (o build para);
 - o runner `retroarch` dentro de `emulators` (os cores vão em `core` e `alt_cores`);
 - `core` num emulador que não é libretro;
-- sistema sem `core` e sem `emulators`.
+- sistema sem `core`, sem `emulators`, sem `core_by_arch` e sem o campo `emulators_by_arch`.
 
 O formato dos runners e a extensão pelo cartão (`ROMS/system/lume/runners.d/` e
 `ROMS/system/lume/systems.d/`) estão em `docs/LAUNCHER.md`.
+
+## Sistema oferecido por console
+
+Um console só mostra o sistema que tem pelo menos um emulador na arquitetura dele
+(`lume_tool.catalog.offered()`; no `lume-core`, `Catalog::retain_offered()`, aplicado ao catálogo do
+`lume-index` e do `lume-ui`, depois dos arquivos do cartão). Sem emulador, o sistema não é indexado
+e não aparece no launcher, nem com jogos na pasta, e não tem lista do RetroArch. A pasta
+`roms/<id>/` é criada no boot mesmo assim, porque o cartão é o mesmo nos dois consoles, e o
+`LEIA-ME.txt` diz em qual console o sistema ainda não aparece. Um `systems.d` do cartão que dê a
+esse sistema um emulador próprio faz o console mostrá-lo.
+
+Hoje só o `saturn` usa isso.
 
 ## Contrato de pastas da partição `ROMS`
 

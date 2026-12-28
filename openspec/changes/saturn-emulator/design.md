@@ -182,3 +182,18 @@ Regras da mistura:
 Entra como sistema novo: cartões antigos ganham a pasta no próximo início, e nada dos outros sistemas muda.
 Para voltar atrás, tirar o sistema do catálogo e o pacote da imagem; os saves ficam no cartão. O sistema só
 aparece num console depois de passar na prova dele.
+
+## Achados da 3.1
+
+- **Não havia como esconder um sistema num console só.** O `core_by_arch` só troca o core. Entrou o
+  campo `emulators_by_arch`, e a regra: o console mostra o sistema que tem emulador na arquitetura
+  dele (`docs/CATALOG.md`, "Sistema oferecido por console", com a edição que liga cada console). O
+  `saturn` está oculto nos dois, e a pasta `roms/saturn/` é criada no boot.
+- **Pacote de um console só:** os testes `test_every_core_has_package_in_common_list` e
+  `test_every_catalog_core_is_in_both_images` pedem todo core do catálogo nas duas imagens. Ao ligar o
+  GA36 com um pacote só dele, os dois precisam aceitar o `board/ga36/hw-packages.txt` (tarefa 5.2).
+- **Uma entrada por jogo de vários discos:** o indexador lista todo arquivo com extensão do sistema,
+  então os `.chd` ao lado do `.m3u` também apareceriam. O `LEIA-ME.txt` manda guardar os discos numa
+  subpasta que começa com ponto, que o indexador não lê. A 3.3 e a 3.4 precisam abrir o `.m3u` com
+  esses caminhos relativos.
+- **BIOS:** o catálogo vai sem nenhuma (`bios: []`); o nome do arquivo e o aviso ficam para a 3.2.

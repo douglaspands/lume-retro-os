@@ -35,6 +35,8 @@
       ngp: { 'icon-bg': '#052468', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#052468' },
       /* neogeo-pocket-core D2: the blue of the SNK mark in the Color logo */
       ngpc: { 'icon-bg': '#0097e0', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#0097e0' },
+      /* saturn-emulator 3.1: a violet of the Lume palette */
+      saturn: { 'icon-bg': '#7b2d8e', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#7b2d8e' },
       pcengine: pce, pcenginecd: pce,
       atari2600: { 'icon-bg': '#e41b23', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e41b23' },
       arcade: { 'icon-bg': '#4DB3FF', 'icon-fg': '#0F171E', 'icon-sel-bg': '#F2F5F7', 'icon-sel-fg': '#0F171E' },
