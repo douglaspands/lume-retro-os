@@ -265,7 +265,9 @@ def test_lume_patches_go_to_the_lume_builds_only():
                                       "0005-superfx-threaded-interpreter.patch",
                                       "0006-gfx-whole-groups-of-four-pixels-of-a-tile.patch",
                                       "0007-gfx-lines-of-the-screen-four-pixels-at-a-time.patch",
-                                      "0008-apu-no-work-for-silent-voices.patch"]
+                                      "0008-apu-no-work-for-silent-voices.patch",
+                                      # emulator-code-tuning 6.1
+                                      "0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
     assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-snes9x2005-plus").read_text()
 
@@ -314,6 +316,28 @@ def test_snes9x2005_speed_patches_text():
     owned = {n: {ln[6:] for ln in t.splitlines() if ln.startswith("+++ b/")} for n, t in text.items() if n > "0002"}
     assert owned["0006"] == {"source/tile.c", "source/tile_four.h"}
     assert owned["0007"] == {"source/gfx.c", "source/gfx_four.h"}
+
+
+def test_snes9x2005_timing_patch_text():
+    # emulator-code-tuning 6.1: the black bars a game draws in the horizontal blank do not blink
+    text = (cl.LUME_PATCH_DIR / "libretro-snes9x2005-plus" /
+            "0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch").read_text()
+    added = [ln[1:] for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    removed = [ln[1:] for ln in text.splitlines() if ln.startswith("-") and not ln.startswith("---")]
+    # the blank starts at dot 274 in both places that set it (the start of the core and of a game)
+    assert "#define SNES_HBLANK_START_DOT   274" in added
+    assert len([ln for ln in added if "Settings.HBlankStart = (SNES_HBLANK_START_DOT *" in ln]) == 2
+    assert len([ln for ln in removed if "Settings.HBlankStart = (256 *" in ln]) == 2
+    # the reads of the HDMA table are charged once: the counter goes back after each of the two reads
+    assert len([ln for ln in added if ln.split() == ["CPU.Cycles", "=", "cycles;"]]) == 2
+    # the next indirect address belongs to the last line of the entry, on both ways out of a line
+    assert len([ln for ln in added if ln.strip() == "lume_hdma_line_done(p);"]) == 2
+    assert len([ln for ln in removed if ln.strip() == "p->LineCount--;"]) == 2
+    assert "   CPU.IRQCycleCount = 2;" in added
+    # general, for every game: no name and no ROM id in the code
+    assert not [ln for ln in added if "match_na" in ln or "match_id" in ln or "ROMName" in ln]
+    head = text.split("\n---\n")[0]
+    assert "Measured" in head and "After an upgrade:" in head
 
 
 def test_patch_marker_is_checked_in_the_patched_builds():

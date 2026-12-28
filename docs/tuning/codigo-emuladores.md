@@ -1,6 +1,6 @@
 # Otimização no código dos emuladores
 
-Change `emulator-code-tuning`. Os jogos são números; o mapa fica fora do git. Todas as medições são A, B, A, na mesma cena, com o clock fixo. O alvo é a velocidade do console original (D8): nenhuma opção de fábrica, resolução ou contagem de ciclos mudou.
+Change `emulator-code-tuning`. Os jogos são números; o mapa fica fora do git. Todas as medições são A, B, A, na mesma cena, com o clock fixo. O alvo é a velocidade do console original (D8): nenhuma opção de fábrica, resolução ou contagem de ciclos mudou, com uma exceção: o patch 0009 do SNES, que corrige tempos errados do core.
 
 ## SNES com Super FX: `snes9x2005_plus_lume`, patches 0003 a 0008 (tarefa 2.2)
 
@@ -44,6 +44,38 @@ O chip era 48% do tempo no GA36 e 44% no R36S.
 - **O perfil PGO** foi treinado no PC, na QEMU, a partir de estados salvos: os contadores não dependem da máquina.
 
 **Decisão em aberto, do usuário (D8):** este core roda o chip Super FX mais rápido que o original, desde antes desta change. Num protótipo no PC que conta os ciclos do chip, um jogo cai de cerca de 20 imagens novas por segundo para 11 (o aparelho real fazia de 9 a 12, segundo uma fonte publicada) e outro de 20 para 7. Limitar o chip seria o mais fiel e deixaria esses jogos menos fluidos. Pede o estado interno do chip no save state e mais referências do aparelho real.
+
+### Barra preta que piscava: patch 0009 (tarefa 6.1)
+
+2026-12-28, só no PC; falta medir nos consoles (6.2). Relato do usuário num jogo Super FX: piscadas na beira da faixa preta e som ruim em alguns pontos.
+
+O jogo desliga e liga a tela dentro do retraço horizontal para desenhar a faixa. O core tinha quatro tempos errados, e em parte dos quadros a escrita caía na linha seguinte. Nenhum deles é próprio desse jogo:
+
+| Tempo | Antes | Agora |
+|---|---|---|
+| Começo do retraço horizontal | ponto 256 | ponto 274, como no console |
+| Endereço da próxima entrada de uma tabela indireta de HDMA | cobrado no começo da linha seguinte, 4 bytes | no fim da última linha da entrada, 2 bytes |
+| Leitura da tabela de HDMA | cobrada duas vezes | uma vez |
+| Espera da interrupção do temporizador | 3 instruções | 2 |
+
+Numa linha com três canais, o HDMA custava 170 ciclos; agora são 98, como no Snes9x atual.
+
+Vezes em que a linha da borda mudou por um quadro só, no jogo relatado, em 7200 quadros:
+
+| Core | Borda de cima | Borda de baixo |
+|---|---|---|
+| Antes | 676 | 956 |
+| Sem a correção da leitura dupla | 219 | 0 |
+| Com ela, espera de 3 instruções | 51 | 0 |
+| **Patch 0009 (espera de 2)** | **1** | **0** |
+| Snes9x atual | 2 | 0 |
+
+- Com outro roteiro de botões e 14400 quadros: 0 e 0, contra 1646 e 2357 antes. O caso que resta no primeiro roteiro é um quadro isolado, que o Snes9x atual também tem.
+- **Outros 14 jogos** (5 com Super FX, 9 comuns), 7200 quadros cada: nenhuma linha passou a piscar, e o som tem o mesmo nível e o mesmo espectro. Os quadros não são iguais um a um, porque o tempo do jogo anda um pouco diferente.
+- **Velocidade no PC:** igual, dentro do ruído, nos 15 jogos.
+- **Estados salvos antes abrem** nos 15 jogos. Imagem, som e estado iguais em armv7, aarch64 e x86_64 (3 jogos, 3600 quadros).
+- **Som do relato:** no PC, o core e o Snes9x atual têm o mesmo nível e o mesmo espectro no jogo relatado, e nada satura. A causa não foi encontrada; falta medir no console.
+- **Perfil PGO:** treinado sem este patch. A função do HDMA perde o perfil; a parte dela no tempo do quadro é pequena.
 
 ## N64: `parallel_n64_lume`, patches 0006 a 0012 (tarefa 2.3)
 

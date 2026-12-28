@@ -13,6 +13,9 @@
 | 3.1 | 2.1, 2.2, 2.3 | MERGE, CPU, ARCH | PR | — | 3 |
 | 3.2 | 3.1 | GA36, R36S | PR | — | 4 |
 | 3.3 | 3.2 | GA36, R36S, USUARIO | PR | — | 5 |
+| 6.1 | 2.2 | — | PR (sessão SNES) | — | 3 |
+| 6.2 | 6.1 | MERGE, CPU, ARCH, GA36, R36S | PR (coordenadora) | — | 4 |
+| 6.3 | 6.2 | GA36, R36S, USUARIO | PR | — | 5 |
 
 Modelos aprovados pelo usuário em 2026-12-28 ("Deixo preaprovado a change e os modelos, pode iniciar o tuning de codigo"), que também pediu os subagentes em paralelo e com o contexto vazio.
 
@@ -42,3 +45,9 @@ Caminho crítico: 1.1 → 2.1 → 3.1 → 3.2 → 3.3
 - [ ] 3.1 Merge dos patches aceitos, um de cada vez, com as suítes de unidade e de shell, e o build dos dois consoles. *(Em parte, 2026-12-28: os três merges e o build dos dois consoles feitos; faltam as suítes de shell.)*
 - [ ] 3.2 Prova automática na imagem nova: os jogos de referência e um jogo comum de cada sistema, nos dois consoles, com a velocidade contra a imagem anterior; a partida de N64 entre os consoles. Verificação: tabela no `docs/tuning/`. *(Em parte, 2026-12-28: partida de N64 entre os consoles: 14 de 14 em 3 minutos, sem perder a sincronia; o jogo 14 de SNES do R36S, que faltava, em 100,2 e 100,3% sem falha de som; o PSP novo abre e fecha nos dois. Falta repetir os outros jogos de referência na imagem final.)*
 - [ ] 3.3 O usuário joga os jogos de referência e confere imagem, som e fluidez.
+
+## 6. SNES: barra preta que pisca e som (relato do usuário, 2026-12-28)
+
+- [x] 6.1 Achar e corrigir no core as piscadas na beira da faixa preta, com mudança geral. Verificação, no PC: bordas do jogo relatado tão firmes quanto no Snes9x atual; imagem, som e velocidade sem piora nos outros 14 jogos do roteiro; estado de antes abrindo; mesmo resultado nas arquiteturas dos consoles. *(2026-12-28: patch 0009, quatro tempos corrigidos (retraço, tabela de HDMA duas vezes, interrupção); piscadas de 676 e 956 para 1 e 0 em 7200 quadros, contra 2 e 0 no Snes9x atual. Tabela no `docs/tuning/codigo-emuladores.md`.)*
+- [ ] 6.2 Merge do branch `wt/snes-bar`, build dos dois consoles e medição neles: velocidade e falhas de som, contra a imagem anterior, no jogo relatado, em outro jogo Super FX e em dois comuns; gravar o som do jogo relatado no console e comparar com o do PC. Verificação: velocidade cheia sem falha de som, e a tabela no `docs/tuning/`. *(O som do relato não aparece no PC: a causa ainda não é conhecida.)*
+- [ ] 6.3 O usuário joga o jogo relatado nos dois consoles e confere a faixa preta e o som.
