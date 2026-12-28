@@ -36,7 +36,7 @@ LIBRETRO_RUNNER = "retroarch"
 # System fields that may be absent: scan_depth (default 8) and screen_aspect (absent = square
 # pixels; "4:3" on the TV consoles, used to draw the save state pictures)
 OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect", "smooth", "key_map", "needs_clock",
-                          "emulators_by_arch", "turbo_xy"}
+                          "emulators_by_arch", "turbo_xy", "border"}
 # the picture smoothing of a system (picture-smoothing D5); absent = off
 SMOOTH_VALUES = ("off", "soft")
 # the keys that the Controls screen of the Lume menu offers (msx-core 5.3); absent = no screen
@@ -49,6 +49,7 @@ BIOS_FIELDS = {"files", "required", "note"}
 BIOS_OPTIONAL = {"extensions", "set"}
 # Archive extensions: not a game type (lume-core catalog.rs ARCHIVES)
 ARCHIVES = {"zip", "7z"}
+_BORDER = re.compile(r"[a-z0-9]+\Z")
 _ASPECT = re.compile(r"^([0-9]{1,3}):([0-9]{1,3})$")
 # Link modes of a core (lume-link D5): `link` in a core entry, a list of modes
 LINK_HOWS = {"input", "netpacket", "core_options"}
@@ -226,6 +227,8 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
             errs.append(f"{sid}: needs_clock is true or absent")
         # X and Y are the turbo of A and B: a pad with two buttons on the front, whose X and Y
         # have no other use (the MSX and the ColecoVision have keys there)
+        if "border" in s and not (isinstance(s["border"], str) and _BORDER.match(s["border"])):
+            errs.append(f"{sid}: border must be the name of an art of borders/ (a-z, 0-9)")
         if "turbo_xy" in s and (s["turbo_xy"] is not True or "key_map" in s):
             errs.append(f"{sid}: turbo_xy is true or absent, and not together with key_map")
         if "key_map" in s and s["key_map"] not in KEY_MAPS:

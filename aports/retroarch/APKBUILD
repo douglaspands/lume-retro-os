@@ -11,7 +11,7 @@
 # High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=136
+pkgrel=137
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -64,6 +64,7 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0031-sram-files-are-replaced-whole.patch
 	0032-kms-wait-for-the-screen.patch
 	0033-lume-turbo-on-x-and-y.patch
+	0034-lume-border-on-the-black-bars.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -172,6 +173,8 @@ options="!check" # No tests
 # (a game that hosts while it runs was opened before the cable, lume-link D11).
 # 0033: lume_turbo_xy: X and Y are the turbo of A and B, in the systems with two buttons on
 # the front ("turbo_xy" in the catalog, sent by the launcher; the user, 2026-12-27).
+# 0034: lume_border: the art of the handheld on the black bars around its picture ("border" in
+# the catalog, sent by the launcher; the user, 2026-12-28).
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
@@ -247,4 +250,5 @@ e1ac2c8dda4f392e2064b9f3394bd9d4adf2d434ff99560bb0be9f17c401d84d96a9340083877bcf
 82d68ed58fe77a166269661f63ac9a1f2ef0a4a21eda62eb657afe296f9aa744824e1a62c865a73d64ea79af5bdf4ff4aa1afdf7e4a1e29f5e37a9766ee27700  0031-sram-files-are-replaced-whole.patch
 af240b7d6f5de24ad2c4577eee01d1164ed2883f3c5a214e9865d0c9ede4495a16db495214fbaa1d4e8e427e5010dad5b79df02818a1587189ad563346c9a566  0032-kms-wait-for-the-screen.patch
 63e794101c9eedef336df87952c245b784c748a6e30a8f1d404c8109a185bc818a854bd7e271468e262272fe04c491e2c222dc404aef9d4c2602eee7f1e4b9b9  0033-lume-turbo-on-x-and-y.patch
+16f929d6aae5ac26b8b20b360be98ae5ba3fbbdd9f22a3231052dd49e4689e06e33304f23683cff4e840fee961fe676c1a8f7b73b7b47bb64fe3f945d34d743a  0034-lume-border-on-the-black-bars.patch
 "

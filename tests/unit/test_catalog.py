@@ -568,6 +568,17 @@ def test_tamagotchi_is_one_system_that_needs_the_right_time():
         assert any(e.startswith("nes:") and "needs_clock" in e for e in catalog.validate(cat)), bad
 
 
+def test_the_border_of_the_handhelds():
+    # the user, 2026-12-28. Not the Game Gear: its picture is 4:3 and fills the screen
+    on = {s["id"]: s["border"] for s in CAT["systems"] if "border" in s}
+    assert on == {i: i for i in ("gb", "gbc", "gba", "wonderswan", "ngp", "ngpc", "tamagotchi")}
+    cat = copy.deepcopy(CAT)
+    nes = next(s for s in cat["systems"] if s["id"] == "nes")
+    for bad in ("", "../x", "a b", "gb\n", True, None):
+        nes["border"] = bad
+        assert any(e.startswith("nes:") and "border" in e for e in catalog.validate(cat)), bad
+
+
 def test_x_and_y_are_the_turbo_where_the_pad_has_two_buttons():
     # the user, 2026-12-27. Not the WonderSwan (X and Y are buttons of the upright games), nor
     # the MSX and the ColecoVision (keys)

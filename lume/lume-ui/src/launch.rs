@@ -99,6 +99,16 @@ fn turbo_xy(catalog: &Catalog, system: &str) -> bool {
     catalog.system(system).is_some_and(|s| s.turbo_xy)
 }
 
+/// Where the image keeps the art of `border` (aports/lume-games)
+const BORDERS: &str = "/usr/share/lume/borders";
+
+/// The art around the picture, for a run in the core's own shape: with another aspect chosen the
+/// picture leaves other bars, which the art was not drawn for.
+fn border(catalog: &Catalog, system: &str, aspect: u32) -> Option<String> {
+    let name = catalog.system(system)?.border.as_deref()?;
+    (Some(aspect) == aspect_index("core")).then(|| format!("lume_border={BORDERS}/{name}"))
+}
+
 /// The request for a game with its effective options; `slot` for "Start from save state".
 pub fn game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, path: &str, eff: &Effective, slot: Option<Slot>) -> Request {
     let rom = dirs.rom(system, path);
@@ -129,6 +139,9 @@ pub fn game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, path:
         extra.extend(set(&format!("video_smooth={video_smooth}")));
         if turbo_xy(catalog, system) {
             extra.extend(set("lume_turbo_xy=true"));
+        }
+        if let Some(border) = border(catalog, system, aspect) {
+            extra.extend(set(&border));
         }
         if shader.is_some() {
             // --set-shader only works with shaders on
@@ -181,6 +194,7 @@ pub fn no_game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, co
     if turbo_xy(catalog, system) {
         sets.push("lume_turbo_xy=true".into());
     }
+    sets.extend(border(catalog, system, aspect));
     if shader.is_some() {
         sets.push("video_shader_enable=true".into());
     }
@@ -279,6 +293,18 @@ mod tests {
         let sets = argv.windows(2).filter(|w| w[0] == "--lume-set" && w[1].starts_with("video_")).map(|w| w[1].as_str()).collect();
         let shaders = argv.windows(2).filter(|w| w[0] == "--set-shader").map(|w| w[1].as_str()).collect();
         (sets, shaders)
+    }
+
+    #[test]
+    fn the_border_only_in_the_shape_of_the_handheld() {
+        let (dirs, cat, ra) = setup();
+        let of = |system: &str, aspect| {
+            let argv = game(&dirs, &cat, &ra, system, "./a.zip", &eff("x", aspect, None), None).argv;
+            argv.into_iter().find(|a| a.starts_with("lume_border="))
+        };
+        let gb = Some("lume_border=/usr/share/lume/borders/gb".to_string());
+        assert_eq!((of("gb", None), of("gb", Some("core"))), (gb.clone(), gb));
+        assert_eq!((of("gb", Some("4:3")), of("gb", Some("full")), of("snes", None)), (None, None, None));
     }
 
     #[test]

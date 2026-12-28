@@ -999,6 +999,7 @@ no código: a lista vem do `systems.json` da imagem e destes arquivos do cartão
 | `scan_depth` | níveis de subpasta (0 a 8) | troca |
 | `needs_clock` | `true`: só abre com a hora certa | troca |
 | `turbo_xy` | `true`: Y é o turbo do B e X o do A | troca |
+| `border` | nome da arte da borda do portátil; vazio desliga | troca |
 | `bios` | `[{ files = ["x.rom"], required = true }]` | troca a lista |
 
 O logo e as cores do console ficam no tema do cartão (`icons/<id>.png`, `icons/<id>.color.png` e `[systems.<id>]`,

@@ -6,6 +6,7 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 
 ### Retro consoles and games
 
+- 2026-12-28 · **Borders** that look like the handheld around the game, in place of the black bars; the game keeps its size **(being tested)**
 - 2026-12-27 · **Turbo** on the systems with two buttons on the front (NES, Master System, Game Boy, GBA, Neo Geo Pocket, TurboGrafx...): hold Y to repeat B and X to repeat A **(being tested)**
 - 2026-12-27 · The **Ports** list is called **PortMaster**, with its logo: that is the format a port must follow
 - 2026-12-27 · **Tamagotchi**: an emulator for several generations (P1, P2, Angel, Connection, the color ones, Paradise), with the time away lived in the background by the menu **(being tested)**

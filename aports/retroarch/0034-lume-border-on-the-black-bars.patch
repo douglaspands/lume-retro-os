@@ -1,0 +1,285 @@
+From: Lume Retro OS
+Subject: [PATCH] gfx: lume_border draws the handheld around its picture
+
+The picture of a handheld does not fill the 4:3 screen of the consoles. With
+the key set, the black bars show art of the size of the screen; the picture
+keeps its size and its place.
+
+  lume_border   the path of the art without ".png", empty by default
+                (upstream behaviour); the lume-launcher sends it in the
+                systems with "border" in the catalog. "<path>-up.png" is used
+                for a picture taller than wide (WonderSwan games held upright)
+
+It goes through the overlay interface of the video driver (gl, glcore and
+vulkan), with only the two bars cut out of the art: the area of the game is
+not drawn twice, and nothing is read or uploaded again while the picture
+stays in its place. Nothing is drawn over the menu.
+
+diff --git a/configuration.c b/configuration.c
+index 8cfc67f..1d7cac9 100644
+--- a/configuration.c
++++ b/configuration.c
+@@ -1699,6 +1699,8 @@ static struct config_path_setting *populate_settings_path(
+ #ifdef HAVE_OVERLAY
+    SETTING_PATH("input_overlay",                 settings->paths.path_overlay, false, NULL, true);
+    SETTING_PATH("input_osk_overlay",             settings->paths.path_osk_overlay, false, NULL, true);
++   /* Lume: the art around the picture of a handheld, without ".png" */
++   SETTING_PATH("lume_border",                   settings->paths.path_lume_border, false, NULL, true);
+    SETTING_PATH("overlay_directory",             settings->paths.directory_overlay, true, NULL, true);
+    SETTING_PATH("osk_overlay_directory",         settings->paths.directory_osk_overlay, true, NULL, true);
+ #endif
+diff --git a/configuration.h b/configuration.h
+index befc529..f3b7350 100644
+--- a/configuration.h
++++ b/configuration.h
+@@ -602,6 +602,8 @@ typedef struct settings
+       char path_cheat_database[PATH_MAX_LENGTH];
+       char path_content_database[PATH_MAX_LENGTH];
+       char path_overlay[PATH_MAX_LENGTH];
++      /* Lume: the art around the picture (gfx/lume_border.h) */
++      char path_lume_border[PATH_MAX_LENGTH];
+       char path_osk_overlay[PATH_MAX_LENGTH];
+       char path_record_config[PATH_MAX_LENGTH];
+       char path_stream_config[PATH_MAX_LENGTH];
+diff --git a/gfx/lume_border.h b/gfx/lume_border.h
+new file mode 100644
+index 0000000..b450cae
+--- /dev/null
++++ b/gfx/lume_border.h
+@@ -0,0 +1,73 @@
++/* Lume: the bars that the picture of a handheld leaves on the screen, and
++ * the art that covers them (lume_border). Only plain C here, so a test
++ * compiles it alone (tests/unit/test_retroarch_border.py). */
++
++#ifndef __LUME_BORDER_H
++#define __LUME_BORDER_H
++
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include <retro_inline.h>
++
++/* left, right, top, bottom */
++#define LUME_BORDER_BARS 4
++
++typedef struct lume_border_rect
++{
++   unsigned x, y, w, h;
++} lume_border_rect_t;
++
++/* The parts of a full_w x full_h screen outside of the picture; they never
++ * touch it nor each other. Returns how many there are: 0 for a picture that
++ * fills the screen, or that is not inside of it. */
++static INLINE unsigned lume_border_bars(int x, int y, unsigned w, unsigned h,
++      unsigned full_w, unsigned full_h, lume_border_rect_t *bar)
++{
++   unsigned n = 0;
++   unsigned right, bottom;
++
++   if (     x < 0 || y < 0 || !w || !h
++         || w > full_w || (unsigned)x > full_w - w
++         || h > full_h || (unsigned)y > full_h - h)
++      return 0;
++
++   right  = (unsigned)x + w;
++   bottom = (unsigned)y + h;
++
++#define LUME_BORDER_ADD(bx, by, bw, bh) \
++   if ((bw) && (bh)) \
++   { \
++      bar[n].x = (bx); \
++      bar[n].y = (by); \
++      bar[n].w = (bw); \
++      bar[n].h = (bh); \
++      n++; \
++   }
++   LUME_BORDER_ADD(0,           0,      (unsigned)x,    full_h)
++   LUME_BORDER_ADD(right,       0,      full_w - right, full_h)
++   LUME_BORDER_ADD((unsigned)x, 0,      w,              (unsigned)y)
++   LUME_BORDER_ADD((unsigned)x, bottom, w,              full_h - bottom)
++#undef LUME_BORDER_ADD
++
++   return n;
++}
++
++static INLINE void lume_border_cut(uint32_t *out, const uint32_t *art,
++      unsigned art_w, const lume_border_rect_t *bar)
++{
++   unsigned i;
++   for (i = 0; i < bar->h; i++)
++      memcpy(out + (size_t)i * bar->w,
++            art + (size_t)(bar->y + i) * art_w + bar->x,
++            bar->w * sizeof(uint32_t));
++}
++
++/* "<prefix>.png", or "<prefix>-up.png" for a picture taller than wide */
++static INLINE void lume_border_path(char *s, size_t len, const char *prefix,
++      unsigned w, unsigned h)
++{
++   snprintf(s, len, "%s%s.png", prefix, h > w ? "-up" : "");
++}
++
++#endif
+diff --git a/gfx/video_driver.c b/gfx/video_driver.c
+index 7917922..9d3054f 100644
+--- a/gfx/video_driver.c
++++ b/gfx/video_driver.c
+@@ -33,6 +33,7 @@
+ #include "video_driver.h"
+ #include "video_filter.h"
+ #include "video_display_server.h"
++#include "lume_border.h"
+ 
+ #include "gfx_animation.h"
+ #ifdef HAVE_GFX_WIDGETS
+@@ -469,6 +470,17 @@ const video_driver_t *video_drivers[] = {
+ };
+ 
+ static video_driver_state_t video_driver_st = { 0 };
++
++#ifdef HAVE_OVERLAY
++/* Lume: what is on the screen now (cleared when the video driver ends) */
++static struct
++{
++   const video_overlay_interface_t *iface;
++   video_viewport_t vp;
++   bool ready;
++   bool shown;
++} lume_border_st;
++#endif
+ static const video_display_server_t *current_display_server =
+ &dispserv_null;
+ 
+@@ -1648,6 +1660,9 @@ void video_driver_free_internal(void)
+       input_st->current_data                = NULL;
+    }
+ 
++#ifdef HAVE_OVERLAY
++   memset(&lume_border_st, 0, sizeof(lume_border_st));
++#endif
+    if (     video_st->data
+          && video_st->current_video
+          && video_st->current_video->free)
+@@ -2401,6 +2416,111 @@ bool video_driver_get_viewport_info(struct video_viewport *viewport)
+    return true;
+ }
+ 
++#ifdef HAVE_OVERLAY
++/* Cuts the bars out of the art and gives them to the driver: only they are
++ * uploaded and drawn, never the area of the game */
++static bool lume_border_load(video_driver_state_t *video_st,
++      const char *prefix, const video_viewport_t *vp)
++{
++   lume_border_rect_t bar[LUME_BORDER_BARS];
++   struct texture_image cut[LUME_BORDER_BARS];
++   struct texture_image art;
++   char path[PATH_MAX_LENGTH];
++   unsigned i;
++   bool ret       = false;
++   unsigned count = lume_border_bars(vp->x, vp->y, vp->width, vp->height,
++         vp->full_width, vp->full_height, bar);
++
++   if (!count)
++      return false;
++
++   art.pixels        = NULL;
++   art.supports_rgba = video_driver_supports_rgba();
++   lume_border_path(path, sizeof(path), prefix, vp->width, vp->height);
++   if (!image_texture_load(&art, path))
++   {
++      RARCH_WARN("[Lume] No border: \"%s\".\n", path);
++      return false;
++   }
++
++   memset(cut, 0, sizeof(cut));
++   if (art.width == vp->full_width && art.height == vp->full_height)
++   {
++      for (i = 0; i < count; i++)
++      {
++         cut[i].width         = bar[i].w;
++         cut[i].height        = bar[i].h;
++         cut[i].supports_rgba = art.supports_rgba;
++         cut[i].pixels        = (uint32_t*)malloc(
++               (size_t)bar[i].w * bar[i].h * sizeof(uint32_t));
++         if (!cut[i].pixels)
++            break;
++         lume_border_cut(cut[i].pixels, art.pixels, art.width, &bar[i]);
++      }
++      if (     i == count
++            && lume_border_st.iface->load(video_st->data, cut, count))
++      {
++         for (i = 0; i < count; i++)
++            lume_border_st.iface->vertex_geom(video_st->data, i,
++                  (float)bar[i].x / vp->full_width,
++                  (float)bar[i].y / vp->full_height,
++                  (float)bar[i].w / vp->full_width,
++                  (float)bar[i].h / vp->full_height);
++         lume_border_st.iface->full_screen(video_st->data, true);
++         ret = true;
++      }
++      for (i = 0; i < count; i++)
++         free(cut[i].pixels);
++   }
++   else
++      RARCH_WARN("[Lume] The border \"%s\" is not %ux%u.\n", path,
++            vp->full_width, vp->full_height);
++
++   image_texture_free(&art);
++   return ret;
++}
++
++/* Before each frame. The art is read again only when the picture moves (a
++ * WonderSwan game that turns the console); the menu is never framed. */
++static void lume_border_frame(video_driver_state_t *video_st,
++      const char *prefix, bool menu_is_alive)
++{
++   video_viewport_t vp;
++   bool show;
++
++   if (!*prefix || !video_st->data)
++      return;
++
++   memset(&vp, 0, sizeof(vp));
++   if (!video_driver_get_viewport_info(&vp) || !vp.full_width)
++      return;
++
++   if (!lume_border_st.iface)
++   {
++      if (!video_st->current_video->overlay_interface)
++         return;
++      video_st->current_video->overlay_interface(video_st->data,
++            &lume_border_st.iface);
++      if (!lume_border_st.iface)
++         return;
++   }
++
++   /* the menu has a viewport of its own */
++   if (!menu_is_alive && memcmp(&vp, &lume_border_st.vp, sizeof(vp)))
++   {
++      lume_border_st.vp    = vp;
++      lume_border_st.ready = lume_border_load(video_st, prefix, &vp);
++   }
++
++   show = lume_border_st.ready && !menu_is_alive;
++   if (show != lume_border_st.shown)
++   {
++      lume_border_st.iface->enable(video_st->data, show);
++      lume_border_st.shown = show;
++   }
++}
++#endif
++
+ /**
+  * video_viewport_get_scaled_integer:
+  * @vp            : Viewport handle
+@@ -4326,6 +4446,10 @@ void video_driver_frame(const void *data, unsigned width,
+          && video_st->current_video->frame)
+    {
+       video_info.current_subframe = 0;
++#ifdef HAVE_OVERLAY
++      lume_border_frame(video_st,
++            config_get_ptr()->paths.path_lume_border, menu_is_alive);
++#endif
+       if (video_st->current_video->frame(
+                video_st->data, data, width, height,
+                video_st->frame_count, (unsigned)pitch,

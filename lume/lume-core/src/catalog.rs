@@ -258,6 +258,10 @@ pub struct System {
     /// user, 2026-12-27); absent = no
     #[serde(default)]
     pub turbo_xy: bool,
+    /// The art around the picture of a handheld, `borders/<name>.png` (the user, 2026-12-28);
+    /// absent or empty = none
+    #[serde(default)]
+    pub border: Option<String>,
     /// the BIOS the system takes, in the catalog's order
     #[serde(default)]
     pub bios: Vec<Bios>,
@@ -342,6 +346,7 @@ struct CardSystem {
     smooth: Option<Smooth>,
     needs_clock: Option<bool>,
     turbo_xy: Option<bool>,
+    border: Option<String>,
     bios: Option<Vec<Bios>>,
 }
 
@@ -502,6 +507,7 @@ impl System {
             key_map: None,
             needs_clock: false,
             turbo_xy: false,
+            border: None,
             bios: Vec::new(),
             folder_bios: Vec::new(),
         }
@@ -566,6 +572,12 @@ impl System {
         self.smooth = cs.smooth.unwrap_or(self.smooth);
         self.needs_clock = cs.needs_clock.unwrap_or(self.needs_clock);
         self.turbo_xy = cs.turbo_xy.unwrap_or(self.turbo_xy);
+        if let Some(border) = cs.border {
+            if !border.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) {
+                return bad("border must be the name of an art, or empty for none");
+            }
+            self.border = Some(border).filter(|b| !b.is_empty());
+        }
         Ok(())
     }
 }
@@ -1310,6 +1322,18 @@ bios = [{ files = ["fast.zip"], required = true }]
         assert_eq!((v.scan_depth, v.screen_aspect.as_deref(), v.smooth, v.needs_clock), (Some(2), Some("3:4"), Smooth::Soft, true));
         assert_eq!(v.emulators("aarch64"), [Emulator::libretro("vecx")]);
         assert!(v.accepts("a.zip") && !v.accepts("fast.zip"));
+    }
+
+    #[test]
+    fn the_handhelds_have_a_border() {
+        let mut cat = image_catalog();
+        let on: Vec<_> = cat.systems.iter().filter(|s| s.border.is_some()).map(|s| s.id.as_str()).collect();
+        assert_eq!(on, ["gb", "gbc", "gba", "wonderswan", "ngp", "ngpc", "tamagotchi"]);
+        // a file of the card turns it off, or gives an art to another system
+        cat.apply_card_text("[[system]]\nid = \"gb\"\nborder = \"\"\n[[system]]\nid = \"nes\"\nborder = \"gb\"\n", &BTreeMap::new()).unwrap();
+        assert_eq!(cat.system("gb").unwrap().border, None);
+        assert_eq!(cat.system("nes").unwrap().border.as_deref(), Some("gb"));
+        assert!(cat.apply_card_text("[[system]]\nid = \"gb\"\nborder = \"../x\"\n", &BTreeMap::new()).is_err());
     }
 
     #[test]

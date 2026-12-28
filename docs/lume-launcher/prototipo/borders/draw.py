@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Prototype of the handheld borders (P-157): 640x480 pictures that look like the handheld around the game.
+"""The borders of the emulated handhelds (launcher-adjustments 25.1): 640x480 art for the black bars.
 
-    .venv/bin/python docs/lume-launcher/prototipo/borders/draw.py OUT_DIR
+    .venv/bin/python docs/lume-launcher/prototipo/borders/draw.py OUT_DIR [SHEET.png]
 
-Two sizes of the game for each handheld: A keeps today's size (the border only fills the black
-bars) and B uses a whole multiple of the handheld's pixels (smaller, sharp, more of the device).
+The game keeps the size and the place it always had; RetroArch (patch 0034) and PPSSPP show only
+the parts of the art outside of the picture. The art is painted under the picture too, so a
+rounding of one pixel in an emulator never leaves a black line.
 Own drawings: no brand, name or logo of a maker. Drawn 4 times larger and reduced once.
 """
 from __future__ import annotations
 
+import random
 import sys
 from pathlib import Path
 
@@ -16,69 +18,55 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 W, H, S = 640, 480, 4
 
-# id: (label, native width, native height, whole multiple of B)
+# art: (label, width / height of the picture); "-up" is the art of a picture taller than wide
 SCREENS = {
-    "gb": ("Game Boy", 160, 144, 3),
-    "gbc": ("Game Boy Color", 160, 144, 3),
-    "gba": ("Game Boy Advance", 240, 160, 2),
-    "gamegear": ("Game Gear", 160, 144, 3),
-    "ngpc": ("Neo Geo Pocket Color", 160, 152, 3),
-    "wonderswan": ("WonderSwan", 224, 144, 2),
-    "wonderswan-up": ("WonderSwan (upright)", 144, 224, 2),
-    "psp": ("PSP", 480, 272, 1),
+    "gb": ("Game Boy", 160 / 144),
+    "gbc": ("Game Boy Color", 160 / 144),
+    "gba": ("Game Boy Advance", 240 / 160),
+    "ngp": ("Neo Geo Pocket", 160 / 152),
+    "ngpc": ("Neo Geo Pocket Color", 160 / 152),
+    "wonderswan": ("WonderSwan", 224 / 144),
+    "wonderswan-up": ("WonderSwan, upright", 144 / 224),
+    "tamagotchi": ("Tamagotchi", 1.0),
+    "psp": ("PSP", 480 / 272),
 }
 
-# shell, shell edge, glass, pad, buttons
+# shell, darker shell, glass around the screen
 COLORS = {
-    "gb": ("#c9c6bf", "#a19e97", "#626673", "#26272b", "#8e2352"),
-    "gbc": ("#6b4fa0", "#4a3478", "#17171c", "#1d1d22", "#2a2a31"),
-    "gba": ("#5a53a3", "#3d3780", "#15151b", "#c9c9d4", "#c9c9d4"),
-    "gamegear": ("#26272b", "#121316", "#0e0e12", "#3a3c42", "#3a3c42"),
-    "ngpc": ("#b9bec6", "#878d97", "#1b1c22", "#2b2d33", "#2b2d33"),
-    "wonderswan": ("#d5dbe3", "#a3acb8", "#22252c", "#7d8794", "#7d8794"),
-    "wonderswan-up": ("#d5dbe3", "#a3acb8", "#22252c", "#7d8794", "#7d8794"),
-    "psp": ("#1a1b20", "#08080a", "#08080b", "#34363e", "#34363e"),
+    "gb": ("#c9c6bf", "#a3a099", "#646875"),
+    "gbc": ("#7a58b5", "#533a86", "#1a1a20"),
+    "gba": ("#6058ae", "#403a86", "#17171d"),
+    "ngp": ("#a9b0ba", "#7b828d", "#24262d"),
+    "ngpc": ("#3b6fb0", "#264b7d", "#17191f"),
+    "wonderswan": ("#d5dbe3", "#a3acb8", "#262a32"),
+    "wonderswan-up": ("#d5dbe3", "#a3acb8", "#262a32"),
+    "tamagotchi": ("#f29ac0", "#d8699b", "#fff3c4"),
+    "psp": ("#25262c", "#101114", "#050506"),
 }
 
 
-def rgb(c: str) -> tuple[int, int, int]:
-    return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+def rgb(c):
+    return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) if isinstance(c, str) else c
 
 
-def mix(a: str, b: str, t: float) -> tuple[int, int, int]:
+def mix(a, b, t):
     return tuple(round(x + (y - x) * t) for x, y in zip(rgb(a), rgb(b)))
 
 
-class Canvas:
-    def __init__(self, top: str, bottom: str):
-        self.im = Image.new("RGB", (W * S, H * S))
-        d = ImageDraw.Draw(self.im)
-        for y in range(H * S):
-            d.line([(0, y), (W * S, y)], fill=mix(top, bottom, y / (H * S)))
+def light(c, t):
+    return mix(c, "#ffffff", t)
 
-    def paint(self, shape, color, blur=0.0, offset=(0, 0), alpha=1.0):
-        """`shape(draw)` fills a mask; the color goes through it (blurred = a shadow or a light)."""
-        mask = Image.new("L", self.im.size)
-        shape(ImageDraw.Draw(mask))
-        if offset != (0, 0):
-            mask = ImageChops.offset(mask, round(offset[0] * S), round(offset[1] * S))
-        if blur:
-            mask = mask.filter(ImageFilter.GaussianBlur(blur * S))
-        if alpha < 1:
-            mask = mask.point(lambda v: round(v * alpha))
-        self.im.paste(Image.new("RGB", self.im.size, color), mask=mask)
 
-    def raised(self, shape, color, depth=2.0):
-        """A part above the shell: shadow below, light on the upper edge."""
-        self.paint(shape, "#000000", blur=depth * 1.6, offset=(0, depth * 1.5), alpha=0.55)
-        self.paint(shape, mix(color, "#ffffff", 0.35), offset=(0, -depth * 0.45))
-        self.paint(shape, color)
+def dark(c, t):
+    return mix(c, "#000000", t)
 
-    def sunk(self, shape, color, shell):
-        """The glass of the screen: light under it, dark above."""
-        self.paint(shape, mix(shell, "#ffffff", 0.5), offset=(0, 1.4))
-        self.paint(shape, mix(shell, "#000000", 0.45), offset=(0, -1.4))
-        self.paint(shape, color)
+
+def picture(sid: str) -> tuple[int, int, int, int]:
+    """Where the emulators put the picture on the 640x480 screen."""
+    a = SCREENS[sid][1]
+    w, h = (W, round(W / a)) if a > W / H else (round(H * a), H)
+    x, y = (W - w) // 2, (H - h) // 2
+    return x, y, x + w, y + h
 
 
 def rrect(x0, y0, x1, y1, r):
@@ -91,144 +79,211 @@ def disc(cx, cy, r):
 
 def cross(cx, cy, r, arm):
     def draw(d):
-        rrect(cx - r, cy - arm, cx + r, cy + arm, 3)(d)
-        rrect(cx - arm, cy - r, cx + arm, cy + r, 3)(d)
+        rrect(cx - r, cy - arm, cx + r, cy + arm, 2.5)(d)
+        rrect(cx - arm, cy - r, cx + arm, cy + r, 2.5)(d)
     return draw
 
 
-def game_rect(sid: str, variant: str) -> tuple[int, int, int, int]:
-    _, w, h, n = SCREENS[sid]
-    if variant == "b":
-        gw, gh = w * n, h * n
-    else:
-        k = min(W / w, H / h)
-        gw, gh = round(w * k), round(h * k)
-    x, y = (W - gw) // 2, (H - gh) // 2
-    return x, y, x + gw, y + gh
+class Art:
+    def __init__(self, shell, edge):
+        self.shell = shell
+        self.im = Image.new("RGB", (W * S, H * S))
+        d = ImageDraw.Draw(self.im)
+        for y in range(H * S):
+            d.line([(0, y), (W * S, y)], fill=mix(light(shell, 0.12), mix(shell, edge, 0.7), y / (H * S)))
+        # the plastic: a faint even grain, the same at every run
+        noise = bytes(112 + b % 33 for b in random.Random(1).randbytes(W * H))
+        grain = Image.frombytes("L", (W, H), noise).resize((W * S, H * S), Image.BILINEAR).convert("RGB")
+        self.im = Image.blend(self.im, ImageChops.overlay(self.im, grain), 0.35)
+        # the rounded edge of the body, all around the screen of the console
+        self.paint(lambda d: d.rectangle([0, 0, W * S - 1, H * S - 1], outline=255, width=5 * S), "#000000", 2.5, alpha=0.45)
+        self.paint(lambda d: d.rectangle([2 * S, 2 * S, (W - 2) * S, (H - 2) * S], outline=255, width=S), light(shell, 0.6), 0.6, alpha=0.6)
+
+    def paint(self, shape, color, blur=0.0, offset=(0, 0), alpha=1.0):
+        mask = Image.new("L", self.im.size)
+        shape(ImageDraw.Draw(mask))
+        if offset != (0, 0):
+            moved = Image.new("L", mask.size)      # ImageChops.offset would wrap around the screen
+            moved.paste(mask, (round(offset[0] * S), round(offset[1] * S)))
+            mask = moved
+        if blur:
+            mask = mask.filter(ImageFilter.GaussianBlur(blur * S))
+        if alpha < 1:
+            mask = mask.point(lambda v: round(v * alpha))
+        self.im.paste(Image.new("RGB", self.im.size, rgb(color)), mask=mask)
+
+    def raised(self, shape, color, depth=1.6):
+        self.paint(shape, "#000000", depth * 1.5, (0, depth * 1.3), 0.55)
+        self.paint(shape, light(color, 0.4), offset=(0, -depth * 0.5))
+        self.paint(shape, color)
+
+    def sunk(self, shape, color):
+        self.paint(shape, light(self.shell, 0.5), offset=(0, 1.1))
+        self.paint(shape, dark(self.shell, 0.5), offset=(0, -1.1))
+        self.paint(shape, color)
+
+    def button(self, cx, cy, r, color):
+        self.sunk(disc(cx, cy, r + 2.5), dark(self.shell, 0.3))
+        self.raised(disc(cx, cy, r), color)
+        self.paint(disc(cx - r * 0.25, cy - r * 0.35, r * 0.4), "#ffffff", r * 0.25, alpha=0.3)
+
+    def pad(self, cx, cy, r, color):
+        self.sunk(disc(cx, cy, r + 4), dark(self.shell, 0.14))
+        self.raised(cross(cx, cy, r, r * 0.34), color)
+        self.paint(disc(cx, cy, r * 0.2), dark(color, 0.35))
+
+    def pill(self, x, y, w, h, color):
+        self.raised(rrect(x, y, x + w, y + h, h / 2), color, 1.1)
+
+    def slots(self, x, y, n, step, w, h):
+        for i in range(n):
+            self.sunk(rrect(x + i * step, y, x + i * step + w, y + h, min(w, h) / 2), dark(self.shell, 0.75))
+
+    def lamp(self, cx, cy, color, r=3.4):
+        self.paint(disc(cx, cy, r * 2.2), color, r * 1.3, alpha=0.55)
+        self.paint(disc(cx, cy, r), color)
+        self.paint(disc(cx - r * 0.3, cy - r * 0.3, r * 0.4), "#ffffff", 0.4, alpha=0.8)
+
+    def done(self, sid):
+        x0, y0, x1, y1 = picture(sid)
+        # a thin dark step into the picture, softened outwards
+        self.paint(rrect(x0 - 2, y0 - 2, x1 + 2, y1 + 2, 1), "#000000", 1.2, alpha=0.8)
+        self.paint(rrect(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 0), "#000000")
+        return self.im.resize((W, H), Image.LANCZOS)
 
 
-def pad(c, sid, cx, cy, r, colors):
-    c.sunk(disc(cx, cy, r + 6), mix(colors[0], "#000000", 0.12), colors[0])
-    if sid.startswith("ngp"):
-        c.raised(disc(cx, cy, r - 2), colors[3], 3)
-        c.paint(disc(cx, cy, r * 0.55), mix(colors[3], "#ffffff", 0.12))
-        return
-    c.raised(cross(cx, cy, r, r * 0.34), colors[3], 2.2)
-    c.paint(disc(cx, cy, r * 0.2), mix(colors[3], "#000000", 0.25))
+def art(sid: str) -> Image.Image:
+    shell, edge, glass = COLORS[sid]
+    x0, y0, x1, y1 = picture(sid)
+    a = Art(shell, edge)
+    mid = H // 2
 
-
-def four(c, cx, cy, step, r, color):
-    for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
-        c.raised(disc(cx + dx * step, cy + dy * step, r), color, 1.8)
-
-
-def border(sid: str, variant: str) -> Image.Image:
-    colors = shell, edge, glass, pad_color, button = COLORS[sid]
-    x0, y0, x1, y1 = game_rect(sid, variant)
-    left, top = x0, y0
-    c = Canvas(mix_hex(shell, "#ffffff", 0.10), mix_hex(shell, edge, 0.55))
-    # the rounded body on the dark corners of the screen
-    if variant == "b":
-        inv = Image.new("L", c.im.size, 255)
-        ImageDraw.Draw(inv).rounded_rectangle([2 * S, 2 * S, (W - 2) * S, (H - 2) * S], 26 * S, fill=0)
-        c.im.paste(Image.new("RGB", c.im.size, "#000000"), mask=inv)
-        c.paint(lambda d: d.rounded_rectangle([3 * S, 3 * S, (W - 3) * S, (H - 3) * S], 25 * S, outline=255, width=3 * S // 2),
-                mix(shell, "#ffffff", 0.45), blur=0.5, alpha=0.8)
-    # the glass around the game: as wide as the free side allows, the controls keep their room
-    controls = left >= 70 and sid not in ("gb", "gbc", "wonderswan-up")
-    gx = 10 if controls else (max(8, left - 20) if left >= 30 else left)
-    gy = max(6, min(top - 8, 20)) if top >= 16 else top
-    c.sunk(rrect(x0 - gx, y0 - gy, x1 + gx, y1 + gy, 12 if top else 0), glass, shell)
-    mid = H / 2
-    if controls:
-        cx, rx = left / 2 - 3, W - left / 2 + 3
-        if sid == "wonderswan":
-            four(c, cx, mid - 62, 20, 9.5, pad_color)
-            four(c, cx, mid + 48, 20, 9.5, pad_color)
-            c.raised(disc(rx + 12, mid + 28, 14), button)
-            c.raised(disc(rx - 12, mid + 58, 14), button)
-        else:
-            pad(c, sid, cx, mid - (30 if sid != "gamegear" else 10), 26, colors)
-            if sid == "psp":
-                four(c, rx, mid - 30, 21, 10.5, button)
-                c.raised(disc(cx, mid + 52, 17), "#4a4c55", 2.6)
-            else:
-                c.raised(disc(rx + 14, mid - 36, 15), button)
-                c.raised(disc(rx - 14, mid - 8, 15), button)
-        if top >= 60:
-            # shoulders and speaker slots, where the body shows above and below
-            for sx in (22, W - 132):
-                c.raised(rrect(sx, 8, sx + 110, 24, 8), mix_hex(shell, "#ffffff", 0.18), 1.6)
-            for i in range(6):
-                c.sunk(rrect(W - 128 + i * 15, H - 46, W - 122 + i * 15, H - 20, 3), mix(shell, "#000000", 0.6), shell)
-            for i in range(2):
-                c.raised(rrect(42 + i * 44, H - 40, 74 + i * 44, H - 28, 6), mix_hex(shell, "#000000", 0.35), 1.4)
-    if sid in ("gb", "gbc") and left >= 40:
-        led = x0 - gx / 2
-        c.paint(disc(led, 176, 9), "#ff2a2a", blur=5, alpha=0.5)
-        c.paint(disc(led, 176, 4.2), "#ff4a3d")
+    if sid in ("gb", "gbc"):                      # 53 px on each side
+        gx = 34
+        a.sunk(rrect(x0 - gx, 9, x1 + gx, H - 9, 14), glass)
+        a.paint(rrect(x0 - gx + 1, 10, x1 + gx - 1, 60, 13), "#ffffff", 14, alpha=0.10)
+        cl, cr = x0 - gx / 2 - 1, x1 + gx / 2 + 1
         if sid == "gb":
-            for i, col in enumerate(("#8e2352", "#2c3a7c")):
-                for a, b in ((x0 - gx + 8, x0 - 8), (x1 + 8, x1 + gx - 8)):
-                    c.paint(rrect(a, 30 + i * 8, b, 33 + i * 8, 1), col)
-    if sid == "wonderswan-up" and left >= 100:
-        four(c, left / 2, 120, 27, 13, pad_color)
-        four(c, left / 2, 330, 27, 13, pad_color)
-        c.raised(disc(W - left / 2 + 20, 300, 18), button)
-        c.raised(disc(W - left / 2 - 20, 345, 18), button)
+            for i, c in enumerate(("#93265a", "#2f3f86")):
+                a.paint(rrect(cl - 11, 34 + i * 8, cl + 11, 37 + i * 8, 1), c)
+                a.paint(rrect(cr - 11, 34 + i * 8, cr + 11, 37 + i * 8, 1), c)
+        a.lamp(cl, 170, "#ff3b30")
+        a.paint(rrect(cl - 8, 184, cl + 8, 186, 1), light(glass, 0.45))
+        for i in range(3):                        # the marks of the battery light
+            a.paint(rrect(cl - 5 + i * 4, 191, cl - 3 + i * 4, 193, 1), light(glass, 0.35))
+        for i in range(6):                        # the ridges of the body, at the outer edge
+            for x in (4.5, W - 13.5):
+                a.sunk(rrect(x, mid - 50 + i * 18, x + 9, mid - 46 + i * 18, 2), dark(shell, 0.35))
+    elif sid == "gba":                            # 27 px above and below
+        a.paint(rrect(0, y0 - 9, W, y1 + 9, 0), dark(shell, 0.4), 1)
+        a.paint(rrect(0, y0 - 8, W, y1 + 8, 0), glass)
+        for x in (-20, W - 130):
+            a.raised(rrect(x, -10, x + 150, 13, 9), "#b9bac8")
+        a.pill(W / 2 - 45, 5, 90, 6, dark(shell, 0.35))
+        a.lamp(26, H - 9, "#4cd964", 3)
+        a.lamp(42, H - 9, "#5a2a22", 3)
+        a.pill(80, H - 14, 34, 9, "#8d8bb8")
+        a.pill(122, H - 14, 34, 9, "#8d8bb8")
+        a.slots(W - 130, H - 15, 10, 11, 5, 11)
+    elif sid in ("ngp", "ngpc"):                  # 67 px on each side
+        a.sunk(rrect(x0 - 13, 8, x1 + 13, H - 8, 10), glass)
+        cl, cr = (x0 - 13) / 2 + 1, W - (x0 - 13) / 2 - 1
+        a.sunk(disc(cl, mid - 40, 24), dark(shell, 0.35))
+        a.raised(disc(cl, mid - 40, 18), "#2b2d33", 2.2)
+        a.sunk(disc(cl, mid - 40, 9), "#1d1f24")
+        a.button(cr + 9, mid - 58, 11.5, "#2b2d33")
+        a.button(cr - 9, mid - 26, 11.5, "#2b2d33")
+        a.pill(cr - 14, mid + 40, 28, 10, light(shell, 0.3))
+        a.lamp(cr, 52, "#ff3b30", 3)
         for i in range(6):
-            c.sunk(rrect(W - left / 2 - 40, 90 + i * 14, W - left / 2 + 40, 95 + i * 14, 2.5), mix(shell, "#000000", 0.6), shell)
-    # a thin dark step into the picture
-    c.paint(rrect(x0 - 2, y0 - 2, x1 + 2, y1 + 2, 2), "#000000")
-    return c.im.resize((W, H), Image.LANCZOS)
+            a.slots(cl - 14, H - 100 + i * 10, 1, 1, 28, 4)
+        a.pill(cl - 13, 34, 26, 9, light(shell, 0.3))
+    elif sid == "wonderswan":                     # 35 px above and below
+        a.paint(rrect(0, y0 - 10, W, y1 + 10, 0), dark(shell, 0.4), 1)
+        a.paint(rrect(0, y0 - 9, W, y1 + 9, 0), glass)
+        a.pill(34, 8, 60, 10, "#7d8794")
+        a.pill(W - 94, 8, 60, 10, "#7d8794")
+        a.sunk(rrect(W / 2 - 70, 7, W / 2 + 70, 18, 5), dark(shell, 0.16))
+        a.lamp(30, H - 12, "#ff3b30", 3)
+        a.pill(60, H - 17, 40, 10, "#7d8794")
+        a.pill(110, H - 17, 40, 10, "#7d8794")
+        a.slots(W - 130, H - 18, 10, 11, 5, 12)
+    elif sid == "wonderswan-up":                  # 165 px on each side: the console on its side
+        a.sunk(rrect(x0 - 16, 8, x1 + 16, H - 8, 10), glass)
+        cl, cr = (x0 - 16) / 2, W - (x0 - 16) / 2
+        for cy in (140, 340):
+            a.sunk(disc(cl, cy, 52), dark(shell, 0.08))
+            for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+                a.button(cl + dx * 29, cy + dy * 29, 14, "#7d8794")
+        a.button(cr + 22, 318, 19, "#7d8794")
+        a.button(cr - 22, 362, 19, "#7d8794")
+        a.pill(cr - 30, 236, 60, 13, "#98a2af")
+        for i in range(9):
+            a.slots(cr - 38, 62 + i * 13, 1, 1, 76, 5)
+        a.lamp(cl, 36, "#ff3b30", 3.4)
+    elif sid == "tamagotchi":                     # 80 px on each side, for most of the toys
+        a.sunk(rrect(x0 - 17, 10, x1 + 17, H - 10, 26), glass)
+        a.paint(lambda d: d.rounded_rectangle([(x0 - 12) * S, 15 * S, (x1 + 12) * S, (H - 15) * S], 22 * S, outline=255, width=2 * S), "#f2b632")
+        cl, cr = (x0 - 17) / 2, W - (x0 - 17) / 2
+        for i, c in enumerate(("#ffe27a", "#8fe0e8", "#ffffff", "#ffe27a", "#8fe0e8")):
+            for cx in (cl, cr):
+                sway = 9 if i % 2 else -9
+                a.paint(disc(cx + sway, 50 + i * 62, 6.5), "#000000", 1.6, (0, 1), 0.25)
+                a.paint(disc(cx + sway, 50 + i * 62, 6.5), c)
+        for i, cy in enumerate((H - 122, H - 82, H - 42)):
+            a.button(cr, cy, 11, "#ffd23f")
+            a.paint(disc(cl + (9 if i % 2 else -9), cy, 6.5), ("#ffffff", "#ffe27a", "#8fe0e8")[i])
+    elif sid == "psp":                            # 58 px above and below
+        a.paint(rrect(0, y0 - 12, W, y1 + 12, 0), "#000000", 1)
+        a.paint(rrect(0, y0 - 11, W, y1 + 11, 0), glass)
+        a.paint(lambda d: d.polygon([(0, 0), (W * S, 0), (W * S, 14 * S), (0, 40 * S)], fill=255), "#ffffff", 5, alpha=0.10)
+        for x in (-24, W - 136):
+            a.raised(rrect(x, -14, x + 160, 20, 14), "#585b66")
+            a.paint(rrect(x + 8, 2, x + 152, 6, 2), "#ffffff", 1.5, alpha=0.35)
+        a.lamp(W - 160, 14, "#4cd964", 2.8)
+        a.lamp(W - 178, 14, "#7a5a18", 2.8)
+        a.paint(rrect(0, H - 34, W, H - 33, 0), "#ffffff", 0.4, alpha=0.18)
+        for x, w in ((96, 46), (160, 30), (200, 30), (300, 40), (356, 30), (430, 46), (490, 46)):
+            a.pill(x, H - 25, w, 12, "#4a4d57")
+        a.slots(26, H - 22, 5, 9, 4, 8)
+        a.slots(W - 66, H - 22, 5, 9, 4, 8)
+    return a.done(sid)
 
 
-def mix_hex(a: str, b: str, t: float) -> str:
-    return "#%02x%02x%02x" % mix(a, b, t)
-
-
-def scene(sid: str) -> Image.Image:
-    """A made-up game picture in the pixels of the handheld."""
-    _, w, h, _ = SCREENS[sid]
-    p = (["#e3f0c0", "#a9c46c", "#5f8a3c", "#23401f"] if sid == "gb"
-         else ["#8fd3ff", "#ffffff", "#3aa655", "#7a4a24"])
+def scene(size: tuple[int, int], four: bool) -> Image.Image:
+    """A made-up game picture, for the sheet alone."""
+    w, h = 160, round(160 * size[1] / size[0])
+    p = ["#e3f0c0", "#a9c46c", "#5f8a3c", "#23401f"] if four else ["#8fd3ff", "#ffffff", "#3aa655", "#7a4a24"]
     im = Image.new("RGB", (w, h), p[0])
     d = ImageDraw.Draw(im)
     for cx, cy in ((w // 5, h // 5), (w * 3 // 4, h // 7)):
         for dx in (-8, 0, 8):
             d.ellipse([cx + dx - 7, cy - 5, cx + dx + 7, cy + 5], fill=p[1])
-    ground = h - h // 5
-    d.rectangle([0, ground, w, h], fill=p[3])
-    d.rectangle([0, ground, w, ground + 4], fill=p[2])
-    for x in range(0, w, 16):
-        d.rectangle([x, ground + 8, x + 6, ground + 11], fill=p[2])
+    g = h - h // 5
+    d.rectangle([0, g, w, h], fill=p[3])
+    d.rectangle([0, g, w, g + 4], fill=p[2])
     for i in range(4):
-        d.rectangle([w // 2 + i * 12, ground - 44, w // 2 + i * 12 + 10, ground - 34], fill=p[3], outline=p[1])
-    d.rectangle([w // 4, ground - 16, w // 4 + 10, ground - 1], fill=p[3])
-    d.rectangle([w // 4 + 2, ground - 22, w // 4 + 9, ground - 15], fill=p[1], outline=p[3])
-    return im
+        d.rectangle([w // 2 + i * 12, g - 40, w // 2 + i * 12 + 10, g - 30], fill=p[3], outline=p[1])
+    d.rectangle([w // 4, g - 16, w // 4 + 10, g - 1], fill=p[3])
+    d.rectangle([w // 4 + 2, g - 22, w // 4 + 9, g - 15], fill=p[1], outline=p[3])
+    return im.resize(size, Image.NEAREST)
 
 
-def screen(sid: str, variant: str) -> Image.Image:
-    im = border(sid, variant)
-    x0, y0, x1, y1 = game_rect(sid, variant)
-    im.paste(scene(sid).resize((x1 - x0, y1 - y0), Image.NEAREST), (x0, y0))
-    return im
-
-
-def main(out: Path) -> None:
+def main(out: Path, sheet_file: Path | None) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    sheet = Image.new("RGB", (4 * 330 + 10, 4 * 270 + 10), "#30343c")
+    sheet = Image.new("RGB", (3 * 490 + 10, 3 * 390 + 10), "#30343c")
     d = ImageDraw.Draw(sheet)
     for i, sid in enumerate(SCREENS):
-        for j, variant in enumerate("ab"):
-            im = screen(sid, variant)
-            im.save(out / f"{sid}-{variant}.png")
-            x, y = 10 + (i % 2 * 2 + j) * 330, 28 + i // 2 * 270
-            sheet.paste(im.resize((320, 240), Image.LANCZOS), (x, y))
-            d.text((x, y - 15), f"{SCREENS[sid][0]}  {variant.upper()}", fill="#ffffff")
-    sheet.save(out / "sheet.png")
+        im = art(sid)
+        im.save(out / f"{sid}.png", optimize=True)
+        x0, y0, x1, y1 = picture(sid)
+        im.paste(scene((x1 - x0, y1 - y0), sid in ("gb", "ngp")), (x0, y0))
+        x, y = 10 + i % 3 * 490, 26 + i // 3 * 390
+        sheet.paste(im.resize((480, 360), Image.LANCZOS), (x, y))
+        d.text((x, y - 14), SCREENS[sid][0], fill="#ffffff")
+    if sheet_file:
+        sheet.save(sheet_file)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), Path(sys.argv[2]) if len(sys.argv) > 2 else None)

@@ -128,6 +128,7 @@
     },
     {
       "id": "gb",
+      "border": "gb",
       "turbo_xy": true,
       "name": "Game Boy",
       "abbr": "GB",
@@ -141,6 +142,7 @@
     },
     {
       "id": "gbc",
+      "border": "gbc",
       "turbo_xy": true,
       "name": "Game Boy Color",
       "abbr": "GBC",
@@ -154,6 +156,7 @@
     },
     {
       "id": "gba",
+      "border": "gba",
       "turbo_xy": true,
       "name": "Game Boy Advance",
       "abbr": "GBA",
@@ -167,6 +170,7 @@
     },
     {
       "id": "wonderswan",
+      "border": "wonderswan",
       "smooth": "soft",
       "name": "WonderSwan",
       "abbr": "WS",
@@ -180,6 +184,7 @@
     },
     {
       "id": "ngp",
+      "border": "ngp",
       "turbo_xy": true,
       "smooth": "soft",
       "name": "Neo Geo Pocket",
@@ -194,6 +199,7 @@
     },
     {
       "id": "ngpc",
+      "border": "ngpc",
       "turbo_xy": true,
       "smooth": "soft",
       "name": "Neo Geo Pocket Color",
@@ -208,6 +214,7 @@
     },
     {
       "id": "tamagotchi",
+      "border": "tamagotchi",
       "name": "Tamagotchi",
       "abbr": "TAMA",
       "extensions": ["b", "bin", "rom", "u4", "u5", "zip", "7z"],

@@ -103,6 +103,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `key_map` | `msx` ou `colecovision`, **opcional** | as teclas do sistema: liga a linha "Controles" do menu do Fn, a tecla de cada botão por jogo (`msx-core` 5.3; "Mapa de teclas por jogo", abaixo). Só `msx`, `msx2` (`msx`) e `colecovision` têm; sem o campo, o menu não tem a linha. Outro valor recusa o catálogo |
 | `needs_clock` | `true`, **opcional** | os jogos vivem pelo relógio do console: não abrem com a hora nunca acertada ou perdida (`tamagotchi-core` D4). Só o `tamagotchi` tem |
 | `turbo_xy` | `true`, **opcional** | Y é o turbo do B e X o turbo do A, nos sistemas cujo controle tem dois botões na frente (pedido do usuário, 2026-12-27; "Turbo no X e no Y", abaixo). Não vale junto com `key_map` |
+| `border` | nome de uma arte, **opcional** | a borda com a aparência do portátil em volta do jogo (pedido do usuário, 2026-12-28; "Bordas dos portáteis", abaixo) |
 
 Regras:
 
@@ -409,6 +410,21 @@ recusa:
 
 O formato dos runners e a extensão pelo cartão (`ROMS/system/lume/runners.d/` e
 `ROMS/system/lume/systems.d/`) estão em `docs/LAUNCHER.md`.
+
+## Bordas dos portáteis
+
+O jogo de um portátil não enche a tela de 640x480. O campo `border` diz a arte que cobre as faixas pretas; a
+imagem do jogo não muda de tamanho nem de lugar. A arte fica em `/usr/share/lume/borders/<nome>.png` (e
+`<nome>-up.png` para o jogo em pé do WonderSwan), tem 640x480 e é desenhada por
+`docs/lume-launcher/prototipo/borders/draw.py`, sem marca de fabricante.
+
+- **Sistemas:** Game Boy, Game Boy Color, GBA, Neo Geo Pocket e Color, WonderSwan, Tamagotchi e PSP. O Game Gear
+  não precisa: a imagem dele já é 4:3 e enche a tela.
+- **Quem desenha:** o launcher manda `lume_border=<caminho>` e o RetroArch (patch 0034) recorta e desenha só as
+  faixas. O menu do RetroArch não leva borda.
+- **Outra proporção:** com 4:3, 16:9 ou tela cheia escolhida pelo usuário, a borda não aparece.
+- **Pelo cartão:** `border = ""` num `[[system]]` de `systems.d` desliga.
+- **PSP:** roda fora do RetroArch, sem este campo: o `ppsspp-run` passa a arte ao PPSSPP (`LUME_BORDER`).
 
 ## Turbo no X e no Y
 
