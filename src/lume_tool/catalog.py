@@ -35,7 +35,8 @@ OVERLAYS = {"retroarch"}
 LIBRETRO_RUNNER = "retroarch"
 # System fields that may be absent: scan_depth (default 8) and screen_aspect (absent = square
 # pixels; "4:3" on the TV consoles, used to draw the save state pictures)
-OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect", "smooth", "key_map", "needs_clock"}
+OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect", "smooth", "key_map", "needs_clock",
+                          "emulators_by_arch"}
 # the picture smoothing of a system (picture-smoothing D5); absent = off
 SMOOTH_VALUES = ("off", "soft")
 # the keys that the Controls screen of the Lume menu offers (msx-core 5.3); absent = no screen
@@ -240,17 +241,25 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
         if not exts or not all(isinstance(e, str) and _EXT.match(e) for e in exts):
             errs.append(f"{sid}: extensions must be lowercase, without a dot")
         if s["core"] is None:
-            if s["core_by_arch"] or s["alt_cores"]:
-                errs.append(f"{sid}: a system without core cannot have core_by_arch or alt_cores")
-            if not s["emulators"]:
+            if s["alt_cores"]:
+                errs.append(f"{sid}: a system without core cannot have alt_cores")
+            # emulators_by_arch, even empty, marks a system offered console by console
+            if not s["emulators"] and not s["core_by_arch"] and "emulators_by_arch" not in s:
                 errs.append(f"{sid}: a system without core needs emulators")
-        else:
-            for core in core_refs(s):
-                if core not in cores:
-                    errs.append(f"{sid}: core {core} is not in cores")
-            if not set(s["core_by_arch"]) <= ARCHES:
-                errs.append(f"{sid}: unknown architecture in core_by_arch")
+        for core in sorted(core_refs(s)):
+            if core not in cores:
+                errs.append(f"{sid}: core {core} is not in cores")
+        if not set(s["core_by_arch"]) <= ARCHES:
+            errs.append(f"{sid}: unknown architecture in core_by_arch")
         errs += _validate_emulators(sid, s["emulators"], runners, cores)
+        by_arch = s.get("emulators_by_arch", {})
+        if not isinstance(by_arch, dict) or not set(by_arch) <= ARCHES:
+            errs.append(f"{sid}: emulators_by_arch must map architectures to emulators")
+        else:
+            for listed in by_arch.values():
+                errs += _validate_emulators(sid, listed, runners, cores)
+                if listed == []:
+                    errs.append(f"{sid}: emulators_by_arch leaves out an architecture with none")
         for b in s["bios"]:
             errs += _bios_errors(sid, b, s["extensions"])
         romset = s["romset"]
@@ -288,6 +297,13 @@ def _bios_errors(sid: str, b: dict, extensions: list) -> list[str]:
     return errs
 
 
+def _listed(system: dict) -> list:
+    """Every entry of `emulators` and `emulators_by_arch`; a malformed field adds none."""
+    by_arch = system.get("emulators_by_arch")
+    lists = [system.get("emulators"), *(by_arch.values() if isinstance(by_arch, dict) else [])]
+    return [e for listed in lists if isinstance(listed, list) for e in listed]
+
+
 def _runner_links_errors(links, systems: list, runners: dict, cores: dict) -> list[str]:
     """`runner_links` (lume-link 13.2): the link modes of native runners, by runner id."""
     if not isinstance(links, dict):
@@ -301,7 +317,7 @@ def _runner_links_errors(links, systems: list, runners: dict, cores: dict) -> li
         if rid in cores:
             errs.append(f"runner_links {rid}: a core has the same id")
         users = {s["id"] for s in systems if isinstance(s, dict)
-                 and any(isinstance(e, dict) and e.get("runner") == rid for e in s.get("emulators", []))}
+                 and any(isinstance(e, dict) and e.get("runner") == rid for e in _listed(s))}
         errs += link_errors(f"runner {rid}", modes, users, RUNNER_LINK_HOWS)
     return errs
 
@@ -491,9 +507,7 @@ def _validate_emulators(sid: str, emulators, runners: dict, cores: dict) -> list
 
 
 def core_refs(system: dict) -> set[str]:
-    if system["core"] is None:
-        return set()
-    return {system["core"], *system["core_by_arch"].values(), *system["alt_cores"]}
+    return {system["core"], *system["core_by_arch"].values(), *system["alt_cores"]} - {None}
 
 
 def default_core(system: dict, arch: str) -> str | None:
@@ -501,19 +515,27 @@ def default_core(system: dict, arch: str) -> str | None:
 
 
 def emulators(system: dict, arch: str) -> list[dict]:
-    """Ordered emulators of a system on `arch`; the first one is the default.
+    """Ordered emulators of a system on `arch`; the first one is the default. An empty list:
+    the system is not offered on that architecture.
 
     The libretro ones come from core/core_by_arch/alt_cores (default core first, then the
-    other cores of the system), followed by the `emulators` field.
+    other cores of the system), followed by the `emulators` field and the ones of
+    `emulators_by_arch`.
     """
     out = []
     default = default_core(system, arch)
     if default is not None:
         for core in [default, system["core"], *system["alt_cores"]]:
             entry = {"runner": LIBRETRO_RUNNER, "core": core}
-            if entry not in out:
+            if core is not None and entry not in out:
                 out.append(entry)
-    return out + [dict(e) for e in system["emulators"]]
+    listed = [*system["emulators"], *system.get("emulators_by_arch", {}).get(arch, [])]
+    return out + [dict(e) for e in listed]
+
+
+def offered(system: dict, arch: str) -> bool:
+    """Whether the consoles of `arch` show the system (lume-core Catalog::retain_offered)."""
+    return bool(emulators(system, arch))
 
 
 def referenced_packages(cat: dict) -> set[str]:

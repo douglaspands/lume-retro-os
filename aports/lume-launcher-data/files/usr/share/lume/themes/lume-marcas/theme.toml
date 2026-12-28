@@ -285,6 +285,14 @@ icon_fg = "#ffb74d"
 icon_sel_bg = "#4DB3FF"
 icon_sel_fg = "#0F171E"
 
+# no brand color: the Lume violet #7b2d8e of saturn, lightened to 3:1 on the tile; focus with it as it is
+# contrast: 3.00:1 on the tile, 3.53:1 on the focus
+[systems.saturn]
+icon_bg = "#1A252F"
+icon_fg = "#a63dc0"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#7b2d8e"
+
 # brand: #e74a99 (the Lume theme's tile for love, source there)
 # derived: darkened from #e74a99 for 3:1 on the Lume focus
 # contrast: 4.33:1 on the tile, 3.06:1 on the focus

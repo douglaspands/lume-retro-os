@@ -75,12 +75,28 @@ def _bios_sets(items: list[dict]) -> str:
     return "".join(out)
 
 
+# the consoles by the architecture of the catalog
+_CONSOLES = {"armv7": "GA36", "aarch64": "R36S"}
+
+
+def _availability(s: dict) -> str:
+    """A system that a console does not offer: the folder is on the card for both."""
+    on = [name for arch, name in _CONSOLES.items() if catalog.offered(s, arch)]
+    if len(on) == len(_CONSOLES):
+        return ""
+    if not on:
+        return "  Em preparação: este sistema ainda não aparece no console, nem com jogos na pasta.\n"
+    off = next(name for name in _CONSOLES.values() if name not in on)
+    return f"  Por enquanto só no {on[0]}: no {off} este sistema não aparece.\n"
+
+
 def render(cat: dict | None = None) -> str:
     cat = cat or catalog.load()
     out = [_HEAD]
     for s in cat["systems"]:
         exts = ", ".join("." + e for e in s["extensions"])
         out.append(f"\n{s['name']}\n  pasta:      roms/{s['id']}/\n  extensões:  {exts}\n")
+        out.append(_availability(s))
         in_sets = [b for b in s["bios"] if "set" in b]
         if in_sets:
             out.append(_bios_sets(in_sets))
@@ -110,6 +126,12 @@ def render(cat: dict | None = None) -> str:
                     f"  não abrir no outro.\n")
         if s["id"] == "psx":
             out.append("  Jogos de vários discos: crie um .m3u listando os .cue/.chd.\n")
+        if s["id"] == "saturn":
+            # saturn-emulator D5, D11: CHD first, one entry for a game of several discs
+            out.append("  Prefira o disco em .chd. A BIOS original é opcional e não vem com o sistema.\n"
+                       "  Jogos de vários discos: crie um .m3u com o nome do jogo, um disco por linha.\n"
+                       "  Para o jogo aparecer uma vez só, guarde os discos numa subpasta cujo nome\n"
+                       "  começa com ponto (ex.: .discos/) e escreva no .m3u .discos/nome.chd.\n")
         if s["id"] == "n64":
             out.append("  Não precisa de BIOS. Use o arquivo do jogo (.z64, .n64, .v64) ou o\n"
                        "  .zip com um jogo dentro.\n")

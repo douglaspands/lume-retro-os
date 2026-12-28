@@ -65,7 +65,7 @@ Janelas de aparelho:
 ## 1. Prova no R36S
 
 - [ ] 1.1 Aport `aports/yabasanshiro-standalone/` (D2): commit fixo, build sem rede, RetroAchievements fora, licença, só aarch64. Verificação: os testes de forma dos aports passam, o pacote compila num container sem rede, as flags do Cortex-A35 chegam ao compilador e o programa responde ao `--help` sob a QEMU. Pela D11: abre `.chd`, o dynarec vem ligado, e fica escrito no design que threads o programa usa (som, vídeo, outras) e o que falta.
-- [ ] 1.2 Plano de medição dos jogos-alvo em `tests/device/tuning/` (D10): velocidade, quadros mostrados, falhas de som, clocks e temperatura, com jogos por número. Verificação: testes de unidade do leitor da medição com saídas de exemplo, e nenhum nome de jogo nem caminho nos arquivos.
+- [x] 1.2 Plano de medição dos jogos-alvo em `tests/device/tuning/` (D10): velocidade, quadros mostrados, falhas de som, clocks e temperatura, com jogos por número. Verificação: testes de unidade do leitor da medição com saídas de exemplo, e nenhum nome de jogo nem caminho nos arquivos.
 - [ ] 1.3 Prova (D1): instalar num build de experimento e medir os jogos-alvo sem integração, com a GPU a 480 e a 520 MHz e com `chd` e `bin/cue`. Verificação: tabela em `docs/tuning/r36s.md` com a versão de GLES do console, a imagem conferida por foto em cada jogo e a decisão da porta escrita.
 
 ## 2. Prova no GA36
@@ -77,7 +77,7 @@ Janelas de aparelho:
 
 ## 3. Sistema e integração
 
-- [ ] 3.1 Sistema `saturn` no catálogo, oculto até a prova: `systems.json`, console sem suporte escondido pelo catálogo, `LEIA-ME.txt`, cor nos temas e `docs/CATALOG.md`. Verificação: testes do catálogo, do `leiame` e de contraste passam, com um caso em que só um console mostra o sistema.
+- [x] 3.1 Sistema `saturn` no catálogo, oculto até a prova: `systems.json`, console sem suporte escondido pelo catálogo, `LEIA-ME.txt`, cor nos temas e `docs/CATALOG.md`. Verificação: testes do catálogo, do `leiame` e de contraste passam, com um caso em que só um console mostra o sistema.
 - [ ] 3.2 Escolha da BIOS (D5): leitura do código do disco em `chd`, `cue` e `m3u`, arquivo de dados com a fonte pública anotada e aviso em pt, en e es. Verificação: testes com cabeçalhos de disco gerados: original, livre, sem entrada, BIOS ausente e disco ilegível.
 - [ ] 3.3 Patches do emulador do R36S (D7): slots de save state do sistema, gravação segura dos saves, saída por SIGTERM e troca de disco. Verificação: testes em C com os patches: salvar e voltar dá a mesma memória, uma falha no meio mantém o save anterior, e o fim por SIGTERM grava dentro do prazo.
 - [ ] 3.4 Runner `saturn-run`, botões e analógico (D6, D7), com o texto em `docs/LAUNCHER.md`. Verificação: testes do runner e do mapa passam no molde dos do PPSSPP: argumentos, BIOS, pasta de saves, ações e controle.

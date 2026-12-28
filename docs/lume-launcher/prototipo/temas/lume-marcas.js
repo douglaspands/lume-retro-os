@@ -22,6 +22,7 @@
       wonderswan: t('#e60012', '#b8000e'),   // wonderswan-core D7
       ngp: t('#1e61f4', '#052468'),   // neogeo-pocket-core D9
       ngpc: t('#0097e0', '#00608e'),   // neogeo-pocket-core D2
+      saturn: t('#a63dc0', '#7b2d8e'),   // saturn-emulator 3.1
       pcengine: pce, pcenginecd: pce,
       atari2600: t('#e41b23', '#b2151b'),
       arcade: t('#4DB3FF', '#0F171E'),

@@ -102,6 +102,15 @@ icon_fg = "#ffffff"
 icon_sel_bg = "#ffffff"
 icon_sel_fg = "#117bbd"
 
+# source: Lume palette (saturn-emulator 3.1): no color value published by the brand was read,
+# and the SEGA blue already stands for seven systems. A violet of its own with white letters.
+# No logo file comes into the repository.
+[systems.saturn]
+icon_bg = "#7b2d8e"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#7b2d8e"
+
 # source: SEGA logo, www.sega.co.jp (see mastersystem)
 [systems.sega32x]
 icon_bg = "#117bbd"
