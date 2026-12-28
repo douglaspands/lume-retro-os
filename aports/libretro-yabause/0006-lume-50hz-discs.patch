@@ -1,0 +1,48 @@
+Lume: the discs of the 50 Hz areas run on 50 Hz timing. Upstream told the frontend 50 frames a
+second and emulated a 60 Hz console: slow game, sound out of pitch. The region that the
+frontend asks for is now the one emulated, without a read of the disc in the middle of a game.
+
+diff --git a/yabause/src/libretro/libretro.c b/yabause/src/libretro/libretro.c
+index d986994..3071084 100644
+--- a/yabause/src/libretro/libretro.c
++++ b/yabause/src/libretro/libretro.c
+@@ -1035,6 +1035,13 @@ void retro_init(void)
+    init_disk_control_interface();
+ }
+ 
++// The console takes the region of the disc: the ones above 6 have 50 Hz video.
++// The disc is known only after YabauseInit
++static void set_video_format(void)
++{
++   YabauseSetVideoFormat(Cs2GetRegionID() > 6 ? VIDEOFORMATTYPE_PAL : VIDEOFORMATTYPE_NTSC);
++}
++
+ bool retro_load_game(const struct retro_game_info *info)
+ {
+    int ret;
+@@ -1157,6 +1164,8 @@ bool retro_load_game(const struct retro_game_info *info)
+    ret = YabauseInit(&yinit);
+    OSDChangeCore(OSDCORE_DUMMY);
+    YabauseSetDecilineMode(1);
++   if (!ret)
++      set_video_format();
+ 
+    log_cb(RETRO_LOG_DEBUG, "Enabling cheevos\n");
+    bool cheevos_supported                  = true;
+@@ -1191,7 +1200,7 @@ void retro_unload_game(void)
+ 
+ unsigned retro_get_region(void)
+ {
+-   return Cs2GetRegionID() > 6 ? RETRO_REGION_PAL : RETRO_REGION_NTSC;
++   return yabsys.IsPal ? RETRO_REGION_PAL : RETRO_REGION_NTSC;
+ }
+ 
+ unsigned retro_api_version(void)
+@@ -1217,6 +1226,7 @@ void retro_deinit(void)
+ void retro_reset(void)
+ {
+    YabauseReset();
++   YabauseSetVideoFormat(yabsys.IsPal);
+ }
+ 
+ void retro_run(void)

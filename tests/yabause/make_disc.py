@@ -240,11 +240,17 @@ def build_program(seed, blocks=40, loops=3, length=48, play=False, trace=False):
     store(0x20100063, 1, 1)
     store(0x2010001F, 2, 1)  # SSHON
     if play:
-        store(0x25890008, 0)     # HIRQ
-        for reg, value in ((0x18, 0x1080), (0x1C, 0x0200), (0x20, 0x0000), (0x24, 0x0000)):
-            store(0x25890000 + reg, value)  # play from track 2
-        for reg, value in ((0x18, 0x1000), (0x1C, 0x0201), (0x20, 0x0F00), (0x24, 0x0263)):
-            store(0x25890000 + reg, value)
+        # get the table of contents, connect the drive to no filter (the audio needs none),
+        # then play track 2 for ever
+        for name, command in (("toc", (0x0200, 0, 0, 0)), ("no filter", (0x3000, 0, 0xFF00, 0)),
+                              ("play", (0x1000, 0x0201, 0x0F00, 0x0263))):
+            store(0x25890008, 0)  # HIRQ
+            for reg, value in zip((0x18, 0x1C, 0x20, 0x24), command):
+                store(0x25890000 + reg, value)
+            p.load(1, 0x25890008)
+            p.label(name)
+            p.op(0x6011, 0xC801)  # until CMOK
+            p.branch(0x8900, name)
     p.op(0xEE00)  # r14: frame number
     p.branch(0xA000, "frame")
     p.op(nop)

@@ -7,6 +7,8 @@
 #   0003 VDP1 and VDP2 (software renderer) in worker threads
 #   0004 the 68000 and the SCSP in a sound thread
 #   0005 saved states that go on as the game would
+#   0006 discs of the 50 Hz areas on 50 Hz timing
+#   0007 CD audio with the buffer full or no filter connected
 pkgname=libretro-yabause
 pkgver=0_git20261228
 pkgrel=0
@@ -23,6 +25,8 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/yabause/archive/$_
 	0003-lume-video-threads.patch
 	0004-lume-sound-thread.patch
 	0005-lume-saved-states.patch
+	0006-lume-50hz-discs.patch
+	0007-lume-cd-audio.patch
 	"
 builddir="$srcdir/yabause-$_commit"
 options="!check" # tests/yabause in the project
@@ -57,4 +61,6 @@ db86bd9d604bc8623231cfed7f6eb21b035f70c7a8748a4f80ce7e9a3610f8898f7db5fb75a707a3
 32784d1fc85655a7cf6301e7c1abda656df9f8dfd36e7da1338e35fa29ade7fbfd208b55acdb447ac134c7d9421cbd83d28affbda3fc5770562925b577809568  0003-lume-video-threads.patch
 096a51b9359ccb6765d07bd3c05ee9aaa2f256a8a977a987d670e887bdafe7bbe9dc4686f7be0dee3fc42c7cbc140b83c8f4121cc2d0cb4198dfbc14f51c94ee  0004-lume-sound-thread.patch
 2d5114879645fee137ea57e79ca9573610229c6ba4e03b8f18668cfd62e3d1e0d85541e3058787e422add3912bdcaf3695147179ddd05f0e1ac5230a34d019b2  0005-lume-saved-states.patch
+f79d394007065ec9ac00a6343b28f2e7bff8d87bbebbedf9d574807fd217058207d63d4c3145a95ca31270253417bfd4a80b92a2c3e2e99d03de865171643882  0006-lume-50hz-discs.patch
+4ab1211ab473b1cdbc5a0da8ab302dfdabf773f2f1e6fcd3fa64b67851532fa2f5a74baae4ee5fe38f99ff62c6b086784a9c93f61c7aab3539401009620942ff  0007-lume-cd-audio.patch
 "
