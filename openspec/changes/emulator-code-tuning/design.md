@@ -25,7 +25,7 @@ Ajustes já recusados, que não se repetem: opções do PPSSPP (sem buffer effec
 
 **D2. Hipóteses iniciais, por trilha.**
 - *PSP:* no R36S, mandar as matrizes por push constants (caminho (a) do P-147), começando por um teste pequeno que meça o ganho. Outras: menos trabalho por vértice, menos trocas de estado, código gerado pelo JIT.
-- *SNES:* medir primeiro se a emulação já está na velocidade cheia, porque os jogos com Super FX já tinham poucos quadros no aparelho original. Se faltar velocidade, otimizar o interpretador do chip e o desenho de pontos; um recompilador do chip só se o perfil mostrar que o interpretador é o limite. Se a velocidade já for cheia, o ganho é de clock. Acelerar o chip acima do original muda o jogo: só como opção, desligada, proposta ao usuário.
+- *SNES:* medir primeiro se a emulação já está na velocidade cheia, porque os jogos com Super FX já tinham poucos quadros no aparelho original. Se faltar velocidade, otimizar o interpretador do chip e o desenho de pontos; um recompilador do chip só se o perfil mostrar que o interpretador é o limite. Se a velocidade já for cheia, o ganho é de clock. Acelerar o chip acima do original fica fora (D8).
 - *N64:* o código que o dynarec gera, a emulação do RSP (listas de áudio e de vídeo em NEON) e o caminho de vértices do Glide64.
 
 **D3. Dynarec e pesquisa (usuário, 2026-12-28).** Usar o recompilador dinâmico onde ele existir e avaliar um onde não existe. A internet entra depois do perfil: procurar o ponto lento encontrado nos commits mais novos do upstream, em forks e em relatos, e trazer a correção como patch, com o crédito e a licença conferida.
@@ -37,6 +37,8 @@ Ajustes já recusados, que não se repetem: opções do PPSSPP (sem buffer effec
 **D6. Medição nos consoles.** Um teste por vez em cada console, por uma fila comum às trilhas. Clock fixo, A,B,A, a mesma cena pelo mesmo tempo. O binário de teste vai na camada de RAM, e some ao reiniciar. Os saves do usuário não são tocados.
 
 **D7. Patches feitos para sobreviver a uma versão nova** (usuário, 2026-12-28: "gere patchs para conseguir no futuro atualizar as versões dos cores e conseguir aplicar as atualizações"). O upstream fica intacto e fixado. Cada patch é numerado, pequeno e de um assunto só, para um poder sair sem os outros. O código novo vai em arquivo próprio sempre que der, e o arquivo do upstream recebe só a chamada; nada de reformatar nem de mudar linha sem necessidade. O cabeçalho do patch diz o que ele faz, por quê, o ganho medido, de onde veio (se veio do upstream ou de um fork, o commit, para sair quando a versão nova já o trouxer) e como conferir depois de uma atualização.
+
+**D8. O alvo é o aparelho original** (usuário, 2026-12-28: "o importante sempre é a experiencia do jogo, se no console o jogo tinha baixa perfomance, eu quero que seja semelhante no ga36 e r36s"). Velocidade cheia é a do console original, com os quadros que o jogo mostrava nele, lentidão incluída. A otimização tira só a lentidão que o emulador acrescenta. Nada de overclock do console emulado, nem como opção. Com a velocidade já cheia, o ganho que resta é um clock menor.
 
 ## Risks / Trade-offs
 
