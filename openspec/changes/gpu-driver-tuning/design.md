@@ -43,6 +43,54 @@ As demandas dos emuladores estão em `demandas.md`, com um ID (G1, G2...) que o 
 - [O ganho real menor que o da imitação] → o número que vale é o do driver compilado.
 - [Base glibc desatualizada em relação à imagem] → tarefa própria; a spec exige a mesma série.
 
+## Leitura do PanVK (tarefa 2.3, 2026-12-28)
+
+Leitura do Mesa 26.3.1 e do kernel 7.3.9. Nada aqui foi medido, a não ser os números dos contornos do PPSSPP, que
+vêm de `docs/tuning/codigo-emuladores.md`. O tamanho dos patches é estimativa.
+
+**G5, constantes relidas (P-147): não fazer no driver.**
+- O GLES copia as constantes na CPU ao montar o desenho, e o shader as lê de registradores (`bi_opt_push_ubo`; a G31
+  não usa o compilador novo, então não é o `pan_nir_opt_push_ubo`). Ele pode, porque o conteúdo já é final.
+- No Vulkan, o programa pode mudar o buffer até o envio, e a própria GPU pode escrevê-lo antes do desenho. Copiar na
+  gravação do comando daria imagem errada. Sobram uma cópia pela GPU antes de cada desenho, um trabalho em série a
+  mais (o defeito do G7), ou uma cópia pela CPU no envio, que só vale para buffers que a GPU não escreve e exige o
+  outro caminho como reserva, porque o shader é compilado antes de se conhecer o buffer.
+- O passo também supõe que nada foi reservado antes dele (`reserved == 0`), e o PanVK sempre reserva os valores dele.
+- Tamanho: mais de 300 linhas, no compilador e nos comandos. Risco alto. O PPSSPP já manda as matrizes por push
+  constants (0007: 13,3 → 15,3 num jogo, nada no outro), o jeito que o Vulkan oferece para isso, e é o único programa
+  da imagem que se sabe usar o PanVK. Ganho esperado a mais: perto de zero.
+
+**G6, vértice que espera os pontos do quadro anterior: medir o teto antes de propor.**
+- Confirmado: todo envio espera o `queue->sync` do anterior. Mas tirar essa espera não basta. O kernel trata cada
+  bloco da lista de um envio como escrita (`panfrost_acquire_object_fences`) e põe em fila quem divide um bloco. Todos
+  os envios com geometria listam o mesmo `tiler_heap`, e todos listam o `sample_positions`.
+- O `tiler_heap` é dependência real: a pintura lê dele a lista de polígonos que o vértice seguinte sobrescreveria.
+  Seriam precisos dois, alternados, mais o rastreio de texturas e buffers, que hoje não entram na lista.
+- **O driver GLES tem a mesma fila**, pelos mesmos dois blocos (`pan_jm.c`). Uma correção ali serviria a todos os
+  sistemas em que a GPU é o limite; Saturn e N64, limitados pela CPU, ganhariam pouco.
+- A geometria e a pintura dividem os mesmos núcleos da GPU, então o ganho é menor que a soma dos tempos. O teto sai
+  do rastro do kernel: tempo de geometria e de pintura por quadro, e quanto uma espera a outra (tarefa 2.2).
+- Tamanho: 200 a 400 linhas no PanVK. Risco alto: um erro aparece como imagem quebrada de vez em quando.
+
+**G7, desenho com índices sempre indireto: não fazer agora.**
+- O driver precisa do menor e do maior índice para reservar a saída dos vértices, e o conteúdo dos índices só é final
+  no envio. Por isso são três trabalhos a mais, em série: grava um valor, procura os limites, corrige o desenho.
+- Procurar na CPU no envio só vale para buffer que a GPU não escreve, e lê memória talvez sem cache (o G8 do GA36).
+- Tamanho: 150 a 300 linhas. Risco médio. O PPSSPP já desenha sem índices (0004). Só volta se outro programa em Vulkan
+  entrar na imagem.
+
+**G12, a lista de blocos do command buffer inteiro em cada lote: o melhor candidato do Vulkan.**
+- Cada lote lista todos os blocos de descritores, saídas de vértice e pilha do command buffer, e tira os repetidos
+  comparando todos com todos. O custo cresce com o quadrado do tamanho do quadro.
+- O kernel usa a lista para a fila e para segurar a memória até o fim. No PanVK a fila já vem do `queue->sync`, então
+  listar só os blocos usados pelo lote não perde ordem. Falta conferir a vida dos blocos quando o command buffer é
+  reiniciado.
+- Tamanho: 10 a 60 linhas. Risco baixo a médio. Dá para imitar de fora, encurtando a lista no `ioctl` (D3).
+- Ganho: o contorno 0008 rendeu 8,1 → 10,5 num jogo. A imitação deve ser medida com ele desligado, para saber se o
+  driver o substitui, e ligado, para saber o que ainda sobra.
+
+**Ordem para a 3.1:** G12, depois G6 se o teto medido compensar. G5 e G7 ficam no emulador.
+
 ## Open Questions
 
 Nenhuma que mude a primeira onda. Os patches de G3 a G9 dependem do que a investigação mostrar e da aprovação do usuário.
