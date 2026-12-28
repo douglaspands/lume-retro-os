@@ -116,6 +116,8 @@ menu do sistema da `device-fixes` já mesclado.
 | 25.5 | 25.3 | — | PR | — | 4 | |
 | 25.4 | 25.2, 25.3, 25.5 | GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
 | 26.1 | — | — | PR | — | 3 | |
+| 27.1 | — | CPU | PR | — | 4 | |
+| 27.2 | 27.1 | GA36, R36S | PR | — | 5 | |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.11, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
@@ -491,6 +493,13 @@ O usuário: "eu quero que construa bordas para todos os portateis emulados no co
 O usuário: "remova a opção de escolher shader nas configurações do console e do jogo, como não tem nenhum, vamos deixar para uma change só dele". A change futura é a P-68.
 
 - [x] 26.1 Sem a linha Shader nas opções do console e do jogo, no `lume-ui`, no protótipo, nos textos e no manual. Verificação: testes de tela das duas folhas.
+
+## 27. Tela parada depois de um jogo (relato do usuário, 2026-12-28)
+
+O GA36 ficou com a tela parada depois de um jogo e o usuário precisou reiniciar; o sistema estava vivo. Pelos logs, sem reproduzir: a tela de saída (`lume-menu`) e o `lume-ui` abrem o cartão DRM ao mesmo tempo, o `lume-ui` não recebe o papel de mestre e os quadros dele não chegam ao painel. O R36S tem os mesmos sinais em dois boots. A correção fica no nosso código, nunca no SDL.
+
+- [ ] 27.1 Teste no PC que reproduz a disputa e falha antes da correção; depois o `lume-ui` só segue como mestre do vídeo, com nova tentativa no lugar do pânico. Sem piora no tempo de boot nem no de abrir e fechar jogo. Verificação: o teste passa, e os das telas de abrir e fechar também.
+- [ ] 27.2 Prova nos dois consoles: fechar pelo atalho, matar o jogo e deixar o jogo cair, 20 vezes cada. Verificação: o launcher sempre volta à tela e nenhum "given up" no log.
 
 ## 4. Build e provas nos consoles
 
