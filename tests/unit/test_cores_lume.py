@@ -251,7 +251,14 @@ def test_lume_patches_go_to_the_lume_builds_only():
                                          "libretro-snes9x2005-plus-lto-lume"}
     for v in snes:
         assert cl.lume_patches(v) == ["0001-state-one-save-state-layout-on-32-and-64-bit.patch",
-                                      "0002-apu-spc700-time-in-64-bit-arithmetic-on-every-build.patch"]
+                                      "0002-apu-spc700-time-in-64-bit-arithmetic-on-every-build.patch",
+                                      # emulator-code-tuning 2.2
+                                      "0003-dma-clear-the-base-pointers-of-the-hdma.patch",
+                                      "0004-superfx-rpix-writes-the-register-of-to.patch",
+                                      "0005-superfx-threaded-interpreter.patch",
+                                      "0006-gfx-whole-groups-of-four-pixels-of-a-tile.patch",
+                                      "0007-gfx-lines-of-the-screen-four-pixels-at-a-time.patch",
+                                      "0008-apu-no-work-for-silent-voices.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
     assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-snes9x2005-plus").read_text()
 
@@ -278,6 +285,28 @@ def test_snes9x2005_state_patch_text():
     assert "+++ b/source/apu_blargg.c" in apu
     assert "(int64_t) ratio_numerator * ((int64_t) cpucycles - reference_time)" in apu
     assert "+#define S9X_APU_GET_CLOCK(cpucycles)\t\tlume_apu_clock(cpucycles)" in apu
+
+
+def test_snes9x2005_speed_patches_text():
+    # emulator-code-tuning 2.2: what an upgrade of the core must not lose
+    d = cl.LUME_PATCH_DIR / "libretro-snes9x2005-plus"
+    text = {p.name[:4]: p.read_text() for p in d.glob("*.patch")}
+    assert "+      HDMABasePointers [i] = NULL;" in text["0003"]
+    # the new interpreter takes only the runs without a limit of instructions, and the old one stays
+    fx = text["0005"]
+    assert "+   if (nInstructions == ~0u) /* Lume: until STOP, see fxthread.c */\n+      return fx_run_threaded();" in fx
+    assert "+++ b/source/fxthread.c" in fx and "source/fxthread.c" in fx.split("+++ b/source/fxinst.c")[0]
+    for number in ("0005", "0006", "0007", "0008"):
+        head = text[number].split("\n---\n")[0]
+        assert "Measured" in head and "After an upgrade:" in head
+    # the fortified memcpy() of Alpine made the tile writers slower than no patch at all
+    for number in ("0006", "0007"):
+        added = [ln for ln in text[number].splitlines() if ln.startswith("+") and "No memcpy()" not in ln]
+        assert not [ln for ln in added if "memcpy(" in ln]
+        # each patch goes on alone: only files of its own, or one the others leave alone
+    owned = {n: {ln[6:] for ln in t.splitlines() if ln.startswith("+++ b/")} for n, t in text.items() if n > "0002"}
+    assert owned["0006"] == {"source/tile.c", "source/tile_four.h"}
+    assert owned["0007"] == {"source/gfx.c", "source/gfx_four.h"}
 
 
 def test_patch_marker_is_checked_in_the_patched_builds():

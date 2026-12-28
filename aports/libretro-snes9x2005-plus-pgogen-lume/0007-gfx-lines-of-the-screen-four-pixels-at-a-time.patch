@@ -1,0 +1,156 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 03:00:00 -0300
+Subject: [PATCH] gfx: the lines of the screen four pixels at a time
+
+S9xUpdateScreen ends with loops over every pixel of every line: the backdrop where nothing was
+drawn, and the sub-screen or black in a colour window. source/gfx_four.h reads the depths of four
+pixels in one word: all covered, nothing to do; all empty, two words are written; mixed, one by one.
+
+Measured the same way together with 0006, on top of the other patches: GA36 8.99 -> 8.63 ms (-4.0%),
+R36S 8.09 -> 7.19 ms (-11.1%). On the GA36 this patch is about two thirds of it.
+
+The same picture: every frame of 15 games (6000 frames each).
+
+After an upgrade: three loops of gfx.c become calls. framelog.c -h, with it and without it.
+---
+diff --git a/source/gfx.c b/source/gfx.c
+index 5eac5b9..ff87b7d 100644
+--- a/source/gfx.c
++++ b/source/gfx.c
+@@ -7,6 +7,7 @@
+ #include "cpuexec.h"
+ #include "display.h"
+ #include "gfx.h"
++#include "gfx_four.h"
+ #include "apu.h"
+ #include "cheats.h"
+ 
+@@ -2917,15 +2918,7 @@ void S9xUpdateScreen(void)
+             uint8_t* d = GFX.SubZBuffer + y * GFX.ZPitch;
+             uint8_t* e = d + IPPU.RenderedScreenWidth;
+ 
+-            while (d < e)
+-            {
+-               if (*d > 1)
+-                  *p = *(p + GFX.Delta);
+-               else
+-                  *p = BLACK;
+-               d++;
+-               p++;
+-            }
++            lume_colour_window(p, d, e, p + GFX.Delta);
+          }
+       }
+ 
+@@ -3133,13 +3126,7 @@ void S9xUpdateScreen(void)
+                   uint8_t* e = d + Right;
+                   d += Left;
+ 
+-                  while (d < e)
+-                  {
+-                     if (*d == 0)
+-                        *p = (int16_t) back;
+-                     d++;
+-                     p++;
+-                  }
++                  lume_backdrop(p, d, e, (uint16_t) back);
+                }
+             }
+          }
+@@ -3151,13 +3138,7 @@ void S9xUpdateScreen(void)
+                uint8_t* d = GFX.ZBuffer + y * GFX.ZPitch;
+                uint8_t* e = d + 256 * x2;
+ 
+-               while (d < e)
+-               {
+-                  if (*d == 0)
+-                     *p = (int16_t) back;
+-                  d++;
+-                  p++;
+-               }
++               lume_backdrop(p, d, e, (uint16_t) back);
+             }
+          }
+       }
+diff --git a/source/gfx_four.h b/source/gfx_four.h
+new file mode 100644
+index 0000000..67fa832
+--- /dev/null
++++ b/source/gfx_four.h
+@@ -0,0 +1,75 @@
++/* Lume Retro OS: the lines of S9xUpdateScreen, four pixels at a time by their depths.
++ *
++ * lume_backdrop():      the backdrop where nothing was drawn (depth 0)
++ * lume_colour_window(): the sub-screen where it was drawn (depth 2 or more), black elsewhere
++ *
++ * The same results as the loops of single pixels they replace. The depths are all below 128.
++ */
++#ifndef _GFX_FOUR_H_
++#define _GFX_FOUR_H_ 1
++
++#define LINE_BLACK ((uint16_t) BUILD_PIXEL(0, 0, 0))
++
++#ifdef __GNUC__
++typedef uint32_t __attribute__((may_alias, aligned(1))) line_word;
++#endif
++
++static INLINE void lume_backdrop(uint16_t* p, const uint8_t* d, const uint8_t* e, uint16_t back)
++{
++#ifdef __GNUC__
++   const uint32_t two = back * 0x00010001u;
++   for (; e - d >= 4; d += 4, p += 4)
++   {
++      uint32_t w = *(const line_word*) (const void*) d;
++      if (((w - 0x01010101u) & ~w & 0x80808080u) == 0) /* all covered */
++         continue;
++      if (w == 0)
++      {
++         ((line_word*) (void*) p) [0] = two;
++         ((line_word*) (void*) p) [1] = two;
++         continue;
++      }
++      if (d [0] == 0)
++         p [0] = back;
++      if (d [1] == 0)
++         p [1] = back;
++      if (d [2] == 0)
++         p [2] = back;
++      if (d [3] == 0)
++         p [3] = back;
++   }
++#endif
++   for (; d < e; d++, p++)
++      if (*d == 0)
++         *p = back;
++}
++
++static INLINE void lume_colour_window(uint16_t* p, const uint8_t* d, const uint8_t* e, const uint16_t* sub)
++{
++#ifdef __GNUC__
++   for (; e - d >= 4; d += 4, p += 4, sub += 4)
++   {
++      uint32_t w = *(const line_word*) (const void*) d;
++      line_word* out = (line_word*) (void*) p;
++      if (((w + 0x7e7e7e7eu) & 0x80808080u) == 0x80808080u)
++      {
++         uint32_t a = ((const line_word*) (const void*) sub) [0], b = ((const line_word*) (const void*) sub) [1];
++         out [0] = a;
++         out [1] = b;
++      }
++      else if ((w & 0xfefefefeu) == 0)
++         out [0] = out [1] = LINE_BLACK * 0x00010001u;
++      else
++      {
++         p [0] = d [0] > 1 ? sub [0] : LINE_BLACK;
++         p [1] = d [1] > 1 ? sub [1] : LINE_BLACK;
++         p [2] = d [2] > 1 ? sub [2] : LINE_BLACK;
++         p [3] = d [3] > 1 ? sub [3] : LINE_BLACK;
++      }
++   }
++#endif
++   for (; d < e; d++, p++, sub++)
++      *p = *d > 1 ? *sub : LINE_BLACK;
++}
++
++#endif

@@ -138,6 +138,12 @@ PGO_PROFILES: dict[str, tuple[str, ...]] = {
 # won on every console that ships the core, and keeping the core id keeps the options and the
 # per-game choices already on the cards.
 PGO_IN_LUME: dict[str, tuple[str, ...]] = {
+    # both consoles, 2026-12-28, each with its own profile, trained on the PC: the counters do not
+    # depend on the machine, so the build with them ran under QEMU (framelog.c, six games of 1200
+    # frames from a save state, three with the Super FX chip). A/B/A on the consoles with patches
+    # 0003 to 0008 in both: a frame 2.3% faster on the GA36 (8.64 -> 8.45 ms) and 5.2% on the R36S
+    # (7.21 -> 6.84 ms) (emulator-code-tuning 2.2)
+    "libretro-snes9x2005-plus": ("armv7", "aarch64"),
     # both consoles, 2026-12-23, each with its own profile: libretro-picodrive-pgogen-lume in two
     # 3-minute 32X matches (two games; the game of the link suite out of the training). A/B on a
     # third game (staterun bench, 1200 frames, twice each): the frame 3.8% faster on the R36S

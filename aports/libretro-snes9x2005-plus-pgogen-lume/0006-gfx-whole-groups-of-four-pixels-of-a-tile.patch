@@ -1,0 +1,201 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 03:00:00 -0300
+Subject: [PATCH] gfx: whole groups of four pixels of a tile at once
+
+The writers of tile.c take four pixels and test each one alone: clear or not, behind the screen or
+not, and with colour maths a switch on what is under it. In the games tried, 63 to 99% of the groups
+are drawn whole. source/tile_four.h finds that out with one test for the group and writes the four
+in two words; the plain writers, the addition and the half addition take it. Any other group goes to
+the loop that was there. Ordinary registers, no NEON; GCC and clang with RGB565 only.
+
+Measured the same way together with 0007, on top of the other patches: GA36 8.99 -> 8.63 ms (-4.0%),
+R36S 8.09 -> 7.19 ms (-11.1%). The two A runs were 0.3 and 0.2% apart. On the GA36 this patch is
+about a third of it (0.9% alone in its first version, 0.5% more with FOUR_REGISTERS).
+
+The same picture: 613 million pairs of colours equal to the macros of gfx.h, and every frame of 15
+games (6000 frames each).
+
+No memcpy() in this file on purpose: with the fortified headers of Alpine each one brings a check,
+and the address of a local brings the stack protector. A first version with it was 8 to 13% slower
+than no patch at all.
+
+After an upgrade: the patch adds one line to each of six writers of tile.c. Compare a build with it
+and one without it with tools/core-ab-harness/framelog.c -h.
+---
+diff --git a/source/tile.c b/source/tile.c
+index b384561..b892c62 100644
+--- a/source/tile.c
++++ b/source/tile.c
+@@ -7,6 +7,7 @@
+ #include "display.h"
+ #include "gfx.h"
+ #include "tile.h"
++#include "tile_four.h"
+ 
+ extern uint32_t HeadMask [4];
+ extern uint32_t TailMask [5];
+@@ -202,6 +203,7 @@ static INLINE void WRITE_4PIXELS16(int32_t Offset, uint8_t* Pixels, uint16_t* Sc
+    uint16_t* Screen = (uint16_t*) GFX.S + Offset;
+    uint8_t*  Depth = GFX.DB + Offset;
+ 
++   FOUR_PLAIN(FOUR_IN_ORDER);
+    for (N = 0; N < 4; N++)
+    {
+       if (GFX.Z1 > Depth [N] && (Pixel = Pixels[N]))
+@@ -289,6 +291,7 @@ static INLINE void WRITE_4PIXELS16_FLIPPED(int32_t Offset, uint8_t* Pixels, uint
+    uint16_t* Screen = (uint16_t*) GFX.S + Offset;
+    uint8_t*  Depth = GFX.DB + Offset;
+ 
++   FOUR_PLAIN(FOUR_FLIPPED);
+    for (N = 0; N < 4; N++)
+    {
+       if (GFX.Z1 > Depth [N] && (Pixel = Pixels[3 - N]))
+@@ -503,6 +506,7 @@ static void WRITE_4PIXELS16_ADD(int32_t Offset, uint8_t* Pixels, uint16_t* Scree
+    uint8_t*  Depth = GFX.ZBuffer + Offset;
+    uint8_t*  SubDepth = GFX.SubZBuffer + Offset;
+ 
++   FOUR_BLEND(four_add, FOUR_IN_ORDER);
+    for (N = 0; N < 4; N++)
+    {
+       if (GFX.Z1 > Depth [N] && (Pixel = Pixels[N]))
+@@ -531,6 +535,7 @@ static void WRITE_4PIXELS16_FLIPPED_ADD(int32_t Offset, uint8_t* Pixels, uint16_
+    uint8_t*  Depth = GFX.ZBuffer + Offset;
+    uint8_t*  SubDepth = GFX.SubZBuffer + Offset;
+ 
++   FOUR_BLEND(four_add, FOUR_FLIPPED);
+    for (N = 0; N < 4; N++)
+    {
+       if (GFX.Z1 > Depth [N] && (Pixel = Pixels[3 - N]))
+@@ -559,6 +564,7 @@ static void WRITE_4PIXELS16_ADD1_2(int32_t Offset, uint8_t* Pixels, uint16_t* Sc
+    uint8_t*  Depth = GFX.ZBuffer + Offset;
+    uint8_t*  SubDepth = GFX.SubZBuffer + Offset;
+ 
++   FOUR_BLEND(four_half, FOUR_IN_ORDER);
+    for (N = 0; N < 4; N++)
+    {
+       if (GFX.Z1 > Depth [N] && (Pixel = Pixels[N]))
+@@ -587,6 +593,7 @@ static void WRITE_4PIXELS16_FLIPPED_ADD1_2(int32_t Offset, uint8_t* Pixels, uint
+    uint8_t*  Depth = GFX.ZBuffer + Offset;
+    uint8_t*  SubDepth = GFX.SubZBuffer + Offset;
+ 
++   FOUR_BLEND(four_half, FOUR_FLIPPED);
+    for (N = 0; N < 4; N++)
+    {
+       if (GFX.Z1 > Depth [N] && (Pixel = Pixels[3 - N]))
+diff --git a/source/tile_four.h b/source/tile_four.h
+new file mode 100644
+index 0000000..3e1f6f5
+--- /dev/null
++++ b/source/tile_four.h
+@@ -0,0 +1,110 @@
++/* Lume Retro OS: the usual cases of the tile writers, four pixels in ordinary registers.
++ *
++ * Most groups of four pixels of a tile are drawn whole: no clear pixel, none behind what is on the
++ * screen. FOUR_PLAIN and FOUR_BLEND go first in a writer of tile.c, find that out with one test
++ * for the group and write it two pixels to a word; anything else goes on in the loop below them,
++ * which stays the reference. FOUR_BLEND also asks for the same thing under the four: the
++ * sub-screen (depth 2 or more), or the fixed colour (depth 1). The depths are all below 128.
++ *
++ * No memcpy() here: with the fortified headers of Alpine each one is a call of checks, and the
++ * address of a local brings the stack protector in, which cost more than all the rest.
++ */
++#ifndef _TILE_FOUR_H_
++#define _TILE_FOUR_H_ 1
++
++#if defined(__GNUC__) && !defined(MSB_FIRST) && !defined(USE_OLD_COLOUR_OPS) && GREEN_SHIFT_BITS == 6 && \
++    RED_SHIFT_BITS == 11
++typedef uint32_t __attribute__((may_alias, aligned(1))) four_word;
++
++#define FOUR_AT(p) (*(four_word*) (void*) (p))
++#define FOUR_BYTES(b) ((uint32_t) (b) * 0x01010101u)
++#define FOUR_IN_ORDER(n) (n)
++#define FOUR_FLIPPED(n)  (3 - (n))
++
++/* no byte of p is zero, and every byte of d is below z */
++#define FOUR_DRAWN(p, d, z) \
++   (((((p) - 0x01010101u) & ~(p) & 0x80808080u) | ((((d) | 0x80808080u) - FOUR_BYTES(z)) & 0x80808080u)) == 0)
++
++/* every byte is 2 or more */
++#define FOUR_SUBSCREEN(s) ((((s) + 0x7e7e7e7eu) & 0x80808080u) == 0x80808080u)
++
++/* 32-bit ARM: GCC makes a NEON pair of the two words, which goes through the stack and stalls; this
++   keeps them in ordinary registers */
++#ifdef __arm__
++#define FOUR_REGISTERS(a, b) __asm__ ("" : "+r" (a), "+r" (b))
++#else
++#define FOUR_REGISTERS(a, b) (void) 0
++#endif
++
++#define FOUR_COLOURS(a, b, order) \
++   a = ScreenColors [Pixels [order(0)]] | (uint32_t) ScreenColors [Pixels [order(1)]] << 16; \
++   b = ScreenColors [Pixels [order(2)]] | (uint32_t) ScreenColors [Pixels [order(3)]] << 16; \
++   FOUR_REGISTERS(a, b)
++
++/* COLOR_ADD1_2 of two pixels */
++static INLINE uint32_t four_half(uint32_t a, uint32_t b)
++{
++   const uint32_t low = (uint32_t) (uint16_t) RGB_LOW_BITS_MASK * 0x00010001u;
++   return ((a & ~low) >> 1) + ((b & ~low) >> 1) + (a & b & low);
++}
++
++/* COLOR_ADD of two pixels: three fields of five bits each, the top bit of green repeated below it.
++   `carry` has the top bit of each field that went over */
++static INLINE uint32_t four_add(uint32_t a, uint32_t b)
++{
++   uint32_t sum = (a & 0x7bcf7bcfu) + (b & 0x7bcf7bcfu);
++   uint32_t carry = ((a & b) | ((a | b) & sum)) & 0x84108410u;
++   sum ^= (a ^ b) & 0x84108410u;
++   sum = (sum & 0xffdfffdfu) | ((carry << 1) - (carry >> 4));
++   return sum | ((sum >> 5) & 0x00200020u);
++}
++
++#define FOUR_PLAIN(order) \
++   do { \
++      const uint32_t p4 = FOUR_AT(Pixels), d4 = FOUR_AT(Depth); \
++      if (FOUR_DRAWN(p4, d4, GFX.Z1)) \
++      { \
++         uint32_t a, b; \
++         FOUR_COLOURS(a, b, order); \
++         FOUR_AT(Screen) = a; \
++         FOUR_AT(Screen + 2) = b; \
++         FOUR_AT(Depth) = FOUR_BYTES(GFX.Z2); \
++         return; \
++      } \
++   } while (0)
++
++#define FOUR_BLEND(op, order) \
++   do { \
++      const uint32_t p4 = FOUR_AT(Pixels), d4 = FOUR_AT(Depth); \
++      if (FOUR_DRAWN(p4, d4, GFX.Z1)) \
++      { \
++         const uint32_t s4 = FOUR_AT(SubDepth); \
++         uint32_t a, b; \
++         if (s4 == 0x01010101u) \
++         { \
++            const uint32_t fixed = (uint32_t) (uint16_t) GFX.FixedColour * 0x00010001u; \
++            FOUR_COLOURS(a, b, order); \
++            a = four_add(a, fixed); \
++            b = four_add(b, fixed); \
++         } \
++         else if (FOUR_SUBSCREEN(s4)) \
++         { \
++            const uint16_t* sub = Screen + GFX.Delta; \
++            FOUR_COLOURS(a, b, order); \
++            a = op(a, FOUR_AT(sub)); \
++            b = op(b, FOUR_AT(sub + 2)); \
++         } \
++         else \
++            break; \
++         FOUR_AT(Screen) = a; \
++         FOUR_AT(Screen + 2) = b; \
++         FOUR_AT(Depth) = FOUR_BYTES(GFX.Z2); \
++         return; \
++      } \
++   } while (0)
++#else
++#define FOUR_PLAIN(order) do { } while (0)
++#define FOUR_BLEND(op, order) do { } while (0)
++#endif
++
++#endif

@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 03:00:00 -0300
+Subject: [PATCH] apu: no interpolation and no mix for silent voices
+
+A voice with an envelope of zero gives a sample of zero, and still went through the interpolation
+and the two mixes, 32000 times a second for each of the eight voices. Both are skipped now. The
+decoding, the pitch and the envelope go on, and the noise too, so the sound is the same bit by bit.
+
+Measured the same way with 0004: GA36 9.08 -> 8.99 ms (-1.0%, the two A runs 0.2% apart). R36S 8.31
+and 8.19 -> 8.09 ms, hardly above the difference of the two A runs.
+
+After an upgrade: framelog.c -h, the audio hash of a build with it and of one without it.
+---
+diff --git a/source/apu_blargg.c b/source/apu_blargg.c
+index 09092a7..86a4356 100644
+--- a/source/apu_blargg.c
++++ b/source/apu_blargg.c
+@@ -403,7 +403,8 @@ static void dsp_voice_V3c( dsp_voice_t* const v )
+       dsp_m.t_pitch = 0;
+    }
+ 
+-   output = dsp_interpolate( v );
++   /* Lume: times an envelope of zero the sample is zero, whatever it is */
++   output = v->env ? dsp_interpolate( v ) : 0;
+ 
+    /* Noise */
+    if ( dsp_m.t_non & v->vbit )
+@@ -455,6 +456,10 @@ static INLINE void dsp_voice_output( dsp_voice_t const* v, int32_t ch )
+ {
+    int32_t amp;
+ 
++   /* Lume: a silent voice adds nothing, and the totals are clamped already */
++   if ( !dsp_m.t_output )
++      return;
++
+    /* Apply left/right volume */
+    amp = (dsp_m.t_output * (int8_t) VREG(v->regs,VOLL + ch)) >> 7;
+ 
