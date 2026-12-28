@@ -182,3 +182,31 @@ Regras da mistura:
 Entra como sistema novo: cartões antigos ganham a pasta no próximo início, e nada dos outros sistemas muda.
 Para voltar atrás, tirar o sistema do catálogo e o pacote da imagem; os saves ficam no cartão. O sistema só
 aparece num console depois de passar na prova dele.
+
+## Achados da 1.2 (plano de medição, 2026-12-27)
+
+Planos em `tests/device/tuning/saturn-{r36s,ga36}.toml`, leitor em `src/lume_tool/saturn_bench.py`, roteiro em
+`tests/device/saturn_ab.py`. Lido no código do `yabasanshiro-pirry` no commit fixado; nada foi medido.
+
+**O que a 1.3 precisa pôr no build da prova (R36S):**
+- **Linha de estatística.** O programa só desenha os contadores na tela. Em `vdp2.cpp`, `FPSDisplay`, logo
+  depois de fechar a janela de um segundo, imprimir no `stderr`
+  `LUME-SATURN-STATS fps=%d std=%d vdp1=%d skip=%u under=%lu`.
+- **Contador de falhas de som.** `sndsdl.c`, `MixAudio_Stretch`, preenche o período mesmo quando falta som
+  (repete o trecho anterior), então o ALSA não vê a falha. `under` é um contador novo, que só cresce, de
+  chamadas com `done < want` (o `underrun_count` de lá zera a cada segundo).
+- **Threads desligadas.** O programa não tem chave. Para a variante `threads-off`, obedecer
+  `SATURN_THREADS=0` e rodar com `--threads-switch`; sem isso a variante não é medida.
+- **Nomes das threads.** Nenhuma é nomeada: todas aparecem como `yabasanshiro`. Um `prctl(PR_SET_NAME)` por
+  thread deixa a tabela legível.
+- **Bibliotecas gráficas.** `main.cpp` pede `libEGL.so` e `libGLESv2.so`; no Alpine os nomes têm versão. O
+  `run.sh` da prova já define as duas variáveis do SDL.
+
+**Divisão pelos núcleos, como o código está:** o som prende a própria thread nos núcleos 0 e 1 (`scsp.c`), a
+de vídeo em 0 e 2 ou só no 0 (`vdp2.cpp`) e o desenho no 1 (`vidogl.c`). A thread principal fica livre. A
+medição por núcleo e por thread mostra se isso serve ao A35.
+
+**GA36:** no `libretro/yabause` a variante `threads-off` é `yabause_numthreads=1`, que só muda o número de
+threads de desenho: não é o programa numa thread só. `vdp1` e `skip` só aparecem se o core da 2.1 imprimir a
+mesma linha no `stderr`; sem ela, velocidade, quadros mostrados, som, clocks, temperatura e carga continuam
+sendo medidos.
