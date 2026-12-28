@@ -3,6 +3,7 @@
   "systems": [
     {
       "id": "nes",
+      "smooth": "soft",
       "turbo_xy": true,
       "screen_aspect": "4:3",
       "name": "NES",
@@ -17,6 +18,7 @@
     },
     {
       "id": "snes",
+      "smooth": "soft",
       "screen_aspect": "4:3",
       "name": "Super Nintendo",
       "abbr": "SNES",
@@ -30,6 +32,7 @@
     },
     {
       "id": "mastersystem",
+      "smooth": "soft",
       "turbo_xy": true,
       "screen_aspect": "4:3",
       "name": "Master System",
@@ -58,6 +61,7 @@
     },
     {
       "id": "sg1000",
+      "smooth": "soft",
       "turbo_xy": true,
       "screen_aspect": "4:3",
       "name": "SG-1000",
@@ -72,6 +76,7 @@
     },
     {
       "id": "megadrive",
+      "smooth": "soft",
       "screen_aspect": "4:3",
       "name": "Mega Drive",
       "abbr": "MD",
@@ -85,6 +90,7 @@
     },
     {
       "id": "segacd",
+      "smooth": "soft",
       "screen_aspect": "4:3",
       "name": "Sega CD",
       "abbr": "SCD",
@@ -102,6 +108,7 @@
     },
     {
       "id": "sega32x",
+      "smooth": "soft",
       "screen_aspect": "4:3",
       "name": "Sega 32X",
       "abbr": "32X",
@@ -115,6 +122,7 @@
     },
     {
       "id": "saturn",
+      "smooth": "soft",
       "screen_aspect": "4:3",
       "name": "Sega Saturn",
       "abbr": "SAT",
@@ -234,6 +242,7 @@
     },
     {
       "id": "pcengine",
+      "smooth": "soft",
       "turbo_xy": true,
       "screen_aspect": "4:3",
       "name": "TurboGrafx-16",
@@ -248,6 +257,7 @@
     },
     {
       "id": "pcenginecd",
+      "smooth": "soft",
       "turbo_xy": true,
       "screen_aspect": "4:3",
       "name": "TurboGrafx-CD",
@@ -279,6 +289,7 @@
     },
     {
       "id": "arcade",
+      "smooth": "soft",
       "name": "Arcade",
       "abbr": "ARC",
       "extensions": ["zip", "7z"],
@@ -291,6 +302,7 @@
     },
     {
       "id": "cps1",
+      "smooth": "soft",
       "name": "CPS-1",
       "abbr": "CPS1",
       "extensions": ["zip"],
@@ -303,6 +315,7 @@
     },
     {
       "id": "cps2",
+      "smooth": "soft",
       "name": "CPS-2",
       "abbr": "CPS2",
       "extensions": ["zip"],
@@ -315,6 +328,7 @@
     },
     {
       "id": "cps3",
+      "smooth": "soft",
       "name": "CPS-3",
       "abbr": "CPS3",
       "extensions": ["zip"],
@@ -327,6 +341,7 @@
     },
     {
       "id": "neogeo",
+      "smooth": "soft",
       "name": "Neo Geo",
       "abbr": "NEO",
       "extensions": ["zip"],
@@ -343,6 +358,7 @@
     },
     {
       "id": "psx",
+      "smooth": "soft",
       "screen_aspect": "4:3",
       "name": "PlayStation",
       "abbr": "PS1",
@@ -360,6 +376,7 @@
     },
     {
       "id": "n64",
+      "smooth": "soft",
       "screen_aspect": "4:3",
       "name": "Nintendo 64",
       "abbr": "N64",
@@ -463,6 +480,7 @@
     },
     {
       "id": "colecovision",
+      "smooth": "soft",
       "screen_aspect": "4:3",
       "key_map": "colecovision",
       "name": "ColecoVision",

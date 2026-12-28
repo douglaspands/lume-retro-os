@@ -93,6 +93,10 @@ afetada." Ela é o contrário dos efeitos que os jogos usavam, que fazem parte d
   vantagem no GB, GBC, GBA, Neo Geo Pocket e Color, WonderSwan e Game Gear. O sistema `tamagotchi` tem os dois
   tipos de aparelho: o campo `smooth_min_size` os separa pelo tamanho da ROM (até 640 KB, monocromático; de 4 MB
   em diante, colorido). O PSP fica com o filtro do próprio PPSSPP. O Game Gear ainda precisa ser medido.
+- **Suave de fábrica também nos arcades e nos consoles de mesa** (usuário, 2026-12-28): "todos os arcades e
+  consoles de mesa se beneficiam da suavização, pode deixar ativo por padrão, salve a excessão do Atari, que achei
+  melhor sem a suavização". Ficam em `off` só o `atari2600`, os Tamagotchi monocromáticos e o que não é do
+  RetroArch (PSP, LÖVE e ports).
 - **Para passar**, nos jogos mais pesados do sistema, contra o mesmo jogo sem suavização: nenhum quadro a
   menos, velocidade cheia, nenhuma falha de som, clock da CPU sem aumento acima do ruído e GPU com folga
   para o HUD e os avisos por cima do jogo.

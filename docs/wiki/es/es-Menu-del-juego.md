@@ -11,7 +11,7 @@
 | **Iniciar desde save state** | abre la lista de los estados guardados del juego, con la imagen de cada slot; ver [Estados guardados](es-Estados-guardados-y-copias-de-la-partida). "sin saves" cuando no hay ninguno; "N en otro core" cuando son de otro emulador |
 | **Emulador** | el emulador (core) de este juego |
 | **Aspecto** | la proporción de la imagen ("Del core" o 4:3) |
-| **Suavizado** | cómo se amplía la imagen a la pantalla: **Desactivado** (cada punto como es) o **Suave** (se suaviza toda la imagen). Las portátiles y el MSX empiezan en Suave, igual que Doom; los Tamagotchi monocromáticos empiezan en Desactivado |
+| **Suavizado** | cómo se amplía la imagen a la pantalla: **Desactivado** (cada punto como es) o **Suave** (se suaviza toda la imagen). Todas las consolas empiezan en Suave, menos el Atari 2600 y los Tamagotchi monocromáticos |
 | **Overclock** | más velocidad para este juego, con más calor y menos batería |
 | **Rendimiento** | el procesador siempre al máximo en este juego (mucha menos batería) |
 | **Añadir a favoritos** | pone el juego en Favoritos (★ cuando ya está) |

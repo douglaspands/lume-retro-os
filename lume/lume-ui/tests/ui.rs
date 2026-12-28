@@ -70,7 +70,9 @@ fn card(name: &str, snes_games: usize, covers: bool) -> Card {
     fs::write(roms.join("snes/gamelist.xml"), gl).unwrap();
     fs::create_dir_all(roms.join("ports")).unwrap();
     fs::write(roms.join("ports/Tool.sh"), "echo").unwrap();
-    let catalog = common::catalog();
+    let mut catalog = common::catalog();
+    // the tests of the options start from a console with no smoothing
+    catalog.systems.iter_mut().find(|s| s.id == "snes").unwrap().smooth = lume_core::catalog::Smooth::Off;
     common::index(&root, &catalog);
     let runners = common::runners();
     Card { root, catalog, runners, _guard: guard }

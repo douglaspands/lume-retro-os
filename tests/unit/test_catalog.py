@@ -521,12 +521,9 @@ def test_screen_aspect_on_the_tv_consoles_and_validated():
 
 
 def test_smoothing_defaults_of_the_systems():
-    # picture-smoothing D7: only what costs nothing on the consoles; absent = off. Every
-    # handheld of RetroArch: the user, 2026-12-28
-    assert {s["id"]: s["smooth"] for s in CAT["systems"] if "smooth" in s} == {
-        "wonderswan": "soft", "msx": "soft", "msx2": "soft", "ngp": "soft", "ngpc": "soft", "doom": "soft",
-        "gba": "soft", "gb": "soft", "gbc": "soft",
-        "gamegear": "soft", "tamagotchi": "soft"}
+    # the user, 2026-12-28: every handheld, arcade and table console of RetroArch, not the Atari;
+    # the PSP, LÖVE and the ports are not RetroArch's (picture-smoothing D7); absent = off
+    assert {s["id"] for s in CAT["systems"] if s.get("smooth") != "soft"} == {"atari2600", "psp", "love", "ports"}
     # the monochrome Tamagotchi models (ROMs of up to 640 KB) keep their dots; the colour ones have 4 MB or more
     assert {s["id"]: s["smooth_min_size"] for s in CAT["systems"] if "smooth_min_size" in s} == {"tamagotchi": 700000}
     cat = copy.deepcopy(CAT)
@@ -542,7 +539,8 @@ def test_smoothing_defaults_of_the_systems():
 def test_smoothing_valid_absent_and_invalid():
     cat = copy.deepcopy(CAT)
     nes = next(s for s in cat["systems"] if s["id"] == "nes")
-    assert "smooth" not in nes and catalog.validate(cat) == []
+    del nes["smooth"]
+    assert catalog.validate(cat) == []
     for good in ("off", "soft"):
         nes["smooth"] = good
         assert catalog.validate(cat) == []

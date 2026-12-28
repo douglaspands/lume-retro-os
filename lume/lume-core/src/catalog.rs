@@ -814,7 +814,7 @@ mod tests {
         // a file that cannot be read keeps the value of the system, as every other system
         assert_eq!(tama.smooth_for(None), Smooth::Soft);
         assert_eq!(cat.system("gb").unwrap().smooth_for(Some(1)), Smooth::Soft);
-        assert_eq!(cat.system("nes").unwrap().smooth_for(Some(1 << 30)), Smooth::Off);
+        assert_eq!(cat.system("atari2600").unwrap().smooth_for(Some(1 << 30)), Smooth::Off);
     }
 
     #[test]
@@ -822,8 +822,9 @@ mod tests {
         let cat = image_catalog();
         for s in &cat.systems {
             let want = match s.id.as_str() {
-                "wonderswan" | "ngp" | "ngpc" | "msx" | "msx2" | "doom" | "gba" | "gb" | "gbc" | "gamegear" | "tamagotchi" => Smooth::Soft,
-                _ => Smooth::Off,
+                // the Atari by the user's choice (2026-12-28), the others are not RetroArch's
+                "atari2600" | "psp" | "love" | "ports" => Smooth::Off,
+                _ => Smooth::Soft,
             };
             assert_eq!(s.smooth, want, "{}", s.id);
         }

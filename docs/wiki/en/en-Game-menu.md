@@ -11,7 +11,7 @@
 | **Start from save state** | opens the list of the game's save states, with each slot's picture; see [Save states](en-Save-states-and-save-copies). "no saves" when there are none; "N in another core" when the saves belong to another emulator |
 | **Emulator** | this game's emulator (core) |
 | **Aspect** | the picture's proportion ("Core" or 4:3) |
-| **Smoothing** | how the picture is scaled to the screen: **Off** (every dot as it is) or **Soft** (the whole picture is smoothed). The handhelds and the MSX start on Soft, and so does Doom; the monochrome Tamagotchi models start on Off |
+| **Smoothing** | how the picture is scaled to the screen: **Off** (every dot as it is) or **Soft** (the whole picture is smoothed). Every console starts on Soft, except the Atari 2600 and the monochrome Tamagotchi models |
 | **Overclock** | more speed for this game, with more heat and less battery |
 | **Performance** | the processor always at full speed in this game (much less battery) |
 | **Add to favorites** | puts the game in Favorites (★ when it is there) |
