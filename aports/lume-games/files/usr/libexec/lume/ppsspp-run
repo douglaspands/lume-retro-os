@@ -68,9 +68,11 @@ else
 fi
 if [ -f "$system/ppsspp.ini" ]; then
 	sed -i "s/^GraphicsBackend = .*/GraphicsBackend = $backend/" "$system/ppsspp.ini"
-	# The sound buffer (2026-12-28): PPSSPP's own default of 256 samples ran the sound card dry 5 to 9
-	# times a minute on both consoles, 512 never did. PPSSPP saves the default in the file, so an older
-	# file is changed once; after that the size chosen in its menu stays.
+	# The sound buffer (2026-12-28): with PPSSPP's own default of 256 samples the sound card ran dry 5
+	# to 9 times a minute in one football scene, on both consoles. 512 makes that rarer, it does not end
+	# it: 0 in that scene, 0 or 1 in each run of 20 to 35 s from the game's start on the GA36. PPSSPP
+	# saves the default in the file, so an older file is changed once; after that the size chosen in its
+	# menu stays.
 	if [ ! -f "$system/lume-sound-buffer" ]; then
 		sed -i 's/^AudioBufferSize = 256$/AudioBufferSize = 512/' "$system/ppsspp.ini"
 		: > "$system/lume-sound-buffer"
