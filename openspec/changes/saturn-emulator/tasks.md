@@ -30,7 +30,7 @@ Outras changes ativas no branch, que dividem esses recursos: `tamagotchi-core`, 
 | 6.1 | 5.1, 5.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 8 |
 | 6.2 | 6.1 | GA36, R36S, USUARIO | PR | — | 9 |
 
-Modelos: propostos, aguardando aprovação do usuário.
+Modelos aprovados pelo usuário em 2026-12-27. Execução não iniciada: esperar o pedido do usuário.
 
 ```
 R36S  1.1 ─┐
