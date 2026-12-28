@@ -236,6 +236,7 @@ PPSSPP_SPEED_PATCHES = {
 # the CPU side: patch -> a line of its change
 PPSSPP_CPU_PATCHES = {
     "0010-recycled-command-list-memory.patch": "namespace RecycledMemory",
+    "0011-neon-decoder-without-integer-registers.patch": "PPSSPP_ARCH(ARM_NEON)",
 }
 
 
