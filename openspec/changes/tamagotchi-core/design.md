@@ -83,7 +83,8 @@ jogo e volta uma hora depois encontra o bichinho com uma hora a mais de vida, co
   `src/lume_conn.h` (patch 0002) roda as mesmas instruções com menos trabalho em volta de cada uma e anota o que
   cada trecho entre duas esperas do programa fez; quando ele recomeça igual, o resultado é aplicado de uma vez. No
   PC, 1 hora foi de 2,6 s para 0,3 s, e 8 horas levam 1,1 s. O estado é idêntico ao do caminho normal
-  (`tests/tamagotchi/conn_test.c`). Falta medir nos consoles.
+  (`tests/tamagotchi/conn_test.c`). Nos consoles (2026-12-27): 1 hora leva 4,9 s no R36S e 6,4 s no GA36, e 8
+  horas levam 18 s e 27 s.
 - **O Paradise mostra a hora do console** (usuário, 2026-12-27). O programa soma um contador de segundos ao dia e
   à hora guardados no save, que o jogador acertou à mão. Ao abrir, o core vive a ausência pelo contador e muda o
   que está no save para a soma dar a hora local do console; o contador, que é a idade de tudo no jogo, não
@@ -94,6 +95,7 @@ jogo e volta uma hora depois encontra o bichinho com uma hora a mais de vida, co
   acorda como quem dormia, e um save que já ficou com essa marca volta ao normal.
 - **O som do Paradise depois de dormir:** ao acordar, o contador de ciclos volta a zero, e o do som não voltava:
   ficava mudo por tanto tempo quanto já tinha rodado. No PC, depois de 5 minutos: nenhuma nota antes, 47 depois.
+  No R36S, no que chega à placa de som depois de o programa dormir: 7 notas em 12 s de botões.
 - **No menu, também um jogo com um arquivo por idioma** (`NOME/pt/NOME.bin`, saves em `NOME [pt]`): o
   `lume-pet-live` procura o bichinho em cada idioma.
 - **A tela de abertura fica até o primeiro quadro do jogo:** o RetroArch põe uma imagem preta antes de o core viver
