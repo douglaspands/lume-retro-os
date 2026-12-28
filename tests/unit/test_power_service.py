@@ -1420,17 +1420,20 @@ def test_ga36_conf_initial_values():
         ["overclock", "off"],
         ["overclock_system", "n64", "on"],
         ["overclock_system", "psp", "on"],
+        ["overclock_system", "saturn", "on"],   # and the Saturn (the user, 2026-12-28)
         # the performance mode (overclock-and-factory-settings D9): off from the factory, but
-        # always on for the N64 and the PSP (the user, 2026-12-21)
+        # always on for the N64 and the PSP (the user, 2026-12-21) and the Saturn (2026-12-28)
         ["performance", "off"],
         ["performance_system", "n64", "on"],
         ["performance_system", "psp", "on"],
+        ["performance_system", "saturn", "on"],
     ]
     assert ["performance", "off"] in entries
-    assert ["performance_system", "n64", "on"] in entries
-    assert ["performance_system", "psp", "on"] in entries
+    for system in ("n64", "psp", "saturn"):
+        assert ["performance_system", system, "on"] in entries
     assert [e for e in entries if e[0].startswith("overclock")] == [
-        ["overclock", "off"], ["overclock_system", "n64", "on"], ["overclock_system", "psp", "on"]]
+        ["overclock", "off"], ["overclock_system", "n64", "on"], ["overclock_system", "psp", "on"],
+        ["overclock_system", "saturn", "on"]]
 
 
 def test_r36s_conf_slows_the_launcher_rate_and_leaves_games_on_the_kernel(tmp_path, services):
