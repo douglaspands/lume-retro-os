@@ -95,6 +95,28 @@ Cargas com imagem ou estado diferente do jogo que não carregou, em 40 quadros:
 - **Arquiteturas:** os estados de x86_64, aarch64 e armv7 saem iguais, byte a byte (3 jogos).
 - **Aberto:** o som dos quadros seguintes a uma carga difere em quase todas as cargas, com e sem o patch. O estado do jogo não muda por isso.
 
+### Velocidade do Super FX: patch 0011 (tarefa 6.4)
+
+2026-12-28. O core fazia cada rotina do Super FX inteira no momento em que o jogo a pedia, como se não levasse tempo. Agora o chip recebe, a cada linha da tela, o tempo de uma linha, e continua na seguinte. Cada busca, acesso à memória, ponto e multiplicação custa os ciclos que o Snes9x atual cobra. O tempo é **110% do chip do console, igual para todos os jogos**; o limite que o core tinha para dois jogos, pelo nome, saiu.
+
+Imagens novas por segundo no PC, média de 7200 quadros:
+
+| Jogo | Antes | Patch 0011 | Snes9x atual (100%) |
+|---|---|---|---|
+| Super FX 1 | 43,9 | 39,6 | 43,2 |
+| Super FX 2 | 18,3 | 12,2 | 12,0 |
+| Super FX 3 | 44,5 | 38,2 | 39,3 |
+| Super FX 4 | 47,6 | 44,4 | 43,7 |
+| Super FX 5 | 16,9 | 7,2 | 6,8 |
+| Super FX 6 | 18,8 | 14,1 | 12,2 |
+
+- No Super FX 1, o personagem perdeu uma vida nessa rodada e a partida seguiu outro caminho. Na mesma cena, a partir de um save state: 59,3 antes e 59,2 agora.
+- **Custo nos consoles:** no R36S a 1200 MHz, só o core, o quadro do Super FX 1 leva 8,5% mais tempo (8,57 → 9,30 ms) e o do Super FX 2 leva 6% menos (6,94 → 6,50 ms; o pior, de 22,9 para 12,2 ms). No GA36, dentro do RetroArch, os mesmos quadros mostrados e o mesmo clock (`ga36.md`). O usuário aceitou o custo, com a condição de não perder quadros no GA36.
+- **Os outros chips já andavam no ritmo do Snes9x atual e não mudam:** SA-1 (3 jogos), DSP-1 (2), DSP-2, DSP-4, Cx4 (2), S-DD1 (2), OBC1 e ST010. A média difere até 2%; onde o roteiro de botões levou a partidas diferentes, a comparação é a demonstração sem botões. Não medidos, por falta de jogo: DSP-3, SPC7110, ST011, ST018 e S-RTC. O core não emula o DSP-3 e emula só em parte o ST018.
+- **Jogos sem o Super FX:** 17 jogos, 3000 quadros, imagem e som iguais.
+- **Save state:** o tamanho não muda, os estados de antes abrem (18 por jogo, 23 jogos) e nenhuma de 318 cargas segue outro caminho nos seis jogos, nem com o chip no meio de uma rotina.
+- **Não testados:** os dois jogos que tinham o limite pelo nome.
+
 ## N64: `parallel_n64_lume`, patches 0006 a 0012 (tarefa 2.3)
 
 2026-12-28. Tempo da thread de emulação por quadro, nos quadros 1500 a 3000, sem o perfilador. A é o core de antes; B é o core com os sete patches.
