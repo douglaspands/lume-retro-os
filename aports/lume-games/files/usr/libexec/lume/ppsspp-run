@@ -68,6 +68,13 @@ else
 fi
 if [ -f "$system/ppsspp.ini" ]; then
 	sed -i "s/^GraphicsBackend = .*/GraphicsBackend = $backend/" "$system/ppsspp.ini"
+	# The sound buffer (2026-12-28): PPSSPP's own default of 256 samples ran the sound card dry 5 to 9
+	# times a minute on both consoles, 512 never did. PPSSPP saves the default in the file, so an older
+	# file is changed once; after that the size chosen in its menu stays.
+	if [ ! -f "$system/lume-sound-buffer" ]; then
+		sed -i 's/^AudioBufferSize = 256$/AudioBufferSize = 512/' "$system/ppsspp.ini"
+		: > "$system/lume-sound-buffer"
+	fi
 fi
 # PPSSPP writes the backend it is about to try in FailedGraphicsBackends.txt and deletes the file
 # after 10 drawn frames, so a game closed while it still opens leaves the mark and the next one

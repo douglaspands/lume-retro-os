@@ -127,7 +127,21 @@ def test_seeds_once_and_sets_the_backend_of_the_console(tmp_path, board, backend
         "[ControlMapping]\nCross = 10-189\nSave State = 1-132\nLoad State = 1-134\n")
 
 
-START7 = "2026-12-20T10:00:00 7 game OK psp ppsspp - start"
+def test_an_older_file_gets_the_larger_sound_buffer_once(tmp_path):
+    system = tmp_path / "saves/psp/ppsspp/PSP/SYSTEM"
+    _run(tmp_path, "r36s")
+    ini = system / "ppsspp.ini"
+    assert "AudioBufferSize = 512\n" in ini.read_text()
+    (system / "lume-sound-buffer").unlink()
+    ini.write_text("[Sound]\nAudioBufferSize = 256\n")      # what PPSSPP saved before
+    _run(tmp_path, "r36s")
+    assert ini.read_text() == "[Sound]\nAudioBufferSize = 512\n"
+    ini.write_text("[Sound]\nAudioBufferSize = 256\n")      # now the player's own choice
+    _run(tmp_path, "r36s")
+    assert ini.read_text() == "[Sound]\nAudioBufferSize = 256\n"
+
+
+START7 ="2026-12-20T10:00:00 7 game OK psp ppsspp - start"
 START8 = "2026-12-20T11:00:00 8 game OK psp ppsspp - start"
 ENDED = "2026-12-20T10:00:03 7 game OK psp ppsspp - exit=0 end=quit-combo secs=3"
 CRASH = "2026-12-20T10:00:03 7 game FAIL psp ppsspp - exit=sig5 end=normal secs=2"
