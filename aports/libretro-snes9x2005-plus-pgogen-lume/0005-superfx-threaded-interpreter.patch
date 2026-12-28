@@ -1,0 +1,869 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 03:00:00 -0300
+Subject: [PATCH] superfx: threaded interpreter, the same results in half the time
+
+fx_run() called each instruction of the Super FX through a table, with every register, flag and
+prefix in memory. On the consoles that was 44 to 48% of the time of a Super FX game.
+
+source/fxthread.c is a second interpreter for the usual run (until STOP): each instruction jumps to
+the next one (labels as values, GCC and clang), the program counter, the pipe, the flags and the
+source and destination are in locals, and the prefixes choose one of eight jump tables instead of
+being tested. What is rare (R15 as an operand, CACHE, LJMP, CMODE, STOP, the end of a bank) still
+runs in fxinst.c. No line of the old interpreter changes: fx_run() calls the new one when it has no
+limit of instructions. Another compiler builds the old one.
+
+Measured (framelog.c on the consoles, core alone, top clock, 6000 frames of one Super FX game,
+A/B/A): GA36 12.61 -> 9.05 ms a frame, frames over the 16.6 ms of the game 27.8% -> 0.4%; R36S 10.63
+-> 8.20 ms, 12.4% -> 0.0%. The two A runs were 0.1 and 0.2% apart.
+
+The same game: every frame, the sound and the save state equal in 15 games (6000 frames each); the registers before
+each of 2.5 thousand million instructions of six Super FX games and of random programs that run all
+the 1024 entries of the table.
+
+After an upgrade: tools/core-ab-harness/gsu_lockstep.py (says how in its head). If fxinst.c changed
+the meaning of an instruction, change it in fxthread.c too, or drop this patch alone.
+---
+diff --git a/Makefile.common b/Makefile.common
+index eace189..85833ad 100644
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -18,6 +18,7 @@ SOURCES_C := \
+ 	$(CORE_DIR)/dsp1.c \
+ 	$(CORE_DIR)/fxemu.c \
+ 	$(CORE_DIR)/fxinst.c \
++	$(CORE_DIR)/fxthread.c \
+ 	$(CORE_DIR)/gfx.c \
+ 	$(CORE_DIR)/getset.c \
+ 	$(CORE_DIR)/globals.c \
+diff --git a/source/fxinst.c b/source/fxinst.c
+index 6912bde..c164e65 100644
+--- a/source/fxinst.c
++++ b/source/fxinst.c
+@@ -2,6 +2,7 @@
+ 
+ #include "fxemu.h"
+ #include "fxinst.h"
++#include "fxthread.h"
+ #include <string.h>
+ 
+ #include <retro_inline.h>
+@@ -3347,6 +3348,10 @@ static INLINE void fx_sm_r15(void)
+ 
+ uint32_t fx_run(uint32_t nInstructions)
+ {
++#ifdef FX_THREADED
++   if (nInstructions == ~0u) /* Lume: until STOP, see fxthread.c */
++      return fx_run_threaded();
++#endif
+    GSU.vCounter = nInstructions;
+    READR14;
+    while (TF(G) && (GSU.vCounter-- > 0))
+diff --git a/source/fxthread.c b/source/fxthread.c
+new file mode 100644
+index 0000000..108cb44
+--- /dev/null
++++ b/source/fxthread.c
+@@ -0,0 +1,782 @@
++/* Lume Retro OS: threaded interpreter of the Super FX (GSU).
++ *
++ * The same instructions as fxinst.c, which stays the reference and runs what is rare here: the
++ * registers of the chip that every instruction touches (program counter, pipe, prefix state,
++ * flags) live in local variables, and each instruction jumps straight to the next one instead of
++ * returning to a loop that calls through a table.
++ *
++ * - `p` is the program counter as a pointer to the byte after the pipe: R15 is p - prg.
++ * - `tab` is the jump table of the prefix state (ALT1 and ALT2, and B), so an instruction does not
++ *   look at the status register. Only what the prefixes change is different between the tables.
++ * - R15 as an operand, CACHE, LJMP, CMODE and STOP go through SLOW: the locals go back to GSU, the
++ *   function of fxinst.c runs, and the locals are read again. So does the code at the end of a
++ *   bank, where the program counter wraps.
++ *
++ * fx_run_threaded() runs until STOP. A run with an instruction limit stays in fx_run().
++ */
++#include "../copyright"
++
++#include "fxemu.h"
++#include "fxinst.h"
++#include "fxthread.h"
++
++#ifdef FX_THREADED
++
++#pragma GCC diagnostic ignored "-Wpedantic" /* labels as values */
++
++extern FxRegs_s GSU __attribute__((visibility("hidden"))); /* no load of its address */
++
++/* the first byte of a bank from where the code runs in fxinst.c: far enough from the end for the
++   straight code between two branches */
++#define BANK_EDGE 0xf000
++
++/* taken branches of one run before it is given up as an endless loop: fx_run stops after 2^32
++   instructions */
++#define MAX_BRANCHES 0x20000000u
++
++#define LIKELY(x)   __builtin_expect(!!(x), 1)
++#define UNLIKELY(x) __builtin_expect(!!(x), 0)
++
++/* two bits of a colour as the bytes of two planes, 00 or ff each */
++#ifdef MSB_FIRST
++static const uint16_t fx_planes[4] = { 0x0000, 0xff00, 0x00ff, 0xffff };
++#else
++static const uint16_t fx_planes[4] = { 0x0000, 0x00ff, 0xff00, 0xffff };
++#endif
++
++/* writes the two planes at `a` (always even: the row of a character) */
++#define PLOT_PLANES(a, bits) \
++   do { \
++      uint16_t* w = (uint16_t*) (void*) (a); \
++      *w = (uint16_t) ((*w & ~m) | (fx_planes[(bits) & 3] & m)); \
++   } while (0)
++
++#define NEXT_IN(table) \
++   do { \
++      op = pipe; \
++      pipe = *p++; \
++      goto *(table)[op]; \
++   } while (0)
++
++/* after a prefix, or a branch: the prefix state stays */
++#define NEXT_KEEP NEXT_IN(tab)
++
++/* after any other instruction: the prefix state is cleared */
++#define NEXT \
++   do { \
++      src = dst = r; \
++      tab = tables[0]; \
++      NEXT_IN(tables[0]); \
++   } while (0)
++
++#define RN      r[op & 15]
++#define U16(x)  ((uint32_t) (uint16_t) (x))
++#define S16(x)  ((int32_t) (int16_t) (x))
++#define U8(x)   ((uint32_t) (uint8_t) (x))
++#define S8(x)   ((int32_t) (int8_t) (x))
++#define MEM(a)  ram[U16(a)]
++
++#define LOAD_ROM_BUFFER() (rombuf = rom[U16(r[14])])
++
++#define STORE(v) \
++   do { \
++      *dst = (v); \
++      if (UNLIKELY(dst == &r[14])) \
++         LOAD_ROM_BUFFER(); \
++   } while (0)
++
++#define FLAGS_SZ(v) (sign = zero = (v))
++
++/* result, sign and zero of a logic or shift instruction */
++#define RESULT(expr) \
++   do { \
++      uint32_t result = (uint32_t) (expr); \
++      STORE(result); \
++      FLAGS_SZ(result); \
++      NEXT; \
++   } while (0)
++
++#define ADD(b, with_carry) \
++   do { \
++      uint32_t x = *src, y = (b); \
++      int32_t s = (int32_t) (U16(x) + U16(y) + (with_carry)); \
++      carry = s >= 0x10000; \
++      overflow = ~(x ^ y) & (y ^ (uint32_t) s) & 0x8000; \
++      STORE((uint32_t) s); \
++      FLAGS_SZ((uint32_t) s); \
++      NEXT; \
++   } while (0)
++
++#define SUB_FLAGS(b, borrow) \
++   uint32_t x = *src, y = (b); \
++   int32_t s = (int32_t) U16(x) - (int32_t) U16(y) - (int32_t) (borrow); \
++   carry = s >= 0; \
++   overflow = (x ^ y) & (x ^ (uint32_t) s) & 0x8000; \
++   FLAGS_SZ((uint32_t) s)
++
++#define SUB(b, borrow) \
++   do { \
++      SUB_FLAGS(b, borrow); \
++      STORE((uint32_t) s); \
++      NEXT; \
++   } while (0)
++
++#define BRANCH(cond) \
++   do { \
++      int32_t offset = S8(pipe); \
++      pipe = *p; \
++      if (cond) \
++      { \
++         p += offset; \
++         goto branched; \
++      } \
++      p++; \
++      if (UNLIKELY((uintptr_t) (p - prg) >= BANK_EDGE)) \
++         goto edge; \
++      NEXT_KEEP; \
++   } while (0)
++
++#define JUMP(address) (p = prg + U16(address))
++
++#define TEST_SIGN     (sign & 0x8000)
++#define TEST_ZERO     (U16(zero) == 0)
++#define TEST_OVERFLOW (overflow >= 0x8000 || overflow < -0x8000)
++
++#define PLOT_START \
++   uint32_t x = U8(r[1]); \
++   uint32_t y = U8(r[2]); \
++   uint32_t c = GSU.vColorReg; \
++   uint32_t opt = GSU.vPlotOptionReg; \
++   uint8_t* a; \
++   uint32_t m; \
++   r[1]++
++
++#define PLOT_DITHER \
++   if ((opt & 0x02) && ((x ^ y) & 1)) \
++      c >>= 4; \
++   if (!(opt & 0x01) && !(c & 0xf)) \
++      NEXT
++
++#define PIXEL \
++   a = GSU.apvScreen[y >> 3] + GSU.x[x >> 3] + ((y & 7) << 1); \
++   m = 0x8080u >> (x & 7)
++
++/* the rows that are the same with every prefix */
++#define TABLE(to, to14, to15, from, from15, with, alt1, alt2, alt3, stw, ldw, plot, color, \
++              add, add15, sub, sub15, and, and15, mult, mult15, asr, jmp, fmult, a0, a14, a15, \
++              orr, or15, getc, getb, f0, f14, f15) \
++   { \
++      [0x00] = &&op_slow, [0x01] = &&op_nop, [0x02] = &&op_slow, [0x03] = &&op_lsr, \
++      [0x04] = &&op_rol, [0x05] = &&op_bra, [0x06] = &&op_bge, [0x07] = &&op_blt, \
++      [0x08] = &&op_bne, [0x09] = &&op_beq, [0x0a] = &&op_bpl, [0x0b] = &&op_bmi, \
++      [0x0c] = &&op_bcc, [0x0d] = &&op_bcs, [0x0e] = &&op_bvc, [0x0f] = &&op_bvs, \
++      [0x10 ... 0x1d] = &&to, [0x1e] = &&to14, [0x1f] = &&to15, \
++      [0x20 ... 0x2e] = &&with, [0x2f] = &&op_slow, \
++      [0x30 ... 0x3b] = &&stw, [0x3c] = &&op_loop, \
++      [0x3d] = &&alt1, [0x3e] = &&alt2, [0x3f] = &&alt3, \
++      [0x40 ... 0x4b] = &&ldw, [0x4c] = &&plot, [0x4d] = &&op_swap, [0x4e] = &&color, \
++      [0x4f] = &&op_not, \
++      [0x50 ... 0x5e] = &&add, [0x5f] = &&add15, \
++      [0x60 ... 0x6e] = &&sub, [0x6f] = &&sub15, \
++      [0x70] = &&op_merge, [0x71 ... 0x7e] = &&and, [0x7f] = &&and15, \
++      [0x80 ... 0x8e] = &&mult, [0x8f] = &&mult15, \
++      [0x90] = &&op_sbk, [0x91 ... 0x94] = &&op_link, [0x95] = &&op_sex, [0x96] = &&asr, \
++      [0x97] = &&op_ror, [0x98 ... 0x9d] = &&jmp, [0x9e] = &&op_lob, [0x9f] = &&fmult, \
++      [0xa0 ... 0xad] = &&a0, [0xae] = &&a14, [0xaf] = &&a15, \
++      [0xb0 ... 0xbe] = &&from, [0xbf] = &&from15, \
++      [0xc0] = &&op_hib, [0xc1 ... 0xce] = &&orr, [0xcf] = &&or15, \
++      [0xd0 ... 0xdd] = &&op_inc, [0xde] = &&op_inc14, [0xdf] = &&getc, \
++      [0xe0 ... 0xed] = &&op_dec, [0xee] = &&op_dec14, [0xef] = &&getb, \
++      [0xf0 ... 0xfd] = &&f0, [0xfe] = &&f14, [0xff] = &&f15, \
++   }
++
++#define NO_B(with)  op_to, op_to, op_slow, op_from, op_slow, with
++#define WITH_B(with) op_move, op_move14, op_move15, op_moves, op_slow, with
++#define ALT0_ROWS op_alt1, op_alt2, op_alt3, op_stw, op_ldw, op_plot, op_color, \
++   op_add, op_slow, op_sub, op_slow, op_and, op_slow, op_mult, op_slow, op_asr, op_jmp, op_fmult, \
++   op_ibt, op_ibt14, op_ibt15, op_or, op_slow, op_getc, op_getb, op_iwt, op_iwt14, op_iwt15
++#define ALT1_ROWS op_alt1, op_alt3, op_alt3, op_stb, op_ldb, op_rpix, op_slow, \
++   op_adc, op_slow, op_sbc, op_slow, op_bic, op_slow, op_umult, op_slow, op_div2, op_slow, op_lmult, \
++   op_lms, op_lms14, op_slow, op_xor, op_slow, op_getc, op_getbh, op_lm, op_lm14, op_slow
++#define ALT2_ROWS op_alt3, op_alt2, op_alt3, op_stw, op_ldw, op_plot, op_color, \
++   op_addi, op_addi, op_subi, op_subi, op_andi, op_andi, op_multi, op_multi, op_asr, op_jmp, \
++   op_fmult, op_sms, op_sms, op_slow, op_ori, op_ori, op_ramb, op_getbl, op_sm, op_sm, op_slow
++#define ALT3_ROWS op_alt3, op_alt3, op_alt3, op_stb, op_ldb, op_rpix, op_slow, \
++   op_adci, op_adci, op_cmp, op_slow, op_bici, op_bici, op_umulti, op_umulti, op_div2, op_slow, \
++   op_lmult, op_lms, op_lms14, op_slow, op_xori, op_xori, op_romb, op_getbs, op_lm, op_lm14, op_slow
++#define TABLE_OF(...) TABLE(__VA_ARGS__)
++
++uint32_t fx_run_threaded(void)
++{
++   /* prefix state: ALT1 is bit 0, ALT2 bit 1, B bit 2 */
++   static const void* const tables[8][256] = {
++      TABLE_OF(NO_B(op_with0), ALT0_ROWS),
++      TABLE_OF(NO_B(op_with1), ALT1_ROWS),
++      TABLE_OF(NO_B(op_with2), ALT2_ROWS),
++      TABLE_OF(NO_B(op_with3), ALT3_ROWS),
++      TABLE_OF(WITH_B(op_with0), ALT0_ROWS),
++      TABLE_OF(WITH_B(op_with1), ALT1_ROWS),
++      TABLE_OF(WITH_B(op_with2), ALT2_ROWS),
++      TABLE_OF(WITH_B(op_with3), ALT3_ROWS),
++   };
++   uint32_t* const r = GSU.avReg;
++   const void* const* tab;
++   const uint8_t* p;
++   const uint8_t* prg;
++   uint8_t* ram;
++   const uint8_t* rom;
++   uint32_t* src;
++   uint32_t* dst;
++   uint32_t op, pipe, sign, zero, carry, rombuf;
++   int32_t overflow;
++   uint32_t branches = MAX_BRANCHES;
++
++   GSU.vCounter = ~0u;
++   GSU.vRomBuffer = GSU.pvRomBank[U16(r[14])];
++   if (!TF(G))
++      return ~0u;
++
++   /* reads the state of fxinst.c into the locals; stays there while R15 is a source or a
++      destination, or near the end of the bank */
++load:
++   while (GSU.pvSreg == &r[15] || GSU.pvDreg == &r[15] || U16(r[15]) >= BANK_EDGE)
++   {
++      FX_STEP;
++      if (!TF(G))
++         return ~0u;
++      if (UNLIKELY(--branches == 0))
++         return ~0u;
++   }
++   prg = GSU.pvPrgBank;
++   ram = GSU.pvRamBank;
++   rom = GSU.pvRomBank;
++   p = prg + U16(r[15]);
++   pipe = GSU.vPipe;
++   src = GSU.pvSreg;
++   dst = GSU.pvDreg;
++   sign = GSU.vSign;
++   zero = GSU.vZero;
++   carry = GSU.vCarry;
++   overflow = GSU.vOverflow;
++   rombuf = GSU.vRomBuffer;
++   tab = tables[((GSU.vStatusReg >> 8) & 3) | ((GSU.vStatusReg & FLG_B) ? 4 : 0)];
++   NEXT_KEEP;
++
++   /* one instruction in fxinst.c: `op` is out of the pipe already */
++op_slow:
++   p--;
++   {
++      uint32_t state = (uint32_t) ((tab - tables[0]) >> 8);
++      GSU.vStatusReg = (GSU.vStatusReg & ~(FLG_ALT1 | FLG_ALT2 | FLG_B)) | ((state & 3) << 8) |
++                       ((state & 4) ? FLG_B : 0);
++   }
++   r[15] = (uint32_t) (p - prg);
++   GSU.vPipe = (uint8_t) pipe;
++   GSU.pvSreg = src;
++   GSU.pvDreg = dst;
++   GSU.vSign = sign;
++   GSU.vZero = zero;
++   GSU.vCarry = carry;
++   GSU.vOverflow = overflow;
++   GSU.vRomBuffer = (uint8_t) rombuf;
++   (*fx_apfOpcodeTable[(GSU.vStatusReg & 0x300) | op])();
++   if (!TF(G))
++      return ~0u;
++   goto load;
++
++branched:
++   if (UNLIKELY((uintptr_t) (p - prg) >= BANK_EDGE))    /* also below the start of the bank */
++      goto edge;
++   if (UNLIKELY(--branches == 0))
++      goto edge;
++   NEXT_KEEP;
++
++   /* between two instructions, back to the state of fxinst.c */
++edge:
++   {
++      uint32_t state = (uint32_t) ((tab - tables[0]) >> 8);
++      GSU.vStatusReg = (GSU.vStatusReg & ~(FLG_ALT1 | FLG_ALT2 | FLG_B)) | ((state & 3) << 8) |
++                       ((state & 4) ? FLG_B : 0);
++   }
++   r[15] = (uint32_t) (p - prg);
++   GSU.vPipe = (uint8_t) pipe;
++   GSU.pvSreg = src;
++   GSU.pvDreg = dst;
++   GSU.vSign = sign;
++   GSU.vZero = zero;
++   GSU.vCarry = carry;
++   GSU.vOverflow = overflow;
++   GSU.vRomBuffer = (uint8_t) rombuf;
++   if (branches == 0)
++      return ~0u;
++   goto load;
++
++   /* prefixes */
++op_to:
++   dst = &RN;
++   NEXT_KEEP;
++op_from:
++   src = &RN;
++   NEXT_KEEP;
++op_with0:
++   src = dst = &RN;
++   tab = tables[4];
++   NEXT_IN(tables[4]);
++op_with1:
++   src = dst = &RN;
++   tab = tables[5];
++   NEXT_KEEP;
++op_with2:
++   src = dst = &RN;
++   tab = tables[6];
++   NEXT_KEEP;
++op_with3:
++   src = dst = &RN;
++   tab = tables[7];
++   NEXT_KEEP;
++op_alt1:
++   tab = tables[1];
++   NEXT_IN(tables[1]);
++op_alt2:
++   tab = tables[2];
++   NEXT_IN(tables[2]);
++op_alt3:
++   tab = tables[3];
++   NEXT_IN(tables[3]);
++
++op_move:
++   RN = *src;
++   NEXT;
++op_move14:
++   r[14] = *src;
++   LOAD_ROM_BUFFER();
++   NEXT;
++op_move15:
++   JUMP(*src);
++   src = dst = r;
++   tab = tables[0];
++   goto branched;
++op_moves:
++   {
++      uint32_t v = RN;
++      overflow = (int32_t) ((v & 0x80) << 16);
++      RESULT(v);
++   }
++
++   /* branches */
++op_bra:
++   BRANCH(1);
++op_bge:
++   BRANCH((TEST_SIGN != 0) == (TEST_OVERFLOW != 0));
++op_blt:
++   BRANCH((TEST_SIGN != 0) != (TEST_OVERFLOW != 0));
++op_bne:
++   BRANCH(!TEST_ZERO);
++op_beq:
++   BRANCH(TEST_ZERO);
++op_bpl:
++   BRANCH(!TEST_SIGN);
++op_bmi:
++   BRANCH(TEST_SIGN);
++op_bcc:
++   BRANCH(!(carry & 1));
++op_bcs:
++   BRANCH(carry & 1);
++op_bvc:
++   BRANCH(!TEST_OVERFLOW);
++op_bvs:
++   BRANCH(TEST_OVERFLOW);
++op_loop:
++   {
++      uint32_t v = --r[12];
++      FLAGS_SZ(v);
++      src = dst = r;
++      tab = tables[0];
++      if (U16(v))
++      {
++         JUMP(r[13]);
++         goto branched;
++      }
++      if (UNLIKELY((uintptr_t) (p - prg) >= BANK_EDGE))
++         goto edge;
++      NEXT_IN(tables[0]);
++   }
++op_jmp:
++   JUMP(RN);
++   src = dst = r;
++   tab = tables[0];
++   goto branched;
++op_link:
++   r[11] = (uint32_t) (p - prg) - 1 + (op & 15);
++   NEXT;
++
++   /* memory */
++op_stw:
++   {
++      uint32_t a = RN, v = *src;
++      GSU.vLastRamAdr = a;
++      MEM(a) = (uint8_t) v;
++      MEM(a ^ 1) = (uint8_t) (v >> 8);
++      NEXT;
++   }
++op_stb:
++   {
++      uint32_t a = RN;
++      GSU.vLastRamAdr = a;
++      MEM(a) = (uint8_t) *src;
++      NEXT;
++   }
++op_sbk:
++   {
++      uint32_t a = GSU.vLastRamAdr, v = *src;
++      MEM(a) = (uint8_t) v;
++      MEM(a ^ 1) = (uint8_t) (v >> 8);
++      NEXT;
++   }
++op_ldw:
++   {
++      uint32_t a = RN, v;
++      GSU.vLastRamAdr = a;
++      v = MEM(a);
++      v |= (uint32_t) MEM(a ^ 1) << 8;
++      STORE(v);
++      NEXT;
++   }
++op_ldb:
++   {
++      uint32_t a = RN, v;
++      GSU.vLastRamAdr = a;
++      v = MEM(a);
++      STORE(v);
++      NEXT;
++   }
++op_lms:
++   {
++      uint32_t a = pipe << 1;
++      pipe = *p++;
++      GSU.vLastRamAdr = a;
++      RN = ram[a] | (uint32_t) ram[a + 1] << 8;
++      NEXT;
++   }
++op_lms14:
++   {
++      uint32_t a = pipe << 1;
++      pipe = *p++;
++      GSU.vLastRamAdr = a;
++      r[14] = ram[a] | (uint32_t) ram[a + 1] << 8;
++      LOAD_ROM_BUFFER();
++      NEXT;
++   }
++op_sms:
++   {
++      uint32_t a = pipe << 1, v = RN;
++      pipe = *p++;
++      GSU.vLastRamAdr = a;
++      ram[a] = (uint8_t) v;
++      ram[a + 1] = (uint8_t) (v >> 8);
++      NEXT;
++   }
++op_lm:
++   {
++      uint32_t a = pipe;
++      a |= (uint32_t) *p++ << 8;
++      pipe = *p++;
++      GSU.vLastRamAdr = a;
++      RN = ram[a] | (uint32_t) ram[a ^ 1] << 8;
++      NEXT;
++   }
++op_lm14:
++   {
++      uint32_t a = pipe;
++      a |= (uint32_t) *p++ << 8;
++      pipe = *p++;
++      GSU.vLastRamAdr = a;
++      r[14] = ram[a] | (uint32_t) ram[a ^ 1] << 8;
++      LOAD_ROM_BUFFER();
++      NEXT;
++   }
++op_sm:
++   {
++      uint32_t a = pipe, v = RN;
++      a |= (uint32_t) *p++ << 8;
++      pipe = *p++;
++      GSU.vLastRamAdr = a;
++      ram[a] = (uint8_t) v;
++      ram[a ^ 1] = (uint8_t) (v >> 8);
++      NEXT;
++   }
++op_ibt:
++   RN = (uint32_t) S8(pipe);
++   pipe = *p++;
++   NEXT;
++op_ibt14:
++   r[14] = (uint32_t) S8(pipe);
++   pipe = *p++;
++   LOAD_ROM_BUFFER();
++   NEXT;
++op_ibt15:
++   {
++      uint32_t v = (uint32_t) S8(pipe);
++      pipe = *p;
++      JUMP(v);
++      src = dst = r;
++      tab = tables[0];
++      goto branched;
++   }
++op_iwt:
++   {
++      uint32_t v = pipe;
++      v |= (uint32_t) *p++ << 8;
++      pipe = *p++;
++      RN = v;
++      NEXT;
++   }
++op_iwt14:
++   {
++      uint32_t v = pipe;
++      v |= (uint32_t) *p++ << 8;
++      pipe = *p++;
++      r[14] = v;
++      LOAD_ROM_BUFFER();
++      NEXT;
++   }
++op_iwt15:
++   {
++      uint32_t v = pipe;
++      v |= (uint32_t) *p++ << 8;
++      pipe = *p;
++      JUMP(v);
++      src = dst = r;
++      tab = tables[0];
++      goto branched;
++   }
++op_getb:
++   STORE(rombuf);
++   NEXT;
++op_getbh:
++   STORE(U8(*src) | (rombuf << 8));
++   NEXT;
++op_getbl:
++   STORE((*src & 0xff00) | rombuf);
++   NEXT;
++op_getbs:
++   STORE((uint32_t) S8(rombuf));
++   NEXT;
++op_ramb:
++   GSU.vRamBankReg = *src & (FX_RAM_BANKS - 1);
++   ram = GSU.pvRamBank = GSU.apvRamBank[GSU.vRamBankReg & 0x3];
++   NEXT;
++op_romb:
++   GSU.vRomBankReg = *src & 0x7f;
++   rom = GSU.pvRomBank = GSU.apvRomBank[GSU.vRomBankReg];
++   NEXT;
++
++   /* pixels */
++op_color:
++   {
++      uint32_t c = U8(*src);
++      goto set_color;
++op_getc:
++      c = rombuf;
++set_color:
++      if (GSU.vPlotOptionReg & 0x04)
++         c = (c & 0xf0) | (c >> 4);
++      if (GSU.vPlotOptionReg & 0x08)
++         c = (GSU.vColorReg & 0xf0) | (c & 0x0f);
++      GSU.vColorReg = c;
++      NEXT;
++   }
++op_plot:
++   {
++      PLOT_START;
++      if (GSU.vMode == 3)
++      {
++         if (!(opt & 0x01) && !(c & ((opt & 0x10) ? 0xff : 0xf)))
++            NEXT;
++         PIXEL;
++         PLOT_PLANES(a, c);
++         PLOT_PLANES(a + 0x10, c >> 2);
++         PLOT_PLANES(a + 0x20, c >> 4);
++         PLOT_PLANES(a + 0x30, c >> 6);
++         NEXT;
++      }
++      PLOT_DITHER;
++      PIXEL;
++      PLOT_PLANES(a, c);
++      if (GSU.vMode)
++         PLOT_PLANES(a + 0x10, c >> 2);
++      NEXT;
++   }
++op_rpix:
++   {
++      uint32_t x = U8(r[1]);
++      uint32_t y = U8(r[2]);
++      const uint8_t* a = GSU.apvScreen[y >> 3] + GSU.x[x >> 3] + ((y & 7) << 1);
++      uint32_t shift = 7 - (x & 7), v;
++      v = ((a[0] >> shift) & 1) | ((a[1] >> shift) & 1) << 1;
++      if (GSU.vMode)
++         v |= ((a[0x10] >> shift) & 1) << 2 | ((a[0x11] >> shift) & 1) << 3;
++      if (GSU.vMode == 3)
++      {
++         v |= ((a[0x20] >> shift) & 1) << 4 | ((a[0x21] >> shift) & 1) << 5 |
++              ((a[0x30] >> shift) & 1) << 6 | ((a[0x31] >> shift) & 1) << 7;
++         zero = v;
++      }
++      STORE(v);
++      NEXT;
++   }
++
++   /* arithmetic and logic */
++op_nop:
++   NEXT;
++op_add:
++   ADD(RN, 0);
++op_adc:
++   ADD(RN, carry);
++op_addi:
++   ADD(op & 15, 0);
++op_adci:
++   ADD(op & 15, carry);
++op_sub:
++   SUB(RN, 0);
++op_sbc:
++   SUB(RN, carry ^ 1);
++op_subi:
++   SUB(op & 15, 0);
++op_cmp:
++   {
++      SUB_FLAGS(RN, 0);
++      NEXT;
++   }
++op_and:
++   RESULT(*src & RN);
++op_bic:
++   RESULT(*src & ~RN);
++op_andi:
++   RESULT(*src & (op & 15));
++op_bici:
++   RESULT(*src & ~(op & 15));
++op_or:
++   RESULT(*src | RN);
++op_xor:
++   RESULT(*src ^ RN);
++op_ori:
++   RESULT(*src | (op & 15));
++op_xori:
++   RESULT(*src ^ (op & 15));
++op_not:
++   RESULT(~*src);
++op_mult:
++   RESULT(S8(*src) * S8(RN));
++op_umult:
++   RESULT(U8(*src) * U8(RN));
++op_multi:
++   RESULT(S8(*src) * (int32_t) (op & 15));
++op_umulti:
++   RESULT(U8(*src) * (op & 15));
++op_fmult:
++   {
++      uint32_t c = (uint32_t) (S16(*src) * S16(r[6]));
++      carry = (c >> 15) & 1;
++      RESULT(c >> 16);
++   }
++op_lmult:
++   {
++      uint32_t c = (uint32_t) (S16(*src) * S16(r[6]));
++      r[4] = c;
++      c >>= 16;
++      STORE(c);
++      FLAGS_SZ(c);
++      carry = (r[4] >> 15) & 1; /* after the store, as in fxinst.c: the destination may be R4 */
++      NEXT;
++   }
++op_lsr:
++   {
++      uint32_t v = *src;
++      carry = v & 1;
++      RESULT(U16(v) >> 1);
++   }
++op_asr:
++   {
++      uint32_t v = *src;
++      carry = v & 1;
++      RESULT(S16(v) >> 1);
++   }
++op_div2:
++   {
++      int32_t s = S16(*src);
++      carry = (uint32_t) s & 1;
++      RESULT(s == -1 ? 0 : s >> 1);
++   }
++op_rol:
++   {
++      uint32_t s = *src, v = U16((s << 1) + carry);
++      carry = (s >> 15) & 1;
++      RESULT(v);
++   }
++op_ror:
++   {
++      uint32_t s = *src, v = (U16(s) >> 1) | (carry << 15);
++      carry = s & 1;
++      RESULT(v);
++   }
++op_swap:
++   {
++      uint32_t v = *src;
++      RESULT(U8(v) << 8 | U8(v >> 8));
++   }
++op_sex:
++   RESULT(S8(*src));
++op_lob:
++   {
++      uint32_t v = U8(*src);
++      STORE(v);
++      FLAGS_SZ(v << 8);
++      NEXT;
++   }
++op_hib:
++   {
++      uint32_t v = U8(*src >> 8);
++      STORE(v);
++      FLAGS_SZ(v << 8);
++      NEXT;
++   }
++op_merge:
++   {
++      uint32_t v = (r[7] & 0xff00) | ((r[8] & 0xff00) >> 8);
++      STORE(v);
++      overflow = (int32_t) ((v & 0xc0c0) << 16);
++      zero = !(v & 0xf0f0);
++      sign = (v | (v << 8)) & 0x8000;
++      carry = (v & 0xe0e0) != 0;
++      NEXT;
++   }
++op_inc:
++   {
++      uint32_t v = ++RN;
++      FLAGS_SZ(v);
++      NEXT;
++   }
++op_inc14:
++   {
++      uint32_t v = ++r[14];
++      FLAGS_SZ(v);
++      LOAD_ROM_BUFFER();
++      NEXT;
++   }
++op_dec:
++   {
++      uint32_t v = --RN;
++      FLAGS_SZ(v);
++      NEXT;
++   }
++op_dec14:
++   {
++      uint32_t v = --r[14];
++      FLAGS_SZ(v);
++      LOAD_ROM_BUFFER();
++      NEXT;
++   }
++}
++
++#endif
+diff --git a/source/fxthread.h b/source/fxthread.h
+new file mode 100644
+index 0000000..a67e155
+--- /dev/null
++++ b/source/fxthread.h
+@@ -0,0 +1,14 @@
++/* Lume Retro OS: threaded interpreter of the Super FX (GSU), see fxthread.c */
++#ifndef _FXTHREAD_H_
++#define _FXTHREAD_H_ 1
++
++#include <stdint.h>
++
++#ifdef __GNUC__ /* labels as values */
++#define FX_THREADED 1
++
++/* fx_run without an instruction limit: runs until STOP */
++uint32_t fx_run_threaded(void);
++#endif
++
++#endif

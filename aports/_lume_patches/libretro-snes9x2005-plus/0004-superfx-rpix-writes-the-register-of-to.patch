@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 03:00:00 -0300
+Subject: [PATCH] superfx: RPIX writes the register the TO prefix names
+
+The three fx_rpix_* functions cleared the prefixes before they wrote the pixel, so `TO Rn, RPIX`
+always wrote R0. They clear them after the write now, as every other instruction and as current
+Snes9x does (fxinst.cpp, https://github.com/snes9xgit/snes9x, commit e466fef5; Snes9x licence, the
+one of this core).
+
+A correction, not a gain of speed: found by the random programs of
+tools/core-ab-harness/gsu_lockstep.py. None of the six Super FX games tried uses the pair in the
+frames that were run, and none of them changed.
+
+After an upgrade: drop it if CLRFLAGS is the last line of fx_rpix_2bit, _4bit and _8bit.
+---
+diff --git a/source/fxinst.c b/source/fxinst.c
+index 6912bde..c164e65 100644
+--- a/source/fxinst.c
++++ b/source/fxinst.c
+@@ -649,7 +650,6 @@ static INLINE void fx_rpix_2bit(void)
+    uint8_t v;
+ 
+    R15++;
+-   CLRFLAGS;
+ 
+    a = GSU.apvScreen[y >> 3] + GSU.x[x >> 3] + ((y & 7) << 1);
+    v = 128 >> (x & 7);
+@@ -658,6 +658,7 @@ static INLINE void fx_rpix_2bit(void)
+    DREG |= ((uint32_t)((a[0] & v) != 0)) << 0;
+    DREG |= ((uint32_t)((a[1] & v) != 0)) << 1;
+    TESTR14;
++   CLRFLAGS;
+ }
+ 
+ /* 4c - plot - plot pixel with R1,R2 as x,y and the color register as the color */
+@@ -709,7 +710,6 @@ static INLINE void fx_rpix_4bit(void)
+    uint8_t v;
+ 
+    R15++;
+-   CLRFLAGS;
+ 
+    a = GSU.apvScreen[y >> 3] + GSU.x[x >> 3] + ((y & 7) << 1);
+    v = 128 >> (x & 7);
+@@ -720,6 +720,7 @@ static INLINE void fx_rpix_4bit(void)
+    DREG |= ((uint32_t)((a[0x10] & v) != 0)) << 2;
+    DREG |= ((uint32_t)((a[0x11] & v) != 0)) << 3;
+    TESTR14;
++   CLRFLAGS;
+ }
+ 
+ /* 8c - plot - plot pixel with R1,R2 as x,y and the color register as the color */
+@@ -789,7 +790,6 @@ static INLINE void fx_rpix_8bit(void)
+    uint8_t v;
+ 
+    R15++;
+-   CLRFLAGS;
+ 
+    a = GSU.apvScreen[y >> 3] + GSU.x[x >> 3] + ((y & 7) << 1);
+    v = 128 >> (x & 7);
+@@ -805,6 +805,7 @@ static INLINE void fx_rpix_8bit(void)
+    DREG |= ((uint32_t)((a[0x31] & v) != 0)) << 7;
+    GSU.vZero = DREG;
+    TESTR14;
++   CLRFLAGS;
+ }
+ 
+ /* 4o - plot - plot pixel with R1,R2 as x,y and the color register as the color */

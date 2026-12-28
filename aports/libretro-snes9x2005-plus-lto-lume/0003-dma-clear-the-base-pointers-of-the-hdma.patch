@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 03:00:00 -0300
+Subject: [PATCH] dma: clear the base pointers of the HDMA with the others
+
+S9xStartHDMA clears HDMAMemPointers but not HDMABasePointers. A channel that ends before its first
+transfer adds the difference of the two (null minus an address of the last frame) to its indirect
+address, which goes to the registers $43x5/6: the value depends on where malloc put the memory, so
+two runs of the same game gave different save states (three of six Super FX games on the PC, one
+byte), and netplay compares states.
+
+Both are cleared now. No picture or sound changed in 13 games (3000 frames each).
+
+After an upgrade: run a game twice with tools/core-ab-harness/framelog.c (-h); the state hashes of
+the two runs must be equal. Drop the patch if upstream clears both.
+---
+diff --git a/source/dma.c b/source/dma.c
+index b9f977f..2397852 100644
+--- a/source/dma.c
++++ b/source/dma.c
+@@ -589,6 +589,7 @@ void S9xStartHDMA(void)
+             CPU.Cycles += (SLOW_ONE_CYCLE << 2);
+       }
+       HDMAMemPointers [i] = NULL;
++      HDMABasePointers [i] = NULL; /* Lume: their difference goes into the DMA registers */
+    }
+ }
+ 
