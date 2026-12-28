@@ -237,8 +237,6 @@ PPSSPP_SPEED_PATCHES = {
 PPSSPP_CPU_PATCHES = {
     "0010-recycled-command-list-memory.patch": "namespace RecycledMemory",
     "0011-neon-decoder-without-integer-registers.patch": "PPSSPP_ARCH(ARM_NEON)",
-    "0012-arm-jumps-with-their-own-branch.patch": "each of these jumps has its own indirect branch",
-    "0013-arm-vector-compares-compiled.patch": "case 7:  // vslt",
 }
 
 

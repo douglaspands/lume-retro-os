@@ -36,8 +36,6 @@ source="ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/downl
 	0009-sound-after-a-crash.patch
 	0010-recycled-command-list-memory.patch
 	0011-neon-decoder-without-integer-registers.patch
-	0012-arm-jumps-with-their-own-branch.patch
-	0013-arm-vector-compares-compiled.patch
 	"
 builddir="$srcdir/ppsspp-$pkgver"
 options="!check"
@@ -155,6 +153,4 @@ a4f485ffb84c48198d1dfc9e948d58fbe335712fdc450d12934e98ffb8aa6a0fe2e14db54e7035e2
 09a4c041fa466c32b36c9d20f2d50a538ce3106e704c2dde1d5c84743bd08679ea3a31eb85ea02f9af483cb6d54b3bd6f626c6df83dfeee4b9a8e6b5a43c3b2d  0009-sound-after-a-crash.patch
 02bd2a033d65cc6430ecc3c866867c0234e019c014b59b9e1f4d75aac7fdf0ecc38de7264d009b1eef265bec5fa4eaaa6304b1787942cb3d5cbecb03f2e990ed  0010-recycled-command-list-memory.patch
 d49582d108852fc6b186f601e7d78fa5841707bc2f1c6d6f57e2c396136d327527d1e05d599ee516c51a2b0820091dd6bfd72243b6ffaff86599332c835e20a8  0011-neon-decoder-without-integer-registers.patch
-fc942492d3fb212af7546ae6385edddcb650df0e0b194d40b859427eb9982d63af813148c566e745b8c646f516d21d78dc7a30d51be2fd2ac47288c66db07373  0012-arm-jumps-with-their-own-branch.patch
-b7736dd497980c2f50be634e7fca50c401f595e4fd1edfa1516792d6725dda4538a0cee43d2ba3c2431bc490d02811817879238f7c9b70e901d20ed275bf242e  0013-arm-vector-compares-compiled.patch
 "
