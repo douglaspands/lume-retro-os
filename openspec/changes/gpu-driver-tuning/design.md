@@ -118,6 +118,9 @@ mudados. **Nada foi executado ainda**, nem no PC nem no GA36: o ganho e a imagem
 - O que muda: até 32 MB guardados por programa, como no panfrost. Acima disso, saem os mais antigos.
 - Ganho esperado: nenhum em velocidade; é proteção de memória.
 - Risco: baixo. Um jogo que gire mais de 32 MB pediria blocos ao kernel com mais frequência; a 6.1 mede isso.
+- **Parado desde 2026-12-28.** No GA36 sobram cerca de 300 MB de RAM com um jogo aberto (`docs/tuning/ga36.md`). Só volta
+  se o driver de teste mostrar mais que poucos MB guardados. O teto vale só para a memória guardada: limitar o total
+  faria a criação de texturas falhar.
 
 ## Conversa com o kernel (leitura, 2026-12-28)
 
