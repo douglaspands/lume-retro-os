@@ -9,24 +9,32 @@ estado e avisa quem pediu. "Suspeita" é o que ainda não foi medido. Nenhum nom
 | G1 | R36S, GLES | Saturn, N64 | O driver desliga e religa à memória os blocos que ele mesmo guardou: 535 vezes por segundo no Saturn (85 ms por segundo só nas chamadas, fora as faltas de página depois), 225 no N64 (41 ms). Imitação da correção: Saturn 60,3 → 75,4% (duas rodadas por lado); N64 70,9 → 75,8%, 15% menos CPU por quadro | aprovada, patch escrito |
 | G2 | R36S, GLES | Saturn, N64 | Cada bloco recebe um nome no kernel mesmo sem depuração. Vale menos de 1 ponto no Saturn | vai junto com G1 |
 | G3 | R36S, GLES | Saturn, N64 | Código do driver: 25% da thread de vídeo do Saturn; 22,7% do N64, espalhado, sem um ponto quente. A biblioteca medida não tem nomes de funções | investigar |
-| G4 | R36S, GLES | Saturn, N64 | Envios à GPU: 320 por segundo no Saturn (40 ms), 255 no N64 (38 ms) | investigar; talvez seja do emulador |
-| G5 | R36S, Vulkan | PSP | ~80% dos acessos à memória nos shaders de vértice releem constantes; o driver GLES as põe em registradores, o PanVK não (P-147, caminho b) | investigar |
-| G6 | R36S, Vulkan | PSP | O vértice de um quadro não roda junto com os pontos do quadro anterior | investigar |
-| G7 | R36S, Vulkan | PSP | Desenho com índices vira indireto, com mais três trabalhos em série. Contornado no PPSSPP | corrigir na origem serve a outros programas; prioridade baixa |
-| G8 | GA36, GLES 2 | PSP | Procura de índices em memória sem cache e lista percorrida que cresce a cada desenho. Contornado no PPSSPP | medir em outro sistema antes |
+| G4 | R36S, GLES | Saturn, N64 | Envios à GPU: 320 por segundo no Saturn (40 ms), 255 no N64 (38 ms). Cada lote gera até dois (geometria e pintura), então são uns 3 lotes por quadro no N64; suspeita: a imagem do jogo, a passagem para a tela e um não identificado | investigar; talvez seja do emulador |
+| G5 | R36S, Vulkan | PSP | ~80% dos acessos à memória nos shaders de vértice releem constantes (P-147). O passo `pan_nir_opt_push_ubo` existe e o PanVK não o usa. O contorno (0007) rendeu 13,3 → 15,3 quadros/s num jogo e nada no outro | investigar |
+| G6 | R36S, Vulkan | PSP | `panvk_queue_submit_batch`: todo envio espera o anterior, então o vértice de um quadro não roda junto com os pontos do quadro anterior. Limite que resta na cena em que a GPU ainda segura. Suspeita da sessão: é o maior ganho possível, mas exige rastrear as dependências reais | investigar |
+| G7 | R36S, Vulkan | PSP | `CmdDrawIndexed` vira sempre indireto, com trabalhos em série. O contorno (0004) rendeu 5,8 → 13,3 e 3,8 → 7,8 quadros/s: o defeito é caro, e outro programa em Vulkan paga por ele | investigar; para o PSP já está contornado |
+| G8 | GA36, GLES 2 | PSP | `u_vbuf_get_minmax_index` lê os índices de memória sem cache (contorno 0005: 5,2 → 6,0 quadros/s) e `lima_job_add_bo` percorre a lista inteira por bloco (contorno 0006: 6,0 → 7,6, à custa de recargas de cor e profundidade que uma tabela por identificador evitaria) | medir em outro sistema antes |
 | G9 | GA36, GLES 2 | P-89 | Um shader de GBA a 26,7 quadros por segundo, 60 na imagem de fábrica; suspeita no compilador `ppir` | investigar por último |
-| G10 | R36S, GLES | N64 | Cerca de 5 ms por quadro de espera fora da CPU na cena pesada, com o G1 imitado. Suspeita: a troca de imagem presa ao vsync até no quadro repetido, no RetroArch e não no driver | em medição pela sessão do N64 |
+| G10 | R36S, GLES | N64 | Espera pela tela na cena pesada: 75,4 e 75,9% com vsync, 90,4% sem (uma rodada, com o G1 imitado) | **não é do driver:** vai para o RetroArch, com a coordenadora |
 | G11 | R36S, Vulkan | P-140 | O desenho do N64 por compute (parallel-RDP) não roda no PanVK da Mali-G31 | recusado antes; fora desta change, a não ser que G5 a G7 mudem isso |
+| G12 | R36S, Vulkan | PSP | `gpu_queue_submit` manda os blocos do command buffer inteiro em cada lote, dois envios por lote (o próprio Mesa tem um FIXME). O contorno (0008) rendeu 8,1 → 10,5 quadros/s num jogo e baixou a thread de desenho de 97 para 44% de um núcleo | investigar; para o PSP já está contornado |
 
 ## Descartadas
 
 - O G1 no GA36. O `lima` já guarda os blocos ligados à memória (`lima_bo.c`).
+
+## Requisitos pedidos pelas sessões
+
+- **PSP:** medir cada correção com o contorno do PPSSPP desligado e ligado, porque ele esconde o ganho. 0004 e 0008 ligam pelo driver ser o PanVK; 0006, pelo nome da GPU.
+- **PSP:** no mundo aberto do R36S o limite é a CPU do emulador (GPU 30,7% ocupada); um driver melhor não deve mudar essa cena.
+- **N64:** imagem e som iguais com o driver novo, nos dois consoles.
+- **Regra do Panfrost sobre código feito com IA:** lembrada pelo PSP; o usuário aprovou os patches sabendo dela, só no Lume e sem envio (spec da change).
 
 ## Pedidos às sessões
 
 | Sessão | Pedido em | Resposta |
 |---|---|---|
 | Saturn (coordenadora) | 2026-12-28 | G1 a G4 |
-| N64 | 2026-12-28 | G1 a G4 e G10; falta quem pede os envios |
-| PSP | 2026-12-28 | G5 a G8, do que já estava escrito; resposta esperada |
+| N64 | 2026-12-28 | respondida: G1, G3 (libgallium 22,7 e 31% em duas cenas, sem ponto quente, 132 e 373 desenhos por imagem), G4 e G10 |
+| PSP | 2026-12-28 | respondida: G5 a G8 e G12 |
 | SNES | 2026-12-28 | nada: o core desenha na CPU, sem perda medida. Os 54 a 55 quadros mostrados no GA36 são o ritmo do painel dele (55,7 Hz, P-93) |
