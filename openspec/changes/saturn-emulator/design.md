@@ -192,7 +192,8 @@ do código e dos testes no PC (`tests/saturn/`); nada aqui é velocidade de cons
 (commit `93d8c239`, BSD-3-Clause), que lê `cdzs` e `cdfl`. Nenhum outro código de fora foi trazido.
 
 **Dynarec:** o recompilador aarch64 dos dois SH-2 vem ligado. `SATURN_SH2=interpreter` troca pelo
-interpretador, só para comparar. As imagens dos dois são iguais ponto a ponto quando o quadro é o mesmo.
+interpretador, só para comparar. Quando o quadro é o mesmo, as imagens dos dois são iguais (diferença de até
+cerca de 1% dos pontos em poucas amostras de tela animada), e o som é o mesmo.
 
 | Thread | O que faz | De fábrica |
 |---|---|---|
@@ -226,6 +227,10 @@ segundo muda, e com ela a fase da animação em que cada quadro sai.
 **Para a 1.3 medir:** a versão de GLES e as extensões do `panfrost`, `under` com a placa de som real, o tempo
 de cada thread, `SATURN_THREADS=0` contra o padrão e `SATURN_FBFETCH=0` contra o padrão. O programa precisa de
 `HOME` gravável (`$HOME/.yabasanshiro/`: a memória de backup tem 8 MB). LTO fica para a 5.1.
+
+**Risco a olhar primeiro na 1.3:** o som. O SCSP é calculado amostra por amostra, em tempo real, e gasta
+entre 13% e 18% de um núcleo do PC; um Cortex-A35 é várias vezes mais lento e pode ficar sem folga. Se `under`
+subir com `fps` em 60, o gargalo é a `saturn-sound`, e não o SH-2 nem a GPU.
 
 **O que o PC não prova:** a velocidade no console, o `panfrost` e a placa de som. As corridas longas usam uma
 versão x86_64 com o interpretador e não valem para o recompilador ARM, que foi testado sob a QEMU.

@@ -7,6 +7,8 @@
 //   PROBE_LAST    ask the emulator to quit at this frame, as closing its window does
 //   PROBE_KEYS    "key:first:hold[:every[:until]],...", in frames; key as SDL names it
 //                 (Return, Z, X, C, Up...). Example: "Return:600:8,Z:900:8:60:3000"
+//   PROBE_CARD_BY_FRAME=1  the sound card follows the frames shown and not the clock. With
+//                 SATURN_THREADS=0 and -nf the sound is then right at any speed, as under QEMU.
 #define _GNU_SOURCE
 #include <GLES3/gl3.h>
 #include <SDL2/SDL.h>
@@ -117,6 +119,7 @@ static void press(SDL_Keycode sym, int down) {
 // The sound card: asks for one block of samples every block of time, to the nanosecond, and
 // writes them to a file. SDL's own disk driver counts whole milliseconds, empties the buffer of
 // the emulator about 5% too fast and leaves gaps no real card would.
+static volatile int frame;
 static SDL_AudioSpec card;
 static pthread_mutex_t card_lock;
 static volatile int card_paused = 1, card_open;
@@ -128,16 +131,23 @@ static void *play(void *unused) {
 	unsigned char *block = malloc(bytes);
 	char name[512];
 	struct timespec next;
+	const int by_frame = number("PROBE_CARD_BY_FRAME", 0);
+	long long blocks = 0;
 	(void)unused;
 	pthread_setname_np(pthread_self(), "probe-card");
 	snprintf(name, sizeof name, "%s/sound.raw", getenv("PROBE_DIR"));
 	FILE *out = fopen(name, "wb");
 	clock_gettime(CLOCK_MONOTONIC, &next);
 	while (card_open) {
-		long long at = next.tv_nsec + step;
-		next.tv_sec += at / 1000000000LL;
-		next.tv_nsec = at % 1000000000LL;
-		clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
+		if (by_frame) {
+			while (card_open && (blocks + 1) * card.samples > (long long)frame * card.freq / 60) usleep(500);
+			blocks++;
+		} else {
+			long long at = next.tv_nsec + step;
+			next.tv_sec += at / 1000000000LL;
+			next.tv_nsec = at % 1000000000LL;
+			clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
+		}
 		memset(block, 0, bytes);
 		if (!card_paused) {
 			pthread_mutex_lock(&card_lock);
@@ -174,7 +184,7 @@ void SDL_CloseAudio(void) {
 void SDL_GL_SwapWindow(SDL_Window *window) {
 	static void (*real)(SDL_Window *);
 	static struct key keys[MAX_KEYS];
-	static int frame, key_count, every, last;
+	static int key_count, every, last;
 	static double start;
 	if (!real) {
 		real = (void (*)(SDL_Window *))dlsym(RTLD_NEXT, "SDL_GL_SwapWindow");
