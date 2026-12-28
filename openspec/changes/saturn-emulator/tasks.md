@@ -1,0 +1,101 @@
+# Tasks
+
+## Grafo de execução
+
+**Recursos exclusivos:** CPU (um build pesado por vez), ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO,
+MERGE. Nenhum nó TREE.
+Outras changes ativas no branch, que dividem esses recursos: `tamagotchi-core`, `msx-core`,
+`battery-tracking`, `launcher-adjustments`, `game-integrity-effects`, `picture-smoothing`, `lume-tennis`,
+`release-pipeline`, `usb-link-stability`, `lume-link`, `lume-integration`, `wonderswan-core` e
+`neogeo-pocket-core`.
+**Espera externa:** o material de teste das medições precisa estar pronto antes da 1.3 e da 2.2.
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda |
+|---|---|---|---|---|---|
+| 1.1 | — | — | AG | opus | 1 |
+| 1.2 | — | — | AG | sonnet | 1 |
+| 2.1 | — | — | AG | opus | 1 |
+| 3.1 | — | — | AG | sonnet | 1 |
+| 1.3 | 1.1, 1.2 | CPU, ARCH:aarch64, R36S, MERGE | PR | — | 2 |
+| 2.2 | 1.2, 2.1 | CPU, ARCH:armv7, GA36, MERGE | PR | — | 3 |
+| 2.3 | 2.2 | — | AG | opus | 4 |
+| 2.4 | 2.2, 2.3 | CPU, ARCH:armv7, GA36, USUARIO | PR | — | 5 |
+| 3.2 | 1.3, 3.1 | — | AG | sonnet | 4 |
+| 3.3 | 1.3 | — | AG | opus | 4 |
+| 4.1 | 1.3 | — | AG | opus | 4 |
+| 3.4 | 3.2, 3.3 | — | AG | opus | 5 |
+| 4.2 | 2.4 | — | AG | opus | 6 |
+| 5.1 | 1.3, 3.4, 4.1 | CPU, ARCH:aarch64, R36S | PR | — | 6 |
+| 5.2 | 2.4, 4.2 | CPU, ARCH:armv7, GA36 | PR | — | 7 |
+| 6.1 | 5.1, 5.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 8 |
+| 6.2 | 6.1 | GA36, R36S, USUARIO | PR | — | 9 |
+
+Modelos: propostos, aguardando aprovação do usuário.
+
+```
+R36S  1.1 ─┐
+      1.2 ─┼─> 1.3 PROVA ─┬─> 3.2 ─┐
+      3.1 ─│──────────────┤        ├─> 3.4 ─┐
+           │              ├─> 3.3 ─┘        ├─> 5.1 ─┐
+           │              └─> 4.1 ──────────┘        ├─> 6.1 ─> 6.2
+GA36  2.1 ─┴─> 2.2 PROVA A ─> 2.3 ─> 2.4 DECISÃO ─> 4.2 ─> 5.2 ─┘
+```
+
+Caminho crítico: 2.1 → 2.2 → 2.3 → 2.4 → 4.2 → 5.2 → 6.1 → 6.2.
+
+Ondas:
+- 1: 1.1, 1.2, 2.1 e 3.1 em paralelo.
+- 2 e 3: 1.3 e depois 2.2 (dividem a CPU).
+- 4: 2.3, 3.2, 3.3 e 4.1 em paralelo.
+- 5: 2.4 e 3.4 em paralelo.
+- 6: 4.2 e 5.1 em paralelo.
+- 7 a 9: 5.2; 6.1; 6.2.
+
+**Portas de decisão:**
+- **1.3 reprovada:** o R36S para ali, e o motivo volta ao usuário antes de qualquer integração.
+- **2.4:** o usuário decide se o GA36 segue, segue só com alguns jogos ou para. Se parar, 4.2 e 5.2 saem, o
+  sistema fica oculto no GA36, vira pendência com a medida, e a 6.1 segue só com o R36S.
+- **2.3** só é feita se a 2.2 abrir os jogos e faltar velocidade, ou se ela não abrir os jogos.
+
+Janelas de aparelho:
+- **Sem o usuário, consoles no cabo:** 1.3, 2.2, 5.1, 5.2 e 6.1.
+- **Com o usuário:** 2.4 (ver os jogos no GA36 e decidir) e 6.2 (jogar nos consoles aprovados).
+
+## 1. Prova no R36S
+
+- [ ] 1.1 Aport `aports/yabasanshiro-standalone/` (D2): commit fixo, build sem rede, RetroAchievements fora, licença, só aarch64. Verificação: os testes de forma dos aports passam, o pacote compila num container sem rede, as flags do Cortex-A35 chegam ao compilador e o programa responde ao `--help` sob a QEMU.
+- [ ] 1.2 Plano de medição dos jogos-alvo em `tests/device/tuning/` (D10): velocidade, quadros mostrados, falhas de som, clocks e temperatura, com jogos por número. Verificação: testes de unidade do leitor da medição com saídas de exemplo, e nenhum nome de jogo nem caminho nos arquivos.
+- [ ] 1.3 Prova (D1): instalar num build de experimento e medir os jogos-alvo sem integração, com a GPU a 480 e a 520 MHz e com `chd` e `bin/cue`. Verificação: tabela em `docs/tuning/r36s.md` com a versão de GLES do console, a imagem conferida por foto em cada jogo e a decisão da porta escrita.
+
+## 2. Prova no GA36
+
+- [ ] 2.1 Aport `aports/libretro-yabause/` (D3, candidato A) com JIT de 32 bits, threads e flags do Cortex-A7. Verificação: compila para armv7, abre um programa livre de teste do Saturn no PC sob a QEMU, e depois de 3.000 quadros a memória e a imagem são as do mesmo core com o interpretador, ou a diferença está explicada no design.
+- [ ] 2.2 Medir o candidato A nos jogos-alvo, a 1200 e a 1344 MHz, com e sem pulo de quadros. Verificação: tabela em `docs/tuning/ga36.md` com velocidade do jogo e quadros mostrados em separado, e o perfil de onde o tempo vai.
+- [ ] 2.3 Candidato B (D3): a base do `yabasanshiro-pirry` com JIT de 32 bits e desenho por CPU, mostrado por GLES 2. Verificação: a mesma comparação da 2.1 passa, e o programa abre um jogo livre no PC sob a QEMU.
+- [ ] 2.4 Medir o candidato B, comparar com o A e levar os números e os jogos ao usuário. Verificação: tabela A contra B em `docs/tuning/ga36.md`, um só candidato escolhido e a decisão do usuário, com a data, no `design.md`.
+
+## 3. Sistema e integração
+
+- [ ] 3.1 Sistema `saturn` no catálogo, oculto até a prova: `systems.json`, console sem suporte escondido pelo catálogo, `LEIA-ME.txt`, cor nos temas e `docs/CATALOG.md`. Verificação: testes do catálogo, do `leiame` e de contraste passam, com um caso em que só um console mostra o sistema.
+- [ ] 3.2 Escolha da BIOS (D5): leitura do código do disco em `chd`, `cue` e `m3u`, arquivo de dados com a fonte pública anotada e aviso em pt, en e es. Verificação: testes com cabeçalhos de disco gerados: original, livre, sem entrada, BIOS ausente e disco ilegível.
+- [ ] 3.3 Patches do emulador do R36S (D7): slots de save state do sistema, gravação segura dos saves, saída por SIGTERM e troca de disco. Verificação: testes em C com os patches: salvar e voltar dá a mesma memória, uma falha no meio mantém o save anterior, e o fim por SIGTERM grava dentro do prazo.
+- [ ] 3.4 Runner `saturn-run`, botões e analógico (D6, D7), com o texto em `docs/LAUNCHER.md`. Verificação: testes do runner e do mapa passam no molde dos do PPSSPP: argumentos, BIOS, pasta de saves, ações e controle.
+
+## 4. Transparência por pontos
+
+- [ ] 4.1 Patch da transparência no desenho por GPU (D8), com opção. Verificação: teste no PC com cenas geradas: o véu é a média esperada ponto a ponto, também com polígonos sobrepostos e sobre o fundo; fora do efeito a imagem não muda; desligado, é igual à do emulador sem o patch.
+- [ ] 4.2 O mesmo efeito no desenho por CPU do candidato escolhido para o GA36. Verificação: as mesmas cenas e os mesmos critérios da 4.1.
+
+## 5. Otimização
+
+- [ ] 5.1 R36S (D9): A/B de flags, LTO, PGO, threads e do que o perfil mostrar, nos jogos-alvo abaixo da meta, e o custo da transparência. Verificação: linhas A,B,A em `docs/tuning/r36s.md`, imagem e som iguais antes e depois, e a lista de jogos aprovados.
+- [ ] 5.2 GA36 (D9, D4): o mesmo, com o pulo de quadros. Verificação: linhas A,B,A em `docs/tuning/ga36.md`, imagem e som iguais nos quadros mostrados, e a lista de jogos aprovados.
+
+## 6. Entrega
+
+- [ ] 6.1 Build final e roteiro automático em `tests/device/`: abrir e fechar, BIOS certa, botões, save state, save do jogo com queda de energia, troca de disco e 5 minutos por jogo aprovado. Verificação: o roteiro termina sem falha nos consoles aprovados, a suíte de unidade inteira passa e o aumento da imagem está em `docs/CATALOG.md`.
+- [ ] 6.2 O usuário joga os jogos-alvo: imagem, som, botões, analógico e transparência. Verificação: aprovação por console, com P-24 e P-118 atualizadas em `docs/PENDENCIAS.md`.
+
+## Workflow follow-up
+
+- Arquivar a change depois da 6.2 e da decisão da 2.4.

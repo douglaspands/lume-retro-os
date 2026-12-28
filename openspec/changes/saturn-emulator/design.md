@@ -1,0 +1,162 @@
+# Design
+
+## Context
+
+Motivação e escopo em `proposal.md`. O que condiciona a solução:
+
+| | R36S | GA36 |
+|---|---|---|
+| CPU | 4x Cortex-A35, 64 bits, até 1296 MHz | 4x Cortex-A7, 32 bits, até 1200 MHz (1344 no overclock) |
+| GPU | Mali-G31, `panfrost` (GLES 3) e PanVK | Mali-400, `lima`, só GLES 2 |
+| 32X medido no projeto | 98,5% da velocidade | 33% a 1008 MHz, 39% a 1200 MHz (P-118) |
+
+**Fontes lidas em 2026-12-27:**
+- [`yabasanshiro-pirry`](https://github.com/pirrypirrypirry/yabasanshiro-pirry), versão 1.6.4, commit
+  `381d4ad9e7118c928231513413318fe18fae138b`. Base: branch `pi4` do Yaba Sanshiro. Programa SDL2 com JIT
+  dos SH-2 e desenho por GLES 3. O código também tem o JIT em ARM de 32 bits (`dynalib_arm.s`, sem uso
+  pelo autor no nosso caso) e o desenho por CPU (`vidsoft.c`, com threads).
+- [`libretro/yabause`](https://github.com/libretro/yabause), commit
+  `80f30ebb54f5799b5eab577cef4fffb94c9f5ece`. Core do RetroArch com desenho por CPU e opção de threads. O
+  JIT vem desligado (`DYNAREC = 0`), mas há a versão para ARM de 32 bits (`DYNAREC = 3`).
+
+**Números públicos do R36S.** São [medições do autor](https://github.com/pirrypirrypirry/yabasanshiro-pirry-release/blob/main/tested-games-fps-vdp1.md),
+com 60 como velocidade cheia. Nada foi medido no Lume.
+
+| Jogo-alvo | Velocidade | Quadros que o jogo desenha | BIOS |
+|---|---:|---:|---|
+| Panzer Dragoon | 59,8 | 32 | não abre com ela |
+| Panzer Dragoon II Zwei | 59,9 | 30,4 | precisa |
+| Panzer Dragoon Saga | 60,0 | 61 | precisa |
+| Daytona USA | 59,9 | 20,4 | — |
+| Daytona USA CCE | 60 | 31 | — |
+| NiGHTS into Dreams | 59,2 | 30,2 | — |
+| Saturn Bomberman | 59,8 | 60,8 | — |
+
+**Esses números não valem direto para o Lume.** O autor mediu com CPU a 1512 MHz, GPU a 600 MHz e memória a
+924 MHz. No Lume a CPU para em 1296 MHz (14% menos) e a GPU em 480 MHz, ou 520 no overclock. O R36S do
+projeto travou em segundos a 1416 MHz (`docs/referencia/r36s-arkos/README.md`, 6b), então subir a CPU está
+descartado. Como a lista para em 60, ela não diz quanta folga cada jogo tinha.
+
+## Goals / Non-Goals
+
+**Goals:**
+- Saber cedo, com medição, o que cada console consegue, antes de gastar com integração.
+- Jogos-alvo em velocidade cheia, com som sem falhas, imagem certa e os atalhos do Lume.
+- Partir do código pronto e manter as mudanças em patches numerados.
+
+**Non-Goals:**
+- Mudança que só serve a um jogo, escrita no código do emulador.
+- Portar o desenho por GPU do Yaba Sanshiro para GLES 2.
+- Overclock de CPU no R36S.
+
+## Decisions
+
+### D1. Uma prova por console antes da integração
+Cada console tem uma porta de decisão: compilar sem mudanças funcionais, medir os jogos-alvo e só então
+integrar.
+- **R36S:** segue se os jogos-alvo abrirem com a imagem certa e a maioria passar de 80% da velocidade. A
+  otimização (D9) cobre o que faltar.
+- **GA36:** o resultado vai para o usuário com os números, e ele decide entre seguir, limitar aos jogos que
+  passam ou parar. Não há medida pública que permita prometer.
+
+Alternativa: integrar tudo e otimizar no fim. Recusada: o maior risco (driver no R36S, CPU no GA36) só
+apareceria depois do trabalho feito.
+
+### D2. R36S: `yabasanshiro-pirry` standalone
+É o único com medidas nesse chip e já traz correções por jogo aplicadas de forma geral. Entra como
+`aports/yabasanshiro-standalone`, só aarch64, commit fixo.
+- **Build sem rede:** o CMake dele baixa `libchdr`, `zlib`, `libpng` e `nlohmann/json`. No aport tudo vira
+  `source=` com sha512, ou biblioteca do Alpine.
+- **RetroAchievements** fica fora: menos código e nenhuma conexão.
+
+Alternativas: `beetle-saturn` (pesado demais para este chip), Kronos (pede OpenGL 4.3), Ymir (feito para
+PC), `libretro/yabause` (sem desenho por GPU).
+
+### D3. GA36: desenho por CPU, com dois candidatos medidos
+O desenho por GPU usa shaders `300 es` e `310 es`, que o `lima` não tem. Sobra desenhar pela CPU e usar a
+GPU só para mostrar a imagem.
+- **Candidato A:** `libretro/yabause` com `DYNAREC=3`, threads e flags do Cortex-A7. Menos trabalho: é um
+  core comum, com menus, atalhos e saves já prontos.
+- **Candidato B:** a base do `yabasanshiro-pirry` com `dynalib_arm.s` e `vidsoft`. Mais trabalho, mas traz as
+  correções e o ganho no JIT do autor.
+
+O A é medido primeiro. O B só é feito se o A abrir os jogos e faltar velocidade. Um só vai para a imagem.
+
+**Expectativa honesta:** o 32X tem os mesmos dois SH-2, em clock um pouco menor, e nenhum dos chips de vídeo
+do Saturn, e chega a 39% a 1200 MHz. O caminho mais provável no GA36 é o de jogos 2D e o de jogos que
+desenham 20 ou 30 quadros. Jogos 3D em velocidade cheia são improváveis.
+
+### D4. Pular desenho sem mudar a velocidade do jogo
+No GA36 o emulador pode deixar de **desenhar** quadros quando atrasa, desde que o jogo e o som sigam na
+velocidade certa. No R36S o padrão é não pular. O relatório separa sempre a velocidade do jogo e os quadros
+mostrados.
+
+### D5. BIOS escolhida pelo código do disco
+Um arquivo de dados liga o código do produto, lido do cabeçalho do disco, a `original`, `livre` ou `tanto
+faz`. A lista parte da tabela pública do autor. Sem entrada, usa a BIOS livre embutida no emulador.
+- Jogo que precisa da original sem ela no cartão: a abertura avisa qual arquivo falta, no idioma do sistema.
+- A BIOS nunca entra na imagem, no pacote nem no git.
+
+Alternativa: dois emuladores na lista, "com BIOS" e "sem BIOS", como faz o autor. Recusada: o jogador escolhe
+o jogo, e o console resolve o resto.
+
+### D6. Botões por posição
+| Saturn | Console |
+|---|---|
+| A, B, C | esquerda, baixo, direita |
+| X, Y, Z | L1, cima, R1 |
+| L, R | L2, R2 |
+| direcional | direcional |
+| controle 3D | analógico esquerdo |
+
+É o mapa que outro sistema do R36S já usa, e deixa os dois gatilhos no L2 e R2. Alguns jogos não aceitam o
+controle 3D: nesses, o analógico esquerdo faz o papel do direcional. O usuário confere na janela de aparelho.
+
+### D7. Integração pelo runner, no molde do PPSSPP
+No R36S, `saturn-run` escolhe a BIOS, prepara `saves/saturn/` e abre o emulador como o usuário `game`.
+- **Save state:** patch com os slots do sistema, como o `0002-lume-state-slots.patch` do PPSSPP.
+- **Menu do emulador** pelo Fn+B; o menu do Lume segue no toque do Fn.
+- **Saída** por SIGTERM: o patch grava a memória de saves antes de fechar.
+- **Volume** só pelo sistema.
+
+No GA36, se o escolhido for um core, vale o runner do RetroArch que já existe.
+
+### D8. Transparência por pontos do Saturn
+O Saturn tem um modo (`mesh`) que desenha ponto sim, ponto não, e os jogos o usavam como transparência,
+porque o cabo de vídeo da época misturava os pontos. O próprio código do emulador registra isso
+(`yglshaderes.c`, comentário do `Yglprg_vdp1_mesh_f`) e mantém os pontos, por ser o modo estável. O LCD do
+console mostra a grade. Pela regra "Integridade dos games", o Lume entrega a transparência, ligada de fábrica.
+- **Como:** marcar os pontos do `mesh` ao desenhar e misturá-los na composição final, com os pontos vizinhos,
+  sem ler o quadro no meio do desenho. O autor anota que essa leitura dá fundo atrasado.
+- O resto da imagem não muda. A opção desligada devolve exatamente a imagem do emulador.
+- Não pode custar quadros: se custar num console, o usuário decide com a medida.
+
+### D9. Otimização medida e geral
+Só depois da prova, e só nos jogos-alvo abaixo da meta. Ordem: flags e LTO, PGO, threads e afinidade,
+depois o que o perfil mostrar (JIT, som, desenho). Cada passo é um A/B (A,B,A); fica o que ganha acima do
+ruído sem mudar a imagem nem o som.
+- O clock da memória e o overclock de GPU do R36S (520 MHz) são medidos também. O overclock é ligado de
+  fábrica só no PSP e no N64, por decisão do usuário. Se o Saturn precisar dele, a mudança de padrão volta
+  ao usuário com a medida.
+
+### D10. Registro dos testes
+Os documentos e testes não dizem que jogos ou BIOS o projeto tem. Os nomes acima vêm do pedido e da lista
+pública. As medições do projeto usam números (#1, #2...), como em `docs/tuning/`.
+
+## Risks / Trade-offs
+
+- [GA36 não chega à velocidade] → a prova 2.3 vem cedo e o usuário decide com números; o R36S não espera.
+- [O `panfrost` desenha errado ou devagar; o autor não diz que driver usou] → é a primeira coisa medida. Um
+  erro do driver vai para patch do Mesa ou do emulador, conforme a causa.
+- [CPU 14% mais lenta que a do autor] → jogos sem folga ficam abaixo de 60; a D9 cobre o que der.
+- [JIT de 32 bits sem uso recente: pode travar ou errar] → comparar no PC, sob QEMU, com o interpretador do
+  mesmo emulador antes de levar ao console.
+- [Projeto de uma pessoa, que pode parar] → commit fixo e patches nossos numerados.
+- [Calor e bateria] → temperatura e clock entram em toda medição.
+- [Leitura do cartão com CHD] → outro sistema relata cerca de 5% de ganho com `bin/cue`; medir os dois.
+
+## Migration Plan
+
+Entra como sistema novo: cartões antigos ganham a pasta no próximo início, e nada dos outros sistemas muda.
+Para voltar atrás, tirar o sistema do catálogo e o pacote da imagem; os saves ficam no cartão. O sistema só
+aparece num console depois de passar na prova dele.
