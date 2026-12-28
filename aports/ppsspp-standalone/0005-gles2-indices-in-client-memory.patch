@@ -1,0 +1,80 @@
+OpenGL ES 2: the indices stay in client memory (emulator-code-tuning 2.1).
+
+Why: without glDrawRangeElements (OpenGL ES 3) the driver has to search the lowest and highest index
+of every draw on the CPU. Mesa's lima keeps its buffers in write-combined memory, where every read
+goes to the RAM, and the GL thread is what limits the GA36.
+What: the push buffer of the indices already has a copy in ordinary memory; it is given to
+glDrawElements as a client pointer (allowed in OpenGL ES 2) and not uploaded to a buffer. The memory
+is only used again after the frame was handed over, as with the buffer.
+Gain (GA36, 1200/408 MHz, same save state, A,B,A): PSP game 1 5.2 -> 6.0 -> 5.2 frames per second
+(17.6% -> 20.2% of the PSP's speed).
+Picture: see 0006.
+Only on OpenGL ES 2 contexts (gl_extensions.GLES3 false).
+Origin: written for Lume Retro OS from a profile of the GL thread.
+After an upgrade: in Common/GPU/OpenGL, GLPushBuffer must still keep localMemory for each buffer
+until the frame ends, and GLQueueRunner must be the only place that draws with an index buffer.
+
+--- a/Common/GPU/OpenGL/GLMemory.cpp
++++ b/Common/GPU/OpenGL/GLMemory.cpp
+@@ -89,7 +89,9 @@ void GLPushBuffer::Map() {
+ 
+ void GLPushBuffer::Unmap() {
+ 	_assert_(writePtr_);
+-	if (!buffers_[buf_].deviceMemory) {
++	if (buffers_[buf_].buffer->clientMemory_) {
++		// Lume: nothing to upload.
++	} else if (!buffers_[buf_].deviceMemory) {
+ 		// Here we simply upload the data to the last buffer.
+ 		// Might be worth trying with size_ instead of offset_, so the driver can replace
+ 		// the whole buffer. At least if it's close.
+@@ -111,7 +113,7 @@ void GLPushBuffer::Flush() {
+ 	buffers_[buf_].flushOffset = offset_;
+ 	if (!buffers_[buf_].deviceMemory && writePtr_) {
+ 		auto &info = buffers_[buf_];
+-		if (info.flushOffset != 0) {
++		if (info.flushOffset != 0 && !info.buffer->clientMemory_) {
+ 			_assert_(info.buffer->buffer_);
+ 			glBindBuffer(target_, info.buffer->buffer_);
+ 			glBufferSubData(target_, 0, info.flushOffset, info.localMemory);
+@@ -144,6 +146,10 @@ void GLPushBuffer::AddBuffer() {
+ 	_assert_msg_(info.localMemory != 0, "GLPushBuffer alloc fail: %d (%s)", (int)nextBufferSize_, tag_);
+ 	info.buffer = render_->CreateBuffer(target_, nextBufferSize_, GL_DYNAMIC_DRAW);
+ 	info.size = nextBufferSize_;
++	// Lume: OpenGL ES 2 drivers without a range hint search the lowest and highest index of every
++	// draw on the CPU. Client memory is cached, their own buffers are not.
++	if (target_ == GL_ELEMENT_ARRAY_BUFFER && gl_extensions.IsGLES && !gl_extensions.GLES3)
++		info.buffer->clientMemory_ = info.localMemory;
+ 	buf_ = buffers_.size();
+ 	buffers_.push_back(info);
+ }
+--- a/Common/GPU/OpenGL/GLMemory.h
++++ b/Common/GPU/OpenGL/GLMemory.h
+@@ -47,6 +47,8 @@ public:
+ 	GLuint buffer_ = 0;
+ 	GLuint target_;
+ 	int size_;
++	// Lume: when set, draws read the indices from here and the GL buffer is never filled.
++	const uint8_t *clientMemory_ = nullptr;
+ 
+ private:
+ 	bool mapped_ = false;
+--- a/Common/GPU/OpenGL/GLQueueRunner.cpp
++++ b/Common/GPU/OpenGL/GLQueueRunner.cpp
+@@ -1227,14 +1227,15 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
+ 				glVertexAttribPointer(entry.location, entry.count, entry.type, entry.normalized, layout->stride, (const void *)(c.draw.vertexOffset + entry.offset));
+ 			}
+ 			if (c.draw.indexBuffer) {
+-				GLuint buf = c.draw.indexBuffer->buffer_;
++				const uint8_t *client = c.draw.indexBuffer->clientMemory_;  // Lume: null for a GL buffer
++				GLuint buf = client ? 0 : c.draw.indexBuffer->buffer_;
+ 				_dbg_assert_(!c.draw.indexBuffer->Mapped());
+ 				if (buf != curElemArrayBuffer) {
+ 					glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buf);
+ 					curElemArrayBuffer = buf;
+ 				}
+ 				if (c.draw.instances == 1) {
+-					glDrawElements(c.draw.mode, c.draw.count, c.draw.indexType, (void *)(intptr_t)c.draw.indexOffset);
++					glDrawElements(c.draw.mode, c.draw.count, c.draw.indexType, client + c.draw.indexOffset);
+ 				} else {
+ 					glDrawElementsInstanced(c.draw.mode, c.draw.count, c.draw.indexType, (void *)(intptr_t)c.draw.indexOffset, c.draw.instances);
+ 				}

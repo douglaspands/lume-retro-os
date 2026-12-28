@@ -223,6 +223,27 @@ PPSSPP_LUME_FLAGS = {"armv7": "-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-ab
                      "aarch64": "-mcpu=cortex-a35", "x86_64": ""}
 
 
+# emulator-code-tuning 2.1: patch -> what keeps it to the driver it was measured on
+PPSSPP_SPEED_PATCHES = {
+    "0004-vulkan-draws-without-index-buffers.patch": "driverID == VK_DRIVER_ID_MESA_PANVK",
+    "0005-gles2-indices-in-client-memory.patch": "gl_extensions.IsGLES && !gl_extensions.GLES3",
+    "0006-lima-shorter-jobs.patch": '!strcmp(gl_extensions.model, "Mali400")',
+    "0007-vulkan-matrices-in-push-constants.patch": "maxPushConstantsSize >= sizeof(DrawConstants)",
+    "0008-vulkan-command-buffer-per-pass.patch": "driverID == VK_DRIVER_ID_MESA_PANVK",
+}
+
+
+@pytest.mark.parametrize("name", PPSSPP_SPEED_PATCHES)
+def test_ppsspp_speed_patches_say_what_they_gain_and_how_to_check_them(name):
+    text = (REPO_ROOT / "aports" / PPSSPP / name).read_text()
+    header, diff = text.split("\n--- ", 1)
+    for part in ("Why: ", "What: ", "Gain (", "Picture: ", "Origin: ", "After an upgrade: "):
+        assert f"\n{part}" in header, part
+    assert "@" not in header   # no blank left to fill in
+    assert PPSSPP_SPEED_PATCHES[name] in diff
+    assert "lume-psp-" not in diff and "LumeVariant" not in diff   # nothing of the test builds
+
+
 def test_ppsspp_aport():
     text = _apkbuild(PPSSPP)
     assert re.search(r'^arch="armv7 aarch64 x86_64"$', text, re.M)
@@ -251,7 +272,7 @@ def test_ppsspp_aport():
     assert names[0] == f"ppsspp-{PPSSPP_VERSION}.tar.xz"
     patches = names[1:]
     assert patches == ["0001-sdl-opaque-alpha-before-swap.patch", "0002-lume-state-slots.patch",
-                       "0003-lume-border-on-the-black-bars.patch"]
+                       "0003-lume-border-on-the-black-bars.patch", *PPSSPP_SPEED_PATCHES]
     # 0003: the border on the black bars, off without LUME_BORDER; one dot of the art for each dot
     # of the screen, though the SDL build counts the width one too many (launcher-adjustments 25.3)
     border = (REPO_ROOT / "aports" / PPSSPP / patches[2]).read_text()

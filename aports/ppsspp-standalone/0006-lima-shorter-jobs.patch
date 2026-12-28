@@ -1,0 +1,54 @@
+OpenGL ES 2: shorter jobs for Mesa's lima (emulator-code-tuning 2.1).
+
+Why: lima keeps the buffers of a job in a list and searches the whole list for each buffer of each
+draw (lima_job_add_bo), so the CPU time of a render pass grows with the square of its draws. A
+heavy PSP game sends about 1500 in one pass.
+What: glFlush after every 256 draws of a pass. The driver starts a new job and loads the color,
+depth and stencil back, so the picture is the same.
+Gain (GA36, 1200/408 MHz, same save state, on top of 0005, A,B,A): PSP game 1 6.0 -> 7.6 -> 6.1
+frames per second (20.2% -> 25.7% of the PSP's speed). 64 draws gave 7.3, 128 gave 7.7 with
+more GPU work.
+Picture: a recorded frame of game 1 replayed with 0005, with 0005 and 0006 and without, no dot
+differs.
+Only when GL_RENDERER is exactly "Mali400" or "Mali450", the names of lima; ARM has "Mali-400 MP".
+Origin: written for Lume Retro OS from the reading of lima_job.c (Mesa 26.3.1).
+After an upgrade: check the name in GL_RENDERER. If lima finds a buffer of the job without a search
+of the list, drop this patch.
+
+--- a/Common/GPU/OpenGL/GLQueueRunner.cpp
++++ b/Common/GPU/OpenGL/GLQueueRunner.cpp
+@@ -1,3 +1,5 @@
++#include <climits>
++#include <cstring>
+ #include "ppsspp_config.h"
+ 
+ #include "Common/GPU/OpenGL/GLCommon.h"
+@@ -782,7 +784,17 @@ static void EnableDisableVertexArrays(uint32_t prevAttr, uint32_t newAttr) {
+ 	}
+ }
+ 
++// Lume: Mesa's lima driver (GL_RENDERER is exactly "Mali400" or "Mali450") makes one or more buffers
++// for each draw and searches the whole list of the job for every one of them, so the cost grows with
++// the square of the draws. Shorter jobs keep it low; the driver reloads color, depth and stencil.
++static int DrawsPerJob() {
++	const bool lima = !strcmp(gl_extensions.model, "Mali400") || !strcmp(gl_extensions.model, "Mali450");
++	return lima ? 256 : INT_MAX;
++}
++
+ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last, GLQueueProfileContext &profile) {
++	const int drawsPerJob = DrawsPerJob();
++	int drawsInJob = 0;
+ 	CHECK_GL_ERROR_IF_DEBUG();
+ 
+ 	PerformBindFramebufferAsRenderTarget(step);
+@@ -1242,6 +1254,10 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
+ 			} else {
+ 				glDrawArrays(c.draw.mode, c.draw.first, c.draw.count);
+ 			}
++			if (++drawsInJob >= drawsPerJob) {
++				glFlush();
++				drawsInJob = 0;
++			}
+ 			CHECK_GL_ERROR_IF_DEBUG();
+ 			break;
+ 		}
