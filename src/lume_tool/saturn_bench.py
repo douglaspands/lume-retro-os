@@ -285,6 +285,7 @@ def probe_files(plan: Plan) -> dict[str, str]:
            "# written by tests/device/saturn_ab.py for the proof\n"
            f"[ -f {ENV_FILE} ] && . {ENV_FILE}\n"
            'export SATURN_THREADS="${SATURN_THREADS:-1}"\n'
+           "export LUME_SATURN_STATS=1\n"
            "export HOME=/storage/saves/saturn-probe\n"
            'mkdir -p "$HOME"\n'
            "# the program asks SDL for libEGL.so and libGLESv2.so, which Alpine does not have\n"
