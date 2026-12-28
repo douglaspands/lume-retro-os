@@ -1,0 +1,41 @@
+After a crash, the next PSP game has sound (emulator-code-tuning 2.1).
+
+Why: PPSSPP counts its open copies in a shared memory file and silences every copy but the first. The
+count goes down only at a normal end. A PPSSPP that crashed or was killed left it at 1, so the next
+one opened as the second and had no sound, until one of them ended well or the console restarted.
+Seen on both consoles on 2026-12-28 ("Secondary instance 2 - silencing audio" in the log).
+What: each copy holds a shared lock (flock) on that file while it lives; the kernel drops it even when
+the process dies. A copy that finds no lock held starts the count again.
+Proof: on the PC, with the real source file: number 1 after a crash (2 without the patch), 1 after a
+normal end, 2 beside a live copy.
+Origin: written for Lume Retro OS.
+After an upgrade: still needed while Core/Instance.cpp counts without checking who is alive.
+
+--- a/Core/Instance.cpp
++++ b/Core/Instance.cpp
+@@ -21,6 +21,7 @@
+ #if !PPSSPP_PLATFORM(WINDOWS) && !PPSSPP_PLATFORM(ANDROID) && !defined(__LIBRETRO__) && !PPSSPP_PLATFORM(SWITCH)
+ #include <unistd.h>
+ #include <sys/types.h>
++#include <sys/file.h>
+ #include <sys/mman.h>
+ #include <sys/stat.h>
+ #include <fcntl.h>
+@@ -154,6 +155,17 @@ void InitInstanceCounter() {
+ 		PPSSPP_ID = 1;
+ 		return;
+ 	}
++
++	// Every live instance holds a shared lock, which the system drops even when the process dies. When nobody
++	// holds one, the counts are what a crashed instance left: without this, the next one would count as the
++	// second and be silent.
++	if (flock(hIDMapFile, LOCK_EX | LOCK_NB) == 0) {
++		UpdateInstanceCounter([](volatile InstanceInfo *buf) {
++			buf->next = 0;
++			buf->total = 0;
++		});
++	}
++	flock(hIDMapFile, LOCK_SH);
+ #endif
+ 
+ 	bool success = UpdateInstanceCounter([](volatile InstanceInfo *buf) {
