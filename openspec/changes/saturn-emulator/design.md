@@ -337,6 +337,12 @@ trabalho leva uma cópia do que lê, e a emulação espera onde o jogo veria o r
   abertura e diz o motivo no log (patch 0008).
 - O save state não guardava o 68000, os buffers do CD, o watchdog e as duas telas do VDP1 (patch 0005).
 
+**Disco europeu nos dois consoles (decisão do usuário, 2026-12-28):** roda na velocidade nativa, 50 Hz. O
+emulador do R36S rodava qualquer disco a 60, 20% rápido demais, e por isso o mesmo jogo parecia lento no GA36.
+Agora ele segue a região do disco, com a mesma regra do core do GA36 (`yabasanshiro-standalone`, patch 0009); um
+save state gravado a 60 continua a 50. No PC, um disco europeu mostra 50 e um americano continua em 60; falta a
+prova no R36S.
+
 **Opções do core:** `yabause_sh2_core` (`dynarec`; `interpreter` para comparar), `yabause_numthreads` (1 a 4;
 padrão 4) e `yabause_sound_thread` (`enabled`; `disabled`). A BIOS vem da pasta `system`
 (`saturn_bios.bin`, `sega_101.bin` ou `mpr-17933.bin`); sem nenhuma, vale a embutida.

@@ -15,7 +15,7 @@ from lume_tool.targets import get_target
 APORT = REPO_ROOT / "aports/yabasanshiro-standalone"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "381d4ad9e7118c928231513413318fe18fae138b"
-OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL = PATCHES = [
+OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL = PATCHES = [
     "0001-build-offline-with-system-libraries.patch",
     "0002-leave-retroachievements-out.patch",
     "0003-musl-mesa-and-help.patch",
@@ -24,6 +24,7 @@ OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL = PATCHES = [
     "0006-framebuffer-fetch-of-mesa.patch",
     "0007-lume-state-slots.patch",
     "0008-lume-output-level.patch",
+    "0009-european-discs-at-50-hz.patch",
 ]
 
 
@@ -186,3 +187,12 @@ def test_the_output_level_keeps_the_balance_and_never_clips(tmp_path):
     assert out[:2] == [1600, -800]
     assert -30001 <= out[2] <= -29998 and 14998 <= out[3] <= 15001   # both sides by the same gain
     assert 390 <= out[4] <= 400   # back a second later
+
+
+def test_a_european_disc_runs_at_50_hz():
+    # the region is known only after YabauseInit; "force 50hz" keeps its place before it
+    added = "\n".join(_lines(PAL, "+"))
+    assert "if (res == 0 && SmpcInternalVars->regionid > 6)\n    YabauseSetVideoFormat(VIDEOFORMATTYPE_PAL);" in added
+    assert _patch(PAL).index(" res = YabauseInit(&yinit);") < _patch(PAL).index("+  if (res == 0 && Smpc")
+    # a state made at 60 Hz does not bring the 60 Hz back
+    assert "if (pal && !yabsys.IsPal)" in added and "yabsys.MaxLineCount = 313;" in added
