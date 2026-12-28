@@ -40,6 +40,8 @@ Ajustes já recusados, que não se repetem: opções do PPSSPP (sem buffer effec
 
 **D8. O alvo é o aparelho original** (usuário, 2026-12-28: "o importante sempre é a experiencia do jogo, se no console o jogo tinha baixa perfomance, eu quero que seja semelhante no ga36 e r36s"). Velocidade cheia é a do console original, com os quadros que o jogo mostrava nele, lentidão incluída. A otimização tira só a lentidão que o emulador acrescenta. Nada de overclock do console emulado, nem como opção. Com a velocidade já cheia, o ganho que resta é um clock menor.
 
+**Em aberto na D8 (2026-12-28, achado da 2.2):** o core do SNES já rodava o chip Super FX mais rápido que o original, e alguns jogos mostram mais imagens por segundo que no aparelho real. A change não mudou isso. O usuário decide se o chip passa a contar os ciclos, o que é mais fiel e menos fluido; os números estão no `docs/tuning/codigo-emuladores.md`.
+
 ## Risks / Trade-offs
 
 - [O perfil não aponta nada barato de mudar] → a trilha termina com o relatório, sem patch.
