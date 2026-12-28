@@ -18,6 +18,7 @@ estado e avisa quem pediu. "Suspeita" é o que ainda não foi medido. Nenhum nom
 | G10 | R36S, GLES | N64 | Espera pela tela na cena pesada: 75,4 e 75,9% com vsync, 90,4% sem (uma rodada, com o G1 imitado) | **não é do driver:** vai para o RetroArch, com a coordenadora |
 | G11 | R36S, Vulkan | P-140 | O desenho do N64 por compute (parallel-RDP) não roda no PanVK da Mali-G31 | recusado antes; fora desta change, a não ser que G5 a G7 mudem isso |
 | G12 | R36S, Vulkan | PSP | `gpu_queue_submit` manda os blocos do command buffer inteiro em cada lote, dois envios por lote (o próprio Mesa tem um FIXME). O contorno (0008) rendeu 8,1 → 10,5 quadros/s num jogo e baixou a thread de desenho de 97 para 44% de um núcleo | patch pequeno, dá para imitar antes. O PSP já o contorna (0008): só vale se outro programa em Vulkan da imagem ganhar |
+| G13 | R36S, GLES | Saturn | Textura que a CPU atualiza em pedaços continua comprimida (AFBC): cada atualização vira uma cópia numa área temporária e um desenho da GPU ("AFBC write staging blit", 2,5 por imagem na cena pesada). A volta para o formato linear só conta reescrita da textura inteira | contado com `PAN_MESA_DEBUG=perf`; ganho máximo a medir com `noafbc`, sem patch até lá |
 
 ## Lima (GA36): o que o código mostra
 
@@ -35,6 +36,7 @@ vêm da leitura do Mesa 26.3.1 e **ainda não foram medidos**; a medida diz quai
 | L7 | segurança | A memória guardada para reuso não tem teto, e fica ligada ao programa: o kernel não pode retomá-la. Só sai depois de 6 s parada | `lima_bo_cache_put` |
 | L8 | segurança | Se o envio à GPU falha, o driver escreve uma linha e segue: a imagem se perde e nem o jogo nem o log do Lume ficam sabendo | `lima_job.c` |
 | L9 | segurança | Não se sabe como o GA36 se recupera de uma GPU travada no meio do jogo | kernel, módulo `lima` |
+| L10 | memória | O RetroArch usa 62 a 63 MB de memória de GPU em sistemas 2D (o launcher usa menos de 5). Descobrir o que são: suspeita de blocos em uso, não guardados | medido no `fdinfo` em dois sistemas; a causa não foi vista |
 
 ## Descartadas
 
