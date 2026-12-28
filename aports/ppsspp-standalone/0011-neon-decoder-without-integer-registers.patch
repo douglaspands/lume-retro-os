@@ -4,9 +4,11 @@ Vertex decoder: 8 bit texture coordinates, 5551 color and 16 bit positions in NE
 Why: this hand written decoder took 15.8% of the emulation thread in PSP game 1 on the GA36. For each
 vertex it moved values between the integer and the NEON registers, which is slow on the Cortex-A7. Its
 color was also wrong: it shifted left where the SSE path of the same file shifts right.
-What: four vertices at a time, all in NEON registers, with the color of the SSE path.
-Gain (under qemu, per vertex): ARMv7 149 -> 126 ns, ARM64 equal (56, 57). An emulated CPU says little of
-the real one, and it was not measured alone on the consoles.
+What: four vertices at a time, all in NEON registers, with the color of the SSE path. The six words of a
+vertex are put together by zips and written by plain stores: a store of one lane of three registers is
+slow on these cores, and it left too few registers, so one went to the stack and back in every turn.
+Gain (R36S): not measured alone on the consoles. With the prefetch of 0014, the plain stores took the decoder
+from about 3.0 to 1.5 ms per frame on the R36S (profiles of a character walking in an open world).
 Picture: 44850 vertices against a plain C version, none wrong on ARMv7 and ARM64. The old code had the
 wrong color in 44619 of them, so the low bits of some colors change on purpose.
 Origin: written for Lume Retro OS from profiles of the consoles.
@@ -15,7 +17,7 @@ color and the register moves.
 
 --- a/GPU/Common/VertexDecoderHandwritten.cpp
 +++ b/GPU/Common/VertexDecoderHandwritten.cpp
-@@ -215,62 +215,79 @@ void VtxDec_Tu8_C5551_Ps16(const u8 *srcp, u8 *dstp, int numVerts, const UVScale
+@@ -215,62 +215,80 @@ void VtxDec_Tu8_C5551_Ps16(const u8 *srcp, u8 *dstp, int numVerts, const UVScale
  
  #elif PPSSPP_ARCH(ARM_NEON)
  
@@ -126,17 +128,18 @@ color and the register moves.
 +		const float32x4_t fy = vmulq_f32(vcvtq_f32_s32(vmovl_s16(y)), posScale);
 +		const float32x4_t fz = vmulq_f32(vcvtq_f32_s32(vmovl_s16(z)), posScale);
 +
-+		// Six words out: u v col, then x y z.
-+		const float32x4x3_t first = { { fu, fv, vreinterpretq_f32_u32(color) } };
-+		const float32x4x3_t second = { { fx, fy, fz } };
-+		vst3q_lane_f32(&dst[0].u, first, 0);
-+		vst3q_lane_f32(&dst[0].x, second, 0);
-+		vst3q_lane_f32(&dst[1].u, first, 1);
-+		vst3q_lane_f32(&dst[1].x, second, 1);
-+		vst3q_lane_f32(&dst[2].u, first, 2);
-+		vst3q_lane_f32(&dst[2].x, second, 2);
-+		vst3q_lane_f32(&dst[3].u, first, 3);
-+		vst3q_lane_f32(&dst[3].x, second, 3);
++		// Six words out: u v, col x, y z. Pairs by zip, and plain stores: a store of one lane of three
++		// registers costs the small cores much more, and it needs the registers in a row.
++		const float32x4x2_t uvs = vzipq_f32(fu, fv);
++		const float32x4x2_t colx = vzipq_f32(vreinterpretq_f32_u32(color), fx);
++		const float32x4x2_t yz = vzipq_f32(fy, fz);
++		float *out = &dst[0].u;
++		vst1q_f32(out, vcombine_f32(vget_low_f32(uvs.val[0]), vget_low_f32(colx.val[0])));
++		vst1q_f32(out + 4, vcombine_f32(vget_low_f32(yz.val[0]), vget_high_f32(uvs.val[0])));
++		vst1q_f32(out + 8, vcombine_f32(vget_high_f32(colx.val[0]), vget_high_f32(yz.val[0])));
++		vst1q_f32(out + 12, vcombine_f32(vget_low_f32(uvs.val[1]), vget_low_f32(colx.val[1])));
++		vst1q_f32(out + 16, vcombine_f32(vget_low_f32(yz.val[1]), vget_high_f32(uvs.val[1])));
++		vst1q_f32(out + 20, vcombine_f32(vget_high_f32(colx.val[1]), vget_high_f32(yz.val[1])));
 +
 +		src += 4;
 +		dst += 4;
