@@ -1,0 +1,329 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 18:30:00 -0300
+Subject: [PATCH] libretro: what the chips keep, in the save state
+
+The save state had the memory of the console, but not what some chips of the cartridge keep to themselves.
+A state saved at the wrong moment went on another way, or with a wrong picture, once loaded; more so in a
+game just opened, where nothing is left of the match before:
+
+- DSP-1, DSP-2 and DSP-4: the command in progress (S9xReset drops it) and what the commands before it left
+  for the next ones: projection, attitude matrices, sizes. The list is at the end of dsp1.c;
+- OBC1: address, base and shift of the sprite table;
+- ST010: its registers;
+- SA1: the loop where it waits, whether it is running, the position in variable length data and the
+  character being converted. And the map of the ROM is made again from $2220-$2223: these registers were
+  loaded, but the memory kept the banks the process had.
+
+They go in the block map of the SA1, zero until now, each with a mark of its own: the size does not change.
+A state without a mark loads as before, except for the banks of the SA1, whose registers it already had.
+
+Measured on the PC, in 23 games, 53 loads each in a process that had just opened the game: 163 of 1219
+gave another picture or another state within 40 frames before, none now. In every game, one that never
+loads has the same picture and sound, and older states give the same pictures as before the patch.
+No game of the set changes the banks of the SA1: that part was checked by writing the registers, and
+comparing the maps after a load. Not covered, for lack of a game: ST011, ST018 and S-RTC.
+
+After an upgrade: save in a game of each chip, load in a new process, and compare the next frames and the
+next state with those of the game that did not load. A new variable that a chip keeps between two accesses
+of the game goes in the list. Drop the patch if upstream saves the chips.
+---
+--- a/libretro.c
++++ b/libretro.c
+@@ -1266,6 +1266,170 @@
+    }
+ }
+ 
++/* Lume: the DSP chip, in the same block map, after the HDMA (dsp1.c; about 1.5 KB of its 32) */
++#define LUME_DSP_AT 128
++extern void S9xLumeSaveDSP(uint8_t* to);
++extern void S9xLumeLoadDSP(const uint8_t* from);
++
++#include "seta.h"
++extern void S9xSetSA1MemMap(uint32_t which1, uint8_t map);
++
++/* Lume: a game has one of these chips, or none: they share a place, each with a mark of its own */
++#define LUME_CHIP_AT        2048
++#define LUME_CHIP_MAGIC_LEN 8
++#define LUME_OBC1_MAGIC     "LUMEOBC1"
++#define LUME_ST010_MAGIC    "LUMEST10"
++#define LUME_SA1_MAGIC      "LUMESA1W"
++#define LUME_SA1_CHAR       (&Memory.ROM [MAX_ROM_SIZE - 0x10000]) /* a character on its way (sa1.c) */
++
++enum { LUME_WAIT_NONE, LUME_WAIT_ROM, LUME_WAIT_FILLRAM, LUME_WAIT_OTHER };
++
++typedef struct
++{
++   char     Magic[LUME_CHIP_MAGIC_LEN];
++   uint32_t WaitAddress;       /* the loop where the SA1 waits: from the start of WaitKind */
++   uint32_t WaitCounter;
++   uint8_t  WaitKind;
++   uint8_t  Executing;
++   uint8_t  InCharDMA;
++   uint8_t  VariableBitPos;
++   uint8_t  Char[128];
++} lume_w_sa1_wait;
++
++typedef struct
++{
++   char     Magic[LUME_CHIP_MAGIC_LEN];
++   int32_t  Address;
++   int32_t  BasePtr;
++   int32_t  Shift;
++} lume_w_obc1;
++
++typedef struct
++{
++   char       Magic[LUME_CHIP_MAGIC_LEN];
++   ST010_Regs Regs;
++} lume_w_st010;
++
++_Static_assert(sizeof(lume_w_sa1_wait) == 148 && sizeof(lume_w_obc1) == 20 && sizeof(lume_w_st010) == 43,
++               "the layout of the chips in the state");
++
++extern int32_t OBC1_Address;
++extern int32_t OBC1_BasePtr;
++extern int32_t OBC1_Shift;
++extern ST010_Regs ST010;
++
++static void lume_save_chip(uint8_t* to)
++{
++   if (Settings.SA1)
++   {
++      lume_w_sa1_wait w;
++      memset(&w, 0, sizeof(w));
++      memcpy(w.Magic, LUME_SA1_MAGIC, LUME_CHIP_MAGIC_LEN);
++      if (!SA1.WaitAddress)
++         w.WaitKind = LUME_WAIT_NONE;
++      else if ((uintptr_t) SA1.WaitAddress - (uintptr_t) Memory.ROM < MAX_ROM_SIZE)
++      {
++         w.WaitKind = LUME_WAIT_ROM;
++         w.WaitAddress = (uint32_t) (SA1.WaitAddress - Memory.ROM);
++      }
++      else if ((uintptr_t) SA1.WaitAddress - (uintptr_t) Memory.FillRAM < 0x8000)
++      {
++         w.WaitKind = LUME_WAIT_FILLRAM;
++         w.WaitAddress = (uint32_t) (SA1.WaitAddress - Memory.FillRAM);
++      }
++      else
++         w.WaitKind = LUME_WAIT_OTHER;
++      w.WaitCounter = SA1.WaitCounter;
++      w.Executing = SA1.Executing;
++      w.InCharDMA = SA1.in_char_dma;
++      w.VariableBitPos = SA1.variable_bit_pos;
++      memcpy(w.Char, LUME_SA1_CHAR, sizeof(w.Char));
++      memcpy(to, &w, sizeof(w));
++   }
++   else if (Settings.OBC1)
++   {
++      lume_w_obc1 w;
++      memcpy(w.Magic, LUME_OBC1_MAGIC, LUME_CHIP_MAGIC_LEN);
++      w.Address = OBC1_Address;
++      w.BasePtr = OBC1_BasePtr;
++      w.Shift = OBC1_Shift;
++      memcpy(to, &w, sizeof(w));
++   }
++   else if (Settings.SETA == ST_010)
++   {
++      lume_w_st010 w;
++      memcpy(w.Magic, LUME_ST010_MAGIC, LUME_CHIP_MAGIC_LEN);
++      w.Regs = ST010;
++      memcpy(to, &w, sizeof(w));
++   }
++}
++
++/* the banks of the ROM from the registers of the SA1 ($2220-$2223), before any program address is made
++   from the map. A register with the value of the start may never have been written: the map of the start
++   (SA1ROMMap), which repeats a small ROM */
++static void lume_sa1_rom_map(void)
++{
++   uint32_t which, i;
++   for (which = 0; which < 4; which++)
++   {
++      uint8_t bank = Memory.FillRAM [0x2220 + which];
++      uint32_t low = which * 0x200 + (which >= 2 ? 0x400 : 0);
++      if (bank != which)
++      {
++         S9xSetSA1MemMap(which, bank);
++         continue;
++      }
++      for (i = 0; i < 0x100; i++)
++         Memory.Map [0xc00 + which * 0x100 + i] = SA1.Map [0xc00 + which * 0x100 + i] =
++            &Memory.ROM [((which * 0x100 + (i & ~15u)) << 12) % Memory.CalculatedSize];
++      for (i = 0; i < 0x200; i++)
++         if (i & 8)
++            Memory.Map [low + i] = SA1.Map [low + i] =
++               &Memory.ROM [((which * 0x200 + (i & ~15u)) << 11) % Memory.CalculatedSize] - 0x8000;
++   }
++}
++
++/* after S9xFixSA1AfterSnapshotLoad; a state without the mark leaves the chip as it was before the patch */
++static void lume_load_chip(const uint8_t* from)
++{
++   if (Settings.SA1)
++   {
++      lume_w_sa1_wait w;
++      memcpy(&w, from, sizeof(w));
++      if (memcmp(w.Magic, LUME_SA1_MAGIC, LUME_CHIP_MAGIC_LEN))
++         return;
++      if (w.WaitKind == LUME_WAIT_NONE)
++         SA1.WaitAddress = NULL;
++      else if (w.WaitKind == LUME_WAIT_ROM && w.WaitAddress < MAX_ROM_SIZE)
++         SA1.WaitAddress = Memory.ROM + w.WaitAddress;
++      else if (w.WaitKind == LUME_WAIT_FILLRAM && w.WaitAddress < 0x8000)
++         SA1.WaitAddress = Memory.FillRAM + w.WaitAddress;
++      SA1.WaitCounter = w.WaitCounter;
++      SA1.Executing = w.Executing != 0;
++      SA1.in_char_dma = w.InCharDMA & 7;
++      SA1.variable_bit_pos = w.VariableBitPos & 15;
++      memcpy(LUME_SA1_CHAR, w.Char, sizeof(w.Char));
++   }
++   else if (Settings.OBC1)
++   {
++      lume_w_obc1 w;
++      memcpy(&w, from, sizeof(w));
++      if (memcmp(w.Magic, LUME_OBC1_MAGIC, LUME_CHIP_MAGIC_LEN))
++         return;
++      OBC1_Address = w.Address & 0x7f;
++      OBC1_BasePtr = w.BasePtr == 0x1800 ? 0x1800 : 0x1c00;
++      OBC1_Shift = w.Shift & 6;
++   }
++   else if (Settings.SETA == ST_010)
++   {
++      lume_w_st010 w;
++      memcpy(&w, from, sizeof(w));
++      if (memcmp(w.Magic, LUME_ST010_MAGIC, LUME_CHIP_MAGIC_LEN))
++         return;
++      ST010 = w.Regs;
++   }
++}
++
+ /* only the fields retro_unserialize takes from the SA1 of the state: the others are made
+    again on load or kept from the process, and would only make two equal games differ */
+ static void lume_save_sa1(uint8_t* buffer)
+@@ -1285,6 +1449,9 @@
+    lume_save_hdma(w->Map);
+    if (Settings.SuperFX)
+       lume_save_gsu(w->Map);
++   if (Settings.DSP)
++      S9xLumeSaveDSP((uint8_t*) w->Map + LUME_DSP_AT);
++   lume_save_chip((uint8_t*) w->Map + LUME_CHIP_AT);
+    memcpy(buffer, w, sizeof(*w));
+ }
+ 
+@@ -1452,6 +1619,8 @@
+       lume_load_sa1(buffer, &sa1_state);
+       if (lume_marked && Settings.SuperFX)
+          lume_load_gsu(lume_sa1.Map);
++      if (lume_marked && Settings.DSP)
++         S9xLumeLoadDSP((const uint8_t*) lume_sa1.Map + LUME_DSP_AT);
+       buffer += sizeof(lume_w_sa1);
+    }
+    else
+@@ -1476,8 +1645,12 @@
+    buffer += sizeof(s7r);
+    memcpy(&rtc_f9, buffer, sizeof(rtc_f9));
+ 
++   if (Settings.SA1)
++      lume_sa1_rom_map();
+    S9xFixSA1AfterSnapshotLoad();
+    SA1.Flags |= sa1_old_flags & (TRACE_FLAG);
++   if (lume_marked)
++      lume_load_chip((const uint8_t*) lume_sa1.Map + LUME_CHIP_AT);
+ 
+    FixROMSpeed();
+    IPPU.ColorsChanged = true;
+--- a/source/dsp1.c
++++ b/source/dsp1.c
+@@ -948,3 +948,91 @@
+ 
+    return t;
+ }
++
++/* Lume: what the chip keeps between two accesses of the game, for the save state: the command in progress
++   and what the commands before it left for the next ones. The results of a command are made again from
++   these. At the end of the file: the functions above keep their place in the profile of the build */
++typedef struct
++{
++   void*    Data;
++   uint32_t Size;
++} lume_dsp_var;
++
++#define LUME_DSP_VAR(v) { &v, sizeof(v) }
++
++static const lume_dsp_var lume_dsp1_vars[] = /* DSP-1 and DSP-2 */
++{
++   LUME_DSP_VAR(DSP1),
++   LUME_DSP_VAR(CentreX), LUME_DSP_VAR(CentreY), LUME_DSP_VAR(VOffset),
++   LUME_DSP_VAR(VPlane_C), LUME_DSP_VAR(VPlane_E),
++   LUME_DSP_VAR(SinAas), LUME_DSP_VAR(CosAas), LUME_DSP_VAR(SinAzs), LUME_DSP_VAR(CosAzs),
++   LUME_DSP_VAR(SinAZS), LUME_DSP_VAR(CosAZS),
++   LUME_DSP_VAR(SecAZS_C1), LUME_DSP_VAR(SecAZS_E1), LUME_DSP_VAR(SecAZS_C2), LUME_DSP_VAR(SecAZS_E2),
++   LUME_DSP_VAR(Nx), LUME_DSP_VAR(Ny), LUME_DSP_VAR(Nz),
++   LUME_DSP_VAR(Gx), LUME_DSP_VAR(Gy), LUME_DSP_VAR(Gz),
++   LUME_DSP_VAR(C_Les), LUME_DSP_VAR(E_Les), LUME_DSP_VAR(G_Les),
++   LUME_DSP_VAR(Op0AVS),
++   LUME_DSP_VAR(matrixA), LUME_DSP_VAR(matrixB), LUME_DSP_VAR(matrixC),
++   LUME_DSP_VAR(DSP2Op05HasLen), LUME_DSP_VAR(DSP2Op05Len), LUME_DSP_VAR(DSP2Op05Transparent),
++   LUME_DSP_VAR(DSP2Op06HasLen), LUME_DSP_VAR(DSP2Op06Len),
++   LUME_DSP_VAR(DSP2Op0DHasLen), LUME_DSP_VAR(DSP2Op0DOutLen), LUME_DSP_VAR(DSP2Op0DInLen),
++   { NULL, 0 }
++};
++
++static const lume_dsp_var lume_dsp4_vars[] =
++{
++   LUME_DSP_VAR(DSP4), LUME_DSP_VAR(DSP4_init), LUME_DSP_VAR(DSP4_Logic),
++   LUME_DSP_VAR(view_plane), LUME_DSP_VAR(far_plane), LUME_DSP_VAR(segments), LUME_DSP_VAR(raster),
++   LUME_DSP_VAR(project_x), LUME_DSP_VAR(project_y),
++   LUME_DSP_VAR(project_centerx), LUME_DSP_VAR(project_centery),
++   LUME_DSP_VAR(project_x1), LUME_DSP_VAR(project_x1low), LUME_DSP_VAR(project_y1), LUME_DSP_VAR(project_y1low),
++   LUME_DSP_VAR(project_x2), LUME_DSP_VAR(project_y2),
++   LUME_DSP_VAR(project_pitchx), LUME_DSP_VAR(project_pitchxlow),
++   LUME_DSP_VAR(project_pitchy), LUME_DSP_VAR(project_pitchylow),
++   LUME_DSP_VAR(project_focalx), LUME_DSP_VAR(project_focaly), LUME_DSP_VAR(project_ptr),
++   LUME_DSP_VAR(center_x), LUME_DSP_VAR(center_y),
++   LUME_DSP_VAR(viewport_left), LUME_DSP_VAR(viewport_right),
++   LUME_DSP_VAR(viewport_top), LUME_DSP_VAR(viewport_bottom),
++   LUME_DSP_VAR(sprite_x), LUME_DSP_VAR(sprite_y), LUME_DSP_VAR(sprite_offset),
++   LUME_DSP_VAR(sprite_type), LUME_DSP_VAR(sprite_size),
++   LUME_DSP_VAR(path_clipRight), LUME_DSP_VAR(path_clipLeft), LUME_DSP_VAR(path_pos), LUME_DSP_VAR(path_ptr),
++   LUME_DSP_VAR(path_raster), LUME_DSP_VAR(path_top),
++   LUME_DSP_VAR(path_y), LUME_DSP_VAR(path_x), LUME_DSP_VAR(path_plane),
++   LUME_DSP_VAR(multi_index1), LUME_DSP_VAR(multi_index2), LUME_DSP_VAR(op09_mode),
++   LUME_DSP_VAR(multi_focaly), LUME_DSP_VAR(multi_farplane), LUME_DSP_VAR(multi_raster),
++   LUME_DSP_VAR(op06_OAM), LUME_DSP_VAR(op06_index), LUME_DSP_VAR(op06_offset),
++   { NULL, 0 }
++};
++
++_Static_assert(sizeof(SDSP1) == 1044 && sizeof(SDSP4) == 1044, "the layout of the DSP chips in the state");
++
++/* after the mark: the number of the chip, then the variables one after the other */
++#define LUME_DSP_MAGIC     "LUMEDSP1"
++#define LUME_DSP_MAGIC_LEN 8
++
++void S9xLumeSaveDSP(uint8_t* to)
++{
++   const lume_dsp_var* v = Settings.DSP == 4 ? lume_dsp4_vars : lume_dsp1_vars;
++   memcpy(to, LUME_DSP_MAGIC, LUME_DSP_MAGIC_LEN);
++   to += LUME_DSP_MAGIC_LEN;
++   *to++ = Settings.DSP;
++   for (; v->Data; v++)
++   {
++      memcpy(to, v->Data, v->Size);
++      to += v->Size;
++   }
++}
++
++/* after S9xReset, which leaves the chip waiting for a command: so it stays with an older state */
++void S9xLumeLoadDSP(const uint8_t* from)
++{
++   const lume_dsp_var* v = Settings.DSP == 4 ? lume_dsp4_vars : lume_dsp1_vars;
++   if (memcmp(from, LUME_DSP_MAGIC, LUME_DSP_MAGIC_LEN) || from[LUME_DSP_MAGIC_LEN] != Settings.DSP)
++      return;
++   from += LUME_DSP_MAGIC_LEN + 1;
++   for (; v->Data; v++)
++   {
++      memcpy(v->Data, from, v->Size);
++      from += v->Size;
++   }
++}

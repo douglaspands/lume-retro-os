@@ -87,7 +87,9 @@ Cargas com imagem ou estado diferente do jogo que não carregou, em 40 quadros:
 |---|---|---|
 | Super FX 1 a 6 | 0, 30, 2, 13, 0 e 24 de 53 | 0 em todos |
 | 15 jogos (comuns, DSP-4, Cx4, S-DD1, OBC1, ST010 e SA-1) | 0 | 0 |
-| DSP-1 e DSP-2 | 4 e 11 de 53 | 4 e 11: outra causa, tarefa 6.8 |
+| DSP-1 e DSP-2 | 4 e 11 de 53 | 4 e 11: outra causa, patch 0012 |
+
+Aqui a carga foi feita no mesmo processo que salvou. Num jogo recém-aberto, outros chips também falhavam: patch 0012, abaixo.
 
 - **Jogo sem carga nenhuma:** imagem e som iguais nos 23 jogos, 3000 quadros.
 - **Tamanho do estado:** o mesmo, 564544 bytes. O dado novo fica num bloco que era sempre zero.
@@ -116,6 +118,29 @@ Imagens novas por segundo no PC, média de 7200 quadros:
 - **Jogos sem o Super FX:** 17 jogos, 3000 quadros, imagem e som iguais.
 - **Save state:** o tamanho não muda, os estados de antes abrem (18 por jogo, 23 jogos) e nenhuma de 318 cargas segue outro caminho nos seis jogos, nem com o chip no meio de uma rotina.
 - **Não testados:** os dois jogos que tinham o limite pelo nome.
+
+### Save state completo nos chips do cartucho: patch 0012 (tarefa 6.8)
+
+2026-12-28, no PC. O save state levava a memória do console, mas não o que alguns chips do cartucho guardam só para si. Um estado salvo na hora errada saía com a imagem errada, ou seguia outro caminho, principalmente num jogo recém-aberto, onde não sobra nada da partida anterior.
+
+Cargas diferentes do jogo que não carregou, em 40 quadros, cada uma num processo que acabou de abrir o jogo (53 por jogo):
+
+| Jogo | O que faltava no estado | Antes | Patch 0012 |
+|---|---|---|---|
+| DSP-1 | comando em andamento, projeção e matrizes | 5 (3 com imagem errada) | 0 |
+| DSP-2 | comando em andamento e tamanhos | 11 (11) | 0 |
+| OBC1 | endereço, base e deslocamento da tabela de sprites | 11 (11) | 0 |
+| ST010 | registradores | 45 (10) | 0 |
+| SA-1, três jogos | laço de espera, leitura de tamanho variável e bancos da ROM | 24, 33 e 34 (0) | 0 |
+| DSP-4, Cx4, S-DD1, seis Super FX e sete comuns | nada nestas cenas; o DSP-4 também passa a ser salvo | 0 | 0 |
+
+- **Total:** 163 de 1219 cargas antes, 0 agora. O tamanho do estado não muda (564544 bytes).
+- **Bancos da ROM no SA-1:** os registradores já iam no estado, mas o mapa de memória não era refeito a partir deles. Nenhum jogo do conjunto troca os bancos. A prova foi escrever os registradores e comparar os mapas depois da carga: de 512 a 3856 bytes diferentes antes, 0 agora.
+- **Jogo sem carga nenhuma:** imagem e som iguais nos 23 jogos, 3000 quadros.
+- **Estados de antes:** todos abrem (18 por jogo) e, nos cores de aarch64 e armv7, dão a mesma imagem que no core anterior (10 jogos). O que faltava neles continua faltando: é preciso salvar de novo.
+- **Arquiteturas:** estados feitos no x86_64 seguem iguais, em imagem e estado, no aarch64 e no armv7 (10 jogos).
+- **Velocidade:** o código que emula o console, o vídeo, o som e os chips é o mesmo de antes, byte a byte (32 dos 34 arquivos compilados, em aarch64 e armv7, com o mesmo perfil PGO). Nos outros dois mudam só salvar, carregar e funções curtas da interface com o RetroArch, entre elas a que chama cada quadro. Falta conferir nos consoles, com a medição da 6.5.
+- **Sem correção, por falta de jogo para testar:** ST011, ST018 e S-RTC.
 
 ## N64: `parallel_n64_lume`, patches 0006 a 0012 (tarefa 2.3)
 

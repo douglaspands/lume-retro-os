@@ -271,7 +271,9 @@ def test_lume_patches_go_to_the_lume_builds_only():
                                       # emulator-code-tuning 6.7
                                       "0010-libretro-the-hdma-in-progress-in-the-save-state.patch",
                                       # emulator-code-tuning 6.4
-                                      "0011-superfx-the-chip-at-the-pace-of-the-console.patch"]
+                                      "0011-superfx-the-chip-at-the-pace-of-the-console.patch",
+                                      # emulator-code-tuning 6.8
+                                      "0012-libretro-what-the-chips-keep-in-the-save-state.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
     assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-snes9x2005-plus").read_text()
 
@@ -377,6 +379,27 @@ def test_snes9x2005_superfx_pace_patch_text():
     # the state in the middle of a routine: a mark of its own, in a block that was always zero
     assert '#define LUME_GSU_MAGIC     "LUMEGSU1"' in added
     assert "      if (lume_marked && Settings.SuperFX)" in added
+    head = text.split("\n---\n")[0]
+    assert "Measured" in head and "After an upgrade:" in head
+
+
+def test_snes9x2005_chips_state_patch_text():
+    # emulator-code-tuning 6.8: the save state carries what each chip of the cartridge keeps
+    text = (cl.LUME_PATCH_DIR / "libretro-snes9x2005-plus" /
+            "0012-libretro-what-the-chips-keep-in-the-save-state.patch").read_text()
+    added = [ln[1:] for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    removed = [ln for ln in text.split("\n---\n", 1)[1].splitlines() if ln.startswith("-") and not ln.startswith("---")]
+    assert not removed
+    # a mark for each chip: an older state, or one of another chip, leaves it alone
+    for chip in ("LUMEDSP1", "LUMEOBC1", "LUMEST10", "LUMESA1W"):
+        assert [ln for ln in added if ln.startswith("#define") and f'"{chip}"' in ln], chip
+    # the chips are after the 36 bytes of the Super FX and the 28 of the HDMA, and do not meet
+    assert "#define LUME_DSP_AT 128" in added
+    assert "#define LUME_CHIP_AT        2048" in added
+    # the banks of the SA1 are in the map before any program address is made from it
+    assert text.index("+      lume_sa1_rom_map();") < text.index("    S9xFixSA1AfterSnapshotLoad();")
+    # chosen by the chip, never by the name of a game
+    assert not [ln for ln in added if "match_na" in ln or "match_id" in ln or "ROMName" in ln]
     head = text.split("\n---\n")[0]
     assert "Measured" in head and "After an upgrade:" in head
 
