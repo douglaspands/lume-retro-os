@@ -89,6 +89,55 @@ O ponto mais caro era do próprio core: as instruções que ligam e desligam as 
 - **Para vigiar:** uma medição no GA36 parou antes do primeiro quadro, numa versão intermediária. Não se repetiu, e a causa não foi encontrada.
 - **O que resta** é quase todo do Mesa e do kernel, fora do alcance desta change (D4).
 
+## N64: `parallel_n64_lume`, patches 0013 e 0014 (tarefa 2.4)
+
+Relato do usuário: num jogo só aparecia o quarto superior esquerdo da tela, e ele andava muito devagar.
+O defeito é do core original: o primeiro pacote, sem patch nosso, mostra o mesmo. São duas causas.
+
+- **0013, a lentidão.** O RSP HLE reconhece o microcódigo por uma soma dos bytes. A deste jogo é a mesma
+  que o core reserva para as listas de desenho que a CPU ainda estende enquanto o RSP as percorre, e só o
+  renderizador angrylion atende essas listas. Com o Glide64, toda tarefa caía no RSP LLE (instrução por
+  instrução), e o jogo ainda andava no dobro do ritmo. Agora a lista é percorrida antes, só os comandos:
+  se todos os ramos terminam, vai para o renderizador, como qualquer outra. A lista ainda em construção
+  tem a ponta viva (um desvio para o próprio endereço) e continua no RSP LLE. A escolha só vale no começo
+  da tarefa (PC em 0): a que o RSP LLE devolveu pela metade segue nele.
+- **0014, o quarto de tela.** O RSP LLE manda os comandos de uma imagem em muitos pedaços, e a cada um o
+  Glide64 refazia o recorte com a área do VI, que num modo entrelaçado de 640x480 não é a da imagem. O
+  recorte é estado do RDP: agora vale até o jogo pôr outro.
+
+2026-12-28, mesma cena da abertura, rodadas A,B,B,A (A = core da imagem, B = com os dois patches), cada
+uma começando abaixo de 58 °C. Máximo de 62,1 °C no R36S e 67,2 °C no GA36, com o relógio em 1296 e
+1344 MHz em todas as leituras:
+
+| | A | B | B | A |
+|---|---|---|---|---|
+| R36S, thread de emulação, ms por quadro | 158,6 | 20,1 | 19,8 | 158,3 |
+| R36S, velocidade | 10,4% | 71,4% | 71,5% | 10,4% |
+| GA36, thread de emulação, ms por quadro | 193,8 | 17,6 | 17,6 | 191,9 |
+| GA36, velocidade | 8,6% | 92,6% | 92,7% | 8,7% |
+| GA36, outro jogo, já em velocidade cheia, ms | 12,96 | 12,99 | 12,97 | 12,99 |
+
+A cena é a mesma, mas não os mesmos quadros (A do 500 ao 800, B do 1250 ao 1850), porque o ritmo muda.
+Tela inteira conferida por captura nos dois consoles.
+
+**Prova no PC**, nas duas arquiteturas: os outros nove jogos de teste têm todas as imagens, o som e a
+memória final iguais aos do core da imagem, em 3000 quadros. O 0014 foi visto também sozinho, no RSP LLE:
+tela inteira. A medição nos consoles e esta prova são de antes da condição do PC em 0; com ela, o jogo corrigido
+tem as mesmas imagens e o mesmo som em 1500 quadros, nas duas arquiteturas, e os outros nove não foram repetidos.
+
+**Save states de antes:** noutros três jogos, o do core da imagem abre no novo com imagem, som e memória
+iguais, nas duas arquiteturas. **No jogo corrigido, não serve:** abre e para na primeira imagem. O defeito
+está no save. No core da imagem o jogo perde o som logo depois da abertura (de 2,2 MB de som em 1500 quadros,
+só 0,23 MB não são zero; com os patches, 1,84 MB), e nos eventos depois do save só resta o da tela: nem
+relógio, nem controle, nem som. O core da imagem ainda mostra imagens a partir dele, sem som. O save feito
+pelo core novo abre e segue. O salvamento do próprio jogo é outro arquivo e não passa por aqui.
+
+**Não provado:** nenhum jogo de teste monta a lista aos poucos. A escolha entre os dois caminhos só tem o
+teste de unidade (`tests/unit/test_parallel_n64_patches.py`), com listas feitas à mão.
+
+**Lição da prova:** comparar o core novo com o da imagem não acha um defeito que os dois têm. Em jogo
+novo, olhar também a imagem.
+
 ## PSP: `ppsspp-standalone`, patches 0004 a 0008 (tarefa 2.1)
 
 2026-12-28. Mesmo save state, clock fixo (R36S 1200/400 MHz, GA36 1200/408 MHz). A é o PPSSPP da imagem anterior; B tem os cinco patches. A porcentagem é da velocidade do PSP real.

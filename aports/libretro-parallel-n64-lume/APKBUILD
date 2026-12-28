@@ -49,6 +49,8 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/parallel-n64/archi
 	0010-glide64-do-not-set-again-the-gl-state-that-is-already-set.patch
 	0011-glide64-a-neon-hash-for-the-texture-cache-where-there-is-no-crc32.patch
 	0012-glide64-send-only-the-uniforms-that-changed.patch
+	0013-rsp-hle-a-whole-display-list-of-a-streaming-microcode-goes-to-the-renderer.patch
+	0014-glide64-keep-the-scissor-between-the-pieces-of-a-low-level-list.patch
 	"
 builddir="$srcdir/parallel-n64-$_commit"
 options="!check" # no tests for the libretro target
@@ -160,4 +162,6 @@ b64c43e1c8ca50e932db993199d632c534aa062968480fa2212fa2ab90bd6bc1373cf68be311fb59
 e7e2e23112c3b9e7fb8a7db3c59a55681ed2d8fc164853ce94308e68b2966779d28c8f5488f36a54526775111e9df3f4175d79886e2d048d3348cb8977eeaa12  0010-glide64-do-not-set-again-the-gl-state-that-is-already-set.patch
 8e9199ce97daf12b1338a40c92aa20d6f4ab2c2af84b7965b0e1c2dc17cc81a42e60977a15c9bc9ad7f5668e8d6ea5ee712733375c69f0531fa10eaf872b59d8  0011-glide64-a-neon-hash-for-the-texture-cache-where-there-is-no-crc32.patch
 b7605d5ca3f4c7a90104e1abf4508491b19bdce9a8be0cad8d507d56f30cbb674c91e036db4c1d5debe05f62b1b92faa2a52bee265549dd017845e4fd70088a6  0012-glide64-send-only-the-uniforms-that-changed.patch
+1e5715c170c29f411fa3a5a65b186a25e2bd7607c537138d48095906c510129e4d6b8ad48085802fb7a43d85220a89ea96cfa5ac2c5899154f2a12e6f6f89b92  0013-rsp-hle-a-whole-display-list-of-a-streaming-microcode-goes-to-the-renderer.patch
+950c5d8098978b70dcb7aa0619b8e0ea360dbe99a12edfa4b395c4a7e1f281cb58599fd1fb3a40da4fb1eefea3296b3c1d38bacc74a9e8d49f4275dcdb42ffb4  0014-glide64-keep-the-scissor-between-the-pieces-of-a-low-level-list.patch
 "

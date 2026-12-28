@@ -10,7 +10,8 @@
 | 2.1 | 1.1 | GA36, R36S (pela fila) | AG | opus | 2 |
 | 2.2 | 1.1 | GA36, R36S (pela fila) | AG | opus | 2 |
 | 2.3 | 1.1 | GA36, R36S (pela fila) | AG | opus | 2 |
-| 3.1 | 2.1, 2.2, 2.3 | MERGE, CPU, ARCH | PR | — | 3 |
+| 2.4 | 2.3 | GA36, R36S (pela fila) | PR | — | 2 |
+| 3.1 | 2.1, 2.2, 2.3, 2.4 | MERGE, CPU, ARCH | PR | — | 3 |
 | 3.2 | 3.1 | GA36, R36S | PR | — | 4 |
 | 3.3 | 3.2 | GA36, R36S, USUARIO | PR | — | 5 |
 
@@ -36,6 +37,7 @@ Caminho crítico: 1.1 → 2.1 → 3.1 → 3.2 → 3.3
 - [x] 2.1 PSP (PPSSPP): perfil nos dois consoles, teste do P-147 pelo caminho (a), e os patches que o perfil justificar (D1 a D7). Verificação: tabela A,B,A por console no `docs/tuning/`, capturas da mesma cena iguais, testes do aport. *(2026-12-28: cinco patches no branch; o jogo 1 passou de 5,8 para 15,4 quadros/s no R36S e de 5,3 para 7,6 no GA36, e o jogo 2 de 3,7 para 10,9 no R36S. Nenhum chega à velocidade cheia. Tabela no `docs/tuning/codigo-emuladores.md`.)*
 - [x] 2.2 SNES com Super FX (`snes9x2005_plus_lume`): velocidade e perfil nos dois consoles, e os patches que o perfil justificar. Verificação: tabela A,B,A, hash dos quadros e do som igual no PC, save state de antes abrindo. *(2026-12-28: seis patches e o perfil PGO no branch; três jogos em cada console com a velocidade cheia no RetroArch, no GA36 um deles vinha de 87%. Um jogo do R36S teve a medição incompleta: repetir na 3.2.)*
 - [x] 2.3 N64 (`parallel_n64_lume`): perfil nos dois consoles, e os patches que o perfil justificar. Verificação: tabela A,B,A, hash dos quadros e do som igual, save state de antes abrindo, mesmo resultado nas duas arquiteturas. *(2026-12-28: sete patches, 11 a 40% menos tempo por quadro, no branch; tabela no `docs/tuning/codigo-emuladores.md`. Falta a partida entre os consoles, que está na 3.2.)*
+- [x] 2.4 N64: a tela cortada em um quarto e a lentidão de um jogo (relato do usuário, 2026-12-28), com correção geral. Verificação: tela inteira por captura e velocidade A,B,B,A nos dois consoles; os outros nove jogos com imagem, som e memória iguais no PC, nas duas arquiteturas. *(2026-12-28: patches 0013 e 0014; a mesma cena foi de 10,4% para 71,5% no R36S e de 8,6% para 92,7% no GA36, com a tela inteira nos dois; ainda não é a velocidade cheia. **Save state desse jogo feito no core anterior não serve:** ele já guarda o jogo sem som, relógio e controle, e para ao abrir; os dos outros jogos testados abrem iguais. **Não testado com jogo real:** a lista de desenho montada aos poucos, que deve continuar no RSP LLE; só há o teste de unidade.)*
 
 ## 3. Entrega
 

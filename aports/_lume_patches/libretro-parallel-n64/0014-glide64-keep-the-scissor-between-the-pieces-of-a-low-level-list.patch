@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 18:46:06 -0300
+Subject: [PATCH] glide64: keep the scissor between the pieces of a low-level
+ list
+
+The LLE RSP sends the RDP commands of one picture in many pieces. Each piece
+set the scissor to the area of the VI again, which in an interlaced mode is not
+that of the picture: a game at 640x480 showed only its upper left quarter. The
+scissor is state of the RDP: it now holds until the game sets another.
+
+Origin: written for Lume.
+How to check after an upgrade: without the patch before this one, the opening
+of a 640x480 interlaced game on the LLE RSP fills the screen.
+---
+ .../src/Glide64/glide64_rdp.c                  | 18 +++++++++++++++++-
+ 1 file changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c b/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c
+index 13bd7fb..3163326 100644
+--- a/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c
++++ b/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c
+@@ -2108,6 +2108,15 @@ static void rdphalf_cont(uint32_t w0, uint32_t w1)
+ 
+ static void glide64ProcessRDPList_restorestate(void)
+ {
++   /* The LLE RSP sends the commands of one picture in many pieces: the
++    * scissor is state of the RDP and holds from one to the next, while
++    * ChangeSize sets it to the area of the VI. */
++   const int scissor_set          = rdp.scissor_set;
++   const int32_t clip_xh          = g_gdp.__clip.xh;
++   const int32_t clip_yh          = g_gdp.__clip.yh;
++   const int32_t clip_xl          = g_gdp.__clip.xl;
++   const int32_t clip_yl          = g_gdp.__clip.yl;
++
+    no_dlist                       = false;
+    update_screen_count            = 0;
+    ChangeSize();
+@@ -2140,7 +2149,14 @@ static void glide64ProcessRDPList_restorestate(void)
+    if (rdp.vi_org_reg != *gfx_info.VI_ORIGIN_REG)		
+       rdp.tlut_mode                     = 0; /* is it correct? */
+ 
+-   rdp.scissor_set      = false;
++   rdp.scissor_set      = scissor_set;
++   if (scissor_set)
++   {
++      g_gdp.__clip.xh   = clip_xh;
++      g_gdp.__clip.yh   = clip_yh;
++      g_gdp.__clip.xl   = clip_xl;
++      g_gdp.__clip.yl   = clip_yl;
++   }
+    gSP.DMAOffsets.tex_offset  = 0;
+    gSP.DMAOffsets.tex_count   = 0;
+    cpu_fb_write         = false;
