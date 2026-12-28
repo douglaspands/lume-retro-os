@@ -267,7 +267,9 @@ def test_lume_patches_go_to_the_lume_builds_only():
                                       "0007-gfx-lines-of-the-screen-four-pixels-at-a-time.patch",
                                       "0008-apu-no-work-for-silent-voices.patch",
                                       # emulator-code-tuning 6.1
-                                      "0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch"]
+                                      "0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch",
+                                      # emulator-code-tuning 6.7
+                                      "0010-libretro-the-hdma-in-progress-in-the-save-state.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
     assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-snes9x2005-plus").read_text()
 
@@ -336,6 +338,24 @@ def test_snes9x2005_timing_patch_text():
     assert "   CPU.IRQCycleCount = 2;" in added
     # general, for every game: no name and no ROM id in the code
     assert not [ln for ln in added if "match_na" in ln or "match_id" in ln or "ROMName" in ln]
+    head = text.split("\n---\n")[0]
+    assert "Measured" in head and "After an upgrade:" in head
+
+
+def test_snes9x2005_hdma_state_patch_text():
+    # emulator-code-tuning 6.7: a loaded game goes on as the one that kept running
+    text = (cl.LUME_PATCH_DIR / "libretro-snes9x2005-plus" /
+            "0010-libretro-the-hdma-in-progress-in-the-save-state.patch").read_text()
+    added = [ln[1:] for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    removed = [ln for ln in text.splitlines() if ln.startswith("-") and not ln.startswith("---")]
+    assert not removed
+    assert '#define LUME_HDMA_MAGIC     "LUMEHDMA"' in added
+    # in a block that was always zero: the size of the state is the same on every build
+    assert '_Static_assert(sizeof(lume_w_hdma) == 28, "lume_w_hdma layout");' in added
+    assert "   lume_save_hdma(w->Map);" in added
+    assert "   lume_load_hdma(lume_layout ? lume_sa1.Map : NULL);" in added
+    # a state made before the patch still has the channels of the game
+    assert "      IPPU.HDMA = CPU.V_Counter <= PPU.ScreenHeight ? Memory.FillRAM [0x420c] : 0;" in added
     head = text.split("\n---\n")[0]
     assert "Measured" in head and "After an upgrade:" in head
 

@@ -77,6 +77,24 @@ Vezes em que a linha da borda mudou por um quadro só, no jogo relatado, em 7200
 - **Som do relato:** no PC, o core e o Snes9x atual têm o mesmo nível e o mesmo espectro no jogo relatado, e nada satura. A causa não foi encontrada; falta medir no console.
 - **Perfil PGO:** treinado sem este patch. A função do HDMA perde o perfil; a parte dela no tempo do quadro é pequena.
 
+### Save state no meio da imagem: patch 0010 (tarefa 6.7)
+
+2026-12-28, no PC. O quadro do core termina quando a imagem acaba, e também quando o jogo apaga a tela no meio dela, o que vários jogos Super FX fazem. O save state não levava os canais de HDMA ligados nesse momento, e a carga os zerava: o resto da imagem saía sem HDMA, a CPU gastava outro tempo, e o jogo carregado seguia outro caminho. Isso importa numa partida entre dois consoles, em que um carrega o estado do outro.
+
+Cargas com imagem ou estado diferente do jogo que não carregou, em 40 quadros:
+
+| Jogos | Antes | Patch 0010 |
+|---|---|---|
+| Super FX 1 a 6 | 0, 30, 2, 13, 0 e 24 de 53 | 0 em todos |
+| 15 jogos (comuns, DSP-4, Cx4, S-DD1, OBC1, ST010 e SA-1) | 0 | 0 |
+| DSP-1 e DSP-2 | 4 e 11 de 53 | 4 e 11: outra causa, tarefa 6.8 |
+
+- **Jogo sem carga nenhuma:** imagem e som iguais nos 23 jogos, 3000 quadros.
+- **Tamanho do estado:** o mesmo, 564544 bytes. O dado novo fica num bloco que era sempre zero.
+- **Estados de antes:** todos abrem (18 por jogo). Neles, os canais vêm do registrador do jogo: certo na maioria dos casos, aproximado se um canal já tinha acabado naquela imagem.
+- **Arquiteturas:** os estados de x86_64, aarch64 e armv7 saem iguais, byte a byte (3 jogos).
+- **Aberto:** o som dos quadros seguintes a uma carga difere em quase todas as cargas, com e sem o patch. O estado do jogo não muda por isso.
+
 ## N64: `parallel_n64_lume`, patches 0006 a 0012 (tarefa 2.3)
 
 2026-12-28. Tempo da thread de emulação por quadro, nos quadros 1500 a 3000, sem o perfilador. A é o core de antes; B é o core com os sete patches.
