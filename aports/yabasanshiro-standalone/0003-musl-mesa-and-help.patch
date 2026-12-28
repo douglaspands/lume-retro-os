@@ -1,0 +1,66 @@
+Build on musl, run on Mesa, answer --help.
+
+- musl has no execinfo.h: drop the backtrace printed for a broken input configuration.
+- Do not point SDL at libEGL.so and libGLESv2.so, the names of the vendor Mali driver: with Mesa
+  the versioned names SDL uses by default are the right ones.
+- --help prints the usage, like -h, and the usage names every disc format it opens.
+
+diff --git a/yabause/src/retro_arena/InputManager.cpp b/yabause/src/retro_arena/InputManager.cpp
+index 3edde4b..4431a08 100644
+--- a/yabause/src/retro_arena/InputManager.cpp
++++ b/yabause/src/retro_arena/InputManager.cpp
+@@ -29,7 +29,6 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA
+ #include <iostream>
+ 
+ #include <stdio.h>
+-#include <execinfo.h>
+ #include <signal.h>
+ #include <stdlib.h>
+ #include <unistd.h>
+@@ -352,15 +351,6 @@ int mapKeys( const json & configs ){
+         size = backtrace(array, 10);
+         backtrace_symbols_fd(array, size, STDERR_FILENO);
+ */
+-        void *trace_elems[20];
+-        int trace_elem_count(backtrace(trace_elems, 20));
+-        char **stack_syms(backtrace_symbols(trace_elems, trace_elem_count));
+-        for(int i=0 ; i != trace_elem_count; ++i)
+-        {
+-            cout << stack_syms[i] << "\n";
+-        }
+-        free(stack_syms);
+-
+         return -1;
+   }
+ 
+diff --git a/yabause/src/retro_arena/main.cpp b/yabause/src/retro_arena/main.cpp
+index 8830708..d7528e8 100644
+--- a/yabause/src/retro_arena/main.cpp
++++ b/yabause/src/retro_arena/main.cpp
+@@ -471,13 +471,6 @@ int yabauseinit()
+ 
+ int main(int argc, char** argv)
+ {
+-  /* Let SDL load the Mali EGL/GLES libraries. libEGL.so.1 is the Mesa build on
+-     this platform; mixing it with Mali GLES makes the graphics init fail
+-     without an error message. overwrite=0 keeps an externally set value.
+-     Must come before SDL_Init(). */
+-  setenv("SDL_VIDEO_EGL_DRIVER", "libEGL.so",    0);
+-  setenv("SDL_VIDEO_GL_DRIVER",  "libGLESv2.so", 0);
+-
+   inputmng = InputManager::getInstance();
+   
+   //printf("\033[2J");
+@@ -498,10 +491,10 @@ int main(int argc, char** argv)
+   std::vector<std::string> all_args;
+   if (argc > 1) {
+     all_args.assign(argv + 1, argv + argc);
+-    if( all_args[0] == "-h" || all_args[0] == "--h" ){
++    if( all_args[0] == "-h" || all_args[0] == "--h" || all_args[0] == "--help" ){
+       printf("Usage:\n");
+       printf("  -b STRING  --bios STRING                 bios file\n");
+-      printf("  -i STRING  --iso STRING                  iso/cue file\n");
++      printf("  -i STRING  --iso STRING                  chd/cue/iso/ccd/m3u file\n");
+       printf("  -r NUMBER  --resolution_mode NUMBER      0 .. Native, 1 .. 4x, 2 .. 2x, 3 .. Original\n");
+       printf("  -rr NUMBER  --rotate_resolution_mode NUMBER      0 .. Original, 1 .. 2x, 2 .. 720p, 3 .. 1080p, 4 .. Native\n");
+       printf("  -a         --keep_aspect_rate\n");

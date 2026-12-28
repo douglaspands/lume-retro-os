@@ -225,3 +225,55 @@ sendo medidos.
   subpasta que começa com ponto, que o indexador não lê. A 3.3 e a 3.4 precisam abrir o `.m3u` com
   esses caminhos relativos.
 - **BIOS:** o catálogo vai sem nenhuma (`bios: []`); o nome do arquivo e o aviso ficam para a 3.2.
+
+## Achados da 1.1
+
+Pacote `aports/yabasanshiro-standalone` (commit `381d4ad9`), programa `/usr/bin/yabasanshiro`. O que segue vem
+do código e dos testes no PC (`tests/saturn/`); nada aqui é velocidade de console.
+
+**Peça trocada (D11):** a `libchdr` de 2019 que o projeto baixa não lê zstd. Entrou a `rtissera/libchdr` 0.3.0
+(commit `93d8c239`, BSD-3-Clause), que lê `cdzs` e `cdfl`. Nenhum outro código de fora foi trazido.
+
+**Dynarec:** o recompilador aarch64 dos dois SH-2 vem ligado. `SATURN_SH2=interpreter` troca pelo
+interpretador, só para comparar. Quando o quadro é o mesmo, as imagens dos dois são iguais (diferença de até
+cerca de 1% dos pontos em poucas amostras de tela animada), e o som é o mesmo.
+
+| Thread | O que faz | De fábrica |
+|---|---|---|
+| principal (`yabasanshiro`) | SH-2 mestre e escravo (um depois do outro), SCU e o DSP dele, SMPC, bloco de CD, leitura e descompressão do `.chd` | ligada |
+| `saturn-sound` | SCSP e o 68000, no tempo real | ligada, núcleo 3 |
+| `saturn-video` | VDP1 e VDP2 por GLES | ligada, núcleo 1 |
+| `saturn-rbg0` | fundo com rotação pela CPU | desligada: a rotação vai para a GPU (compute shader) |
+
+`SATURN_THREADS=0` faz tudo na thread principal, e a imagem é a mesma. A quantidade de quadros mostrados por
+segundo muda, e com ela a fase da animação em que cada quadro sai.
+
+**O que ainda é em série, na ordem proposta** (só depois do perfil no console, D9):
+1. Leitura e descompressão do `.chd` numa thread que lê adiante. O ponto existe e está vazio
+   (`ISOCDReadAheadFAD`, em `cdbase.c`), o cache atual é de um bloco só, e o estado do jogo não muda. Código
+   nosso sobre a mesma `libchdr`; risco baixo.
+2. DSP do SCU em thread própria, só nos jogos que o usam. Precisa de sincronia no início, no fim e no DMA;
+   risco médio.
+3. SH-2 escravo em thread própria. É o maior ganho possível e o maior risco: os dois dividem a memória e os
+   jogos contam com a ordem. Não foi achada uma peça pronta e conferida para trazer.
+
+**Corrigido por nós** (patches 0003, 0005 e 0006):
+- O programa não abria no Mesa: procurava `GL_ARM_shader_framebuffer_fetch` por pedaço do nome e achava a
+  extensão `..._depth_stencil`. Agora compara o nome inteiro e usa a variante `EXT`; sem nenhuma das duas, lê o
+  quadro como textura, com a mesma imagem (`SATURN_FBFETCH=0` força esse caminho).
+- Disco que falta ou não abre deixava a tela preta. Agora o programa sai com código 1 e diz o motivo em
+  inglês no stderr. Um bloco estragado vira erro de leitura; antes vinham os dados do bloco anterior.
+
+**Medição:** com `LUME_SATURN_STATS=1`, uma linha por segundo no stderr:
+`LUME-SATURN-STATS fps= std= vdp1= skip= under=`. `under` soma as faltas de som desde o início.
+
+**Para a 1.3 medir:** a versão de GLES e as extensões do `panfrost`, `under` com a placa de som real, o tempo
+de cada thread, `SATURN_THREADS=0` contra o padrão e `SATURN_FBFETCH=0` contra o padrão. O programa precisa de
+`HOME` gravável (`$HOME/.yabasanshiro/`: a memória de backup tem 8 MB). LTO fica para a 5.1.
+
+**Risco a olhar primeiro na 1.3:** o som. O SCSP é calculado amostra por amostra, em tempo real, e gasta
+entre 13% e 18% de um núcleo do PC; um Cortex-A35 é várias vezes mais lento e pode ficar sem folga. Se `under`
+subir com `fps` em 60, o gargalo é a `saturn-sound`, e não o SH-2 nem a GPU.
+
+**O que o PC não prova:** a velocidade no console, o `panfrost` e a placa de som. As corridas longas usam uma
+versão x86_64 com o interpretador e não valem para o recompilador ARM, que foi testado sob a QEMU.

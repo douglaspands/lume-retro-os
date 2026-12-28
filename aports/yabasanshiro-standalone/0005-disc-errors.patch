@@ -1,0 +1,162 @@
+Say what is wrong with a disc, and never return the wrong sectors.
+
+The error messages of the emulator were thrown away, and a disc that does not open or does not boot
+left a black screen on. The messages go to stderr now and the program ends with code 1. A .chd that does not open, has no CD tracks or whose first
+sectors are damaged is refused with the reason. A hunk that cannot be read is a read error of the
+drive (reported up to 20 times); its error was ignored and the sectors of the hunk before it were
+returned in its place.
+
+diff --git a/yabause/src/cdbase.c b/yabause/src/cdbase.c
+index d67e9d0..9c36e54 100644
+--- a/yabause/src/cdbase.c
++++ b/yabause/src/cdbase.c
+@@ -1769,6 +1769,40 @@ typedef struct ChdInfo_ {
+ 
+ ChdInfo * pChdInfo = NULL;
+ 
++/* A failed LoadCHD leaves nothing behind. */
++static int CloseCHD(const char *what, const char *detail) {
++  char text[512];
++  if (what != NULL) {
++    snprintf(text, sizeof(text), "Cannot open the disc image: %s (%s)", what, detail);
++    YabSetError(YAB_ERR_OTHER, text);
++  }
++  if (pChdInfo != NULL) {
++    if (pChdInfo->chd != NULL) chd_close(pChdInfo->chd);
++    free(pChdInfo->hunk_buffer);
++    free(pChdInfo);
++    pChdInfo = NULL;
++  }
++  return -1;
++}
++
++/* Reads one hunk into the buffer. After a failure the buffer holds no hunk, so that the
++   sectors of another place of the disc are never returned for this one. */
++static int ReadHunkCHD(int hunkid) {
++  static int reported = 0;
++  chd_error error = chd_read(pChdInfo->chd, hunkid, pChdInfo->hunk_buffer);
++  if (error == CHDERR_NONE) {
++    pChdInfo->current_hunk_id = hunkid;
++    return 1;
++  }
++  pChdInfo->current_hunk_id = -1;
++  if (reported < 20) {
++    reported++;
++    fprintf(stderr, "yabasanshiro: damaged disc image: hunk %d cannot be read (%s)\n", hunkid,
++            chd_error_string(error));
++  }
++  return 0;
++}
++
+ int checkCHD(const char *filename ) {
+ 
+   chd_file *chd;
+@@ -1798,13 +1832,8 @@ static int LoadCHD(const char *chd_filename, FILE *iso_file)
+   u32 resulttag;
+   u8 resultflags;
+ 
+-  if (pChdInfo != NULL) {
+-    /* On a disc change, also close the previous CHD and free its hunk buffer. */
+-    if (pChdInfo->chd != NULL) chd_close(pChdInfo->chd);
+-    free(pChdInfo->hunk_buffer);
+-    free(pChdInfo);
+-    pChdInfo = NULL;
+-  }
++  /* On a disc change, also close the previous CHD and free its hunk buffer. */
++  CloseCHD(NULL, NULL);
+ 
+   pChdInfo = malloc(sizeof(ChdInfo));
+   memset(pChdInfo, 0, sizeof(ChdInfo));
+@@ -1818,14 +1847,16 @@ static int LoadCHD(const char *chd_filename, FILE *iso_file)
+ 
+   chd_error error = chd_open(chd_filename, CHD_OPEN_READ, NULL, &pChdInfo->chd);
+   if (error != CHDERR_NONE) {
+-    return -1;
++    pChdInfo->chd = NULL;
++    free(buf);
++    return CloseCHD(chd_error_string(error), chd_filename);
+   }
+ 
+   pChdInfo->header = chd_get_header(pChdInfo->chd);
+ 
+   trk[num_tracks].fad_start = frame + pregap + 150;
+   
+-  while ( chd_get_metadata(pChdInfo->chd, 0, num_tracks, buf, meta_outlen, &resultlen, &resulttag, &resultflags) == CHDERR_NONE )  {
++  while ( num_tracks < CD_MAX_TRACKS && chd_get_metadata(pChdInfo->chd, 0, num_tracks, buf, meta_outlen, &resultlen, &resulttag, &resultflags) == CHDERR_NONE )  {
+ 
+     LOG("track info %s", buf);
+     switch (resulttag) {
+@@ -1935,6 +1966,8 @@ static int LoadCHD(const char *chd_filename, FILE *iso_file)
+     //trk[num_tracks].fad_start = frame;
+   }
+   free(buf);
++  if (num_tracks == 0 || pChdInfo->header->hunkbytes < CD_FRAME_SIZE)
++    return CloseCHD("no CD tracks in it", chd_filename);
+ 
+   trk[num_tracks].file_offset = 0;
+   trk[num_tracks].fad_start = 0xFFFFFFFF;
+@@ -2001,8 +2034,12 @@ static int LoadCHD(const char *chd_filename, FILE *iso_file)
+   memcpy(disc.session[0].track, trk, num_tracks * sizeof(track_info_struct));
+ 
+   pChdInfo->hunk_buffer = malloc(pChdInfo->header->hunkbytes);
+-  chd_read(pChdInfo->chd, 0, pChdInfo->hunk_buffer);
+-  pChdInfo->current_hunk_id = 0;
++  if (!ReadHunkCHD(0)) {
++    free(disc.session[0].track);
++    free(disc.session);
++    disc.session = NULL;
++    return CloseCHD("its first sectors are damaged", chd_filename);
++  }
+ 
+   return 0;
+ }
+@@ -2050,8 +2087,7 @@ static int ISOCDReadSectorFADFromCHD(u32 FAD, void *buffer) {
+   int hunk_offset =  (chdlba*CD_FRAME_SIZE) % pChdInfo->header->hunkbytes;
+ 
+   if (pChdInfo->current_hunk_id != hunkid) {
+-    chd_read(pChdInfo->chd, hunkid, pChdInfo->hunk_buffer);
+-    pChdInfo->current_hunk_id = hunkid;
++    if (!ReadHunkCHD(hunkid)) return 0;
+   }
+ 
+   if (track->ctl_addr == 0x01) {
+diff --git a/yabause/src/retro_arena/main.cpp b/yabause/src/retro_arena/main.cpp
+index f17599b..3036f2d 100644
+--- a/yabause/src/retro_arena/main.cpp
++++ b/yabause/src/retro_arena/main.cpp
+@@ -225,7 +225,8 @@ void DrawDebugInfo()
+ 
+ void YuiErrorMsg(const char *string)
+ {
+-  LOG("%s",string);
++  /* the only report of a missing or damaged disc or BIOS */
++  fprintf(stderr, "yabasanshiro: %s\n", string);
+ }
+ 
+ void YuiSwapBuffers(void)
+@@ -449,7 +450,12 @@ int yabauseinit()
+     if (sp < 0 || sp > 5) sp = 0;
+     SmpcSetSystemLanguage(sp);
+   }
+-  if( res == -1) {
++  if( res != 0 ) {
++    return -1;
++  }
++  /* YabauseInit puts an empty drive in the place of a disc that does not open; on the
++     console that is a black screen with no way to know why. */
++  if( cdpath[0] != 0 && Cs2Area->cdi->id != CDCORE_ISO ) {
+     return -1;
+   }
+   if (getenv("LUME_SATURN_STATS"))
+@@ -684,8 +690,9 @@ int main(int argc, char** argv)
+   menu->setCurrentGamePath(cdpath);
+ 
+   if( yabauseinit() == -1 ) {
+-      printf("Fail to yabauseinit Bye! (%s)", SDL_GetError() );
+-      return -1;
++      fprintf(stderr, "yabasanshiro: the game cannot start\n");
++      fflush(NULL);
++      _exit(1);   /* the sound and video threads may be running */
+   }
+ 
+ #ifdef HAVE_RETROACHIEVEMENTS

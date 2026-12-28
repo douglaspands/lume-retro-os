@@ -64,7 +64,7 @@ Janelas de aparelho:
 
 ## 1. Prova no R36S
 
-- [ ] 1.1 Aport `aports/yabasanshiro-standalone/` (D2): commit fixo, build sem rede, RetroAchievements fora, licença, só aarch64. Verificação: os testes de forma dos aports passam, o pacote compila num container sem rede, as flags do Cortex-A35 chegam ao compilador e o programa responde ao `--help` sob a QEMU. Pela D11: abre `.chd`, o dynarec vem ligado, e fica escrito no design que threads o programa usa (som, vídeo, outras) e o que falta.
+- [x] 1.1 Aport `aports/yabasanshiro-standalone/` (D2): commit fixo, build sem rede, RetroAchievements fora, licença, só aarch64. Verificação: os testes de forma dos aports passam, o pacote compila num container sem rede, as flags do Cortex-A35 chegam ao compilador e o programa responde ao `--help` sob a QEMU. Pela D11: abre `.chd`, o dynarec vem ligado, e fica escrito no design que threads o programa usa (som, vídeo, outras) e o que falta. **Feita em 2026-12-28, só no PC:** o pacote aarch64 chega ao jogo sob a QEMU com o dynarec ligado, imagem igual à do interpretador e som certo; threads e o que falta em "Achados da 1.1". Nada medido no console.
 - [x] 1.2 Plano de medição dos jogos-alvo em `tests/device/tuning/` (D10): velocidade, quadros mostrados, falhas de som, clocks e temperatura, com jogos por número. Verificação: testes de unidade do leitor da medição com saídas de exemplo, e nenhum nome de jogo nem caminho nos arquivos.
 - [ ] 1.3 Prova (D1): instalar num build de experimento e medir os jogos-alvo sem integração, com a GPU a 480 e a 520 MHz e com `chd` e `bin/cue`. Verificação: tabela em `docs/tuning/r36s.md` com a versão de GLES do console, a imagem conferida por foto em cada jogo e a decisão da porta escrita.
 
