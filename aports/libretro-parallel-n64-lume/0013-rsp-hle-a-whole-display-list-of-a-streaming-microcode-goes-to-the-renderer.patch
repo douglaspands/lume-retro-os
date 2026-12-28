@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 18:46:05 -0300
+Subject: [PATCH] rsp-hle: a whole display list of a streaming microcode goes
+ to the renderer
+
+A microcode is told by a sum of its bytes, and the sum taken for a streaming
+task (a list the CPU extends while the RSP walks it) is also that of a game
+whose list is whole when the task starts. Only angrylion serves the streaming
+tasks: with the other renderers every task of such a game ran on the LLE RSP,
+many times slower, and the game itself ran at twice its pace.
+
+The list is now walked first, commands only. If every branch of it ends, the
+renderer takes it like any other F3DEX2 list. A list still being built has the
+live tail, a branch to its own address, and goes to the LLE RSP as before.
+
+Origin: written for Lume.
+How to check after an upgrade: a game with this microcode shows 30 pictures a
+second in its opening, and HleForwardTask is not called for its graphics.
+---
+ mupen64plus-rsp-hle/src/hle.c | 57 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 57 insertions(+)
+
+diff --git a/mupen64plus-rsp-hle/src/hle.c b/mupen64plus-rsp-hle/src/hle.c
+index 7efcbd8..2a3ac19 100644
+--- a/mupen64plus-rsp-hle/src/hle.c
++++ b/mupen64plus-rsp-hle/src/hle.c
+@@ -491,6 +491,54 @@ static void rs_gfx_task(struct hle_t* hle)
+      * core re-dispatches the task after the CPU has run */
+ }
+ 
++/* Whether the display list of an F3DEX2 task is whole in RDRAM: every branch
++ * of it ends. The microcode of the streaming tasks also runs plain ones,
++ * whose list is complete when the task starts; only a list the CPU still
++ * extends has the live tail, a G_DL branch to its own address. */
++static bool f3dex2_dlist_is_complete(struct hle_t* hle)
++{
++    uint32_t segment[16] = { 0 };
++    uint32_t stack[18];
++    unsigned int depth = 0;
++    unsigned int left = 0x100000;   /* as many commands as 8 MB hold */
++    uint32_t pc = *dmem_u32(hle, TASK_DATA_PTR) & 0xffffff;
++
++    while (left-- != 0) {
++        uint32_t at = pc & 0x7ffff8;
++        uint32_t w0 = *dram_u32(hle, at);
++        uint32_t w1 = *dram_u32(hle, at + 4);
++
++        pc = at + 8;
++        switch (w0 >> 24) {
++        case 0xdb:  /* G_MOVEWORD: G_MW_SEGMENT */
++            if (((w0 >> 16) & 0xff) == 6)
++                segment[(w0 >> 2) & 0xf] = w1 & 0xffffff;
++            break;
++        case 0xdd:  /* G_LOAD_UCODE: another microcode's commands follow */
++            return false;
++        case 0xde: {    /* G_DL */
++            uint32_t to = (segment[(w1 >> 24) & 0xf] + (w1 & 0xffffff)) & 0x7ffff8;
++
++            if (to == at)
++                return false;   /* the live tail */
++            if (((w0 >> 16) & 0xff) == 0) {
++                if (depth == sizeof(stack) / sizeof(stack[0]))
++                    return false;
++                stack[depth++] = pc;
++            }
++            pc = to;
++            break;
++        }
++        case 0xdf:  /* G_ENDDL */
++            if (depth == 0)
++                return true;
++            pc = stack[--depth];
++            break;
++        }
++    }
++    return false;
++}
++
+ static void streaming_gfx_task(struct hle_t* hle)
+ {
+     int resume;
+@@ -517,6 +565,15 @@ static void streaming_gfx_task(struct hle_t* hle)
+         /* renderer can't service it (not initialised, bad task):
+          * run the task on the LLE fallback instead */
+         l_streaming_gfx_running = 0;
++        /* a whole list needs no streaming: the renderer walks it at once,
++         * many times faster than the LLE RSP. Only when the task starts
++         * (the CPU sets the PC to 0): one the LLE RSP handed back half way
++         * goes on there, even if its list has been completed since. */
++        if (hle->hle_gfx && !resume && (*hle->sp_pc & 0xfff) == 0
++                && f3dex2_dlist_is_complete(hle)) {
++            send_dlist_to_gfx_plugin(hle);
++            return;
++        }
+         forward_gfx_task_to_lle(hle);
+         return;
+     }

@@ -1,10 +1,11 @@
 /* framecost: the CPU cost of a fixed range of frames of a running RetroArch, and (with -p) where
  * the program counter was, on the console itself.
  *
- *   framecost <pid> <first frame> <last frame> <timeout s> [-p <hz>] [-e <raw event>] [-c]
+ *   framecost <pid> <first frame> <last frame> <timeout s> [-l <frame>] [-p <hz>] [-e <raw event>] [-c]
  *
  * RetroArch says its frame number on UDP 55355 (GET_STATUS ... ,frames=<n>). From the first poll at
  * or after <first> to the first one at or after <last>:
+ *   LOADED <n>                      (-l: LOAD_STATE of the current slot was asked at frame <n>)
  *   FRAMES <n1> <n2> WALL <s>
  *   THREAD <tid> <cpu ns> <name>
  *   COUNT <name> <value>            (-c: hardware counters of the main thread)
@@ -52,6 +53,12 @@ static long frames(void) {
   b[n] = 0;
   for (char *q = b; (q = strstr(q, ",frames=")); q += 8) f = atol(q + 8);
   return f;
+}
+
+static void load_state(void) {
+  struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(55355) };
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  sendto(sock, "LOAD_STATE", 10, 0, (void *)&a, sizeof a);
 }
 
 static int clk[MAXT];
@@ -137,16 +144,21 @@ static const struct { const char *name; uint32_t type; uint64_t config; } ev[] =
 
 int main(int argc, char **argv) {
   if (argc < 5) return 2;
-  int pid = atoi(argv[1]), hz = 0, count = 0, raw = 0; long f1 = atol(argv[2]), f2 = atol(argv[3]);
+  int pid = atoi(argv[1]), hz = 0, count = 0, raw = 0; long f1 = atol(argv[2]), f2 = atol(argv[3]), load = -1;
   double limit = now() + atof(argv[4]);
   for (int i = 5; i < argc; i++) {
-    if (!strcmp(argv[i], "-p") && i + 1 < argc) hz = atoi(argv[++i]);
+    if (!strcmp(argv[i], "-l") && i + 1 < argc) load = atol(argv[++i]);
+    else if (!strcmp(argv[i], "-p") && i + 1 < argc) hz = atoi(argv[++i]);
     else if (!strcmp(argv[i], "-e") && i + 1 < argc) raw = strtol(argv[++i], NULL, 0);
     else if (!strcmp(argv[i], "-c")) count = 1;
   }
   sock = socket(AF_INET, SOCK_DGRAM, 0);
   hist = calloc(HN, sizeof *hist);
   long n1;
+  if (load >= 0) {
+    while ((n1 = frames()) < load) { if (now() > limit) { puts("ERROR timeout before the load"); return 1; } usleep(4000); }
+    load_state(); printf("LOADED %ld\n", n1);
+  }
   while ((n1 = frames()) < f1) { if (now() > limit) { puts("ERROR timeout before the first frame"); return 1; } usleep(4000); }
   char p[96];
   snprintf(p, sizeof p, "/proc/%d/task", pid);

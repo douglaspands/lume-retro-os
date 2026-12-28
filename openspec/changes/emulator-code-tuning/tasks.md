@@ -10,7 +10,8 @@
 | 2.1 | 1.1 | GA36, R36S (pela fila) | AG | opus | 2 |
 | 2.2 | 1.1 | GA36, R36S (pela fila) | AG | opus | 2 |
 | 2.3 | 1.1 | GA36, R36S (pela fila) | AG | opus | 2 |
-| 3.1 | 2.1, 2.2, 2.3 | MERGE, CPU, ARCH | PR | — | 3 |
+| 2.8 | 2.3 | GA36, R36S (pela fila) | PR | — | 2 |
+| 3.1 | 2.1, 2.2, 2.3, 2.8 | MERGE, CPU, ARCH | PR | — | 3 |
 | 3.2 | 3.1 | GA36, R36S | PR | — | 4 |
 | 3.3 | 3.2 | GA36, R36S, USUARIO | PR | — | 5 |
 | 6.1 | 2.2 | — | PR (sessão SNES) | — | 3 |
@@ -48,6 +49,7 @@ Caminho crítico: 1.1 → 2.1 → 3.1 → 3.2 → 3.3
 - [ ] 2.5 PSP, saltos e comparações do recompilador ARM (0012 e 0013), no branch `wt/psp-arm-jit`. Verificação: ganho em duas rodadas por lado nos dois consoles, imagem e som iguais em ARM. *(2026-12-28: cerca de 2% menos CPU por quadro no mundo aberto do R36S, ruído no futebol. Segunda medição no R36S com o mesmo ganho; no GA36, nenhum ganho e nenhuma piora; imagem e som iguais em ARM. A coordenadora aceitou a entrada; falta a conferência do usuário no aparelho.)*
 - [ ] 2.6 PSP fecha sozinho com `sig11`, 3 a 5 s depois de abrir. **Causa desconhecida.** *(2026-12-28: 5 em 67 aberturas no R36S e 1 em 39 no GA36, com e sem save state, a primeira já antes desta rodada. Depois, 0 em 54 no R36S, 0 em 31 no GA36 com o binário de diagnóstico e 0 em 40 no PC. Entre os dois períodos do R36S mudaram a imagem e a forma de fechar o jogo nos testes, de `killall` para Fn+Start; não está provado que um deles explique. O binário de diagnóstico, que escreve no log onde morreu, está em `cache/psp-sig11/` do checkout principal.)*
 - [ ] 2.7 PSP, memória pedida antes e gravação simples dos vértices (0014 e 0011). Verificação: 30 quadros/s no mundo aberto do R36S, andando, sem piora nos outros jogos, imagem e som iguais no PC e em ARM. *(2026-12-28: 28,8 para 30,1 quadros/s no R36S; dois outros jogos iguais; GA36 sem ganho e sem piora; imagem e som iguais. A procura de texturas foi testada e saiu, sem ganho. Falta o usuário jogar no aparelho.)*
+- [x] 2.8 N64: a tela cortada em um quarto e a lentidão de um jogo (relato do usuário, 2026-12-28), com correção geral. Verificação: tela inteira por captura e velocidade A,B,B,A nos dois consoles; os outros nove jogos com imagem, som e memória iguais no PC, nas duas arquiteturas. *(2026-12-28: patches 0013 e 0014; a mesma cena foi de 10,4% para 71,5% no R36S e de 8,6% para 92,7% no GA36, com a tela inteira nos dois; ainda não é a velocidade cheia. **Save state desse jogo feito no core anterior não serve:** ele já guarda o jogo sem som, relógio e controle, e para ao abrir; os dos outros jogos testados abrem iguais. **Não testado com jogo real:** a lista de desenho montada aos poucos, que deve continuar no RSP LLE; só há o teste de unidade.)*
 
 ## 3. Entrega
 
