@@ -208,7 +208,14 @@ def test_lume_patches_go_to_the_lume_builds_only():
         "0002-lume-link-a-desync-is-two-windows-in-a-row.patch",
         "0003-lume-link-a-hash-for-each-piece-of-rdram.patch",
         "0004-lume-link-a-desync-is-a-piece-that-stays-apart.patch",
-        "0005-lume-link-one-piece-alone-takes-longer-to-be-a-desync.patch"] for v in n64)
+        "0005-lume-link-one-piece-alone-takes-longer-to-be-a-desync.patch",
+        "0006-ari64-cp0-moves-and-eret-without-the-interpreter.patch",
+        "0007-ari64-arm64-link-the-conditional-branches-between-blocks.patch",
+        "0008-ari64-a-small-cache-in-front-of-the-table-of-compiled-addresses.patch",
+        "0009-rsp-hle-neon-for-the-audio-mixer-and-the-resampler.patch",
+        "0010-glide64-do-not-set-again-the-gl-state-that-is-already-set.patch",
+        "0011-glide64-a-neon-hash-for-the-texture-cache-where-there-is-no-crc32.patch",
+        "0012-glide64-send-only-the-uniforms-that-changed.patch"] for v in n64)
     assert "libretro-parallel-n64-lume" in {v.package for v in n64}
 
     pico = [v for v in cl.VARIANTS if v.upstream == "libretro-picodrive"]

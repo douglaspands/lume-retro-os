@@ -27,7 +27,7 @@
 # `uname -m` (armv7l/armv8l on the armv7 builder, which matches no dynarec).
 pkgname=libretro-parallel-n64-pgogen-lume
 pkgver=0_git20261202
-pkgrel=3
+pkgrel=4
 _commit="cb83dd0a2b4e18c8a0168e5b0f0b8094046cea3d"
 pkgdesc="Nintendo 64 core for libretro (ParaLLEl N64, GLES2 renderers) (Lume, PGO training build)"
 url="https://github.com/libretro/parallel-n64"
@@ -40,6 +40,13 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/parallel-n64/archi
 	0003-lume-link-a-hash-for-each-piece-of-rdram.patch
 	0004-lume-link-a-desync-is-a-piece-that-stays-apart.patch
 	0005-lume-link-one-piece-alone-takes-longer-to-be-a-desync.patch
+	0006-ari64-cp0-moves-and-eret-without-the-interpreter.patch
+	0007-ari64-arm64-link-the-conditional-branches-between-blocks.patch
+	0008-ari64-a-small-cache-in-front-of-the-table-of-compiled-addresses.patch
+	0009-rsp-hle-neon-for-the-audio-mixer-and-the-resampler.patch
+	0010-glide64-do-not-set-again-the-gl-state-that-is-already-set.patch
+	0011-glide64-a-neon-hash-for-the-texture-cache-where-there-is-no-crc32.patch
+	0012-glide64-send-only-the-uniforms-that-changed.patch
 	"
 builddir="$srcdir/parallel-n64-$_commit"
 options="!check" # no tests for the libretro target
@@ -133,4 +140,11 @@ sha512sums="
 133ec3e206780586bbc7d314c538963f748492d04a3bd31c4e18c1d8b92802526641f17af7744f878df1baa7be7052b762466e5ce812ea15483cbfea74ca1cf7  0003-lume-link-a-hash-for-each-piece-of-rdram.patch
 48a061216c108725032ee9471b7ce4e955252f202e1b46f82baf1074d644bc80ce519336dd30450e4d1215075cfede9bcb968c9c9eb910440eac5c3ec937bfb2  0004-lume-link-a-desync-is-a-piece-that-stays-apart.patch
 722bfa96251a6d1a25b319b1b7ffbfd10b43dd2d1c651b3080e6315c6385f3bf8ef91c220fd3735fb8a80d15ec7fc12acb3dd2647e8604b58f6d900e9cc51b07  0005-lume-link-one-piece-alone-takes-longer-to-be-a-desync.patch
+47e33dc7660a223678c0a30c4774dfe25db65d9ecafc21c49ea913347c73a45ea76a840372e0836006111d2f72b68357241c82f22837f5c8814250d1a81e0412  0006-ari64-cp0-moves-and-eret-without-the-interpreter.patch
+e85ae8af2c88f2e922c3be4224d389ef831f2fb1cf6797e8a9d4287d7b419d624af7f7064f03ff02599454b4a82bc43844ad295d5765edcb5635ed0ed833980a  0007-ari64-arm64-link-the-conditional-branches-between-blocks.patch
+b64c43e1c8ca50e932db993199d632c534aa062968480fa2212fa2ab90bd6bc1373cf68be311fb5965e1c3d9e6f60f9dd5ebe9a7a6df1655b45fc1883af26988  0008-ari64-a-small-cache-in-front-of-the-table-of-compiled-addresses.patch
+4f55fd399dee35d0bcccf1f0b8059860d3f730471a5777c682212dda2631a469de52d1d8a6ff383f075a4e008ea9ff07e88879c8a2bb32d5e34cc95c5dc44916  0009-rsp-hle-neon-for-the-audio-mixer-and-the-resampler.patch
+e7e2e23112c3b9e7fb8a7db3c59a55681ed2d8fc164853ce94308e68b2966779d28c8f5488f36a54526775111e9df3f4175d79886e2d048d3348cb8977eeaa12  0010-glide64-do-not-set-again-the-gl-state-that-is-already-set.patch
+8e9199ce97daf12b1338a40c92aa20d6f4ab2c2af84b7965b0e1c2dc17cc81a42e60977a15c9bc9ad7f5668e8d6ea5ee712733375c69f0531fa10eaf872b59d8  0011-glide64-a-neon-hash-for-the-texture-cache-where-there-is-no-crc32.patch
+b7605d5ca3f4c7a90104e1abf4508491b19bdce9a8be0cad8d507d56f30cbb674c91e036db4c1d5debe05f62b1b92faa2a52bee265549dd017845e4fd70088a6  0012-glide64-send-only-the-uniforms-that-changed.patch
 "

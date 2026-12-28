@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 04:05:28 -0300
+Subject: [PATCH] ari64/arm64: link the conditional branches between blocks
+
+A conditional branch of ARM64 reaches 1 MB, so a branch to another block could
+not be patched to go there, and the linker (dynamic_linker) was called every
+time such a branch was taken: 4% of the emulation thread, and 9% of its level 2
+cache misses, on a Cortex-A35 (the "TODO: Avoid disabling link between blocks
+for conditional branches").
+
+The conditional branch now goes to an unconditional one at the start of its own
+stub, which reaches the whole cache. That one is what the linker patches, and
+what expiring the target puts back.
+
+Measured together with the CP0 patch: game 4 on the R36S, where CP0 weighs
+little, 21.11, 19.99, 20.77. dynamic_linker leaves the profile. armv7 is not
+touched: its branches reach.
+(Emulation thread, ms per frame over the same 1500 frames, runs without,
+with, without; GA36 = Cortex-A7 + Mali-400, R36S = Cortex-A35 + Mali-G31.)
+
+Origin: written for Lume. The comments of the ari64 of pcsx_rearmed name the
+same way out ("a trampoline jump via a stub at the end of the block").
+How to check after an upgrade: tools/core-ab-harness/staterun.c, "trace 2400
+-s 10" with the angrylion renderer, gives the same hashes of the whole state,
+of the sound and of the pictures with and without this patch, on armv7 and on
+aarch64 (the two are in the same lockstep matches).
+---
+ .../src/device/r4300/new_dynarec/arm64/assem_arm64.c      | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/mupen64plus-core/src/device/r4300/new_dynarec/arm64/assem_arm64.c b/mupen64plus-core/src/device/r4300/new_dynarec/arm64/assem_arm64.c
+index 1706cc1..10c0edf 100644
+--- a/mupen64plus-core/src/device/r4300/new_dynarec/arm64/assem_arm64.c
++++ b/mupen64plus-core/src/device/r4300/new_dynarec/arm64/assem_arm64.c
+@@ -3120,6 +3120,14 @@ static void emit_extjump2(intptr_t addr, int target, intptr_t linker)
+   u_char *ptr=(u_char *)addr;
+   assert(((ptr[3]&0xfc)==0x14)||((ptr[3]&0xff)==0x54)); //b or b.cond
+ 
++  // A conditional branch reaches +/-1MB only, so it cannot be linked to a block
++  // anywhere in the cache.  It comes here instead, to a branch that can: the one
++  // the linker patches and that expiring the target puts back (kill_pointer).
++  if((ptr[3]&0xff)==0x54) {
++    addr=(intptr_t)out;
++    emit_jmp(addr+4);
++  }
++
+   emit_movz_lsl16(((u_int)target>>16)&0xffff,1);
+   emit_movk((u_int)target&0xffff,1);
+ 

@@ -1,0 +1,263 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 04:05:29 -0300
+Subject: [PATCH] glide64: do not set again the GL state that is already set
+
+Setting a texture, its filter and clamp or the depth test again as it was drew
+what was batched and sent it all to the driver, uniforms included: up to 98% of
+these calls changed nothing. They are now compared first, and the batch goes
+on. What GL holds is forgotten with each frame and wherever something else
+binds a texture.
+
+Measured together with the plain mixer (audio patch): GA36 game 1 16.82, 15.50,
+17.10; game 3 24.73, 22.48, 24.91; game 4 18.26, 17.03, 18.36. R36S game 1
+17.30, 16.60, 17.24; game 4 19.96, 19.07, 19.81.
+(Emulation thread, ms per frame over the same 1500 frames, runs without,
+with, without; GA36 = Cortex-A7 + Mali-400, R36S = Cortex-A35 + Mali-G31.)
+
+Origin: written for Lume, the way the cull and depth functions beside it
+already did.
+How to check after an upgrade: the same pictures, hash by hash, with and without
+the patch, with Glide64 over a software GLES (llvmpipe) for 1800 frames, in
+as many games as possible: a texture whose parameters changed while the table
+had forgotten it showed in 2 pictures of 1707 of one game out of ten.
+---
+ .../src/Glitch64/geometry.c                   |  11 ++
+ .../src/Glitch64/glitch64_textures.c          | 114 ++++++++++++++----
+ .../src/Glitch64/glitchmain.c                 |   4 +
+ .../src/Glitch64/glitchmain.h                 |   2 +
+ 4 files changed, 106 insertions(+), 25 deletions(-)
+
+diff --git a/mupen64plus-video-glide64/src/Glitch64/geometry.c b/mupen64plus-video-glide64/src/Glitch64/geometry.c
+index df043ec..0f29c3e 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/geometry.c
++++ b/mupen64plus-video-glide64/src/Glitch64/geometry.c
+@@ -237,6 +237,7 @@ void vbo_disable(void)
+ {
+    vbo_draw();
+    vbuf_enabled = false;
++   glitch64_tex_forget();
+ }
+ 
+ /* What GL holds, so a call that changes nothing keeps the batch going.
+@@ -247,6 +248,12 @@ static int32_t cull_set = -1;
+ static GLenum depth_func_set = GL_LESS;
+ static int depth_mask_set = -1;
+ static int32_t depth_bias_set = -1;
++static int32_t depth_mode_set = -1;
++
++void glitch64_depth_forget(void)
++{
++   depth_mode_set = -1;
++}
+ 
+ void grCullMode( int32_t mode )
+ {
+@@ -286,7 +293,10 @@ void grDepthBufferFunction(uint32_t func)
+ void grDepthBufferMode(int32_t mode)
+ {
+    GLITCH64_VK(vk_grDepthBufferMode(mode));
++   if (mode == depth_mode_set)
++      return;
+    glitch64_flush();
++   depth_mode_set = mode;
+    if (mode == GR_DEPTHBUFFER_DISABLE)
+       glDisable(GL_DEPTH_TEST);
+    else
+@@ -342,6 +352,7 @@ void init_geometry()
+ {
+    /* GL's own defaults */
+    cull_set = -1;
++   depth_mode_set = -1;
+    depth_func_set = GL_LESS;
+    depth_mask_set = -1;
+    depth_bias_set = -1;
+diff --git a/mupen64plus-video-glide64/src/Glitch64/glitch64_textures.c b/mupen64plus-video-glide64/src/Glitch64/glitch64_textures.c
+index fe88243..11d276c 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/glitch64_textures.c
++++ b/mupen64plus-video-glide64/src/Glitch64/glitch64_textures.c
+@@ -60,8 +60,56 @@ unsigned char *filter(unsigned char *source, int width, int height, int *width2,
+  * respecifies the slot's texture, nothing is made or deleted mid-game */
+ static GLuint tex_names[GLITCH64_TEX_SLOTS];
+ 
++/* What GL holds, so that a texture set again as it is keeps the batch going:
++ * the slot bound to each unit, and the parameters each slot's texture has.
++ * Forgotten (glitch64_tex_forget) where something else binds a texture, and
++ * with each frame. */
++#define TEX_NONE 0xFFFFFFFFu
++static uint32_t tex_bound[2] = { TEX_NONE, TEX_NONE };
++static uint32_t tex_last[2]  = { TEX_NONE, TEX_NONE };   /* not forgotten: GL may still have it */
++static int      tex_params[GLITCH64_TEX_SLOTS][4];
++
++void glitch64_tex_forget(void)
++{
++   tex_bound[0] = tex_bound[1] = TEX_NONE;
++}
++
++static bool tex_params_are(uint32_t slot, int minf, int magf, int s, int t)
++{
++   const int *p;
++
++   if (slot >= GLITCH64_TEX_SLOTS)
++      return false;
++   p = tex_params[slot];
++   return p[0] == minf && p[1] == magf && p[2] == s && p[3] == t;
++}
++
++/* the wanted parameters of @index, to the texture bound to the active unit */
++static void tex_params_set(uint32_t slot, unsigned index)
++{
++   if (tex_params_are(slot, min_filter[index], mag_filter[index], wrap_s[index], wrap_t[index]))
++      return;
++   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter[index]);
++   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag_filter[index]);
++   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_s[index]);
++   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_t[index]);
++   /* the texture that got them may be the last one of this unit */
++   if (slot == TEX_NONE && tex_last[index] < GLITCH64_TEX_SLOTS)
++      tex_params[tex_last[index]][0] = 0;
++   if (slot < GLITCH64_TEX_SLOTS)
++   {
++      tex_params[slot][0] = min_filter[index];
++      tex_params[slot][1] = mag_filter[index];
++      tex_params[slot][2] = wrap_s[index];
++      tex_params[slot][3] = wrap_t[index];
++   }
++}
++
+ void init_textures(void)
+ {
++   glitch64_tex_forget();
++   tex_last[0] = tex_last[1] = TEX_NONE;
++   memset(tex_params, 0, sizeof(tex_params));
+    glGenTextures(GLITCH64_TEX_SLOTS, tex_names);
+ }
+ 
+@@ -274,11 +322,16 @@ void grTexSource( int32_t tmu,
+       int do_download)
+ {
+    GLITCH64_VK(vk_grTexSource(tmu, slot, info, do_download));
+-   glitch64_flush();
+    int width, height;
+    int gltexfmt, glpixfmt, glpackfmt;
+    unsigned index = (tmu == GR_TMU1) ? 0 : 1;
+ 
++   if (!do_download && slot < GLITCH64_TEX_SLOTS && tex_bound[index] == slot
++         && tex_exactWidth[index] == (int)info->width && tex_exactHeight[index] == (int)info->height
++         && tex_params_are(slot, min_filter[index], mag_filter[index], wrap_s[index], wrap_t[index]))
++      return;
++   glitch64_flush();
++
+    glActiveTexture((tmu == GR_TMU1) ? GL_TEXTURE0 : GL_TEXTURE1);
+    if (!do_download)
+       goto grtexsource;
+@@ -303,14 +356,15 @@ grtexsource:
+ 
+    if (!do_download)
+       glBindTexture(GL_TEXTURE_2D, slot < GLITCH64_TEX_SLOTS ? tex_names[slot] : 0);
+-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter[index]);
+-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag_filter[index]);
+-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_s[index]);
+-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_t[index]);
+-   tex_exactWidth[index] = info->width;
+-   tex_exactHeight[index] = info->height;
+-   /* the sizes are uniforms: update them for the next draw */
+-   need_to_compile = 1;
++   tex_bound[index] = tex_last[index] = slot;
++   tex_params_set(slot, index);
++   if (tex_exactWidth[index] != (int)info->width || tex_exactHeight[index] != (int)info->height)
++   {
++      tex_exactWidth[index] = info->width;
++      tex_exactHeight[index] = info->height;
++      /* the sizes are uniforms: update them for the next draw */
++      need_to_compile = 1;
++   }
+ }
+ 
+ 
+@@ -323,7 +377,6 @@ void grTexFilterClampMode(
+       )
+ {
+    GLITCH64_VK(vk_grTexFilterClampMode(tmu, s_clampmode, t_clampmode, minfilter_mode, magfilter_mode));
+-   glitch64_flush();
+    unsigned active_texindex = GL_TEXTURE1;
+    unsigned index = 1;
+ 
+@@ -333,23 +386,34 @@ void grTexFilterClampMode(
+       active_texindex = GL_TEXTURE0;
+    }
+ 
+-   glActiveTexture(active_texindex);
+-
+-   wrap_s[index] = s_clampmode;
+-   wrap_t[index] = t_clampmode;
+-   min_filter[index] = (minfilter_mode == GR_TEXTUREFILTER_POINT_SAMPLED) ? GL_NEAREST : GL_LINEAR;
+-   mag_filter[index] = (magfilter_mode == GR_TEXTUREFILTER_POINT_SAMPLED) ? GL_NEAREST : GL_LINEAR;
+-
+-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_s[index]);
+-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_t[index]);
+-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter[index]);
+-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag_filter[index]);
+-
++   {
++      const int minf = (minfilter_mode == GR_TEXTUREFILTER_POINT_SAMPLED) ? GL_NEAREST : GL_LINEAR;
++      const int magf = (magfilter_mode == GR_TEXTUREFILTER_POINT_SAMPLED) ? GL_NEAREST : GL_LINEAR;
+ #ifdef DISABLE_3POINT
+-   three_point_filter[index] =false;
++      const int three_point = false;
+ #else
+-   three_point_filter[index] = (magfilter_mode == GR_TEXTUREFILTER_3POINT_LINEAR);
++      const int three_point = (magfilter_mode == GR_TEXTUREFILTER_3POINT_LINEAR);
+ #endif
+ 
+-   need_to_compile = 1;
++      if (wrap_s[index] == s_clampmode && wrap_t[index] == t_clampmode
++            && min_filter[index] == minf && mag_filter[index] == magf
++            && three_point_filter[index] == three_point
++            && tex_params_are(tex_bound[index], minf, magf, s_clampmode, t_clampmode))
++         return;
++
++      glitch64_flush();
++      wrap_s[index] = s_clampmode;
++      wrap_t[index] = t_clampmode;
++      min_filter[index] = minf;
++      mag_filter[index] = magf;
++      /* only the program knows of the three points */
++      if (three_point_filter[index] != three_point)
++      {
++         three_point_filter[index] = three_point;
++         need_to_compile = 1;
++      }
++   }
++
++   glActiveTexture(active_texindex);
++   tex_params_set(tex_bound[index], index);
+ }
+diff --git a/mupen64plus-video-glide64/src/Glitch64/glitchmain.c b/mupen64plus-video-glide64/src/Glitch64/glitchmain.c
+index 939f50d..5b1d475 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/glitchmain.c
++++ b/mupen64plus-video-glide64/src/Glitch64/glitchmain.c
+@@ -459,6 +459,10 @@ void grBufferSwap(void)
+       return;
+    }
+    glitch64_flush();
++   /* the frontend draws between two frames: nothing is taken for set */
++   glitch64_tex_forget();
++   glitch64_depth_forget();
++   need_to_compile = 1;
+    retro_return(true);
+ }
+ 
+diff --git a/mupen64plus-video-glide64/src/Glitch64/glitchmain.h b/mupen64plus-video-glide64/src/Glitch64/glitchmain.h
+index 03ebfb6..4ca4c94 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/glitchmain.h
++++ b/mupen64plus-video-glide64/src/Glitch64/glitchmain.h
+@@ -95,6 +95,8 @@ extern int tex_width[2], tex_height[2];
+ extern int tex_exactWidth[2], tex_exactHeight[2];
+ extern int culling_mode;
+ extern int need_to_compile;
++void glitch64_tex_forget(void);
++void glitch64_depth_forget(void);
+ extern int three_point_filter[2];
+ 
+ extern int bgra8888_support;

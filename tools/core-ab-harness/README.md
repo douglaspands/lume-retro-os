@@ -51,6 +51,23 @@ staterun <core.so> <rom> <pasta de sistema> load <entrada.state> <N> <K> [-o cha
   também os da gravação contínua, porque o patch mantém o evento da CPU pendente; o som não,
   nem no core sem patch).
 
+- `-s PASSO` imprime, a cada PASSO quadros, o hash do estado, de todo o som e de todas as
+  imagens até ali (da RAM do jogo e não do estado, se o core já a mostra antes do primeiro quadro;
+  o `parallel-n64` não a mostra: compara-se o estado inteiro). Dois builds do mesmo core são o mesmo jogo quando todas as linhas são iguais; a
+  primeira diferente diz o quadro (`emulator-code-tuning` 2.3).
+
+## `framecost.c`: o custo de CPU de uma faixa de quadros, no console
+
+Roda no aparelho, ao lado do RetroArch aberto, e lê o tempo de CPU de cada thread entre dois números
+de quadro; com `-p` amostra também o contador de programa (núcleo, driver, código recompilado e
+kernel), com `-c` os contadores do processador. Compilar estático na arquitetura do console:
+
+```
+gcc -O2 -static -Wall -o cache/tmp/framecost-<arch> tools/core-ab-harness/framecost.c
+```
+
+Quem abre o jogo, monta o core de teste em RAM e repõe tudo no fim é o `tests/device/n64_bench.py`.
+
 ## `state_scan.py`: o estado de cada jogo igual em 32 e 64 bits
 
 ```
