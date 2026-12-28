@@ -23,7 +23,8 @@ PATCHES = ["0001-lume-sh2-dynarec-arm.patch", "0002-lume-libchdr.patch",
            "0003-lume-video-threads.patch", "0004-lume-sound-thread.patch",
            "0005-lume-saved-states.patch", "0006-lume-50hz-discs.patch",
            "0007-lume-cd-audio.patch", "0008-lume-refuse-bad-disc.patch",
-           "0009-lume-frame-skipping-by-default.patch", "0010-lume-buttons-by-position.patch"]
+           "0009-lume-frame-skipping-by-default.patch", "0010-lume-buttons-by-position.patch",
+           "0011-lume-draw-at-the-frame-change.patch", "0012-lume-fast-lines.patch"]
 TOOLS = REPO_ROOT / "tests/yabause"
 
 
@@ -108,6 +109,15 @@ def test_frame_skipping_is_on_by_default():
     # the first option of the table is yabause_frameskip: the next one starts right after it
     at = lines.index('+      "enabled"')
     assert lines[at + 1:at + 4] == ["    },", "    {", '       "yabause_force_hle_bios",']
+
+
+def test_the_sprite_list_is_drawn_only_when_the_frame_changes():
+    # upstream drew it at every field: three times for a game of 20 pictures a second
+    text = (APORT / PATCHES[10]).read_bytes().decode("latin-1").replace("\r", "")
+    assert text.count("\n-      if (Vdp1Regs->PTMR == 2) Vdp1Draw();") == 2
+    assert "\n+   if (Vdp1Regs->PTMR == 2 && change)\n+      Vdp1Draw();" in text
+    # the state loaded starts the field again, without a second change of frame
+    assert "\n-   VIDSoftVdp2DrawStart();\n+   VidsoftFieldStart();" in text
 
 
 def test_the_buttons_are_by_position_as_on_the_r36s():

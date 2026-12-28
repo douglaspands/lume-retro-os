@@ -10,9 +10,12 @@
 #   0006 discs of the 50 Hz areas on 50 Hz timing
 #   0007 CD audio with the buffer full or no filter connected
 #   0008 a missing or damaged disc is refused
+#   0009, 0010 frame skipping and buttons
+#   0011 the VDP1 draws its list at the frame change, not at every field
+#   0012 the VDP1's lines without a call for every point
 pkgname=libretro-yabause
 pkgver=0_git20261228
-pkgrel=0
+pkgrel=1
 _commit="80f30ebb54f5799b5eab577cef4fffb94c9f5ece"
 _libchdr_ver="0.3.0"
 pkgdesc="Sega Saturn emulator, with a 32-bit ARM recompiler and threads"
@@ -31,6 +34,8 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/yabause/archive/$_
 	0008-lume-refuse-bad-disc.patch
 	0009-lume-frame-skipping-by-default.patch
 	0010-lume-buttons-by-position.patch
+	0011-lume-draw-at-the-frame-change.patch
+	0012-lume-fast-lines.patch
 	"
 builddir="$srcdir/yabause-$_commit"
 options="!check" # tests/yabause in the project
@@ -70,4 +75,6 @@ f79d394007065ec9ac00a6343b28f2e7bff8d87bbebbedf9d574807fd217058207d63d4c3145a95c
 5c289be51d0deb9c820a66570cd8094bf987d0d11fc6522e8b70471a5509808b0e60e414ab96d8a63aed8a5452036a7c071eef485f71b77e274c4de5a69d281e  0008-lume-refuse-bad-disc.patch
 03033a3ca1466c28ee80fea54e5166ef51e56d41b453f082a2651e097b271a86567cd0a068eaeabae0962efbf593bbb8dfcd3689ca78ebf6b2c94a883ec01a7c  0009-lume-frame-skipping-by-default.patch
 f1c4a8fac5f21df9090d6c39c52b77a1c3518ef8586aeac824e44b19ebef0ff8ce8fb4c6a06dd38bb3a0da62e9b9f3900693cbb13841e0857469d46a5f7061d4  0010-lume-buttons-by-position.patch
+0c8154c97befe207018bfcfd6d40021df8f1f22b8145071cf5e27c51dafa44540a9a4efda3dfac2f3e01ce6dd61311d4453f0c6530b6e83947d696dd76ded1b1  0011-lume-draw-at-the-frame-change.patch
+b2bccaf2819bf0358d18e39414c742fd3a986585dc59d608e62b3b26aaa870c978152436bfa760784721ac5908651edc715a2718f4e72048e5fc43bcedec53f5  0012-lume-fast-lines.patch
 "

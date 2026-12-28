@@ -1,0 +1,87 @@
+Lume: the VDP1 changes frames at the start of the field and draws its list once (saturn-emulator 5.2).
+
+With PTMR 2 the VDP1 draws when the framebuffers change. Upstream drew the same list again at
+every field, so a game of 20 pictures a second had each one drawn three times, and it changed the
+framebuffers at VBlank IN, a field late for a game that asks for the change during the VBlank. Both
+are at VBlank OUT now, as on the console, and the change comes before the drawing.
+
+diff --git a/yabause/src/vdp2.c b/yabause/src/vdp2.c
+--- a/yabause/src/vdp2.c
++++ b/yabause/src/vdp2.c
+@@ -419,6 +419,7 @@
+    static u32 framecount = 0;
+    static u64 onesecondticks = 0;
+    static VideoInterface_struct * saved = NULL;
++   int change;
+ 
+    if (vdp2_is_odd_frame)
+       vdp2_is_odd_frame = 0;
+@@ -438,17 +439,19 @@
+       saved = NULL;
+    }
+ 
++   /* The framebuffers change here, at the start of the field (Vdp2DrawStart does it), and
++      with PTMR 2 the VDP1 draws its list then, once, not at every field. */
++   change = !(Vdp1Regs->FBCR & 2) || Vdp1External.manualchange;
++
+    VIDCore->Vdp2DrawStart();
+ 
+-   if (Vdp2Regs->TVMD & 0x8000) {
++   if (Vdp2Regs->TVMD & 0x8000)
+       VIDCore->Vdp2DrawScreens();
+-      if (Vdp1Regs->PTMR == 2) Vdp1Draw();
+-   }
+    else
+-   {
+       VIDCore->Vdp2DispOff();
+-      if (Vdp1Regs->PTMR == 2) Vdp1Draw();
+-   }
++
++   if (Vdp1Regs->PTMR == 2 && change)
++      Vdp1Draw();
+ 
+    FPSDisplay();
+    if ((Vdp1Regs->FBCR & 2) && (Vdp1Regs->TVMR & 8))
+diff --git a/yabause/src/vidsoft.c b/yabause/src/vidsoft.c
+--- a/yabause/src/vidsoft.c
++++ b/yabause/src/vidsoft.c
+@@ -3516,7 +3516,7 @@
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
+-void VIDSoftVdp2DrawStart(void)
++static void VidsoftFieldStart(void)
+ {
+    int titanblendmode = TITAN_BLEND_TOP;
+    if (Vdp2Regs->CCCTL & 0x100) titanblendmode = TITAN_BLEND_ADD;
+@@ -3542,6 +3542,12 @@
+       bad_cycle_setting[TITAN_NBG3] = 0;
+ }
+ 
++void VIDSoftVdp2DrawStart(void)
++{
++   VidsoftFieldStart();
++   VIDSoftVdp1SwapFrameBuffer();
++}
++
+ //////////////////////////////////////////////////////////////////////////////
+ 
+ 
+@@ -3898,8 +3904,6 @@
+ {
+    WorkersWait(vdp2_workers);
+ 
+-   VIDSoftVdp1SwapFrameBuffer();
+-
+    if (OSDUseBuffer())
+       OSDDisplayMessages(dispbuffer, vdp2width, vdp2height);
+ 
+@@ -4039,7 +4043,7 @@
+    MemStateRead(Vdp2Lines, sizeof(Vdp2), 270, stream);
+    MemStateRead(cell_scroll_data, sizeof(struct CellScrollData), 270, stream);
+ 
+-   VIDSoftVdp2DrawStart();
++   VidsoftFieldStart();
+    if (Vdp2Regs->TVMD & 0x8000)
+       VIDSoftVdp2DrawScreens();
+    else
