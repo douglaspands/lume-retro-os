@@ -1172,24 +1172,59 @@ stretch between two waits of its program did, and does it at once when it starts
    free(buf);
    g.saved_revision2 = pdz_flash_revision(g.pdz2);
  }
-@@ -919,11 +912,14 @@
+@@ -895,10 +888,24 @@
+ }
+ 
+ 
++/* The time on the console's clock, in seconds since 2025-01-01. */
++static int64_t pdz_local(void)
++{
++  time_t now = (time_t)pdz_wall();
++  struct tm t;
++  int64_t y;
++  localtime_r(&now, &t);
++  y = t.tm_year + 1899; /* whole years before this one */
++  return ((y - 2024) * 365 + (y / 4 - y / 100 + y / 400) - (2024 / 4 - 2024 / 100 + 2024 / 400) + t.tm_yday) * (int64_t)86400
++      + t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec;
++}
++
+ static void pdz_start(uint32_t key, int has_key)
+ {
+   uint8_t *save = NULL;
+   size_t save_len = 0;
++  uint64_t away = 0;
++  int kept = 0;
+   uint32_t sz;
+ 
+   g.pdz = pdz_create(g.dump, g.dump_len, key, has_key);
+@@ -919,12 +926,23 @@
      pdz_set_jade_forest(g.pdz, strstr(lower, "jade") || strstr(lower, "forest"));
    }
  
 -  if (read_file(g.save_path, &save, &save_len)) {
 -    if (pdz_restore(g.pdz, save, save_len, g.keep_time ? pdz_wall() : 0))
 +  if (keep_read(g.save_path, &save, &save_len)) {
-+    if (pdz_restore(g.pdz, save, save_len, g.keep_time ? pdz_wall() : 0)) {
-+      keep_accept(0);
++    if (save_len > 20 && pdz_restore(g.pdz, save, save_len, 0)) {
++      uint64_t saved;
++      memcpy(&saved, save + 12, sizeof(saved));
++      keep_accept(saved);
++      if ((int64_t)saved > keep.clock_last) { /* up to pkgrel 5 the trailer had the time of the opening */
++        keep.pet_time += (int64_t)saved - keep.clock_last;
++        keep.clock_last = (int64_t)saved;
++      }
++      away = clock_opened((int64_t)pdz_wall(), &save, &save_len);
++      kept = pdz_restore(g.pdz, save, save_len, 0);
        logf_(RETRO_LOG_INFO, "restored Paradise save (%s)", g.save_path);
 +    }
      free(save);
    }
+-  pdz_clock(g.pdz, pdz_wall());
 +  keep_read_done();
-   pdz_clock(g.pdz, pdz_wall());
++  pdz_open(g.pdz, kept, away, pdz_wall(), pdz_local());
    g.saved_revision = pdz_flash_revision(g.pdz);
    g.phase_pdz = PDZ_RUNNING;
-@@ -949,7 +945,7 @@
+ 
+@@ -949,7 +967,7 @@
      snprintf(g.model, sizeof(g.model), "My Lab Tamagotchi");
    if (pdz_is_pix(g.pdz)) {
      snprintf(g.model, sizeof(g.model), "Tamagotchi Pix (experimental)");
@@ -1198,7 +1233,15 @@ stretch between two waits of its program did, and does it at once when it starts
    }
    fill(0);
  }
-@@ -966,7 +962,7 @@
+@@ -961,12 +979,15 @@
+   uint64_t now = pdz_wall();
+   if (!g.pdz)
+     return;
++  if ((int64_t)now > keep.clock_last)
++    keep.pet_time += (int64_t)now - keep.clock_last;
++  keep.clock_last = (int64_t)now;
+   n = pdz_save(g.pdz, now, NULL, 0);
+   buf = (uint8_t *)malloc(n);
    if (!buf)
      return;
    pdz_save(g.pdz, now, buf, n);
@@ -1207,7 +1250,7 @@ stretch between two waits of its program did, and does it at once when it starts
    free(buf);
    g.saved_revision = pdz_flash_revision(g.pdz);
  }
-@@ -1037,7 +1033,7 @@
+@@ -1037,7 +1058,7 @@
    g.search = pdz_key_search_start(data, len, cpu_count());
    g.search_started = time(NULL);
    g.phase_pdz = PDZ_KEY_SEARCH;
@@ -1216,7 +1259,7 @@ stretch between two waits of its program did, and does it at once when it starts
    return 1;
  }
  
-@@ -1050,8 +1046,8 @@
+@@ -1050,8 +1071,8 @@
    fill(rgb(0x18, 0x1C, 0x3A));
    text_center(14, "TAMAGOTCHI", rgb(0xFF, 0x8C, 0xD8), 2);
    text_center(32, "PARADISE", rgb(0x8C, 0xE0, 0xFF), 2);
@@ -1227,7 +1270,7 @@ stretch between two waits of its program did, and does it at once when it starts
    if (pct > 100)
      pct = 100;
    bar = (g.w - 20) * pct / 100;
-@@ -1060,7 +1056,7 @@
+@@ -1060,7 +1081,7 @@
        g.fb[y * g.w + x] = x - 10 < bar ? rgb(0xFF, 0x8C, 0xD8) : rgb(0x40, 0x44, 0x70);
    snprintf(line, sizeof(line), "%u%%  %lds", pct, secs);
    text_center(98, line, 0xFFFF, 1);
@@ -1236,7 +1279,7 @@ stretch between two waits of its program did, and does it at once when it starts
  }
  
  /* Wall clock for the running Paradise consoles. test/drive.c can move it
-@@ -1112,7 +1108,7 @@
+@@ -1112,7 +1133,7 @@
          }
        }
        logf_(RETRO_LOG_INFO, "device key %08x saved", (unsigned)key);
@@ -1245,7 +1288,7 @@ stretch between two waits of its program did, and does it at once when it starts
        pdz_start(key, 1);
      } else {
        g.phase_pdz = PDZ_FAILED;
-@@ -1120,10 +1116,10 @@
+@@ -1120,10 +1141,10 @@
    }
    if (g.phase_pdz == PDZ_FAILED) {
      fill(rgb(0x30, 0, 0));
@@ -1260,7 +1303,7 @@ stretch between two waits of its program did, and does it at once when it starts
      return;
    }
  
-@@ -1256,7 +1252,7 @@
+@@ -1256,7 +1277,7 @@
    memcpy(buf, TG_MAGIC_FILE, 8);
    memcpy(buf + 8, &now, 8);
    tg_state_save(buf + 16);
@@ -1269,7 +1312,7 @@ stretch between two waits of its program did, and does it at once when it starts
    free(buf);
  }
  
-@@ -1264,17 +1260,12 @@
+@@ -1264,17 +1285,12 @@
  {
    uint8_t *buf = NULL;
    size_t len = 0;
@@ -1290,7 +1333,7 @@ stretch between two waits of its program did, and does it at once when it starts
      logf_(RETRO_LOG_INFO, "restored Tama-Go save (%s)", g.save_path);
    }
    free(buf);
-@@ -1313,13 +1304,11 @@
+@@ -1313,13 +1329,11 @@
    if (joy(RETRO_DEVICE_ID_JOYPAD_B) || joy(RETRO_DEVICE_ID_JOYPAD_DOWN)) mask |= 2;
    if (joy(RETRO_DEVICE_ID_JOYPAD_A) || joy(RETRO_DEVICE_ID_JOYPAD_RIGHT)) mask |= 4;
  
@@ -1309,7 +1352,7 @@ stretch between two waits of its program did, and does it at once when it starts
      int16_t mono[AUDIO_FRAME];
      tg_audio(mono, AUDIO_FRAME, AUDIO_RATE);
      for (i = 0; i < AUDIO_FRAME; i++)
-@@ -1342,12 +1331,8 @@
+@@ -1342,12 +1356,8 @@
      int top = i < 5 ? 5 : TG_ICON_H + TG_LCD_H * TG_SCALE + 5;
      text(cx - w / 2, top, name, icons[i] ? g.lcd_on : g.lcd_off, 1);
    }
@@ -1324,7 +1367,7 @@ stretch between two waits of its program did, and does it at once when it starts
      g.last_save_frame = g.frames;
      tg_write_save();
    }
-@@ -1373,7 +1358,7 @@
+@@ -1373,7 +1383,7 @@
    memcpy(buf + 8, &now, 8);
    cn_state_save(buf + 16);
    cn_select(0);
@@ -1333,7 +1376,7 @@ stretch between two waits of its program did, and does it at once when it starts
    free(buf);
  }
  
-@@ -1389,12 +1374,14 @@
+@@ -1389,12 +1399,14 @@
    uint8_t *buf = NULL;
    size_t len = 0;
    uint64_t saved, now = (uint64_t)time(NULL);
@@ -1350,7 +1393,7 @@ stretch between two waits of its program did, and does it at once when it starts
        uint64_t away = now - saved;
        if (away > 7 * 24 * 3600)
          away = 7 * 24 * 3600;
-@@ -1501,12 +1488,8 @@
+@@ -1501,12 +1513,8 @@
      g.prev_select = sel;
    }
  
@@ -1364,7 +1407,7 @@ stretch between two waits of its program did, and does it at once when it starts
      if (g.cn_catchup2) {
        cn_select(1);
        cn_set_buttons(0);
-@@ -1517,8 +1500,10 @@
+@@ -1517,8 +1525,10 @@
        cn_link_start();
    }
    if (!g.cn_linked) {
@@ -1377,7 +1420,7 @@ stretch between two waits of its program did, and does it at once when it starts
    } else if (!g.cn_catchup && !g.cn_catchup2) {
      cn_select(0);
      cn_set_buttons(g.focus == 0 ? mask : 0);
-@@ -1558,13 +1543,8 @@
+@@ -1558,13 +1568,8 @@
        for (x = 0; x < CN_LCD_W * CN_SCALE; x++)
          g.fb[y * g.w + (g.focus ? x2 : CN_PAD) + x] = on;
    }
@@ -1393,7 +1436,7 @@ stretch between two waits of its program did, and does it at once when it starts
      g.last_save_frame = g.frames;
      cn_write_save();
    }
-@@ -1603,7 +1583,7 @@
+@@ -1603,7 +1608,7 @@
    buf = (uint8_t *)malloc(n);
    if (buf) {
      co_save(buf);
@@ -1402,7 +1445,7 @@ stretch between two waits of its program did, and does it at once when it starts
      free(buf);
    }
    co_select(0);
-@@ -1621,9 +1601,11 @@
+@@ -1621,9 +1626,11 @@
    uint8_t *buf = NULL;
    size_t blen = 0;
    co_select(which);
@@ -1415,7 +1458,7 @@ stretch between two waits of its program did, and does it at once when it starts
        logf_(RETRO_LOG_INFO, "restored colour Tamagotchi save (%s)", path);
      }
      free(buf);
-@@ -1764,8 +1746,8 @@
+@@ -1764,8 +1771,8 @@
      co_select(0);
    }
    if (co_catching_up())
@@ -1426,7 +1469,7 @@ stretch between two waits of its program did, and does it at once when it starts
      g.last_save_frame = g.frames;
      co_write_save();
    }
-@@ -1783,7 +1765,7 @@
+@@ -1783,7 +1790,7 @@
    n = mt_save_size();
    if (n > 20 + 8 + 256 && (buf = (uint8_t *)malloc(n)) != NULL) {
      mt_save(buf);
@@ -1435,7 +1478,7 @@ stretch between two waits of its program did, and does it at once when it starts
      free(buf);
    }
    mt_select(0);
-@@ -1801,9 +1783,11 @@
+@@ -1801,9 +1808,11 @@
    uint8_t *buf = NULL;
    size_t blen = 0;
    mt_select(which);
@@ -1448,7 +1491,7 @@ stretch between two waits of its program did, and does it at once when it starts
        logf_(RETRO_LOG_INFO, "restored Meets/On save (%s)", path);
      }
      free(buf);
-@@ -1963,7 +1947,7 @@
+@@ -1963,7 +1972,7 @@
    buf = (uint8_t *)malloc(n);
    if (buf) {
      sm_save(buf);
@@ -1457,7 +1500,7 @@ stretch between two waits of its program did, and does it at once when it starts
      free(buf);
    }
    sm_select(0);
-@@ -1981,9 +1965,11 @@
+@@ -1981,9 +1990,11 @@
    uint8_t *buf = NULL;
    size_t blen = 0;
    sm_select(which);
@@ -1470,7 +1513,7 @@ stretch between two waits of its program did, and does it at once when it starts
        logf_(RETRO_LOG_INFO, "restored Smart save (%s)", path);
      }
      free(buf);
-@@ -2058,7 +2044,7 @@
+@@ -2058,7 +2069,7 @@
    g.h = SM_LCD_H;
    make_save_path("smsav");
    if (!sm_boot_ok())
@@ -1479,7 +1522,7 @@ stretch between two waits of its program did, and does it at once when it starts
    sm_read_save_slot(0, g.save_path);
    g.sm_linked = 0;
    if (g.link_opt)
-@@ -2376,6 +2362,62 @@
+@@ -2376,6 +2387,62 @@
    return g.pdz && !g.pdz2 ? pdz_link_take(g.pdz, out, cap) : 0;
  }
  
@@ -1542,7 +1585,7 @@ stretch between two waits of its program did, and does it at once when it starts
  void retro_init(void)
  {
    struct retro_log_callback logging;
-@@ -2459,12 +2501,16 @@
+@@ -2459,12 +2526,16 @@
      }
    }
  
@@ -1560,7 +1603,7 @@ stretch between two waits of its program did, and does it at once when it starts
      free(owned);
      return true;
    }
-@@ -2524,6 +2570,7 @@
+@@ -2524,6 +2595,7 @@
      }
      free(g.dump);
    }
@@ -1568,7 +1611,7 @@ stretch between two waits of its program did, and does it at once when it starts
    g.pdz2 = NULL;
    g.search = NULL;
    g.pdz = NULL;
-@@ -2538,6 +2585,7 @@
+@@ -2538,6 +2610,7 @@
      read_options();
    input_poll_cb();
    memset(g.audio, 0, sizeof(g.audio));
@@ -1576,7 +1619,7 @@ stretch between two waits of its program did, and does it at once when it starts
  
    if (g.be == BE_CLASSIC)
      cl_frame();
-@@ -2593,7 +2641,7 @@
+@@ -2593,7 +2666,7 @@
  unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
  
  /* Save states: classic models only (Paradise keeps its own flash save). */
@@ -1585,7 +1628,7 @@ stretch between two waits of its program did, and does it at once when it starts
  {
    if (g.be == BE_CLASSIC)
      return 8 + cl_state_size();
-@@ -2610,63 +2658,100 @@
+@@ -2610,63 +2683,100 @@
    return 0;
  }
  
@@ -2222,7 +2265,7 @@ stretch between two waits of its program did, and does it at once when it starts
 +#undef m6502_step
 --- /dev/null
 +++ b/src/lume_keep.h
-@@ -0,0 +1,564 @@
+@@ -0,0 +1,618 @@
 +/*
 + * Lume: the pet is kept, and lives by the clock of the console.
 + *
@@ -2663,6 +2706,60 @@ stretch between two waits of its program did, and does it at once when it starts
 +  keep.clock_last = now;
 +}
 +
++/* The Paradise has a clock of its own, and its time away is only a counter that moves: the same rules
++ * as in clock_look(), once, when it opens. Returns the seconds it was alone. `buf` may become the
++ * pet of before an absence that did not happen. */
++static uint64_t clock_opened(int64_t now, uint8_t **buf, size_t *len)
++{
++  uint32_t mark = mark_read();
++  int set = mark && mark != keep.mark;
++  int64_t gap = 0;
++  char name[1100];
++  uint8_t *old = NULL;
++  size_t n = 0;
++
++  if (set && keep.known) {
++    if (keep.pet_time - now >= CLOCK_WRONG) {
++      int64_t wrong = keep.pet_time;
++      keep.suffix = BEFORE;
++      if (keep_read(g.save_path, &old, &n) && keep.has_trailer && keep.trailer.pet_time < wrong - CLOCK_WRONG) {
++        free(*buf);
++        *buf = old;
++        *len = n;
++        old = NULL;
++        keep.pet_time = keep.trailer.pet_time;
++        fprintf(stderr, "[tamagotchi] clock: it was wrong: the pet is back to before it\n");
++        snprintf(name, sizeof(name), "%s%s", g.save_path, BEFORE);
++        remove(name);
++      }
++      free(old);
++      keep.suffix = "";
++      keep.pending = 0;
++    }
++    gap = now - keep.pet_time;
++  } else if (!set && now >= keep.clock_last && keep.clock_last >= CLOCK_SANE) {
++    gap = now - keep.clock_last;
++  }
++  if (gap < 0 || !g.keep_time)
++    gap = 0;
++  if (gap >= CLOCK_WRONG) {
++    keep.suffix = BEFORE;
++    keep_write(g.save_path, *buf, *len);
++    keep.suffix = "";
++  }
++  if (gap >= 2 * DAY)
++    gap = DAY + gap % DAY;
++  if (gap >= CATCH_UP_FROM)
++    fprintf(stderr, "[tamagotchi] clock: %u s to catch up\n", (unsigned)gap);
++  keep.pet_time = set ? now : keep.pet_time + (now > keep.clock_last ? now - keep.clock_last : 0);
++  keep.clock_last = now;
++  if (mark) {
++    keep.mark = mark;
++    keep.known = 1;
++  }
++  return (uint64_t)gap;
++}
++
 +static void clock_catch_up(int64_t us)
 +{
 +  uint32_t second;
@@ -2800,3 +2897,13 @@ stretch between two waits of its program did, and does it at once when it starts
  
  static uint16_t rd16(m6502_t *c, uint16_t a)
  {
+--- a/src/paradise.h
++++ b/src/paradise.h
+@@ -31,6 +31,7 @@
+ int32_t pdz_frame(Paradise *m, uint16_t *out, size_t capacity);
+ int32_t pdz_sleeping(const Paradise *m);
+ void pdz_clock(Paradise *m, uint64_t now);
++void pdz_open(Paradise *m, int32_t kept, uint64_t away, uint64_t now, int64_t local);
+ size_t pdz_save(const Paradise *m, uint64_t now, uint8_t *out, size_t capacity);
+ int32_t pdz_restore(Paradise *m, const uint8_t *data, size_t len, uint64_t now);
+ uint64_t pdz_flash_revision(const Paradise *m);

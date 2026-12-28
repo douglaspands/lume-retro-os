@@ -33,7 +33,7 @@ family also turns with the right stick, going round (src/lume_dial.h, tests/tama
    int prev_dial_btn_l, prev_dial_btn_r;
    uint8_t prev_mask;
  
-@@ -1156,6 +1158,11 @@
+@@ -1181,6 +1183,11 @@
        pdz_dial(in, dir);
      }
      g.prev_dial_dir = dir;
@@ -45,7 +45,7 @@ family also turns with the right stick, going round (src/lume_dial.h, tests/tama
    }
  
    pdz_clock(g.pdz, pdz_wall());
-@@ -1343,8 +1350,14 @@
+@@ -1368,8 +1375,14 @@
  /* ------------------------------------------------------------------------- */
  
  #define CN_MAGIC_FILE "TAMACN01"
@@ -62,7 +62,7 @@ family also turns with the right stick, going round (src/lume_dial.h, tests/tama
  
  static void cn_write_save_slot(int which, const char *path)
  {
-@@ -1444,15 +1457,14 @@
+@@ -1469,15 +1482,14 @@
      return 0;
    g.be = BE_CONN;
    snprintf(g.model, sizeof(g.model), "Tamagotchi Connection");
@@ -80,7 +80,7 @@ family also turns with the right stick, going round (src/lume_dial.h, tests/tama
    }
    return 1;
  }
-@@ -1460,16 +1472,24 @@
+@@ -1485,16 +1497,24 @@
  static void cn_draw(int which, unsigned ox)
  {
    uint8_t pix[CN_LCD_H][CN_LCD_W];
@@ -108,7 +108,7 @@ family also turns with the right stick, going round (src/lume_dial.h, tests/tama
  }
  
  static void cn_frame(void)
-@@ -1533,15 +1553,15 @@
+@@ -1558,15 +1578,15 @@
    }
  
    fill(g.lcd_bg);
@@ -129,7 +129,7 @@ family also turns with the right stick, going round (src/lume_dial.h, tests/tama
    }
    keep_text();
    if (g.frames - g.last_save_frame >= KEEP_EVERY) {
-@@ -2467,6 +2487,8 @@
+@@ -2492,6 +2512,8 @@
      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X, "Dial press (Paradise)" },
      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "Dial left (Paradise)" },
      { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "Dial right (Paradise)" },

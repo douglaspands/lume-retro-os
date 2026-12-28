@@ -84,6 +84,16 @@ jogo e volta uma hora depois encontra o bichinho com uma hora a mais de vida, co
   cada trecho entre duas esperas do programa fez; quando ele recomeça igual, o resultado é aplicado de uma vez. No
   PC, 1 hora foi de 2,6 s para 0,3 s, e 8 horas levam 1,1 s. O estado é idêntico ao do caminho normal
   (`tests/tamagotchi/conn_test.c`). Falta medir nos consoles.
+- **O Paradise mostra a hora do console** (usuário, 2026-12-27). O programa soma um contador de segundos ao dia e
+  à hora guardados no save, que o jogador acertou à mão. Ao abrir, o core vive a ausência pelo contador e muda o
+  que está no save para a soma dar a hora local do console; o contador, que é a idade de tudo no jogo, não
+  volta. Num jogo novo, a tela da data já abre com a hora do console. As regras do relógio errado são as da
+  lista abaixo, com a ausência falsa desfeita. Uma hora que volta com o jogo aberto vale na próxima abertura.
+- **O Paradise reabre no bichinho:** reaberto antes do despertador que o programa tinha armado (perto de um
+  minuto), ele achava que a pilha tinha sido trocada, pedia a data e oferecia um jogo novo. Agora ele sempre
+  acorda como quem dormia, e um save que já ficou com essa marca volta ao normal.
+- **O som do Paradise depois de dormir:** ao acordar, o contador de ciclos volta a zero, e o do som não voltava:
+  ficava mudo por tanto tempo quanto já tinha rodado. No PC, depois de 5 minutos: nenhuma nota antes, 47 depois.
 - **No menu, também um jogo com um arquivo por idioma** (`NOME/pt/NOME.bin`, saves em `NOME [pt]`): o
   `lume-pet-live` procura o bichinho em cada idioma.
 - **A tela de abertura fica até o primeiro quadro do jogo:** o RetroArch põe uma imagem preta antes de o core viver
