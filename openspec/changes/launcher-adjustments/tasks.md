@@ -110,6 +110,10 @@ menu do sistema da `device-fixes` já mesclado.
 | 23.5 | 23.4 | GA36, R36S, USUARIO | PR | — | 6 | J1, J2 |
 | 24.1 | — | CPU | PR | — | 3 | |
 | 24.2 | 24.1 | GA36, R36S, USUARIO | PR | — | 4 | J1, J2 |
+| 25.1 | — | — | PR | — | 3 | |
+| 25.2 | 25.1 | — | PR | — | 4 | |
+| 25.3 | 25.1 | CPU | PR | — | 4 | |
+| 25.4 | 25.2, 25.3 | GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.11, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
@@ -469,6 +473,15 @@ O usuário: "nos consoles que têm apenas 2 botões na frente, que o Y e o X sej
 
 - [x] 24.1 O campo `turbo_xy` do catálogo, o `lume_turbo_xy` enviado pelo launcher em cada jogo e o patch 0033 do RetroArch, que repete o B com o Y e o A com o X (`docs/CATALOG.md`, "Turbo no X e no Y"). Verificação: teste em C do patch, quadro a quadro, lendo o controle botão a botão e pela máscara; testes do catálogo e do launcher.
 - [ ] 24.2 Prova nos dois consoles, com o usuário: Y e X repetem num jogo de cada família (NES, Master System, Game Boy, GBA, Neo Geo Pocket e TurboGrafx); num sistema de mais botões (Mega Drive e Super Nintendo) o X e o Y continuam como antes; a velocidade de 10 toques por segundo agrada; uma partida entre os dois consoles segue sem perder a sincronia com o turbo apertado. Verificação: anotada no `docs/BRINGUP-*.md`, sem nome de jogo.
+
+## 25. Bordas com a aparência do console nos portáteis (pedido do usuário, 2026-12-28; era a P-157)
+
+O usuário: "eu quero que construa bordas para todos os portateis emulados no console, quero bordas com aparencia do console, mas apenas para os portateis, com boa definição"; e: "Não quero que reduza a tela, é apenas para cobrir os espaços pretos".
+
+- [ ] 25.1 Desenhos próprios (`docs/lume-launcher/prototipo/borders/`), sem marca nem logotipo, feitos para os 640x480 da tela: Game Boy, Game Boy Color, GBA, Game Gear, Neo Geo Pocket e Color, WonderSwan (deitado e em pé), Tamagotchi e PSP. Verificação: a imagem do jogo tem o mesmo tamanho e lugar de hoje, e nenhum ponto preto sobra fora dela.
+- [ ] 25.2 As bordas nos sistemas do RetroArch, desenhadas só sobre as faixas. Com outra proporção escolhida pelo usuário, a borda não aparece. Verificação: testes do launcher e das medidas; captura no PC.
+- [ ] 25.3 A borda no PSP, que roda fora do RetroArch. Verificação: captura no PC.
+- [ ] 25.4 Prova nos dois consoles, com o usuário: cada portátil com a borda, velocidade igual com e sem ela, o menu do Fn, as fotos e o save state como antes. Verificação: anotada no `docs/BRINGUP-*.md`, sem nome de jogo.
 
 ## 4. Build e provas nos consoles
 

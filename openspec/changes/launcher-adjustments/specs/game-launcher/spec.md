@@ -179,6 +179,17 @@ Nos sistemas cujo controle tem só dois botões na frente, segurar o Y MUST repe
 - **WHEN** o usuário aperta o X ou o Y num jogo de Super Nintendo
 - **THEN** o jogo recebe o próprio X ou Y, sem repetição
 
+### Requirement: Bordas nos portáteis emulados
+Nos portáteis emulados, as faixas que o jogo não ocupa MUST mostrar uma borda com a aparência do aparelho. A imagem do jogo MUST NOT mudar de tamanho nem de lugar. Os desenhos MUST NOT ter marca de fabricante.
+
+#### Scenario: Jogo de um portátil
+- **WHEN** o usuário abre um jogo de Game Boy
+- **THEN** as faixas dos lados mostram a borda, e o jogo ocupa a mesma área de antes
+
+#### Scenario: Console de TV
+- **WHEN** o usuário abre um jogo de Super Nintendo
+- **THEN** nenhuma borda aparece
+
 ## MODIFIED Requirements
 
 ### Requirement: Ícones de console próprios
