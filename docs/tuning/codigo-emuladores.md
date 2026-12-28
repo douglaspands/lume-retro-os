@@ -122,8 +122,8 @@ Tela inteira conferida por captura nos dois consoles.
 
 **Prova no PC**, nas duas arquiteturas: os outros nove jogos de teste têm todas as imagens, o som e a
 memória final iguais aos do core da imagem, em 3000 quadros. O 0014 foi visto também sozinho, no RSP LLE:
-tela inteira. A medição nos consoles e esta prova são de antes da condição do PC em 0; com ela, o jogo corrigido
-tem as mesmas imagens e o mesmo som em 1500 quadros, nas duas arquiteturas, e os outros nove não foram repetidos.
+tela inteira. A medição nos consoles é de antes da condição do PC em 0; com ela, o jogo corrigido tem as mesmas
+imagens e o mesmo som em 1500 quadros, e a prova dos outros nove foi repetida, igual, nas duas arquiteturas.
 
 **Save states de antes:** noutros três jogos, o do core da imagem abre no novo com imagem, som e memória
 iguais, nas duas arquiteturas. **No jogo corrigido, não serve:** abre e para na primeira imagem. O defeito
