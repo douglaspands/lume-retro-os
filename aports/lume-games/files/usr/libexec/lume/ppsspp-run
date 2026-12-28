@@ -21,7 +21,7 @@
 # usage: ppsspp-run GAME
 # LUME_PPSSPP_DIR (the app's folder), LUME_PPSSPP_FACTORY (the factory ini), LUME_SAVES
 # (/storage/saves), LUME_BENCH_PRELOAD_FILE, LUME_MIMALLOC_LIB, LUME_PERSONA (lume-persona), LUME_BOARD_FILE (/etc/lume/board),
-# LUME_RUN (/run/lume), LUME_LOGS_DIR (/storage/logs) change for the tests.
+# LUME_BORDERS (/usr/share/lume/borders), LUME_RUN (/run/lume), LUME_LOGS_DIR (/storage/logs) change for the tests.
 set -u
 
 rom="${1:-}"
@@ -127,6 +127,13 @@ MIMALLOC="${LUME_MIMALLOC_LIB:-/usr/lib/libmimalloc.so}"
 if [ "$want" = mimalloc ] && [ -f "$MIMALLOC" ]; then
 	export LD_PRELOAD="$MIMALLOC"
 	echo "ppsspp-run: bench preload $MIMALLOC" >&2
+fi
+
+# The border of the console on the black bars (launcher-adjustments 25.3, the user, 2026-12-28):
+# PPSSPP (patch 0003) draws it around the picture, which keeps its size
+border="${LUME_BORDERS:-/usr/share/lume/borders}/psp.png"
+if [ -f "$border" ]; then
+	export LUME_BORDER="$border"
 fi
 
 cd "$APP" || exit 1

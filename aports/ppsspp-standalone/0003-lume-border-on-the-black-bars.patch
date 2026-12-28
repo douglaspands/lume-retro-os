@@ -1,0 +1,151 @@
+Lume: LUME_BORDER=<file.png> draws the border of the console on the black bars around the PSP
+picture (launcher-adjustments 25.3). The picture keeps its size and its place, only the bars are
+drawn, and without the variable nothing changes. ppsspp-run sets it.
+
+--- a/GPU/Common/PresentationCommon.cpp
++++ b/GPU/Common/PresentationCommon.cpp
+@@ -17,8 +17,10 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <cstdlib>
+ #include <set>
+ #include <cstdint>
++#include "Common/Data/Format/PNGLoad.h"
+ #include "Common/GPU/thin3d.h"
+ 
+ #include "Common/System/Display.h"
+@@ -544,6 +546,33 @@ void PresentationCommon::CreateDeviceObjects() {
+ 	texColorRBSwizzle_ = CreatePipeline({ draw_->GetVshaderPreset(VS_TEXTURE_COLOR_2D), draw_->GetFshaderPreset(FS_TEXTURE_COLOR_2D_RB_SWIZZLE) }, false, &vsTexColBufDesc);
+ 
+ 	restorePostShader_ = false;
++
++	// Lume: the border of the console around the picture, off without the variable.
++	const char *borderPath = getenv("LUME_BORDER");
++	if (borderPath && *borderPath) {
++		int w = 0, h = 0;
++		unsigned char *image = nullptr;
++		if (pngLoad(borderPath, &w, &h, &image) == 1 && image) {
++			TextureDesc desc{};
++			desc.type = TextureType::LINEAR2D;
++			desc.format = DataFormat::R8G8B8A8_UNORM;
++			desc.width = w;
++			desc.height = h;
++			desc.depth = 1;
++			desc.mipLevels = 1;
++			desc.generateMips = false;
++			desc.tag = "LumeBorder";
++			desc.initData.push_back(image);
++			border_ = draw_->CreateTexture(desc);
++			borderVdata_ = draw_->CreateBuffer(sizeof(Vertex) * 16, BufferUsageFlag::DYNAMIC | BufferUsageFlag::VERTEXDATA);
++			borderQuads_ = -1;
++			borderW_ = w;
++			borderH_ = h;
++		} else {
++			WARN_LOG(Log::G3D, "Lume: no border: %s", borderPath);
++		}
++		free(image);
++	}
+ }
+ 
+ template <typename T>
+@@ -566,6 +595,8 @@ void PresentationCommon::DestroyDeviceObjects() {
+ 	DoRelease(samplerNearest_);
+ 	DoRelease(samplerLinear_);
+ 	DoRelease(vdata_);
++	DoRelease(border_);
++	DoRelease(borderVdata_);
+ 	DoRelease(srcTexture_);
+ 	DoRelease(srcFramebuffer_);
+ 
+@@ -892,6 +923,56 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config,
+ 	}
+ }
+ 
++// Lume: the parts of the screen outside of the picture, each with its part of the art. The picture
++// itself is not drawn again, and the quads change only when it moves.
++void PresentationCommon::DrawBorder() {
++	const float w = (float)pixelWidth_;
++	const float h = (float)pixelHeight_;
++	if (!border_ || !borderVdata_ || w <= 0.0f || h <= 0.0f)
++		return;
++
++	if (borderQuads_ < 0 || borderFlags_ != outputFlags_ || borderRc_.x != rc_.x || borderRc_.y != rc_.y || borderRc_.w != rc_.w || borderRc_.h != rc_.h) {
++		const float l = std::clamp(rc_.x, 0.0f, w), r = std::clamp(rc_.x + rc_.w, 0.0f, w);
++		const float t = std::clamp(rc_.y, 0.0f, h), b = std::clamp(rc_.y + rc_.h, 0.0f, h);
++		const float bars[4][4] = { { 0.0f, 0.0f, w, t }, { 0.0f, b, w, h }, { 0.0f, t, l, b }, { r, t, w, b } };
++		// One dot of the art for each dot of the screen when it was drawn for this screen. The SDL
++		// build counts the width one too many (UpdateScreenDPI), which would lose a column.
++		const float artW = std::abs(w - borderW_) <= 1.0f ? (float)borderW_ : w;
++		const float artH = std::abs(h - borderH_) <= 1.0f ? (float)borderH_ : h;
++		// The same y flip as the picture's own vertices.
++		const bool flip = (outputFlags_ & OutputFlags::POSITION_FLIPPED) || (outputFlags_ & OutputFlags::BACKBUFFER_FLIPPED);
++		Vertex verts[16];
++		borderQuads_ = 0;
++		for (const auto &bar : bars) {
++			if (bar[2] <= bar[0] || bar[3] <= bar[1])
++				continue;
++			for (int i = 0; i < 4; i++) {
++				const float px = bar[(i & 1) ? 2 : 0], py = bar[(i & 2) ? 3 : 1];
++				const float y = py / h * 2.0f - 1.0f;
++				verts[borderQuads_ * 4 + i] = { px / w * 2.0f - 1.0f, flip ? -y : y, 0.0f, px / artW, py / artH, 0xFFFFFFFF };
++			}
++			borderQuads_++;
++		}
++		if (borderQuads_)
++			draw_->UpdateBuffer(borderVdata_, (const uint8_t *)verts, 0, sizeof(Vertex) * 4 * borderQuads_, Draw::UPDATE_DISCARD);
++		borderRc_ = rc_;
++		borderFlags_ = outputFlags_;
++	}
++	if (!borderQuads_)
++		return;
++
++	draw_->BindPipeline(texColor_);
++	Draw::VsTexColUB ub{};
++	memcpy(ub.WorldViewProj, g_display.rot_matrix.m, sizeof(float) * 16);
++	draw_->UpdateDynamicUniformBuffer(&ub, sizeof(ub));
++	draw_->BindTexture(0, border_);
++	draw_->BindSamplerStates(0, 1, &samplerNearest_);
++	for (int i = 0; i < borderQuads_; i++) {
++		draw_->BindVertexBuffer(borderVdata_, (int)sizeof(Vertex) * 4 * i);
++		draw_->Draw(4, 0);
++	}
++}
++
+ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
+ 	bool useNearest = outputFlags_ & OutputFlags::NEAREST;
+ 	bool useStereo = gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE) && stereoPipeline_ != nullptr;  // TODO: Also check that the backend has support for it.
+@@ -973,6 +1054,7 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
+ 	} else {
+ 		setViewport(0.0f, 0.0f, (float)pixelWidth_, (float)pixelHeight_);
+ 		draw_->Draw(4, 0);
++		DrawBorder();
+ 	}
+ 
+ 	DoRelease(srcFramebuffer_);
+--- a/GPU/Common/PresentationCommon.h
++++ b/GPU/Common/PresentationCommon.h
+@@ -138,6 +138,7 @@ public:
+ protected:
+ 	void CreateDeviceObjects();
+ 	void DestroyDeviceObjects();
++	void DrawBorder();  // Lume
+ 
+ 	void DestroyPostShader();
+ 	void DestroyStereoShader();
+@@ -162,6 +163,15 @@ protected:
+ 	Draw::SamplerState *samplerLinear_ = nullptr;
+ 	Draw::Buffer *vdata_ = nullptr;
+ 
++	// Lume: the art around the picture (LUME_BORDER), its quads and the picture they are for.
++	Draw::Texture *border_ = nullptr;
++	Draw::Buffer *borderVdata_ = nullptr;
++	FRect borderRc_{};
++	OutputFlags borderFlags_ = OutputFlags::DEFAULT;
++	int borderQuads_ = -1;
++	int borderW_ = 0;
++	int borderH_ = 0;
++
+ 	std::vector<Draw::Pipeline *> postShaderPipelines_;
+ 	std::vector<Draw::Framebuffer *> postShaderFramebuffers_;
+ 	std::vector<ShaderInfo> postShaderInfo_;

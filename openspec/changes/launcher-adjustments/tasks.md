@@ -479,9 +479,9 @@ O usuário: "nos consoles que têm apenas 2 botões na frente, que o Y e o X sej
 
 O usuário: "eu quero que construa bordas para todos os portateis emulados no console, quero bordas com aparencia do console, mas apenas para os portateis, com boa definição"; e: "Não quero que reduza a tela, é apenas para cobrir os espaços pretos".
 
-- [ ] 25.1 Desenhos próprios (`docs/lume-launcher/prototipo/borders/`), sem marca nem logotipo, feitos para os 640x480 da tela: Game Boy, Game Boy Color, GBA, Neo Geo Pocket e Color, WonderSwan (deitado e em pé), Tamagotchi e PSP (o Game Gear já enche a tela em 4:3). Verificação: a imagem do jogo tem o mesmo tamanho e lugar de hoje, e nenhum ponto preto sobra fora dela.
+- [x] 25.1 (feita em 2026-12-28; medida na 25.2 e na 25.3) Desenhos próprios (`docs/lume-launcher/prototipo/borders/`), sem marca nem logotipo, feitos para os 640x480 da tela: Game Boy, Game Boy Color, GBA, Neo Geo Pocket e Color, WonderSwan (deitado e em pé), Tamagotchi e PSP (o Game Gear já enche a tela em 4:3). Verificação: a imagem do jogo tem o mesmo tamanho e lugar de hoje, e nenhum ponto preto sobra fora dela.
 - [x] 25.2 (feita em 2026-12-28: patch 0034 do RetroArch e campo `border` do catálogo; no PC, com GLES 2 a 640x480 e um core de teste, cada ponto fora do jogo é igual ao desenho, e o jogo fica no mesmo lugar com e sem a borda) As bordas nos sistemas do RetroArch, desenhadas só sobre as faixas. Com outra proporção escolhida pelo usuário, a borda não aparece. Verificação: testes do launcher e das medidas; captura no PC.
-- [ ] 25.3 A borda no PSP, que roda fora do RetroArch. Verificação: captura no PC.
+- [x] 25.3 (feita em 2026-12-28: patch 0003 do PPSSPP, ligado pelo `ppsspp-run`; no PC, com GLES 2 a 640x480, as linhas 0 a 57 e 421 a 479 são iguais ao desenho em todos os pontos, o jogo fica nas mesmas linhas com e sem a borda, e sem o arquivo nada muda; o Vulkan do R36S fica para a 25.4) A borda no PSP, que roda fora do RetroArch. Verificação: captura no PC.
 - [ ] 25.4 Prova nos dois consoles, com o usuário: cada portátil com a borda, velocidade igual com e sem ela, o menu do Fn, as fotos e o save state como antes. Verificação: anotada no `docs/BRINGUP-*.md`, sem nome de jogo.
 
 ## 26. A linha Shader sai das opções (pedido do usuário, 2026-12-28)

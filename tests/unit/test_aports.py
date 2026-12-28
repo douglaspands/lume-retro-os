@@ -250,7 +250,15 @@ def test_ppsspp_aport():
     names = [n for _, n in sums]
     assert names[0] == f"ppsspp-{PPSSPP_VERSION}.tar.xz"
     patches = names[1:]
-    assert patches == ["0001-sdl-opaque-alpha-before-swap.patch", "0002-lume-state-slots.patch"]
+    assert patches == ["0001-sdl-opaque-alpha-before-swap.patch", "0002-lume-state-slots.patch",
+                       "0003-lume-border-on-the-black-bars.patch"]
+    # 0003: the border on the black bars, off without LUME_BORDER; one dot of the art for each dot
+    # of the screen, though the SDL build counts the width one too many (launcher-adjustments 25.3)
+    border = (REPO_ROOT / "aports" / PPSSPP / patches[2]).read_text()
+    assert re.findall(r"^\+\+\+ (\S+)$", border, re.M) == [
+        "b/GPU/Common/PresentationCommon.cpp", "b/GPU/Common/PresentationCommon.h"]
+    assert '+	const char *borderPath = getenv("LUME_BORDER");' in border
+    assert "px / artW, py / artH" in border and "&samplerNearest_" in border
     # 0002: the state info written at boot, the slot read before save and load (2.16)
     states = (REPO_ROOT / "aports" / PPSSPP / patches[1]).read_text()
     assert re.findall(r"^\+\+\+ (\S+)$", states, re.M) == ["b/UI/EmuScreen.cpp"]

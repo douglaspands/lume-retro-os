@@ -17,7 +17,7 @@ def _run(tmp_path, board: str, env_extra=None):
     fake.write_text('#!/bin/sh\necho "args $*"\necho "cwd $PWD"\n'
                     'echo "pan ${PAN_I_WANT_A_BROKEN_VULKAN_DRIVER:-}"\n'
                     'echo "xdg $XDG_CONFIG_HOME"\necho "sdlmap ${SDL_GAMECONTROLLERCONFIG:-}"\n'
-                    'echo "preload ${LD_PRELOAD:-}"\n')
+                    'echo "preload ${LD_PRELOAD:-}"\necho "border ${LUME_BORDER:-}"\n')
     fake.chmod(0o755)
     (tmp_path / "board").write_text(board + "\n")
     rom = tmp_path / "game.iso"
@@ -32,6 +32,15 @@ def _run(tmp_path, board: str, env_extra=None):
     r = subprocess.run(["/bin/sh", str(RUN), str(rom)], env=env, capture_output=True,
                        text=True, check=True)
     return dict(line.split(" ", 1) for line in r.stdout.splitlines()), r.stderr
+
+
+def test_the_border_goes_to_ppsspp_when_the_image_has_it(tmp_path):
+    # launcher-adjustments 25.3
+    env = {"LUME_BORDERS": str(tmp_path / "borders")}
+    assert _run(tmp_path, "r36s", env_extra=env)[0]["border"] == ""
+    (tmp_path / "borders").mkdir()
+    (tmp_path / "borders/psp.png").write_bytes(b"x")
+    assert _run(tmp_path, "r36s", env_extra=env)[0]["border"] == str(tmp_path / "borders/psp.png")
 
 
 def test_mimalloc_is_preloaded_only_for_the_bench(tmp_path):
