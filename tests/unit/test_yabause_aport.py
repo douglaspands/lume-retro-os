@@ -22,7 +22,7 @@ LIBCHDR = "0.3.0"
 PATCHES = ["0001-lume-sh2-dynarec-arm.patch", "0002-lume-libchdr.patch",
            "0003-lume-video-threads.patch", "0004-lume-sound-thread.patch",
            "0005-lume-saved-states.patch", "0006-lume-50hz-discs.patch",
-           "0007-lume-cd-audio.patch"]
+           "0007-lume-cd-audio.patch", "0008-lume-refuse-bad-disc.patch"]
 TOOLS = REPO_ROOT / "tests/yabause"
 
 

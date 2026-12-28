@@ -1,8 +1,8 @@
-Lume: the audio tracks play even when the CD block has its buffer full or no filter connected.
+Lume: the audio tracks play with no filter connected to the drive, or with the buffer full.
 
 On the console the audio goes from the drive straight to the sound chip. Here it was read
-under the conditions of the data sectors: a program that left the buffer full after its last
-file had no music.
+under the conditions of the data sectors: a program that disconnects the drive from the
+filters before it plays a track had no music.
 
 diff --git a/yabause/src/cs2.c b/yabause/src/cs2.c
 index d1e1a3e..35d2a6a 100644
