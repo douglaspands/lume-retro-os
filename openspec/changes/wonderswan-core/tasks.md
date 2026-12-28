@@ -53,7 +53,7 @@ Janelas de aparelho:
 
 - [ ] 3.1 Merge e build dos dois consoles, com os três builds do core disponíveis para o A/B. Verificação: build sem erro, os testes passam e o core abre no `load_cores.sh` nas duas arquiteturas.
 - [ ] 3.2 A/B dos três builds no GA36 e no R36S e opções de fábrica (D5). Verificação: tabela em `docs/tuning/` com o vencedor (velocidade cheia no menor clock, sem falha de som), e os valores em `factory/retroarch/config/Beetle WonderSwan/`, com o `test_retroarch_cfg.py` passando.
-- [ ] 3.3 Prova automática nos dois consoles por um roteiro em `tests/device/` (D8), reaproveitando o da `msx-core`: abrir e fechar, `.zip`, orientação, botões, Fn+Select nas duas ordens, save state pelos atalhos, pelo menu do Fn e pelo launcher, foto do estado na orientação certa (D6), save do cartucho que volta depois de fechar; e fotos do Dock nos quatro temas. Verificação: o roteiro termina sem falha no GA36 e no R36S.
+- [ ] 3.3 Prova automática nos dois consoles por um roteiro em `tests/device/` (D8), reaproveitando o da `msx-core`: abrir e fechar, `.zip`, orientação, botões, Fn+Select nas duas ordens, save state pelos atalhos, pelo menu do Fn e pelo launcher, foto do estado na orientação certa (D6), save do cartucho que volta depois de fechar; e fotos do Dock nos quatro temas. Verificação: o roteiro termina sem falha no GA36 e no R36S. *(Em parte, 2026-12-28: roteiro sem falha no GA36 e no R36S; faltam as fotos do Dock nos quatro temas.)*
 
 ## 4. Entrega
 
