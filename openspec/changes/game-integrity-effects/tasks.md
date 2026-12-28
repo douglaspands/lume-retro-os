@@ -80,4 +80,4 @@ Janelas de aparelho:
 ## 4. Usuário
 
 - [x] 4.1 Decisão do NES e do Super Nintendo (D6) com o número da 1.1 e fotos do antes e do depois. Verificação: a resposta fica no `design.md`; se for sim, as tarefas de implementação entram neste arquivo antes da 3.1.
-- [ ] 4.2 O usuário confere a imagem nos dois consoles, escolhe a mistura do Game Gear e aprova ou desliga cada efeito. Verificação: as escolhas estão nas opções de fábrica e as fotos com jogos foram apagadas.
+- [ ] 4.2 O usuário confere a imagem nos dois consoles, escolhe a mistura do Game Gear e aprova ou desliga cada efeito. Verificação: as escolhas estão nas opções de fábrica e as fotos com jogos foram apagadas. **Em parte** (o usuário, 2026-12-28: "testei todos os cores, e todos estão funcionando muito bem, inclusive os tamagotchi, pode aprovar os testes manuais desses consoles"): os cores aprovados com os efeitos ligados; falta a palavra dele sobre a mistura do Game Gear e cada efeito.

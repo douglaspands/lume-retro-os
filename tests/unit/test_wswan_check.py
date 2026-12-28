@@ -29,5 +29,15 @@ def test_orientation_from_the_bands(check, tmp_path, box, expected):
     assert check.orientation(tmp_path / "shot.png") == expected
 
 
+@pytest.mark.parametrize("art, box, expected", [
+    ("wonderswan", (0, 34, 640, 446), "wide"), ("wonderswan-up", (166, 0, 474, 480), "tall"),
+])
+def test_orientation_with_the_border(check, tmp_path, art, box, expected):
+    im = Image.open(REPO_ROOT / f"aports/lume-games/files/usr/share/lume/borders/{art}.png").convert("RGB")
+    im.paste((90, 120, 200), box)
+    im.save(tmp_path / "shot.png")
+    assert check.orientation(tmp_path / "shot.png") == expected
+
+
 def test_only_the_wonderswan_is_touched(check):
     assert check.WswanCheck.systems == ("wonderswan",)

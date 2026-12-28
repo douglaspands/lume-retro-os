@@ -6,7 +6,7 @@ the launcher in the core of the image, runs near full speed and closes; the stat
 and load; Select let go alone turns the picture and Select again turns it back; Fn first and then
 Select does not turn it. The orientation is read from the picture on the screen: the console's
 panel is 640x480 and the core's picture is 224x144, so a game lying down fills the width and one
-standing up leaves black bands on both sides.
+standing up leaves bands on both sides: black, or the border drawn there.
 
 No game is named: games are positions in the launcher's list, and only counts are printed. The
 pictures of --shots may show a game: they stay under cache/ and are for the eye only. What the
@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from msx_check import HOSTS, RUN_S, STATES, Check, chosen, names, speed_ok  # noqa: E402
+from picture_check import NEAR, border_difference  # noqa: E402
 
 SYSTEM = "wonderswan"
 DARK = 12          # of 255: a band is black, whatever the panel does to it
@@ -44,7 +45,10 @@ def orientation(png: Path) -> str:
     columns = [im.crop((x, 0, x + 1, im.height)).getextrema()[1] for x in range(im.width)]
     if max(columns) <= DARK:
         return "dark"
-    return "tall" if bands(columns, im.width) else "wide"
+    if bands(columns, im.width):
+        return "tall"
+    # launcher-adjustments 25: the bands show the art of the console standing up
+    return "tall" if border_difference(png, "wonderswan-up") <= NEAR else "wide"
 
 
 class WswanCheck(Check):

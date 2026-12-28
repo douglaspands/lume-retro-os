@@ -57,5 +57,5 @@ Janelas de aparelho:
 
 ## 4. Entrega
 
-- [ ] 4.1 Prova com o usuário: jogar deitado e em pé, avaliar os botões, a rolagem a 60 Hz e a paleta dos jogos em preto e branco (D5). Verificação: o usuário aprova nos dois consoles, e as escolhas entram nas opções de fábrica.
+- [x] 4.1 Prova com o usuário: jogar deitado e em pé, avaliar os botões, a rolagem a 60 Hz e a paleta dos jogos em preto e branco (D5). Verificação: o usuário aprova nos dois consoles, e as escolhas entram nas opções de fábrica. **Aprovada** (o usuário, 2026-12-28: "testei todos os cores, e todos estão funcionando muito bem, inclusive os tamagotchi, pode aprovar os testes manuais desses consoles").
 - [ ] 4.2 Build final só com o vencedor, instalado nos dois consoles, com `docs/CATALOG.md`, `docs/PENDENCIAS.md` (P-24) e a spec conferidos. Verificação: a 3.3 repetida sem falha e 5 minutos de um jogo em velocidade cheia em cada console.
