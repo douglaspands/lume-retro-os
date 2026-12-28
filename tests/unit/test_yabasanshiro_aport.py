@@ -15,7 +15,7 @@ from lume_tool.targets import get_target
 APORT = REPO_ROOT / "aports/yabasanshiro-standalone"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "381d4ad9e7118c928231513413318fe18fae138b"
-OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS = PATCHES = [
+OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL = PATCHES = [
     "0001-build-offline-with-system-libraries.patch",
     "0002-leave-retroachievements-out.patch",
     "0003-musl-mesa-and-help.patch",
@@ -23,6 +23,7 @@ OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS = PATCHES = [
     "0005-disc-errors.patch",
     "0006-framebuffer-fetch-of-mesa.patch",
     "0007-lume-state-slots.patch",
+    "0008-lume-output-level.patch",
 ]
 
 
@@ -161,3 +162,27 @@ def test_the_state_slots_of_the_system():
         assert text in added, text
     # the old state stays until the new one is whole
     assert "YabSaveState(part.c_str())" in added and "rename(part.c_str(), last_state_filename)" in added
+
+
+def test_the_output_level_keeps_the_balance_and_never_clips(tmp_path):
+    # the function of the patch, compiled alone: quiet sound 4 times up, loud sound under full scale
+    added = "\n".join(_lines(LEVEL, "+"))
+    func = added[added.index("#define LUME_OUTPUT_GAIN"):added.index("   lume_output_level(&out_l")]
+    main = r"""
+    int main(void) {
+        s16 l = 400, r = -200;
+        int i;
+        lume_output_level(&l, &r); printf("%d %d ", l, r);
+        l = -32768; r = 16384;
+        lume_output_level(&l, &r); printf("%d %d ", l, r);
+        for (i = 0; i < 44100; i++) { l = 100; r = 100; lume_output_level(&l, &r); }
+        printf("%d", l);
+        return 0;
+    }
+    """
+    (tmp_path / "t.c").write_text("#include <stdio.h>\ntypedef short s16; typedef int s32;\n" + func + main)
+    subprocess.run(["cc", "-o", tmp_path / "t", tmp_path / "t.c"], check=True)
+    out = [int(v) for v in subprocess.run([tmp_path / "t"], capture_output=True, text=True, check=True).stdout.split()]
+    assert out[:2] == [1600, -800]
+    assert -30001 <= out[2] <= -29998 and 14998 <= out[3] <= 15001   # both sides by the same gain
+    assert 390 <= out[4] <= 400   # back a second later

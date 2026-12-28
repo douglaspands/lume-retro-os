@@ -1,0 +1,50 @@
+Raise the sound of the console by 12 dB, with a peak limiter.
+
+Measured on the R36S, the mix of some games stays 20 dB or more under full scale: their own sound
+program sets the CD music to level 3 or 4 of 7, and the emulated sound chip obeys, as it should.
+On a television that is a turn of the volume knob; the speaker of a handheld hardly plays it. The
+gain is on the finished mix, for every game, and not on the CD input: the music and the effects
+keep the balance the game gave them. A loud scene that would clip lowers the gain of both channels
+for as long as it lasts.
+
+diff --git a/yabause/src/scsp.c b/yabause/src/scsp.c
+index c907390..f5578c5 100644
+--- a/yabause/src/scsp.c
++++ b/yabause/src/scsp.c
+@@ -5666,6 +5666,28 @@ static int CddaMute(void) {
+   return g_cdda_mute > 0 || g_cdda_vol == 0;
+ }
+ 
++/* Lume: the games mix for a console behind a TV amplifier, many of them 20 dB or more under full
++   scale, which a handheld's speaker hardly plays. The whole output goes up 12 dB, so music and
++   effects keep the balance the game gave them. Where that would clip, the gain of both channels
++   drops at once and comes back in about a quarter of a second. */
++#define LUME_OUTPUT_GAIN  4.0f
++#define LUME_OUTPUT_PEAK  30000.0f
++#define LUME_OUTPUT_BACK  (1.0f / 11025.0f)   /* per sample, 44100 a second */
++
++static void lume_output_level(s16 *l, s16 *r)
++{
++   static float gain = LUME_OUTPUT_GAIN;
++   const s32 al = *l < 0 ? -(s32)*l : *l;
++   const s32 ar = *r < 0 ? -(s32)*r : *r;
++   const s32 peak = al > ar ? al : ar;
++
++   gain += (LUME_OUTPUT_GAIN - gain) * LUME_OUTPUT_BACK;
++   if (peak * gain > LUME_OUTPUT_PEAK)
++      gain = LUME_OUTPUT_PEAK / peak;
++   *l = (s16)(*l * gain);
++   *r = (s16)(*r * gain);
++}
++
+ void new_scsp_run_sample()
+ {
+    s32 temp = cdda_next_in - cdda_out_left;
+@@ -5716,6 +5738,7 @@ void new_scsp_run_sample()
+ 
+    scsp_update_timer(1);
+    generate_sample(&new_scsp, scsp.rbp, scsp.rbl, &out_l, &out_r, scsp.mvol, cd_in_l, cd_in_r);
++   lume_output_level(&out_l, &out_r);
+ 
+    if (new_scsp_outbuf_pos < 900)
+    {

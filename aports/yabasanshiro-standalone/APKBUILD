@@ -9,7 +9,7 @@
 # Nothing is downloaded by CMake; RetroAchievements (network, libcurl) is left out.
 pkgname=yabasanshiro-standalone
 pkgver=1.6.4
-pkgrel=0
+pkgrel=1
 _commit=381d4ad9e7118c928231513413318fe18fae138b
 _chdrver=0.3.0
 pkgdesc="Sega Saturn emulator, SDL2 app (Yaba Sanshiro)"
@@ -31,6 +31,7 @@ source="yabasanshiro-pirry-$_commit.tar.gz::https://github.com/pirrypirrypirry/y
 	0005-disc-errors.patch
 	0006-framebuffer-fetch-of-mesa.patch
 	0007-lume-state-slots.patch
+	0008-lume-output-level.patch
 	"
 builddir="$srcdir/yabasanshiro-pirry-$_commit"
 options="!check"
@@ -86,4 +87,5 @@ e373945026903941a17606cbae8764621f03cfa60abcba66e0ad83db7aaa470622859f29f3cb0bbc
 4b9ddedaefccfd846d8b9e8cd9bd17ca8855c446f1ba7dccadd9a2a0e904eb564ed49c15fcfafc4347def9c36f0fdee0019c6f9d2ad54764e216d7286f3cc782  0005-disc-errors.patch
 d4043ecc4864bd71fc1017b9a622c5ad82a851b5654b3785de0a41338febd49519e0eb84abe0fb2577acf7e9560368765ec56f96f8a2015a98b21dd30df571f5  0006-framebuffer-fetch-of-mesa.patch
 5378f02d5b2f2298ca8cb49873fc07a09be8a2a05d105b71787b0a8006775c1c7a3389b2c968896b679e5a59410f6ef7814121bb0a74c54405b90670d678f347  0007-lume-state-slots.patch
+ed729a90918674feb3bfdf9d242c1e71a3296008c61d2447e6fb6c851e595ba44c174f09223a8b2f3c68ee2706ba7671e8fff2369adecce316336d569fdd6fb3  0008-lume-output-level.patch
 "
