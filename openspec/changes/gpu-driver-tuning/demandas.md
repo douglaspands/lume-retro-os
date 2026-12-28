@@ -19,6 +19,23 @@ estado e avisa quem pediu. "Suspeita" é o que ainda não foi medido. Nenhum nom
 | G11 | R36S, Vulkan | P-140 | O desenho do N64 por compute (parallel-RDP) não roda no PanVK da Mali-G31 | recusado antes; fora desta change, a não ser que G5 a G7 mudem isso |
 | G12 | R36S, Vulkan | PSP | `gpu_queue_submit` manda os blocos do command buffer inteiro em cada lote, dois envios por lote (o próprio Mesa tem um FIXME). O contorno (0008) rendeu 8,1 → 10,5 quadros/s num jogo e baixou a thread de desenho de 97 para 44% de um núcleo | investigar; para o PSP já está contornado |
 
+## Lima (GA36): o que o código mostra
+
+Pedido do usuário (2026-12-28): o lima mais eficiente e mais seguro, com mais peso nesta change. Os itens abaixo
+vêm da leitura do Mesa 26.3.1 e **ainda não foram medidos**; a medida diz quais valem um patch.
+
+| ID | Tipo | O que o código faz | Onde |
+|---|---|---|---|
+| L1 | eficiência | Ao receber uma textura, espera sem limite a GPU terminar o que usa a anterior, em vez de trocar de bloco | `lima_resource.c`, `lima_texture_subdata` e `lima_transfer_map` |
+| L2 | eficiência | Textura refeita a cada quadro passa por uma cópia a mais, na ordem de ladrilhos, até o driver perceber que ela muda sempre | `lima_should_convert_linear` |
+| L3 | eficiência | A busca de um bloco guardado para no primeiro ocupado e pede um novo ao kernel | `lima_bo_cache_get` |
+| L4 | eficiência | A lista de blocos de um envio é percorrida inteira a cada bloco (G8) | `lima_job_add_bo` |
+| L5 | eficiência | Os índices são lidos de memória sem cache para achar o menor e o maior; o resultado só é guardado para o mesmo trecho (G8) | `lima_draw_vbo_indexed` |
+| L6 | eficiência | A cópia entre texturas passa pela CPU; o próprio Mesa marca como a melhorar | `lima_resource_context_init` |
+| L7 | segurança | A memória guardada para reuso não tem teto, e fica ligada ao programa: o kernel não pode retomá-la. Só sai depois de 6 s parada | `lima_bo_cache_put` |
+| L8 | segurança | Se o envio à GPU falha, o driver escreve uma linha e segue: a imagem se perde e nem o jogo nem o log do Lume ficam sabendo | `lima_job.c` |
+| L9 | segurança | Não se sabe como o GA36 se recupera de uma GPU travada no meio do jogo | kernel, módulo `lima` |
+
 ## Descartadas
 
 - O G1 no GA36. O `lima` já guarda os blocos ligados à memória (`lima_bo.c`).

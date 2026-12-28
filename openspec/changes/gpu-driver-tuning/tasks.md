@@ -16,11 +16,16 @@
 | 2.1 | — | CPU, ARCH:aarch64 | PR (driver) | — | 1 |
 | 2.2 | 2.1 | R36S | PR (driver) | — | 2 |
 | 2.3 | — | — | PR (driver) | — | 1 |
-| 2.4 | — | GA36 | PR (driver) | — | 2 |
-| 3.1 | 2.2, 2.3, 2.4 | USUARIO | PR (driver) | — | 3 |
-| 3.2 | 3.1 | CPU, ARCH, R36S, GA36 | PR (driver) | — | 4 |
-| 3.3 | 3.2 | MERGE, CPU, ARCH, GA36, R36S, USUARIO | PR (coordenadora) | — | 5 |
-| 4.1 | 1.4, 3.3 | GA36, R36S, USUARIO | PR (coordenadora) | — | 6 |
+| 2.4 | 5.2 | GA36 | PR (driver) | — | 3 |
+| 5.1 | — | — | PR (driver) | — | 1 |
+| 5.2 | 5.1 | CPU, GA36, R36S | PR (driver) | — | 2 |
+| 5.3 | 5.2 | — | PR (driver) | — | 3 |
+| 6.1 | 5.2 | GA36 | PR (driver) | — | 3 |
+| 6.2 | 5.1 | GA36, USUARIO | PR (driver) | — | 3 |
+| 3.1 | 2.2, 2.3, 2.4, 5.3, 6.1, 6.2 | USUARIO | PR (driver) | — | 4 |
+| 3.2 | 3.1 | CPU, ARCH, R36S, GA36 | PR (driver) | — | 5 |
+| 3.3 | 3.2 | MERGE, CPU, ARCH, GA36, R36S, USUARIO | PR (coordenadora) | — | 6 |
+| 4.1 | 1.4, 3.3 | GA36, R36S, USUARIO | PR (coordenadora) | — | 7 |
 
 Modelos: nenhum nó usa subagente. Se um passar a usar, o modelo é proposto aqui e espera a aprovação do usuário.
 
@@ -29,13 +34,16 @@ Modelos: nenhum nó usa subagente. Se um passar a usar, o modelo é proposto aqu
      └─ 1.3 conformidade ─┘          │
 2.1 ─ 2.2 perfil do R36S ─┐          │
 2.3 leitura do Vulkan ────┼─ 3.1 usuário escolhe ─ 3.2 patches ─ 3.3 entrega ─ 4.1 usuário joga
-2.4 perfil do GA36 ───────┘
-Caminho crítico: 2.1 → 2.2 → 3.1 → 3.2 → 3.3 → 4.1
+5.1 mapa: ferramenta ─ 5.2 medidas ─┬─ 5.3 documento ──┤
+                                    ├─ 2.4 perfil GA36 ┤
+                                    └─ 6.1 lima L1 a L7┤
+5.1 ─ 6.2 lima: GPU travada ───────────────────────────┘
+Caminho crítico: 5.1 → 5.2 → 6.1 → 3.1 → 3.2 → 3.3 → 4.1
 ```
 
-**Ondas:** 1: 1.1, depois 2.1 (um build por vez), com 2.3 em paralelo. 2: 1.2, 1.3 e 2.2 em fila no R36S, com 2.4 em paralelo no GA36. 3: 1.4 e 3.1. 4: 1.5 e 3.2. 5: 3.3. 6: 4.1.
+**Ondas:** 1: 1.1, depois 2.1 (um build por vez), com 2.3 e 5.1 em paralelo. 2: 1.2, 1.3 e 2.2 em fila no R36S; 5.2 no GA36 e depois no R36S. 3: 1.4, 5.3, 2.4 e 6.1 (em fila no GA36) e 6.2 com o usuário. 4: 1.5 e 3.1. 5: 3.2. 6: 3.3. 7: 4.1.
 
-**Janelas de aparelho:** as medições rodam sem o usuário, com os consoles no cabo e sem jogo aberto. Com o usuário: o OK de cada instalação (1.4 e 3.3) e a 4.1.
+**Janelas de aparelho:** as medições rodam sem o usuário, com os consoles no cabo e sem jogo aberto. Com o usuário: o OK de cada instalação (1.4 e 3.3), a 6.2 (o GA36 pode precisar ser reiniciado na mão) e a 4.1.
 
 ## 1. Blocos guardados continuam ligados à memória (G1 e G2, aprovado em 2026-12-28)
 
@@ -61,3 +69,14 @@ Caminho crítico: 2.1 → 2.2 → 3.1 → 3.2 → 3.3 → 4.1
 ## 4. Entrega
 
 - [ ] 4.1 O usuário joga nos consoles que mudaram e confere imagem, som e fluidez em sistemas diferentes. Verificação: a resposta dele registrada aqui.
+
+## 5. Mapa GPU contra CPU (D8 e D9)
+
+- [ ] 5.1 Ferramenta que mede cada operação do D9 na GPU e na CPU com NEON, com o envio e a espera incluídos, e compara o resultado. Verificação: roda no PC com o Mesa por software, com teste de unidade do formato e da classificação `gpu`, `cpu` ou `depende`; duas rodadas seguidas dão a mesma classificação.
+- [ ] 5.2 Medidas nos dois consoles, com clock fixo e com o normal, a até 58 °C no início. Verificação: três rodadas por linha, variação anotada, energia quando o console estiver na bateria.
+- [ ] 5.3 Documento `docs/gpu/gpu-cpu-map.md`: a tabela de cada console, a lista das chamadas com ganho provado e o tamanho a partir do qual valem, as que se deve evitar e por quê, quem usa cada uma hoje, e como repetir. Verificação: cada linha `gpu` tem as medidas dos dois lados e o build; a lista de trocas possíveis nos emuladores (CPU para GPU) vai para a coordenadora.
+
+## 6. Lima: eficiência e segurança (L1 a L9)
+
+- [ ] 6.1 Medir L1 a L7 no GA36, num sistema 2D comum, no N64 e no PSP: tempo parado esperando a GPU, cópias a mais, blocos novos por segundo, memória guardada no pior caso. Verificação: tabela no `docs/tuning/ga36.md` com o ganho máximo possível de cada um; os sem ganho saem da lista com o motivo.
+- [ ] 6.2 Falhas (L8 e L9): o que acontece no GA36 quando um envio falha e quando a GPU não termina, provocado de propósito, com os saves copiados e o usuário por perto. Verificação: o que o kernel, o jogo, o launcher e o log fizeram, e se foi preciso reiniciar.

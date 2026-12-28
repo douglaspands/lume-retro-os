@@ -64,6 +64,39 @@ do ruído de um patch aceito MUST ser anotado na P-137.
 - **WHEN** um patch é medido no aparelho
 - **THEN** o registro traz os três tipos de jogo, com e sem o patch, a partir do mesmo save state, e a energia
 
+### Requirement: Mapa medido de GPU contra CPU
+O projeto MUST manter um mapa, por console, que compara a GPU e a CPU nas operações de imagem que os programas
+do Lume usam, em mais de um tamanho. Cada linha MUST trazer o tempo e a CPU gasta de cada lado, com o envio dos
+dados e a espera incluídos, e se o resultado é igual. A CPU MUST ser medida com NEON.
+
+#### Scenario: Linha do mapa
+- **WHEN** uma operação é lida no mapa
+- **THEN** a linha traz as medidas dos dois lados naquele console, o tamanho e o build em que foi medida
+
+#### Scenario: Driver trocado
+- **WHEN** o Mesa, o kernel ou um patch do driver muda
+- **THEN** o mapa é medido de novo, e uma operação `gpu` que deixou de ganhar impede a entrada até ser explicada
+
+### Requirement: Classificação das operações
+Uma operação MUST ser classificada como `gpu` só se a GPU for melhor no tempo e na CPU gasta, acima do ruído;
+senão, como `cpu` ou `depende`, com o tamanho em que muda.
+
+#### Scenario: Operação garantida
+- **WHEN** uma operação é classificada como `gpu` num console
+- **THEN** o mapa mostra as medidas dos dois lados naquele console, a partir de que tamanho vale, e o build em que foi medido
+
+#### Scenario: Resultado diferente
+- **WHEN** a GPU é mais rápida mas a imagem não sai igual à da CPU
+- **THEN** a linha diz a diferença, e a operação não é oferecida como troca direta
+
+### Requirement: Falha de envio à GPU registrada
+Quando a GPU recusa ou não termina um trabalho, o sistema MUST registrar o fato no log, com o programa e o
+console, e MUST continuar utilizável: o programa segue ou fecha, e o launcher volta.
+
+#### Scenario: GPU travada num teste
+- **WHEN** um trabalho que não termina é enviado de propósito num console de teste
+- **THEN** o kernel recupera a GPU, o log registra a falha e o launcher volta a desenhar sem reiniciar o console
+
 ### Requirement: Memória guardada pelo driver com teto
 A memória que o driver guarda para reuso e que o kernel não consegue retomar sozinho MUST ter um teto por
 programa, registrado no patch, e MUST ser devolvida quando fica sem uso.
