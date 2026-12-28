@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import subprocess
 import sys
 
 import pytest
@@ -43,3 +44,26 @@ def test_the_border_is_told_from_black_bars(check, tmp_path):
 def test_games_with_a_save_are_left_alone(check):
     games = ["/storage/roms/gb/A.gb", "/storage/roms/gb/B.zip", "/storage/roms/gb/C.gb"]
     assert check.untouched(games, {"/storage/saves/gb/B.srm", "/storage/states/gb/C.state1"}) == [1]
+
+
+def test_saves_set_aside_come_back_as_they_were(check, tmp_path):
+    def run(command):
+        subprocess.run(["sh", "-c", command.replace("/storage", str(tmp_path))], check=False)
+
+    save, state = tmp_path / "saves/psx/A.srm", tmp_path / "states/psx/A.state1"
+    for f in (save, state):
+        f.parent.mkdir(parents=True)
+        f.write_text("the player")
+    (tmp_path / "system").mkdir()
+    run(check.aside_command("psx"))
+    assert not save.exists() and not state.exists()
+    save.parent.mkdir()
+    save.write_text("the check")
+    (save.parent / "B.srm").write_text("the check")
+    run(check.aside_command("psx"))          # a second time never covers what waits
+    run(check.back_command("psx"))
+    assert [f.name for f in save.parent.iterdir()] == ["A.srm"]
+    assert save.read_text() == state.read_text() == "the player"
+    assert not (tmp_path / "system/picture-check").exists()
+    run(check.back_command("psx"))           # nothing waits: nothing is lost
+    assert save.read_text() == "the player"
