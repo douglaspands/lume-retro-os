@@ -1,0 +1,161 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 11:00:00 -0300
+Subject: [PATCH] timing: the horizontal blank and the HDMA where the console has them
+
+A game that switches the screen off and on inside the horizontal blank, to draw a black bar, had the
+edge of the bar one line off in some frames: the bar blinked. Four times of the core were wrong, all
+of them for every game:
+
+- the horizontal blank began at dot 256, the last of the picture; it begins at dot 274;
+- the address of the next entry of an indirect HDMA table is read at the end of the last line of the
+  entry, not at the start of the next line, and it takes 2 bytes, not 4;
+- the reads of the HDMA table were charged twice, once by the HDMA and once by S9xGetByte/Word: InDMA
+  only spares the registers of the CPU. With three indirect channels, 170 cycles where the current
+  Snes9x has 98;
+- a timer interrupt waited for three instructions; two now. The console takes it at the end of the
+  instruction it is in.
+
+Measured on the PC, reported Super FX game: the first line of the picture blinked 676 times and the last
+one 956 times in 7200 frames; 1 and 0 now, where the current Snes9x has 2 and 0 (another input script,
+14400 frames: 1646 and 2357 before, 0 and 0 now). In
+fourteen other games (five with the Super FX, nine without) no line blinks that did not before, and the
+sound has the same level and spectrum; the runs are not equal frame by frame, the time of the game moves
+a little. The layout of the save state does not change.
+
+After an upgrade: run the reported kind of game with a two-minute script and count the rows that change
+for one frame only at the edges of the bar. Drop the parts that upstream has.
+---
+diff --git a/libretro.c b/libretro.c
+index 33db253..71a9d68 100644
+--- a/libretro.c
++++ b/libretro.c
+@@ -298,7 +298,7 @@ static void init_sfc_setting(void)
+    Settings.SoundSync = false;
+ #endif
+    Settings.ApplyCheats = true;
+-   Settings.HBlankStart = (256 * Settings.H_Max) / SNES_HCOUNTER_MAX;
++   Settings.HBlankStart = (SNES_HBLANK_START_DOT * Settings.H_Max) / SNES_HCOUNTER_MAX;
+ }
+ 
+ static void audio_out_buffer_init(void)
+diff --git a/source/cpuexec.c b/source/cpuexec.c
+index 2bbf90a..89bcb57 100644
+--- a/source/cpuexec.c
++++ b/source/cpuexec.c
+@@ -394,7 +394,9 @@ void S9xSetIRQ(uint32_t source)
+ {
+    CPU.IRQActive |= source;
+    CPU.Flags |= IRQ_PENDING_FLAG;
+-   CPU.IRQCycleCount = 3;
++   /* Lume Retro OS: two instructions, not three: the console takes the interrupt at the end of the
++    * instruction it is in, and the third one pushed the work of the game out of its blank */
++   CPU.IRQCycleCount = 2;
+    if (CPU.WaitingForInterrupt)
+    {
+       /* Force IRQ to trigger immediately after WAI -
+diff --git a/source/dma.c b/source/dma.c
+index 2397852..d9e2b0f 100644
+--- a/source/dma.c
++++ b/source/dma.c
+@@ -586,15 +586,27 @@ void S9xStartHDMA(void)
+          DMA [i].FirstLine = true;
+          DMA [i].Address = DMA [i].AAddress;
+          if (DMA[i].HDMAIndirectAddressing)
+-            CPU.Cycles += (SLOW_ONE_CYCLE << 2);
++            CPU.Cycles += (SLOW_ONE_CYCLE << 1);
+       }
+       HDMAMemPointers [i] = NULL;
+       HDMABasePointers [i] = NULL; /* Lume: their difference goes into the DMA registers */
+    }
+ }
+ 
++/* Lume Retro OS: one line of the entry of the table is over. The console reads the next entry
++ * right after the last line of this one, so the time of an indirect address (2 bytes) belongs to
++ * this line. Charged at the start of the next one, it came before the code of the game that runs
++ * in that blank: a write meant for the blank of a line landed in the next line, some frames yes
++ * and some no. */
++static INLINE void lume_hdma_line_done(SDMA* p)
++{
++   if (!--p->LineCount && p->HDMAIndirectAddressing)
++      CPU.Cycles += SLOW_ONE_CYCLE << 1;
++}
++
+ uint8_t S9xDoHDMA(uint8_t byte)
+ {
++   int32_t cycles;
+    uint8_t mask;
+    SDMA* p = &DMA [0];
+    int32_t d = 0;
+@@ -608,10 +620,11 @@ uint8_t S9xDoHDMA(uint8_t byte)
+          if (!p->LineCount)
+          {
+             uint8_t line;
+-            /* remember, InDMA is set.
+-             * Get/Set incur no charges! */
+-            CPU.Cycles += SLOW_ONE_CYCLE;
++            /* Lume Retro OS: with InDMA set, Get still charges for everything but the
++             * registers of the CPU: keep only the time of the HDMA itself */
++            cycles      = CPU.Cycles + SLOW_ONE_CYCLE;
+             line        = S9xGetByte((p->ABank << 16) + p->Address);
++            CPU.Cycles  = cycles;
+ 
+             if (line == 0x80)
+             {
+@@ -642,9 +655,10 @@ uint8_t S9xDoHDMA(uint8_t byte)
+             if (p->HDMAIndirectAddressing)
+             {
+                p->IndirectBank = Memory.FillRAM [0x4307 + (d << 4)];
+-               /* again, no cycle charges while InDMA is set! */
+-               CPU.Cycles += SLOW_ONE_CYCLE << 2;
++               /* the time of this read is in the line before, where the console does it
++                * (lume_hdma_line_done) */
+                p->IndirectAddress = S9xGetWord((p->ABank << 16) + p->Address);
++               CPU.Cycles = cycles;
+                p->Address += 2;
+             }
+             else
+@@ -678,7 +692,7 @@ uint8_t S9xDoHDMA(uint8_t byte)
+          }
+          if (p->Repeat && !p->FirstLine)
+          {
+-            p->LineCount--;
++            lume_hdma_line_done(p);
+             continue;
+          }
+ 
+@@ -732,7 +746,7 @@ uint8_t S9xDoHDMA(uint8_t byte)
+           * XXX: and invalidate HDMAMemPointers[d]
+           */
+          p->FirstLine = false;
+-         p->LineCount--;
++         lume_hdma_line_done(p);
+       }
+    }
+    CPU.InDMA = false;
+diff --git a/source/memmap.c b/source/memmap.c
+index 8db9f93..e161b24 100644
+--- a/source/memmap.c
++++ b/source/memmap.c
+@@ -2692,7 +2692,7 @@ void ApplyROMFixes(void)
+    /* Specific game fixes */
+    Settings.StarfoxHack = match_na("STAR FOX") || match_na("STAR WING");
+    Settings.WinterGold = match_na("FX SKIING NINTENDO 96") || match_na("DIRT RACER") || Settings.StarfoxHack;
+-   Settings.HBlankStart = (256 * Settings.H_Max) / SNES_HCOUNTER_MAX;
++   Settings.HBlankStart = (SNES_HBLANK_START_DOT * Settings.H_Max) / SNES_HCOUNTER_MAX;
+ 
+    /* CPU timing hacks */
+    Settings.H_Max = (SNES_CYCLES_PER_SCANLINE * Settings.CyclesPercentage) / 100;
+diff --git a/source/snes9x.h b/source/snes9x.h
+index 6dd2e8f..506e45a 100644
+--- a/source/snes9x.h
++++ b/source/snes9x.h
+@@ -23,6 +23,8 @@
+ #define SNES_MAX_NTSC_VCOUNTER  262
+ #define SNES_MAX_PAL_VCOUNTER   312
+ #define SNES_HCOUNTER_MAX       341
++/* Lume Retro OS: the horizontal blank starts at dot 274, not at the last dot of the picture */
++#define SNES_HBLANK_START_DOT   274
+ #define SPC700_TO_65C816_RATIO  2
+ #define AUTO_FRAMERATE          200
+ 

@@ -32,6 +32,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/snes9x2005/archive
 	0006-gfx-whole-groups-of-four-pixels-of-a-tile.patch
 	0007-gfx-lines-of-the-screen-four-pixels-at-a-time.patch
 	0008-apu-no-work-for-silent-voices.patch
+	0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch
 	"
 builddir="$srcdir/snes9x2005-$_commit"
 options="!check" # No tests
@@ -116,4 +117,5 @@ d9305454e7ef6398048f2b4c2da27be88066d3c8c2e585f54176e6e8f3aae0363654627136df97c9
 55e253727318f042ae87d0527f75fc281e9bd5c62320127fa3b7f1a0bb6563fb9c2458c0be2e3c04d8c70cc516b9657a326af4105b299b5f04ff49e86eea8852  0006-gfx-whole-groups-of-four-pixels-of-a-tile.patch
 6d105b3de168b5dbf01e85cb380257cd46716a55ae4023688a57d58bb498202b4a5bf5fea1e600ac240eaf44d7e0a9b053569715e7efa8cfa4ce3ea6acdaea77  0007-gfx-lines-of-the-screen-four-pixels-at-a-time.patch
 4bbff5e34ab985ff1599c88b069468dca6722bae6df5ee4d82adadfd4ef71c11abf6053b5927ebd4c863f810e56ab5214ef70eacfb563a331bf97dd52aec372e  0008-apu-no-work-for-silent-voices.patch
+51ac7a6e01d42c3e9e69f8c84fea345743bc4642b6196e3422bc7111990109bdab5c1b5a60cad3bc836dca41993d31a73949cb8bec6b012f2bb3a2997445bafb  0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch
 "
