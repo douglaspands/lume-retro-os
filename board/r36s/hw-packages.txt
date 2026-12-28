@@ -17,6 +17,10 @@ lume-glibc
 vulkan-loader
 mesa-vulkan-panfrost
 
+# Saturn emulator (saturn-emulator D1, 1.3): needs OpenGL ES 3, so the R36S only. Not in the
+# catalog until its speed is proved here
+yabasanshiro-standalone
+
 # Firmware of the USB Wi-Fi and Bluetooth dongles (usb-device-access D9, D10): Realtek rtw88
 # (RTL8821CU) and rtl8xxxu, Atheros ath9k_htc, Realtek Bluetooth (no MediaTek: 28 MiB).
 # The same list as the GA36; the vm has no dongle.

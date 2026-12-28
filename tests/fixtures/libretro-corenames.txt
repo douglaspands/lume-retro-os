@@ -103,5 +103,8 @@ prboom_lto_lume = "PrBoom (Lume, LTO)"
 bluemsx_lto_lume = "blueMSX (Lume, LTO)"
 mednafen_wswan_lto_lume = "Beetle WonderSwan (Lume, LTO)"
 mednafen_ngp_lto_lume = "Beetle NeoPop (Lume, LTO)"
+# Saturn, GA36 (saturn-emulator); corename of yabause_libretro.info of libretro-core-info
+yabause = "Yabause"
+
 # Tamagotchi (tamagotchi-core): library_name of the core
 tamagotchi = "Tamagotchi"
