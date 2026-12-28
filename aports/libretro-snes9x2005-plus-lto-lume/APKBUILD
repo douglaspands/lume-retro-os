@@ -34,6 +34,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/snes9x2005/archive
 	0008-apu-no-work-for-silent-voices.patch
 	0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch
 	0010-libretro-the-hdma-in-progress-in-the-save-state.patch
+	0011-superfx-the-chip-at-the-pace-of-the-console.patch
 	"
 builddir="$srcdir/snes9x2005-$_commit"
 options="!check" # No tests
@@ -124,4 +125,5 @@ d9305454e7ef6398048f2b4c2da27be88066d3c8c2e585f54176e6e8f3aae0363654627136df97c9
 4bbff5e34ab985ff1599c88b069468dca6722bae6df5ee4d82adadfd4ef71c11abf6053b5927ebd4c863f810e56ab5214ef70eacfb563a331bf97dd52aec372e  0008-apu-no-work-for-silent-voices.patch
 51ac7a6e01d42c3e9e69f8c84fea345743bc4642b6196e3422bc7111990109bdab5c1b5a60cad3bc836dca41993d31a73949cb8bec6b012f2bb3a2997445bafb  0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch
 32c9b6f12b2986742f1c774e69d04a5efd6178bb53a802031eb9f4a003f273c3e7b3cc49188588035877422e6dbe4ac0d7b2f21cf8c2e0e356b79a04ed467c46  0010-libretro-the-hdma-in-progress-in-the-save-state.patch
+1794ae98d92181c4f87bb6497cb6192d47769891ab235f784b7e7765ae07f51168d934f2bf0033616444f3ff8ac1742ab5750273a7c9442d855450b569b9e1cf  0011-superfx-the-chip-at-the-pace-of-the-console.patch
 "

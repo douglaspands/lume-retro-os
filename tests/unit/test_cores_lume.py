@@ -269,7 +269,9 @@ def test_lume_patches_go_to_the_lume_builds_only():
                                       # emulator-code-tuning 6.1
                                       "0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch",
                                       # emulator-code-tuning 6.7
-                                      "0010-libretro-the-hdma-in-progress-in-the-save-state.patch"]
+                                      "0010-libretro-the-hdma-in-progress-in-the-save-state.patch",
+                                      # emulator-code-tuning 6.4
+                                      "0011-superfx-the-chip-at-the-pace-of-the-console.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
     assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-snes9x2005-plus").read_text()
 
@@ -356,6 +358,25 @@ def test_snes9x2005_hdma_state_patch_text():
     assert "   lume_load_hdma(lume_layout ? lume_sa1.Map : NULL);" in added
     # a state made before the patch still has the channels of the game
     assert "      IPPU.HDMA = CPU.V_Counter <= PPU.ScreenHeight ? Memory.FillRAM [0x420c] : 0;" in added
+    head = text.split("\n---\n")[0]
+    assert "Measured" in head and "After an upgrade:" in head
+
+
+def test_snes9x2005_superfx_pace_patch_text():
+    # emulator-code-tuning 6.4: the Super FX has the time of the console, the same for every game
+    text = (cl.LUME_PATCH_DIR / "libretro-snes9x2005-plus" /
+            "0011-superfx-the-chip-at-the-pace-of-the-console.patch").read_text()
+    added = [ln[1:] for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    removed = [ln[1:] for ln in text.splitlines() if ln.startswith("-") and not ln.startswith("---")]
+    assert "#define SUPERFX_SPEED 110" in added
+    assert "         FxEmulate(SNES_CYCLES_PER_SCANLINE * SUPERFX_SPEED / 100);" in added
+    # no run without a limit is left, and no speed by the name of a game
+    assert "            FxEmulate(~0);" in removed
+    assert not [ln for ln in added if "~0u)" in ln and "FxEmulate" in ln]
+    assert not [ln for ln in added if "match_na" in ln or "match_id" in ln or "WinterGold" in ln]
+    # the state in the middle of a routine: a mark of its own, in a block that was always zero
+    assert '#define LUME_GSU_MAGIC     "LUMEGSU1"' in added
+    assert "      if (lume_marked && Settings.SuperFX)" in added
     head = text.split("\n---\n")[0]
     assert "Measured" in head and "After an upgrade:" in head
 

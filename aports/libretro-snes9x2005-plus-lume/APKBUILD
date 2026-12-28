@@ -36,6 +36,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/snes9x2005/archive
 	0008-apu-no-work-for-silent-voices.patch
 	0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch
 	0010-libretro-the-hdma-in-progress-in-the-save-state.patch
+	0011-superfx-the-chip-at-the-pace-of-the-console.patch
 	"
 builddir="$srcdir/snes9x2005-$_commit"
 options="!check" # No tests
@@ -121,8 +122,8 @@ package() {
 
 sha512sums="
 2841253b9232928be32c3d1cd8a0efe8fcdc5460a858230a067894c02fcac711fe3405d39a97ba0aa38c8147d842cfd28f74d951a20b2705168086e5a34cd96b  libretro-snes9x2005-plus-lume-a79dfe9047e7fec58808aefe48ad2bf499c7af11.tar.gz
-9194932f2dd2d842a5485214501f26d5b1fe1f81df5b9c1d6aff9ce567b6bd4f44a56dde8fc6611e382b0adf4ecba40a34f6387c3f1369d37e1251e39bad2240  libretro-snes9x2005-plus-armv7.tar.xz
-556c22d4301a2d82bb2f3d1dd7438320719e31dfe4e3a2ea351111f26da5aed2810fb0ab496d63777b9b8282e67b03d20363678bd1344ed870fa5d45916d8551  libretro-snes9x2005-plus-aarch64.tar.xz
+22eb81b42942a09b4720fb94d46e3d31128ba4d05daa95807bb6da703c26d94db25f2ce9434809bf233682488d269c868fd654cf26fb826227eadea109d52733  libretro-snes9x2005-plus-armv7.tar.xz
+a3270bd0f97f94e398a218d589f796158c2a8f268ab3f6cad90123157f64e5dea2babcbf18f1cd443b53143bb4311fbe73bef09aa53ab473e990819d99fbe925  libretro-snes9x2005-plus-aarch64.tar.xz
 7db75357343d8f08b77728e9a0071310bc34c4631ce4040463dd1b97459f779ca25751df69711c1b1b29152dd90907f025cfd0176044e226fe2559fe8ee794c1  0001-state-one-save-state-layout-on-32-and-64-bit.patch
 06667f56d27afd15302be4bc8966ee45e5221207dba9074d27d576dc8b0c7ca10a53897ba9f8f78b332ef8d1939e67a93cf80a70a496e9f55504703db9dc33a3  0002-apu-spc700-time-in-64-bit-arithmetic-on-every-build.patch
 4e6e61725e86f16e797a82c312f28462ad953605d953f2d211525a6db45c672b1c6f6337d2044a1c2bc63b9737f33bd1feedb7902dddc42b5f29d53927e58e05  0003-dma-clear-the-base-pointers-of-the-hdma.patch
@@ -133,4 +134,5 @@ d9305454e7ef6398048f2b4c2da27be88066d3c8c2e585f54176e6e8f3aae0363654627136df97c9
 4bbff5e34ab985ff1599c88b069468dca6722bae6df5ee4d82adadfd4ef71c11abf6053b5927ebd4c863f810e56ab5214ef70eacfb563a331bf97dd52aec372e  0008-apu-no-work-for-silent-voices.patch
 51ac7a6e01d42c3e9e69f8c84fea345743bc4642b6196e3422bc7111990109bdab5c1b5a60cad3bc836dca41993d31a73949cb8bec6b012f2bb3a2997445bafb  0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch
 32c9b6f12b2986742f1c774e69d04a5efd6178bb53a802031eb9f4a003f273c3e7b3cc49188588035877422e6dbe4ac0d7b2f21cf8c2e0e356b79a04ed467c46  0010-libretro-the-hdma-in-progress-in-the-save-state.patch
+1794ae98d92181c4f87bb6497cb6192d47769891ab235f784b7e7765ae07f51168d934f2bf0033616444f3ff8ac1742ab5750273a7c9442d855450b569b9e1cf  0011-superfx-the-chip-at-the-pace-of-the-console.patch
 "
