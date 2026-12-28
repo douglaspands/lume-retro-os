@@ -1,0 +1,163 @@
+From: Lume Retro OS
+Subject: [PATCH] input: lume_turbo_xy makes X and Y the turbo of A and B
+
+The pads of the older systems have two buttons on the front, so X and Y did
+nothing there. With the key on, holding X pulses A and holding Y pulses B, 10
+times a second at 60 frames, and the core sees neither X nor Y. RetroArch's
+own turbo has one target button (or a button to hold together with the
+target), so it cannot give each of the two its own.
+
+  lume_turbo_xy   off by default (upstream behaviour); the lume-launcher asks
+                  for it in the systems with "turbo_xy" in the catalog
+
+The pulse starts at the press, so a tap is never lost; A or B held together
+with its turbo stays down. It is applied where the core and the netplay read
+the pad: a match sends the pulses, and both consoles run the same frames.
+
+diff --git a/configuration.c b/configuration.c
+index d74628c..8cfc67f 100644
+--- a/configuration.c
++++ b/configuration.c
+@@ -2070,6 +2070,8 @@ static struct config_bool_setting *populate_settings_bool(
+    SETTING_BOOL("menu_show_core_updater",        &settings->bools.menu_show_core_updater, true, DEFAULT_MENU_SHOW_CORE_UPDATER, false);
+    /* Lume: off upstream-wise; the distro's fixed config turns it on */
+    SETTING_BOOL("lume_menu_lock",                &settings->bools.lume_menu_lock, true, false, false);
++   /* Lume: X and Y are the turbo of A and B; the launcher asks for it per system */
++   SETTING_BOOL("lume_turbo_xy",                 &settings->bools.lume_turbo_xy, true, false, false);
+    /* Lume: off upstream-wise; the frontend script turns it on under the launcher */
+    SETTING_BOOL("lume_language_from_launcher",   &settings->bools.lume_language_from_launcher, true, false, false);
+ #if 0
+diff --git a/configuration.h b/configuration.h
+index d74fcbb..befc529 100644
+--- a/configuration.h
++++ b/configuration.h
+@@ -804,6 +804,8 @@ typedef struct settings
+       bool menu_show_core_updater;
+       /* Lume: a game of the launcher keeps the menu in its Quick Menu */
+       bool lume_menu_lock;
++      /* Lume: X and Y are the turbo of A and B (input/lume_turbo.h) */
++      bool lume_turbo_xy;
+       /* Lume: the language comes from the launcher, its menu item is hidden */
+       bool lume_language_from_launcher;
+       bool menu_show_load_core;
+diff --git a/input/input_driver.c b/input/input_driver.c
+index beba85e..7ec6e03 100644
+--- a/input/input_driver.c
++++ b/input/input_driver.c
+@@ -29,6 +29,7 @@
+ #include <retro_endianness.h>
+ 
+ #include "input_driver.h"
++#include "lume_turbo.h"
+ #include "input_keymaps.h"
+ #include "input_remapping.h"
+ #include "input_osk.h"
+@@ -6479,6 +6480,9 @@ void input_driver_poll(void)
+ #endif
+ }
+ 
++/* Lume: one for each port of the core */
++static lume_turbo_t lume_turbo_st[MAX_USERS];
++
+ int16_t input_driver_state_wrapper(unsigned port, unsigned device,
+       unsigned idx, unsigned id)
+ {
+@@ -6494,6 +6498,23 @@ int16_t input_driver_state_wrapper(unsigned port, unsigned device,
+    /* Read input state */
+    result = input_state_internal(input_st, settings, port, device, idx, id);
+ 
++   /* Lume: before the netplay and the recordings, so a match sends the
++    * pulses themselves and both consoles run the same frames */
++   if (     settings->bools.lume_turbo_xy
++         && port < MAX_USERS
++         && idx == 0
++         && (device & RETRO_DEVICE_MASK) == RETRO_DEVICE_JOYPAD)
++   {
++      bool source = false;
++      if (id == RETRO_DEVICE_ID_JOYPAD_A || id == RETRO_DEVICE_ID_JOYPAD_B)
++         source = input_state_internal(input_st, settings, port, device, idx,
++               (id == RETRO_DEVICE_ID_JOYPAD_A)
++               ? RETRO_DEVICE_ID_JOYPAD_X
++               : RETRO_DEVICE_ID_JOYPAD_Y) != 0;
++      result = lume_turbo_apply(&lume_turbo_st[port],
++            (uint32_t)input_st->turbo_btns.count, id, result, source);
++   }
++
+    /* Register any analog stick input requests for
+     * this 'virtual' (core) port */
+    if (     (device == RETRO_DEVICE_ANALOG)
+diff --git a/input/lume_turbo.h b/input/lume_turbo.h
+new file mode 100644
+index 0000000..4d767a1
+--- /dev/null
++++ b/input/lume_turbo.h
+@@ -0,0 +1,69 @@
++/* Lume: X and Y as the turbo of A and B (lume_turbo_xy), for the systems
++ * whose pad has two buttons on the front. Held, X pulses A and Y pulses B;
++ * the core never sees X nor Y. Only plain C here, so a test compiles it
++ * alone (tests/unit/test_retroarch_turbo.py). */
++
++#ifndef __LUME_TURBO_H
++#define __LUME_TURBO_H
++
++#include <stdint.h>
++#include <boolean.h>
++#include <retro_inline.h>
++#include <libretro.h>
++
++/* 3 frames down and 3 up: 10 presses a second at 60 frames, slow enough for
++ * a game that reads its pad every second frame */
++#define LUME_TURBO_PERIOD 6
++#define LUME_TURBO_DOWN   3
++
++typedef struct lume_turbo
++{
++   uint32_t start[2];   /* the frame X, Y went down */
++   bool     held[2];
++} lume_turbo_t;
++
++/* The pulse starts at the press, so a quick tap always reaches the game */
++static INLINE bool lume_turbo_pulse(lume_turbo_t *t, unsigned i,
++      uint32_t frame, bool held)
++{
++   if (held && !t->held[i])
++      t->start[i] = frame;
++   t->held[i] = held;
++   return held && ((frame - t->start[i]) % LUME_TURBO_PERIOD) < LUME_TURBO_DOWN;
++}
++
++/* What the core gets for the joypad button `id` (or the mask of all of them)
++ * that reads `result`. `source` is the state of X (for A) or of Y (for B)
++ * when one button is asked for; the mask carries both itself. */
++static INLINE int16_t lume_turbo_apply(lume_turbo_t *t, uint32_t frame,
++      unsigned id, int16_t result, bool source)
++{
++   switch (id)
++   {
++      case RETRO_DEVICE_ID_JOYPAD_MASK:
++      {
++         uint16_t bits = (uint16_t)result;
++         bool     x    = (bits & (1 << RETRO_DEVICE_ID_JOYPAD_X)) != 0;
++         bool     y    = (bits & (1 << RETRO_DEVICE_ID_JOYPAD_Y)) != 0;
++
++         bits         &= ~((1 << RETRO_DEVICE_ID_JOYPAD_X)
++                         | (1 << RETRO_DEVICE_ID_JOYPAD_Y));
++         if (lume_turbo_pulse(t, 0, frame, x))
++            bits      |= 1 << RETRO_DEVICE_ID_JOYPAD_A;
++         if (lume_turbo_pulse(t, 1, frame, y))
++            bits      |= 1 << RETRO_DEVICE_ID_JOYPAD_B;
++         return (int16_t)bits;
++      }
++      case RETRO_DEVICE_ID_JOYPAD_A:
++         return (lume_turbo_pulse(t, 0, frame, source) || result) ? 1 : 0;
++      case RETRO_DEVICE_ID_JOYPAD_B:
++         return (lume_turbo_pulse(t, 1, frame, source) || result) ? 1 : 0;
++      case RETRO_DEVICE_ID_JOYPAD_X:
++      case RETRO_DEVICE_ID_JOYPAD_Y:
++         return 0;
++      default:
++         return result;
++   }
++}
++
++#endif

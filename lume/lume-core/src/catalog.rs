@@ -254,6 +254,10 @@ pub struct System {
     /// (tamagotchi-core D4); absent = no
     #[serde(default)]
     pub needs_clock: bool,
+    /// X and Y are the turbo of A and B: the pad of the system has two buttons on the front (the
+    /// user, 2026-12-27); absent = no
+    #[serde(default)]
+    pub turbo_xy: bool,
     /// the BIOS the system takes, in the catalog's order
     #[serde(default)]
     pub bios: Vec<Bios>,
@@ -337,6 +341,7 @@ struct CardSystem {
     screen_aspect: Option<String>,
     smooth: Option<Smooth>,
     needs_clock: Option<bool>,
+    turbo_xy: Option<bool>,
     bios: Option<Vec<Bios>>,
 }
 
@@ -496,6 +501,7 @@ impl System {
             smooth: Smooth::Off,
             key_map: None,
             needs_clock: false,
+            turbo_xy: false,
             bios: Vec::new(),
             folder_bios: Vec::new(),
         }
@@ -559,6 +565,7 @@ impl System {
         }
         self.smooth = cs.smooth.unwrap_or(self.smooth);
         self.needs_clock = cs.needs_clock.unwrap_or(self.needs_clock);
+        self.turbo_xy = cs.turbo_xy.unwrap_or(self.turbo_xy);
         Ok(())
     }
 }
@@ -1303,6 +1310,17 @@ bios = [{ files = ["fast.zip"], required = true }]
         assert_eq!((v.scan_depth, v.screen_aspect.as_deref(), v.smooth, v.needs_clock), (Some(2), Some("3:4"), Smooth::Soft, true));
         assert_eq!(v.emulators("aarch64"), [Emulator::libretro("vecx")]);
         assert!(v.accepts("a.zip") && !v.accepts("fast.zip"));
+    }
+
+    #[test]
+    fn x_and_y_are_the_turbo_where_the_pad_has_two_buttons() {
+        let mut cat = image_catalog();
+        let on = |cat: &Catalog, id: &str| cat.system(id).unwrap().turbo_xy;
+        assert!(on(&cat, "nes") && on(&cat, "gba") && on(&cat, "mastersystem"));
+        assert!(!on(&cat, "megadrive") && !on(&cat, "snes") && !on(&cat, "wonderswan") && !on(&cat, "msx"));
+        // the card changes it for a console
+        cat.apply_card_text("[[system]]\nid = \"nes\"\nturbo_xy = false\n[[system]]\nid = \"wonderswan\"\nturbo_xy = true\n", &BTreeMap::new()).unwrap();
+        assert!(!on(&cat, "nes") && on(&cat, "wonderswan"));
     }
 
     #[test]

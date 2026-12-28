@@ -3,6 +3,7 @@
   "systems": [
     {
       "id": "nes",
+      "turbo_xy": true,
       "screen_aspect": "4:3",
       "name": "NES",
       "abbr": "NES",
@@ -29,6 +30,7 @@
     },
     {
       "id": "mastersystem",
+      "turbo_xy": true,
       "screen_aspect": "4:3",
       "name": "Master System",
       "abbr": "SMS",
@@ -42,6 +44,7 @@
     },
     {
       "id": "gamegear",
+      "turbo_xy": true,
       "name": "Game Gear",
       "abbr": "GG",
       "extensions": ["gg", "zip", "7z"],
@@ -54,6 +57,7 @@
     },
     {
       "id": "sg1000",
+      "turbo_xy": true,
       "screen_aspect": "4:3",
       "name": "SG-1000",
       "abbr": "SG",
@@ -124,6 +128,7 @@
     },
     {
       "id": "gb",
+      "turbo_xy": true,
       "name": "Game Boy",
       "abbr": "GB",
       "extensions": ["gb", "zip", "7z"],
@@ -136,6 +141,7 @@
     },
     {
       "id": "gbc",
+      "turbo_xy": true,
       "name": "Game Boy Color",
       "abbr": "GBC",
       "extensions": ["gbc", "zip", "7z"],
@@ -148,6 +154,7 @@
     },
     {
       "id": "gba",
+      "turbo_xy": true,
       "name": "Game Boy Advance",
       "abbr": "GBA",
       "extensions": ["gba", "zip", "7z"],
@@ -173,6 +180,7 @@
     },
     {
       "id": "ngp",
+      "turbo_xy": true,
       "smooth": "soft",
       "name": "Neo Geo Pocket",
       "abbr": "NGP",
@@ -186,6 +194,7 @@
     },
     {
       "id": "ngpc",
+      "turbo_xy": true,
       "smooth": "soft",
       "name": "Neo Geo Pocket Color",
       "abbr": "NGPC",
@@ -212,6 +221,7 @@
     },
     {
       "id": "pcengine",
+      "turbo_xy": true,
       "screen_aspect": "4:3",
       "name": "TurboGrafx-16",
       "abbr": "TG16",
@@ -225,6 +235,7 @@
     },
     {
       "id": "pcenginecd",
+      "turbo_xy": true,
       "screen_aspect": "4:3",
       "name": "TurboGrafx-CD",
       "abbr": "TGCD",

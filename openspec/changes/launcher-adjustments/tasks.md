@@ -108,6 +108,8 @@ menu do sistema da `device-fixes` já mesclado.
 | 23.3 | 23.1 | CPU | AG | opus | 4 | |
 | 23.4 | 23.2, 23.3 | — | AG | opus | 5 | |
 | 23.5 | 23.4 | GA36, R36S, USUARIO | PR | — | 6 | J1, J2 |
+| 24.1 | — | CPU | PR | — | 3 | |
+| 24.2 | 24.1 | GA36, R36S, USUARIO | PR | — | 4 | J1, J2 |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.11, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
@@ -460,6 +462,13 @@ Modelos aprovados pelo usuário em 2026-12-27: opus nos quatro nós de código.
 - [ ] 23.3 Kernel: um patch numerado por driver, com a propriedade `CTM` padrão do DRM. Verificação: os dois kernels compilam sem aviso novo; sem a propriedade escrita, os registradores ficam como hoje.
 - [ ] 23.4 Sistema e launcher: a escolha gravada nas configurações do cartão, aplicada ao ligar sem somar tempo ao boot e mantida ao entrar e sair de jogo, ao suspender e ao trocar de programa; a tela da 23.2 com o resultado na hora. Verificação: testes da conta da matriz, da configuração e da tela com a régua do protótipo; com Padrão nada é escrito no hardware.
 - [ ] 23.5 Prova nos dois consoles: cada predefinição no launcher, em jogos (RetroArch, PSP, N64 e LÖVE), no menu do Fn, depois de suspender e de reiniciar; velocidade dos jogos igual com e sem. O usuário escolhe os valores finais das predefinições olhando as telas. Verificação: anotada aqui e no `docs/BRINGUP-*.md`, sem nome de jogo.
+
+## 24. Turbo no X e no Y (pedido do usuário, 2026-12-27)
+
+O usuário: "nos consoles que têm apenas 2 botões na frente, que o Y e o X sejam os turbos do B e o A consequentemente", para instalar na próxima vez que os consoles forem ligados ao PC.
+
+- [x] 24.1 O campo `turbo_xy` do catálogo, o `lume_turbo_xy` enviado pelo launcher em cada jogo e o patch 0033 do RetroArch, que repete o B com o Y e o A com o X (`docs/CATALOG.md`, "Turbo no X e no Y"). Verificação: teste em C do patch, quadro a quadro, lendo o controle botão a botão e pela máscara; testes do catálogo e do launcher.
+- [ ] 24.2 Prova nos dois consoles, com o usuário: Y e X repetem num jogo de cada família (NES, Master System, Game Boy, GBA, Neo Geo Pocket e TurboGrafx); num sistema de mais botões (Mega Drive e Super Nintendo) o X e o Y continuam como antes; a velocidade de 10 toques por segundo agrada; uma partida entre os dois consoles segue sem perder a sincronia com o turbo apertado. Verificação: anotada no `docs/BRINGUP-*.md`, sem nome de jogo.
 
 ## 4. Build e provas nos consoles
 

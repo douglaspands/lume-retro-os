@@ -168,6 +168,17 @@ As Configurações do launcher MUST ter um item "Sobre" (en "About", es "Acerca 
 - **WHEN** o console inicia e o usuário não abre o Sobre
 - **THEN** nenhum dado do Sobre é lido, e o tempo até o launcher não muda
 
+### Requirement: Turbo no X e no Y
+Nos sistemas cujo controle tem só dois botões na frente, segurar o Y MUST repetir o B e segurar o X MUST repetir o A, sem configuração. Nos outros sistemas, o X e o Y MUST continuar com a função deles.
+
+#### Scenario: Botão de turbo segurado
+- **WHEN** o usuário segura o Y num jogo de NES
+- **THEN** o jogo recebe o B apertado e solto várias vezes por segundo, a partir do primeiro quadro, até o Y ser solto
+
+#### Scenario: Sistema com mais botões
+- **WHEN** o usuário aperta o X ou o Y num jogo de Super Nintendo
+- **THEN** o jogo recebe o próprio X ou Y, sem repetição
+
 ## MODIFIED Requirements
 
 ### Requirement: Ícones de console próprios

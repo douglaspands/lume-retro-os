@@ -544,13 +544,13 @@ def test_key_map_only_on_the_bluemsx_systems():
     assert {s["id"]: s["key_map"] for s in CAT["systems"] if "key_map" in s} == {
         "msx": "msx", "msx2": "msx", "colecovision": "colecovision"}
     cat = copy.deepcopy(CAT)
-    nes = next(s for s in cat["systems"] if s["id"] == "nes")
-    nes["key_map"] = "msx"
+    snes = next(s for s in cat["systems"] if s["id"] == "snes")
+    snes["key_map"] = "msx"
     assert catalog.validate(cat) == []
     for bad in ("MSX", "", True, None, ["msx"], {}):
-        nes["key_map"] = bad
+        snes["key_map"] = bad
         errs = catalog.validate(cat)
-        assert any(e.startswith("nes:") and "key_map" in e for e in errs), bad
+        assert any(e.startswith("snes:") and "key_map" in e for e in errs), bad
 
 
 def test_tamagotchi_is_one_system_that_needs_the_right_time():
@@ -566,6 +566,22 @@ def test_tamagotchi_is_one_system_that_needs_the_right_time():
     for bad in (False, "yes", 1.5, None):
         nes["needs_clock"] = bad
         assert any(e.startswith("nes:") and "needs_clock" in e for e in catalog.validate(cat)), bad
+
+
+def test_x_and_y_are_the_turbo_where_the_pad_has_two_buttons():
+    # the user, 2026-12-27. Not the WonderSwan (X and Y are buttons of the upright games), nor
+    # the MSX and the ColecoVision (keys)
+    on = [s["id"] for s in CAT["systems"] if s.get("turbo_xy")]
+    assert on == ["nes", "mastersystem", "gamegear", "sg1000", "gb", "gbc", "gba", "ngp",
+                  "ngpc", "pcengine", "pcenginecd"]
+    cat = copy.deepcopy(CAT)
+    by_id = {s["id"]: s for s in cat["systems"]}
+    for bad in (False, "yes", 1, None):
+        by_id["snes"]["turbo_xy"] = bad
+        assert any(e.startswith("snes:") and "turbo_xy" in e for e in catalog.validate(cat)), bad
+    del by_id["snes"]["turbo_xy"]
+    by_id["msx"]["turbo_xy"] = True
+    assert any(e.startswith("msx:") and "turbo_xy" in e for e in catalog.validate(cat))
 
 
 # saturn-emulator 3.1: the runner of the R36S (task 3.4) and the core of the GA36 (task 2.1) do

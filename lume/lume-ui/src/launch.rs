@@ -10,6 +10,9 @@
 //!
 //! The smoothing (picture-smoothing D2), for this run only: `video_smooth=true` for Soft,
 //! `false` for Off.
+//!
+//! `lume_turbo_xy=true` (aports/retroarch patch 0033) in the systems with `turbo_xy` in the
+//! catalog: X and Y are the turbo of A and B.
 
 use std::path::{Path, PathBuf};
 
@@ -92,6 +95,10 @@ fn picture(shader: Option<&str>, smooth: Smooth) -> (bool, Option<String>) {
     (smooth == Smooth::Soft, shader.filter(|s| !s.is_empty()).map(String::from))
 }
 
+fn turbo_xy(catalog: &Catalog, system: &str) -> bool {
+    catalog.system(system).is_some_and(|s| s.turbo_xy)
+}
+
 /// The request for a game with its effective options; `slot` for "Start from save state".
 pub fn game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, path: &str, eff: &Effective, slot: Option<Slot>) -> Request {
     let rom = dirs.rom(system, path);
@@ -120,6 +127,9 @@ pub fn game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, path:
         extra.extend(set("auto_shaders_enable=false"));
         let (video_smooth, shader) = picture(eff.shader.as_deref(), eff.smooth);
         extra.extend(set(&format!("video_smooth={video_smooth}")));
+        if turbo_xy(catalog, system) {
+            extra.extend(set("lume_turbo_xy=true"));
+        }
         if shader.is_some() {
             // --set-shader only works with shaders on
             extra.extend(set("video_shader_enable=true"));
@@ -168,6 +178,9 @@ pub fn no_game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, co
     let aspect = aspect_index("core").unwrap_or(22);
     let (video_smooth, shader) = picture(None, smooth);
     let mut sets = vec![format!("aspect_ratio_index={aspect}"), "auto_overrides_enable=false".into(), "auto_shaders_enable=false".into(), format!("video_smooth={video_smooth}")];
+    if turbo_xy(catalog, system) {
+        sets.push("lume_turbo_xy=true".into());
+    }
     if shader.is_some() {
         sets.push("video_shader_enable=true".into());
     }
@@ -349,7 +362,8 @@ mod tests {
         assert_eq!(r.argv, [
             "/usr/libexec/lume/frontends/retroarch",
             "--lume-set", "aspect_ratio_index=0", "--lume-set", "auto_overrides_enable=false",
-            "--lume-set", "auto_shaders_enable=false", "--lume-set", "video_smooth=false", "--lume-set", "video_shader_enable=true",
+            "--lume-set", "auto_shaders_enable=false", "--lume-set", "video_smooth=false", "--lume-set", "lume_turbo_xy=true",
+            "--lume-set", "video_shader_enable=true",
             "--lume-keep", "state_slot", "--set-shader", "/usr/share/libretro/shaders/lume-shaders/gba/x.glslp", "-e", "3",
             "-L", "/usr/lib/libretro/gpsp_libretro.so", "/storage/roms/gba/sub/G.gba"]);
         // RetroArch keeps states per content folder: the subfolder, not the system

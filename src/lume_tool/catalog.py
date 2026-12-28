@@ -36,7 +36,7 @@ LIBRETRO_RUNNER = "retroarch"
 # System fields that may be absent: scan_depth (default 8) and screen_aspect (absent = square
 # pixels; "4:3" on the TV consoles, used to draw the save state pictures)
 OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect", "smooth", "key_map", "needs_clock",
-                          "emulators_by_arch"}
+                          "emulators_by_arch", "turbo_xy"}
 # the picture smoothing of a system (picture-smoothing D5); absent = off
 SMOOTH_VALUES = ("off", "soft")
 # the keys that the Controls screen of the Lume menu offers (msx-core 5.3); absent = no screen
@@ -224,6 +224,10 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
             errs.append(f"{sid}: smooth must be one of {', '.join(SMOOTH_VALUES)}")
         if "needs_clock" in s and s["needs_clock"] is not True:
             errs.append(f"{sid}: needs_clock is true or absent")
+        # X and Y are the turbo of A and B: a pad with two buttons on the front, whose X and Y
+        # have no other use (the MSX and the ColecoVision have keys there)
+        if "turbo_xy" in s and (s["turbo_xy"] is not True or "key_map" in s):
+            errs.append(f"{sid}: turbo_xy is true or absent, and not together with key_map")
         if "key_map" in s and s["key_map"] not in KEY_MAPS:
             errs.append(f"{sid}: key_map must be one of {', '.join(KEY_MAPS)}")
         if not _ID.match(sid):

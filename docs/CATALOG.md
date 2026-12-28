@@ -102,6 +102,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `smooth` | `off` ou `soft`, **opcional** | o padrão de fábrica da suavização da imagem na ampliação para a tela (`picture-smoothing` D5); sem o campo, `off`. `off` deixa os pontos como estão e `soft` (Suave) é o bilinear da GPU. Hoje `soft` em `wonderswan`, `ngp`, `ngpc`, `msx`, `msx2` e `doom`. A escolha do jogo vence a do console, que vence a do catálogo (campo `smooth` em `ROMS/system/lume/systems/<id>.toml` e `games/<id>.toml`). Um valor inválido recusa o catálogo |
 | `key_map` | `msx` ou `colecovision`, **opcional** | as teclas do sistema: liga a linha "Controles" do menu do Fn, a tecla de cada botão por jogo (`msx-core` 5.3; "Mapa de teclas por jogo", abaixo). Só `msx`, `msx2` (`msx`) e `colecovision` têm; sem o campo, o menu não tem a linha. Outro valor recusa o catálogo |
 | `needs_clock` | `true`, **opcional** | os jogos vivem pelo relógio do console: não abrem com a hora nunca acertada ou perdida (`tamagotchi-core` D4). Só o `tamagotchi` tem |
+| `turbo_xy` | `true`, **opcional** | Y é o turbo do B e X o turbo do A, nos sistemas cujo controle tem dois botões na frente (pedido do usuário, 2026-12-27; "Turbo no X e no Y", abaixo). Não vale junto com `key_map` |
 
 Regras:
 
@@ -408,6 +409,22 @@ recusa:
 
 O formato dos runners e a extensão pelo cartão (`ROMS/system/lume/runners.d/` e
 `ROMS/system/lume/systems.d/`) estão em `docs/LAUNCHER.md`.
+
+## Turbo no X e no Y
+
+Pedido do usuário (2026-12-27): nos sistemas cujo controle tem só dois botões na frente, segurar o **Y**
+repete o **B** e segurar o **X** repete o **A**, 10 vezes por segundo (3 quadros apertado, 3 solto). O
+primeiro toque sai na hora, e o A ou o B segurado junto continua apertado. O campo `turbo_xy` do catálogo
+liga, o launcher manda `lume_turbo_xy=true` só naquela partida, e quem faz é o RetroArch (patch 0033), de
+forma igual em todos os cores.
+
+- **Ligado:** NES, Master System, Game Gear, SG-1000, Game Boy, Game Boy Color, Game Boy Advance, Neo Geo
+  Pocket e Color, TurboGrafx-16 e TurboGrafx-CD.
+- **Fora:** WonderSwan (X e Y são botões nos jogos em pé), MSX e ColecoVision (X e Y são teclas),
+  Tamagotchi e Atari 2600 (um botão).
+- **Limite:** um jogo de TurboGrafx feito para o controle de seis botões não recebe o X nem o Y.
+- **Partida entre consoles:** a repetição vai no controle enviado ao outro console, igual para os dois.
+- **Pelo cartão:** `turbo_xy = false` (ou `true`) num `[[system]]` de `systems.d`.
 
 ## Sistema oferecido por console
 
