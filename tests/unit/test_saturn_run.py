@@ -42,13 +42,13 @@ def test_opens_the_disc_with_the_saves_on_the_card(tmp_path):
     disc = _disc(tmp_path)
     code, out, _ = _run(tmp_path, str(disc))
     assert code == 0
-    assert out["args"] == f"-r 3 -nf -i {disc}"
+    assert out["args"] == f"-r 3 -i {disc}"
     assert out["home"] == str(tmp_path / "saves/saturn")
     # the caches are not taken to the card with HOME
     assert out["cache"] == str(tmp_path / "home/.cache")
     assert out["egl"] == "libEGL.so.1 libGLESv2.so.2"
     # a name without its folder
-    assert _run(tmp_path, disc.name)[1]["args"] == f"-r 3 -nf -i {disc}"
+    assert _run(tmp_path, disc.name)[1]["args"] == f"-r 3 -i {disc}"
 
 
 def test_without_a_disc_it_says_how_to_use_it(tmp_path):
@@ -67,7 +67,7 @@ def test_the_original_bios_when_the_card_has_it(tmp_path):
 
 def test_through_the_persona(tmp_path):
     out = _run(tmp_path, str(_disc(tmp_path)), persona=True)[1]
-    assert out["persona"] == "arkos" and out["args"].startswith("-r 3 -nf -i ")
+    assert out["persona"] == "arkos" and out["args"].startswith("-r 3 -i ")
 
 
 def test_the_button_map_is_made_again_at_every_start(tmp_path):
@@ -98,4 +98,6 @@ def test_the_buttons_by_position():
               "x": "leftshoulder", "y": "x", "leftshoulder": "rightshoulder",   # X Y Z: L1 top R1
               "lefttrigger": "lefttrigger", "righttrigger": "righttrigger",
               "up": "dpup", "down": "dpdown", "left": "dpleft", "right": "dpright", "start": "start"}
+    # select opens the emulator's menu: a button no pad has (missing, the program takes start)
+    assert int(got.pop("select")) > max(map(int, pad.values()))
     assert got == {name: pad[key] for name, key in saturn.items()}

@@ -88,7 +88,8 @@ desenham 20 ou 30 quadros. Jogos 3D em velocidade cheia são improváveis.
 
 ### D4. Pular desenho sem mudar a velocidade do jogo
 No GA36 o emulador pode deixar de **desenhar** quadros quando atrasa, desde que o jogo e o som sigam na
-velocidade certa. No R36S o padrão é não pular. O relatório separa sempre a velocidade do jogo e os quadros
+velocidade certa. No R36S o padrão era não pular; medido em 2026-12-28 (78% da velocidade sem pular, 97,6%
+pulando, som sem falha nos dois), **o padrão passou a ser pular**, e só com o jogo atrasado. O relatório separa sempre a velocidade do jogo e os quadros
 mostrados.
 
 ### D5. BIOS escolhida pelo código do disco

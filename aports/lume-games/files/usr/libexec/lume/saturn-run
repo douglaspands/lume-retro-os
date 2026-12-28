@@ -11,7 +11,8 @@
 #    the factory one goes there and the map is made again at every start. A map kept from an
 #    earlier game names the pad by SDL's number of that session, and with another number no
 #    button works;
-#  - every picture is drawn (-nf, D4) and the picture has the size the game made it (-r 3);
+#  - the picture has the size the game made it (-r 3). Frame skipping stays as the program has
+#    it, on and only while the game is late (D4: 78% of the speed without it, 98% with it);
 #  - exec through lume-persona: the built-in pad is ArkOS's "GO-Super Gamepad" while the game
 #    runs, the pad the factory file names.
 #
@@ -45,7 +46,7 @@ export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
 # the program asks SDL for libEGL.so and libGLESv2.so, which Alpine does not have
 export SDL_VIDEO_EGL_DRIVER=libEGL.so.1 SDL_VIDEO_GL_DRIVER=libGLESv2.so.2
 
-set -- "$BIN" -r 3 -nf -i "$rom"
+set -- "$BIN" -r 3 -i "$rom"
 for name in saturn_bios.bin sega_101.bin mpr-17933.bin; do
 	if [ -f "$BIOS/$name" ]; then
 		set -- "$@" -b "$BIOS/$name"

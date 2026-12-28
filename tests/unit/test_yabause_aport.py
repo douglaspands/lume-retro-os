@@ -23,7 +23,7 @@ PATCHES = ["0001-lume-sh2-dynarec-arm.patch", "0002-lume-libchdr.patch",
            "0003-lume-video-threads.patch", "0004-lume-sound-thread.patch",
            "0005-lume-saved-states.patch", "0006-lume-50hz-discs.patch",
            "0007-lume-cd-audio.patch", "0008-lume-refuse-bad-disc.patch",
-           "0009-lume-frame-skipping-by-default.patch"]
+           "0009-lume-frame-skipping-by-default.patch", "0010-lume-buttons-by-position.patch"]
 TOOLS = REPO_ROOT / "tests/yabause"
 
 
@@ -108,3 +108,10 @@ def test_frame_skipping_is_on_by_default():
     # the first option of the table is yabause_frameskip: the next one starts right after it
     at = lines.index('+      "enabled"')
     assert lines[at + 1:at + 4] == ["    },", "    {", '       "yabause_force_hle_bios",']
+
+
+def test_the_buttons_are_by_position_as_on_the_r36s():
+    # D6 and factory/saturn/es_input.cfg of the R36S
+    new = (APORT / PATCHES[9]).read_text()
+    for pad, button in {"Y": "A", "B": "B", "A": "C", "L": "X", "X": "Y", "R": "Z"}.items():
+        assert re.search(rf'RETRO_DEVICE_ID_JOYPAD_{pad}, +"{button}" ', new), pad

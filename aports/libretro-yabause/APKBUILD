@@ -30,6 +30,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/yabause/archive/$_
 	0007-lume-cd-audio.patch
 	0008-lume-refuse-bad-disc.patch
 	0009-lume-frame-skipping-by-default.patch
+	0010-lume-buttons-by-position.patch
 	"
 builddir="$srcdir/yabause-$_commit"
 options="!check" # tests/yabause in the project
@@ -68,4 +69,5 @@ f79d394007065ec9ac00a6343b28f2e7bff8d87bbebbedf9d574807fd217058207d63d4c3145a95c
 3df99c1db0d464b038a34a342a12995769ec64735e3baccce9b3891b28866832514fda4588c367fa18f031a3c00e608f1a5c6293e255b7ccc1da37daded5d109  0007-lume-cd-audio.patch
 5c289be51d0deb9c820a66570cd8094bf987d0d11fc6522e8b70471a5509808b0e60e414ab96d8a63aed8a5452036a7c071eef485f71b77e274c4de5a69d281e  0008-lume-refuse-bad-disc.patch
 03033a3ca1466c28ee80fea54e5166ef51e56d41b453f082a2651e097b271a86567cd0a068eaeabae0962efbf593bbb8dfcd3689ca78ebf6b2c94a883ec01a7c  0009-lume-frame-skipping-by-default.patch
+f1c4a8fac5f21df9090d6c39c52b77a1c3518ef8586aeac824e44b19ebef0ff8ce8fb4c6a06dd38bb3a0da62e9b9f3900693cbb13841e0857469d46a5f7061d4  0010-lume-buttons-by-position.patch
 "

@@ -242,11 +242,47 @@ static uint8_t *map_fb(int fd, const struct shot *s, size_t len, int *dmabuf)
 	return NULL;
 }
 
+static void close_handle(int fd, uint32_t handle)
+{
+	struct drm_gem_close c = { .handle = handle };
+
+	if (handle)
+		ioctl(fd, DRM_IOCTL_GEM_CLOSE, &c);
+}
+
+/* A copy of the buffer, in one go: read pixel by pixel from the uncached mapping, a picture
+ * takes longer than the game needs to come back to the buffer and draw the next one in it. */
+static uint8_t *copy_fb(int fd, const struct shot *s)
+{
+	size_t len = (size_t)s->offset + (size_t)s->pitch * s->height;
+	int dmabuf;
+	uint8_t *map = map_fb(fd, s, len, &dmabuf), *copy;
+
+	if (!map)
+		return NULL;
+	copy = malloc(len);
+	if (copy)
+		memcpy(copy, map, len);
+	if (dmabuf >= 0) {
+		struct dma_buf_sync sync = { .flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ };
+
+		ioctl(dmabuf, DMA_BUF_IOCTL_SYNC, &sync);
+		close(dmabuf);
+	}
+	munmap(map, len);
+	return copy;
+}
+
+/* Copies until the buffer copied is still the one on the screen at the end: a game does not draw
+ * in it before that. The last copy is taken anyway. */
+#define TRIES 12
+
 static int capture(const char *out)
 {
 	char path[32], name[5];
 	struct shot s = { 0 };
-	int fd = -1;
+	uint8_t *copy = NULL;
+	int fd = -1, rc;
 
 	for (int n = 0; n < 8; n++) {
 		snprintf(path, sizeof(path), "/dev/dri/card%d", n);
@@ -265,42 +301,41 @@ static int capture(const char *out)
 	}
 	if (fd < 0)
 		return fail("no DRM device shows an image");
-	fourcc_name(s.format, name);
-	if (!s.handle) {
-		close(fd);
-		return fail("no access to the framebuffer (run as root)");
-	}
-	if (s.has_modifier && s.modifier != DRM_FORMAT_MOD_LINEAR) {
-		fprintf(stderr, PROG ": framebuffer %ux%u %s is tiled or compressed (modifier 0x%llx)\n",
-			s.width, s.height, name, (unsigned long long)s.modifier);
-		close(fd);
-		return 1;
-	}
-	{
-		size_t len = (size_t)s.offset + (size_t)s.pitch * s.height;
-		int dmabuf, rc;
-		uint8_t *map = map_fb(fd, &s, len, &dmabuf);
-		struct drm_gem_close c = { .handle = s.handle };
+	for (int n = 0; n < TRIES; n++) {
+		struct shot now = { 0 };
 
-		if (!map) {
-			ioctl(fd, DRM_IOCTL_GEM_CLOSE, &c);
+		fourcc_name(s.format, name);
+		if (!s.handle) {
+			close(fd);
+			return fail("no access to the framebuffer (run as root)");
+		}
+		if (s.has_modifier && s.modifier != DRM_FORMAT_MOD_LINEAR) {
+			fprintf(stderr, PROG ": framebuffer %ux%u %s is tiled or compressed (modifier 0x%llx)\n",
+				s.width, s.height, name, (unsigned long long)s.modifier);
+			close(fd);
+			return 1;
+		}
+		copy = copy_fb(fd, &s);
+		close_handle(fd, s.handle);
+		if (!copy) {
 			close(fd);
 			return fail("the framebuffer cannot be mapped for reading");
 		}
-		rc = write_png(out, map + s.offset, s.width, s.height, s.pitch, s.format);
-		if (dmabuf >= 0) {
-			struct dma_buf_sync sync = { .flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ };
-
-			ioctl(dmabuf, DMA_BUF_IOCTL_SYNC, &sync);
-			close(dmabuf);
+		if (n == TRIES - 1 || !find_fb(fd, &now))
+			break;
+		if (now.fb_id == s.fb_id) {
+			close_handle(fd, now.handle);
+			break;
 		}
-		munmap(map, len);
-		ioctl(fd, DRM_IOCTL_GEM_CLOSE, &c);
-		close(fd);
-		if (rc == 0)
-			printf("%s: %ux%u %s from %s\n", out, s.width, s.height, name, path);
-		return rc;
+		free(copy);
+		s = now;
 	}
+	close(fd);
+	rc = write_png(out, copy + s.offset, s.width, s.height, s.pitch, s.format);
+	free(copy);
+	if (rc == 0)
+		printf("%s: %ux%u %s from %s\n", out, s.width, s.height, name, path);
+	return rc;
 }
 
 /* --raw: a framebuffer from a file (tests on the PC) */

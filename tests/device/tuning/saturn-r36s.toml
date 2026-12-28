@@ -14,7 +14,7 @@ measure = 120
 [base]
 disc = "chd"
 overclock = false        # GPU ceiling 480 MHz; true = 520 MHz
-frameskip = false        # D4: no skipping on the R36S
+frameskip = false        # D4: the product skips; the proof measures both
 threads = true
 
 [[variant]]

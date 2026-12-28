@@ -223,14 +223,15 @@ vários discos usam um `.m3u`; os discos numa subpasta que começa com ponto nã
 | Emulador | Yaba Sanshiro, fora do RetroArch (`yabasanshiro-standalone`, runner `saturn`) | core `yabause` (`libretro-yabause`) |
 | No catálogo | `"emulators_by_arch": {"aarch64": [{"runner": "saturn"}]}` | `"core_by_arch": {"armv7": "yabause"}` |
 | Pacote | `board/r36s/hw-packages.txt` | `board/ga36/hw-packages.txt` |
-| Pulo de desenho | desligado | ligado de fábrica (`yabause_frameskip`): só o desenho é pulado, o jogo e o som seguem |
+| Pulo de desenho | ligado de fábrica, no menu do emulador | ligado de fábrica (`yabause_frameskip`) |
 | Saves | `saves/saturn/.yabasanshiro/backup.bin`, um arquivo para todos os jogos | `saves/`, do RetroArch |
 | Fn+B | menu do emulador | menu do RetroArch |
 
 - **BIOS:** a original é opcional, em `bios/` (`saturn_bios.bin`, `sega_101.bin` ou `mpr-17933.bin`, nesta
   ordem). Sem ela, os dois usam a BIOS livre embutida. A escolha por jogo é a tarefa 3.2.
-- **Botões no R36S, por posição:** A, B e C do Saturn são esquerda, baixo e direita; X, Y e Z são L1, cima
-  e R1; L e R são L2 e R2. O `saturn-run` refaz o mapa a cada abertura, a partir de
+- **Pulo de desenho:** só o desenho é pulado, e só com o jogo atrasado; o jogo e o som seguem.
+- **Botões, por posição, iguais nos dois:** A, B e C do Saturn são esquerda, baixo e direita; X, Y e Z são L1, cima
+  e R1; L e R são L2 e R2. No R36S, o `saturn-run` refaz o mapa a cada abertura, a partir de
   `factory/saturn/es_input.cfg`: um mapa trocado no menu do emulador vale até o jogo fechar.
 - **Save state no R36S:** os slots do sistema (Fn+R1, Fn+L1 e o menu Lume), como no PSP.
 
