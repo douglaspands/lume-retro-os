@@ -233,14 +233,20 @@ PPSSPP_SPEED_PATCHES = {
 }
 
 
-@pytest.mark.parametrize("name", PPSSPP_SPEED_PATCHES)
+# the CPU side: patch -> a line of its change
+PPSSPP_CPU_PATCHES = {
+    "0010-recycled-command-list-memory.patch": "namespace RecycledMemory",
+}
+
+
+@pytest.mark.parametrize("name", [*PPSSPP_SPEED_PATCHES, *PPSSPP_CPU_PATCHES])
 def test_ppsspp_speed_patches_say_what_they_gain_and_how_to_check_them(name):
     text = (REPO_ROOT / "aports" / PPSSPP / name).read_text()
     header, diff = text.split("\n--- ", 1)
     for part in ("Why: ", "What: ", "Gain (", "Picture: ", "Origin: ", "After an upgrade: "):
         assert f"\n{part}" in header, part
     assert "@" not in header   # no blank left to fill in
-    assert PPSSPP_SPEED_PATCHES[name] in diff
+    assert {**PPSSPP_SPEED_PATCHES, **PPSSPP_CPU_PATCHES}[name] in diff
     assert "lume-psp-" not in diff and "LumeVariant" not in diff   # nothing of the test builds
 
 
@@ -273,7 +279,7 @@ def test_ppsspp_aport():
     patches = names[1:]
     assert patches == ["0001-sdl-opaque-alpha-before-swap.patch", "0002-lume-state-slots.patch",
                        "0003-lume-border-on-the-black-bars.patch", *PPSSPP_SPEED_PATCHES,
-                       "0009-sound-after-a-crash.patch"]
+                       "0009-sound-after-a-crash.patch", *PPSSPP_CPU_PATCHES]
     # 0009: a copy that died does not count as open, the next one would have no sound
     crash = (REPO_ROOT / "aports" / PPSSPP / patches[8]).read_text()
     assert re.findall(r"^\+\+\+ (\S+)$", crash, re.M) == ["b/Core/Instance.cpp"]
