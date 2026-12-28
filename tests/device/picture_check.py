@@ -104,6 +104,10 @@ class PictureCheck(Check):
         if not self.running():         # back at the launcher by itself: it did not open
             errors = without_names(self.log.log_since_mark("grep -F '[ERROR]'"))
             print(f"     {system}: a game closed by itself: {' | '.join(errors[-3:]) or 'no error in the log'}", flush=True)
+            if self.shots:            # the whole log names the game: private, like the pictures
+                self.shots.mkdir(parents=True, exist_ok=True)
+                (self.shots / f"{self.console}-{system}-{position}.log").write_text(
+                    "\n".join(self.log.log_since_mark("tail -n 200")))
             self.driver.wait_ready()
             return False, False, None, None
         diff = self.border(system, position, look) if look else None
