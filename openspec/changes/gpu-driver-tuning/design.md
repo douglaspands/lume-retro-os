@@ -32,6 +32,12 @@ As demandas dos emuladores estão em `demandas.md`, com um ID (G1, G2...) que o 
 
 **D9. O que o mapa mede.** Limpar a tela; copiar; ampliar com e sem suavização; converter cor (15 e 16 bits para 32) e aplicar paleta; misturar camadas com transparência; triângulos com textura, poucos grandes e muitos pequenos; transformar vértices; enviar uma textura; ler a imagem de volta; no R36S, também compute. Tamanhos: 160x144, 320x240, 640x480 e, para os triângulos, por quantidade. Lado da CPU: um núcleo, com NEON. Clocks fixos e os do uso normal, porque a GPU parada em clock baixo muda o resultado.
 
+**D10. A lume-gpu é uma GPU conhecida com recursos garantidos (usuário, 2026-12-28).** O usuário quer que a GPU do Lume seja como a de um console: a mesma GPU de sempre, com otimizações e funções próprias, muito eficiente, e com uma lista de recursos garantidos que saem mais baratos que na CPU. Na prática: os patches `lume-gpu` são as otimizações; o mapa (D8, D9) prova a lista e a mantém a cada driver novo. Um recurso só entra na lista com a medida do console; função exclusiva que o OpenGL ES e o Vulkan não têm é proposta à parte, depois do mapa.
+
+**D11. A conversa com o kernel entra, nos dois drivers (usuário, 2026-12-28).** Primeiro contar as chamadas ao kernel por quadro e o tempo delas, depois mudar. A preferência é mudar só o Mesa; um patch do kernel, ainda mais um que mude a interface entre os dois, só quando o Mesa sozinho não resolver, porque os dois passam a depender da mesma versão e a base glibc também.
+
+**D12. Patch pronto e não provado fica em `patches/` desta change, não na série.** O usuário pediu em 2026-12-28 que os patches fossem criados, e isso autorizou escrever o código antes da medida. O portão da spec continua: o patch só vai para `aports/mesa` depois da conformidade, do ganho no console e da mesma imagem. O número segue a série; se um não passar, os seguintes são renumerados.
+
 ## Risks / Trade-offs
 
 - [Um erro no driver quebra a imagem de tudo, ou trava a GPU] → conformidade, comparação de imagem, 30 minutos de jogo, e a imagem anterior guardada para voltar.
@@ -90,6 +96,43 @@ vêm de `docs/tuning/codigo-emuladores.md`. O tamanho dos patches é estimativa.
   driver o substitui, e ligado, para saber o que ainda sobra.
 
 **Ordem para a 3.1:** G12, depois G6 se o teto medido compensar. G5 e G7 ficam no emulador.
+
+## Patches do lima escritos (2026-12-28)
+
+Só mudam `src/gallium/drivers/lima`. No PC, a biblioteca do lima compila com os dois juntos, sem aviso nos arquivos
+mudados. **Nada foi executado ainda**, nem no PC nem no GA36: o ganho e a imagem não foram medidos.
+
+**`lume-gpu-0004`, textura nova sem esperar a GPU (L1).**
+- Motivo, por leitura: ao receber uma textura, o lima manda à GPU o que estava pendente e espera sem limite. Um
+  emulador que envia a imagem a cada quadro pode ficar parado ali.
+- O que muda: se a textura inteira é trocada e o bloco dela está em uso, o driver pega outro bloco e segue. O antigo
+  volta ao estoque quando a GPU termina; o kernel o mantém no endereço até lá (`lima_vm_bo_add` no envio).
+- Fica como antes: troca de só uma parte, textura com vários tamanhos (mipmap) ou com MSAA, bloco dividido com a tela
+  ou com outro programa, e buffers que não são textura.
+- Um trabalho pendente que desenha na textura é enviado antes da troca, porque o endereço dele só é escrito no envio.
+- Ganho esperado: menos tempo parado onde a espera existe; nenhum onde a GPU já terminou. Tamanho a medir (6.1).
+- Risco: médio. Mais um ou dois blocos por textura enviada, e um erro apareceria como imagem velha ou trocada.
+
+**`lume-gpu-0005`, teto para os blocos guardados (L7).**
+- Motivo: a spec exige um teto, e o lima só devolve um bloco depois de mais de 6 s parado. O 0004 faz girar mais blocos.
+- O que muda: até 32 MB guardados por programa, como no panfrost. Acima disso, saem os mais antigos.
+- Ganho esperado: nenhum em velocidade; é proteção de memória.
+- Risco: baixo. Um jogo que gire mais de 32 MB pediria blocos ao kernel com mais frequência; a 6.1 mede isso.
+
+## Conversa com o kernel (leitura, 2026-12-28)
+
+O que cada driver pede ao kernel, pelo código. Quantas vezes por quadro, e quanto custa, é a tarefa 7.1.
+
+| Driver | O que acontece | Caminho possível | Onde |
+|---|---|---|---|
+| panfrost | Cada bloco que entra no estoque ou sai dele faz uma chamada (`MADVISE`); o 0003 já tira a do nome do bloco | não avisar o kernel dentro do teto de 32 MB | Mesa |
+| panfrost | O kernel trata todo bloco da lista como escrita e põe em fila trabalhos que só leem (G6) | marcar o que é só leitura | kernel e Mesa, interface nova |
+| lima | Bloco novo custa criar, perguntar o endereço, ligar à memória e preencher as páginas | reusar mais (L3, 0004) | Mesa |
+| lima | Cada busca no estoque pergunta ao kernel se o bloco está livre (L3) | lembrar o último envio que usou o bloco | Mesa |
+| lima | Cada imagem são dois envios, geometria e pontos, e cada um confere a lista de blocos inteira | um envio só com os dois | kernel e Mesa, interface nova |
+| lima | Cada `flush` com cerca exporta um arquivo de sincronização | exportar só quando alguém o usa | Mesa |
+
+O lima já diz ao kernel o que é leitura e o que é escrita; o panfrost não consegue.
 
 ## Open Questions
 

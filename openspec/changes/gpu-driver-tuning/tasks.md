@@ -22,7 +22,11 @@
 | 5.3 | 5.2 | — | PR (driver) | — | 3 |
 | 6.1 | 5.2 | GA36 | PR (driver) | — | 3 |
 | 6.2 | 5.1 | GA36, USUARIO | PR (driver) | — | 3 |
-| 3.1 | 2.2, 2.3, 2.4, 5.3, 6.1, 6.2 | USUARIO | PR (driver) | — | 4 |
+| 6.3 | — | — | PR (driver) | — | 1 |
+| 6.4 | 5.2, 6.3 | CPU, ARCH:armv7, GA36 | PR (driver) | — | 3 |
+| 7.1 | 2.1, 5.2 | GA36, R36S | PR (driver) | — | 3 |
+| 7.2 | 7.1 | — | PR (driver) | — | 4 |
+| 3.1 | 2.2, 2.3, 2.4, 5.3, 6.1, 6.2, 6.4, 7.2 | USUARIO | PR (driver) | — | 4 |
 | 3.2 | 3.1 | CPU, ARCH, R36S, GA36 | PR (driver) | — | 5 |
 | 3.3 | 3.2 | MERGE, CPU, ARCH, GA36, R36S, USUARIO | PR (coordenadora) | — | 6 |
 | 4.1 | 1.4, 3.3 | GA36, R36S, USUARIO | PR (coordenadora) | — | 7 |
@@ -37,11 +41,13 @@ Modelos: nenhum nó usa subagente. Se um passar a usar, o modelo é proposto aqu
 5.1 mapa: ferramenta ─ 5.2 medidas ─┬─ 5.3 documento ──┤
                                     ├─ 2.4 perfil GA36 ┤
                                     └─ 6.1 lima L1 a L7┤
-5.1 ─ 6.2 lima: GPU travada ───────────────────────────┘
+5.1 ─ 6.2 lima: GPU travada ───────────────────────────┤
+6.3 patches do lima ─ 6.4 prova no GA36 (após 5.2) ────┤
+2.1, 5.2 ─ 7.1 chamadas ao kernel ─ 7.2 plano ─────────┘
 Caminho crítico: 5.1 → 5.2 → 6.1 → 3.1 → 3.2 → 3.3 → 4.1
 ```
 
-**Ondas:** 1: 1.1, depois 2.1 (um build por vez), com 2.3 e 5.1 em paralelo. 2: 1.2, 1.3 e 2.2 em fila no R36S; 5.2 no GA36 e depois no R36S. 3: 1.4, 5.3, 2.4 e 6.1 (em fila no GA36) e 6.2 com o usuário. 4: 1.5 e 3.1. 5: 3.2. 6: 3.3. 7: 4.1.
+**Ondas:** 1: 1.1, depois 2.1 (um build por vez), com 2.3 e 5.1 em paralelo. 2: 1.2, 1.3 e 2.2 em fila no R36S; 5.2 no GA36 e depois no R36S. 3: 1.4, 5.3, 2.4, 6.1, 6.4 e 7.1 (em fila nos consoles) e 6.2 com o usuário. 4: 1.5, 7.2 e 3.1. A 6.3 só escreve código e roda na onda 1. 5: 3.2. 6: 3.3. 7: 4.1.
 
 **Janelas de aparelho:** as medições rodam sem o usuário, com os consoles no cabo e sem jogo aberto. Com o usuário: o OK de cada instalação (1.4 e 3.3), a 6.2 (o GA36 pode precisar ser reiniciado na mão) e a 4.1.
 
@@ -80,3 +86,10 @@ Caminho crítico: 5.1 → 5.2 → 6.1 → 3.1 → 3.2 → 3.3 → 4.1
 
 - [ ] 6.1 Medir L1 a L7 no GA36, num sistema 2D comum, no N64 e no PSP: tempo parado esperando a GPU, cópias a mais, blocos novos por segundo, memória guardada no pior caso. Verificação: tabela no `docs/tuning/ga36.md` com o ganho máximo possível de cada um; os sem ganho saem da lista com o motivo.
 - [ ] 6.2 Falhas (L8 e L9): o que acontece no GA36 quando um envio falha e quando a GPU não termina, provocado de propósito, com os saves copiados e o usuário por perto. Verificação: o que o kernel, o jogo, o launcher e o log fizeram, e se foi preciso reiniciar.
+- [x] 6.3 Patches `lume-gpu-0004` (L1) e `lume-gpu-0005` (L7), pedidos pelo usuário em 2026-12-28, guardados em `patches/` desta change (D12). Verificação: aplicam em ordem no fonte fixado, só mudam a pasta do lima, e a biblioteca do lima compila sem aviso novo.
+- [ ] 6.4 Portão da spec para o 0004 e o 0005 no GA36, um de cada vez: shader-db igual, dEQP GLES2 com e sem, velocidade num jogo pesado, num 2D e num sistema leve a partir do mesmo save state, imagem igual e 30 minutos com a memória guardada dentro do teto. Verificação: registro completo no `docs/tuning/ga36.md`; o que passar entra em `aports/mesa`, o que não passar fica com o motivo.
+
+## 7. Conversa com o kernel, nos dois drivers (D11)
+
+- [ ] 7.1 Contar as chamadas ao kernel por quadro e o tempo delas, no lima (GA36) e no panfrost (R36S), num sistema 2D, no N64 e no PSP, com e sem os patches 0003 e 0004. Verificação: tabela por tipo de chamada em `docs/tuning/ga36.md` e `docs/tuning/r36s.md`, sem nome de jogo, com o ganho máximo possível de cada caminho do `design.md`.
+- [ ] 7.2 Plano dos caminhos que valem: só no Mesa, ou no kernel e no Mesa, com tamanho, risco e o efeito na base glibc. Verificação: os candidatos entram na proposta da 3.1.

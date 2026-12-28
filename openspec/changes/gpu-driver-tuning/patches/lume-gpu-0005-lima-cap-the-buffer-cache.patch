@@ -1,0 +1,82 @@
+lima: keep at most 32 MB of unused buffers per program. The driver kept every freed buffer for more
+than six seconds, with no limit, and the kernel cannot take that memory back. Over the limit the
+oldest buffers are freed first; the time rule stays.
+
+Written by an AI (biblioklept) at the request of the owner of Lume, for Lume only: never send it
+upstream.
+
+Generated-by: LLM
+
+diff --git a/src/gallium/drivers/lima/lima_bo.c b/src/gallium/drivers/lima/lima_bo.c
+index 4b1a78df..9c641112 100644
+--- a/src/gallium/drivers/lima/lima_bo.c
++++ b/src/gallium/drivers/lima/lima_bo.c
+@@ -80,6 +80,7 @@ lima_bo_cache_remove(struct lima_bo *bo)
+ {
+    list_del(&bo->size_list);
+    list_del(&bo->time_list);
++   bo->screen->bo_cache_size -= bo->size;
+ }
+ 
+ static void lima_close_kms_handle(struct lima_screen *screen, uint32_t handle)
+@@ -180,6 +181,19 @@ lima_bo_cache_free_stale_bos(struct lima_screen *screen, time_t time)
+       fprintf(stderr, "%s: freed %d stale BOs\n", __func__, cnt);
+ }
+ 
++static void
++lima_bo_cache_make_room(struct lima_screen *screen, uint32_t size)
++{
++   list_for_each_entry_safe(struct lima_bo, entry,
++                            &screen->bo_cache_time, time_list) {
++      if (screen->bo_cache_size + size <= MAX_BO_CACHE_SIZE)
++         break;
++
++      lima_bo_cache_remove(entry);
++      lima_bo_free(entry);
++   }
++}
++
+ static void
+ lima_bo_cache_print_stats(struct lima_screen *screen)
+ {
+@@ -203,7 +217,7 @@ lima_bo_cache_print_stats(struct lima_screen *screen)
+ static bool
+ lima_bo_cache_put(struct lima_bo *bo)
+ {
+-   if (!bo->cacheable)
++   if (!bo->cacheable || bo->size > MAX_BO_CACHE_SIZE)
+       return false;
+ 
+    struct lima_screen *screen = bo->screen;
+@@ -219,8 +233,10 @@ lima_bo_cache_put(struct lima_bo *bo)
+    struct timespec time;
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    bo->free_time = time.tv_sec;
++   lima_bo_cache_make_room(screen, bo->size);
+    list_addtail(&bo->size_list, bucket);
+    list_addtail(&bo->time_list, &screen->bo_cache_time);
++   screen->bo_cache_size += bo->size;
+    lima_bo_cache_free_stale_bos(screen, time.tv_sec);
+    if (lima_debug & LIMA_DEBUG_BO_CACHE) {
+       fprintf(stderr, "%s: put BO: %p (size=%d)\n", __func__, bo, bo->size);
+diff --git a/src/gallium/drivers/lima/lima_screen.h b/src/gallium/drivers/lima/lima_screen.h
+index 5f76edd5..48df8699 100644
+--- a/src/gallium/drivers/lima/lima_screen.h
++++ b/src/gallium/drivers/lima/lima_screen.h
+@@ -58,6 +58,8 @@ struct ra_regs;
+ #define MIN_BO_CACHE_BUCKET (12) /* 2^12 = 4KB */
+ #define MAX_BO_CACHE_BUCKET (22) /* 2^22 = 4MB */
+ 
++#define MAX_BO_CACHE_SIZE (32 * 1024 * 1024)
++
+ #define NR_BO_CACHE_BUCKETS (MAX_BO_CACHE_BUCKET - MIN_BO_CACHE_BUCKET + 1)
+ 
+ /* const0 1 0 0 -1.67773, mov.v0 $0 ^const0.xxxx, stop */
+@@ -81,6 +83,7 @@ struct lima_screen {
+    struct hash_table *bo_flink_names;
+    struct list_head bo_cache_buckets[NR_BO_CACHE_BUCKETS];
+    struct list_head bo_cache_time;
++   uint32_t bo_cache_size;
+ 
+    struct slab_parent_pool transfer_pool;
+ 
