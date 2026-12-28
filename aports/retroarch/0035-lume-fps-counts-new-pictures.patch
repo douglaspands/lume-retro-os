@@ -1,0 +1,43 @@
+From: Lume Retro OS
+Subject: [PATCH] gfx: the FPS on the screen counts new pictures only
+
+When a core skips the drawing of a frame it sends no picture, and the last one
+is shown again. The counter took these frames as well: 50 on the screen with 25
+pictures a second. It now counts what the core drew, which is what the player
+sees. The speed of the game does not change with this number: a game that draws
+30 pictures a second shows 30 at full speed.
+
+diff --git a/gfx/video_driver.c b/gfx/video_driver.c
+--- a/gfx/video_driver.c
++++ b/gfx/video_driver.c
+@@ -3860,6 +3860,8 @@
+    static retro_time_t curr_time;
+    static retro_time_t fps_time;
+    static float last_fps, frame_time;
++   /* Lume: pictures the core really drew since the last reading */
++   static unsigned new_pictures;
+    static int32_t frame_time_accumulator;
+    /* Mark the start of nonblock state for
+     * ignoring initial previous frame time */
+@@ -3999,6 +4001,8 @@
+ 
+    last_time        = new_time;
+    last_frame_duped = !data;
++   if (data)
++      new_pictures++;
+ 
+    /* Get the amount of frames per seconds. */
+    if (video_st->frame_count)
+@@ -4097,8 +4101,10 @@
+       if ((video_st->frame_count % fps_update_interval) == 0)
+       {
+          size_t __len;
+-         last_fps = TIME_TO_FPS(curr_time, new_time,
+-               fps_update_interval);
++         /* Lume: a frame that repeats the last picture (the core sent none) is not
++          * one more frame on the screen */
++         last_fps     = TIME_TO_FPS(curr_time, new_time, new_pictures);
++         new_pictures = 0;
+ 
+          __len = strlcpy(video_st->window_title, video_st->title_buf,
+                sizeof(video_st->window_title));

@@ -41,7 +41,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0031-sram-files-are-replaced-whole.patch",
            "0032-kms-wait-for-the-screen.patch",
            "0033-lume-turbo-on-x-and-y.patch",
-           "0034-lume-border-on-the-black-bars.patch"]
+           "0034-lume-border-on-the-black-bars.patch",
+           "0035-lume-fps-counts-new-pictures.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
@@ -596,3 +597,11 @@ def test_alsa_patch_only_bounds_the_playback_wait():
     assert "[ALSA] Playback consuming again" in text
     # the microphone wait (mic->pcm) is not touched
     assert "mic->pcm" not in text
+
+
+def test_the_fps_on_the_screen_counts_new_pictures():
+    # 0035: a frame without a picture from the core repeats the last one and is not counted
+    text = (APORT / "0035-lume-fps-counts-new-pictures.patch").read_text()
+    assert re.findall(r"^\+\+\+ b/(\S+)", text, re.M) == ["gfx/video_driver.c"]
+    assert "+   if (data)\n+      new_pictures++;" in text
+    assert "+         last_fps     = TIME_TO_FPS(curr_time, new_time, new_pictures);" in text
