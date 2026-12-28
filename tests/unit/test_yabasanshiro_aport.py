@@ -1,0 +1,152 @@
+"""saturn-emulator 1.1 (D1, D2, D11): the Yaba Sanshiro aport of the R36S.
+
+What the package promises and a build alone does not show: pinned sources, no download inside
+CMake, the recompiler and the threads switched on, zstd in libchdr, RetroAchievements out.
+"""
+
+import hashlib
+import re
+import subprocess
+
+from lume_tool.packages import aport_arches, local_aports
+from lume_tool.paths import REPO_ROOT
+from lume_tool.targets import get_target
+
+APORT = REPO_ROOT / "aports/yabasanshiro-standalone"
+APKBUILD = (APORT / "APKBUILD").read_text()
+COMMIT = "381d4ad9e7118c928231513413318fe18fae138b"
+OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH = PATCHES = [
+    "0001-build-offline-with-system-libraries.patch",
+    "0002-leave-retroachievements-out.patch",
+    "0003-musl-mesa-and-help.patch",
+    "0004-measuring-switches.patch",
+    "0005-disc-errors.patch",
+    "0006-framebuffer-fetch-of-mesa.patch",
+]
+
+
+def _patch(name):
+    return (APORT / name).read_bytes().decode()
+
+
+def _lines(name, sign):
+    """The lines a patch adds (+) or removes (-), without the file headers."""
+    return [x[1:].rstrip("\r") for x in _patch(name).split("\n")
+            if x.startswith(sign) and not x.startswith(sign * 3)]
+
+
+def _run(call, tmp_path, carch="aarch64"):
+    """Source the APKBUILD as abuild does, with cmake and install printing their arguments."""
+    script = ('CARCH="$2"; CFLAGS="-Os"; CXXFLAGS="-Os"; LDFLAGS="-Wl,--as-needed"\n'
+              'srcdir="$1/src"; pkgdir="$1/pkg"\n'
+              'cmake() { printf "%s\\n" "CFLAGS=$CFLAGS" "CXXFLAGS=$CXXFLAGS" "$@"; }\n'
+              'install() { printf "%s\\n" "$*"; }\n'
+              f'. "$3"\n{call}\n')
+    return subprocess.run(["sh", "-c", script, "sh", str(tmp_path), carch, str(APORT / "APKBUILD")],
+                          capture_output=True, text=True, check=True).stdout.splitlines()
+
+
+def test_only_the_r36s_builds_it():
+    assert aport_arches(APORT / "APKBUILD") == ["aarch64"]
+    assert "yabasanshiro-standalone" in local_aports(get_target("r36s"))
+    for t in ("ga36", "vm"):
+        assert "yabasanshiro-standalone" not in local_aports(get_target(t))
+
+
+def test_sources_are_pinned_by_their_checksum():
+    assert f"_commit={COMMIT}\n" in APKBUILD
+    sums = {n: h for h, n in re.findall(r"^([0-9a-f]{128})  (\S+)$", APKBUILD, re.M)}
+    assert sorted(sums) == sorted(
+        [f"yabasanshiro-pirry-{COMMIT}.tar.gz", "libchdr-0.3.0.tar.gz", *PATCHES])
+    for name in PATCHES:
+        assert hashlib.sha512((APORT / name).read_bytes()).hexdigest() == sums[name], name
+    assert sorted(p.name for p in APORT.iterdir()) == sorted(["APKBUILD", *PATCHES])
+
+
+def test_the_patches_are_applied_in_order():
+    source = re.search(r'^source="([^"]*)"$', APKBUILD, re.M).group(1).split()
+    assert [s for s in source if s.endswith(".patch")] == PATCHES
+
+
+def test_nothing_is_downloaded_by_cmake():
+    removed = "\n".join(_lines(OFFLINE, "-"))
+    for name in ("external_libchdr.cmake", "external_zlib.cmake", "external_libpng.cmake",
+                 "https://github.com/nlohmann/json.git"):
+        assert name in removed, name
+    for name in PATCHES:
+        assert not [x for x in _lines(name, "+") if "GIT_REPOSITORY" in x or "URL " in x]
+
+
+def test_libchdr_decodes_zstd():
+    # the fork upstream downloads has no zstd; 0.3.0 has cdzs next to cdfl, cdlz and cdzl
+    assert "_chdrver=0.3.0\n" in APKBUILD
+    added = "\n".join(_lines(OFFLINE, "+"))
+    assert "add_subdirectory(${CMAKE_SOURCE_DIR}/libchdr " in added
+    assert "set(LIBCHDR_LIBRARIES chdr-static)" in added
+
+
+def test_no_desktop_opengl_is_searched_for():
+    # the Mesa of the image has no libGL, and without OpenGL "found" the renderer is left out
+    added = "\n".join(_lines(OFFLINE, "+"))
+    assert re.search(r"if \(USE_EGL\)\n.*\n\t\tset\(OPENGL_FOUND TRUE\)", added)
+
+
+def test_retroachievements_is_out():
+    removed = _lines(NO_RA, "-")
+    assert "    RetroAchievements.cpp" in removed
+    assert len([x for x in removed if "rcheevos/src/" in x]) >= 23
+    # nothing defines the guard of the code that stays in the tree
+    everything = APKBUILD + "".join(_patch(p) for p in PATCHES)
+    assert not re.search(r"(-D|define\s+)HAVE_RETROACHIEVEMENTS", everything)
+    assert _lines(NO_RA, "+").count("#ifdef HAVE_RETROACHIEVEMENTS") > 10
+
+
+def test_help_and_the_libraries_of_mesa():
+    assert any('"--help"' in x for x in _lines(PORT, "+"))
+    removed = "\n".join(_lines(PORT, "-"))
+    assert "#include <execinfo.h>" in removed
+    assert 'setenv("SDL_VIDEO_EGL_DRIVER", "libEGL.so"' in removed
+
+
+def test_the_extensions_are_compared_by_their_whole_name():
+    # Mesa has GL_ARM_shader_framebuffer_fetch_depth_stencil: a substring search takes it for
+    # the shorter ARM name and the shaders do not compile
+    assert any("strstr((const char*)ext" in x for x in _lines(FETCH, "-"))
+    added = "\n".join(_lines(FETCH, "+"))
+    for vendor in ("ARM", "EXT"):
+        assert f'HasGlExtension(ext, "GL_{vendor}_shader_framebuffer_fetch")' in added
+
+
+def test_the_measuring_switches_are_off_by_default():
+    added = "\n".join(_lines(MEASURE, "+"))
+    assert 'getenv("LUME_SATURN_STATS") != NULL' in added
+    # the threads and the recompiler only go away on request
+    assert '(v != NULL && strcmp(v, "0") == 0) ? 0 : 1' in added
+    assert 'strcmp(core, "interpreter") == 0) yinit.sh2coretype = 0;' in added
+    # the line that the reader of the proofs takes
+    assert "LUME-SATURN-STATS fps=%d std=%d vdp1=%d skip=%d under=%u" in added
+
+
+def test_a_failed_read_is_never_the_hunk_before_it():
+    added = "\n".join(_lines(DISC, "+"))
+    assert "pChdInfo->current_hunk_id = -1;" in added
+    assert "if (!ReadHunkCHD(hunkid)) return 0;" in added
+    # and the errors of the emulator reach the log of the system
+    assert 'fprintf(stderr, "yabasanshiro: %s\\n", string);' in added
+
+
+def test_the_build_turns_the_recompiler_and_the_threads_on(tmp_path):
+    out = _run("build", tmp_path)
+    for flags in (x for x in out if x.startswith(("CFLAGS=", "CXXFLAGS="))):
+        assert "-mcpu=cortex-a35" in flags and "-fno-strict-aliasing" in flags
+    for option in ("-DYAB_WANT_DYNAREC_DEVMIYAX=ON", "-DUSE_EGL=ON", "-DYAB_PORTS=retro_arena",
+                   "-DYAB_WANT_VULKAN=OFF", f"-DGIT_SHA1={COMMIT}", "-DCMAKE_BUILD_TYPE=Release"):
+        assert option in out, option
+
+
+def test_the_package_holds_the_program_and_the_licenses(tmp_path):
+    out = "\n".join(_run("package", tmp_path))
+    assert "/pkg/usr/bin/yabasanshiro" in out   # where saturn-bench looks for it
+    for name in ("LICENSE", "THIRD-PARTY-NOTICES.md", "LICENSE.libchdr"):
+        assert name in out
+    assert 'license="GPL-2.0-or-later AND BSD-3-Clause"' in APKBUILD

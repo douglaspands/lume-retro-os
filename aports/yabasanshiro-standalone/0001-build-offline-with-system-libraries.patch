@@ -1,0 +1,168 @@
+Build without the network, on the libraries of the system.
+
+zlib, libpng, nlohmann/json and Eigen were downloaded by CMake; they are Alpine packages.
+libchdr was a 2019 fork (devmiyax/libchdr) that decodes cdzl, cdlz and cdfl but not zstd; it is
+now upstream's 0.3.0 release (rtissera/libchdr, BSD-3-Clause), which the package unpacks in
+yabause/libchdr, so .chd files with cdzs hunks open too. The API is the same. It uses its own copy of zstd
+(1.5.7): Alpine's zstd-dev has no CMake configuration.
+Also: the commit id comes from the package (a tarball has no .git), and the generated 68000
+sources are declared, which Ninja needs; desktop OpenGL is not searched for in an EGL build,
+because the Mesa of the image has only OpenGL ES.
+
+diff --git a/yabause/CMakeLists.txt b/yabause/CMakeLists.txt
+index 22ee9bd..c48bc1b 100644
+--- a/yabause/CMakeLists.txt
++++ b/yabause/CMakeLists.txt
+@@ -16,7 +16,10 @@ set(YAB_VERSION_PATCH 4)
+ set(YAB_VERSION "${YAB_VERSION_MAJOR}.${YAB_VERSION_MINOR}.${YAB_VERSION_PATCH}")
+ 
+ include(GetGitRevisionDescription)
+-get_git_head_revision(GIT_REFSPEC GIT_SHA1)
++# A release tarball has no .git: the package passes -DGIT_SHA1=<commit>.
++if(NOT DEFINED GIT_SHA1)
++  get_git_head_revision(GIT_REFSPEC GIT_SHA1)
++endif()
+ string(SUBSTRING ${GIT_SHA1} 0 6 GIT_SHA1_MINI )
+ 
+ set(CPACK_SOURCE_GENERATOR TGZ)
+diff --git a/yabause/src/CMakeLists.txt b/yabause/src/CMakeLists.txt
+index bf470b8..ed711e4 100644
+--- a/yabause/src/CMakeLists.txt
++++ b/yabause/src/CMakeLists.txt
+@@ -332,7 +332,12 @@ endif ()
+ # OpenGL
+ option(YAB_WANT_OPENGL "use OpenGL for video output (most ports require it)" ON)
+ if (YAB_WANT_OPENGL AND (YAB_RGB STREQUAL ""))
+-	include(FindOpenGL)
++	if (USE_EGL)
++		# OpenGL ES only: a Mesa without GLX has no libGL to find.
++		set(OPENGL_FOUND TRUE)
++	else()
++		include(FindOpenGL)
++	endif()
+ 	if (OPENGL_FOUND )
+ 		add_definitions(-DHAVE_LIBGL=1)
+ 		if( USE_EGL )
+@@ -731,6 +736,8 @@ if (YAB_WANT_MUSASHI)
+         DOWNLOAD_COMMAND ""
+         SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/musashi
+         CMAKE_GENERATOR "${CMAKE_GENERATOR}"
++        CMAKE_ARGS -DCMAKE_POLICY_VERSION_MINIMUM=3.5
++        BUILD_BYPRODUCTS ${MUSASHI_GENERATED_SOURCES} ${MUSASHI_GENERATED_HEADERS}
+         INSTALL_COMMAND ""
+         BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR}/musashi
+     )
+@@ -1038,10 +1045,17 @@ endif(YAB_WANT_VULKAN)
+ 
+ #-----------------------------------------------------------------------
+ # libCHD
+-include( ${CMAKE_SOURCE_DIR}/CMake/Packages/external_libchdr.cmake )
+-include( ${CMAKE_SOURCE_DIR}/CMake/Packages/external_zlib.cmake )
++# libchdr 0.3.0 unpacked in yabause/libchdr by the package (nothing is downloaded).
++# It decodes every CD codec of chdman: cdlz, cdzl, cdfl and cdzs.
++find_package(ZLIB REQUIRED)
++set(WITH_SYSTEM_ZLIB ON CACHE BOOL "" FORCE)
++enable_language(ASM)
++add_subdirectory(${CMAKE_SOURCE_DIR}/libchdr ${CMAKE_BINARY_DIR}/libchdr EXCLUDE_FROM_ALL)
++set(LIBCHDR_INCLUDE_DIR ${CMAKE_SOURCE_DIR}/libchdr/include/libchdr)
++set(LIBCHDR_LIBRARIES chdr-static)
++target_include_directories(yabause PRIVATE ${LIBCHDR_INCLUDE_DIR})
+ #include_directories(${zlib_INCLUDE_DIR})
+-add_dependencies(yabause libchdr)
++add_dependencies(yabause chdr-static)
+ #add_dependencies(yabause zlib)
+ 
+ if(WIN32)
+diff --git a/yabause/src/retro_arena/CMakeLists.txt b/yabause/src/retro_arena/CMakeLists.txt
+index fcb3e9f..9e9d7ce 100644
+--- a/yabause/src/retro_arena/CMakeLists.txt
++++ b/yabause/src/retro_arena/CMakeLists.txt
+@@ -17,42 +17,18 @@ endif (NOT OPENGLES2_FOUND)
+ 
+ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11")
+ 
++set(NANOGUI_EIGEN_INCLUDE_DIR "/usr/include/eigen3" CACHE PATH "Eigen headers")
++
+ add_subdirectory(pugixml)
+ add_subdirectory(nanogui-sdl)
+ 
+-#include( ../glfw/external_zlib.cmake )
+-include( ${CMAKE_SOURCE_DIR}/CMake/Packages/external_libpng.cmake )
+-
+-#------------------------------------------------------------------------------
+-# nlohmann/json
+-#  * sets EXTERNAL_JSON_INCLUDE_DIR 
+-
+-ExternalProject_Add(
+-     Json
+-     PREFIX ${CMAKE_CURRENT_BINARY_DIR}/Json
+-     GIT_REPOSITORY https://github.com/nlohmann/json.git
+-     # For shallow git clone (without downloading whole history)
+-     #GIT_SHALLOW 1
+-     # For point at certain tag
+-     GIT_TAG v3.2.0
+-     #disables auto update on every build
+-     UPDATE_DISCONNECTED 1
+-     #disable following
+-     CONFIGURE_COMMAND "" BUILD_COMMAND "" INSTALL_DIR "" INSTALL_COMMAND ""
+-     )
+- # Update json target
+- add_custom_target(external-Json-update
+-     COMMENT "Updated Nlohmann/Json"
+-     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Json/src/Json
+-     COMMAND ${GIT_EXECUTABLE} pull
+-     DEPENDS Json)
+-# set include directory
+-set(EXTERNAL_JSON_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/Json/src/Json/single_include")
+-
+-set(PORT_INCLUDE_DIRS ${EXTERNAL_JSON_INCLUDE_DIR} ${SDL2_INCLUDE_DIR} ${png_INCLUDE_DIR} ${zlib_INCLUDE_DIR} )
+-set(PORT_LIBRARIES ${SDL2_LIBRARY} ${OPENGLES2_LIBRARIES} ${png_STATIC_LIBRARIES} ${zlib_STATIC_LIBRARIES} )
++# zlib, libpng, nlohmann/json and Eigen come from the system.
++find_package(ZLIB REQUIRED)
++find_package(PNG REQUIRED)
++find_package(nlohmann_json REQUIRED)
+ 
+-message("Nlohmann/json dir =" ${EXTERNAL_JSON_INCLUDE_DIR})
++set(PORT_INCLUDE_DIRS ${SDL2_INCLUDE_DIR} ${PNG_INCLUDE_DIRS} ${ZLIB_INCLUDE_DIRS} )
++set(PORT_LIBRARIES ${SDL2_LIBRARY} ${OPENGLES2_LIBRARIES} PNG::PNG ZLIB::ZLIB nlohmann_json::nlohmann_json )
+ 
+ set(yabause_ra_SOURCES
+ 	main.cpp
+@@ -91,14 +67,11 @@ set(yabause_ra_SOURCES
+     ../about.h
+     ../about.c
+ ) 
+-link_directories( ${link_directories} ${LIBCHDR_LIB_DIR} )
+-include_directories( ${PORT_INCLUDE_DIRS} "nanogui-sdl/include" "nanogui-sdl/ext/eigen" "rcheevos/include" "rcheevos/src" )
++include_directories( ${PORT_INCLUDE_DIRS} "nanogui-sdl/include" ${NANOGUI_EIGEN_INCLUDE_DIR} "rcheevos/include" "rcheevos/src" )
+ add_executable(yabause-retro-arena ${yabause_ra_SOURCES})
+ target_link_libraries(yabause-retro-arena yabause  pugixml ${YABAUSE_LIBRARIES} ${PORT_LIBRARIES} nanogui stdc++fs  ${LIBCHDR_LIBRARIES} )
+ target_link_libraries( yabause-retro-arena ${LIBCHDR_LIBRARIES} )
+-target_link_libraries( yabause-retro-arena ${zlib_STATIC_LIBRARIES} )
+ target_link_libraries( yabause-retro-arena dl pthread )   # RetroAchievements: libcurl via dlopen, login thread
+-add_dependencies(yabause-retro-arena Json png zlib libchdr )
+ yab_port_success(yabause-retro-arena)
+ set_target_properties(yabause-retro-arena PROPERTIES OUTPUT_NAME yabasanshiro)
+ 
+diff --git a/yabause/src/retro_arena/nanogui-sdl/CMakeLists.txt b/yabause/src/retro_arena/nanogui-sdl/CMakeLists.txt
+index 33b8e25..6fbf6d6 100644
+--- a/yabause/src/retro_arena/nanogui-sdl/CMakeLists.txt
++++ b/yabause/src/retro_arena/nanogui-sdl/CMakeLists.txt
+@@ -6,7 +6,7 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+     set(CMAKE_CXX_FLAGS "-std=c++11")
+ endif()
+ 
+-if(NOT IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/ext/eigen/Eigen")
++if(NOT IS_DIRECTORY "${NANOGUI_EIGEN_INCLUDE_DIR}/Eigen")
+   message(FATAL_ERROR "The NanoGUI-SDL dependency repositories (Eigen, etc.) are missing! "
+     "You probably did not clone the project with --recursive. It is possible to recover "
+     "by calling \"git submodule update --init --recursive\"")
+@@ -114,7 +114,7 @@ elseif(CMAKE_SYSTEM MATCHES "Linux")
+   add_definitions(-DNANOGUI_LINUX)
+ endif()
+ 
+-include_directories(ext ext/eigen include ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
++include_directories(ext ${NANOGUI_EIGEN_INCLUDE_DIR} include ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+ 
+ # Run simple C converter to put font files into the data segment
+ add_executable(bin2c resources/bin2c.c)

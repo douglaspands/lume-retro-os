@@ -1,0 +1,87 @@
+# Lume Retro OS local package: Yaba Sanshiro standalone (SDL2 app, OpenGL ES 3), the Saturn
+# emulator of the R36S (saturn-emulator D1, D2, D11). aarch64 only: its SH-2 recompiler has an
+# aarch64 back end and the renderer needs OpenGL ES 3, which the GA36 (Mali-400) does not have.
+# Upstream is the R36S tuned "Pirry Edition" of devMiyax's Yaba Sanshiro 1.6.4, pinned to a
+# commit (it has no release tags). It runs the SH-2s, the SCSP sound and the VDP1/VDP2 video in
+# separate threads by default.
+# libchdr is replaced by upstream's 0.3.0 release: the 2019 fork Yaba Sanshiro downloads cannot
+# decode zstd, and our discs are .chd files with cdzs and cdfl hunks.
+# Nothing is downloaded by CMake; RetroAchievements (network, libcurl) is left out.
+pkgname=yabasanshiro-standalone
+pkgver=1.6.4
+pkgrel=0
+_commit=381d4ad9e7118c928231513413318fe18fae138b
+_chdrver=0.3.0
+pkgdesc="Sega Saturn emulator, SDL2 app (Yaba Sanshiro)"
+url="https://github.com/pirrypirrypirry/yabasanshiro-pirry"
+arch="aarch64"
+# The emulator is GPL-2.0-or-later, libchdr BSD-3-Clause; the smaller bundled parts are listed
+# in THIRD-PARTY-NOTICES.md, installed with the licenses.
+license="GPL-2.0-or-later AND BSD-3-Clause"
+# libx11-dev: SDL_syswm.h includes X11/Xlib.h but sdl2-compat-dev does not pull it (headers
+# only, as in ppsspp-standalone). eigen-dev and nlohmann-json are header-only.
+makedepends="cmake samurai linux-headers mesa-dev sdl2-compat-dev zlib-dev libpng-dev
+	eigen-dev nlohmann-json libx11-dev"
+source="yabasanshiro-pirry-$_commit.tar.gz::https://github.com/pirrypirrypirry/yabasanshiro-pirry/archive/$_commit.tar.gz
+	libchdr-$_chdrver.tar.gz::https://github.com/rtissera/libchdr/archive/refs/tags/v$_chdrver.tar.gz
+	0001-build-offline-with-system-libraries.patch
+	0002-leave-retroachievements-out.patch
+	0003-musl-mesa-and-help.patch
+	0004-measuring-switches.patch
+	0005-disc-errors.patch
+	0006-framebuffer-fetch-of-mesa.patch
+	"
+builddir="$srcdir/yabasanshiro-pirry-$_commit"
+options="!check"
+
+# CPU flags of the R36S (the _lume cores)
+case "$CARCH" in
+aarch64) _cflags="-mcpu=cortex-a35" ;;
+esac
+
+prepare() {
+	default_prepare
+	# patch 0001 builds libchdr from this folder
+	cp -r "$srcdir"/libchdr-$_chdrver "$builddir"/yabause/libchdr
+}
+
+build() {
+	# Upstream's flags for the console: strict aliasing off (the emulated memory is read through
+	# casts); the C code still relies on implicit declarations and loose pointer types.
+	CFLAGS="$CFLAGS $_cflags -fno-strict-aliasing -D_GNU_SOURCE -Wno-error=format-security -Wno-implicit-function-declaration -Wno-incompatible-pointer-types -Wno-int-conversion"
+	CXXFLAGS="$CXXFLAGS $_cflags -fno-strict-aliasing -D_GNU_SOURCE -Wno-error=format-security"
+	# USE_EGL selects OpenGL ES 3 and the video thread (YAB_ASYNC_RENDERING)
+	CFLAGS="$CFLAGS" CXXFLAGS="$CXXFLAGS" \
+	cmake -S yabause -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DCMAKE_EXE_LINKER_FLAGS="$LDFLAGS -Wl,--allow-multiple-definition" \
+		-DGIT_SHA1="$_commit" \
+		-DBUILD_SHARED_LIBS=OFF \
+		-DYAB_PORTS=retro_arena \
+		-DYAB_WANT_DYNAREC_DEVMIYAX=ON \
+		-DYAB_WANT_VULKAN=OFF \
+		-DYAB_WANT_OPENAL=OFF \
+		-DUSE_EGL=ON
+	cmake --build build --target yabause-retro-arena
+}
+
+package() {
+	install -Dm755 build/src/retro_arena/yabasanshiro "$pkgdir"/usr/bin/yabasanshiro
+	install -Dm644 -t "$pkgdir"/usr/share/licenses/$pkgname/ \
+		LICENSE THIRD-PARTY-NOTICES.md
+	install -Dm644 yabause/libchdr/LICENSE.txt \
+		"$pkgdir"/usr/share/licenses/$pkgname/LICENSE.libchdr
+}
+
+sha512sums="
+c45ac3e74e7ebd7ef074e86d21eeffbb97bd435cf790fc538f3ca4618dc3ed91de9e8a8c65157dfa0a386a753673559ac704f7c9c836e1c4339749aaa8831214  yabasanshiro-pirry-381d4ad9e7118c928231513413318fe18fae138b.tar.gz
+db86bd9d604bc8623231cfed7f6eb21b035f70c7a8748a4f80ce7e9a3610f8898f7db5fb75a707a357857970a2104d0e6e71d6953bf359001eb763851e248ac4  libchdr-0.3.0.tar.gz
+31f6c835ffc75b7d2070ef1e75302c4cf6a20bb3ec0271f00c9979aefd4d3ad68f08050c3d353870c6224e9006be6ad0d3cc9439f2bb4244aab35f8e19ea437f  0001-build-offline-with-system-libraries.patch
+e373945026903941a17606cbae8764621f03cfa60abcba66e0ad83db7aaa470622859f29f3cb0bbc254e7c045f02a054fec09ec9fe9bc8bed921ea7d0d4dec3f  0002-leave-retroachievements-out.patch
+96e300900df8bea19db7b6b0fa1f4dbd33e9d298ef0fac3eafe6af75f8b30e7bcd77c8083318a97a7d23fdc03ca482cce6209b1c6d10c10d596f5cca8625d45a  0003-musl-mesa-and-help.patch
+2439fe183e85e75fce1a68a4020237a4f1b6abbe4ad894d329d0dbbf879bf6e1260e0238370799fb795315c36f919f805fd9b4200851534f256f1e62931ca15a  0004-measuring-switches.patch
+5f71cb364591b89fecc49330277ca7e18e42ef9badae768a2d9b6cfaded254041880e3e560bb3c6f3bb627578dbc0e346e65c6faec390a8811a12015cba4a9f9  0005-disc-errors.patch
+d4043ecc4864bd71fc1017b9a622c5ad82a851b5654b3785de0a41338febd49519e0eb84abe0fb2577acf7e9560368765ec56f96f8a2015a98b21dd30df571f5  0006-framebuffer-fetch-of-mesa.patch
+"

@@ -1,0 +1,403 @@
+Leave RetroAchievements out.
+
+The console does not use it, and it brings network code (libcurl loaded at run time), a login
+and a thread. The sources stay in the tarball untouched; every use of them is put behind
+HAVE_RETROACHIEVEMENTS, which nothing defines.
+
+diff --git a/yabause/src/nanovg/nanovg_osdcore.c b/yabause/src/nanovg/nanovg_osdcore.c
+index f5e9fee..27d9f26 100644
+--- a/yabause/src/nanovg/nanovg_osdcore.c
++++ b/yabause/src/nanovg/nanovg_osdcore.c
+@@ -377,6 +377,7 @@ void OSDNanovgDisplayMessage(OSDMessage_struct * message, pixel_t * buffer, int
+ 
+ 
+ #if defined(__RETORO_ARENA__)
++#ifdef HAVE_RETROACHIEVEMENTS
+ /* RetroAchievements message and lasting indicators (retro_arena/RetroAchievements.cpp), thread safe */
+ int RA_GetOverlayText(char *out, int maxlen);
+ int RA_GetIndicatorText(char *out, int maxlen);
+@@ -463,6 +464,7 @@ void OSDNanovgDrawRAOverlay(void)
+   nvgEndFrame(vg);
+ }
+ #endif
++#endif
+ 
+ 
+ #if 0
+diff --git a/yabause/src/retro_arena/CMakeLists.txt b/yabause/src/retro_arena/CMakeLists.txt
+index 9e9d7ce..c92ede9 100644
+--- a/yabause/src/retro_arena/CMakeLists.txt
++++ b/yabause/src/retro_arena/CMakeLists.txt
+@@ -40,38 +40,14 @@ set(yabause_ra_SOURCES
+     MenuScreen.cpp
+     Preference.h
+     Preference.cpp
+-    RetroAchievements.cpp
+-    rcheevos/src/rc_client.c
+-    rcheevos/src/rc_compat.c
+-    rcheevos/src/rc_util.c
+-    rcheevos/src/rc_version.c
+-    rcheevos/src/rapi/rc_api_common.c
+-    rcheevos/src/rapi/rc_api_info.c
+-    rcheevos/src/rapi/rc_api_runtime.c
+-    rcheevos/src/rapi/rc_api_user.c
+-    rcheevos/src/rcheevos/alloc.c
+-    rcheevos/src/rcheevos/condition.c
+-    rcheevos/src/rcheevos/condset.c
+-    rcheevos/src/rcheevos/consoleinfo.c
+-    rcheevos/src/rcheevos/format.c
+-    rcheevos/src/rcheevos/lboard.c
+-    rcheevos/src/rcheevos/memref.c
+-    rcheevos/src/rcheevos/operand.c
+-    rcheevos/src/rcheevos/rc_validate.c
+-    rcheevos/src/rcheevos/richpresence.c
+-    rcheevos/src/rcheevos/runtime.c
+-    rcheevos/src/rcheevos/runtime_progress.c
+-    rcheevos/src/rcheevos/trigger.c
+-    rcheevos/src/rcheevos/value.c
+-    rcheevos/src/rhash/md5.c
+     ../about.h
+     ../about.c
+ ) 
+-include_directories( ${PORT_INCLUDE_DIRS} "nanogui-sdl/include" ${NANOGUI_EIGEN_INCLUDE_DIR} "rcheevos/include" "rcheevos/src" )
++include_directories( ${PORT_INCLUDE_DIRS} "nanogui-sdl/include" ${NANOGUI_EIGEN_INCLUDE_DIR} )
+ add_executable(yabause-retro-arena ${yabause_ra_SOURCES})
+ target_link_libraries(yabause-retro-arena yabause  pugixml ${YABAUSE_LIBRARIES} ${PORT_LIBRARIES} nanogui stdc++fs  ${LIBCHDR_LIBRARIES} )
+ target_link_libraries( yabause-retro-arena ${LIBCHDR_LIBRARIES} )
+-target_link_libraries( yabause-retro-arena dl pthread )   # RetroAchievements: libcurl via dlopen, login thread
++target_link_libraries( yabause-retro-arena pthread )
+ yab_port_success(yabause-retro-arena)
+ set_target_properties(yabause-retro-arena PROPERTIES OUTPUT_NAME yabasanshiro)
+ 
+diff --git a/yabause/src/retro_arena/MenuScreen.cpp b/yabause/src/retro_arena/MenuScreen.cpp
+index 144e302..1a7d881 100644
+--- a/yabause/src/retro_arena/MenuScreen.cpp
++++ b/yabause/src/retro_arena/MenuScreen.cpp
+@@ -57,7 +57,9 @@ using namespace std;
+ #include "about.h"
+ 
+ #include "Preference.h"
++#ifdef HAVE_RETROACHIEVEMENTS
+ #include "RetroAchievements.h"
++#endif
+ 
+ #include "yabause.h"
+ #include "cheat.h"
+@@ -149,7 +151,9 @@ MenuScreen::MenuScreen( SDL_Window* pwindow, int rwidth, int rheight, const std:
+         ps->setFixedWidth(160);
+         load_state_btn_ = ps;
+         ps->setCallback([this,ps]() {
++#ifdef HAVE_RETROACHIEVEMENTS
+           if( RA_HardcoreActive() ) return;   /* disabled in hardcore mode */
++#endif
+           showLoadStateDialog( ps->popup());
+           pushActiveMenu(ps->popup(),ps);
+         });
+@@ -192,6 +196,7 @@ MenuScreen::MenuScreen( SDL_Window* pwindow, int rwidth, int rheight, const std:
+           pushActiveMenu(cheat_wrapper_, ps_cheat);
+         });
+ 
++#ifdef HAVE_RETROACHIEVEMENTS
+         /* RetroAchievements login */
+         PopupButton * ps_ra = new PopupButton(tools, "RetroAchievements");
+         ps_ra->setFixedWidth(248);
+@@ -200,6 +205,7 @@ MenuScreen::MenuScreen( SDL_Window* pwindow, int rwidth, int rheight, const std:
+           raStatusUpdate(true);
+           pushActiveMenu(ps_ra->popup(), ps_ra);
+         });
++#endif
+ 
+         bCdTray = new Button(tools, "Open CD Tray");
+         bCdTray->setFixedWidth(248);
+@@ -335,14 +341,10 @@ MenuScreen::MenuScreen( SDL_Window* pwindow, int rwidth, int rheight, const std:
+                "which is based on Yabause.", 16);
+           link("Source code: github.com/pirrypirrypirry/yabasanshiro-pirry");
+           link("Releases: github.com/pirrypirrypirry/yabasanshiro-pirry-release");
+-          line("Thanks to devMiyax, the Yabause team and RetroAchievements (rcheevos).", 16);
++          line("Thanks to devMiyax and the Yabause team.", 16);
+           line("License: GNU General Public License version 2 or later. Included components and "
+                "their licenses: THIRD-PARTY-NOTICES.md in the source code.", 16);
+-          line("Privacy: nothing is sent unless you log in to RetroAchievements. Then the user name, "
+-               "the password (only for the first login), the game disc hash, unlocks and the game status "
+-               "go to retroachievements.org; the privacy policy of retroachievements.org applies there. "
+-               "This program has no server and no telemetry. On the device only the user name and a "
+-               "login token are kept, in ~/.yabasanshiro/retroachievements.cfg, until you log out.", 16);
++          line("Privacy: this build has no network code.", 16);
+           Button *btn = new Button(imageWindow, "Close");
+           btn->setCallback([this]() {
+             this->popActiveMenu();
+@@ -504,12 +506,14 @@ void MenuScreen::showCheatDialog( PopupButton *parent ){
+   wrapper->setLayout(new GroupLayout(4,2,2,2));
+   cheat_wrapper_ = wrapper;
+ 
++#ifdef HAVE_RETROACHIEVEMENTS
+   /* RetroAchievements note at the top (a label; keyboard focus goes to the first button) */
+   static const char * const RA_OFF  = "Cheats activated -> RetroAchievements disabled";
+   static const char * const RA_NOTE = "A cheat disables RetroAchievements until reset";
+   RAStatus ra_st;
+   RA_GetStatus(ra_st);
+   Label *ra_hint = (ra_st.state == RA_LOGGED_IN) ? new Label(wrapper, ra_st.cheats ? RA_OFF : RA_NOTE) : nullptr;
++#endif
+ 
+   int count = 0, last = -2, entries = 0;
+   cheatlist_struct *list = CheatGetList(&count);
+@@ -522,10 +526,11 @@ void MenuScreen::showCheatDialog( PopupButton *parent ){
+     b->setFlags(Button::ToggleButton);
+     b->setPushed(list[i].enable != 0);
+     MenuScreen::tintToggle(b, b->pushed());
+-    b->setChangeCallback([this,preference,b,g,ra_hint](bool state) {
++    b->setChangeCallback([this,preference,b,g](bool state) {
+       MenuScreen::tintToggle(b, state);
+       CheatEnableGroup(g, state ? 1 : 0);
+       preference->setBool("cheat " + std::to_string(g), state);
++#ifdef HAVE_RETROACHIEVEMENTS
+       if (state) RA_CheatsUsed();   /* no achievements with cheats */
+       if (ra_hint != nullptr) {
+         RAStatus s;
+@@ -533,6 +538,7 @@ void MenuScreen::showCheatDialog( PopupButton *parent ){
+         ra_hint->setCaption(s.cheats ? RA_OFF : RA_NOTE);
+         performLayout();
+       }
++#endif
+     });
+   }
+   if (entries == 0)
+@@ -567,6 +573,7 @@ void MenuScreen::showSoundDialog( PopupButton *parent ){
+   soundCoreShow(preference->getIntOnlyGlobal("sound dsp", 1) ? 1 : 0);
+ }
+ 
++#ifdef HAVE_RETROACHIEVEMENTS
+ /* "RetroAchievements": status line, Login / Logout. */
+ void MenuScreen::showRetroAchievementsDialog( PopupButton *parent ){
+   ra_popup_btn_ = parent;
+@@ -947,6 +954,7 @@ bool MenuScreen::raKbKey( const std::string & keycode, int action ){
+   return false;
+ }
+ 
++#endif
+ void MenuScreen::showConfigDialog( PopupButton *parent ){
+ 
+   // Todo setCurrentGamePath
+@@ -1102,7 +1110,9 @@ void MenuScreen::refreshConfigSwitches(){
+   // The widgets are built once in the constructor; on every menu open the
+   // game config is re-read and only mirrored into them. Settings are still
+   // written by the widget callbacks alone.
++#ifdef HAVE_RETROACHIEVEMENTS
+   if( load_state_btn_ != nullptr ) load_state_btn_->setEnabled( !RA_HardcoreActive() );
++#endif
+   if( cfg_compute_shader_btn_ == nullptr ) return;
+ 
+   std::shared_ptr<Preference> preference(new Preference( current_game_path_ ));
+@@ -1600,6 +1610,7 @@ bool MenuScreen::keyboardEvent( std::string & keycode , int scancode, int action
+ 
+   if( swindow != nullptr && swindow->title() != "Select File"){ return false; }
+ 
++#ifdef HAVE_RETROACHIEVEMENTS
+   /* on-screen keyboard has all input while it is open */
+   if( kb_window_ != nullptr ) return raKbKey(keycode, action);
+ 
+@@ -1633,6 +1644,7 @@ bool MenuScreen::keyboardEvent( std::string & keycode , int scancode, int action
+     return false;
+   }
+ 
++#endif
+   MENU_LOG("%s %d %d\n",keycode.c_str(),scancode,action);
+   if (action != 0) {
+           
+@@ -1749,7 +1761,9 @@ void MenuScreen::draw(NVGcontext *ctx){
+     nvgRestore(ctx);
+   }
+ 
++#ifdef HAVE_RETROACHIEVEMENTS
+   if( ra_popup_ != nullptr && ra_popup_->visible() ) raStatusUpdate(false);
++#endif
+ 
+   //window->center();
+   Screen::draw(ctx);
+@@ -1889,10 +1903,12 @@ Widget * MenuScreen::getActiveMenu(){
+ int MenuScreen::onBackButtonPressed(){
+   MENU_LOG("onBackButtonPressed\n");
+ 
++#ifdef HAVE_RETROACHIEVEMENTS
+   if( kb_window_ != nullptr ){   /* B = Cancel in the on-screen keyboard */
+     raKbClose();
+     return 1;
+   }
++#endif
+   
+   if( swindow != nullptr ){
+ 
+@@ -1908,9 +1924,11 @@ int MenuScreen::onBackButtonPressed(){
+     this->popActiveMenu();
+     imageWindow->dispose();
+     imageWindow = nullptr;    
++#ifdef HAVE_RETROACHIEVEMENTS
+     ra_ach_head_ = nullptr;   /* the achievement list may have been this window */
+     for( int i = 0; i < 6; i++ ){ ra_ach_rows_[i] = nullptr; ra_ach_icons_[i] = nullptr; }
+     for( int i = 0; i < 3; i++ ) ra_ach_nav_[i] = nullptr;
++#endif
+     return 1;
+   }
+   
+diff --git a/yabause/src/retro_arena/MenuScreen.h b/yabause/src/retro_arena/MenuScreen.h
+index 97e3b8e..a2feb4f 100644
+--- a/yabause/src/retro_arena/MenuScreen.h
++++ b/yabause/src/retro_arena/MenuScreen.h
+@@ -32,7 +32,9 @@ using json = nlohmann::json;
+ 
+ 
+ #include "InputConfig.h"
++#ifdef HAVE_RETROACHIEVEMENTS
+ #include "RetroAchievements.h"
++#endif
+ #include <vector>
+ 
+ using namespace nanogui;
+@@ -159,6 +161,7 @@ public:
+     bool cheat_built_ = false;
+     nanogui::Widget * cheat_wrapper_ = nullptr;   /* container holding the buttons, for pushActiveMenu */
+     void refreshConfigSwitches();
++#ifdef HAVE_RETROACHIEVEMENTS
+     /* RetroAchievements login: status dialog + on-screen keyboard (d-pad). */
+     void showRetroAchievementsDialog( PopupButton *popup );
+     void raStatusUpdate( bool force );
+@@ -186,7 +189,9 @@ public:
+     Label * ra_ach_head_ = nullptr;
+     Label * ra_ach_rows_[6] = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
+     Label * ra_ach_icons_[6] = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };  /* check / lock per row */
++#endif
+     PopupButton * load_state_btn_ = nullptr;   /* disabled in hardcore mode */
++#ifdef HAVE_RETROACHIEVEMENTS
+     std::string ra_status_text_;
+     Window * kb_window_ = nullptr;
+     TextBox * kb_display_ = nullptr;
+@@ -201,6 +206,7 @@ public:
+     bool kb_shift_ = false;
+     std::string kb_text_;
+     std::string kb_user_;
++#endif
+     // Tint enabled toggle buttons green.
+     static void tintToggle( Button * b, bool on );
+ 
+diff --git a/yabause/src/retro_arena/main.cpp b/yabause/src/retro_arena/main.cpp
+index c4d4390..8830708 100644
+--- a/yabause/src/retro_arena/main.cpp
++++ b/yabause/src/retro_arena/main.cpp
+@@ -79,7 +79,9 @@ extern "C" {
+ #include "MenuScreen.h"
+ extern "C" void SmpcSetSystemLanguage(int id);   /* smpc.c */
+ #include "Preference.h"
++#ifdef HAVE_RETROACHIEVEMENTS
+ #include "RetroAchievements.h"
++#endif
+ 
+ #define YUI_LOG printf
+ 
+@@ -98,6 +100,7 @@ static bool menu_show = false;
+ 
+ #define LOG(...) do { } while (0)
+ 
++#ifdef HAVE_RETROACHIEVEMENTS
+ /* a cheat of the loaded .cht is switched on */
+ static bool cheats_on() {
+   int count = 0;
+@@ -106,6 +109,7 @@ static bool cheats_on() {
+     if (list[i].enable) return true;
+   return false;
+ }
++#endif
+ 
+ M68K_struct * M68KCoreList[] = {
+   &M68KDummy,
+@@ -609,8 +613,10 @@ int main(int argc, char** argv)
+   p->getBool( "Use compute shader" , true);
+   delete p;
+ 
++#ifdef HAVE_RETROACHIEVEMENTS
+   /* RetroAchievements login (background, no output) */
+   RA_Init();
++#endif
+ 
+ 
+   if( SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO) != 0 ) {
+@@ -684,9 +690,11 @@ int main(int argc, char** argv)
+       return -1;
+   }
+ 
++#ifdef HAVE_RETROACHIEVEMENTS
+   /* Identify the disc for RetroAchievements (cdpath is final here). */
+   RA_LoadGame();
+   if (cheats_on()) RA_CheatsUsed();
++#endif
+ 
+   p = new Preference(cdpath);
+   VIDCore->Resize(0,0,width,height,1,p->getInt("Aspect rate",0));
+@@ -749,7 +757,9 @@ int main(int argc, char** argv)
+           glClear(GL_COLOR_BUFFER_BIT);
+           SDL_GL_SwapWindow(wnd);
+         }
++#ifdef HAVE_RETROACHIEVEMENTS
+         RA_Shutdown();
++#endif
+         YabauseDeInit();
+         GlCleanShutdown();
+         return 0;
+@@ -799,7 +809,9 @@ int main(int argc, char** argv)
+ 
+       else if(e.type == evResetMenu){
+         YabauseReset();
++#ifdef HAVE_RETROACHIEVEMENTS
+         RA_OnReset(cheats_on());
++#endif
+         hideMenuScreen(); 
+       }
+ 
+@@ -844,7 +856,9 @@ int main(int argc, char** argv)
+           free(e.user.data1);
+         }
+         Cs2ForceCloseTray(CDCORE_ISO, cdpath );
++#ifdef HAVE_RETROACHIEVEMENTS
+         RA_OnDiscChanged();
++#endif
+         hideMenuScreen();     
+       }
+ 
+@@ -868,9 +882,12 @@ int main(int argc, char** argv)
+         int rtn;
+         YUI_LOG("MSG_LOAD_STATE");
+ 
++#ifdef HAVE_RETROACHIEVEMENTS
+         if (RA_HardcoreActive()) {
+           RA_ShowMessage("Load State disabled in Hardcore mode");
+-        } else {
++        } else
++#endif
++        {
+           // Find latest filename
+           sprintf(last_state_filename, "%s/%s_%d.yss", s_savepath, cdip->itemnum, e.user.code);
+           rtn = YabLoadState(last_state_filename);
+@@ -904,7 +921,9 @@ int main(int argc, char** argv)
+ 
+     if( menu_show ){
+ 
++#ifdef HAVE_RETROACHIEVEMENTS
+       RA_Idle();
++#endif
+       if( event_count > 0 ){
+         glClearColor(0.0f, 0.0f, 0.0f, 1);
+         glClear(GL_COLOR_BUFFER_BIT);
+@@ -917,10 +936,14 @@ int main(int argc, char** argv)
+       //printf("Frmae = %d \n", 0, 0, frame_cont);
+       //frame_cont++;
+       YabauseExec(); // exec one frame
++#ifdef HAVE_RETROACHIEVEMENTS
+       RA_DoFrame();
++#endif
+     }
+   }
++#ifdef HAVE_RETROACHIEVEMENTS
+   RA_Shutdown();
++#endif
+   YabauseDeInit();
+   GlCleanShutdown();
+   return 0;

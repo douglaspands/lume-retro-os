@@ -1,0 +1,386 @@
+Switches and numbers for measuring, all off by default (environment).
+
+- LUME_SATURN_STATS=1: once a second on stderr, LUME-SATURN-STATS with the emulated frames, the
+  VDP1 frames, the skipped ones and the sound callbacks that ran short since the start (they are
+  concealed, so nothing else tells). At the start, LUME-SATURN-CORE with the SH-2 core in use.
+- SATURN_THREADS=0: the sound (SCSP and 68000) and the video (VDP1, VDP2) run on the emulation
+  thread. The events of the render thread are handled in place, and the sound advances line by
+  line with the emulation.
+- SATURN_SH2=interpreter: the interpreter in place of the recompiler.
+The threads are named (saturn-sound, saturn-video, saturn-rbg0).
+
+diff --git a/yabause/src/retro_arena/main.cpp b/yabause/src/retro_arena/main.cpp
+index d7528e8..f17599b 100644
+--- a/yabause/src/retro_arena/main.cpp
++++ b/yabause/src/retro_arena/main.cpp
+@@ -304,8 +304,11 @@ int yabauseinit()
+ #if defined(__PC__)
+   yinit.sh2coretype = 0;
+ #else
+-  yinit.sh2coretype = 3;
++  yinit.sh2coretype = 3;   /* the recompiler (SH2Dyn) */
+ #endif  
++  /* SATURN_SH2=interpreter: to tell a fault of the recompiler from one of the emulator */
++  if (const char *core = getenv("SATURN_SH2"))
++    if (strcmp(core, "interpreter") == 0) yinit.sh2coretype = 0;
+   //yinit.vidcoretype = VIDCORE_SOFT;
+   yinit.vidcoretype = 1;
+   yinit.sndcoretype = SNDCORE_SDL;
+@@ -449,6 +452,8 @@ int yabauseinit()
+   if( res == -1) {
+     return -1;
+   }
++  if (getenv("LUME_SATURN_STATS"))
++    fprintf(stderr, "LUME-SATURN-CORE sh2=\"%s\" threads=%d\n", SH2Core->Name, YabThreadsEnabled());
+ 
+   /* Per-line CPU sync: only requested here, vdp2.cpp switches it on once the
+      game draws, because enabling it during boot breaks some titles. Must come
+diff --git a/yabause/src/scsp.c b/yabause/src/scsp.c
+index 9a9bc66..c907390 100644
+--- a/yabause/src/scsp.c
++++ b/yabause/src/scsp.c
+@@ -6254,7 +6254,40 @@ void ScspAsynMainRealtime(void * p) {
+ }
+ 
+ 
++/* Without the sound thread: the work of ScspAsynMainRealtime for one line of the picture. The
++   sound then follows the speed of the emulation instead of the clock. */
++static void ScspExecInline(void) {
++  const u32 samplecnt = 256;   /* 11289600/44100 */
++  const u32 step = 16;
++  const u32 framecnt = yabsys.IsPal ? 225792 : 188160;
++  const u32 lines = yabsys.MaxLineCount ? yabsys.MaxLineCount : 263;
++  static u32 due = 0, frame = 0;
++  u32 i;
++
++  due += framecnt;
++  while (due >= samplecnt * lines) {
++    due -= samplecnt * lines;
++    for (i = 0; i < samplecnt; i += step)
++      MM68KExec(step);
++    if (use_new_scsp)
++      new_scsp_exec(samplecnt << 1);
++    else
++      scsp_update_timer(1);
++    frame += samplecnt;
++    if (frame >= framecnt) {
++      frame -= framecnt;
++      ScspInternalVars->scsptiming2 = 0;
++      ScspInternalVars->scsptiming1 = scsplines;
++      ScspExecAsync();
++    }
++  }
++}
++
+ void ScspExec(){
++  if (!YabThreadsEnabled()) {
++    ScspExecInline();
++    return;
++  }
+   if (thread_running == 0){
+     thread_running = 1;
+     if (g_scsp_main_mode == 0) {
+diff --git a/yabause/src/sndsdl.c b/yabause/src/sndsdl.c
+index 16c763d..9f8704d 100644
+--- a/yabause/src/sndsdl.c
++++ b/yabause/src/sndsdl.c
+@@ -151,6 +151,10 @@ static int soundrebuild;
+ // plc_lastP: last detected pitch period, start candidate of the search.
+ static int plc_run = 0;
+ static int plc_lastP = 0;
++/* Callbacks that ran short since the start: they are concealed, so only this tells. */
++static volatile unsigned int soundunderruns = 0;
++
++unsigned int SNDSDLUnderruns(void) { return soundunderruns; }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
+@@ -226,6 +230,7 @@ static void MixAudio_Stretch(UNUSED void *userdata, Uint8 *stream, int len) {
+ 		int plc_done = 0;
+ 
+ 		plc_run++;
++		soundunderruns++;
+ 
+ 		// PLC (packet-loss concealment): instead of fading to silence, repeat the
+ 		// last pitch period from the ring history (immediately before soundpos,
+diff --git a/yabause/src/thr-linux.cpp b/yabause/src/thr-linux.cpp
+index 4619763..2698624 100644
+--- a/yabause/src/thr-linux.cpp
++++ b/yabause/src/thr-linux.cpp
+@@ -83,6 +83,16 @@ static void dummy_sighandler(int signum_unused) {}  // For thread sleep/wake
+ 
+ extern "C" {
+ 
++int YabThreadsEnabled(void)
++{
++   static int enabled = -1;
++   if (enabled < 0) {
++      const char *v = getenv("SATURN_THREADS");
++      enabled = (v != NULL && strcmp(v, "0") == 0) ? 0 : 1;
++   }
++   return enabled;
++}
++
+ int YabThreadStart(unsigned int id, void* (*func)(void *), void *arg)
+ {
+    // Set up a dummy signal handler for SIGUSR1 so we can return from pause()
+@@ -110,6 +120,12 @@ int YabThreadStart(unsigned int id, void* (*func)(void *), void *arg)
+       return -1;
+    }
+ 
++   /* named, so the CPU use of each one is readable in /proc */
++   const char *name = id == YAB_THREAD_SCSP ? "saturn-sound"
++                    : id == YAB_THREAD_VDP ? "saturn-video"
++                    : id == YAB_THREAD_VIDSOFT_LAYER_RBG0 ? "saturn-rbg0" : "saturn-other";
++   pthread_setname_np(thread_handle[id], name);
++
+    return 0;
+ }
+ 
+diff --git a/yabause/src/threads.h b/yabause/src/threads.h
+index 9a5b774..3f4e392 100644
+--- a/yabause/src/threads.h
++++ b/yabause/src/threads.h
+@@ -68,6 +68,11 @@ enum {
+ // success, -1 on error.
+ int YabThreadStart(unsigned int id, void * (*func)(void *), void *arg);
+ 
++// YabThreadsEnabled:  0 when SATURN_THREADS=0 is in the environment (thr-linux.cpp): the
++// sound and the video then run on the emulation thread, to compare with the threads.
++
++int YabThreadsEnabled(void);
++
+ // YabThreadWait:  Wait for the given ID's thread to terminate.  Returns
+ // immediately if no thread has been started on the given ID.
+ void YabThreadWait(unsigned int id);
+diff --git a/yabause/src/vdp1.cpp b/yabause/src/vdp1.cpp
+index ac192ff..cab2fce 100644
+--- a/yabause/src/vdp1.cpp
++++ b/yabause/src/vdp1.cpp
+@@ -601,7 +601,7 @@ extern "C" void FASTCALL Vdp1WriteWord(u32 addr, u16 val) {
+         /* Take the snapshot here as well; no render is active at this point, so a
+            single buffer is sufficient as in the VBlank-OUT path. */
+         Vdp1RamSnapshot();
+-        YabAddEventQueue(evqueue,VDPEV_DIRECT_DRAW);
++        VdpPostEvent(VDPEV_DIRECT_DRAW);
+         Vdp1MarkRenderDispatched();
+         YabThreadYield();
+       }
+diff --git a/yabause/src/vdp2.cpp b/yabause/src/vdp2.cpp
+index f360bfd..af59c46 100644
+--- a/yabause/src/vdp2.cpp
++++ b/yabause/src/vdp2.cpp
+@@ -693,7 +693,7 @@ void Vdp2DeInit(void) {
+ #if defined(YAB_ASYNC_RENDERING)
+    if (vdp_proc_running == 1) {
+    	Vdp2JoinPendingVIN();   /* drain before shutdown */
+-   	YabAddEventQueue(evqueue,VDPEV_FINSH);
++   	VdpPostEvent(VDPEV_FINSH);
+    	//vdp_proc_running = 0;
+    	YabThreadWait(YAB_THREAD_VDP);
+    }
+@@ -843,30 +843,9 @@ extern "C" int YabIsRenderThread(void)
+   return (r != 0 && r == (unsigned long)pthread_self()) ? 1 : 0;
+ }
+ 
+-extern "C" void * VdpProc( void *arg ){
+-
+-  int evcode;
+-
+-  g_render_tid.store((unsigned long)pthread_self(), std::memory_order_relaxed);
+-
+-  if( YuiUseOGLOnThisThread() < 0 ){
+-    LOG("VDP2 Fail to USE GL");
+-    return NULL;
+-  }
+-
+-  /* Bind the thread only once in modes >= 1 (mode 0 rebinds on every VDP event). */
+-  int v2_bound = 0;
+-  while( vdp_proc_running ){
+-    /* Mode 3 binds no thread at all and leaves placement to the scheduler. */
+-    if (!v2_bound) {
+-      v2_bound = 1;
+-#if defined(__RP64__) || defined(__N2__)	  
+-      YabThreadSetCurrentThreadAffinityMask(0x5);
+-#else
+-      YabThreadSetCurrentThreadAffinityMask(0x1);
+-#endif
+-    }
+-    evcode = YabWaitEventQueue(evqueue);
++/* One event of the emulation thread, on the render thread or, without threads, in place. */
++static void VdpHandleEvent(int evcode)
++{
+     switch(evcode){
+     case VDPEV_VBLANK_IN:
+       FrameProfileAdd("VIN start");
+@@ -902,6 +881,55 @@ extern "C" void * VdpProc( void *arg ){
+       vdp_proc_running = 0;
+       break;
+     }
++}
++
++/* Send an event to the render thread; without threads it is done here and now. */
++extern "C" void VdpPostEvent(int evcode)
++{
++  if (YabThreadsEnabled())
++    YabAddEventQueue(evqueue, evcode);
++  else
++    VdpHandleEvent(evcode);
++}
++
++static void VdpStart(void)
++{
++  vdp_proc_running = 1;
++  if (YabThreadsEnabled()) {
++    YuiRevokeOGLOnThisThread();
++    evqueue = YabThreadCreateQueue(32);
++    YabThreadStart(YAB_THREAD_VDP, VdpProc, NULL);
++  } else {
++    g_render_tid.store((unsigned long)pthread_self(), std::memory_order_relaxed);
++    YuiUseOGLOnThisThread();
++  }
++}
++
++extern "C" void * VdpProc( void *arg ){
++
++  int evcode;
++
++  g_render_tid.store((unsigned long)pthread_self(), std::memory_order_relaxed);
++
++  if( YuiUseOGLOnThisThread() < 0 ){
++    LOG("VDP2 Fail to USE GL");
++    return NULL;
++  }
++
++  /* Bind the thread only once in modes >= 1 (mode 0 rebinds on every VDP event). */
++  int v2_bound = 0;
++  while( vdp_proc_running ){
++    /* Mode 3 binds no thread at all and leaves placement to the scheduler. */
++    if (!v2_bound) {
++      v2_bound = 1;
++#if defined(__RP64__) || defined(__N2__)	  
++      YabThreadSetCurrentThreadAffinityMask(0x5);
++#else
++      YabThreadSetCurrentThreadAffinityMask(0x1);
++#endif
++    }
++    evcode = YabWaitEventQueue(evqueue);
++    VdpHandleEvent(evcode);
+   }
+   return NULL;
+ }
+@@ -1186,10 +1214,7 @@ void Vdp2VBlankIN(void) {
+ 
+ #if defined(YAB_ASYNC_RENDERING)
+   if( vdp_proc_running == 0 ){
+-    vdp_proc_running = 1;
+-    YuiRevokeOGLOnThisThread();
+-    evqueue = YabThreadCreateQueue(32);
+-    YabThreadStart(YAB_THREAD_VDP, VdpProc, NULL);
++    VdpStart();
+   }
+ 
+   if (g_vin_decoupled < 0) g_vin_decoupled = 1;   /* fixed on */
+@@ -1211,14 +1236,14 @@ void Vdp2VBlankIN(void) {
+     Vdp2Regs->TVSTAT |= 0x0008;
+     ScuSendVBlankIN();
+     FrameProfileAdd("VIN event");
+-    YabAddEventQueue(evqueue,VDPEV_VBLANK_IN);
++    VdpPostEvent(VDPEV_VBLANK_IN);
+     vin_render_pending = 1;
+     FrameProfileAdd("VIN decoupled");
+     return;
+   }
+ 
+   FrameProfileAdd("VIN event");
+-  YabAddEventQueue(evqueue,VDPEV_VBLANK_IN);
++  VdpPostEvent(VDPEV_VBLANK_IN);
+ 
+    // sync
+   //do {
+@@ -1451,10 +1476,7 @@ void Vdp2HBlankOUT(void) {
+     }
+ #if defined(YAB_ASYNC_RENDERING)
+     if (vdp_proc_running == 0) {
+-      YuiRevokeOGLOnThisThread();
+-      evqueue = YabThreadCreateQueue(32);
+-      vdp_proc_running = 1;
+-      YabThreadStart(YAB_THREAD_VDP, VdpProc, NULL);
++      VdpStart();
+     }
+     if (Vdp1External.swap_frame_buffer == 1)
+     {
+@@ -1479,7 +1501,7 @@ void Vdp2HBlankOUT(void) {
+     Vdp2LinesSnapshot();
+     Vdp2RamSnapshot();
+     FRAMELOG("YabAddEventQueue(evqueue, VDPEV_VBLANK_OUT)");
+-    YabAddEventQueue(evqueue, VDPEV_VBLANK_OUT);
++    VdpPostEvent(VDPEV_VBLANK_OUT);
+     Vdp1MarkRenderDispatched();
+     /* sched_yield() after every VOUT enqueue gives up the time slice of the emulation thread. */
+     YabThreadYield();
+@@ -1603,6 +1625,8 @@ void Vdp2GetAccessPattern(const Vdp2 * regs, u8 ac[4][8]) {
+ /* g_emulated_bios (HLE BIOS active) is defined by the frontend main files. */
+ extern int g_emulated_bios;
+ 
++extern "C" unsigned int SNDSDLUnderruns(void);   /* sndsdl.c */
++
+ static void FPSDisplay(void)
+ {
+   static int fpsframecount = 0;
+@@ -1722,6 +1746,13 @@ static void FPSDisplay(void)
+         g_v1_drawn = 0;
+ 
+       }
++      {
++        /* LUME_SATURN_STATS=1: one line a second for the measuring tools */
++        static const int stats_on = getenv("LUME_SATURN_STATS") != NULL;
++        if (stats_on)
++          fprintf(stderr, "LUME-SATURN-STATS fps=%d std=%d vdp1=%d skip=%d under=%u\n", fps,
++                  yabsys.IsPal ? 50 : 60, show_vdp1_frame, show_skipped_frame, SNDSDLUnderruns());
++      }
+       fpsframecount = 0;
+       fps_t0 = fps_now;
+     }
+@@ -3180,14 +3211,14 @@ void DisableAutoFrameSkip(void)
+ 
+ void VdpResume( void ){
+ #if defined(YAB_ASYNC_RENDERING)
+-	YabAddEventQueue(evqueue,VDPEV_MAKECURRENT);
++	VdpPostEvent(VDPEV_MAKECURRENT);
+   YabWaitEventQueue(command_);
+ #endif
+ }
+ 
+ void VdpRevoke( void ){
+ #if defined(YAB_ASYNC_RENDERING)
+-	YabAddEventQueue(evqueue,VDPEV_REVOKE);
++	VdpPostEvent(VDPEV_REVOKE);
+   YabWaitEventQueue(command_);
+ #endif
+ }
+diff --git a/yabause/src/vdp2.h b/yabause/src/vdp2.h
+index 9bd5178..ff31d79 100644
+--- a/yabause/src/vdp2.h
++++ b/yabause/src/vdp2.h
+@@ -478,6 +478,7 @@ void * VdpProc( void *arg );
+ #define VDPEV_FINSH 0xFF00
+ 
+ extern YabEventQueue * evqueue;
++void VdpPostEvent(int evcode);
+ 
+ int VideoSetFilterType( int video_filter_type );
+ void vdp2ReqDump();
+diff --git a/yabause/src/vidogl.c b/yabause/src/vidogl.c
+index 1831512..ccef427 100644
+--- a/yabause/src/vidogl.c
++++ b/yabause/src/vidogl.c
+@@ -9515,7 +9515,7 @@ void VIDOGLSetSettingValueMode(int type, int value) {
+   
+   case VDP_SETTING_RBG_USE_COMPUTESHADER:
+ 	  _Ygl->rbg_use_compute_shader = value;
+-	  if (_Ygl->rbg_use_compute_shader) {
++	  if (_Ygl->rbg_use_compute_shader || !YabThreadsEnabled()) {
+ 		  g_rgb0.async = 0;
+ 	  }
+ 	  else {
