@@ -1,0 +1,46 @@
+# Design
+
+## Context
+
+O que as medições anteriores já mostram (`docs/tuning/`, change arquivada `2026-12-20-psp-n64-portmaster`, P-147):
+
+| Emulador | Console | Hoje | Onde está o limite |
+|---|---|---|---|
+| PPSSPP 1.20.4, Vulkan | R36S | 23 a 30 quadros/s nos jogos pesados | a etapa de vértices da GPU: ~80% dos acessos à memória dos shaders de vértice releem matrizes e luzes (P-147). Ganho possível não medido |
+| PPSSPP 1.20.4, OpenGL | GA36 | ~14,5% da velocidade no jogo pesado | a GPU (408 MHz); no outro jogo, a velocidade já é cheia |
+| `parallel_n64_lume`, Glide64, com PGO | os dois | 64% a 80% da velocidade | a CPU, sempre no clock máximo |
+| `snes9x2005_plus_lume` | os dois | velocidade cheia nos jogos comuns | jogos com Super FX não medidos |
+
+Ajustes já recusados, que não se repetem: opções do PPSSPP (sem buffer effects, skinning na GPU, ubershaders, compute), versões do PPSSPP de 1.5.4 a 2.0, outros renderizadores e cores de N64, overclock como padrão.
+
+## Goals / Non-Goals
+
+**Goals:** mais velocidade nos jogos de referência por mudança no código; o motivo de cada tentativa registrado.
+
+**Non-Goals:** trocar de emulador; mudar opção de fábrica; patch no driver da GPU; frameskip ou resolução menor contados como ganho.
+
+## Decisions
+
+**D1. Perfil antes do patch.** Cada trilha mede primeiro onde o tempo é gasto no console e só depois escreve código para o ponto mais caro. O perfil decide a ordem das hipóteses abaixo.
+
+**D2. Hipóteses iniciais, por trilha.**
+- *PSP:* no R36S, mandar as matrizes por push constants (caminho (a) do P-147), começando por um teste pequeno que meça o ganho. Outras: menos trabalho por vértice, menos trocas de estado, código gerado pelo JIT.
+- *SNES:* medir primeiro se a emulação já está na velocidade cheia, porque os jogos com Super FX já tinham poucos quadros no aparelho original. Se faltar velocidade, otimizar o interpretador do chip e o desenho de pontos; um recompilador do chip só se o perfil mostrar que o interpretador é o limite. Se a velocidade já for cheia, o ganho é de clock. Acelerar o chip acima do original muda o jogo: só como opção, desligada, proposta ao usuário.
+- *N64:* o código que o dynarec gera, a emulação do RSP (listas de áudio e de vídeo em NEON) e o caminho de vértices do Glide64.
+
+**D3. Dynarec e pesquisa (usuário, 2026-12-28).** Usar o recompilador dinâmico onde ele existir e avaliar um onde não existe. A internet entra depois do perfil: procurar o ponto lento encontrado nos commits mais novos do upstream, em forks e em relatos, e trazer a correção como patch, com o crédito e a licença conferida.
+
+**D4. Nada de patch no driver.** O caminho (b) do P-147 fica fora: o Mesa pede que o código do `src/panfrost` não seja feito por IA.
+
+**D5. A prova de que o jogo é o mesmo.** Nos cores libretro, no PC, com as mesmas entradas, o hash de cada quadro e do som sem e com o patch. No PPSSPP, capturas da mesma cena, comparadas ponto a ponto. O `parallel_n64` tem partidas entre armv7 e aarch64: um patch na CPU ou no RSP dá o mesmo resultado nas duas arquiteturas.
+
+**D6. Medição nos consoles.** Um teste por vez em cada console, por uma fila comum às trilhas. Clock fixo, A,B,A, a mesma cena pelo mesmo tempo. O binário de teste vai na camada de RAM, e some ao reiniciar. Os saves do usuário não são tocados.
+
+**D7. Patches feitos para sobreviver a uma versão nova** (usuário, 2026-12-28: "gere patchs para conseguir no futuro atualizar as versões dos cores e conseguir aplicar as atualizações"). O upstream fica intacto e fixado. Cada patch é numerado, pequeno e de um assunto só, para um poder sair sem os outros. O código novo vai em arquivo próprio sempre que der, e o arquivo do upstream recebe só a chamada; nada de reformatar nem de mudar linha sem necessidade. O cabeçalho do patch diz o que ele faz, por quê, o ganho medido, de onde veio (se veio do upstream ou de um fork, o commit, para sair quando a versão nova já o trouxer) e como conferir depois de uma atualização.
+
+## Risks / Trade-offs
+
+- [O perfil não aponta nada barato de mudar] → a trilha termina com o relatório, sem patch.
+- [Ganho numa cena e perda em outra] → medir em pelo menos dois jogos de referência quando o conjunto tiver.
+- [Erro raro no jogo que o teste curto não vê] → comparação longa no PC e teste do usuário antes de fechar.
+- [Um perfil PGO antigo não combina com o código mudado] → o compilador avisa; a trilha do N64 mede com o perfil atual e diz se vale treinar de novo.
