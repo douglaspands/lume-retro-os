@@ -11,7 +11,7 @@
 | **Iniciar de um save state** | abre a lista dos save states do jogo, com a imagem de cada slot; ver [Save states](pt-Save-states-e-copias-do-save). "sem saves" quando não há nenhum; "N em outro core" quando os saves são de outro emulador |
 | **Emulador** | o emulador (core) deste jogo |
 | **Aspecto** | a proporção da imagem ("Do core" ou 4:3) |
-| **Suavizar** | como a imagem é ampliada para a tela: **Desligado** (cada ponto como é) ou **Suave** (a imagem toda é suavizada). Os consoles de imagem pequena (Neo Geo Pocket, WonderSwan e MSX) começam no Suave, como o Doom |
+| **Suavizar** | como a imagem é ampliada para a tela: **Desligado** (cada ponto como é) ou **Suave** (a imagem toda é suavizada). Os consoles de imagem pequena (GBA, Game Boy Color, Neo Geo Pocket, WonderSwan e MSX) começam no Suave, como o Doom |
 | **Shader** | um filtro de imagem (Nenhum, Scanlines, CRT, LCD) |
 | **Overclock** | mais velocidade para este jogo, com mais calor e menos bateria |
 | **Desempenho** | o processador sempre no máximo neste jogo (bem menos bateria) |
