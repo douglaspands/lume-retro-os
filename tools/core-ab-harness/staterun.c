@@ -376,8 +376,12 @@ int main(int argc, char **argv) {
     if (len <= 0 || fread(in, 1, len, f) != (size_t)len) { fprintf(stderr, "%s: cannot read\n", state_path); return 1; }
     fclose(f);
     if (!p_retro_unserialize(in, (size_t)len)) {
-      fprintf(stderr, "unserialize failed (%ld bytes, the core makes %zu)\n", len, size);
-      return 1;
+      /* parallel_n64 starts its machine in the first frame and takes no state before it */
+      p_retro_run();
+      if (!p_retro_unserialize(in, (size_t)len)) {
+        fprintf(stderr, "unserialize failed (%ld bytes, the core makes %zu)\n", len, size);
+        return 1;
+      }
     }
     free(in);
   }
