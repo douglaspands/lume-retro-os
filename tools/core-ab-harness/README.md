@@ -26,6 +26,34 @@ runner <core.so> <rom> <quadros> <pasta de sistema> [opções]
 - A pasta de sistema é a do RetroArch (`system/`): ponha nela as BIOS que o teste pede
   (`bios_MD.bin`, `bios_CD_U.bin`...). BIOS e jogos nunca entram no repositório.
 
+## `framelog.c`: o mesmo jogo em dois builds, quadro a quadro, e o tempo de cada quadro
+
+```
+gcc -O2 -Wall -o framelog tools/core-ab-harness/framelog.c \
+    -I<fonte de um core>/libretro-common/include -ldl
+framelog <core.so> <rom> <quadros> -I botoes.txt -h quadros.log    # hash de cada quadro
+framelog <core.so> <rom> <quadros> -I botoes.txt -T -p perfil.txt  # só o tempo, e o perfil
+```
+
+- `-h` grava, por quadro, o hash da imagem e do som, e a cada 60 quadros o do estado (`-k` muda):
+  dois builds de velocidade diferente e resultado igual dão o mesmo arquivo. Vale também sob a
+  QEMU, com os builds de ARM.
+- A linha `FRAMELOG` traz a média, os percentis 50, 95 e 99, o pior quadro e **quantos passaram do
+  tempo de um quadro**: com uma média folgada, são eles que o jogador sente. `pictures` são as
+  imagens novas por segundo, o ritmo do próprio jogo.
+- `-p` grava onde o programa estava a cada 1 ms de CPU, para somar por função com o `nm`.
+- Os botões vêm de um arquivo (`-I`) ou de uma semente (`-R`); as opções estão no começo do fonte.
+- No console: `tests/device/core_bench.py` manda os builds para a RAM, fixa o clock, roda A, B, A
+  e devolve o clock (`emulator-code-tuning` 2.2).
+
+## `gsu_lockstep.py`: prova do interpretador do Super FX
+
+Os passos estão no começo do script. Ele copia a fonte já com os patches do `snes9x2005_plus` e muda
+a cópia para rodar cada programa do chip duas vezes, no `fxinst.c` do upstream e no `fxthread.c` do
+Lume, comparando os registradores antes de **cada instrução**. O `gsu_fuzz` faz o mesmo com
+programas aleatórios e passa pelas 1024 entradas da tabela de instruções, também pelas que nenhum
+jogo usa. Rodar depois de cada atualização do core.
+
 ## `staterun.c`: save state entre builds (32 e 64 bits)
 
 ```

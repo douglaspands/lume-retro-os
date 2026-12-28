@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Times builds of a libretro core on a console, without RetroArch: the same game, state and input
+in every build, at a fixed CPU clock (emulator-code-tuning D6).
+
+    .venv/bin/python tests/device/core_bench.py --console ga36 --clock 1200000 \\
+        --build A=old.so --build B=new.so --order A,B,A \\
+        --tool framelog-armv7 --superfx 1 [--state X.state --first N] [--script play.txt] \\
+        [--frames 1800] [--profile DIR]
+
+The tool is tools/core-ab-harness/framelog.c built for the console. Everything goes to a folder in
+RAM and is removed at the end. The game is one of the card (--position N of the snes folder in
+name order, or --superfx N, the N-th one whose header names the Super FX chip); it is unpacked in
+RAM, and no name of it is printed. The clock limits are put back at the end, also after an error.
+A game left open in RetroArch stops the run: the measurement needs the console idle.
+
+A run stopped with a signal cleans up too. After one killed outright, put the limits it printed
+back with `--restore MIN,MAX,GOVERNOR`.
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import shlex
+import signal
+import sys
+from pathlib import Path
+
+from lume_tool import dev, push
+
+RAM = "/run/lume/core-bench"
+POLICY = "/sys/devices/system/cpu/cpufreq/policy0"
+GAMES = "/storage/roms/snes"
+RESULT = re.compile(r"^FRAMELOG .*$", re.M)
+
+
+def find_command(position: int, superfx: int) -> str:
+    """Unpacks the wanted game to RAM/game.sfc; prints only how many were seen. The Super FX chip
+    is ROM type 13, 14, 15 or 1a (hex) with map mode 20, at 7fd5 of the header (LoROM)."""
+    want = superfx or position
+    test = "case $t in 2013|2014|2015|201a) ;; *) continue ;; esac; " if superfx else ""
+    return (f"n=0; for f in {GAMES}/*.zip; do "
+            f"unzip -p \"$f\" '*.[sS]*' > {RAM}/game.sfc 2>/dev/null || continue; "
+            f"s=$(stat -c %s {RAM}/game.sfc); o=$((s % 1024 + 32725)); "
+            f"t=$(dd if={RAM}/game.sfc bs=1 skip=$o count=2 2>/dev/null | od -An -tx1 | tr -d ' \\n'); "
+            f"{test}n=$((n + 1)); [ $n = {want} ] && break; done; "
+            f"[ $n = {want} ] && echo found $n || {{ echo only $n; exit 1; }}")
+
+
+class Bench:
+    def __init__(self, console: str):
+        self.host = push.cable_host(console)
+        dev.which_console(self.host, console)
+        self.send = dev._ssh_send(self.host)
+
+    def sh(self, cmd: str) -> str:
+        return dev.run_capture(self.host, cmd)
+
+    def put(self, path: Path, name: str) -> None:
+        rc, out = self.send(f"cat > {RAM}/{name} && chmod 755 {RAM}/{name}", path.read_bytes())
+        if rc:
+            raise dev.DevError(f"could not send {name}: {out.strip()}")
+
+    def limits(self) -> list[str]:
+        return self.sh(f"cat {POLICY}/scaling_min_freq {POLICY}/scaling_max_freq "
+                       f"{POLICY}/scaling_governor").split()
+
+    def put_back(self, old: list[str]) -> int:
+        self.sh(f"echo {int(old[1])} > {POLICY}/scaling_max_freq; echo {int(old[0])} > {POLICY}/scaling_min_freq; "
+                f"echo {shlex.quote(old[2])} > {POLICY}/scaling_governor; rm -rf {RAM}")
+        left = self.limits()
+        print("clock limits put back" if left == old else f"CLOCK LIMITS NOT BACK: {left} was {old}")
+        return int(left != old)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--console", required=True, choices=("ga36", "r36s"))
+    ap.add_argument("--build", action="append", default=[], help="NAME=core.so")
+    ap.add_argument("--order", default="", help="names in the order of the runs (default A,B,A)")
+    ap.add_argument("--tool", type=Path)
+    ap.add_argument("--clock", type=int, help="fixed CPU clock in kHz (default: as it is)")
+    ap.add_argument("--position", type=int, default=1)
+    ap.add_argument("--superfx", type=int, default=0)
+    ap.add_argument("--state", type=Path)
+    ap.add_argument("--first", type=int, default=0, help="frame number of the state")
+    ap.add_argument("--script", type=Path)
+    ap.add_argument("--frames", type=int, default=1800)
+    ap.add_argument("--profile", type=Path, help="folder for the profile of each run")
+    ap.add_argument("--hash", action="store_true", help="hash the frames too (the time is higher)")
+    ap.add_argument("--restore", help="only put these clock limits back: MIN,MAX,GOVERNOR (kHz)")
+    args = ap.parse_args()
+    if args.restore:
+        b = Bench(args.console)
+        print("clock limits found:", *b.limits())
+        return b.put_back(args.restore.split(","))
+    if not args.build or not args.tool:
+        ap.error("--build and --tool are needed")
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))
+    builds = dict(b.split("=", 1) for b in args.build)
+    names = list(builds)
+    order = args.order.split(",") if args.order else [*names, names[0]]
+    b = Bench(args.console)
+    if b.sh("pidof retroarch PPSSPPSDL >/dev/null && echo busy || true").strip():
+        raise SystemExit("error: a game is open on the console")
+    old = b.limits()
+    print("clock limits found:", *old)
+    b.sh(f"rm -rf {RAM}; mkdir -p {RAM}")
+    try:
+        b.put(args.tool, "framelog")
+        for name, path in builds.items():
+            b.put(Path(path), f"{name}.so")
+        opts = "" if args.hash else " -T"
+        if args.state:
+            b.put(args.state, "in.state")
+            opts += f" -l {RAM}/in.state -l0 {args.first}"
+        if args.script:
+            b.put(args.script, "play.txt")
+            opts += f" -I {RAM}/play.txt"
+        print(b.sh(find_command(args.position, args.superfx)).strip())
+        if args.clock:
+            b.sh(f"echo {args.clock} > {POLICY}/scaling_max_freq; echo {args.clock} > {POLICY}/scaling_min_freq; "
+                 f"echo {args.clock} > {POLICY}/scaling_max_freq")
+        for i, name in enumerate(order):
+            prof = f" -p {RAM}/prof.txt" if args.profile else ""
+            out = b.sh(f"{RAM}/framelog {RAM}/{name}.so {RAM}/game.sfc {args.frames}{opts}{prof} 2>&1; "
+                       f"echo clock $(cat {POLICY}/scaling_cur_freq) temp "
+                       f"$(cat /sys/class/thermal/thermal_zone0/temp)")
+            m = RESULT.search(out)
+            print(f"{name}: {m.group(0) if m else out.strip()} [{out.strip().splitlines()[-1]}]", flush=True)
+            if args.profile:
+                args.profile.mkdir(parents=True, exist_ok=True)
+                (args.profile / f"{args.console}-{i}-{name}.txt").write_text(b.sh(f"cat {RAM}/prof.txt"))
+    finally:
+        rc = b.put_back(old)
+    return rc
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (dev.DevError, push.PushError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        sys.exit(1)
