@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 import sys
 import tempfile
@@ -66,6 +67,11 @@ def untouched(games: list[str], written: set[str]) -> list[int]:
     return [i for i, g in enumerate(games, 1) if not any(s.startswith(Path(g).stem) for s in stems)]
 
 
+def without_names(lines: list[str]) -> list[str]:
+    """Log lines with no quoted text and no path: those may name a game."""
+    return [re.sub(r"\"[^\"]*\"|'[^']*'|/.*", "*", line).strip() for line in lines]
+
+
 def aside_command(system: str) -> str:
     """Moves the saves and the states of the system away, on the same card."""
     return f"mkdir -p {ASIDE} ; " + " ; ".join(
@@ -95,6 +101,11 @@ class PictureCheck(Check):
         began = self.log.uptime()
         time.sleep(RUN_S)
         fps, nominal, self.why = self.log.alone_speed(began) if system != "psp" else (None, None, "")
+        if not self.running():         # back at the launcher by itself: it did not open
+            errors = without_names(self.log.log_since_mark("grep -F '[ERROR]'"))
+            print(f"     {system}: a game closed by itself: {' | '.join(errors[-3:]) or 'no error in the log'}", flush=True)
+            self.driver.wait_ready()
+            return False, False, None, None
         diff = self.border(system, position, look) if look else None
         return self.close(), speed_ok(fps, nominal), fps, diff
 

@@ -41,6 +41,11 @@ def test_the_border_is_told_from_black_bars(check, tmp_path):
     assert check.border_difference(png, "gb") > check.NEAR
 
 
+def test_a_log_line_is_shown_without_what_may_name_a_game(check):
+    lines = ["[ERROR] [Content]: Failed to load \"A.zip\".", "[ERROR] cannot open /storage/roms/x/A game.zip"]
+    assert check.without_names(lines) == ["[ERROR] [Content]: Failed to load *.", "[ERROR] cannot open *"]
+
+
 def test_games_with_a_save_are_left_alone(check):
     games = ["/storage/roms/gb/A.gb", "/storage/roms/gb/B.zip", "/storage/roms/gb/C.gb"]
     assert check.untouched(games, {"/storage/saves/gb/B.srm", "/storage/states/gb/C.state1"}) == [1]
