@@ -25,7 +25,7 @@ Arriba están el Wi-Fi y el Bluetooth (cuando están activados), el reloj y la b
 - Abajo aparecen el nombre del juego con el foco y la posición en la lista.
 - **A** abre el [menú del juego](es-Menu-del-juego).
 - **B** vuelve al Dock.
-- Un juego con opción propia (emulador, aspecto o shader solo suyo) lleva un punto en la esquina de la carátula.
+- Un juego con opción propia (emulador, aspecto o suavizado solo suyo) lleva un punto en la esquina de la carátula.
 
 Las carátulas y los nombres vienen de las listas de EmulationStation (`gamelist.xml` y la carpeta de imágenes de cada consola), si las tienes en la tarjeta; sin ellas, Lume dibuja una carátula con el nombre del archivo.
 
@@ -41,7 +41,7 @@ Las carátulas y los nombres vienen de las listas de EmulationStation (`gamelist
 
 ![Opciones de la consola](images/es/console-options.png)
 
-- **Emulador**, **Aspecto**, **Suavizado**, **Shader** y **Rendimiento**: ◀ ▶ cambian el valor. Valen para todo juego de la consola que no tenga elección propia.
+- **Emulador**, **Aspecto**, **Suavizado** y **Rendimiento**: ◀ ▶ cambian el valor. Valen para todo juego de la consola que no tenga elección propia.
 - **Borrar opciones de juegos**: borra las elecciones hechas juego a juego en esta consola (el número dice cuántos juegos tienen alguna).
 
 El orden de quién vale es siempre: **el juego**, luego **la consola**, luego **el valor de Lume**.

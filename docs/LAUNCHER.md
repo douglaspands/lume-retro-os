@@ -515,9 +515,9 @@ do Fn+Y aparece na leitura da volta.
   cópias guardadas antes das partidas com outro console) volta o save a uma delas. A linha fica
   apagada, com "sem save states", quando o jogo não tem nenhum; slots feitos com outro core
   aparecem como "N em outro core" e não abrem (um save state só funciona no core que o gravou).
-- **Configurações**: só para esse jogo, **Emulador**, **Aspecto**, **Suavizar**, **Shader**,
+- **Configurações**: só para esse jogo, **Emulador**, **Aspecto**, **Suavizar**,
   **Overclock** e **Desempenho**. "Padrão" apaga a escolha do jogo, e ele volta a seguir o console (o valor que
-  o padrão dá aparece entre parênteses). Aspecto, Suavizar e Shader aparecem só nos cores do RetroArch;
+  o padrão dá aparece entre parênteses). Aspecto e Suavizar aparecem só nos cores do RetroArch;
   Overclock só num console que tem um ponto de fábrica para liberar; Overclock e Desempenho
   ciclam Padrão, Ligado e Desligado. Um jogo com opção própria ganha um ponto no canto da capa.
   B volta ao menu do jogo. **Suavizar** (`picture-smoothing`) é Desligado ou Suave, com o
@@ -528,7 +528,7 @@ do Fn+Y aparece na leitura da volta.
 As listas dos menus e das Configurações dão a volta: para baixo no último item vai ao primeiro.
 
 As **opções do console** (Y na grade de um console) definem o padrão de todos os jogos daquele
-console (Emulador, Aspecto, Suavizar, Shader, Overclock e Desempenho, com as mesmas regras acima), e
+console (Emulador, Aspecto, Suavizar, Overclock e Desempenho, com as mesmas regras acima), e
 "Limpar opções dos jogos" (com o número de jogos que têm opção própria; apagada quando são
 zero) apaga as escolhas de cada jogo. A ordem é sempre: jogo, console, catálogo.
 
@@ -927,7 +927,7 @@ Um **runner** diz como abrir um jogo. Um arquivo por runner em `ROMS/system/lume
 ```toml
 [runner]
 id = "meu-emulador"
-kind = "native"                     # native, ou libretro (mostra Aspecto e Shader)
+kind = "native"                     # native, ou libretro (mostra Aspecto e Suavizar)
 exec = ["/storage/bios/meu-emulador/run", "--fullscreen", "{rom}"]
 quit = "sigterm"                    # sigterm, ou retroarch-cmd (só o RetroArch)
 timeout = 3                         # segundos até o encerramento forçado

@@ -42,7 +42,7 @@ The **same card** boots on any of them: you can move the card from one console t
 2. [Boot and choosing the screen (DTB)](en-Boot-and-choosing-the-screen-DTB): what you see at power on and how to choose the screen of your model.
 3. [Console and game lists](en-Console-and-game-lists): the Dock, the game grid, search and favorites.
 4. [Tamagotchi](en-Tamagotchi): looking after the pet, the console's time and the Paradise.
-5. [Game menu](en-Game-menu): start, save states, emulator, aspect, shader and performance per game.
+5. [Game menu](en-Game-menu): start, save states, emulator, aspect, smoothing and performance per game.
 6. [Fn menu during a game](en-Fn-menu-during-a-game): end, reset, save and load state, controls, status bar.
 7. [Effects the games counted on](en-Effects-the-games-counted-on): transparencies and slow screens, and how to turn them off.
 8. [Save states and save copies](en-Save-states-and-save-copies): the slots and the copies kept before each match.

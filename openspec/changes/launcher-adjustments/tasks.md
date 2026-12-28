@@ -114,6 +114,7 @@ menu do sistema da `device-fixes` já mesclado.
 | 25.2 | 25.1 | — | PR | — | 4 | |
 | 25.3 | 25.1 | CPU | PR | — | 4 | |
 | 25.4 | 25.2, 25.3 | GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
+| 26.1 | — | — | PR | — | 3 | |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.11, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
@@ -478,10 +479,16 @@ O usuário: "nos consoles que têm apenas 2 botões na frente, que o Y e o X sej
 
 O usuário: "eu quero que construa bordas para todos os portateis emulados no console, quero bordas com aparencia do console, mas apenas para os portateis, com boa definição"; e: "Não quero que reduza a tela, é apenas para cobrir os espaços pretos".
 
-- [ ] 25.1 Desenhos próprios (`docs/lume-launcher/prototipo/borders/`), sem marca nem logotipo, feitos para os 640x480 da tela: Game Boy, Game Boy Color, GBA, Game Gear, Neo Geo Pocket e Color, WonderSwan (deitado e em pé), Tamagotchi e PSP. Verificação: a imagem do jogo tem o mesmo tamanho e lugar de hoje, e nenhum ponto preto sobra fora dela.
-- [ ] 25.2 As bordas nos sistemas do RetroArch, desenhadas só sobre as faixas. Com outra proporção escolhida pelo usuário, a borda não aparece. Verificação: testes do launcher e das medidas; captura no PC.
+- [ ] 25.1 Desenhos próprios (`docs/lume-launcher/prototipo/borders/`), sem marca nem logotipo, feitos para os 640x480 da tela: Game Boy, Game Boy Color, GBA, Neo Geo Pocket e Color, WonderSwan (deitado e em pé), Tamagotchi e PSP (o Game Gear já enche a tela em 4:3). Verificação: a imagem do jogo tem o mesmo tamanho e lugar de hoje, e nenhum ponto preto sobra fora dela.
+- [x] 25.2 (feita em 2026-12-28: patch 0034 do RetroArch e campo `border` do catálogo; no PC, com GLES 2 a 640x480 e um core de teste, cada ponto fora do jogo é igual ao desenho, e o jogo fica no mesmo lugar com e sem a borda) As bordas nos sistemas do RetroArch, desenhadas só sobre as faixas. Com outra proporção escolhida pelo usuário, a borda não aparece. Verificação: testes do launcher e das medidas; captura no PC.
 - [ ] 25.3 A borda no PSP, que roda fora do RetroArch. Verificação: captura no PC.
 - [ ] 25.4 Prova nos dois consoles, com o usuário: cada portátil com a borda, velocidade igual com e sem ela, o menu do Fn, as fotos e o save state como antes. Verificação: anotada no `docs/BRINGUP-*.md`, sem nome de jogo.
+
+## 26. A linha Shader sai das opções (pedido do usuário, 2026-12-28)
+
+O usuário: "remova a opção de escolher shader nas configurações do console e do jogo, como não tem nenhum, vamos deixar para uma change só dele". A change futura é a P-68.
+
+- [x] 26.1 Sem a linha Shader nas opções do console e do jogo, no `lume-ui`, no protótipo, nos textos e no manual. Verificação: testes de tela das duas folhas.
 
 ## 4. Build e provas nos consoles
 

@@ -31,6 +31,7 @@ BIOS_FACTORY_OPTIONS = {
 
 # Look defaults the user chose (not performance tuning, so no report row)
 USER_CHOICE_FACTORY_OPTIONS = {
+    ("Gambatte", "gambatte_mix_frames"),  # the slow screen of the GB and GBC, the user, 2026-12-28
     ("gpSP", "gpsp_frame_mixing"),  # launcher-adjustments 15.1: the GBA LCD ghosting, 2026-12-01
     # game-integrity-effects 2.1: the slow screen of the Game Gear, which its games counted on
     ("Genesis Plus GX", "genesis_plus_gx_lcd_filter"),

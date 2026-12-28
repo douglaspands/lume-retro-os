@@ -3,7 +3,7 @@
 //! ```toml
 //! [runner]
 //! id = "retroarch"
-//! kind = "libretro"          # libretro shows Aspect and Shader and takes a core
+//! kind = "libretro"          # libretro shows Aspect and Smoothing and takes a core
 //! exec = ["/usr/libexec/lume/frontends/retroarch", "-L", "{core_path}", "{rom}"]
 //! quit = "retroarch-cmd"     # retroarch-cmd | sigterm
 //! timeout = 3                # seconds before the forced end

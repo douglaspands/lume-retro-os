@@ -475,7 +475,7 @@
       const row = k => ({ k, l: t(k === 'core' ? 'emu' : k), v: optLabel(k, o[k]), cyc: true, ovr: o.src[k] === 'console' });
       const cp = (CDEF[m.cid] || {}).perf;
       const perfRow = { k: 'perf', l: t('perfRow'), v: cp ? t(cp) : t('inherit') + ' (' + t(perfOf(null, '')) + ')', cyc: true, ovr: !!cp };   // 8.1
-      m.opts = [row('core'), row('aspect'), ...(data.isRetroarch(o.core) ? [row('smooth'), row('shader')] : []), perfRow, { k: 'clear', l: t('clearGames'), v: String(n), dis: n === 0 }];
+      m.opts = [row('core'), row('aspect'), ...(data.isRetroarch(o.core) ? [row('smooth')] : []), perfRow, { k: 'clear', l: t('clearGames'), v: String(n), dis: n === 0 }];
       m.i = Math.min(m.i, m.opts.length - 1);
       const mark = c.logo ? `<img class="big clogo" alt="${esc(c.abbr)}" src="assets/logos/${lset}/${c.id}.svg">` : `<b>${esc(c.abbr)}</b>`;
       $('#o-menu .sheet').innerHTML = `<div class="cover">${mark}</div><div class="sbody"><h2>${esc(c.sub)}</h2><div class="sub">${t('consoleOpts')}</div>` + rowsHtml(m.opts, m.i) + '</div>';
@@ -494,7 +494,7 @@
               ...(LINK.on && (m.linkable || ['gba', 'gb', 'gbc'].includes(g.cid)) ? [{ k: 'link', l: t('lkPlay'), v: Lume.link.PEER.name }] : []),   // lume-link 5.1: only with a console on the cable and a game that links
               { k: 'state', l: t('state'), v: has ? '' : (other ? other + ' ' + t('otherCore') : t('nosave')), dis: !has },
               optRow('core'), optRow('aspect'),
-              ...(data.isRetroarch(o.core) ? [optRow('smooth'), optRow('shader')] : []),             // shader só existe em core do RetroArch
+              ...(data.isRetroarch(o.core) ? [optRow('smooth')] : []),             // só em core do RetroArch; a linha Shader saiu até haver shaders (P-68)
               ocRow(), perfGame(),
               { k: 'fav', l: favs.has(g.id) ? t('favDel') : t('favAdd'), v: favs.has(g.id) ? '★' : '☆' }];
     } else opts = savesOf(g, o.core).map(s => ({ k: 'slot:' + s.k, l: slotName(s.k), v: s.d, th: s.th }));

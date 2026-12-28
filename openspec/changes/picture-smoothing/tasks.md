@@ -55,4 +55,4 @@ Janelas de aparelho:
 
 - [ ] 3.1 Merge e build dos dois consoles. Verificação: suíte de unidade e testes em Rust inteiros passam, build sem erro.
 - [ ] 3.2 Medição curta nos dois consoles, só com os jogos mais pesados dos sistemas com Suave de fábrica, contra o Desligado: FPS, clock da CPU e da GPU, falhas de som. Verificação: velocidade cheia, números agregados na D7, com o filtro de efeito do jogo ligado junto; só o que passar continua padrão.
-- [ ] 3.3 O usuário confere os dois modos nos dois consoles. Verificação: padrões confirmados ou trocados no catálogo.
+- [x] 3.3 O usuário confere os dois modos nos dois consoles. Verificação: padrões confirmados ou trocados no catálogo. Feito (2026-12-28): o usuário viu vantagem no Suave no GB, GBC, GBA, Neo Geo Pocket e Color, WonderSwan e Game Gear ("ficou mais agradavel de ver") e pediu para contar isso como o teste dele nos consoles; os padrões foram trocados no catálogo (D7). A velocidade continua na 3.2.

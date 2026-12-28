@@ -521,11 +521,22 @@ def test_screen_aspect_on_the_tv_consoles_and_validated():
 
 
 def test_smoothing_defaults_of_the_systems():
-    # picture-smoothing D7: only what costs nothing on the consoles; absent = off. The GBA and the
-    # Game Boy Color: the user, 2026-12-28
+    # picture-smoothing D7: only what costs nothing on the consoles; absent = off. Every
+    # handheld of RetroArch: the user, 2026-12-28
     assert {s["id"]: s["smooth"] for s in CAT["systems"] if "smooth" in s} == {
         "wonderswan": "soft", "msx": "soft", "msx2": "soft", "ngp": "soft", "ngpc": "soft", "doom": "soft",
-        "gba": "soft", "gbc": "soft"}
+        "gba": "soft", "gb": "soft", "gbc": "soft",
+        "gamegear": "soft", "tamagotchi": "soft"}
+    # the monochrome Tamagotchi models (ROMs of up to 640 KB) keep their dots; the colour ones have 4 MB or more
+    assert {s["id"]: s["smooth_min_size"] for s in CAT["systems"] if "smooth_min_size" in s} == {"tamagotchi": 700000}
+    cat = copy.deepcopy(CAT)
+    tama = next(s for s in cat["systems"] if s["id"] == "tamagotchi")
+    for bad in (0, -1, True, "700000", None):
+        tama["smooth_min_size"] = bad
+        assert any(e.startswith("tamagotchi:") and "smooth_min_size" in e for e in catalog.validate(cat)), bad
+    tama["smooth_min_size"] = 700000
+    del tama["smooth"]
+    assert any("smooth_min_size" in e for e in catalog.validate(cat))
 
 
 def test_smoothing_valid_absent_and_invalid():

@@ -45,6 +45,7 @@
     {
       "id": "gamegear",
       "turbo_xy": true,
+      "smooth": "soft",
       "name": "Game Gear",
       "abbr": "GG",
       "extensions": ["gg", "zip", "7z"],
@@ -130,6 +131,7 @@
       "id": "gb",
       "border": "gb",
       "turbo_xy": true,
+      "smooth": "soft",
       "name": "Game Boy",
       "abbr": "GB",
       "extensions": ["gb", "zip", "7z"],
@@ -217,6 +219,8 @@
     {
       "id": "tamagotchi",
       "border": "tamagotchi",
+      "smooth": "soft",
+      "smooth_min_size": 700000,
       "name": "Tamagotchi",
       "abbr": "TAMA",
       "extensions": ["b", "bin", "rom", "u4", "u5", "zip", "7z"],

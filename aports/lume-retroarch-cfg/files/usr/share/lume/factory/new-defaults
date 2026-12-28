@@ -29,6 +29,9 @@ opt:gpSP gpsp_boot_mode
 # The GBA LCD ghosting (frame mixing) by default in gpSP (the user, 2026-12-01, the value they
 # had set for the gba folder on the GA36): it wins once over the "disabled" RetroArch saved.
 opt:gpSP gpsp_frame_mixing
+# The same on the Game Boy and the Game Boy Color, half of the frame before (the user,
+# 2026-12-28): what a game draws on every other frame to look transparent stops blinking.
+opt:Gambatte gambatte_mix_frames
 opt:Genesis Plus GX genesis_plus_gx_bios
 opt:PCSX-ReARMed pcsx_rearmed_bios
 opt:PCSX-ReARMed pcsx_rearmed_show_bios_bootlogo

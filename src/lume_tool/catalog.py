@@ -36,7 +36,7 @@ LIBRETRO_RUNNER = "retroarch"
 # System fields that may be absent: scan_depth (default 8) and screen_aspect (absent = square
 # pixels; "4:3" on the TV consoles, used to draw the save state pictures)
 OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect", "smooth", "key_map", "needs_clock",
-                          "emulators_by_arch", "turbo_xy", "border"}
+                          "emulators_by_arch", "turbo_xy", "border", "smooth_min_size"}
 # the picture smoothing of a system (picture-smoothing D5); absent = off
 SMOOTH_VALUES = ("off", "soft")
 # the keys that the Controls screen of the Lume menu offers (msx-core 5.3); absent = no screen
@@ -223,6 +223,10 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
             errs.append(f"{sid}: screen_aspect must be \"W:H\" with W and H from 1 to 100")
         if "smooth" in s and s["smooth"] not in SMOOTH_VALUES:
             errs.append(f"{sid}: smooth must be one of {', '.join(SMOOTH_VALUES)}")
+        # smooth only for a game file of this many bytes or more (the Tamagotchi: the colour models)
+        if "smooth_min_size" in s and (type(s["smooth_min_size"]) is not int or s["smooth_min_size"] <= 0
+                                       or s.get("smooth") != "soft"):
+            errs.append(f"{sid}: smooth_min_size is a number of bytes above 0, together with smooth soft")
         if "needs_clock" in s and s["needs_clock"] is not True:
             errs.append(f"{sid}: needs_clock is true or absent")
         # X and Y are the turbo of A and B: a pad with two buttons on the front, whose X and Y

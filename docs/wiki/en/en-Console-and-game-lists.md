@@ -25,7 +25,7 @@ At the top are Wi-Fi and Bluetooth (when on), the clock and the battery. At the 
 - Below you see the focused game's name and its position in the list.
 - **A** opens the [game menu](en-Game-menu).
 - **B** goes back to the Dock.
-- A game with its own option (its own emulator, aspect or shader) gets a dot in the corner of the cover.
+- A game with its own option (its own emulator, aspect or smoothing) gets a dot in the corner of the cover.
 
 Covers and names come from the EmulationStation lists (`gamelist.xml` and each console's image folder), if you have them on the card; without them, Lume draws a cover with the file name.
 
@@ -41,7 +41,7 @@ Covers and names come from the EmulationStation lists (`gamelist.xml` and each c
 
 ![Console options](images/en/console-options.png)
 
-- **Emulator**, **Aspect**, **Smoothing**, **Shader** and **Performance**: ◀ ▶ change the value. They hold for every game of the console that has no choice of its own.
+- **Emulator**, **Aspect**, **Smoothing** and **Performance**: ◀ ▶ change the value. They hold for every game of the console that has no choice of its own.
 - **Clear game options**: erases the choices made game by game on this console (the number says how many games have one).
 
 Who wins is always: **the game**, then **the console**, then **Lume's default**.

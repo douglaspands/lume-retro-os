@@ -246,6 +246,11 @@ pub struct System {
     /// invalid value refuses the catalog
     #[serde(default)]
     pub smooth: Smooth,
+    /// `smooth` holds only for a game file of this many bytes or more, a smaller one starts off:
+    /// the Tamagotchi (the user, 2026-12-28), whose monochrome models have ROMs of up to 640 KB
+    /// and the colour ones of 4 MB or more; absent = every game
+    #[serde(default)]
+    pub smooth_min_size: Option<u64>,
     /// The keys of the system's keyboard or keypad: the Lume menu has the Controls line (msx-core
     /// 5.3); absent = no line. An invalid value refuses the catalog
     #[serde(default, deserialize_with = "key_map")]
@@ -368,6 +373,14 @@ impl System {
     /// Folder levels the indexer enters below the system folder.
     pub fn max_scan_depth(&self) -> u32 {
         self.scan_depth.unwrap_or(Self::DEFAULT_SCAN_DEPTH)
+    }
+
+    /// The factory smoothing of a game whose file has `size` bytes (see `smooth_min_size`).
+    pub fn smooth_for(&self, size: Option<u64>) -> Smooth {
+        match (self.smooth_min_size, size) {
+            (Some(min), Some(size)) if size < min => Smooth::Off,
+            _ => self.smooth,
+        }
     }
 
     /// The screen shape as (width, height), when the catalog gives a valid "W:H" (both from
@@ -504,6 +517,7 @@ impl System {
             scan_depth: None,
             screen_aspect: None,
             smooth: Smooth::Off,
+            smooth_min_size: None,
             key_map: None,
             needs_clock: false,
             turbo_xy: false,
@@ -569,7 +583,10 @@ impl System {
             self.folder_bios = folder_bios(&bios);
             self.bios = bios;
         }
-        self.smooth = cs.smooth.unwrap_or(self.smooth);
+        if let Some(smooth) = cs.smooth {
+            // the card's own choice holds for every game
+            (self.smooth, self.smooth_min_size) = (smooth, None);
+        }
         self.needs_clock = cs.needs_clock.unwrap_or(self.needs_clock);
         self.turbo_xy = cs.turbo_xy.unwrap_or(self.turbo_xy);
         if let Some(border) = cs.border {
@@ -788,11 +805,24 @@ mod tests {
     }
 
     #[test]
+    fn smoothing_of_the_tamagotchi_only_in_colour() {
+        let cat = image_catalog();
+        let tama = cat.system("tamagotchi").unwrap();
+        for (size, want) in [(12_288, Smooth::Off), (655_360, Smooth::Off), (4 << 20, Smooth::Soft), (16 << 20, Smooth::Soft)] {
+            assert_eq!(tama.smooth_for(Some(size)), want, "{size}");
+        }
+        // a file that cannot be read keeps the value of the system, as every other system
+        assert_eq!(tama.smooth_for(None), Smooth::Soft);
+        assert_eq!(cat.system("gb").unwrap().smooth_for(Some(1)), Smooth::Soft);
+        assert_eq!(cat.system("nes").unwrap().smooth_for(Some(1 << 30)), Smooth::Off);
+    }
+
+    #[test]
     fn smoothing_defaults_of_the_systems() {
         let cat = image_catalog();
         for s in &cat.systems {
             let want = match s.id.as_str() {
-                "wonderswan" | "ngp" | "ngpc" | "msx" | "msx2" | "doom" | "gba" | "gbc" => Smooth::Soft,
+                "wonderswan" | "ngp" | "ngpc" | "msx" | "msx2" | "doom" | "gba" | "gb" | "gbc" | "gamegear" | "tamagotchi" => Smooth::Soft,
                 _ => Smooth::Off,
             };
             assert_eq!(s.smooth, want, "{}", s.id);

@@ -104,6 +104,9 @@ def _roots():
 
 # files created in a fragment after the move (they have no base commit entry)
 ADDED_AFTER_MOVE = {
+    # launcher-adjustments 25: the borders of the handhelds
+    *(f"usr/share/lume/borders/{n}.png" for n in (
+        "gb", "gbc", "gba", "ngp", "ngpc", "psp", "tamagotchi", "wonderswan", "wonderswan-up")),
     "etc/init.d/lume-first-frame",   # fast-boot 4.2: the gate of what the launcher does not use
     "usr/libexec/lume/coldplug", "usr/libexec/lume/readahead",   # fast-boot 4.2 (D7): the devices in two parts
     "etc/init.d/lume-coldplug",   # fast-boot 4.2 (D7): the devices in two parts

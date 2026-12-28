@@ -11,13 +11,12 @@
 | **Start from save state** | opens the list of the game's save states, with each slot's picture; see [Save states](en-Save-states-and-save-copies). "no saves" when there are none; "N in another core" when the saves belong to another emulator |
 | **Emulator** | this game's emulator (core) |
 | **Aspect** | the picture's proportion ("Core" or 4:3) |
-| **Smoothing** | how the picture is scaled to the screen: **Off** (every dot as it is) or **Soft** (the whole picture is smoothed). The consoles with a small picture (GBA, Game Boy Color, Neo Geo Pocket, WonderSwan and MSX) start on Soft, and so does Doom |
-| **Shader** | a picture filter (None, Scanlines, CRT, LCD) |
+| **Smoothing** | how the picture is scaled to the screen: **Off** (every dot as it is) or **Soft** (the whole picture is smoothed). The handhelds and the MSX start on Soft, and so does Doom; the monochrome Tamagotchi models start on Off |
 | **Overclock** | more speed for this game, with more heat and less battery |
 | **Performance** | the processor always at full speed in this game (much less battery) |
 | **Add to favorites** | puts the game in Favorites (★ when it is there) |
 
-Each option shows **Default (value)** while the game follows the console, or the game's value, highlighted, when it has its own choice. Going back to **Default** erases the game's choice. Aspect, Smoothing and Shader only exist for RetroArch emulators. A save state only works in the emulator that saved it: changing the emulator changes the save list.
+Each option shows **Default (value)** while the game follows the console, or the game's value, highlighted, when it has its own choice. Going back to **Default** erases the game's choice. Aspect and Smoothing only exist for RetroArch emulators. A save state only works in the emulator that saved it: changing the emulator changes the save list.
 
 **Smoothing is only looks.** The effects the games counted on (transparencies, the slow screen of the handhelds) are a different thing and are on by default: see [Effects the games counted on](en-Effects-the-games-counted-on).
 

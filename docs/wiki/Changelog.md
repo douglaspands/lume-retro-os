@@ -18,7 +18,9 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 
 ### Picture
 
-- 2026-12-28 · **Smoothing** is Soft from the start on the GBA and the Game Boy Color too **(being tested)**
+- 2026-12-28 · **Smoothing** is Soft from the start on every handheld of RetroArch; the monochrome Tamagotchi models keep their sharp dots **(being tested)**
+- 2026-12-28 · No more **Shader** line in the game and console options: the image has no shaders to choose
+- 2026-12-28 · **The slow screen** of the Game Boy and the Game Boy Color, on by default: what a game draws on every other frame to look transparent stops blinking **(being tested)**
 - 2026-12-27 · **NES**: sprites that games draw by turns are steady, with no trail **(being tested)**
 - 2026-12-27 · **Smoothing** in the game and console options: Off or Soft (Soft from the start on the small pictures and Doom) **(being tested)**
 - 2026-12-26 · **Effects the games counted on**, on by default: slow handheld screens (Game Gear, Neo Geo Pocket, WonderSwan), the tube TV phosphor (MSX, ColecoVision), dithering (Mega Drive, Sega CD, 32X), flickering objects (Atari 2600) and shadows drawn on every other frame (Neo Geo, CPS-2); each can be turned off **(being tested)**

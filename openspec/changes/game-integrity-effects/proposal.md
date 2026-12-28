@@ -16,13 +16,16 @@ como uma grade de pontos.
   passa a perceber sozinho o jogo que alterna quadros e liga o efeito.
 - **Mega Drive, Sega CD e 32X:** os pontos ou as colunas alternadas que faziam transparência no cabo de
   vídeo da época são juntados. Só esse padrão muda; o resto da imagem continua nítido.
+- **Game Boy e Game Boy Color:** a tela lenta do portátil, ligada de fábrica (`gambatte_mix_frames = "mix"`,
+  metade do quadro anterior, como no GBA). Estava fora do escopo a pedido do usuário; ele pediu a inclusão em
+  2026-12-28: "no emulador de gb e gbc ative o efeito de simulação do ghosting da tela como default". Falta
+  medir a velocidade nos dois consoles.
 - **Medição do NES e do Super Nintendo:** quanto os jogos alternam quadros (NES) e quantos usam o modo de
   vídeo de 512 colunas para transparência (Super Nintendo). O número e as fotos decidem com o usuário se
   cada um ganha o efeito; a implementação deles só entra depois dessa decisão.
 - Cada efeito tem opção para desligar no menu do core.
 
 Fora do escopo:
-- **Game Boy e Game Boy Color** (pedido do usuário).
 - PlayStation, N64, PSP e Doom, que fazem a transparência no próprio aparelho.
 - Neo Geo, CPS, PC Engine e Master System: sem fonte confirmada; ficam para outra medição.
 - Linhas de varredura, grade de LCD, borrão e cor envelhecida.

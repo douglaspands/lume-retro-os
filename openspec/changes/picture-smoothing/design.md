@@ -44,12 +44,13 @@ o valor do menu, os shaders do pacote e os testes deles; o código fica no hist�
 de opções que ainda tenha `sharp` é lido como "sem escolha": o jogo volta ao padrão, sem perder as outras opções.
 
 ### D4. O shader do usuário não muda a suavização
+(A linha Shader saiu do menu em 2026-12-28, a pedido do usuário, até uma change própria trazer shaders: P-68.)
 O Desligado e o Suave valem para a última ampliação, com ou sem um shader na linha Shader.
 
 ### D5. Padrão de fábrica no catálogo
 Campo `smooth` por sistema em `systems.json`; ausente quer dizer `off`. O usuário escolheu pelas fotos
 (2026-12-26) o Nítido em cinco sistemas; sem ele, vale a lista da D7: `soft` em `ngp`, `ngpc`, `wonderswan`, `msx`,
-`msx2` e `doom`, e `off` no resto. Em 2026-12-28 o usuário pediu `soft` também no `gba` e no `gbc`.
+`msx2` e `doom`, e `off` no resto. Em 2026-12-28 o usuário pediu `soft` nos portáteis: também `gba`, `gb`, `gbc`, `gamegear` e o `tamagotchi` colorido.
 
 ### D6. A regra do Doom sai do core
 As linhas `video_smooth=true` do `prboom` saem de `retroarch-core.keys`; senão venceriam a escolha do usuário ou
@@ -84,9 +85,14 @@ afetada." Ela é o contrário dos efeitos que os jogos usavam, que fazem parte d
 - **Suave de fábrica também no WonderSwan, no MSX e no MSX2** (2026-12-27): o usuário notou pontos muito grandes
   neles e no Neo Geo Pocket. São as imagens com menos pontos, ampliadas de 2,5 a 3 vezes ou mais. O MSX ainda
   precisa ser medido.
-- **Suave de fábrica também no GBA e no Game Boy Color** (usuário, 2026-12-28): "ative o modo suavização como
-  default do gba e gbc". O GBA não perdeu velocidade no R36S (tabela acima); o GBA no GA36 e o Game Boy Color
+- **Suave de fábrica também no GBA, no Game Boy e no Game Boy Color** (usuário, 2026-12-28): "ative o modo suavização como
+  default do gba e gbc" e, sobre o gb e o gbc, "quero que deixe default a suavização ligada". O GBA não perdeu velocidade no R36S (tabela acima); o GBA no GA36 e o Game Boy e o Color
   nos dois ainda precisam ser medidos.
+- **Suave de fábrica nos portáteis** (usuário, 2026-12-28): "todos os portateis se beneficiam da suavização, pode
+  deixar default para todos", "menos o tamagotchi monocromatico" e "o psp pode ignorar tambem". O usuário notou a
+  vantagem no GB, GBC, GBA, Neo Geo Pocket e Color, WonderSwan e Game Gear. O sistema `tamagotchi` tem os dois
+  tipos de aparelho: o campo `smooth_min_size` os separa pelo tamanho da ROM (até 640 KB, monocromático; de 4 MB
+  em diante, colorido). O PSP fica com o filtro do próprio PPSSPP. O Game Gear ainda precisa ser medido.
 - **Para passar**, nos jogos mais pesados do sistema, contra o mesmo jogo sem suavização: nenhum quadro a
   menos, velocidade cheia, nenhuma falha de som, clock da CPU sem aumento acima do ruído e GPU com folga
   para o HUD e os avisos por cima do jogo.

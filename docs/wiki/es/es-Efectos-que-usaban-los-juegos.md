@@ -16,6 +16,7 @@ La línea **Suavizado** del [menú del juego](es-Menu-del-juego) (Desactivado o 
 | Mega Drive, Sega CD | sombras, agua y cristales dibujados con puntos alternos | Unir el tramado (transparencia de TV) | disabled |
 | Sega 32X | lo mismo | Unir el tramado (transparencia de TV) | disabled |
 | Game Gear | la pantalla lenta de la portátil | LCD Ghosting Filter | disabled |
+| Game Boy, Game Boy Color | la pantalla lenta de la portátil | Interframe Blending | disabled |
 | Game Boy Advance | la pantalla lenta de la portátil | Interframe Blending | disabled |
 | Neo Geo Pocket, Neo Geo Pocket Color | la pantalla lenta de la portátil | Persistencia de la pantalla LCD | disabled |
 | WonderSwan, WonderSwan Color | la pantalla lenta de la portátil | Persistencia de la pantalla LCD | disabled |

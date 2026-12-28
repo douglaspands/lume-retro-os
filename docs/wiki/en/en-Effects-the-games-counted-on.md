@@ -16,6 +16,7 @@ The **Smoothing** line of the [game menu](en-Game-menu) (Off or Soft) only chang
 | Mega Drive, Sega CD | shadows, water and glass drawn with alternating dots | Join Dithering (TV Transparency) | disabled |
 | Sega 32X | the same | Join Dithering (TV Transparency) | disabled |
 | Game Gear | the slow screen of the handheld | LCD Ghosting Filter | disabled |
+| Game Boy, Game Boy Color | the slow screen of the handheld | Interframe Blending | disabled |
 | Game Boy Advance | the slow screen of the handheld | Interframe Blending | disabled |
 | Neo Geo Pocket, Neo Geo Pocket Color | the slow screen of the handheld | LCD Ghosting | disabled |
 | WonderSwan, WonderSwan Color | the slow screen of the handheld | LCD Ghosting | disabled |

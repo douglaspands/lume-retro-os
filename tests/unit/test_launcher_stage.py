@@ -139,7 +139,7 @@ def test_no_logo_files_in_the_package():
     # one. The guide of the card's themes folder (a .txt) may tell the user how to add theirs.
     files = [p for frag in ("lume-launcher-data", "lume-games")
              for p in (REPO_ROOT / "aports" / frag / "files/usr/share/lume").rglob("*")
-             if p.is_file()]
+             if p.is_file() and p.parent.name != "borders"]   # own drawings, with no logo (launcher-adjustments 25)
     for p in files:
         assert p.suffix.lower() not in (".png", ".svg", ".jpg", ".jpeg", ".webp"), p
         head = p.read_bytes()[:8]

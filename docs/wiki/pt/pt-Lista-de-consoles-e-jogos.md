@@ -25,7 +25,7 @@ No topo ficam o Wi-Fi e o Bluetooth (quando ligados), o relógio e a bateria. No
 - Embaixo aparecem o nome do jogo em foco e a posição na lista.
 - **A** abre o [menu do jogo](pt-Menu-do-jogo).
 - **B** volta ao Dock.
-- Um jogo com opção própria (emulador, aspecto ou shader só dele) ganha um ponto no canto da capa.
+- Um jogo com opção própria (emulador, aspecto ou suavização só dele) ganha um ponto no canto da capa.
 
 As capas e os nomes vêm das listas do EmulationStation (`gamelist.xml` e a pasta de imagens de cada console), se você as tiver no cartão; sem elas, o Lume desenha uma capa com o nome do arquivo.
 
@@ -41,7 +41,7 @@ As capas e os nomes vêm das listas do EmulationStation (`gamelist.xml` e a past
 
 ![Opções do console](images/pt/console-options.png)
 
-- **Emulador**, **Aspecto**, **Suavizar**, **Shader** e **Desempenho**: ◀ ▶ mudam o valor. Valem para todo jogo do console que não tem escolha própria.
+- **Emulador**, **Aspecto**, **Suavizar** e **Desempenho**: ◀ ▶ mudam o valor. Valem para todo jogo do console que não tem escolha própria.
 - **Limpar opções dos jogos**: apaga as escolhas feitas jogo a jogo neste console (o número mostra quantos jogos têm).
 
 A ordem de quem vale é sempre: **o jogo**, depois **o console**, depois **o padrão do Lume**.

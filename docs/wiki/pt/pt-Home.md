@@ -42,7 +42,7 @@ O **mesmo cartão** liga em qualquer um deles: dá para tirar o cartão de um co
 2. [Boot e escolha da tela (DTB)](pt-Boot-e-escolha-da-tela-DTB): o que aparece ao ligar e como escolher a tela do seu modelo.
 3. [Lista de consoles e jogos](pt-Lista-de-consoles-e-jogos): o Dock, a grade de jogos, a busca e os favoritos.
 4. [Tamagotchi](pt-Tamagotchi): cuidar do bichinho, a hora do console e o Paradise.
-5. [Menu do jogo](pt-Menu-do-jogo): iniciar, save states, emulador, aspecto, shader e desempenho de cada jogo.
+5. [Menu do jogo](pt-Menu-do-jogo): iniciar, save states, emulador, aspecto, suavização e desempenho de cada jogo.
 6. [Menu do Fn durante o jogo](pt-Menu-do-Fn-durante-o-jogo): encerrar, reiniciar, gravar e carregar estado, controles, barra de status.
 7. [Efeitos que os jogos usavam](pt-Efeitos-que-os-jogos-usavam): transparências e telas lentas, e como desligar.
 8. [Save states e cópias do save](pt-Save-states-e-copias-do-save): os slots e as cópias guardadas antes de cada partida.

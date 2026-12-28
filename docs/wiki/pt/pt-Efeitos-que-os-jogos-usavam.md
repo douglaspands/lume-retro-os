@@ -16,6 +16,7 @@ A linha **Suavizar** do [menu do jogo](pt-Menu-do-jogo) (Desligado ou Suave) mud
 | Mega Drive, Sega CD | sombras, água e vidros desenhados com pontos alternados | Juntar o pontilhado (transparência da TV) | disabled |
 | Sega 32X | o mesmo | Juntar o pontilhado (transparência da TV) | disabled |
 | Game Gear | a tela lenta do portátil | LCD Ghosting Filter | disabled |
+| Game Boy, Game Boy Color | a tela lenta do portátil | Interframe Blending | disabled |
 | Game Boy Advance | a tela lenta do portátil | Interframe Blending | disabled |
 | Neo Geo Pocket, Neo Geo Pocket Color | a tela lenta do portátil | Persistência da tela LCD | disabled |
 | WonderSwan, WonderSwan Color | a tela lenta do portátil | Persistência da tela LCD | disabled |
