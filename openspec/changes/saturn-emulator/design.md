@@ -143,7 +143,29 @@ ruído sem mudar a imagem nem o som.
 Os documentos e testes não dizem que jogos ou BIOS o projeto tem. Os nomes acima vêm do pedido e da lista
 pública. As medições do projeto usam números (#1, #2...), como em `docs/tuning/`.
 
+### D11. O emulador pode ser montado com peças de vários (usuário, 2026-12-27)
+O usuário não quer ficar preso a um emulador: o que importa é um emulador de Saturn funcional. As escolhas da
+D2 e da D3 são o **ponto de partida**, e peças de outros projetos podem entrar nelas. O resultado precisa ter:
+- **Disco em `.chd`**, o formato já usado nos outros sistemas de CD. É o formato principal dos testes.
+  O CHD do projeto é o de CD com zstd nos dados e FLAC no som (`cdzs,cdfl`): a `libchdr` do emulador precisa
+  ler os dois, e uma cópia antiga, sem zstd, é trocada.
+- **Dynarec nos dois SH-2**, ligado de fábrica. O interpretador fica só para comparar.
+- **Som numa thread e vídeo noutra**, e o resto do trabalho dividido entre os quatro núcleos onde a medida
+  mostrar ganho (desenho por faixas, DSP do SCU, leitura e descompressão do disco).
+
+Regras da mistura:
+- Cada peça trazida anota o projeto, o commit e a licença, que precisa ser compatível com a do conjunto. A base
+  é GPLv2: só entra código GPLv3 se os arquivos da base permitirem "ou posterior", conferido arquivo por
+  arquivo.
+- As peças entram como patches numerados sobre uma base fixa, com teste próprio.
+- Uma thread não pode mudar o resultado: com e sem ela, a memória e a imagem são iguais, ou a diferença é
+  explicada aqui.
+- Mais núcleos em uso não é meta por si: fica a divisão que aumenta a velocidade medida no console.
+
 ## Risks / Trade-offs
+
+- [Peças misturadas com tempos diferentes entre CPU, som e vídeo] → uma peça por vez, cada uma comparada com a
+  versão anterior antes da próxima.
 
 - [GA36 não chega à velocidade] → a prova 2.3 vem cedo e o usuário decide com números; o R36S não espera.
 - [O `panfrost` desenha errado ou devagar; o autor não diz que driver usou] → é a primeira coisa medida. Um

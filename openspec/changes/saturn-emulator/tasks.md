@@ -30,7 +30,8 @@ Outras changes ativas no branch, que dividem esses recursos: `tamagotchi-core`, 
 | 6.1 | 5.1, 5.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 8 |
 | 6.2 | 6.1 | GA36, R36S, USUARIO | PR | — | 9 |
 
-Modelos aprovados pelo usuário em 2026-12-27. Execução ainda não iniciada.
+Modelos aprovados pelo usuário em 2026-12-27. Onda 1 iniciada em 2026-12-27, a pedido do usuário, com um
+agente por tarefa.
 
 ```
 R36S  1.1 ─┐
@@ -63,13 +64,13 @@ Janelas de aparelho:
 
 ## 1. Prova no R36S
 
-- [ ] 1.1 Aport `aports/yabasanshiro-standalone/` (D2): commit fixo, build sem rede, RetroAchievements fora, licença, só aarch64. Verificação: os testes de forma dos aports passam, o pacote compila num container sem rede, as flags do Cortex-A35 chegam ao compilador e o programa responde ao `--help` sob a QEMU.
+- [ ] 1.1 Aport `aports/yabasanshiro-standalone/` (D2): commit fixo, build sem rede, RetroAchievements fora, licença, só aarch64. Verificação: os testes de forma dos aports passam, o pacote compila num container sem rede, as flags do Cortex-A35 chegam ao compilador e o programa responde ao `--help` sob a QEMU. Pela D11: abre `.chd`, o dynarec vem ligado, e fica escrito no design que threads o programa usa (som, vídeo, outras) e o que falta.
 - [ ] 1.2 Plano de medição dos jogos-alvo em `tests/device/tuning/` (D10): velocidade, quadros mostrados, falhas de som, clocks e temperatura, com jogos por número. Verificação: testes de unidade do leitor da medição com saídas de exemplo, e nenhum nome de jogo nem caminho nos arquivos.
 - [ ] 1.3 Prova (D1): instalar num build de experimento e medir os jogos-alvo sem integração, com a GPU a 480 e a 520 MHz e com `chd` e `bin/cue`. Verificação: tabela em `docs/tuning/r36s.md` com a versão de GLES do console, a imagem conferida por foto em cada jogo e a decisão da porta escrita.
 
 ## 2. Prova no GA36
 
-- [ ] 2.1 Aport `aports/libretro-yabause/` (D3, candidato A) com JIT de 32 bits, threads e flags do Cortex-A7. Verificação: compila para armv7, abre um programa livre de teste do Saturn no PC sob a QEMU, e depois de 3.000 quadros a memória e a imagem são as do mesmo core com o interpretador, ou a diferença está explicada no design.
+- [ ] 2.1 Aport `aports/libretro-yabause/` (D3, candidato A) com JIT de 32 bits, threads e flags do Cortex-A7. Verificação: compila para armv7, abre um programa livre de teste do Saturn no PC sob a QEMU, e depois de 3.000 quadros a memória e a imagem são as do mesmo core com o interpretador, ou a diferença está explicada no design. Pela D11: abre `.chd`, o dynarec vem ligado, som e vídeo em threads próprias, e a base pode ser outra se a leitura do código mostrar uma melhor.
 - [ ] 2.2 Medir o candidato A nos jogos-alvo, a 1200 e a 1344 MHz, com e sem pulo de quadros. Verificação: tabela em `docs/tuning/ga36.md` com velocidade do jogo e quadros mostrados em separado, e o perfil de onde o tempo vai.
 - [ ] 2.3 Candidato B (D3): a base do `yabasanshiro-pirry` com JIT de 32 bits e desenho por CPU, mostrado por GLES 2. Verificação: a mesma comparação da 2.1 passa, e o programa abre um jogo livre no PC sob a QEMU.
 - [ ] 2.4 Medir o candidato B, comparar com o A e levar os números e os jogos ao usuário. Verificação: tabela A contra B em `docs/tuning/ga36.md`, um só candidato escolhido e a decisão do usuário, com a data, no `design.md`.
