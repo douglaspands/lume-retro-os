@@ -4,21 +4,7 @@
 
 Mesa 26.3.1 em `aports/mesa`, com a série `lume-gpu`. R36S: Mali-G31, `panfrost` (GLES) e PanVK. GA36: Mali-400, `lima` (GLES 2). A GPU não tem memória própria: tudo sai da RAM do console (926 MB no R36S), e não há limite fixo por programa.
 
-### Demandas recebidas (2026-12-28)
-
-| ID | Console | De quem | O que foi medido | Estado |
-|---|---|---|---|---|
-| G1 | R36S, GLES | Saturn, N64 | O driver desliga e religa à memória os blocos que ele mesmo guardou: 535 vezes por segundo no Saturn (85 ms por segundo só nas chamadas, fora as faltas de página depois), 225 no N64 (41 ms). Imitação da correção: Saturn 60,3 → 75,4% (duas rodadas por lado); N64 70,9 → 75,8%, 15% menos CPU por quadro | aprovada, patch escrito |
-| G2 | R36S, GLES | Saturn, N64 | Cada bloco recebe um nome no kernel mesmo sem depuração. Vale menos de 1 ponto no Saturn | vai junto com G1 |
-| G3 | R36S, GLES | Saturn, N64 | Código do driver: 25% da thread de vídeo do Saturn; 22,7% do N64, espalhado, sem um ponto quente. A biblioteca medida não tem nomes de funções | investigar |
-| G4 | R36S, GLES | Saturn, N64 | Envios à GPU: 320 por segundo no Saturn (40 ms), 255 no N64 (38 ms) | investigar; talvez seja do emulador |
-| G5 | R36S, Vulkan | PSP | ~80% dos acessos à memória nos shaders de vértice releem constantes; o driver GLES as põe em registradores, o PanVK não (P-147, caminho b) | investigar |
-| G6 | R36S, Vulkan | PSP | O vértice de um quadro não roda junto com os pontos do quadro anterior | investigar |
-| G7 | R36S, Vulkan | PSP | Desenho com índices vira indireto, com mais três trabalhos em série. Contornado no PPSSPP | corrigir na origem serve a outros programas; prioridade baixa |
-| G8 | GA36, GLES 2 | PSP | Procura de índices em memória sem cache e lista percorrida que cresce a cada desenho. Contornado no PPSSPP | medir em outro sistema antes |
-| G9 | GA36, GLES 2 | P-89 | Um shader de GBA a 26,7 quadros por segundo, 60 na imagem de fábrica; suspeita no compilador `ppir` | investigar por último |
-
-Descartado: o G1 no GA36. O `lima` já guarda os blocos ligados à memória (`lima_bo.c`).
+As demandas dos emuladores estão em `demandas.md`, com um ID (G1, G2...) que o resto da change usa.
 
 ## Goals / Non-Goals
 
@@ -36,7 +22,7 @@ Descartado: o G1 no GA36. O `lima` já guarda os blocos ligados à memória (`li
 
 **D4. Comparar sempre a partir do mesmo save state**, alternando com e sem o patch, com o console a até 58 °C no início. A diferença entre rodadas do mesmo programa é de 1 a 2 pontos.
 
-**D5. Sessão própria, em `out/worktrees/gpu-driver-tuning`, branch `wt/gpu-driver-tuning`.** Ela recebe demandas pela tabela acima e pelas mensagens das outras sessões, e pede os consoles, o build e o merge à coordenadora. As sessões dos emuladores não mexem em `aports/mesa`.
+**D5. Sessão própria, em `out/worktrees/gpu-driver-tuning`, branch `wt/gpu-driver-tuning`.** A coordenadora reúne as demandas de todas as sessões em `demandas.md`, o único a editar esse arquivo; a sessão do driver investiga, responde e pede os consoles, o build e o merge à coordenadora. As sessões dos emuladores não mexem em `aports/mesa`.
 
 **D6. Uma série só para os dois consoles e para a base glibc.** Um patch do R36S compila também no GA36; ele só pode mudar a pasta do próprio driver, para o outro console não ser afetado.
 
