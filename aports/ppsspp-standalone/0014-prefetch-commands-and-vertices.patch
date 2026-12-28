@@ -1,0 +1,94 @@
+GPU emulation: the command lists and the vertices are asked for before they are read
+(emulator-code-tuning 2.7).
+
+Why: the small in-order ARM cores stop at the first use of a memory line that is not in the cache. On the
+R36S 28% of the time of the command reading loop was one load, and the vertex decoder waited for its source.
+What: a prefetch two lines ahead in the command list, of the first lines at a jump to another list, and of
+the first vertices when a draw is queued (they are read later, at the flush). Only on ARM; no result changes.
+Gain (with the plain stores of 0011, two runs a side, emulation thread per frame): R36S, a character walking
+in an open world, 32.9 and 32.6 -> 30.8 and 30.8 ms, and with 0012 and 0013 30.4 and 30.2 ms, 28.8 -> 30.1
+frames/s; two other games stay at full speed with no more CPU. GA36: no gain seen, equal by CPU cycles.
+Left out: a cache in front of the texture tree and a prefetch of the palettes, no gain in the same runs.
+Picture: six short scenes under emulated ARMv7 and ARM64 with the software renderer: pictures and sound
+equal with and without the patch (one scene is silent, so its sound proves nothing).
+On the PC nine scenes of six games are equal too, but there the prefetch does nothing.
+Origin: written for Lume Retro OS from profiles of the consoles.
+After an upgrade: check that the three places still read what is asked for. A prefetch of a wrong address
+does no harm, it only costs time.
+
+--- /dev/null
++++ b/Common/Prefetch.h
+@@ -0,0 +1,15 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++
++// Asks for the cache lines of a range that is read soon. The small in-order ARM cores stop at the first use of
++// a line that is not there, one line after the other; asked for together, the lines arrive together.
++static inline void PrefetchRange(const void *data, size_t bytes) {
++#if defined(__GNUC__) && (defined(__arm__) || defined(__aarch64__))
++	const char *p = (const char *)((uintptr_t)data & ~(uintptr_t)63);
++	const char *end = (const char *)data + bytes;
++	for (; p < end; p += 64)
++		__builtin_prefetch(p);
++#endif
++}
+--- a/GPU/Common/DrawEngineCommon.cpp
++++ b/GPU/Common/DrawEngineCommon.cpp
+@@ -28,6 +28,7 @@
+ #include "Core/System.h"
+ #include "Core/Config.h"
+ #include "GPU/GPUCommon.h"
++#include "Common/Prefetch.h"
+ #include "GPU/Common/DrawEngineCommon.h"
+ #include "GPU/Common/SplineCommon.h"
+ #include "GPU/Common/DepthRaster.h"
+@@ -726,6 +727,9 @@ bool DrawEngineCommon::SubmitPrim(const void *verts, const void *inds, GEPrimiti
+ 
+ 	bool applySkin = dec_->skinInDecode;
+ 
++	// They are read when the draw is flushed: the longer ones go on by the CPU's own prefetcher.
++	PrefetchRange(verts, inds ? 64 : std::min(*bytesRead, 256));
++
+ 	DeferredInds &di = drawInds_[numDrawInds_++];
+ 	_dbg_assert_(numDrawInds_ <= MAX_DEFERRED_DRAW_INDS);
+ 
+--- a/GPU/GPUCommon.cpp
++++ b/GPU/GPUCommon.cpp
+@@ -13,6 +13,7 @@
+ #include "Common/TimeUtil.h"
+ #include "GPU/GeDisasm.h"
+ #include "GPU/GPU.h"
++#include "Common/Prefetch.h"
+ #include "GPU/GPUCommon.h"
+ #include "GPU/GPUState.h"
+ #include "Core/Config.h"
+@@ -945,6 +946,8 @@ void GPUCommon::DoExecuteCall(u32 target) {
+ 	// Local variable for better codegen
+ 	DisplayList *currentList = this->currentList;
+ 
++	PrefetchRange(Memory::GetPointerUnchecked(target), 128);
++
+ 	// Bone matrix optimization - many games will CALL a bone matrix (!).
+ 	// We don't optimize during recording or debugging - so the matrix data gets recorded.
+ 	if (useFastRunLoop_ && Memory::IsValidRange(target, 13 * 4) && (Memory::ReadUnchecked_U32(target) >> 24) == GE_CMD_BONEMATRIXDATA) {
+--- a/GPU/GPUCommonHW.cpp
++++ b/GPU/GPUCommonHW.cpp
+@@ -8,6 +8,7 @@
+ #include "Core/Config.h"
+ #include "Core/Util/PPGeDraw.h"
+ 
++#include "Common/Prefetch.h"
+ #include "GPU/GPUCommonHW.h"
+ #include "GPU/Common/SplineCommon.h"
+ #include "GPU/Common/DrawEngineCommon.h"
+@@ -847,6 +848,8 @@ void GPUCommonHW::FastRunLoop(DisplayList &list) {
+ 	int dc = downcount;
+ 	for (; dc > 0; --dc) {
+ 		// We know that display list PCs have the upper nibble == 0 - no need to mask the pointer
++		if ((list.pc & 63) == 0)
++			PrefetchRange(Memory::base + list.pc + 128, 1);
+ 		const u32 op = *(const u32_le *)(Memory::base + list.pc);
+ 		const u32 cmd = op >> 24;
+ 		const CommandInfo &info = cmdInfo[cmd];

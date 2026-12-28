@@ -239,6 +239,7 @@ PPSSPP_CPU_PATCHES = {
     "0011-neon-decoder-without-integer-registers.patch": "PPSSPP_ARCH(ARM_NEON)",
     "0012-arm-jumps-with-their-own-branch.patch": "each of these jumps has its own indirect branch",
     "0013-arm-vector-compares-compiled.patch": "case 7:  // vslt",
+    "0014-prefetch-commands-and-vertices.patch": "PrefetchRange(Memory::base + list.pc + 128, 1);",
 }
 
 
