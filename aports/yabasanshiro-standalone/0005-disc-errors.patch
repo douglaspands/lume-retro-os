@@ -1,7 +1,7 @@
 Say what is wrong with a disc, and never return the wrong sectors.
 
-The error messages of the emulator were thrown away: a missing or damaged disc ended the program
-without a word. They go to stderr now. A .chd that does not open, has no CD tracks or whose first
+The error messages of the emulator were thrown away, and a disc that does not open or does not boot
+left a black screen on. The messages go to stderr now and the program ends with code 1. A .chd that does not open, has no CD tracks or whose first
 sectors are damaged is refused with the reason. A hunk that cannot be read is a read error of the
 drive (reported up to 20 times); its error was ignored and the sectors of the hunk before it were
 returned in its place.
@@ -121,7 +121,7 @@ index d67e9d0..9c36e54 100644
  
    if (track->ctl_addr == 0x01) {
 diff --git a/yabause/src/retro_arena/main.cpp b/yabause/src/retro_arena/main.cpp
-index f17599b..e5600bf 100644
+index f17599b..3036f2d 100644
 --- a/yabause/src/retro_arena/main.cpp
 +++ b/yabause/src/retro_arena/main.cpp
 @@ -225,7 +225,8 @@ void DrawDebugInfo()
@@ -134,3 +134,29 @@ index f17599b..e5600bf 100644
  }
  
  void YuiSwapBuffers(void)
+@@ -449,7 +450,12 @@ int yabauseinit()
+     if (sp < 0 || sp > 5) sp = 0;
+     SmpcSetSystemLanguage(sp);
+   }
+-  if( res == -1) {
++  if( res != 0 ) {
++    return -1;
++  }
++  /* YabauseInit puts an empty drive in the place of a disc that does not open; on the
++     console that is a black screen with no way to know why. */
++  if( cdpath[0] != 0 && Cs2Area->cdi->id != CDCORE_ISO ) {
+     return -1;
+   }
+   if (getenv("LUME_SATURN_STATS"))
+@@ -684,8 +690,9 @@ int main(int argc, char** argv)
+   menu->setCurrentGamePath(cdpath);
+ 
+   if( yabauseinit() == -1 ) {
+-      printf("Fail to yabauseinit Bye! (%s)", SDL_GetError() );
+-      return -1;
++      fprintf(stderr, "yabasanshiro: the game cannot start\n");
++      fflush(NULL);
++      _exit(1);   /* the sound and video threads may be running */
+   }
+ 
+ #ifdef HAVE_RETROACHIEVEMENTS
