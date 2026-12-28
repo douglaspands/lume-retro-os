@@ -1,6 +1,7 @@
 /* framecost: the CPU cost of a fixed range of frames of a running RetroArch, and (with -p) where
  * the program counter was, on the console itself.
  *
+ * (-e -1: with -p, every page fault and not the time)
  *   framecost <pid> <first frame> <last frame> <timeout s> [-l <frame>] [-p <hz>] [-e <raw event>] [-c]
  *
  * RetroArch says its frame number on UDP 55355 (GET_STATUS ... ,frames=<n>). From the first poll at
@@ -65,7 +66,9 @@ static int clk[MAXT];
 static int popen_ev(uint32_t type, uint64_t config, int tid, int hz) {
   struct perf_event_attr a; memset(&a, 0, sizeof a);
   a.size = sizeof a; a.type = type; a.config = config;
-  if (hz) { a.freq = 1; a.sample_freq = hz; a.sample_type = PERF_SAMPLE_IP; a.disabled = 0; }
+  /* page faults are few: every one of them, not a rate */
+  if (hz && type == PERF_TYPE_SOFTWARE && config == PERF_COUNT_SW_PAGE_FAULTS) { a.sample_period = 1; a.sample_type = PERF_SAMPLE_IP; }
+  else if (hz) { a.freq = 1; a.sample_freq = hz; a.sample_type = PERF_SAMPLE_IP; a.disabled = 0; }
   else a.read_format = PERF_FORMAT_TOTAL_TIME_ENABLED | PERF_FORMAT_TOTAL_TIME_RUNNING;
   return syscall(SYS_perf_event_open, &a, tid, -1, -1, 0);
 }
@@ -175,7 +178,8 @@ int main(int argc, char **argv) {
   int cfd[NEV];
   for (int i = 0; i < NEV; i++) { cfd[i] = count ? popen_ev(ev[i].type, ev[i].config, pid, 0) : -1; }
   if (hz) for (int i = 0; i < ntid; i++) {
-    fds[i] = raw ? popen_ev(PERF_TYPE_RAW, raw, tids[i], hz) : popen_ev(PERF_TYPE_SOFTWARE, PERF_COUNT_SW_CPU_CLOCK, tids[i], hz);
+    fds[i] = raw == -1 ? popen_ev(PERF_TYPE_SOFTWARE, PERF_COUNT_SW_PAGE_FAULTS, tids[i], hz)
+           : raw ? popen_ev(PERF_TYPE_RAW, raw, tids[i], hz) : popen_ev(PERF_TYPE_SOFTWARE, PERF_COUNT_SW_CPU_CLOCK, tids[i], hz);
     if (fds[i] < 0) { perror("perf_event_open"); continue; }
     rings[i] = mmap(0, (1 + PAGES) * sysconf(_SC_PAGESIZE), PROT_READ | PROT_WRITE, MAP_SHARED, fds[i], 0);
     if (rings[i] == MAP_FAILED) { perror("mmap"); rings[i] = NULL; }

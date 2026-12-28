@@ -126,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--state", type=Path, help="start from this save state (one game only)")
     ap.add_argument("--load-frame", type=int, default=300, help="load --state at this frame")
     ap.add_argument("--profile", type=Path, help="sample the program counter and keep the answers here")
-    ap.add_argument("--event", help="sample on this raw event (0x17: L2 refill) and not on the time")
+    ap.add_argument("--event", help="sample on this raw event (0x17: L2 refill; -1: page faults) and not on the time")
     ap.add_argument("--counters", action="store_true")
     ap.add_argument("--recover", action="store_true",
                     help="only put back what a run cut short left: the game open, the core, the saves")
