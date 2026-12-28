@@ -62,8 +62,8 @@ def test_mesa_is_the_local_build_on_every_target():
 def _arch_fragment(name: str) -> bool:
     """A package of ours built per architecture (not noarch): its pkgrel counts the builds of
     that architecture, and a fragment build of one console moves only its own counter, so the
-    same source can be r47 on aarch64 and r62 on armv7."""
-    apkbuild = REPO_ROOT / "aports" / name / "APKBUILD"
+    same source can be r47 on aarch64 and r62 on armv7. A subpackage of Mesa follows Mesa."""
+    apkbuild = REPO_ROOT / "aports" / ("mesa" if name.startswith("mesa-") else name) / "APKBUILD"
     return apkbuild.exists() and not packages.is_noarch_aport(apkbuild)
 
 
@@ -78,7 +78,7 @@ def test_userland_packages_match_in_name_and_version():
 
 
 def test_arch_fragment_compares_pkgver_only():
-    assert _arch_fragment("lume-launcher") and _arch_fragment("retroarch")
+    assert _arch_fragment("lume-launcher") and _arch_fragment("retroarch") and _arch_fragment("mesa-dri-gallium")
     assert not _arch_fragment("lume-games")      # noarch: one .apk for every console
     assert not _arch_fragment("busybox-openrc")  # Alpine's
 
