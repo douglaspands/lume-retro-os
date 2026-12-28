@@ -623,26 +623,35 @@ pcm() {
 		while IFS= read -r l; do echo "| $l"; done < "$s"
 	done
 }
+__EXTRA_START__
 snap start
 i=0
-while [ $i -lt __SECONDS__ ]; do pcm; sleep 1; i=$((i + 1)); done
+while [ $i -lt __SECONDS__ ]; do pcm; __EXTRA_TICK__ sleep 1; i=$((i + 1)); done
 pcm
 snap end
+__EXTRA_END__
 wait
 [ -d /proc/$P ] || echo "error process ended during the measurement"
 """
 
+# programs only another reader samples (lume_tool.saturn_bench); a tuning plan cannot name them
+EXTRA_PROCESSES = ("yabasanshiro",)
+
 RA_CMD_PORT = 55355                 # network_cmd_port of retroarch-lume.cfg
 
 
-def sampler_command(process: str, seconds: int) -> str:
+def sampler_command(process: str, seconds: int,
+                    extra: tuple[str, str, str] = ("", "", "")) -> str:
     """The measurement window, run on the console (blocks `seconds`). Prints only numbers,
     /proc paths and ALSA state names: nothing about the game (of the GET_STATUS answer only
-    the `audio_short` number is kept, on the console)."""
-    if process not in PROCESSES:
+    the `audio_short` number is kept, on the console). `extra` is another reader's shell for
+    before the window, once a second in it (ends with `;`) and after it."""
+    if process not in PROCESSES + EXTRA_PROCESSES:
         raise TuningError(f"unknown process {process}")
+    start, tick, end = extra
     return (SAMPLER.replace("__PROC__", process).replace("__SECONDS__", str(int(seconds)))
-            .replace("__PORT__", str(RA_CMD_PORT)))
+            .replace("__PORT__", str(RA_CMD_PORT)).replace("__EXTRA_START__", start)
+            .replace("__EXTRA_TICK__", tick).replace("__EXTRA_END__", end))
 
 
 METRIC_COLUMN = re.compile(r"^(uptime_s|frontend|fps|fps_nominal|temp_[A-Za-z0-9_]+_c|"

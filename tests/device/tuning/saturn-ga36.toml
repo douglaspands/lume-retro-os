@@ -1,0 +1,39 @@
+# saturn-emulator 2.2 (D3, D4, D9, D10): the proof on the GA36 with the libretro core of 2.1.
+# Games are numbers; which grid position is which number is in a private map out of git.
+#   .venv/bin/python tests/device/saturn_ab.py saturn-ga36 --dry-run
+# Per game: A1, one B per variant, A2. The base is 1200 MHz with every frame drawn.
+# The core name and the option keys are those of libretro/yabause at 80f30eb: change them here if
+# the package of 2.1 names them otherwise.
+description = "Saturn proof on the GA36: CPU clock, frame skipping and threads"
+console = "ga36"
+core = "yabause"
+process = "retroarch"
+warmup = 30
+measure = 120
+
+[core_options]
+frameskip = { key = "yabause_frameskip", on = "enabled", off = "disabled" }
+threads = { key = "yabause_numthreads", on = "4", off = "1" }
+
+[base]
+disc = "chd"
+overclock = false        # CPU ceiling 1200 MHz; true = 1344 MHz
+frameskip = false
+threads = true
+
+[[variant]]
+name = "cpu-1344"
+overclock = true
+
+[[variant]]
+name = "skip"
+frameskip = true
+
+[[variant]]
+name = "cpu-1344-skip"
+overclock = true
+frameskip = true
+
+[[variant]]
+name = "threads-off"
+threads = false

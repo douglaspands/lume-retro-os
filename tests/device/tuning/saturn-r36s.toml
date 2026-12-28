@@ -1,0 +1,33 @@
+# saturn-emulator 1.3 (D1, D9, D10): the proof on the R36S with the standalone program. Games are
+# numbers; which grid position is which number is in a private map out of git.
+#   .venv/bin/python tests/device/saturn_ab.py saturn-r36s --dry-run
+# Per game: A1, one B per variant, A2. The base is the console as it comes: GPU ceiling 480 MHz,
+# every frame drawn, chd.
+description = "Saturn proof on the R36S: GPU ceiling and disc format"
+console = "r36s"
+core = "yabasanshiro"
+process = "yabasanshiro"
+program = "/usr/bin/yabasanshiro"
+warmup = 30
+measure = 120
+
+[base]
+disc = "chd"
+overclock = false        # GPU ceiling 480 MHz; true = 520 MHz
+frameskip = false        # D4: no skipping on the R36S
+threads = true
+
+[[variant]]
+name = "gpu-520"
+overclock = true
+
+[[variant]]
+name = "disc-cue"
+disc = "cue"
+
+# runs only with --threads-switch: the program has no switch of its own to turn its threads off,
+# so the build of the proof must obey SATURN_THREADS=0 (without it this would measure nothing)
+[[variant]]
+name = "threads-off"
+threads = false
+requires = "threads-switch"
