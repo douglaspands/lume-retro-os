@@ -272,7 +272,12 @@ def test_ppsspp_aport():
     assert names[0] == f"ppsspp-{PPSSPP_VERSION}.tar.xz"
     patches = names[1:]
     assert patches == ["0001-sdl-opaque-alpha-before-swap.patch", "0002-lume-state-slots.patch",
-                       "0003-lume-border-on-the-black-bars.patch", *PPSSPP_SPEED_PATCHES]
+                       "0003-lume-border-on-the-black-bars.patch", *PPSSPP_SPEED_PATCHES,
+                       "0009-sound-after-a-crash.patch"]
+    # 0009: a copy that died does not count as open, the next one would have no sound
+    crash = (REPO_ROOT / "aports" / PPSSPP / patches[8]).read_text()
+    assert re.findall(r"^\+\+\+ (\S+)$", crash, re.M) == ["b/Core/Instance.cpp"]
+    assert "flock(hIDMapFile, LOCK_EX | LOCK_NB) == 0" in crash
     # 0003: the border on the black bars, off without LUME_BORDER; one dot of the art for each dot
     # of the screen, though the SDL build counts the width one too many (launcher-adjustments 25.3)
     border = (REPO_ROOT / "aports" / PPSSPP / patches[2]).read_text()

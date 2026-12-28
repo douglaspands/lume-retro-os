@@ -6,13 +6,13 @@
 # Upstream release plus numbered patches, each one able to leave without the others. For the
 # system: an opaque back buffer before the swap, for the A33 display engine (0001), the save state
 # slots, LUME_STATE_INFO and LUME_STATE_SLOT (0002), the border around the picture, LUME_BORDER
-# (0003). For the speed (emulator-code-tuning), measured on the consoles: what Mesa's PanVK needs
+# (0003), sound after a crash (0009). For the speed (emulator-code-tuning), measured on the consoles: what Mesa's PanVK needs
 # on the R36S (0004, 0007, 0008) and Mesa's lima on the GA36 (0005, 0006). Its bundled FFmpeg 3.0.2,
 # static, with only what PPSSPP decodes; the CPU flags of the _lume cores (P-114). x86_64 for the
 # vm image.
 pkgname=ppsspp-standalone
 pkgver=1.20.4
-pkgrel=8
+pkgrel=9
 pkgdesc="Sony PlayStation Portable emulator, SDL2 app (PPSSPP)"
 url="https://www.ppsspp.org/"
 arch="armv7 aarch64 x86_64"
@@ -33,6 +33,7 @@ source="ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/downl
 	0006-lima-shorter-jobs.patch
 	0007-vulkan-matrices-in-push-constants.patch
 	0008-vulkan-command-buffer-per-pass.patch
+	0009-sound-after-a-crash.patch
 	"
 builddir="$srcdir/ppsspp-$pkgver"
 options="!check"
@@ -147,4 +148,5 @@ a4f485ffb84c48198d1dfc9e948d58fbe335712fdc450d12934e98ffb8aa6a0fe2e14db54e7035e2
 1c2f10a197a0d7d360921d2b4e17eafb23eb5230989a64f18f1d828376af72a35c3a62f82b874866e604bfb36e004732d178e03ba4d6cf605c336bd65cf4baee  0006-lima-shorter-jobs.patch
 086df182372c618756f9b0233bdda32ff55543ac15d7c81fa2227d32e080f93aa0ab4f8e92d13ea68169047507f73a6be78b4c66a5b047ccb62ea1c6476f9da6  0007-vulkan-matrices-in-push-constants.patch
 23a2167b9c5a3dd1c42a301cca0e4f10000c047f510ae7ae27bff0e63a039ff4c569eb861e98cde85bbe57d1bfcfe384f2ace4f3eea8cd7265a6d7b18df7a1cb  0008-vulkan-command-buffer-per-pass.patch
+09a4c041fa466c32b36c9d20f2d50a538ce3106e704c2dde1d5c84743bd08679ea3a31eb85ea02f9af483cb6d54b3bd6f626c6df83dfeee4b9a8e6b5a43c3b2d  0009-sound-after-a-crash.patch
 "
