@@ -15,7 +15,7 @@ from lume_tool.targets import get_target
 APORT = REPO_ROOT / "aports/yabasanshiro-standalone"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "381d4ad9e7118c928231513413318fe18fae138b"
-OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP = PATCHES = [
+OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP, ATLAS, SMOOTH = PATCHES = [
     "0001-build-offline-with-system-libraries.patch",
     "0002-leave-retroachievements-out.patch",
     "0003-musl-mesa-and-help.patch",
@@ -26,6 +26,8 @@ OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP = PATCHES = [
     "0008-lume-output-level.patch",
     "0009-european-discs-at-50-hz.patch",
     "0010-lume-dsp-program-decoded-once.patch",
+    "0011-lume-textures-from-common-memory.patch",
+    "0012-lume-smooth-picture.patch",
 ]
 
 
@@ -206,3 +208,16 @@ def test_the_dsp_program_is_decoded_only_when_it_changes():
     assert "dsp_step(dsp, &r, dsp->mpro[s_np_idx[k]]" in removed
     # the sum of the last step goes to the next sample, whose program is not known yet
     assert "(i == c - 1) ? DOP_SHIFTER : s_ops[i + 1].flags;" in added
+
+
+def test_the_atlas_is_common_memory_sent_to_a_texture_the_gpu_does_not_read():
+    added, removed = "\n".join(_lines(ATLAS, "+")), "\n".join(_lines(ATLAS, "-"))
+    assert "#define NUM_TEXTURE_BUFFER 3" in added
+    assert "tm->memory + (size_t)y0 * tm->width" in added
+    assert "glMapBufferRange" in removed and "glMapBufferRange" not in added
+
+
+def test_the_picture_is_smoothed_only_on_the_way_to_the_screen():
+    added = "\n".join(_lines(SMOOTH, "+"))
+    assert "_Ygl->aamode == AA_BILNEAR_FILTER && targetFbo == _Ygl->default_fbo" in added
+    assert 'yinit.video_filter_type = pre.getInt("filter", 3);' in added

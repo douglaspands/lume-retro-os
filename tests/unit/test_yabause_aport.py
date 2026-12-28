@@ -28,7 +28,8 @@ PATCHES = ["0001-lume-sh2-dynarec-arm.patch", "0002-lume-libchdr.patch",
            "0013-lume-skipped-frames-keep-the-vdp1.patch",
            "0014-lume-line-registers-of-the-new-field.patch",
            "0015-lume-copy-only-written-video-ram.patch",
-           "0016-lume-pass-over-waiting-loops.patch"]
+           "0016-lume-pass-over-waiting-loops.patch",
+           "0017-lume-late-pictures.patch", "0018-lume-layers-by-cells.patch"]
 TOOLS = REPO_ROOT / "tests/yabause"
 
 
@@ -129,3 +130,17 @@ def test_the_buttons_are_by_position_as_on_the_r36s():
     new = (APORT / PATCHES[9]).read_text()
     for pad, button in {"Y": "A", "B": "B", "A": "C", "L": "X", "X": "Y", "R": "Z"}.items():
         assert re.search(rf'RETRO_DEVICE_ID_JOYPAD_{pad}, +"{button}" ', new), pad
+
+
+def test_a_late_picture_is_not_waited_for_and_one_list_draws_at_a_time():
+    added = "\n".join(_added(PATCHES[16]))
+    assert "if (emulation_behind && !WorkersDone(vdp2_workers))\n      return;" in added
+    # the functions of the VDP1 share their variables between the threads
+    assert "   DRAW_ALONE();\n" in added and "   DRAW_ENDED();\n" in added
+    # with the frame skipping off every field has its picture
+    assert "      late = 0;\n      VIDSoftSetBehind(0);" in added
+
+
+def test_the_fast_line_is_only_for_layers_without_zoom_or_mosaic():
+    added = "\n".join(_added(PATCHES[17]))
+    assert "if (info->coordincx == 1.0f && info->mosaicxmask == 1 && !bad_cycle)" in added

@@ -1,0 +1,814 @@
+Lume: a late picture is shown late, and the emulation does not wait for it (saturn-emulator 5.2).
+
+When the console did not keep up, the emulation waited at every field for the picture to be ready,
+and to catch up it left out whole pictures: 6 to 10 a second in heavy scenes. The emulation now goes
+on while a picture is made. A field that starts before the last picture is ready has none of its
+own, and the picture shows when it is done. The VDP1's lists wait in four places: one is drawn when
+a picture or the program needs its framebuffer, and never when a newer one erases all it would draw.
+A machine that keeps up shows what it showed before, and every picture of a late one is equal, dot
+by dot, to the picture the machine that keeps up has for that field; so are the work RAMs.
+
+diff --git a/yabause/src/scu.c b/yabause/src/scu.c
+--- a/yabause/src/scu.c
++++ b/yabause/src/scu.c
+@@ -208,7 +208,7 @@
+       return;
+    last = ((address & 0x7FFFF) + size - 1) >> 12;
+    for (i = (address & 0x7FFFF) >> 12; i <= last && i < 0x80; i++)
+-      dirty[i] = 1;
++      dirty[i] = 0xFF;
+ }
+ #endif
+ 
+diff --git a/yabause/src/vdp1.c b/yabause/src/vdp1.c
+--- a/yabause/src/vdp1.c
++++ b/yabause/src/vdp1.c
+@@ -68,7 +68,7 @@
+ void FASTCALL Vdp1RamWriteByte(u32 addr, u8 val) {
+    addr &= 0x7FFFF;
+    T1WriteByte(Vdp1Ram, addr, val);
+-   Vdp1RamDirty[addr >> 12] = 1;
++   Vdp1RamDirty[addr >> 12] = 0xFF;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -76,7 +76,7 @@
+ void FASTCALL Vdp1RamWriteWord(u32 addr, u16 val) {
+    addr &= 0x7FFFF;
+    T1WriteWord(Vdp1Ram, addr, val);
+-   Vdp1RamDirty[addr >> 12] = 1;
++   Vdp1RamDirty[addr >> 12] = 0xFF;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -84,7 +84,7 @@
+ void FASTCALL Vdp1RamWriteLong(u32 addr, u32 val) {
+    addr &= 0x7FFFF;
+    T1WriteLong(Vdp1Ram, addr, val);
+-   Vdp1RamDirty[addr >> 12] = 1;
++   Vdp1RamDirty[addr >> 12] = 0xFF;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -250,7 +250,7 @@
+ 
+    if ((Vdp1Ram = T1MemoryInit(0x80000)) == NULL)
+       return -1;
+-   memset(Vdp1RamDirty, 1, sizeof(Vdp1RamDirty));
++   memset(Vdp1RamDirty, 0xFF, sizeof(Vdp1RamDirty));
+ 
+    // Allocate enough memory for two frames
+    if ((Vdp1FrameBuffer = T1MemoryInit(0x80000)) == NULL)
+@@ -722,7 +722,7 @@
+ 
+    // Read VDP1 ram
+    MemStateRead((void *)Vdp1Ram, 0x80000, 1, stream);
+-   memset(Vdp1RamDirty, 1, sizeof(Vdp1RamDirty));
++   memset(Vdp1RamDirty, 0xFF, sizeof(Vdp1RamDirty));
+ 
+ #if defined(IMPROVED_SAVESTATES) && !defined(__LIBRETRO__) // see VIDSoftSaveState
+    MemStateRead((void *)back_framebuffer, 0x40000, 1, stream);
+diff --git a/yabause/src/vdp2.c b/yabause/src/vdp2.c
+--- a/yabause/src/vdp2.c
++++ b/yabause/src/vdp2.c
+@@ -25,6 +25,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include "vdp2.h"
++#include "vidsoft.h"
+ #include "debug.h"
+ #include "peripheral.h"
+ #include "scu.h"
+@@ -46,7 +47,6 @@
+ Vdp2 Vdp2Lines[270];
+ 
+ static int autoframeskipenab=0;
+-static int throttlespeed=0;
+ static int vdp2_skipped=0;
+ u64 lastticks=0;
+ static int fps;
+@@ -335,8 +335,7 @@
+ //////////////////////////////////////////////////////////////////////////////
+ 
+ void Vdp2VBlankIN(void) {
+-   if (!vdp2_skipped)
+-      VIDCore->Vdp2DrawEnd();
++   VIDCore->Vdp2DrawEnd();
+    /* this should be done after a frame change or a plot trigger */
+    Vdp1Regs->COPR = 0;
+ 
+@@ -407,25 +406,19 @@
+ //////////////////////////////////////////////////////////////////////////////
+ 
+ void SpeedThrottleEnable(void) {
+-   throttlespeed = 1;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
+ void SpeedThrottleDisable(void) {
+-   throttlespeed = 0;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
+ void Vdp2VBlankOUT(void) {
+-   static int framestoskip = 0;
+-   static int framesskipped = 0;
+-   static int skipnextframe = 0;
+-   static u64 curticks = 0;
+-   static u64 diffticks = 0;
+-   static u32 framecount = 0;
+-   static u64 onesecondticks = 0;
++   static u64 lastfield = 0;
++   static s64 late = 0;
++   static int since = 0;
+    int change;
+ 
+    if (vdp2_is_odd_frame)
+@@ -437,7 +430,32 @@
+ 
+    /* A skipped frame is not composed nor shown, but the VDP1 goes on: a list it did not draw
+       left an older picture in the framebuffer that the next change brings to the screen. */
+-   vdp2_skipped = skipnextframe;
++   if (autoframeskipenab)
++   {
++      /* How long the emulation is behind the clock. The frontend keeps the pace, by the sound; a
++         field that comes a little late now and then is forgotten. */
++      u64 now = YabauseGetTicks();
++      if (lastfield == 0) lastfield = now;
++      late += (s64)(now - lastfield) - (s64)yabsys.OneFrameTime;
++      late -= late / 16;
++      if (late < 0) late = 0;
++      if (late > 8 * (s64)yabsys.OneFrameTime) late = 8 * (s64)yabsys.OneFrameTime;
++      lastfield = now;
++      VIDSoftSetBehind(late > (s64)yabsys.OneFrameTime / 3);
++   }
++   else
++   {
++      late = 0;
++      VIDSoftSetBehind(0);
++   }
++   vdp2_skipped = VIDSoftPictureIsLate();
++   /* The pictures take time from the emulation too: the later it is, the fewer they are. */
++   since++;
++   if (!vdp2_skipped && since <= late / (s64)yabsys.OneFrameTime)
++      vdp2_skipped = 1;
++   if (!vdp2_skipped)
++      since = 0;
++
+ 
+    /* The framebuffers change here, at the start of the field (Vdp2DrawStart does it), and
+       with PTMR 2 the VDP1 draws its list then, once, not at every field. */
+@@ -459,71 +477,6 @@
+    if ((Vdp1Regs->FBCR & 2) && (Vdp1Regs->TVMR & 8))
+       Vdp1External.manualerase = 1;
+ 
+-   if (!skipnextframe)
+-   {
+-      framesskipped = 0;
+-
+-      if (framestoskip > 0)
+-         skipnextframe = 1;
+-   }
+-   else
+-   {
+-      framestoskip--;
+-
+-      if (framestoskip < 1)
+-         skipnextframe = 0;
+-      else
+-         skipnextframe = 1;
+-
+-      framesskipped++;
+-   }
+-
+-   // Do Frame Skip/Frame Limiting/Speed Throttling here
+-   if (throttlespeed)
+-   {
+-      // Should really depend on how fast we're rendering the frames
+-      if (framestoskip < 1)
+-         framestoskip = 6;
+-   }
+-   //when in frame advance, disable frame skipping
+-   else if (autoframeskipenab && FrameAdvanceVariable == 0)
+-   {
+-      framecount++;
+-
+-      if (framecount > (yabsys.IsPal ? 50 : 60))
+-      {
+-         framecount = 1;
+-         onesecondticks = 0;
+-      }
+-
+-      curticks = YabauseGetTicks();
+-      diffticks = curticks-lastticks;
+-
+-      if ((onesecondticks+diffticks) > ((yabsys.OneFrameTime * (u64)framecount) + (yabsys.OneFrameTime / 2)) &&
+-          framesskipped < 9)
+-      {
+-         // Skip the next frame
+-         skipnextframe = 1;
+-
+-         // How many frames should we skip?
+-         framestoskip = 1;
+-      }
+-      else if ((onesecondticks+diffticks) < ((yabsys.OneFrameTime * (u64)framecount) - (yabsys.OneFrameTime / 2)))
+-      {
+-         // Check to see if we need to limit speed at all
+-         for (;;)
+-         {
+-            curticks = YabauseGetTicks();
+-            diffticks = curticks-lastticks;
+-            if ((onesecondticks+diffticks) >= (yabsys.OneFrameTime * (u64)framecount))
+-               break;
+-         }
+-      }
+-
+-      onesecondticks += diffticks;
+-      lastticks = curticks;
+-   }
+-
+    ScuSendVBlankOUT();
+    
+    if (Vdp2Regs->EXTEN & 0x200) // Should be revised for accuracy(should occur only occur on the line it happens at, etc.)
+diff --git a/yabause/src/vidsoft.c b/yabause/src/vidsoft.c
+--- a/yabause/src/vidsoft.c
++++ b/yabause/src/vidsoft.c
+@@ -173,14 +173,39 @@
+ static workers_t *vdp1_worker;
+ static workers_t *vdp2_workers;
+ 
+-/* What the VDP1's thread draws. The framebuffer is the real one: everybody
+- * else waits for the thread before touching it. */
+-static struct
++/* The lists of the VDP1 with what they need, for whoever draws them. A list is drawn at once
++ * when the console keeps up. When it does not, the list waits until a picture or the program
++ * needs its framebuffer, and is never drawn when a newer one erases all it would draw. */
++#define VDP1_LISTS 4
++static struct vdp1_list
+ {
+    Vdp1 regs;
+    u8 ram[0x80000];
++   u8 * target;
+    int erase;
+-} vdp1_copy;
++   int clip_x, clip_y;     // the largest point it may draw at
++   enum { LIST_FREE, LIST_WAITS, LIST_THREAD, LIST_PICTURE } state;
++} vdp1_list[VDP1_LISTS];
++
++#ifdef HAVE_THREADS
++#include "rthreads/rthreads.h"
++/* The functions that draw share their variables: one list at a time. */
++static slock_t *vdp1_drawing;
++#define DRAW_ALONE() slock_lock(vdp1_drawing)
++#define DRAW_ENDED() slock_unlock(vdp1_drawing)
++#else
++#define DRAW_ALONE()
++#define DRAW_ENDED()
++#endif
++
++/* The picture was started and not shown yet. */
++static int frame_open;
++/* The emulation is behind the clock: a late picture is not waited for. */
++static int emulation_behind;
++static int vdp1_max_x, vdp1_max_y;
++
++static void VidsoftNeedFrameBuffers(void);
++static void VidsoftWaitForPicture(void);
+ 
+ /* What the VDP2's jobs draw. */
+ static struct
+@@ -195,8 +220,14 @@
+    int vdp1width, vdp1height, vdp1pixelsize;
+    int color_mode;
+    int draw[6];
++   int odd;                // the field of an interlaced picture
++   int alone;              // the field before has no picture: its lines are of another time
+ } frame;
+ 
++static u32 fields, picture_field;
++/* TVMD of the last field with the display on: a blank picture has its size. */
++static u16 display_mode;
++
+ /* The copy `frame` points to while the emulation goes on. */
+ static struct
+ {
+@@ -208,15 +239,15 @@
+ } vdp2_copy;
+ 
+ /* The copy is whole after this: the pages without a mark did not change since the last one. */
+-static void CopyWrittenPages(u8 *copy, const u8 *ram, u8 *dirty)
++static void CopyWrittenPages(u8 *copy, const u8 *ram, u8 *dirty, u8 mark)
+ {
+    int i;
+ 
+    for (i = 0; i < 0x80; i++)
+    {
+-      if (!dirty[i])
++      if (!(dirty[i] & mark))
+          continue;
+-      dirty[i] = 0;
++      dirty[i] &= ~mark;
+       memcpy(copy + (i << 12), ram + (i << 12), 0x1000);
+    }
+ }
+@@ -840,7 +871,7 @@
+ {
+    if (vdp2_interlace)
+    {
+-      if (vdp2_is_odd_frame)
++      if (frame.odd)
+       {
+          *start_line = 1;
+       }
+@@ -2110,6 +2141,7 @@
+ /* 0: the VDP1 is drawn by the emulation's thread. */
+ void VIDSoftSetVdp1ThreadEnable(int b)
+ {
++   VidsoftNeedFrameBuffers();
+    WorkersFree(vdp1_worker);
+    vdp1_worker = b ? WorkersNew(1, "sat-vdp1") : NULL;
+ }
+@@ -2117,23 +2149,85 @@
+ /* 0: the VDP2 is drawn by the emulation's thread. */
+ void VIDSoftSetNumLayerThreads(int num)
+ {
++   VidsoftNeedFrameBuffers();
++   VidsoftWaitForPicture();
++   frame_open = 0;
+    WorkersFree(vdp2_workers);
+    vdp2_workers = WorkersNew(num, "sat-vdp2");
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
+-void VidsoftWaitForVdp1Thread(void)
++static void VidsoftVdp1Job(int i)
++{
++   DRAW_ALONE();
++   if (vdp1_list[i].erase)
++      VIDSoftVdp1EraseFrameBuffer(&vdp1_list[i].regs, vdp1_list[i].target);
++   Vdp1DrawCommands(vdp1_list[i].ram, &vdp1_list[i].regs, vdp1_list[i].target);
++   DRAW_ENDED();
++}
++
++static void VidsoftListsEnded(int state)
++{
++   int i;
++
++   for (i = 0; i < VDP1_LISTS; i++)
++      if (vdp1_list[i].state == state)
++         vdp1_list[i].state = LIST_FREE;
++}
++
++static void VidsoftWaitForVdp1Thread(void)
+ {
+    WorkersWait(vdp1_worker);
++   VidsoftListsEnded(LIST_THREAD);
+ }
+ 
+-static void VidsoftVdp1Job(int unused)
++static void VidsoftWaitForPicture(void)
+ {
+-   (void)unused;
+-   if (vdp1_copy.erase)
+-      VIDSoftVdp1EraseFrameBuffer(&vdp1_copy.regs, vdp1backframebuffer);
+-   Vdp1DrawCommands(vdp1_copy.ram, &vdp1_copy.regs, vdp1backframebuffer);
++   WorkersWait(vdp2_workers);
++   VidsoftListsEnded(LIST_PICTURE);
++}
++
++/* The list that waits to be drawn in a framebuffer, or -1. */
++static int VidsoftWaitingList(const u8 *target)
++{
++   int i;
++
++   for (i = 0; i < VDP1_LISTS; i++)
++      if (vdp1_list[i].state == LIST_WAITS && vdp1_list[i].target == target)
++         return i;
++   return -1;
++}
++
++/* After this the framebuffer is as the VDP1 left it and nobody uses it. */
++static void VidsoftNeedFrameBuffer(const u8 *target)
++{
++   int i;
++
++   VidsoftWaitForVdp1Thread();
++   if (frame_open && frame.vdp1_front == target)
++      VidsoftWaitForPicture();
++   if ((i = VidsoftWaitingList(target)) >= 0)
++   {
++      VidsoftVdp1Job(i);
++      vdp1_list[i].state = LIST_FREE;
++   }
++}
++
++/* Gives a list to the VDP1's thread, which draws them in this order. */
++static void VidsoftStartList(int i)
++{
++   // The picture being made may still read the framebuffer
++   if (frame_open && frame.vdp1_front == vdp1_list[i].target)
++      VidsoftWaitForPicture();
++   vdp1_list[i].state = LIST_THREAD;
++   WorkersAdd(vdp1_worker, VidsoftVdp1Job, i);
++}
++
++static void VidsoftNeedFrameBuffers(void)
++{
++   VidsoftNeedFrameBuffer(vdp1framebuffer[0]);
++   VidsoftNeedFrameBuffer(vdp1framebuffer[1]);
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -2179,13 +2273,26 @@
+ static void VidsoftStripJob(int start)
+ {
+    int end = start + STRIP_LINES;
+-   TitanRenderStrip(dispbuffer, start, end < vdp2height ? end : vdp2height);
++   if (end > vdp2height)
++      end = vdp2height;
++   TitanRenderStrip(dispbuffer, start, end);
++   if (frame.alone)
++   {
++      int y;
++
++      for (y = start + frame.odd; y < end; y += 2)
++         memcpy(dispbuffer + (y ^ 1) * vdp2width, dispbuffer + y * vdp2width, vdp2width * sizeof(pixel_t));
++   }
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
+ int VIDSoftInit(void)
+ {
++#ifdef HAVE_THREADS
++   if (vdp1_drawing == NULL && (vdp1_drawing = slock_new()) == NULL)
++      return -1;
++#endif
+    if (TitanInit() == -1)
+       return -1;
+ 
+@@ -2440,12 +2547,67 @@
+ }
+ //////////////////////////////////////////////////////////////////////////////
+ 
++/* Whether the erase of these registers covers all a list may have drawn. */
++static int VidsoftErases(const Vdp1 *regs, const struct vdp1_list *list)
++{
++   int w = vdp1pixelsize == 2 ? ((regs->EWRR >> 6) & 0x3F8) + 8 : (regs->EWRR >> 9) * 16;
++   int h = (regs->EWRR & 0x1FF) + 1;
++
++   if ((regs->EWLR & 0x1FF) || ((regs->EWLR >> 6) & 0x1F8))
++      return 0;
++   if (w > vdp1width) w = vdp1width;
++   if (h > vdp1height) h = vdp1height;
++   // what the older list erased has to be erased too
++   if (list->erase)
++   {
++      int ow = vdp1pixelsize == 2 ? ((list->regs.EWRR >> 6) & 0x3F8) + 8 : (list->regs.EWRR >> 9) * 16;
++      int oh = (list->regs.EWRR & 0x1FF) + 1;
++
++      if (ow > vdp1width) ow = vdp1width;
++      if (oh > vdp1height) oh = vdp1height;
++      if (ow > w || oh > h)
++         return 0;
++   }
++   return list->clip_x < w && list->clip_y / vdp1interlace < h;
++}
++
++/* A free place for a list. */
++static int VidsoftFreeList(void)
++{
++   int i;
++
++   for (;;)
++   {
++      for (i = 0; i < VDP1_LISTS; i++)
++         if (vdp1_list[i].state == LIST_FREE)
++            return i;
++      VidsoftWaitForVdp1Thread();
++      for (i = 0; i < VDP1_LISTS; i++)
++         if (vdp1_list[i].state == LIST_FREE)
++            return i;
++      VidsoftNeedFrameBuffers();
++      VidsoftWaitForPicture();
++   }
++}
++
+ void VIDSoftVdp1DrawStart(void)
+ {
+-   int erase;
++   int erase, i;
++   int width = vdp1width, height = vdp1height, size = vdp1pixelsize, interlace = vdp1interlace;
+ 
+-   VidsoftWaitForVdp1Thread();
++   if (vdp1_worker == NULL)
++      VidsoftNeedFrameBuffer(vdp1backframebuffer);
+    VIDSoftVdp1SetMode(Vdp1Regs);
++   if (width != vdp1width || height != vdp1height || size != vdp1pixelsize || interlace != vdp1interlace)
++   {
++      // The lists so far are for the mode before
++      int w = vdp1width, h = vdp1height, s = vdp1pixelsize, l = vdp1interlace;
++
++      vdp1width = width, vdp1height = height, vdp1pixelsize = size, vdp1interlace = interlace;
++      VidsoftNeedFrameBuffers();
++      VidsoftWaitForPicture();
++      vdp1width = w, vdp1height = h, vdp1pixelsize = s, vdp1interlace = l;
++   }
+ 
+    erase = ((Vdp1Regs->FBCR & 2) == 0) || Vdp1External.manualerase;
+    if (erase)
+@@ -2453,13 +2615,36 @@
+ 
+    if (vdp1_worker)
+    {
++      struct vdp1_list *list;
++
++      if ((i = VidsoftWaitingList(vdp1backframebuffer)) >= 0)
++      {
++         if (erase && VidsoftErases(Vdp1Regs, &vdp1_list[i]))
++            vdp1_list[i].state = LIST_FREE;
++         else
++            VidsoftStartList(i);
++      }
++      if (WorkersDone(vdp1_worker))
++         VidsoftWaitForVdp1Thread();
++      i = VidsoftFreeList();
++      list = &vdp1_list[i];
++
+       //take a snapshot of the vdp1 state, to be used by the thread
+-      CopyWrittenPages(vdp1_copy.ram, Vdp1Ram, Vdp1RamDirty);
+-      memcpy(&vdp1_copy.regs, Vdp1Regs, sizeof(Vdp1));
+-      vdp1_copy.erase = erase;
+-      WorkersAdd(vdp1_worker, VidsoftVdp1Job, 0);
++      CopyWrittenPages(list->ram, Vdp1Ram, Vdp1RamDirty, 1 << i);
++      memcpy(&list->regs, Vdp1Regs, sizeof(Vdp1));
++      list->erase = erase;
++      list->target = vdp1backframebuffer;
+ 
++      vdp1_max_x = Vdp1Regs->systemclipX2;
++      vdp1_max_y = Vdp1Regs->systemclipY2;
+       Vdp1FakeDrawCommands(Vdp1Ram, Vdp1Regs);
++      list->clip_x = vdp1_max_x;
++      list->clip_y = vdp1_max_y;
++
++      if (emulation_behind)
++         list->state = LIST_WAITS;
++      else
++         VidsoftStartList(i);
+    }
+    else
+    {
+@@ -3689,6 +3874,11 @@
+    regs->systemclipY1 = 0;
+    regs->systemclipX2 = T1ReadWord(ram, regs->addr + 0x14);
+    regs->systemclipY2 = T1ReadWord(ram, regs->addr + 0x16);
++   if (regs == Vdp1Regs)
++   {
++      if (regs->systemclipX2 > vdp1_max_x) vdp1_max_x = regs->systemclipX2;
++      if (regs->systemclipY2 > vdp1_max_y) vdp1_max_y = regs->systemclipY2;
++   }
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -3705,7 +3895,7 @@
+ {
+    u32 val;
+ 
+-   VidsoftWaitForVdp1Thread();
++   VidsoftNeedFrameBuffer(vdp1backframebuffer);
+ 
+    switch (type)
+    {
+@@ -3741,7 +3931,7 @@
+ 
+ void VIDSoftVdp1WriteFrameBuffer(u32 type, u32 addr, u32 val)
+ {
+-   VidsoftWaitForVdp1Thread();
++   VidsoftNeedFrameBuffer(vdp1backframebuffer);
+ 
+    switch (type)
+    {
+@@ -3781,8 +3971,8 @@
+    if (Vdp2Regs->CCCTL & 0x100) titanblendmode = TITAN_BLEND_ADD;
+    else if (Vdp2Regs->CCCTL & 0x200) titanblendmode = TITAN_BLEND_BOTTOM;
+ 
+-   // The previous frame may not have been collected (frame skip, reset)
+-   WorkersWait(vdp2_workers);
++   // The previous frame may not have been collected (reset)
++   VidsoftWaitForPicture();
+    TitanSetBlendingMode(titanblendmode);
+ 
+    //dracula x bad cycle setting
+@@ -3803,7 +3993,12 @@
+ 
+ void VIDSoftVdp2DrawStart(void)
+ {
+-   VidsoftFieldStart();
++   fields++;
++   if (Vdp2Regs->TVMD & 0x8000)
++      display_mode = Vdp2Regs->TVMD;
++   // A field without a picture of its own, while the one before is still being made
++   if (!frame_open)
++      VidsoftFieldStart();
+    VIDSoftVdp1SwapFrameBuffer();
+ }
+ 
+@@ -4159,9 +4354,28 @@
+    }
+ }
+ 
++void VIDSoftSetBehind(int b)
++{
++   emulation_behind = b;
++}
++
++/* At the start of a field: shows the picture of the field before, if it is still to be shown.
++ * 1: it is not ready and there is no time to wait, this field has no picture of its own. */
++int VIDSoftPictureIsLate(void)
++{
++   if (frame_open)
++      VIDSoftVdp2DrawEnd();
++   return frame_open;
++}
++
+ void VIDSoftVdp2DrawEnd(void)
+ {
+-   WorkersWait(vdp2_workers);
++   if (!frame_open)
++      return;
++   if (emulation_behind && !WorkersDone(vdp2_workers))
++      return;
++   VidsoftWaitForPicture();
++   frame_open = 0;
+ 
+    if (OSDUseBuffer())
+       OSDDisplayMessages(dispbuffer, vdp2width, vdp2height);
+@@ -4249,7 +4463,7 @@
+    {
+       memcpy(vdp2_copy.lines, Vdp2Lines, sizeof(Vdp2) * 270);
+       memcpy(&vdp2_copy.regs, Vdp2Regs, sizeof(Vdp2));
+-      CopyWrittenPages(vdp2_copy.ram, Vdp2Ram, Vdp2RamDirty);
++      CopyWrittenPages(vdp2_copy.ram, Vdp2Ram, Vdp2RamDirty, 1);
+       memcpy(vdp2_copy.color_ram, Vdp2ColorRam, 0x1000);
+       memcpy(vdp2_copy.cell_scroll_data, cell_scroll_data, sizeof(struct CellScrollData) * 270);
+       frame.lines = vdp2_copy.lines;
+@@ -4269,6 +4483,9 @@
+    frame.color_mode = Vdp2Internal.ColorMode;
+    frame.vdp1_regs = *Vdp1Regs;
+    frame.vdp1_front = vdp1frontframebuffer;
++   frame.odd = vdp2_is_odd_frame;
++   frame.alone = vdp2_interlace && fields != picture_field + 1;
++   picture_field = fields;
+    frame.vdp1width = vdp1width;
+    frame.vdp1height = vdp1height;
+    frame.vdp1pixelsize = vdp1pixelsize;
+@@ -4278,11 +4495,32 @@
+ //starts the jobs: the layers, then the mix of them. VIDSoftVdp2DrawEnd waits
+ static void VidsoftStartFrame(void)
+ {
+-   int i;
++   int i, list = -1;
+ 
+-   WorkersAdd(vdp2_workers, VidsoftLayerJob, TITAN_SPRITE);
++   frame_open = 1;
++   if (frame.draw[TITAN_SPRITE])
++   {
++      for (i = 0; i < VDP1_LISTS; i++)
++         if (vdp1_list[i].state == LIST_THREAD && vdp1_list[i].target == frame.vdp1_front)
++            VidsoftWaitForVdp1Thread();
++      list = VidsoftWaitingList(frame.vdp1_front);
++   }
++   if (list >= 0)
++   {
++      // Nothing drew the framebuffer yet: it is the picture's first job
++      vdp1_list[list].state = LIST_PICTURE;
++      WorkersAdd(vdp2_workers, VidsoftVdp1Job, list);
++      if (LayersUseSpriteWindow(frame.regs))
++         WorkersBarrier(vdp2_workers);
++   }
++   else
++      WorkersAdd(vdp2_workers, VidsoftLayerJob, TITAN_SPRITE);
+    if (LayersUseSpriteWindow(frame.regs))
++   {
++      if (list >= 0)
++         WorkersAdd(vdp2_workers, VidsoftLayerJob, TITAN_SPRITE);
+       WorkersBarrier(vdp2_workers);
++   }
+    WorkersAdd(vdp2_workers, VidsoftLayerJob, TITAN_RBG0);
+    WorkersAdd(vdp2_workers, VidsoftLayerJob, TITAN_NBG0);
+    WorkersAdd(vdp2_workers, VidsoftLayerJob, TITAN_NBG1);
+@@ -4290,6 +4528,11 @@
+    WorkersAdd(vdp2_workers, VidsoftLayerJob, TITAN_NBG3);
+    WorkersAdd(vdp2_workers, VidsoftBackJob, 0);
+    WorkersBarrier(vdp2_workers);
++   if (list >= 0 && !LayersUseSpriteWindow(frame.regs))
++   {
++      WorkersAdd(vdp2_workers, VidsoftLayerJob, TITAN_SPRITE);
++      WorkersBarrier(vdp2_workers);
++   }
+    for (i = 0; i < vdp2height; i += STRIP_LINES)
+       WorkersAdd(vdp2_workers, VidsoftStripJob, i);
+ }
+@@ -4316,7 +4559,7 @@
+ // saved, not the picture
+ void VIDSoftSaveState(void ** stream)
+ {
+-   VidsoftWaitForVdp1Thread();
++   VidsoftNeedFrameBuffers();
+    MemStateWrite(vdp1frontframebuffer, 0x40000, 1, stream);
+    MemStateWrite(vdp1backframebuffer, 0x40000, 1, stream);
+    MemStateWrite(&vdp1width, sizeof(vdp1width), 1, stream);
+@@ -4331,7 +4574,8 @@
+ void VIDSoftLoadState(const void * stream)
+ {
+    VidsoftWaitForVdp1Thread();
+-   WorkersWait(vdp2_workers);
++   VidsoftWaitForPicture();
++   VidsoftListsEnded(LIST_WAITS);
+    MemStateRead(vdp1frontframebuffer, 0x40000, 1, stream);
+    MemStateRead(vdp1backframebuffer, 0x40000, 1, stream);
+    MemStateRead(&vdp1width, sizeof(vdp1width), 1, stream);
+@@ -4380,6 +4624,7 @@
+ 
+ void VIDSoftVdp2SetResolution(u16 TVMD)
+ {
++   display_mode = TVMD;
+    // This needs some work
+ 
+    // Horizontal Resolution
+@@ -4459,7 +4704,6 @@
+    if (((Vdp1Regs->FBCR & 2) == 0) || Vdp1External.manualchange)
+    {
+ 		u8 *temp;
+-      VidsoftWaitForVdp1Thread();
+ 
+       temp = vdp1frontframebuffer;
+       vdp1frontframebuffer = vdp1backframebuffer;
+@@ -4538,6 +4782,7 @@
+ 
+ void VIDSoftVdp2DispOff(void)
+ {
++   VIDSoftVdp2SetResolution(display_mode);
+    VidsoftTakeFrame();
+    memset(frame.draw, 0, sizeof(frame.draw));
+    VidsoftStartFrame();
+diff --git a/yabause/src/vidsoft.h b/yabause/src/vidsoft.h
+--- a/yabause/src/vidsoft.h
++++ b/yabause/src/vidsoft.h
+@@ -37,8 +37,8 @@
+ void VIDSoftSetNumLayerThreads(int num);
+ 
+ void VIDSoftSetVdp1ThreadEnable(int b);
+-
+-void VidsoftWaitForVdp1Thread(void);
++void VIDSoftSetBehind(int b);
++int VIDSoftPictureIsLate(void);
+ 
+ void VIDSoftSaveState(void ** stream);
+ 
+diff --git a/yabause/src/workers.c b/yabause/src/workers.c
+--- a/yabause/src/workers.c
++++ b/yabause/src/workers.c
+@@ -165,6 +165,18 @@
+       w->barrier = w->added;
+ }
+ 
++int WorkersDone(workers_t *w)
++{
++   int done;
++
++   if (w == NULL)
++      return 1;
++   slock_lock(w->lock);
++   done = w->ended == w->added;
++   slock_unlock(w->lock);
++   return done;
++}
++
+ void WorkersWait(workers_t *w)
+ {
+    if (w == NULL)
+@@ -191,6 +203,7 @@
+ void WorkersFree(workers_t *w) { (void)w; }
+ void WorkersAdd(workers_t *w, void (*job)(int), int arg) { (void)w; job(arg); }
+ void WorkersBarrier(workers_t *w) { (void)w; }
++int WorkersDone(workers_t *w) { (void)w; return 1; }
+ void WorkersWait(workers_t *w) { (void)w; }
+ 
+ #endif
+diff --git a/yabause/src/workers.h b/yabause/src/workers.h
+--- a/yabause/src/workers.h
++++ b/yabause/src/workers.h
+@@ -39,6 +39,9 @@
+ /* Returns when every job ended; the caller runs jobs too while it waits. */
+ void WorkersWait(workers_t *w);
+ 
++/* Whether every job ended. */
++int WorkersDone(workers_t *w);
++
+ /* The name the current thread shows in the system's tools. */
+ void WorkersNameThread(const char *name);
+ 

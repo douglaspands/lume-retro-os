@@ -1,0 +1,37 @@
+Lume: the picture is smoothed when it is scaled to the screen (picture-smoothing D7).
+
+The other consoles of the system smooth the picture by default and this program does not pass
+through RetroArch, which does it for them. The filter it has was off, and turning it on also
+smoothed the copy of the VDP1's framebuffer that a game reads back. It now acts only on the copy to
+the screen. "filter" in the config of the program changes it: 0 is none.
+
+diff --git a/yabause/src/retro_arena/main.cpp b/yabause/src/retro_arena/main.cpp
+--- a/yabause/src/retro_arena/main.cpp
++++ b/yabause/src/retro_arena/main.cpp
+@@ -344,7 +344,8 @@
+   yinit.frameskip = g_frame_skip;
+   yinit.usethreads = 0;
+   yinit.skip_load = 0;    
+-  yinit.video_filter_type = 0;
++  /* 0 none, 3 smooth (AA_BILNEAR_FILTER); "filter" in the config changes it. */
++  yinit.video_filter_type = pre.getInt("filter", 3);
+ #if defined(__JETSON__)    
+   yinit.polygon_generation_mode = GPU_TESSERATION;
+ #else
+diff --git a/yabause/src/yglshaderes.c b/yabause/src/yglshaderes.c
+--- a/yabause/src/yglshaderes.c
++++ b/yabause/src/yglshaderes.c
+@@ -4574,9 +4574,12 @@
+ 
+   glActiveTexture(GL_TEXTURE0);
+   glBindTexture(GL_TEXTURE_2D, srcTexture);
+-  if (_Ygl->aamode == AA_BILNEAR_FILTER) {
++  /* Only the copy to the screen: this one also takes the VDP1's framebuffer to the size the game reads. */
++  if (_Ygl->aamode == AA_BILNEAR_FILTER && targetFbo == _Ygl->default_fbo) {
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+   }
+   else{
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
