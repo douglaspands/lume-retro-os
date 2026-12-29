@@ -9,6 +9,16 @@ if [ "$2" = "$LUME_RUN/card" ]; then
 	exit 0
 fi
 
+# not_saved <what sync said>: a write of card 2 was lost. The game saw its file in memory and takes it
+# for saved, so this is the first to know. slot2 looks at the card, and tells the player when the card
+# is good after all: `unsaved` says why, a card that fails above one that is full.
+not_saved() {
+	local why=io dir=$LUME_RUN/card-slot2
+	case "$1" in *"No space left"*) why=full ;; esac
+	[ "$why" = full ] && [ -e "$dir/unsaved" ] || echo "$why" > "$dir/unsaved"
+	[ -p "$LUME_RUN/card/cmd" ] && { echo check-card2 >&4; } 4<> "$LUME_RUN/card/cmd"
+}
+
 # Card 2 may hang, and inotifyd waits for this handler: its sync runs apart, so the saves of card 1
 # never wait for it. One runs and one waits, at most: the one that waits has not synced yet, and it
 # syncs the whole card, so a file written meanwhile is in it.
@@ -24,7 +34,8 @@ sync_card2() {
 		exec 9>>"$LUME_RUN/savesync.card2$id"
 		flock -x 9
 		exec 8>&-
-		"$SYNC" -f "$STORAGE2"   # the file itself may be gone by now
+		# the file itself may be gone by now
+		said=$("$SYNC" -f "$STORAGE2" 2>&1) || not_saved "$said"
 		echo "$(date +%s) $1" >> "$LUME_RUN/savesync.log"
 	) < /dev/null > /dev/null 2>&1 &
 }
@@ -32,10 +43,11 @@ sync_card2() {
 note_new_dir "$1" "$2" "$3"
 case "$1" in
 w|y)
-	[ -f "$2/$3" ] || exit 0
 	case "$2/" in
+	# (a card that fails may not even say that the file is there)
 	"$STORAGE2"/*) sync_card2 "$2/$3" ;;
 	*)
+		[ -f "$2/$3" ] || exit 0
 		"$SYNC" -f "$2/$3"
 		echo "$(date +%s) $2/$3" >> "$LUME_RUN/savesync.log"
 		;;

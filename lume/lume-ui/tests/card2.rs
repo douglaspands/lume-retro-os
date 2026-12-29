@@ -528,7 +528,10 @@ fn the_launcher_says_why_a_game_of_card_2_was_closed_or_not_opened() {
             ("card2_not_saved", "s2_lostSave", READY),
             // the check after the game was faster than the launcher
             ("card2_closed", "s2_lostSave", "slot2 refused read"),
+            ("card2_closed", "s2_doubtSave", &format!("{READY}\nslot2-unsaved 100 io")),
+            ("card2_closed", "s2_fullSave", &format!("{READY}\nslot2-unsaved 100 full")),
         ] {
+            let _ = fs::remove_file(c.dir.join("run/card2-told"));
             // the notice is read as the launcher starts, in the language of its settings
             let before = c.after(lang, &["slot2 mounting", READY]);
             before.settings.save(&c.dir.join("storage/system/lume/settings.toml")).unwrap();
@@ -562,6 +565,26 @@ fn after_a_game(c: &Cards, word: &str) -> App<FakeSystem> {
     let mut a = c.app("en");
     c.says(&mut a, READY);
     a
+}
+
+/// A save that did not reach a card that answers: told once, by the game that was open or here.
+#[test]
+fn a_save_that_did_not_reach_the_card_is_said_once() {
+    let c = Cards::new("doubt-save");
+    let lost = |at: u32| format!("{READY}\nslot2-unsaved {at} io");
+    let mut a = after_a_game(&c, "card2_closed");
+    c.says(&mut a, &lost(100));
+    assert!(shown(&mut a, "s2_doubtSave"), "{}", all(&draw(&mut a)));
+    // the launcher opens again, after another game, with the same word still in the state
+    let mut a = after_a_game(&c, "card2_closed");
+    c.says(&mut a, &lost(100));
+    assert!(!any_notice(&mut a), "{}", all(&draw(&mut a)));
+    // told over the game, by lume-run
+    fs::write(c.dir.join("run/card2-told"), "250 io\n").unwrap();
+    c.says(&mut a, &lost(250));
+    assert!(!any_notice(&mut a), "{}", all(&draw(&mut a)));
+    c.says(&mut a, &lost(300));
+    assert!(shown(&mut a, "s2_doubtSave"));
 }
 
 /// Step 12 of 6.8: only a card that failed takes the last save with it.

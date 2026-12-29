@@ -1507,6 +1507,8 @@ quando o cartão 2 é lido.
 - **Último save em risco:** `card2_not_saved` (a gravação final deu erro) avisa na hora que o último save pode não ter sido
   gravado. `card2_closed`, deixado por todo jogo do cartão 2 que fecha, não mostra nada: só se o cartão virar `refused read`
   no minuto seguinte sai o mesmo aviso. Um jogo que caiu com o cartão bom não avisa.
+  `slot2-unsaved` novo, que o `lume-run` ainda não disse sobre o jogo: o último save pode não ter sido gravado, e o jogador grava
+  de novo (`s2_doubtSave`); com `full`, o cartão está cheio (`s2_fullSave`).
 - **Exame:** abrir o item Cartão com `slot2 ready` pede `check-card2`, no máximo uma vez por minuto
   ([`SERVICOS.md`](SERVICOS.md), 9.1).
 - **Cartão que volta sozinho** (`gone`, `mounting`, `ready`, como depois de um sono em que outro aparelho gravou nele):

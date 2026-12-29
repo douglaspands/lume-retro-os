@@ -35,6 +35,9 @@ pub enum Text {
     NothingToLoad,
     CouldNotSave,
     CardError,
+    /// a save of card 2 that the game took for written, and was not (second-card D11)
+    SaveDoubt,
+    SaveAgain,
     /// a match with another console (lume-link D8, prototype `lkLost`, `lkEnded`, `lkNoLoad`):
     /// the other console (its model, in `app`) went away, the line under it, it ended the
     /// game, and an action that does not count in a match (its name on the second line)
@@ -173,6 +176,8 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             NothingToLoad => "Nada para carregar",
             CouldNotSave => "Não foi possível gravar",
             CardError => "erro no cartão",
+            SaveDoubt => "O save pode não ter sido gravado",
+            SaveAgain => "Grave de novo",
             LinkLost => return format!("O {app} desconectou"),
             LinkGoesOn => "O jogo continua só aqui",
             LinkEnded => return format!("O {app} saiu do jogo"),
@@ -267,6 +272,8 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             NothingToLoad => "Nada que cargar",
             CouldNotSave => "No se pudo guardar",
             CardError => "error en la tarjeta",
+            SaveDoubt => "Quizás no se guardó la partida",
+            SaveAgain => "Guárdela de nuevo",
             LinkLost => return format!("La {app} se desconectó"),
             LinkGoesOn => "El juego sigue aquí",
             LinkEnded => return format!("La {app} salió del juego"),
@@ -361,6 +368,8 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             NothingToLoad => "Nothing to load",
             CouldNotSave => "Could not save",
             CardError => "card error",
+            SaveDoubt => "The save may not be on the card",
+            SaveAgain => "Save again",
             LinkLost => return format!("The {app} disconnected"),
             LinkGoesOn => "The game goes on here",
             LinkEnded => return format!("The {app} left the game"),
@@ -448,7 +457,7 @@ mod tests {
         use Text::*;
         let all = [BackToGame, Reset, AppMenu, EndGame, ForceClose, ConfirmReset, ConfirmEnd, No, Yes,
                    NotResponding, SaveState, LoadState, Screenshot, StatusBar, HintSelect, HintBack, Slot,
-                   ChangeSlot, Empty, StateSaved, StateLoaded, NothingToLoad, CouldNotSave, CardError,
+                   ChangeSlot, Empty, StateSaved, StateLoaded, NothingToLoad, CouldNotSave, CardError, SaveDoubt, SaveAgain,
                    LinkLost, LinkGoesOn, LinkEnded, NotInMatch, NoMenuInMatch, EndsWithStart, LinkLinked, LinkCableOn, LinkLinking, LinkReopens,
                    CallOther, FindOther, Cancel, Ok, CallAgain, CallWaitT, CallWaitX, CallRefusedT, CallRefusedX,
                    CallBusyT, CallBusyX, CallNoModeT, CallNoModeX, CallBiosT, CallBiosX, CallOptionsT, CallOptionsX, CardFullT, CardFullX, CopyFailT, CopyFailX,

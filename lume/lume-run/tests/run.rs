@@ -1460,6 +1460,12 @@ fn a_state_that_fails_on_card_2_is_told_and_has_the_card_checked() {
         got = asked();
     }
     assert_eq!(got, "check-card2\n");
+    // savesync saw a write fail, and the card answers: the game stays, and each failure is told once
+    slot2(&e, "slot2 ready\nslot2-unsaved 100 io");
+    assert_eq!(wait_notes(&e, 2)[1], "note fail 5000 The save may not be on the card|Save again|");
+    slot2(&e, "slot2 ready\nslot2-unsaved 100 io\ntrim running");
+    slot2(&e, "slot2 ready\nslot2-unsaved 250 full");
+    assert_eq!(wait_notes(&e, 3)[2..], ["note fail 5000 Card full|The save may not be on the card|"]);
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
 }

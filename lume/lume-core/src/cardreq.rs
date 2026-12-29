@@ -381,6 +381,42 @@ pub struct Card2 {
     pub size: Option<u64>,
     /// `slot2-id <id> <count>`: which card and which mount, only when ready
     pub mark: Option<Mark>,
+    /// `slot2-unsaved`: the last save or state that did not reach the card, only when ready
+    pub unsaved: Option<Unsaved>,
+}
+
+/// A save or a state of a game that did not reach card 2, though the card answers: the key
+/// `slot2-unsaved <uptime> io|full`. The player is told to save again, once for each value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unsaved {
+    /// the card had no room; else it failed for a moment
+    pub full: bool,
+    value: String,
+}
+
+impl Unsaved {
+    pub fn parse(value: &str) -> Option<Unsaved> {
+        let (at, why) = value.split_once(' ')?;
+        at.parse::<u64>().ok()?;
+        let full = match why {
+            "io" => false,
+            "full" => true,
+            _ => return None,
+        };
+        Some(Unsaved { full, value: value.into() })
+    }
+
+    /// True once for each failure, for whoever shows it first: the game that is open or the launcher.
+    pub fn take(&self, runtime: &Path) -> bool {
+        let told = crate::paths::CARD2_TOLD.under(runtime);
+        if fs::read_to_string(&told).is_ok_and(|t| t.trim_end() == self.value) {
+            return false;
+        }
+        if let Err(e) = crate::atomic::replace(&told, format!("{}\n", self.value).as_bytes()) {
+            crate::log::line("lume", &format!("slot2-unsaved told and not kept: {e}"));
+        }
+        true
+    }
 }
 
 impl Card2 {
@@ -393,6 +429,7 @@ impl Card2 {
             fs: state.get(KEY_SLOT2_FS).and_then(Fs::parse),
             size: state.get(KEY_SLOT2_SIZE).and_then(|b| b.parse().ok()).filter(|b| *b > 0),
             mark: state.get(KEY_SLOT2_ID).filter(|_| slot == Slot2::Ready).and_then(Mark::parse_pair),
+            unsaved: state.get(KEY_SLOT2_UNSAVED).filter(|_| slot == Slot2::Ready).and_then(Unsaved::parse),
         })
     }
 }
@@ -528,6 +565,7 @@ pub const KEY_SLOT2_FS: &str = "slot2-fs";
 pub const KEY_SLOT2_ID: &str = "slot2-id";
 pub const KEY_SLOT2_SIZE: &str = "slot2-size";
 pub const KEY_SLOT2_REPAIR: &str = "slot2-repair";
+pub const KEY_SLOT2_UNSAVED: &str = "slot2-unsaved";
 
 /// Sends `verb` to the service in the folder `dir`, without waiting. Errors, as the contract
 /// says them: no service is `NotFound`, a full FIFO `WouldBlock`.
@@ -825,7 +863,7 @@ state_publish "$2/state" 1 "$2/parts" 1"#;
         assert_eq!(fs::read_to_string(d.join("state")).unwrap(), SAMPLE_CARD2);
 
         let c = read_card2(&d).unwrap();
-        assert_eq!(c, Card2 { slot: Slot2::Ready, fs: Some(Fs::Exfat), size: Some(63864569856), mark: Mark::new("3f9c0a17be52d846", 42) });
+        assert_eq!(c, Card2 { slot: Slot2::Ready, fs: Some(Fs::Exfat), size: Some(63864569856), mark: Mark::new("3f9c0a17be52d846", 42), unsaved: None });
         assert_eq!(read_status(&d, Verb::EjectCard2).unwrap().reason(), Some(Reason::Game));
         assert_eq!((read_status(&d, Verb::FormatCard2), read_status(&d, Verb::MountCard2)), (None, None));
         // the readers of today see what they saw
@@ -839,7 +877,19 @@ state_publish "$2/state" 1 "$2/parts" 1"#;
         assert_eq!(read_card2(&d), None);
         // the id counts only while the card is ready; a bad detail does not hide the state
         fs::write(d.join("state"), "version 1\nslot2 safe\nslot2-fs ntfs\nslot2-id 3f9c0a17be52d846 42\nslot2-size x\npid 1\n").unwrap();
-        assert_eq!(read_card2(&d), Some(Card2 { slot: Slot2::Safe, fs: None, size: None, mark: None }));
+        assert_eq!(read_card2(&d), Some(Card2 { slot: Slot2::Safe, fs: None, size: None, mark: None, unsaved: None }));
+        // a save that did not reach the card: only of a card in use, told once for each failure
+        let unsaved = |slot: &str, value: &str| {
+            fs::write(d.join("state"), format!("version 1\nslot2 {slot}\nslot2-unsaved {value}\npid {}\n", std::process::id())).unwrap();
+            read_card2(&d).unwrap().unsaved
+        };
+        for bad in ["io", "x io", "100 other", "100"] {
+            assert_eq!(unsaved("ready", bad), None, "{bad}");
+        }
+        assert_eq!(unsaved("ejecting", "100 io"), None);
+        let (a, b) = (unsaved("ready", "100 io").unwrap(), unsaved("ready", "250 full").unwrap());
+        assert_eq!((a.full, b.full), (false, true));
+        assert_eq!([a.take(&d), a.take(&d), b.take(&d), b.take(&d)], [true, false, true, false]);
         // a service that died with the card in use: not to be used
         fs::write(d.join("state"), "version 1\nslot2 ready\npid 4194304\n").unwrap();
         assert_eq!(read_card2(&d), None);

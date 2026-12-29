@@ -7,7 +7,7 @@
 #   slot2 eject-card2  safe removal: `safe` only after an umount that worked and a flushed device
 #   slot2 mount-card2  uses again the card that is in the slot
 #   slot2 check-card2  does the card in use still take data and give them back? (after each game of it, after
-#                      a state that failed, when the Card panel opens)
+#                      a state that failed or a sync of savesync, when the Card panel opens)
 #   slot2 build-card2  "Install on card 2": releases the card, runs card2, mounts the new ROMS
 #   slot2 stop         the console ends: card 2 unmounted before card 1 (a service that stops alone
 #                      leaves the card as it is)
@@ -98,7 +98,7 @@ result() {  # <key> <value>
 # leave <value>: slot2 leaves `ready` first, then what describes the card in use
 leave() {
 	slot "$1"
-	drop slot2-id slot2-repair
+	drop slot2-id slot2-repair slot2-unsaved
 	publish
 }
 # index <scan|stop>: a scan that does not stop is no failure here: the umount decides
@@ -418,8 +418,8 @@ _mark() { mark && echo "$MARK" > "$S2_WORK/mark"; }
 # use_card: the card in the slot, from `mounting` to `ready` or `refused`
 use_card() {
 	slot mounting
-	drop slot2-id slot2-fs slot2-size slot2-repair check-card2
-	rm -f "$S2_WORK/id" "$S2_WORK/safe"
+	drop slot2-id slot2-fs slot2-size slot2-repair slot2-unsaved check-card2
+	rm -f "$S2_WORK/id" "$S2_WORK/safe" "$S2_WORK/unsaved"
 	S2_WHY= S2_TEXT= KEY=
 	if prepare; then
 		echo "$KEY" > "$S2_WORK/seen"
@@ -669,6 +669,18 @@ exam() {
 	return 1
 }
 
+# tell_unsaved: the card answers, but a save or a state did not reach it (savesync-event): the player is
+# told to save again. The time makes each failure a value of its own, told once (cardreq.rs)
+tell_unsaved() {
+	local why=
+	{ read -r why < "$S2_WORK/unsaved"; } 2>/dev/null
+	rm -f "$S2_WORK/unsaved"
+	case "$why" in io | full) ;; *) return 0 ;; esac
+	uptime_cs
+	ev FAIL "a save or a state did not reach the card ($why), and the card answers"
+	result slot2-unsaved "$LUME_UP $why"
+}
+
 # do_check: a card that fails twice is let go as one that fails in use. Only the second counts: a game
 # may be open, and ending it for a failure of a moment would lose more than the failure
 do_check() {
@@ -680,6 +692,7 @@ do_check() {
 	PART=$S2_DEVDIR/${M_DEV##*/}
 	if exam; then
 		[ ! -e "$CARD_PARTS/check-card2" ] || { drop check-card2; publish; }
+		tell_unsaved
 		return 0
 	fi
 	if s2_same "$key"; then
@@ -693,6 +706,7 @@ do_check() {
 			drop check-card2
 			publish
 			ev OK "check: the card answers again"
+			tell_unsaved
 			return 0
 		fi
 	fi
