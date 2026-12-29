@@ -93,6 +93,10 @@ O guardrail (`scripts/guardrail.py`, regras em `policy.toml`) aplica as decisõe
 - **Continua só com o usuário:** `git push` e qualquer publicação; apagar ou formatar dado dele (saves, jogos,
   cartões); kernel ou bootloader que possa impedir o console de ligar; diminuir uma proteção; gasto de dinheiro; e
   mudar uma decisão que ele já tomou. Exceção de tuning para um jogo só: a coordenadora pode recusar, não aprovar.
+- **Overclock e modos de energia são dela** (usuário, 2026-12-29: "sobre overclock ou sem overclock, ou qualquer outro
+  modo, quero que você como coordenadora decida qual é a melhor configuração para o aparelho"): escolhe o padrão por
+  console e por sistema, também onde o usuário já tinha decidido, pela medida de segundos lentos, falhas de som, calor
+  e bateria. Só com os pontos de clock da fábrica e sem mexer nas proteções de calor e de bateria.
 - **Não muda permissão de ferramenta:** o guardrail, o modo automático e um pedido de permissão na tela de uma sessão
   valem como antes. A coordenadora não libera o que eles recusaram.
 
