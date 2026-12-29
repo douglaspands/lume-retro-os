@@ -507,7 +507,7 @@ O usuário não quer que se use o RetroArch pelo menu dele. Ele aprovou o visual
 
 - [x] 28.1 O launcher não entrega o `app_menu` do RetroArch sem o Menu completo: somem o item do menu do Lume, a dica e o Fn+B. Uma lista de discos (`.m3u`) o mantém. Textos nas três línguas, guias e wiki. Verificação: teste do arquivo de abertura e testes de tela
 - [ ] 28.2 Trocar o disco pelo menu do Lume (item só nos jogos de vários discos), para a exceção do `.m3u` acabar. Depende da aprovação do usuário para o item novo no menu
-- [ ] 28.3 Prova nos dois consoles: Fn+B não faz nada num jogo comum, o item não aparece, e volta com o Menu completo ligado; o PSP e o Saturn do R36S mantêm o menu deles
+- [ ] 28.3 Prova nos dois consoles: Fn+B não faz nada num jogo comum, o item não aparece, e volta com o Menu completo ligado; o PSP e o Saturn do R36S mantêm o menu deles. **Parcial (2026-12-28, imagem `20261228-223325`):** `tests/device/hidden_menu_check.py` passa no R36S (8 de 8): Fn+B não abre nada, um toque no Fn abre o menu do Lume, o cartão em uso recebe o rgui uma vez e os saves voltam. No GA36 falta só repetir a linha do menu do Lume. Faltam também o Menu completo ligado e os menus do PSP e do Saturn
 - [ ] 28.4 Levar a mudança às specs (`frontend-session`: menu padrão Ozone; `game-actions`: menu da aplicação pelo Fn+B)
 
 ## 4. Build e provas nos consoles
