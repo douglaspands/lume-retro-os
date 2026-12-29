@@ -146,10 +146,10 @@ O usuário quer boa velocidade nos jogos de arcade que só rodam no `fbneo`. Os 
   - Para desligar sem recompilar: opção `Skip Wait Loop` do core. O nome é novo porque o RetroArch pode ter guardado "Off" no antigo.
   - Netplay não testado; os dois consoles precisam da mesma imagem.
   - GA36, no RetroArch, com a chave pela opção do core (2026-12-29): de 79% para 98,7% da taxa da tela, CPU de 116% para 77% (`docs/tuning/ga36.md`). O som melhora e ainda falha (de 40 para 33 e 34 segundos em 40). A falha também aparece num jogo de outra placa, sem a chave; a coordenadora decidiu que o patch não espera por ela.
-  - Taxa da tela do GA36 corrigida para 55,13 Hz e jogo seguindo a tela só até 0,5% de diferença: de 30 a 35 para 5 e 6 segundos com falha em 40. **Aberto:** chegar a 0 a 2 (tempo de cada quadro nas rajadas) e o jogo de 55 Hz com as duas mudanças juntas.
+  - Taxa da tela do GA36 corrigida para 55,13 Hz e jogo seguindo a tela só até 0,5% de diferença: de 30 a 35 para 5 e 6 segundos com falha em 40. As falhas que sobram são trechos de 1 s em que o jogo gasta o tempo todo do quadro só no core. **Aberto:** chegar a 0 a 2, com mais velocidade nesses trechos.
   - O `.info` do core com patch tem versão própria (`v1.0.0.03-lume1`), para uma partida não juntar imagens diferentes.
   - Binário da receita (armv7, 2026-12-29, no PC, duas partidas de 4000 quadros com botões): a guarda aceita o laço do jogo provado, sem nenhuma recusa no log. Contra o core da imagem com a chave na mesma posição, as imagens distintas são as mesmas; 0 a 2 quadros por partida saem em outro momento. Tempo por quadro com a chave: de 15,4 e 16,2 para 8,1 ms.
   - R36S, binário da receita (2026-12-29): só o core, de 15,8 e 16,0 para 7,8 ms por quadro, sem recusa da guarda; no RetroArch, uma rodada de 40 s sem falha de som (`docs/tuning/r36s.md`).
-  - Falta: a prova do binário no GA36.
+  - GA36, binário da receita (2026-12-29): só o core, de 20,1 e 20,3 para 10,5 ms por quadro, sem recusa da guarda; no RetroArch, 57,3 de 57,44 quadros/s e 6 segundos com falha em 40.
 - [ ] 8.5 Core por placa: tabela com velocidade, imagem, som, botões, saves e states de cada core que abre o jogo. Verificação: a escolha do usuário registrada, com o aviso de que os states de um core não abrem no outro.
 - [ ] 8.6 Merge, build e prova nos dois consoles.
