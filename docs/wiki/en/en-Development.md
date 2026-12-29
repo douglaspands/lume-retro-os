@@ -90,6 +90,7 @@ Run with `uv run lume <command>` (or `.venv/bin/lume`). Each has `--help`.
 | `lume eject <disk>` | flushes, unmounts and powers off the card safely |
 | `lume vm` | runs the vm image in QEMU/KVM; `--headless`, `--gamepad`, `--share`, `--roms`, `--ssh` |
 | `lume discs chd` | converts disc images (ISO, CSO, CUE/BIN, GDI) to CHD with zstd, checking each one |
+| `lume profile-check` | lists the functions that lost their recorded profile (PGO) in a build, from a package or from `--log FILE` |
 
 ### Console tools over the cable (`lume dev`)
 
