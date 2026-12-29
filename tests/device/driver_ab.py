@@ -153,6 +153,25 @@ class DriverBench(PictureCheck):
         self.until(lambda: temp() <= target, limit)
         print(f"   starts at {temp():.0f} C", flush=True)
 
+    def irqs(self) -> dict[str, tuple[str, str]]:
+        """number -> (line of /proc/interrupts, CPUs) of the interrupts that can move."""
+        text = self.sh("while read n rest ; do case $n in [0-9]*:) n=${n%:} ; "
+                       "echo \"$n|$(cat /proc/irq/$n/smp_affinity_list)|$rest\" ;; esac ; done < /proc/interrupts")
+        return {n: (line, cpus) for n, cpus, line in (x.split("|", 2) for x in text.splitlines() if x.count("|") >= 2)}
+
+    def route(self, before: dict[str, tuple[str, str]], rules: list[str]) -> None:
+        """Each interrupt back to its first CPUs, but the ones a rule names."""
+        moved = []
+        for n, (line, cpus) in before.items():
+            for rule in rules:
+                text, _, wanted = rule.rpartition("@")
+                if text in line:
+                    cpus = wanted
+                    moved.append(n)
+            self.sh(f"echo {cpus} > /proc/irq/{n}/smp_affinity_list 2>/dev/null || true")
+        if rules:
+            print(f"   interrupts moved: {', '.join(moved) or 'none'}", flush=True)
+
     def sched(self, values: dict[str, str]) -> None:
         for key, value in values.items():
             self.sh(f"echo {int(value)} > {SCHED}/{key}")
@@ -180,12 +199,14 @@ class DriverBench(PictureCheck):
         return int(found[0])
 
     def one(self, system: str, position: int, f1: int, f2: int, timeout: int, report: bool,
-            menu: str = "", profile: Path | None = None) -> None:
+            menu: str = "", profile: Path | None = None, pin: str = "") -> None:
         self.log.mark_log()
         self.driver.open(system, position)
         if not self.until(self.running, 60):
             raise RuntimeError("the game did not open")
         pid = self.pid()
+        if pin:
+            self.sh(f"{WORK}/pin {pid} {pin}")
         if report:
             text = self.sh(f"{WORK}/framecost {pid} {f1} {f1 + 1} {timeout} >/dev/null ; wc -l < {WORK}/report ; "
                            f"{WORK}/framecost {pid} {f1} {f2} {timeout} | grep ^FRAMES ; wc -l < {WORK}/report")
@@ -259,6 +280,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--shots", type=Path)
     ap.add_argument("--set", action="append", default=[], metavar="NAME:KEY=VALUE")
     ap.add_argument("--preload", action="append", default=[], metavar="NAME=FILE", help="a library loaded first")
+    ap.add_argument("--pin", action="append", default=[], metavar="NAME:HEXMASK", help="CPUs of the emulation thread")
+    ap.add_argument("--irq", action="append", default=[], metavar="NAME:TEXT@CPUS",
+                    help="CPUs of the interrupts with TEXT in their line during the run; back at the end")
     ap.add_argument("--sched", action="append", default=[], metavar="NAME:KEY=VALUE",
                     help="a number of /sys/kernel/debug/sched during the run; the old one comes back at the end")
     ap.add_argument("--cool", type=float, default=58.0)
@@ -293,12 +317,14 @@ def main(argv: list[str] | None = None) -> int:
     if left:
         raise SystemExit(f"{args.console}: another run left files: use --recover first")
     preloads = dict(x.split("=", 1) for x in args.preload)
+    pins = dict(x.split(":", 1) for x in args.pin)
+    irqs = c.irqs() if args.irq else {}
     sched = {k: c.sh(f"cat {SCHED}/{k}").strip()
              for k in sorted({s.split(":", 1)[1].split("=", 1)[0] for s in args.sched})}
     try:
         # the emulator runs as another user and writes here
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states ; chmod 777 {WORK} {WORK}/saves {WORK}/states")
-        for tool in ("framecost", "drmwait", *(["menuflip"] if args.menu else [])):
+        for tool in ("framecost", "drmwait", *(["menuflip"] if args.menu else []), *(["pin"] if args.pin else [])):
             c.send((args.tools / tool).read_bytes(), f"{WORK}/{tool}", "755")
         c.sh(f"mkdir -p {WORK}/bin-image ; cp {RETROARCH} {WORK}/bin-image/retroarch")
         for name, path in libs.items():
@@ -327,12 +353,15 @@ def main(argv: list[str] | None = None) -> int:
                 if libs[name] != "image":
                     c.mount(f"{WORK}/{name}.so", c.lib)
                 c.mount(f"{WORK}/start-{name}", RETROARCH)
+                if irqs:
+                    c.route(irqs, [s.split(":", 1)[1] for s in args.irq if s.startswith(f"{name}:")])
                 c.sched({**sched, **dict(s.split(":", 1)[1].split("=", 1) for s in args.sched if s.startswith(f"{name}:"))})
                 print(f"{system} #{position} run {i} {name}", flush=True)
                 c.cool(args.cool)
                 c.one(system, position, args.from_frame, args.to_frame, args.timeout, args.blocks,
                       name if args.menu else "",
-                      args.profile / f"{args.console}-{system}-{position}-{i}-{name}.txt" if args.profile else None)
+                      args.profile / f"{args.console}-{system}-{position}-{i}-{name}.txt" if args.profile else None,
+                      pins.get(name, ""))
                 time.sleep(2)
     finally:
         if c.running():
@@ -340,6 +369,8 @@ def main(argv: list[str] | None = None) -> int:
         c.umount()
         c.clean()
         c.sched(sched)
+        if irqs:
+            c.route(irqs, [])
         c.sh(f"rm -rf {WORK}")
         same = all(c.written(s) == c.before[s] for s in args.systems)
         print("same list of save files" if same else "THE LIST OF SAVE FILES CHANGED", flush=True)

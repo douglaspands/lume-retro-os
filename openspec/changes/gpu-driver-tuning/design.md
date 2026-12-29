@@ -202,12 +202,12 @@ Lido o patch `v7.3.9-zen1`, da mesma versão do nosso kernel. Quase tudo é para
 
 | Peça | Nos consoles | Destino |
 |---|---|---|
-| Fatia de CPU de 0,4 ms por base (a nossa é 0,7), troca de núcleo de 0,3 ms (0,5), 8 threads por rebalanceamento (32) | Ajustável com o kernel de hoje, em `/sys/kernel/debug/sched` | A/B (`driver_ab.py --sched`) |
+| Fatia de CPU de 0,4 ms por base (a nossa é 0,7), troca de núcleo de 0,3 ms (0,5), 8 threads por rebalanceamento (32) | Ajustável com o kernel de hoje, em `/sys/kernel/debug/sched` | R36S, A,B,B,A, 2026-12-28: N64 94,4/94,9/93,9/94,1%, sem diferença; SNES com a mesma velocidade e 8,43/8,02 ms (nosso) contra 7,77/7,82 ms (zen) por quadro, dentro da variação entre rodadas. Falta o GA36 |
 | `evdev`: fechar um controle sem esperar o kernel inteiro (`call_rcu`) | O nosso espera (`synchronize_rcu`) | Medir a espera ao abrir e fechar um jogo; patch pequeno se pesar |
 | Kernel com `-O3` | Usamos `-O2` | Depois: o kernel é 9,3% da thread de emulação no N64 e 2,6% no SNES |
 | Preempção total e HZ alto | R36S: total e 250 Hz; GA36: `VOLUNTARY` e 100 Hz | As variantes `11-preempt-full`, `20-hz-250` e `21-hz-1000` existem, sem medida |
 | Swap sem leitura adiantada | Já é assim nos dois | Nada |
-| Escalonador PDS/BMQ | Tira o `uclamp`, que o Lume usa | Recusado |
+| Escalonador PDS/BMQ | Troca o escalonador inteiro por um fora do kernel oficial. O `uclamp` vira função vazia (o `lume-power` tem as chaves, hoje nenhum perfil as usa) e saem `SCHED_CACHE` e o agrupamento automático | Não proposto |
 | BBR3, `vhba`, x86, AMD, trava de barramento | Sem uso | Nada |
 
 ## Open Questions
