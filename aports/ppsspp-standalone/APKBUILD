@@ -12,7 +12,7 @@
 # vm image.
 pkgname=ppsspp-standalone
 pkgver=1.20.4
-pkgrel=9
+pkgrel=12
 pkgdesc="Sony PlayStation Portable emulator, SDL2 app (PPSSPP)"
 url="https://www.ppsspp.org/"
 arch="armv7 aarch64 x86_64"
@@ -39,6 +39,9 @@ source="ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/downl
 	0012-arm-jumps-with-their-own-branch.patch
 	0013-arm-vector-compares-compiled.patch
 	0014-prefetch-commands-and-vertices.patch
+	0016-build-flags-of-the-profile.patch
+	ppsspp-standalone-armv7.tar.xz
+	0017-arm-vertices-reuse-the-bone-matrix.patch
 	"
 builddir="$srcdir/ppsspp-$pkgver"
 options="!check"
@@ -52,6 +55,14 @@ armv7) _cflags="-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"
 aarch64) _cflags="-mcpu=cortex-a35"; _ffmpeg_cflags=""; _ffmpeg_opts="" ;;
 x86_64) _cflags=""; _ffmpeg_cflags=""; _ffmpeg_opts="--disable-asm" ;;
 esac
+# PGO (emulator-code-tuning 2.7): the profile of a training run on the console, for the architectures that have one.
+# Its names are relative to $builddir, so any build folder reads it. It reaches only the emulator (0016).
+_lume_pgo_arches="armv7"
+_lume_pgo_flags=""
+case " $_lume_pgo_arches " in
+*" $CARCH "*) _lume_pgo_flags="-fprofile-use=$srcdir/pgo-profile-$CARCH -fprofile-partial-training -fprofile-correction -Wno-missing-profile -Wno-error=coverage-mismatch -fprofile-prefix-path=$builddir" ;;
+esac
+
 # Vulkan only on aarch64 (psp-n64-portmaster 2.14): the R36S has the PanVK driver of Mesa
 # (mesa-vulkan-panfrost, Mali-G31); the GA36's Mali-400 has no Vulkan. The SDL KMSDRM window
 # reaches Vulkan through VK_KHR_display (USE_VULKAN_DISPLAY_KHR). PPSSPP loads libvulkan at
@@ -92,6 +103,16 @@ _ffmpeg_build() {
 	cd "$builddir" || return 1
 }
 
+prepare() {
+	default_prepare || return 1
+	# an empty profile would build without it, silently
+	case " $_lume_pgo_arches " in
+	*" $CARCH "*)
+		ls "$srcdir/pgo-profile-$CARCH"/*.gcda >/dev/null 2>&1 \
+			|| { error "no profile in $srcdir/pgo-profile-$CARCH"; return 1; } ;;
+	esac
+}
+
 build() {
 	# the CPU flags reach FFmpeg (after its own ARM mode and NEON) and PPSSPP alike
 	CFLAGS="$CFLAGS $_cflags"
@@ -100,6 +121,7 @@ build() {
 	CFLAGS="$CFLAGS" CXXFLAGS="$CXXFLAGS" \
 	cmake -B build -G Ninja \
 		-DCMAKE_BUILD_TYPE=Release \
+		-DLUME_PGO_FLAGS="$_lume_pgo_flags" \
 		-DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
 		-DCMAKE_INSTALL_PREFIX=/usr \
 		-DLIBRETRO=OFF \
@@ -159,4 +181,7 @@ bf50e426183fba499cd3744b8a9a47ef5083783ce01dd3423071bae3a0a1e09e95e3d72f04818bb6
 433fbafc7abc7cf3b07a62f5d7c0b86923a09643aa864f95c3cda5ab91650f5d2cb13a2b67bf7aeca363bf6b9face5ec120a60ba36f068ea87427ec7aa96a6f5  0012-arm-jumps-with-their-own-branch.patch
 58fabeeee09bdf71f9dd2d61e34cb4b2f64ac1a49bc66ab14d4b064c6153fbdc0e7d77ec1cefea4b29e6b16847e9c396759d56635416e913cfe821e27b657d04  0013-arm-vector-compares-compiled.patch
 33e741e74f28a1f5be449fa0f394a5560a792371e5448595f9fd47bd888d31cb43231d631e6ba0bdfda39be7f402accbe892a3277daf30345cdc380b74467f67  0014-prefetch-commands-and-vertices.patch
+79a5e759fe69c9a815b96836cd8112f522c83ddece87d920fa879a9dee2f1136e3e42e6bafd83470f93c6c0fbf38d9c7190d5f839a46802c057a4ea77e6ab929  0016-build-flags-of-the-profile.patch
+7c230df94fb67f3839602ef0218b7262a227dc8416cf25d22491ed0bd28424d889b7747e0a674109d2b2a8f13c3092a48762fbf58bca62fdc217f576939586fe  ppsspp-standalone-armv7.tar.xz
+2a1c4c0ff670683f1ba216c36940935313d6b7e281edc29be62247a6d6297d878ec570d83075bc63b325074fc96d4b8376e1ba72759b789accefaedd90b3375d  0017-arm-vertices-reuse-the-bone-matrix.patch
 "

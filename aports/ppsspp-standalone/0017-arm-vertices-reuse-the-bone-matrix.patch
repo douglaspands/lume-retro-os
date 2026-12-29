@@ -1,0 +1,200 @@
+Vertex decoder, armv7: the matrix of the bones is made again only when the weights change
+(emulator-code-tuning 2.7).
+
+Why: each vertex of a character mixed up to eight bone matrices. Counted in two heavy scenes of one game, no
+vertex had more than two weights that are not zero, and 60 to 88% had the weights of the vertex before.
+What: the weights are compared with those of the vertex the matrix was made for, and bones after the first with
+weight zero are skipped. The comparison starts over at every call of the decoder, so new bones are never missed.
+Gain (to be measured on the GA36, the worst case too): see docs/tuning/codigo-emuladores.md.
+Picture: under emulated ARMv7, 3456 made-up cases (three weight formats, one to eight bones, morph, NaN and
+infinite weights) give the same values; only the sign of some zeros differs. In six scenes of play every vertex
+is equal bit for bit, and so are the pictures and the sound.
+Origin: written for Lume Retro OS from profiles of the consoles.
+After an upgrade: check that the weights are still the first field of a vertex, that R10 is saved by the decoder
+and free, and that nothing between two vertices writes Q4 to Q7.
+
+--- a/GPU/Common/VertexDecoderArm.cpp
++++ b/GPU/Common/VertexDecoderArm.cpp
+@@ -35,6 +35,7 @@
+ 
+ alignas(16) static float bones[16 * 8];  // First two are kept in registers
+ alignas(16) static float boneMask[4] = {1.0f, 1.0f, 1.0f, 0.0f};
++static u32 noWeights;  // something the weights of the first vertex differ from
+ 
+ // NEON register allocation:
+ // Q0: Texture scaling parameters
+@@ -71,6 +72,7 @@
+ static const ARMReg scratchReg2 = R7;
+ static const ARMReg scratchReg3 = R8;
+ static const ARMReg fullAlphaReg = R12;
++static const ARMReg lastWeightsReg = R10;  // the vertex the matrix in Q4-Q7 was made for, when skinning
+ static const ARMReg srcReg = R0;
+ static const ARMReg dstReg = R1;
+ static const ARMReg counterReg = R2;
+@@ -243,6 +245,14 @@
+ 		}
+ 	}
+ 
++	if (dec.skinInDecode) {
++		// No matrix yet: point at something that is not equal to the first weights.
++		LDRB(scratchReg, srcReg, 0);
++		MVN(scratchReg, scratchReg);
++		MOVP2R(lastWeightsReg, &noWeights);
++		STR(scratchReg, lastWeightsReg, 0);
++	}
++
+ 	if (dec.col) {
+ 		// Or LDB and skip the conditional?  This is probably cheaper.
+ 		MOV(fullAlphaReg, 0xFF);
+@@ -347,13 +357,53 @@
+ static const ARMReg neonWeightRegsD[4] = { D4, D5, D6, D7 };
+ static const ARMReg neonWeightRegsQ[2] = { Q2, Q3 };
+ 
+-void VertexDecoderJitCache::Jit_ApplyWeights() {
++// Lume: neighbors often have the same weights, and then the matrix in Q4-Q7 is still the right one.
++// Returns the jump to take after the matrix is made. A morph uses these registers, but it never comes with skinning here.
++FixupBranch VertexDecoderJitCache::Jit_SkipSameWeights(int weightSize) {
++	const int bytes = dec_->nweights * weightSize;
++	for (int off = 0; off < bytes; ) {
++		// Each compare only runs if the ones before found no difference.
++		SetCC(off == 0 ? CC_AL : CC_EQ);
++		const int left = bytes - off;
++		if (left >= 4) {
++			LDR(tempReg1, srcReg, off);
++			LDR(tempReg2, lastWeightsReg, off);
++			off += 4;
++		} else if (left >= 2) {
++			LDRH(tempReg1, srcReg, off);
++			LDRH(tempReg2, lastWeightsReg, off);
++			off += 2;
++		} else {
++			LDRB(tempReg1, srcReg, off);
++			LDRB(tempReg2, lastWeightsReg, off);
++			off += 1;
++		}
++		CMP(tempReg1, tempReg2);
++	}
++	SetCC(CC_AL);
++	FixupBranch same = B_CC(CC_EQ);
++	MOV(lastWeightsReg, srcReg);
++	return same;
++}
++
++void VertexDecoderJitCache::Jit_ApplyWeights(int weightSize) {
+ 	// We construct a matrix in Q4-Q7
+ 	// We can use Q1 as temp.
+ 	if (dec_->nweights >= 2) {
+ 		MOVP2R(scratchReg, bones + 16 * 2);
+ 	}
+ 	for (int i = 0; i < dec_->nweights; i++) {
++		// Lume: a batch may have eight bones, but a vertex rarely uses more than two. The others have weight zero.
++		FixupBranch zero;
++		if (i > 0) {
++			switch (weightSize) {
++			case 1: LDRB(tempReg1, srcReg, i); break;
++			case 2: LDRH(tempReg1, srcReg, i * 2); break;
++			default: LDR(tempReg1, srcReg, i * 4); break;
++			}
++			CMP(tempReg1, 0);
++			zero = B_CC(CC_EQ);
++		}
+ 		switch (i) {
+ 		case 0:
+ 			VMUL_scalar(F_32, Q4, Q8, QScalar(neonWeightRegsQ[0], 0));
+@@ -380,31 +430,35 @@
+ 			// Matrices 2+ need to be loaded from memory.
+ 			// Wonder if we can free up one more register so we could get some parallelism.
+ 			// Actually Q3 is free if there are fewer than 5 weights...
++			ADDI2R(tempReg2, scratchReg, (i - 2) * 16 * 4, tempReg3);  // does not fit in a plain immediate from the seventh on
+ 			if (dec_->nweights <= 4) {
+-				VLD1(F_32, Q1, scratchReg, 2, ALIGN_128, REG_UPDATE);
+-				VLD1(F_32, Q3, scratchReg, 2, ALIGN_128, REG_UPDATE);
++				VLD1(F_32, Q1, tempReg2, 2, ALIGN_128, REG_UPDATE);
++				VLD1(F_32, Q3, tempReg2, 2, ALIGN_128, REG_UPDATE);
+ 				VMLA_scalar(F_32, Q4, Q1, QScalar(neonWeightRegsQ[i >> 2], i & 3));
+ 				VMLA_scalar(F_32, Q5, Q3, QScalar(neonWeightRegsQ[i >> 2], i & 3));
+-				VLD1(F_32, Q1, scratchReg, 2, ALIGN_128, REG_UPDATE);
+-				VLD1(F_32, Q3, scratchReg, 2, ALIGN_128, REG_UPDATE);
++				VLD1(F_32, Q1, tempReg2, 2, ALIGN_128, REG_UPDATE);
++				VLD1(F_32, Q3, tempReg2, 2, ALIGN_128, REG_UPDATE);
+ 				VMLA_scalar(F_32, Q6, Q1, QScalar(neonWeightRegsQ[i >> 2], i & 3));
+ 				VMLA_scalar(F_32, Q7, Q3, QScalar(neonWeightRegsQ[i >> 2], i & 3));
+ 			} else {
+-				VLD1(F_32, Q1, scratchReg, 2, ALIGN_128, REG_UPDATE);
++				VLD1(F_32, Q1, tempReg2, 2, ALIGN_128, REG_UPDATE);
+ 				VMLA_scalar(F_32, Q4, Q1, QScalar(neonWeightRegsQ[i >> 2], i & 3));
+-				VLD1(F_32, Q1, scratchReg, 2, ALIGN_128, REG_UPDATE);
++				VLD1(F_32, Q1, tempReg2, 2, ALIGN_128, REG_UPDATE);
+ 				VMLA_scalar(F_32, Q5, Q1, QScalar(neonWeightRegsQ[i >> 2], i & 3));
+-				VLD1(F_32, Q1, scratchReg, 2, ALIGN_128, REG_UPDATE);
++				VLD1(F_32, Q1, tempReg2, 2, ALIGN_128, REG_UPDATE);
+ 				VMLA_scalar(F_32, Q6, Q1, QScalar(neonWeightRegsQ[i >> 2], i & 3));
+-				VLD1(F_32, Q1, scratchReg, 2, ALIGN_128, REG_UPDATE);
++				VLD1(F_32, Q1, tempReg2, 2, ALIGN_128, REG_UPDATE);
+ 				VMLA_scalar(F_32, Q7, Q1, QScalar(neonWeightRegsQ[i >> 2], i & 3));
+ 			}
+ 			break;
+ 		}
++		if (i > 0)
++			SetJumpTarget(zero);
+ 	}
+ }
+ 
+ void VertexDecoderJitCache::Jit_WeightsU8Skin() {
++	FixupBranch same = Jit_SkipSameWeights(1);
+ 	// Weight is first so srcReg is correct.
+ 	switch (dec_->nweights) {
+ 	case 1: VLD1_lane(I_8, neonScratchReg, srcReg, 0, false); break;
+@@ -436,10 +490,12 @@
+ 		VCVT(F_32 | I_UNSIGNED, neonScratchRegQ, neonScratchRegQ);
+ 		VMUL(F_32, neonWeightRegsQ[1], neonScratchRegQ, Q3);
+ 	}
+-	Jit_ApplyWeights();
++	Jit_ApplyWeights(1);
++	SetJumpTarget(same);
+ }
+ 
+ void VertexDecoderJitCache::Jit_WeightsU16Skin() {
++	FixupBranch same = Jit_SkipSameWeights(2);
+ 	switch (dec_->nweights) {
+ 	case 1: VLD1_lane(I_16, neonScratchReg, srcReg, 0, true); break;
+ 	case 2: VLD1_lane(I_32, neonScratchReg, srcReg, 0, false); break;
+@@ -468,10 +524,12 @@
+ 		VCVT(F_32 | I_UNSIGNED, neonScratchRegQ, neonScratchRegQ);
+ 		VMUL(F_32, neonWeightRegsQ[1], neonScratchRegQ, Q3);
+ 	}
+-	Jit_ApplyWeights();
++	Jit_ApplyWeights(2);
++	SetJumpTarget(same);
+ }
+ 
+ void VertexDecoderJitCache::Jit_WeightsFloatSkin() {
++	FixupBranch same = Jit_SkipSameWeights(4);
+ 	for (int i = 1; i < dec_->nweights; ++i) {
+ 		_dbg_assert_msg_(weightRegs[i - 1] + 1 == weightRegs[i], "VertexDecoder weightRegs must be in order.");
+ 	}
+@@ -483,7 +541,8 @@
+ 		// We may over-read by one float but this is not a tragedy.
+ 		VLD1(F_32, neonWeightRegsD[0], srcReg, (dec_->nweights + 1) / 2);
+ 	}
+-	Jit_ApplyWeights();
++	Jit_ApplyWeights(4);
++	SetJumpTarget(same);
+ }
+ 
+ void VertexDecoderJitCache::Jit_TcFloat() {
+--- a/GPU/Common/VertexDecoderCommon.h
++++ b/GPU/Common/VertexDecoderCommon.h
+@@ -626,7 +626,12 @@
+ 
+ private:
+ 	bool CompileStep(const VertexDecoder &dec, int i);
++#if PPSSPP_ARCH(ARM)
++	void Jit_ApplyWeights(int weightSize);
++	ArmGen::FixupBranch Jit_SkipSameWeights(int weightSize);
++#else
+ 	void Jit_ApplyWeights();
++#endif
+ 	void Jit_WriteMatrixMul(int outOff, bool pos);
+ 	void Jit_WriteMorphColor(int outOff, bool checkAlpha = true);
+ 	void Jit_AnyS8ToFloat(int srcoff);

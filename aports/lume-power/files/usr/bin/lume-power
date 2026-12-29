@@ -235,7 +235,7 @@ pw_cut() {
 
 # pw_ctl_supervise <key> <controller args...>: the background subshell
 pw_ctl_supervise() {
-	local key=$1 c= rc stop=0 line= l
+	local key=$1 c= rc r stop=0 line= l
 	shift
 	trap 'stop=1; [ -z "$c" ] || kill -TERM "$c" 2>/dev/null' TERM
 	"$PW_CTL_BIN" "$@" >"$PW_CTL_OUT" 2>&1 3>&- &
@@ -244,8 +244,15 @@ pw_ctl_supervise() {
 	while :; do
 		wait "$c"
 		rc=$?
+		[ "$rc" -gt 128 ] || break
 		# a trapped TERM interrupts the wait: wait again until the controller is gone
-		kill -0 "$c" 2>/dev/null || break
+		kill -0 "$c" 2>/dev/null && continue
+		# gone already: 143 may be the interrupted wait and not its exit code, so ask once more
+		# (127: the shell no longer knows it, the code was the real one)
+		wait "$c"
+		r=$?
+		[ "$r" = 127 ] || rc=$r
+		break
 	done
 	while read -r l; do
 		[ -z "$l" ] || line=$l

@@ -1,6 +1,8 @@
 import hashlib
+import io
 import re
 import subprocess
+import tarfile
 
 import pytest
 
@@ -240,6 +242,8 @@ PPSSPP_CPU_PATCHES = {
     "0012-arm-jumps-with-their-own-branch.patch": "each of these jumps has its own indirect branch",
     "0013-arm-vector-compares-compiled.patch": "case 7:  // vslt",
     "0014-prefetch-commands-and-vertices.patch": "PrefetchRange(Memory::base + list.pc + 128, 1);",
+    "0016-build-flags-of-the-profile.patch": "if(LUME_PGO_FLAGS)",
+    "0017-arm-vertices-reuse-the-bone-matrix.patch": "Jit_SkipSameWeights(2)",
 }
 
 
@@ -280,10 +284,21 @@ def test_ppsspp_aport():
     assert all(re.fullmatch(r"[0-9a-f]{128}", h) for h, _ in sums)
     names = [n for _, n in sums]
     assert names[0] == f"ppsspp-{PPSSPP_VERSION}.tar.xz"
-    patches = names[1:]
+    patches = [n for n in names[1:] if n.endswith(".patch")]
     assert patches == ["0001-sdl-opaque-alpha-before-swap.patch", "0002-lume-state-slots.patch",
                        "0003-lume-border-on-the-black-bars.patch", *PPSSPP_SPEED_PATCHES,
                        "0009-sound-after-a-crash.patch", *PPSSPP_CPU_PATCHES]
+    # the PGO profiles, one per architecture that has one, byte copies of aports/_pgo; only names of sources
+    profiles = [n for n in names[1:] if n.endswith(".tar.xz")]
+    arches = re.search(r'^_lume_pgo_arches="([^"]*)"$', text, re.M).group(1).split()
+    assert profiles == [f"{PPSSPP}-{a}.tar.xz" for a in arches]
+    for a, n in zip(arches, profiles):
+        data = (REPO_ROOT / "aports/_pgo" / n).read_bytes()
+        assert data == (REPO_ROOT / "aports" / PPSSPP / n).read_bytes()
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+            inside = tar.getnames()
+        assert len(inside) > 400
+        assert all(re.match(rf"pgo-profile-{a}/build#CMakeFiles#(Core|Common)\.dir#.*\.gcda$", i) for i in inside)
     # 0009: a copy that died does not count as open, the next one would have no sound
     crash = (REPO_ROOT / "aports" / PPSSPP / patches[8]).read_text()
     assert re.findall(r"^\+\+\+ (\S+)$", crash, re.M) == ["b/Core/Instance.cpp"]
@@ -301,11 +316,11 @@ def test_ppsspp_aport():
     assert states.count("+\t\t\tLumeReadStateSlot();") == 2
     assert '"LUME_STATE_INFO"' in states and '"LUME_STATE_SLOT"' in states
     source = re.search(r'^source="([^"]*)"$', text, re.M).group(1).split()
-    assert source[1:] == patches
+    assert source[1:] == names[1:]
     assert source[0] == ("ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/"
                          "releases/download/v$pkgver/ppsspp-$pkgver.tar.xz")
     folder = REPO_ROOT / "aports" / PPSSPP
-    assert sorted(p.name for p in folder.iterdir()) == sorted(["APKBUILD", *patches])
+    assert sorted(p.name for p in folder.iterdir()) == sorted(["APKBUILD", *names[1:]])
     for h, p in sums[1:]:
         assert hashlib.sha512((folder / p).read_bytes()).hexdigest() == h, p
     # 0001 only touches the swap of the SDL GL context, with the GL state given back
