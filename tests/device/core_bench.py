@@ -49,8 +49,9 @@ def find_command(position: int, superfx: int, system: str = "snes") -> str:
     game, member = game_file(system), SYSTEMS[system][0]
     want = superfx or position
     test = "case $t in 2013|2014|2015|201a) ;; *) continue ;; esac; " if superfx else ""
-    return (f"n=0; for f in {GAMES}/{system}/*.zip; do "
-            f"unzip -p \"$f\" '{member}' > {game} 2>/dev/null || continue; "
+    return (f"n=0; for f in {GAMES}/{system}/*; do case \"${{f##*/}}\" in "
+            f"*.zip) unzip -p \"$f\" '{member}' > {game} 2>/dev/null || continue ;; "
+            f"{member}) cat \"$f\" > {game} 2>/dev/null || continue ;; *) continue ;; esac; "
             f"s=$(stat -c %s {game}); o=$((s % 1024 + 32725)); "
             f"t=$(dd if={game} bs=1 skip=$o count=2 2>/dev/null | od -An -tx1 | tr -d ' \\n'); "
             f"{test}n=$((n + 1)); [ $n = {want} ] && break; done; "
