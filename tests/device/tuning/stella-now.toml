@@ -1,0 +1,17 @@
+# Atari 2600 on the image of today (emulator-code-tuning 7.5, P-114): the clock stella_lume asks for
+# and how much of it is the phosphor with the flicker detection. The variant is a diagnosis, never
+# a candidate: games count on that effect (game-integrity-effects D3 and D11), so it stays on. The
+# other costly option, the NTSC filter, is off already.
+# Run: .venv/bin/python tests/device/tuning_ab.py stella-now --console r36s --rebaseline \
+#      --warmup 20 --measure 40 [--dry-run]
+description = "Atari 2600: clock of stella_lume, and the part of the phosphor"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "stella_lume"
+system = "atari2600"
+positions = [4, 11, 14]
+
+[[core.variant]]
+name = "phosphor-off"
+options = { stella_phosphor = "off" }
