@@ -9,7 +9,7 @@
 # Nothing is downloaded by CMake; RetroAchievements (network, libcurl) is left out.
 pkgname=yabasanshiro-standalone
 pkgver=1.6.4
-pkgrel=3
+pkgrel=4
 _commit=381d4ad9e7118c928231513413318fe18fae138b
 _chdrver=0.3.0
 pkgdesc="Sega Saturn emulator, SDL2 app (Yaba Sanshiro)"
@@ -24,6 +24,7 @@ makedepends="cmake samurai linux-headers mesa-dev sdl2-compat-dev zlib-dev libpn
 	eigen-dev nlohmann-json libx11-dev"
 source="yabasanshiro-pirry-$_commit.tar.gz::https://github.com/pirrypirrypirry/yabasanshiro-pirry/archive/$_commit.tar.gz
 	libchdr-$_chdrver.tar.gz::https://github.com/rtissera/libchdr/archive/refs/tags/v$_chdrver.tar.gz
+	yabasanshiro-standalone-aarch64.tar.xz
 	0001-build-offline-with-system-libraries.patch
 	0002-leave-retroachievements-out.patch
 	0003-musl-mesa-and-help.patch
@@ -53,7 +54,13 @@ prepare() {
 	cp -r "$srcdir"/libchdr-$_chdrver "$builddir"/yabause/libchdr
 }
 
+# The build follows the profile of a training on the console (aports/_pgo): five games, a minute each.
 build() {
+	local _profile="$srcdir/pgo-profile-aarch64" _log="$srcdir/profile-build.log"
+	# an empty profile would build without it, silently
+	ls "$_profile"/*.gcda >/dev/null 2>&1 || { error "no profile in $_profile"; return 1; }
+	# no fused multiply-add: which sums get one would follow the profile, and change pictures
+	_cflags="$_cflags -ffp-contract=off -fprofile-use=$_profile -fprofile-prefix-path=$builddir -fprofile-partial-training -fprofile-correction -Wno-missing-profile -Wno-error=coverage-mismatch"
 	# Upstream's flags for the console: strict aliasing off (the emulated memory is read through
 	# casts); the C code still relies on implicit declarations and loose pointer types.
 	CFLAGS="$CFLAGS $_cflags -fno-strict-aliasing -D_GNU_SOURCE -Wno-error=format-security -Wno-implicit-function-declaration -Wno-incompatible-pointer-types -Wno-int-conversion"
@@ -72,7 +79,15 @@ build() {
 		-DYAB_WANT_VULKAN=OFF \
 		-DYAB_WANT_OPENAL=OFF \
 		-DUSE_EGL=ON
-	cmake --build build --target yabause-retro-arena
+	cmake --build build --target yabause-retro-arena > "$_log" 2>&1 || { cat "$_log"; return 1; }
+	cat "$_log"
+	# A function changed after the training is built without its profile, and GCC only warns. "source
+	# locations have changed" is another warning of the same name: only the lines moved, it still counts.
+	# GlCleanShutdown is left out: the training build adds the writing of the counters to it.
+	if grep -E "(control flow of function|number of counters in profile data for function) .* does not match" "$_log" | grep -v GlCleanShutdown; then
+		error "the profile is older than the functions above: train it again (docs/tuning/r36s.md)"
+		return 1
+	fi
 }
 
 package() {
@@ -86,6 +101,7 @@ package() {
 sha512sums="
 c45ac3e74e7ebd7ef074e86d21eeffbb97bd435cf790fc538f3ca4618dc3ed91de9e8a8c65157dfa0a386a753673559ac704f7c9c836e1c4339749aaa8831214  yabasanshiro-pirry-381d4ad9e7118c928231513413318fe18fae138b.tar.gz
 db86bd9d604bc8623231cfed7f6eb21b035f70c7a8748a4f80ce7e9a3610f8898f7db5fb75a707a357857970a2104d0e6e71d6953bf359001eb763851e248ac4  libchdr-0.3.0.tar.gz
+2e244b11f37b18a68f0e44ad849bddd44868702991fa4c420523572df85a17ae6ece54484db8eeaf51cc5b86ad729542197e2ec439c7170e36b6b785ae5d6ec8  yabasanshiro-standalone-aarch64.tar.xz
 31f6c835ffc75b7d2070ef1e75302c4cf6a20bb3ec0271f00c9979aefd4d3ad68f08050c3d353870c6224e9006be6ad0d3cc9439f2bb4244aab35f8e19ea437f  0001-build-offline-with-system-libraries.patch
 e373945026903941a17606cbae8764621f03cfa60abcba66e0ad83db7aaa470622859f29f3cb0bbc254e7c045f02a054fec09ec9fe9bc8bed921ea7d0d4dec3f  0002-leave-retroachievements-out.patch
 96e300900df8bea19db7b6b0fa1f4dbd33e9d298ef0fac3eafe6af75f8b30e7bcd77c8083318a97a7d23fdc03ca482cce6209b1c6d10c10d596f5cca8625d45a  0003-musl-mesa-and-help.patch

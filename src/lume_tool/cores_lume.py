@@ -183,6 +183,8 @@ PGO_CARD_DIR = "/storage/.lume-test/pgo"
 PGO_BY_HAND: dict[str, tuple[str, ...]] = {
     # the Saturn core of the GA36, limited by the CPU (saturn-emulator 5.2)
     "libretro-yabause": ("armv7",),
+    # the Saturn emulator of the R36S: trained on the console, the picture needs its GPU (5.2)
+    "yabasanshiro-standalone": ("aarch64",),
 }
 
 
