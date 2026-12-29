@@ -4,7 +4,12 @@ TIA::cycle() did the whole work of the chip for every color clock. In most of th
 effect, no line ends and no object is drawn: only counters move, and the visible pixels are playfield
 and background. Such a run of clocks is now done in one step; every other clock goes through the code
 of upstream, as do debug colors, RSYNC, a movement in the visible part and the layout detector.
-Picture, sound and save state are the ones of upstream in every frame (tests/stella).
+Picture, sound and save state are the ones of upstream in every frame (tests/stella, and six games on
+the R36S).
+
+Measured on the R36S (Cortex-A35), two games: the core takes 28 and 40% less time for a frame. In
+RetroArch the mean clock goes from 1286 to 1242 MHz in the heavy one and from 1284 to 1117 MHz in the
+light one, at full speed. Not measured on the GA36 (Cortex-A7) yet.
 
 --- a/src/emucore/tia/Audio.hxx
 +++ b/src/emucore/tia/Audio.hxx
