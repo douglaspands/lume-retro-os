@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""The same frames of a game with two builds of the GL driver, on one console (gpu-driver-tuning 6.4).
+
+A game is opened from the launcher and left alone, so from the boot it shows the same frames every
+time. Between two frame numbers of RetroArch it reads the CPU time of each thread (framecost), the
+time each thread is stopped inside a DRM call (drmwait) and the GPU memory of the process.
+
+    .venv/bin/python tests/device/driver_ab.py --console ga36 --tools cache/tmp/gpu-driver/bin \\
+        --lib A=image --lib B=cache/tmp/gpu-driver/b.so --runs A,B,B,A --systems snes n64
+
+--blocks turns on the driver's own report of its blocks (LIMA_DEBUG=bocache) and counts the new,
+reused and busy ones, and what is in use and kept at the end, by size. The report costs time: those
+runs give no speed.
+
+--set NAME:KEY=VALUE changes a RetroArch setting for the runs of NAME, in a copy of the
+configuration in RAM: the user's file is not written.
+
+The driver under test is mounted over the image's (in RAM: gone at the end and at any reboot). The
+games under test read and write their saves and states in an empty folder in /run: the user's files
+are not touched, moved or loaded. Every run starts at --cool degrees or less.
+Games are positions in the launcher's list: no name is printed. --recover puts back what a run cut
+short left.
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gpu_memory import READ, parse as parse_memory  # noqa: E402
+from msx_check import HOSTS  # noqa: E402
+from n64_bench import parse, summary  # noqa: E402
+from picture_check import PictureCheck, untouched, without_names  # noqa: E402
+
+WORK = "/run/lume-driver-ab"
+RETROARCH = "/usr/bin/retroarch"
+INTERVAL_US = 3000
+# the lima calls that can stop a thread; the rest is shown by number
+CALLS = {"41": "create", "42": "info", "43": "submit", "44": "wait"}
+BLOCK = re.compile(r"^(lima_bo_\w+): (?:put BO: |got BO: |found BO )?(0x[0-9a-f]+)(?: \(size=(\d+)\))?")
+
+
+def start_script(keys: dict[str, str], report: bool) -> str:
+    """What runs in the place of the emulator: a copy of the configuration with `keys`."""
+    names = "|".join(keys)
+    lines = "".join(f'{k} = "{v}"\\n' for k, v in keys.items())
+    return ("#!/bin/sh\nsrc=\nprev=\n"
+            'for a in "$@" ; do [ "$prev" = --config ] && src=$a ; prev=$a ; done\n'
+            f"grep -vE '^({names})[ \t]*=' \"$src\" > {WORK}/config.cfg\n"
+            f"printf '{lines}' >> {WORK}/config.cfg\n"
+            + ("export LIMA_DEBUG=bocache\n" if report else "")
+            + f'exec {WORK}/retroarch "$@" --config {WORK}/config.cfg' + (f" 2> {WORK}/report\n" if report else "\n"))
+
+
+def waits(text: str) -> dict[tuple[str, str], float]:
+    """(thread, call) -> percent of the time the thread was stopped in that call."""
+    m = re.search(r"^SAMPLES (\d+)", text, re.M)
+    if not m or not int(m[1]):
+        raise RuntimeError("no samples in the answer")
+    out: dict[tuple[str, str], float] = {}
+    for tid, nr, n, name in re.findall(r"^WAIT (\d+) (\w+) (\d+) (.*)$", text, re.M):
+        key = (f"{name}:{tid}", CALLS.get(nr, f"0x{nr}"))
+        out[key] = out.get(key, 0.0) + 100.0 * int(n) / int(m[1])
+    return out
+
+
+def blocks(lines: list[str], start: int) -> dict:
+    """The report of the driver: what happened from line `start` on, and the blocks at the end."""
+    size: dict[str, int] = {}
+    kept: set[str] = set()
+    count: Counter[str] = Counter()
+    most = 0
+    for i, line in enumerate(lines):
+        if line.startswith("Total size: ") and i >= start:
+            most = max(most, int(line.split()[2]))
+        m = BLOCK.match(line)
+        if not m:
+            continue
+        what, block = m[1], m[2]
+        if "put BO:" in line:
+            kept.add(block)
+            what = "kept"
+        elif "got BO:" in line:
+            kept.discard(block)
+            what = "reused"
+        elif "busy" in line:
+            what = "busy"
+        elif what == "lima_bo_free":
+            size.pop(block, None)
+            kept.discard(block)
+            what = "freed"
+        elif what == "lima_bo_create":
+            size[block] = int(m[3])
+            what = "new"
+        if i >= start:
+            count[what] += 1
+    return {"count": count, "most_kept": most,
+            "in_use": Counter(s for b, s in size.items() if b not in kept),
+            "kept": Counter(s for b, s in size.items() if b in kept)}
+
+
+def sizes(c: Counter[int], top: int = 12) -> str:
+    """The sizes that take the most memory: count x KiB."""
+    order = sorted(c.items(), key=lambda kv: -kv[0] * kv[1])
+    return ", ".join(f"{n} x {s // 1024}" for s, n in order[:top]) or "none"
+
+
+class DriverBench(PictureCheck):
+    lib = ""
+
+    def send(self, data: bytes, dest: str, mode: str = "644") -> None:
+        subprocess.run(self.dev.ssh_argv(self.host, f"cat > {dest} && chmod {mode} {dest}"), input=data, check=True)
+
+    def umount(self) -> None:
+        # -l: a program that still maps the library makes a plain umount fail
+        for path in (self.lib, RETROARCH):
+            self.sh(f"while grep -q ' {path} ' /proc/mounts ; do umount -l {path} || break ; done")
+            if self.sh(f"grep -q ' {path} ' /proc/mounts && echo left || true").strip():
+                raise RuntimeError(f"{path}: still mounted")
+
+    def cool(self, target: float, limit: float = 720) -> None:
+        def temp() -> float:
+            return int(self.sh("cat /sys/class/thermal/thermal_zone0/temp")) / 1000
+
+        self.until(lambda: temp() <= target, limit)
+        print(f"   starts at {temp():.0f} C", flush=True)
+
+    def mount(self, source: str, path: str) -> None:
+        self.sh(f"mount --bind {source} {path}")
+        if self.sh(f"cmp {source} {path} && echo same || true").strip() != "same":
+            raise RuntimeError(f"{path}: the mount did not take")
+
+    def pid(self) -> int:
+        """The emulator: the frontend script has the same name, but its program is the shell."""
+        found: list[str] = []
+
+        def started() -> bool:
+            found[:] = self.sh("for p in $(pidof retroarch) ; do case $(readlink /proc/$p/exe) in "
+                               "*/retroarch*) echo $p ;; esac ; done").split()
+            return bool(found)
+
+        if not self.until(started, 30):
+            said = self.sh(f"grep -vE '^lima_bo_|^Bucket|^Total|^=|^BO cache' {WORK}/report 2>/dev/null | "
+                           "tail -n 5 || true").splitlines()
+            raise RuntimeError("no emulator process: " + (" | ".join(without_names(said)) or "it said nothing"))
+        return int(found[0])
+
+    def one(self, system: str, position: int, f1: int, f2: int, timeout: int, report: bool) -> None:
+        self.log.mark_log()
+        self.driver.open(system, position)
+        if not self.until(self.running, 60):
+            raise RuntimeError("the game did not open")
+        pid = self.pid()
+        if report:
+            text = self.sh(f"{WORK}/framecost {pid} {f1} {f1 + 1} {timeout} >/dev/null ; wc -l < {WORK}/report ; "
+                           f"{WORK}/framecost {pid} {f1} {f2} {timeout} | grep ^FRAMES ; wc -l < {WORK}/report")
+            first, frames, last = text.strip().splitlines()
+            lines = self.sh(f"grep -nE '^lima_bo_|^Total size' {WORK}/report | head -n 400000").splitlines()
+            kept = [x.split(":", 1) for x in lines if int(x.split(":", 1)[0]) <= int(last)]
+            start = sum(int(n) < int(first) for n, _ in kept)
+            self.show_blocks(blocks([x for _, x in kept], start), float(frames.split()[4]))
+        else:
+            text = self.sh(f"{WORK}/framecost {pid} {f1} {f1 + 1} {timeout} >/dev/null ; "
+                           f"{WORK}/drmwait {pid} {INTERVAL_US} > {WORK}/waits & w=$! ; "
+                           f"{WORK}/framecost {pid} {f1} {f2} {timeout} ; kill $w ; wait $w ; cat {WORK}/waits")
+            memory = parse_memory(self.sh(READ)).get("retroarch", (0, 0))[0] / 1024
+            rollup = dict(re.findall(r"^(Pss|Private_Dirty): +(\d+) kB", self.sh(f"cat /proc/{pid}/smaps_rollup"), re.M))
+            _, nominal, _ = self.log.alone_speed(self.log.uptime() - 20)
+            r = parse(text)
+            s = summary(r, pid, nominal or 60.0)
+            stopped = ", ".join(f"{t} {c} {v:.1f}%" for (t, c), v in sorted(waits(text).items(), key=lambda kv: -kv[1])[:5])
+            print(f"   speed {s['speed']:.1f}%, main thread {s['main_ms']:.3f} ms/frame, process {s['all_ms']:.3f}, "
+                  f"GPU memory {memory:.1f} MB; stopped: {stopped or 'never'}\n"
+                  f"   memory: Pss {int(rollup['Pss']) / 1024:.1f} MB, private dirty "
+                  f"{int(rollup['Private_Dirty']) / 1024:.1f} MB; {len(r['threads'])} threads, % of a core: "
+                  + ", ".join(f"{name} {ns / 1e7 / r['wall']:.1f}" for ns, name in
+                              sorted(r["threads"].values(), reverse=True)[:6]), flush=True)
+        if not self.close():
+            raise RuntimeError("the game did not close")
+
+    def show_blocks(self, b: dict, seconds: float) -> None:
+        rate = ", ".join(f"{k} {b['count'][k] / seconds:.1f}/s" for k in ("new", "reused", "busy", "kept", "freed"))
+        used, kept = (sum(s * n for s, n in b[k].items()) / 2**20 for k in ("in_use", "kept"))
+        print(f"   blocks: {rate}; most kept {b['most_kept'] / 2**20:.1f} MB\n"
+              f"   in use at the end {used:.1f} MB (count x KiB): {sizes(b['in_use'])}\n"
+              f"   kept at the end {kept:.1f} MB: {sizes(b['kept'])}", flush=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--console", choices=tuple(HOSTS), required=True)
+    ap.add_argument("--tools", type=Path, help="folder with framecost and drmwait for the console")
+    ap.add_argument("--lib", action="append", default=[], metavar="NAME=FILE|image")
+    ap.add_argument("--runs", default="A,B,B,A")
+    ap.add_argument("--systems", nargs="+", required=True)
+    ap.add_argument("--from-frame", type=int, default=1200)
+    ap.add_argument("--to-frame", type=int, default=3000)
+    ap.add_argument("--timeout", type=int, default=150)
+    ap.add_argument("--set", action="append", default=[], metavar="NAME:KEY=VALUE")
+    ap.add_argument("--cool", type=float, default=58.0)
+    ap.add_argument("--blocks", action="store_true")
+    ap.add_argument("--recover", action="store_true")
+    args = ap.parse_args(argv)
+    libs = dict(x.split("=", 1) for x in args.lib)
+    runs = args.runs.split(",")
+    DriverBench.systems = tuple(args.systems)
+    c = DriverBench(args.console, HOSTS[args.console], None)
+    c.lib = c.sh("ls /usr/lib/libgallium-*.so").strip()
+    if len(c.lib.split()) != 1:
+        raise SystemExit("there is not exactly one driver in the image")
+    left = c.sh(f"[ -e {WORK} ] && echo yes || true").strip()
+    if args.recover:
+        if not left:
+            raise SystemExit(f"{args.console}: no run was cut short")
+        if c.running():
+            c.close()
+        c.umount()
+        c.sh(f"rm -rf {WORK} ; lume-index ; sync")
+        return 0
+    if set(runs) - set(libs) or not args.tools:
+        raise SystemExit("--tools is needed, and every run names a --lib")
+    if c.running():
+        raise SystemExit(f"{args.console}: a game is open: nothing was done")
+    if left:
+        raise SystemExit(f"{args.console}: another run left files: use --recover first")
+    try:
+        # the emulator runs as another user and writes here
+        c.sh(f"mkdir -p {WORK}/saves {WORK}/states ; chmod 777 {WORK} {WORK}/saves {WORK}/states ; "
+             f"cp {RETROARCH} {WORK}/retroarch")
+        for tool in ("framecost", "drmwait"):
+            c.send((args.tools / tool).read_bytes(), f"{WORK}/{tool}", "755")
+        for name, path in libs.items():
+            if path != "image":
+                c.send(Path(path).read_bytes(), f"{WORK}/{name}.so", "755")
+            keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states"}
+            keys.update(s.split(":", 1)[1].split("=", 1) for s in args.set if s.startswith(f"{name}:"))
+            c.send(start_script(keys, args.blocks).encode(), f"{WORK}/start-{name}", "755")
+        for system in args.systems:
+            games = c.games(system)
+            free = untouched(games, c.before[system])
+            if not games:
+                print(f"SKIP {system}: no game", flush=True)
+                continue
+            position = free[0] if free else 1
+            for i, name in enumerate(runs, 1):
+                c.umount()
+                if libs[name] != "image":
+                    c.mount(f"{WORK}/{name}.so", c.lib)
+                c.mount(f"{WORK}/start-{name}", RETROARCH)
+                print(f"{system} #{position} run {i} {name}", flush=True)
+                c.cool(args.cool)
+                c.one(system, position, args.from_frame, args.to_frame, args.timeout, args.blocks)
+                time.sleep(2)
+    finally:
+        if c.running():
+            c.close()
+        c.umount()
+        c.clean()
+        c.sh(f"rm -rf {WORK}")
+        same = all(c.written(s) == c.before[s] for s in args.systems)
+        print("same list of save files" if same else "THE LIST OF SAVE FILES CHANGED", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

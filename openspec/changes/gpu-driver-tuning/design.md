@@ -137,6 +137,34 @@ O que cada driver pede ao kernel, pelo código. Quantas vezes por quadro, e quan
 
 O lima já diz ao kernel o que é leitura e o que é escrita; o panfrost não consegue.
 
+## Memória do RetroArch e OpenGL ES (2026-12-28)
+
+**L10, os 62 MB do RetroArch no GA36: são do menu, não do driver.** Um jogo de SNES, blocos listados pelo próprio driver
+(`LIMA_DEBUG=bocache`), uma rodada por menu, sem os 2 x 16 MB que o driver reserva e quase não ocupa:
+
+| `menu_driver` | Em uso | Blocos de 256 KiB | Guardados pelo driver |
+|---|---|---|---|
+| `ozone` (hoje) | 63,3 MB | 198 | nenhum |
+| `rgui` | 11,8 MB | 19 | nenhum |
+| `null` | 10,6 MB | 18 | nenhum |
+
+Ao abrir um jogo, o RetroArch carrega todos os ícones do Ozone (`ozone_context_reset`). O ajuste é no RetroArch e fica com
+a coordenadora. O driver não guardou nada nesse caso, o que reforça o 0005 parado.
+
+**Decisões do usuário:** o RetroArch deve consumir o mínimo; se a interface mudar, usa as cores do Lume se possível; as
+melhorias de OpenGL ES 2 abaixo estão aprovadas; elas e os recursos novos valem para as duas GPUs; o G12 está aprovado,
+com a imitação antes. Um patch por vez, cada um com o seu A/B, e sem ganho medido não entra.
+
+| Melhoria | De quem |
+|---|---|
+| L1 (0004), L2, L3, L4 e L5, depois G9 | driver |
+| Avisar que a profundidade não será mais usada | emuladores, com a coordenadora |
+
+**Recursos novos.** Só o que um programa da imagem usaria:
+- **Ler a cor e a profundidade da tela no shader (`framebuffer fetch`).** O panfrost já oferece a cor. No lima, a instrução
+  aparece no desmontador (`fb_color`, `fb_depth`), mas o compilador não a gera. O GLideN64 tem um caminho para ela em
+  OpenGL ES 2. O PPSSPP só a usa em OpenGL ES 3 e precisaria de um patch próprio. Ganho a medir.
+
 ## Open Questions
 
 Nenhuma que mude a primeira onda. Os patches de G3 a G9 dependem do que a investigação mostrar e da aprovação do usuário.
