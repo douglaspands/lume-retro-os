@@ -306,7 +306,12 @@ No R36S o jogo 1 gasta 2% a mais de CPU, sem perder velocidade: a cor vai em tod
   conferidas, as constantes e os limites dos vértices mandados à GPU são iguais em todos os dígitos. Deve vir do
   desenhista por software do PC (llvmpipe). Para esse patch em aarch64, a prova de imagem é a foto do console.
 - **Páginas de textura:** dos dez jogos, só o jogo 4 cria alguma nos primeiros 1500 quadros: 7 das 64 possíveis, cerca
-  de 1,3 MiB. Não é preciso reaproveitar páginas vazias por enquanto.
+  de 1,3 MiB. Não é preciso reaproveitar páginas vazias por enquanto. **Se as 64 encherem, não falha:** `row_take()`
+  (`glitch64_textures.c:459`) devolve 0, `row_download()` (linha 483) desiste antes de mexer em algo, e a textura sobe
+  inteira pelo caminho antigo, só mais lenta. Provado no PC, em aarch64, com um core de 2 páginas na cena que usa 7:
+  1500 quadros com imagem, som e memória idênticos aos do core de 64.
+- **Save state antigo:** um state gravado antes do 0018 abre no core novo, e 1500 quadros têm som e memória iguais aos do
+  core sem o patch, no PC, nas duas arquiteturas.
 - **Uma série sem explicação:** numa série anterior do jogo 4, com outra forma do mesmo patch, as rodadas deram
   21,8 / 21,6 / 12,1 / 29,9 ms, com e sem o patch fora do normal. As rodadas seguintes foram todas normais.
 - **Perfil PGO novo, recusado (GA36):** o jogo 3 ganha 0,4 ms por quadro (76,6 para 77,5%), os jogos 1, 2 e 4 ficam
