@@ -90,6 +90,8 @@ PATCH_MARKERS = {
     "libretro-fbalpha2012": "LUME-QSOUND-STATE",
     # the option of the sprites drawn by turns (game-integrity-effects D15)
     "libretro-fceumm": "fceumm_steady_sprites",
+    # the check of the wait loop that the deco32 board skips (emulator-code-tuning 8.4)
+    "libretro-fbneo": "Lume: no wait loop at",
 }
 
 # Lines of the info file a core's Lume patches make true, set in the info file of every Lume build

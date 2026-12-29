@@ -1,0 +1,101 @@
+Skip the wait loop of the Data East deco32 games by default
+
+While it waits for the end of the frame, the game reads one byte again and again, and the emulated
+CPU spends its time there. The driver already has a switch that jumps over that loop ("Speed
+Hacks"), off by default upstream; the FBNeo guide tells who has a slow machine to turn it on.
+
+Read in the program of one game of the board: besides waiting, the loop adds words of the work RAM
+to the seed of the random numbers and counts its turns. With both stores taken out of a test copy,
+three games of 6000 frames with random buttons have the same pictures with the switch on and off;
+only 2 or 3 frames of each come one frame earlier or later. With the stores in place, the switch
+changes the luck of the game, as any other start does. Nothing else depends on the loop.
+
+The address of the loop is a constant for all the sets of a game, so the code there is checked: with
+no load and conditional branch back over it, the switch does nothing. The save state is the same.
+
+--- a/src/burn/drv/dataeast/d_deco32.cpp
++++ b/src/burn/drv/dataeast/d_deco32.cpp
+@@ -139,7 +139,7 @@
+ 	{0x00, 0xff, 0xff, 0xff, NULL			},
+ 	{0x01, 0xff, 0xff, 0x7f, NULL			},
+ 	{0x02, 0xff, 0xff, 0xff, NULL			},
+-	{0x03, 0xff, 0xff, 0x00, NULL			},
++	{0x03, 0xff, 0xff, 0x01, NULL			},
+ 
+ 	{0   , 0xfe, 0   ,    8, "Coin A"		},
+ 	{0x00, 0x01, 0x07, 0x00, "3 Coins 1 Credits"	},
+@@ -258,7 +258,7 @@
+ static struct BurnDIPInfo FghthistDIPList[]=
+ {
+ 	{0x1a, 0xff, 0xff, 0xef, NULL				},
+-	{0x1b, 0xff, 0xff, 0x00, NULL				},
++	{0x1b, 0xff, 0xff, 0x01, NULL				},
+ 
+ 	{0   , 0xfe, 0   ,    2, "Service Mode"			},
+ 	{0x1a, 0x01, 0x08, 0x08, "Off"				},
+@@ -314,7 +314,7 @@
+ {
+ 	DIP_OFFSET(0x1d)
+ 	{0x00, 0xff, 0xff, 0x08, NULL			},
+-	{0x01, 0xff, 0xff, 0x00, NULL			},
++	{0x01, 0xff, 0xff, 0x01, NULL			},
+ 
+ 	{0   , 0xfe, 0   ,    2, "Service Mode "	},
+ 	{0x00, 0x01, 0x08, 0x08, "Off"			},
+@@ -366,7 +366,7 @@
+ static struct BurnDIPInfo TattassDIPList[]=
+ {
+ 	{0x1b, 0xff, 0xff, 0x00, NULL			},
+-	{0x1c, 0xff, 0xff, 0x00, NULL			},
++	{0x1c, 0xff, 0xff, 0x01, NULL			},
+ 
+ 	{0   , 0xfe, 0   ,    2, "Speed Hacks"			},
+ 	{0x1c, 0x01, 0x01, 0x00, "Off"				},
+@@ -404,7 +404,7 @@
+ static struct BurnDIPInfo DragngunDIPList[]=
+ {
+ 	{0x0e, 0xff, 0xff, 0xfe, NULL			},
+-	{0x0f, 0xff, 0xff, 0x00, NULL			},
++	{0x0f, 0xff, 0xff, 0x01, NULL			},
+ 	{0x10, 0xff, 0xff, 0x04, NULL			},
+ 
+ 	{0   , 0xfe, 0   ,    2, "Reset"		},
+@@ -1424,13 +1424,37 @@
+ 	ArmIdleCycles(1120); // git r dun!
+ }
+ 
++// Lume: the address is a constant of the driver, and the sets of a game are not the same program. It is a wait
++// loop when a load is followed, at most four instructions later, by a conditional branch that goes back over it.
++static INT32 speedhack_is_wait_loop()
++{
++	INT32 load = 0;
++
++	if (speedhack_address <= 0 || speedhack_address > 0xfffe0) return 0;
++
++	for (INT32 i = 0; i < 5; i++) {
++		UINT32 op = BURN_ENDIAN_SWAP_INT32(*((UINT32*)(DrvARMROM + (speedhack_address & ~3) + i * 4)));
++
++		if ((op & 0x0c100000) == 0x04100000) load = 1; // ldr, ldrb
++		if ((op & 0x0f000000) == 0x0a000000 && (op >> 28) < 0xe) {
++			INT32 to = i + 2 + ((INT32)(op << 8) >> 8);
++			return load && to <= 0 && to > -64;
++		}
++	}
++
++	return 0;
++}
++
+ static INT32 DrvDoReset()
+ {
+ 	memset (AllRam, 0, RamEnd - AllRam);
+ 
+ 	ArmOpen(0);
+ 	ArmReset();
+-	if (DrvDips[3] & 1) {
++	if ((DrvDips[3] & 1) && !speedhack_is_wait_loop()) {
++		bprintf(0, _T("Lume: no wait loop at 0x%x, speedhack off.\n"), speedhack_address);
++		ArmSetSpeedHack(~0, NULL);
++	} else if (DrvDips[3] & 1) {
+ 		bprintf(0, _T("Speedhack Enabled for 0x%x.\n"), speedhack_address);
+ 		ArmSetSpeedHack(speedhack_address ? speedhack_address : ~0, pCommonSpeedhackCallback);
+ 	} else {

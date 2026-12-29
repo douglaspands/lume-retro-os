@@ -18,6 +18,8 @@
  *   -S folder         folder of the BIOS files (default: none). A core may write in it, and MAME
  *                     2003-Plus crashes when it cannot: give a copy, never the folder of the card
  *   -D folder         folder of the saves (default: none)
+ *   -N parts          video, audio or video,audio: ask the core to skip them (what each part costs;
+ *                     the core may ignore it, and the game may answer in another way)
  *   -V                the log of the core, on the error output
  *   -c out.csv        CPU time of every frame in microseconds
  *   -p out.txt        profile: the program counter every millisecond of CPU time, as offsets in
@@ -177,6 +179,7 @@ static unsigned buttons(void)
 }
 
 static int verbose;
+static int av_enable = -1;                /* -1: the core is told that there is no such call */
 
 static void RETRO_CALLCONV log_cb(enum retro_log_level l, const char *fmt, ...)
 {
@@ -212,6 +215,9 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data)
    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2: set_options_v2(data); return true;
    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
       set_options_v2(((const struct retro_core_options_v2_intl *)data)->us); return true;
+   case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE & ~RETRO_ENVIRONMENT_EXPERIMENTAL:
+      if (av_enable < 0) return false;
+      *(int *)data = av_enable; return true;
    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *(bool *)data = false; return true;
    case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: return true;
    default: return false;
@@ -359,6 +365,8 @@ int main(int argc, char **argv)
       else if (!strcmp(argv[i], "-c")) csv = v;
       else if (!strcmp(argv[i], "-p")) prof = v;
       else if (!strcmp(argv[i], "-S")) snprintf(system_dir, sizeof system_dir, "%s", v);
+      else if (!strcmp(argv[i], "-N"))   /* 1 video, 2 audio, 8 no audio at all */
+         av_enable = (strstr(v, "video") ? 0 : 1) | (strstr(v, "audio") ? 8 : 2);
       else if (!strcmp(argv[i], "-D")) snprintf(save_dir, sizeof save_dir, "%s", v);
       else if (!strcmp(argv[i], "-o") && nopt < MAXOPT && strchr(v, '=')) {
          opts[nopt].key = v; *strchr(v, '=') = 0; opts[nopt].val = v + strlen(v) + 1; nopt++;
