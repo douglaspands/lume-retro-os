@@ -58,7 +58,7 @@ def start_script(name: str, keys: dict[str, str], report: bool) -> str:
             f"grep -vE '^({names})[ \t]*=' \"$src\" > {WORK}/config.cfg\n"
             f"printf '{lines}' >> {WORK}/config.cfg\n"
             + ("export LIMA_DEBUG=bocache\n" if report else "")
-            + f'exec {WORK}/retroarch-{name} "$@" --config {WORK}/config.cfg' + (f" 2> {WORK}/report\n" if report else "\n"))
+            + f'exec {WORK}/bin-{name}/retroarch "$@" --config {WORK}/config.cfg' + (f" 2> {WORK}/report\n" if report else "\n"))
 
 
 def waits(text: str) -> dict[tuple[str, str], float]:
@@ -276,14 +276,15 @@ def main(argv: list[str] | None = None) -> int:
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states ; chmod 777 {WORK} {WORK}/saves {WORK}/states")
         for tool in ("framecost", "drmwait", *(["menuflip"] if args.menu else [])):
             c.send((args.tools / tool).read_bytes(), f"{WORK}/{tool}", "755")
-        c.sh(f"cp {RETROARCH} {WORK}/retroarch-image")
+        c.sh(f"mkdir -p {WORK}/bin-image ; cp {RETROARCH} {WORK}/bin-image/retroarch")
         for name, path in libs.items():
             if path != "image":
                 c.send(Path(path).read_bytes(), f"{WORK}/{name}.so", "755")
+            c.sh(f"mkdir -p {WORK}/bin-{name}")
             if name in bins:
-                c.send(Path(bins[name]).read_bytes(), f"{WORK}/retroarch-{name}", "755")
+                c.send(Path(bins[name]).read_bytes(), f"{WORK}/bin-{name}/retroarch", "755")
             else:
-                c.sh(f"ln -s {WORK}/retroarch-image {WORK}/retroarch-{name}")
+                c.sh(f"ln -s {WORK}/bin-image/retroarch {WORK}/bin-{name}/retroarch")
             keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states"}
             keys.update(s.split(":", 1)[1].split("=", 1) for s in args.set if s.startswith(f"{name}:"))
             c.send(start_script(name, keys, args.blocks).encode(), f"{WORK}/start-{name}", "755")

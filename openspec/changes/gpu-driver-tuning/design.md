@@ -112,6 +112,8 @@ mudados. **Nada foi executado ainda**, nem no PC nem no GA36: o ganho e a imagem
 - Um trabalho pendente que desenha na textura é enviado antes da troca, porque o endereço dele só é escrito no envio.
 - Ganho esperado: menos tempo parado onde a espera existe; nenhum onde a GPU já terminou. Tamanho a medir (6.1).
 - Risco: médio. Mais um ou dois blocos por textura enviada, e um erro apareceria como imagem velha ou trocada.
+- **Resultado (2026-12-28): sem ganho, não entra.** N64, SNES e Game Boy no GA36, A,B,B,A: mesma velocidade, e a espera
+  não apareceu nem no driver de hoje (`docs/tuning/ga36.md`). Só volta com um jogo em que a espera seja medida.
 
 **`lume-gpu-0005`, teto para os blocos guardados (L7).**
 - Motivo: a spec exige um teto, e o lima só devolve um bloco depois de mais de 6 s parado. O 0004 faz girar mais blocos.
@@ -144,9 +146,11 @@ O lima já diz ao kernel o que é leitura e o que é escrita; o panfrost não co
 
 | `menu_driver` | Em uso | Blocos de 256 KiB | Guardados pelo driver |
 |---|---|---|---|
-| `ozone` (hoje) | 63,3 MB | 198 | nenhum |
+| `ozone` | 63,3 MB | 198 | nenhum |
 | `rgui` | 11,8 MB | 19 | nenhum |
 | `null` | 10,6 MB | 18 | nenhum |
+
+**Decisão do usuário (2026-12-28): `rgui`, com as cores do Lume.** O tema e a troca nos cartões são da coordenadora.
 
 Ao abrir um jogo, o RetroArch carrega todos os ícones do Ozone (`ozone_context_reset`). O ajuste é no RetroArch e fica com
 a coordenadora. O driver não guardou nada nesse caso, o que reforça o 0005 parado.

@@ -50,5 +50,5 @@ def test_private_memory_by_kind(ab):
 
 def test_the_start_script_changes_only_a_copy(ab):
     text = ab.start_script("B", {"menu_driver": "rgui"}, False)
-    assert f"exec {ab.WORK}/retroarch-B " in text
+    assert f"exec {ab.WORK}/bin-B/retroarch " in text
     assert all(f"> {ab.WORK}/config.cfg" in line for line in text.splitlines() if ">" in line)
