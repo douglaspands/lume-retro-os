@@ -1,0 +1,135 @@
+# Design
+
+## Context
+
+Motivação e escopo: `proposal.md`. O que o código tem hoje (lido em 2026-12-28 e 2026-12-29):
+
+- O kernel vê o slot 2 como `mmcblk1` nos dois consoles. O R36S tem pino de detecção; o GA36 não tem (`broken-cd`, o
+  controlador consulta o slot). Nada monta o cartão; só o `card2` ("Instalar no cartão 2") o usa.
+- O initramfs prefere o `mmcblk0` quando há um cartão do Lume em cada slot. Falta a prova no console.
+- `/storage` é a raiz única em `lume-core::paths`, e aparece fixa em serviços e scripts.
+- O `lume-index` lê uma raiz e grava um índice por sistema em `ROMS/system/lume/cache/`. Ele já grava o
+  `gamelist.xml` de forma atômica e nunca sobrescreve um que não consegue ler.
+- O RetroArch acha save e states por `<pasta do conteúdo>/<nome sem extensão>`.
+- O PPSSPP guarda tudo em `saves/psp/`, pelo código do jogo. O Yaba Sanshiro (Saturn no R36S) usa um `backup.bin` para
+  todos os jogos, e os states pelo código do disco.
+- O `lume-cardid` só entende exFAT e usa `logs/.boot`, que o cartão 2 não tem.
+
+## Goals / Non-Goals
+
+**Goals:** uma biblioteca só, com cada arquivo no seu cartão; nenhum caminho em que uma cópia, um corte de energia ou a
+retirada do cartão perca o original; nada novo antes da primeira tela.
+
+**Non-Goals:** dar boot pelo slot 2; juntar dois saves num só; sincronizar cartões; BIOS, temas ou configuração no
+cartão 2; pendrive no app; mandar jogos ao cartão 2 pelo `lume push`.
+
+## Decisions
+
+### D1. Duas raízes, sem montagem de união
+O cartão 2 é montado em `/storage2`, e o índice, o launcher e o `lume-run` conhecem as duas raízes. **Recusado:**
+overlayfs, porque a camada gravável precisa de recursos que o exFAT não tem e a união esconderia um dos jogos
+repetidos. **Recusado:** montar dentro de `/storage`, porque prenderia a desmontagem do cartão do sistema.
+
+### D2. Quem monta: o `lume-card`
+O serviço já existe, roda como root e atende o slot 2. Uma regra do udev o avisa quando o cartão entra ou sai; no boot,
+ele olha o slot depois da primeira tela. As chaves novas do `state` e os pedidos (`eject-card2`) seguem o contrato dos
+canais (`docs/SERVICOS.md`, seção 19).
+
+- **Partição:** num cartão do Lume, a 2 (`ROMS`); em outro, a primeira exFAT ou FAT32. A `BOOT` nunca é montada.
+- **Verificação:** exFAT marcado como sujo passa pelo `fsck.exfat -p` antes. FAT32 sujo monta com um aviso no log.
+- **Nunca formata.** Outro formato: não monta, e o painel Cartão diz por quê.
+- **Pastas:** cria só as que faltam (`roms/`, `saves/`, `states/`); as de sistema nascem quando algo é copiado.
+
+### D3. Identidade do cartão 2
+Um arquivo oculto na raiz, `.lume-card`, guarda um identificador e um contador que sobe a cada montagem. É o único
+arquivo do Lume no cartão 2 além da biblioteca. As opções por jogo, o registro do core de cada state e o cache ficam no
+cartão 1, em `system/lume/cards/<id>/`. O cartão 2 continua sem `system/`, como decidido em 2026-11-22. Favorito,
+vezes jogadas e última vez vão no `gamelist.xml` do próprio cartão 2 e viajam com ele.
+
+### D4. Uma referência de jogo com o cartão
+Um tipo único (cartão, sistema, caminho) substitui o caminho relativo solto no índice, em Recentes, na volta ao
+launcher, no arquivo `launch` e no `lume-run`. Sem o campo, vale o cartão 1: arquivos antigos continuam válidos. O
+formato é congelado primeiro (tarefa 2.1), porque os demais nós dependem dele.
+
+### D5. Saves e states no cartão do jogo
+O launcher passa `savefile_directory` e `savestate_directory` pelo `--lume-set`, e `LUME_SAVES` ao `ppsspp-run` e ao
+`saturn-run`. As configurações do PPSSPP continuam as do cartão 1. O `savesync` vigia as duas raízes. A cópia do save
+antes de uma partida entre consoles usa a raiz do jogo.
+
+### D6. Repetidos e sufixo
+Repetido: mesmo sistema e mesmo nome de arquivo, sem diferença de maiúsculas, nos dois cartões. O sufixo é só de tela e
+fica visível mesmo com o nome cortado. SD1 vem antes do SD2. As cópias numeradas mostram sempre o cartão.
+
+### D7. Como a cópia numerada é feita
+- **Arquivo único:** "Jogo X (USA).ext" vira "Jogo X (USA) 2.ext", e save, states e fotos são renomeados junto.
+- **Número livre:** um número só serve se nenhum jogo, save ou state do sistema usa aquele nome. Sem isso, a cópia de um
+  jogo poderia cair sobre a continuação dele, que se chama "... 2".
+- **Disco com vários arquivos (`cue`, `m3u`):** a cópia vai inteira para uma subpasta "Jogo X 2", sem renomear nada
+  dentro. Como o RetroArch separa os saves pela pasta, ela já fica com os seus.
+- **Marca:** a entrada nova do `gamelist.xml` diz que é uma cópia, para a tela não confundir com uma continuação.
+- **Arcade, CPS, Neo Geo, PSP, Saturn e ports, no mesmo cartão:** o app recusa e explica, salvo se a 1.2 provar uma forma
+  segura (decisão do usuário, 2026-12-29). De um cartão para o outro sem repetição, o nome não muda e a cópia vale.
+
+### D8. O que acompanha um jogo
+Uma função única responde quais arquivos são de um jogo: a ROM e os arquivos que ela cita, a capa e a entrada do
+`gamelist.xml`, o save (com as extensões de cada core), os states e as fotos deles. O PSP entra pelo código do jogo.
+
+**Saturn no R36S:** o `backup.bin` é de todos os jogos. Se o destino não tem um, ele vai inteiro; se tem, o save não
+pode ser levado sem apagar o de outro jogo, e o app avisa **antes** de copiar. A 1.2 verifica se dá para extrair só os
+saves do jogo.
+
+### D9. Copiar e mover sem risco
+1. Confere o espaço livre e o limite de 4 GB por arquivo do FAT32.
+2. Copia para nomes temporários ocultos, que o índice ignora, e grava no cartão.
+3. Lê de volta do cartão, sem o cache do kernel, e compara com a origem.
+4. Troca os nomes temporários pelos definitivos; a ROM é a última, então a lista nunca mostra uma cópia incompleta.
+5. Só ao mover: apaga a origem, com a ROM primeiro.
+
+Um diário em `system/lume/` guarda o trabalho em andamento. Depois de um corte, o launcher apaga os temporários ou
+termina a remoção do que já foi conferido. Durante o trabalho, o console não suspende (como no `card2`), e B cancela.
+
+### D10. O motor fica no `lume-core`, e o trabalho no `lume-ui`
+O usuário `game` já é dono dos arquivos dos dois cartões, então o app não precisa de root nem de serviço novo. O motor é
+uma biblioteca testável sem tela; o `lume-ui` o roda numa thread e mostra o progresso com a tela que já existe.
+
+### D11. Retirada do cartão 2
+- **Pelo painel:** grava o pendente, desmonta e diz que pode tirar.
+- **De surpresa, sem uso:** os jogos somem da lista, com um aviso.
+- **De surpresa, no meio de um jogo dele:** o `lume-run` encerra o jogo e o launcher explica. Nada é regravado no cartão 1.
+- **Durante uma cópia:** o trabalho para com erro e a origem fica inteira.
+
+### D12. Suspensão
+O `lume-sleep` põe os dois cartões só leitura e guarda a impressão dos dois. O `lume-cardid` aprende a usar o `.lume-card`
+e o FAT32. Se só o cartão 2 mudou, o console **não reinicia**: o sistema de arquivos dele é parado sem gravar, o jogo
+dele é encerrado e o cartão é montado de novo. O cartão 1 mantém a regra atual.
+
+### D13. Versão anterior do `gamelist.xml` (P-111)
+Antes de trocar um `gamelist.xml` válido, o `lume-index` guarda o atual como `gamelist.xml.prev`. Um arquivo que não é
+XML é posto de lado e a versão anterior volta, com um evento no log. Vale nos dois cartões. A cópia separada de favoritos
+e vezes jogadas, prevista na P-111, fica fora: a versão anterior já perde no máximo a última mudança.
+
+### D14. "Instalar no cartão 2" com o cartão em uso
+Confirmada a formatação, o `lume-card` desmonta o cartão 2 e segue como hoje. Com um jogo ou uma cópia usando o cartão,
+recusa sem gravar. No fim, a `ROMS` nova é montada como cartão 2.
+
+### D15. Telas
+O protótipo vem antes do código e precisa da aprovação do usuário: o app (lista, seleção, destino, progresso, erros), o
+sufixo na grade, o painel Cartão e os avisos. Toda confirmação tem a ação em cima e Cancelar embaixo, com o foco. O nome
+e o ícone do app também saem do protótipo. Textos em inglês, português e espanhol.
+
+## Risks / Trade-offs
+
+- [O cartão 2 sai no meio de uma gravação e o save daquele instante se perde] → aviso na tela, "Remover com segurança" e o
+  `savesync` gravando logo depois de cada save.
+- [A consulta do slot no GA36 gasta bateria, ou percebe tarde a retirada] → medir na 6.2; ela já está ligada hoje.
+- [Duas leituras de cartão deixam a atualização das listas mais lenta] → um sistema sem mudança é pulado, e a lista do
+  cartão 1 aparece sem esperar o 2.
+- [A impressão em FAT32 lê a tabela inteira] → medir o tempo ao acordar; o exFAT continua sendo o formato recomendado.
+- [States podem não abrir no outro console, armv7 contra aarch64] → é o limite de hoje, com um cartão só; o save passa.
+- [O leitor USB do PC corrompe gravações pequenas] → não muda; as cópias do app são conferidas no console.
+
+## Migration Plan
+
+Nada muda para quem não usa o slot 2. A imagem anterior ignora o cartão 2 e os campos novos, então voltar atrás é
+instalar a anterior; os jogos do cartão 2 só deixam de aparecer. Um cartão do Lume já montado por "Instalar no cartão 2"
+funciona como cartão 2 sem mudança.
