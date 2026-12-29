@@ -911,10 +911,10 @@ class RunMetrics:
 
 
 # RetroArch paces the game by vsync when the panel refresh is within audio_max_timing_skew of
-# the core's rate (default 5%, not changed by the image), slowing the core to the panel on
+# the core's rate (5% on the R36S, 0.5% on the GA36), slowing the core to the panel on
 # purpose: the R36S panel (59.02 Hz) makes a 60.10 fps core run at 98.2%, and that is full
-# speed for that console. Beyond the skew (the GA36, 55.69 Hz) it paces by the audio and the
-# core keeps its own rate.
+# speed for that console. Beyond the skew (the GA36, 55.13 Hz, with a skew of 0.5%) it paces by
+# the audio and the core keeps its own rate.
 MAX_TIMING_SKEW = 0.05
 BOARD_CFG = REPO_ROOT / "aports/lume-retroarch-cfg/files/usr/share/lume/retroarch-{}.cfg"
 
@@ -931,10 +931,21 @@ def console_refresh(console: str | None) -> float | None:
     return float(m.group(1)) if m else None
 
 
+def console_skew(refresh: float | None) -> float:
+    """The audio_max_timing_skew of the console whose panel has this refresh."""
+    for path in sorted(BOARD_CFG.parent.glob("retroarch-*.cfg")):
+        text = path.read_text(encoding="utf-8")
+        hz = re.search(r'^video_refresh_rate\s*=\s*"([0-9.]+)"', text, re.M)
+        skew = re.search(r'^audio_max_timing_skew\s*=\s*"([0-9.]+)"', text, re.M)
+        if hz and skew and float(hz.group(1)) == refresh:
+            return float(skew.group(1))
+    return MAX_TIMING_SKEW
+
+
 def target_fps(nominal: float | None, refresh: float | None) -> float | None:
     """The rate a game runs at when it keeps up: the panel's when RetroArch paces by vsync
-    (refresh within MAX_TIMING_SKEW of the core's rate), else the core's own."""
-    if nominal and refresh and abs(nominal - refresh) / nominal <= MAX_TIMING_SKEW:
+    (refresh within console_skew of the core's rate), else the core's own."""
+    if nominal and refresh and abs(nominal - refresh) / nominal <= console_skew(refresh):
         return min(nominal, refresh)
     return nominal
 

@@ -655,12 +655,15 @@ def test_core_option_keys_with_hyphens(fake_root):
 
 def test_speed_is_measured_against_the_rate_the_game_is_paced_to():
     # R36S (2026-11-20): every core read ~98% because RetroArch paces a 60.10 fps core by the
-    # 59.02 Hz panel (within the 5% skew); the GA36 panel (55.69 Hz) is beyond it
+    # 59.02 Hz panel (within the 5% skew); the GA36 panel (55.13 Hz) is beyond it
     assert tuning.console_refresh("r36s") == pytest.approx(59.021554)
-    assert tuning.console_refresh("ga36") == pytest.approx(55.687557)
+    assert tuning.console_refresh("ga36") == pytest.approx(55.130680)
     assert tuning.console_refresh("vm") is None and tuning.console_refresh(None) is None
     assert tuning.target_fps(60.0988, 59.021554) == pytest.approx(59.021554)
-    assert tuning.target_fps(60.0988, 55.687557) == pytest.approx(60.0988)
+    assert tuning.target_fps(60.0988, 55.130680) == pytest.approx(60.0988)
+    # the GA36 follows its panel only within 0.5%: an arcade board of 57.44 Hz keeps its speed
+    assert tuning.target_fps(57.44, 55.130680) == pytest.approx(57.44)
+    assert tuning.target_fps(55.3, 55.130680) == pytest.approx(55.130680)
     assert tuning.target_fps(55.0, 59.021554) == pytest.approx(55.0)   # beyond the skew upward
     assert tuning.target_fps(60.0, None) == 60.0
     w = tuning.Window(1, 0.0, 120.0)

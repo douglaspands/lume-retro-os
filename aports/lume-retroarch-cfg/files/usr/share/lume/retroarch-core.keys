@@ -44,7 +44,7 @@ lock content_show_playlist_tabs=false
 # PlayStation: no line since 2026-12-19, it runs with the video thread of the boards as every
 # other system (psp-n64-portmaster 10.6). It was off from 2026-11-18 for a crash right after a
 # resolution change (exit 139, GA36), which came back with it off: the thread was not the cause.
-# With it on the GA36 shows 55 frames of its ~55.7 Hz panel instead of 50 to 53.
+# With it on the GA36 shows 55 frames of its ~55.1 Hz panel instead of 50 to 53.
 
 # The computers (msx-core 5.7, the user, 2026-12-27): a real keyboard types on the emulated computer, so
 # no key of it is a button of the pad nor a shortcut of RetroArch here (X would also be the A button,

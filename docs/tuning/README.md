@@ -202,7 +202,10 @@ trava do menu e o filtro do Doom), nenhuma opção de desempenho
 entra nos `.opt` de fábrica (ficam só as de BIOS e abertura da 1.5) e o `love.toml` segue sem
 `[runner.env]`. **Velocidade no R36S:** a tela de 59,02 Hz fica dentro dos 5% de
 `audio_max_timing_skew`, e o RetroArch põe o core no ritmo dela; a velocidade é medida contra a
-taxa da tela nesse caso (`tuning.target_fps`).
+taxa da tela nesse caso (`tuning.target_fps`). No GA36 o limite é 0,5% desde 2026-12-29.
+
+**Taxa da tela do GA36:** até 2026-12-29 as medições usaram 55,69 Hz; a tela faz 55,13 Hz. As velocidades antigas
+não foram recalculadas: só mudam as dos jogos que seguiam a tela (de 52,9 a 58,5 Hz), que ficariam 1% maiores.
 
 ## Ligação com a P-10
 

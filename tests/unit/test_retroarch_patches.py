@@ -632,9 +632,9 @@ int main(void)
    printf("%%d ", late(600, 1e6 / 59.021554, 60.0));    /* paced by the screen */
    printf("%%d ", late(100, 1e6 / 45.0, 60.0));         /* 75%% of the speed */
    printf("%%d ", late(600, 1e6 / 60.0, 60.0));         /* a little faster than the screen */
-   conf.floats.video_refresh_rate = 55.687557f;
+   conf.floats.video_refresh_rate = 55.130680f;
    printf("%%d ", late(600, 1e6 / 60.0, 60.0));         /* a slower screen does not make it late */
-   printf("%%d ", late(100, 1e6 / 55.687557, 60.0));    /* held by that screen */
+   printf("%%d ", late(100, 1e6 / 55.130680, 60.0));    /* held by that screen */
    printf("%%d\n", lume_video_is_late(0, false, 60.0)); /* menu, pause, fast forward */
    return 0;
 }

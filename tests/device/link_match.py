@@ -100,7 +100,9 @@ CUT_SEEN = 30
 # (RetroArch left its netplay catch-up on, 2026-12-21: hundreds of fps on the GA36)
 ALONE_MAX = 1.10
 # the panels' refresh (video_refresh_rate of retroarch-<console>.cfg)
-PANEL_HZ = {"r36s": 59.021554, "ga36": 55.687557}
+PANEL_HZ = {"r36s": 59.021554, "ga36": 55.130680}
+# how far from it a game still follows the panel (audio_max_timing_skew of the same file)
+PANEL_SKEW = {"r36s": 0.05, "ga36": 0.005}
 # the default time of the open_game step of `lume dev run` (lume_tool.scripts)
 OPEN_TIMEOUT = 60.0
 # seconds between two speed samples: the metrics take one every 5 s
@@ -397,13 +399,13 @@ def match_speed(center: list[tuple[float | None, float | None]],
 
 
 def reachable(nominal: float | None, consoles: tuple[str, ...] | list[str]) -> float | None:
-    """The speed a match can reach: a panel up to 5% (audio_max_timing_skew) slower than the
-    game paces it, so a 60.25 fps game runs at the 59.02 Hz of the R36S. The GA36's panel is
-    further away: RetroArch paces by the audio there, at the game's own speed."""
+    """The speed a match can reach: a panel within its PANEL_SKEW of the game paces
+    it, so a 60.25 fps game runs at the 59.02 Hz of the R36S. The GA36 follows its panel only
+    within 0.5%: RetroArch paces by the audio there, at the game's own speed."""
     if not nominal:
         return nominal
-    rates = [PANEL_HZ[c.lower()] for c in consoles if c.lower() in PANEL_HZ]
-    return min([nominal, *(r for r in rates if 0.95 * nominal <= r)])
+    known = [c.lower() for c in consoles if c.lower() in PANEL_HZ]
+    return min([nominal, *(PANEL_HZ[c] for c in known if (1 - PANEL_SKEW[c]) * nominal <= PANEL_HZ[c])])
 
 
 def repeats_counted(fps: float | None, nominal: float | None) -> bool:
