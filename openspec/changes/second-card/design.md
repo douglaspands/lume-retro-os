@@ -170,6 +170,10 @@ A divisão é entre o que é **do jogo**, que viaja com o cartão, e o que é **
   mudar as do cartão 1 e com os limites do console valendo sempre.
 - **Cartão do Lume no slot 2:** as opções e os mapeamentos que ele já tem valem para os jogos dele. O resto do `system/`
   dele é ignorado e preservado.
+- **O emulador é sempre o do console** (usuário, 2026-12-29): o cartão 2 guarda a escolha e as opções, nunca o programa.
+  Cores e `runners.d` que estejam nele não são lidos. O `Options::resolve_layers` já ignora um emulador que o catálogo não
+  oferece na arquitetura e usa o seguinte da ordem, sem apagar a escolha; a 2.9 só prova isso com o cartão 2. Jogos que
+  são programas (ports e LÖVE) continuam abrindo, porque ali o arquivo é o próprio jogo.
 - **Recusado:** guardar isso no cartão 1 com o identificador do cartão 2, porque ao trocar de console tudo se perderia.
 
 ## Risks / Trade-offs

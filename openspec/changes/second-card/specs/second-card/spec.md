@@ -62,6 +62,17 @@ As opções próprias de um jogo do cartão 2, as opções do core e o mapeament
 - **WHEN** um jogo do cartão 2 abre num core cujas opções só existem no cartão 1
 - **THEN** ele começa com as opções e os botões do cartão 1
 
+### Requirement: Emulador sempre o do console
+O cartão 2 MAY trazer a configuração de um emulador, mas o emulador e o core MUST vir do console. Um core ou runner que esteja no cartão 2 MUST NOT ser executado. Se a configuração pede um emulador que o console não tem, MUST valer o padrão do sistema naquele console, e a escolha MUST continuar guardada no cartão.
+
+#### Scenario: Core que só um console tem
+- **WHEN** um jogo do cartão 2 foi configurado no R36S para um emulador que o GA36 não tem, e o cartão vai para o GA36
+- **THEN** o jogo abre no GA36 com o emulador padrão dele, e de volta ao R36S abre com o escolhido
+
+#### Scenario: Arquivo de core no cartão
+- **WHEN** o cartão 2 traz um arquivo de core junto das configurações
+- **THEN** ele é ignorado e preservado
+
 ### Requirement: BIOS nos dois cartões
 Um jogo de qualquer dos cartões MUST poder usar as BIOS de `bios/` do cartão 1 ou do cartão 2. O cartão 1 MUST valer primeiro, e o cartão 2 MUST ser usado quando falta no 1 o que o jogo pede. Nenhuma BIOS MUST ser copiada de um cartão para o outro.
 
