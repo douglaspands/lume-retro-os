@@ -126,6 +126,8 @@ enum Mapping {
 
 // The mapping is read-only and private to this value
 unsafe impl Send for Mapping {}
+// and never written: any thread may read it
+unsafe impl Sync for Mapping {}
 
 impl Drop for Mapping {
     fn drop(&mut self) {

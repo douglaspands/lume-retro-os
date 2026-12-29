@@ -53,6 +53,7 @@ pub struct Request {
     pub link: Option<String>,
 }
 
+#[derive(Debug, Clone)]
 pub struct Dirs {
     pub storage: PathBuf,
     pub cores: PathBuf,

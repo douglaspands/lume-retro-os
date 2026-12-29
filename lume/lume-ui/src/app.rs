@@ -27,6 +27,8 @@ use crate::theme::{IconFile, Theme, Themes};
 /// The About item of the Settings and the package list (launcher-adjustments 17.3).
 mod about_panel;
 mod bios_sheet;
+/// The games of the two cards (second-card 2.3).
+mod cards;
 mod clock_sheet;
 mod colors_panel;
 mod control;
@@ -81,6 +83,9 @@ pub enum Ev {
     Tick,
     /// the index generation changed (scan finished)
     Reload,
+    /// the lists of card 2, read by the thread that follows it (second-card 2.3); None: card 2 is
+    /// not in use any more
+    Card2(Option<std::sync::Arc<crate::library::Card2Lists>>),
     /// a line of `lume-index --progress`
     Progress(usize, usize),
     UpdateDone(bool),
@@ -837,7 +842,7 @@ pub struct App<S: SystemAdapter> {
     /// lume-run holds the cable's probe flag for that invitation: cleared here when it ends
     link_held: bool,
     /// the search on the cable from the game menu: the game it invites with, and its end
-    link_search: Option<((String, String), Instant)>,
+    link_search: Option<(crate::library::GameKey, Instant)>,
     /// how long that search lasts (the tests shorten it)
     pub link_search_for: Duration,
     /// the USB role switches: a console with one powers the cable
@@ -847,6 +852,8 @@ pub struct App<S: SystemAdapter> {
     /// the Dock item the saved state was on, still to come (the Photos item appears only once
     /// the folder was read, after the first frame)
     pending_dock: Option<String>,
+    /// the saved state is on a list or a game of card 2, whose lists come after card 1's
+    pending_state: Option<State>,
 }
 
 /// The idle timeout (seconds; 0 switches it off) and the low-battery level (percent):
@@ -1005,6 +1012,7 @@ impl<S: SystemAdapter> App<S> {
             usb_role_class: lume_core::usb::role_class(),
             shots,
             pending_dock: None,
+            pending_state: None,
         };
         let (idle, warn) = idle_config(&lume_core::powerstate::state_path(), &app.card.join("power.conf"));
         app.idle_after = (idle > 0).then(|| Duration::from_secs(idle as u64));
@@ -1017,6 +1025,7 @@ impl<S: SystemAdapter> App<S> {
         app.build_dock();
         if let Some(st) = State::load(&app.runtime) {
             app.restore(&st);
+            app.pending_state = Some(st).filter(|st| app.needs_card2(st));
         }
         // a game-less start lume-run refused (P-150): why, on its sheet
         app.link_notice();
@@ -1097,6 +1106,7 @@ impl<S: SystemAdapter> App<S> {
             if let Some(r) = g.items.get(g.focus) {
                 st.game_system = self.lib.systems[r.sys].id.clone();
                 st.game_path = self.lib.path(*r).into();
+                st.game_card = self.lib.card(*r);
             }
         }
         st
@@ -1119,10 +1129,8 @@ impl<S: SystemAdapter> App<S> {
                     let g = self.grid.as_mut().unwrap();
                     g.filter = st.filter.clone();
                     self.apply_filter();
-                    // the library holds card 1 only: a game of card 2 is not the one of the same
-                    // name here (second-card D4)
-                    let on_card_1 = st.game_card == lume_core::gameid::Card::One;
-                    if let Some(r) = self.lib.find(&st.game_system, &st.game_path).filter(|_| on_card_1) {
+                    // the game of that card, never the one of the same name on the other (D4)
+                    if let Some(r) = self.lib.find(st.game_card, &st.game_system, &st.game_path) {
                         let g = self.grid.as_mut().unwrap();
                         if let Some(i) = g.items.iter().position(|x| *x == r) {
                             g.focus = i;
@@ -1146,14 +1154,15 @@ impl<S: SystemAdapter> App<S> {
     }
 
     fn reload_library(&mut self) {
-        let st = self.current_state();
-        self.lib = Library::load(&self.card, &self.catalog);
-        for (t, _) in self.thumbs.drain() {
-            self.free_list.push(t);
-        }
-        self.build_dock();
-        self.grid = None;
-        self.restore(&st);
+        let card = self.card.clone();
+        self.change_library(|lib, catalog| {
+            // card 1's lists read again, card 2's as they are in memory
+            let two = lib.card2().cloned();
+            *lib = Library::load(&card, catalog);
+            if two.is_some() {
+                lib.set_card2(two, catalog);
+            }
+        });
     }
 
     // ---- lists ----
@@ -1243,7 +1252,7 @@ impl<S: SystemAdapter> App<S> {
     /// An event while suspended: never a frame. Input and the timers are dropped (lume-input
     /// already drops the input; this is defence in depth), the data events still update the state.
     fn handle_asleep(&mut self, ev: Ev) -> bool {
-        if matches!(ev, Ev::Battery(..) | Ev::Network(..) | Ev::Reload | Ev::Progress(..) | Ev::UpdateDone(_) | Ev::LongTask(_) | Ev::Link(_) | Ev::Shots(_)) {
+        if matches!(ev, Ev::Battery(..) | Ev::Network(..) | Ev::Reload | Ev::Card2(_) | Ev::Progress(..) | Ev::UpdateDone(_) | Ev::LongTask(_) | Ev::Link(_) | Ev::Shots(_)) {
             self.sleeping = false;
             self.handle(ev);
             self.sleeping = true;
@@ -1273,6 +1282,10 @@ impl<S: SystemAdapter> App<S> {
         }
         if self.sleeping {
             return self.handle_asleep(ev);
+        }
+        if matches!(ev, Ev::Input(..) | Ev::Key(_)) {
+            // the user moved: the saved place on card 2 no longer matters
+            self.pending_state = None;
         }
         match ev {
             Ev::Tick => {
@@ -1386,6 +1399,7 @@ impl<S: SystemAdapter> App<S> {
                 }
                 false
             }
+            Ev::Card2(lists) => self.set_card2(lists),
             Ev::Progress(i, n) => {
                 // a new folder is a new step: its time runs from now
                 if self.updating.map(|(j, _)| j) != Some(i) {
@@ -2173,7 +2187,7 @@ impl<S: SystemAdapter> App<S> {
     fn system_for(&self, sys: usize, game: Option<GameRef>) -> Cow<'_, lume_core::catalog::System> {
         let s = self.system_of(sys);
         let Some(g) = game.filter(|_| s.smooth_min_size.is_some()) else { return Cow::Borrowed(s) };
-        let size = std::fs::metadata(self.dirs.rom(&s.id, self.lib.path(g))).ok().map(|m| m.len());
+        let size = std::fs::metadata(self.rom_of(g)).ok().map(|m| m.len());
         let mut own = s.clone();
         own.smooth = s.smooth_for(size);
         Cow::Owned(own)
@@ -2182,7 +2196,7 @@ impl<S: SystemAdapter> App<S> {
     fn effective(&self, sys: usize, game: Option<GameRef>) -> lume_core::options::Effective {
         let s = &*self.system_for(sys, game);
         match game {
-            Some(g) => self.options.resolve(s, &self.arch, self.lib.path(g)),
+            Some(g) => self.options_of(g).resolve(s, &self.arch, self.lib.path(g)),
             None => Options::resolve_layers(s, &self.arch, &self.options.system(&s.id), &Layer::default()),
         }
     }
@@ -2294,7 +2308,7 @@ impl<S: SystemAdapter> App<S> {
 
     /// The states prefix of a game (states/<folder>/<game>).
     fn states_prefix(&self, g: GameRef) -> PathBuf {
-        self.dirs.states_prefix(&self.dirs.rom(&self.lib.systems[g.sys].id, self.lib.path(g)))
+        self.dirs_of(g).states_prefix(&self.rom_of(g))
     }
 
     /// The state files of a game and their split by the effective core.
@@ -2302,7 +2316,7 @@ impl<S: SystemAdapter> App<S> {
         let eff = self.effective(g.sys, Some(g));
         let saved = lume_core::states::existing(&self.states_prefix(g));
         let keys: Vec<String> = saved.iter().map(|s| s.key.clone()).collect();
-        let recorded = lume_core::states::cores(&self.card, &self.lib.systems[g.sys].id, self.lib.path(g));
+        let recorded = lume_core::states::cores(&self.lume_of(g),&self.lib.systems[g.sys].id, self.lib.path(g));
         let slots = lume_core::states::usable(&keys, &recorded, eff.emulator.core.as_deref().unwrap_or(""));
         (saved, slots)
     }
@@ -2330,10 +2344,10 @@ impl<S: SystemAdapter> App<S> {
     fn delete_slot(&mut self, list: &mut SlotList, key: &str) {
         let g = list.game;
         let prefix = self.states_prefix(g);
-        match lume_core::states::delete(&self.dirs.storage.join("states"), &prefix, key) {
+        match lume_core::states::delete(&self.dirs_of(g).storage.join("states"),&prefix, key) {
             Ok(()) => {
                 let id = self.lib.systems[g.sys].id.clone();
-                if let Err(e) = lume_core::states::forget(&self.card, &id, self.lib.path(g), key) {
+                if let Err(e) = lume_core::states::forget(&self.lume_of(g),&id, self.lib.path(g), key) {
                     lume_core::log::line("lume-ui", &format!("state registry not updated: {e}"));
                 }
                 let name = self.slot_name(key);
@@ -2370,7 +2384,7 @@ impl<S: SystemAdapter> App<S> {
 
     fn layer(&self, sys: usize, game: Option<GameRef>) -> Layer {
         match game {
-            Some(g) => self.options.game(&self.lib.systems[sys].id, self.lib.path(g)),
+            Some(g) => self.options_of(g).game(&self.lib.systems[sys].id, self.lib.path(g)),
             None => self.options.system(&self.lib.systems[sys].id),
         }
     }
@@ -2414,6 +2428,7 @@ impl<S: SystemAdapter> App<S> {
         let r = match game {
             Some(g) => {
                 let path = self.lib.path(g).to_string();
+                let options = self.options_of(g);
                 let field = match row {
                     Row::Emulator => Field::Emulator,
                     Row::Aspect => Field::Aspect,
@@ -2421,10 +2436,10 @@ impl<S: SystemAdapter> App<S> {
                 };
                 let is_default = self.row_current(&layer, row).is_none();
                 if is_default {
-                    self.options.clear_game_field(&id, &path, field)
+                    options.clear_game_field(&id, &path, field)
                 } else {
                     let s = self.system_for(sys, game).into_owned();
-                    self.options.set_game(&s, &self.arch, &path, layer)
+                    options.set_game(&s, &self.arch, &path, layer)
                 }
             }
             None => self.options.set_system(&id, &layer),
@@ -2437,7 +2452,7 @@ impl<S: SystemAdapter> App<S> {
     /// Own options badge: the index flag (set by lume-index) or the options file itself,
     /// which changes before the next scan.
     pub fn has_badge(&self, g: GameRef) -> bool {
-        self.lib.has_options(g) || !self.options.game(&self.lib.systems[g.sys].id, self.lib.path(g)).is_empty()
+        self.lib.has_options(g) || !self.options_of(g).game(&self.lib.systems[g.sys].id, self.lib.path(g)).is_empty()
     }
 
     fn overlay_input(&mut self, ov: Overlay, a: Action, _repeat: bool) -> Option<Overlay> {
@@ -2588,9 +2603,20 @@ impl<S: SystemAdapter> App<S> {
     }
 
     fn set_favorite(&mut self, g: GameRef, on: bool) {
-        let ctx = lume_index::Ctx { storage: self.dirs.storage.clone(), catalog: self.catalog.clone(), tile: lume_index::DEFAULT_TILE };
+        let ctx = lume_index::Ctx { storage: self.dirs_of(g).storage, catalog: self.catalog.clone(), tile: lume_index::DEFAULT_TILE };
         let id = self.lib.systems[g.sys].id.clone();
         let path = self.lib.path(g).to_string();
+        if self.lib.card(g) == lume_core::gameid::Card::Two {
+            // not here: a scan of card 2 may hold its lists for minutes. The new index is seen by
+            // the thread that follows card 2
+            let service = self.card_run.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = lume_index::card2::Card2::open(&service, ctx).and_then(|c| c.set_favorite(&id, &path, on)) {
+                    lume_core::log::line("lume-ui", &format!("favorite not saved: {e}"));
+                }
+            });
+            return;
+        }
         if let Err(e) = lume_index::set_favorite(&ctx, &id, &path, on) {
             lume_core::log::line("lume-ui", &format!("favorite not saved: {e}"));
         }
@@ -2611,8 +2637,7 @@ impl<S: SystemAdapter> App<S> {
             lume_core::log::line("lume-ui", &format!("runner {} missing", eff.emulator.runner));
             return None;
         };
-        let id = self.lib.systems[g.sys].id.clone();
-        let mut req = launch::game(&self.dirs, &self.catalog, &runner, &id, self.lib.path(g), &eff, slot);
+        let mut req = self.request(g, &runner, &eff, slot);
         if !self.settings.advanced_mode {
             req.hide_retroarch_menu();
         }
@@ -2641,8 +2666,7 @@ impl<S: SystemAdapter> App<S> {
             lume_core::log::line("lume-ui", &format!("runner {} missing", eff.emulator.runner));
             return false;
         };
-        let id = self.lib.systems[g.sys].id.clone();
-        let mut req = launch::game(&self.dirs, &self.catalog, &runner, &id, self.lib.path(g), &eff, None);
+        let mut req = self.request(g, &runner, &eff, None);
         req.link = Some(link);
         if !self.settings.advanced_mode {
             req.hide_retroarch_menu();
@@ -3756,7 +3780,7 @@ impl<S: SystemAdapter> App<S> {
         let name_y = (line + 6.544 * em).round() as i32;
         c.text(&name, w / 2, name_y, name_px, th.color("fg"), Align::Center, w - 2 * em as i32);
         let sub = match self.dock[self.dock_focus] {
-            DockItem::System(s) => self.games_count(self.lib.systems[s].index.len()),
+            DockItem::System(s) => self.games_count(self.lib.systems[s].len()),
             DockItem::Favorites => self.games_count(self.lib.favorites().len()),
             DockItem::Recent => self.games_count(self.lib.recents(RECENT_MAX).len()),
             DockItem::Shots => self.shots_count(self.shots.list.len()),
@@ -4160,7 +4184,7 @@ impl<S: SystemAdapter> App<S> {
         let (tw, th) = (s.tile.w as i32, s.tile.h as i32);
         let (cw, ch) = (s.content.0.max(1) as i32, s.content.1.max(1) as i32);
         let src = Rect::new((tw - cw) / 2, (th - ch) / 2, cw, ch);
-        let t = c.texture_rgb565(tw as u32, th as u32, s.pixels)?;
+        let t = c.texture_rgb565(tw as u32, th as u32, &s.pixels)?;
         for (old, _) in self.thumbs.insert(r, (t, src), s.tile.pixel_bytes()) {
             c.free_texture(old);
         }
@@ -4843,8 +4867,7 @@ impl<S: SystemAdapter> App<S> {
     /// The picture of one save state slot (`<state file>.png`, in the screen shape of the
     /// system), decoded once per slot shown; the previous one is freed.
     fn slot_picture(&mut self, c: &mut dyn Canvas, game: GameRef, slot: &str) -> Option<(TextureId, Rect)> {
-        let rom = self.dirs.rom(&self.lib.systems[game.sys].id, self.lib.path(game));
-        let path = launch::state_picture(&self.dirs.states_prefix(&rom), slot);
+        let path = launch::state_picture(&self.states_prefix(game), slot);
         if let Some((p, pic)) = &self.slot_pic {
             if *p == path {
                 return *pic;
