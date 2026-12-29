@@ -14,9 +14,14 @@ fi
 # syncs the whole card, so a file written meanwhile is in it.
 sync_card2() {
 	(
-		exec 8>>"$LUME_RUN/savesync.card2-next"
+		# the locks are of this card: one that never answers holds none of the next
+		id=
+		while read -r k v; do
+			[ "$k" != slot2-id ] || id=-${v% *}-${v#* }
+		done < "$LUME_RUN/card/state"
+		exec 8>>"$LUME_RUN/savesync.card2-next$id"
 		flock -xn 8 || exit 0
-		exec 9>>"$LUME_RUN/savesync.card2"
+		exec 9>>"$LUME_RUN/savesync.card2$id"
 		flock -x 9
 		exec 8>&-
 		"$SYNC" -f "$STORAGE2"   # the file itself may be gone by now

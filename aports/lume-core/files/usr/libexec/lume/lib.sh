@@ -18,6 +18,47 @@ atomic_copy() {
 	return 0
 }
 
+# end_direct <dir of card 1> <command> [<argument>...]: the console ends without init, which would
+# wait for a sync of everything (a card 2 that hangs, second-card D21): the command runs only when card 1
+# is read-only or not mounted. Whoever has a file of it open is ended first: TERM, 3 s, KILL. It returns
+# only when card 1 cannot be made read-only (1), and nothing was cut, or when the command failed.
+end_direct() {
+	local dir=$1 n=0
+	shift
+	until storage_ro "$dir"; do
+		[ $n -lt 8 ] || return 1
+		case $n in
+		0) end_users TERM "$dir" ;;
+		[3-7]) end_users KILL "$dir" ;;
+		esac
+		sleep 1
+		${SYNC:-sync} -f "$dir"
+		${MOUNT:-mount} -o remount,ro "$dir" 2>/dev/null
+		n=$((n + 1))
+	done
+	"$@"
+}
+# storage_ro <dir>: nothing can be written there. A table that cannot be read is no proof
+storage_ro() {
+	local dev mnt fs opts rest o=
+	[ -r "${MOUNTS_FILE:-/proc/mounts}" ] || return 1
+	while read -r dev mnt fs opts rest; do
+		[ "$mnt" != "$1" ] || o=$opts
+	done < "${MOUNTS_FILE:-/proc/mounts}"
+	case ",$o," in *,rw,*) return 1 ;; esac
+}
+# end_users <signal> <dir>: to every other process with an open file or its folder in <dir>
+end_users() {
+	local p
+	for p in $(ls -l /proc/[0-9]*/fd /proc/[0-9]*/cwd 2>/dev/null | awk -v d="$2/" '
+		/^\/proc\// { split($0, a, "/"); p = a[3] }
+		{ i = index($0, " -> "); if (!i) next }
+		{ j = index($0, " /proc/"); q = p; if (j && j < i) { split(substr($0, j + 1), a, "/"); q = a[3] } }
+		index(substr($0, i + 4) "/", d) == 1 { print q }' | sort -u); do
+		[ "$p" = $$ ] || [ "$p" = 1 ] || kill -"$1" "$p" 2>/dev/null
+	done
+}
+
 # Mirrors $1 into $2 (only the files that changed, removing the ones that are gone).
 # Skips temporaries (*.tmp.*) and the logs/ folder.
 mirror() {

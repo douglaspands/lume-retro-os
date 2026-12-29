@@ -507,6 +507,11 @@ in_use; echo hang > "$W/ctl/umount"; slot2 stop; RC=$?
 check "stop, the umount hangs: 124, for an end with no sync of everything" '[ $RC = 124 ]'
 rm "$W/ctl/umount"; sleep 0.4; slot2 stop; RC=$?
 check "stop once it came back: 0" '[ $RC = 0 ]'
+# a job whose command is within its time is no card that hangs
+in_use; touch "$W/ctl/sync-hangs"; T_SYNC=60 "$W/bin/slot2" eject-card2 & JOB=$!
+wait_for 'grep -q ^sync "$W/calls"'; slot2 stop; RC=$?
+check "stop during an eject that only takes long: 75, never 124" '[ $RC = 75 ]'
+rm "$W/ctl/sync-hangs"; wait $JOB
 # the service started again while a job runs: its pid is the one published
 in_use; echo stuck > "$W/ctl/umount"; "$W/bin/slot2" eject-card2 & JOB=$!
 wait_for 'grep -q ^umount "$W/calls"'
@@ -733,7 +738,8 @@ in_use; : > "$WORK/unprotected"; : > "$W/calls"; ID=$(key slot2-id); slot2 look
 check "not protected: as another card: ended, read again, mounted anew" 'ready && [ "$(key slot2-id)" != "$ID" ] && event_is FAIL "the console slept without protecting it" && [ ! -e "$WORK/unprotected" ] && [ "$(grep -E "^(cardid --s|umount|blockdev --r|mount -t)" "$W/calls" | cut -d" " -f1,2 | tr "\n" "|")" = "cardid --shutdown|umount -l|blockdev --rereadpt|mount -t|" ]'
 # the console ends with a job that does not: the power (a low battery) does not wait for it
 in_use; ( exec 9>> "$WORK/lock"; flock -xn 9; exec sleep 60 ) & JOBP=$!; sleep 0.2; T0=$(date +%s); slot2 stop
-check "stop with a job that goes on: 12 s at most" '[ $(($(date +%s) - T0)) -le 12 ]'
+RC=$?
+check "stop with a job that goes on: 12 s at most, and it is said to work" '[ $RC = 75 ] && [ $(($(date +%s) - T0)) -le 12 ]'
 kill $JOBP; wait $JOBP 2>/dev/null
 
 # failures: bounded, and never read-only with the same card

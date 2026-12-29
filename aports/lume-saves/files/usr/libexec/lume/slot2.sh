@@ -195,7 +195,7 @@ s2_limited() {
 	S2_N=$((${S2_N:-0} + 1))
 	f="$S2_WORK/rc.$$.$S2_N"
 	shift
-	rm -f "$f" "$S2_WORK/out"
+	rm -f "$f" "$f.hung" "$S2_WORK/out"
 	(
 		"$@"
 		echo $? > "$f.new"
@@ -206,7 +206,7 @@ s2_limited() {
 		sleep 0.05
 		n=$((n - 1))
 	done
-	[ -e "$f" ] || return 124
+	[ -e "$f" ] || { : > "$f.hung"; return 124; }
 	read -r rc < "$f"
 	s2_late || :   # forgets this one, unless one before it still runs
 	return "$rc"
@@ -218,9 +218,18 @@ s2_late() {
 	[ -e "$S2_WORK/late" ] || return 1
 	while read -r pid f; do
 		[ -e "$f" ] || ! kill -0 "$pid" 2>/dev/null || return 0
-		all="$all $f"
+		all="$all $f $f.hung"
 	done 2>/dev/null < "$S2_WORK/late"
 	rm -f "$S2_WORK/late" $all
+	return 1
+}
+
+# s2_hung: one that is past its time is still running. One within it only works
+s2_hung() {
+	local pid f
+	while read -r pid f; do
+		[ -e "$f.hung" ] && [ ! -e "$f" ] && kill -0 "$pid" 2>/dev/null && return 0
+	done 2>/dev/null < "$S2_WORK/late"
 	return 1
 }
 

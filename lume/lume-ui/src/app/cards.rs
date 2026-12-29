@@ -30,7 +30,7 @@ impl<S: SystemAdapter> App<S> {
     pub(super) fn own_options(&self, card: Card, id: &str) -> Cow<'_, BTreeMap<String, Layer>> {
         match card {
             Card::One => Cow::Owned(self.options.games(id)),
-            Card::Two => self.card2_own.get(id).map(Cow::Borrowed).unwrap_or_default(),
+            Card::Two => self.card2_own.get(id).map(|(own, _)| Cow::Borrowed(own)).unwrap_or_default(),
         }
     }
 
@@ -42,7 +42,23 @@ impl<S: SystemAdapter> App<S> {
     pub(super) fn reread_own(&mut self, id: &str) {
         if self.card_2_there() {
             let own = Options::of_card(&self.card, self.dirs.root(Card::Two).lume()).games(id);
-            self.card2_own.insert(id.to_string(), own);
+            self.card2_own.insert(id.to_string(), (own, Some(Instant::now())));
+        }
+    }
+
+    /// The options that come with the lists of card 2, but not over what was written here while they
+    /// were read.
+    fn take_options(&mut self, lists: Option<&Card2Lists>) {
+        let (own, power) = (std::mem::take(&mut self.card2_own), std::mem::take(&mut self.card2_power));
+        let Some(l) = lists else { return };
+        self.card2_own = l.options().into_iter().map(|(id, o)| (id, (o, None))).collect();
+        self.card2_power = (l.power().clone(), None);
+        if self.lib.card2().is_some_and(|before| before.same_mount(l)) {
+            let newer = |at: Option<Instant>| at.is_some_and(|at| at >= l.since());
+            self.card2_own.extend(own.into_iter().filter(|(_, (_, at))| newer(*at)));
+            if newer(power.1) {
+                self.card2_power = power;
+            }
         }
     }
 
@@ -152,7 +168,7 @@ impl<S: SystemAdapter> App<S> {
         if let Some(l) = &lists {
             self.dirs.storage2 = l.root().to_path_buf();
         }
-        self.card2_own = lists.as_ref().map(|l| l.options()).unwrap_or_default();
+        self.take_options(lists.as_deref());
         if let Some(c) = &self.covers {
             c.forget();
         }

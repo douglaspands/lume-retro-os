@@ -606,7 +606,7 @@ O `lume-sleep` chama o `slot2`, que faz tudo o que toca no cartão. Os dois trab
 | Trabalho | O que faz |
 |---|---|
 | `slot2 sleep` | para o scan da lista, `sync` do cartão, remonta **só leitura** (5 tentativas) e guarda a impressão em `asleep`. Sai com erro se um comando no cartão não volta: o `lume-sleep` então só sincroniza o cartão 1 e desliga o `sync` do kernel (`/sys/power/sync_on_suspend`) naquela suspensão. Vale também com o cartão já fora da tabela de montagem, se `card-slot2/late` existe (um comando que não voltou) |
-| `slot2 stop` (desligamento) | desmonta o cartão, ou o deixa só leitura. Sai com `124` se um comando no cartão não volta. A sessão (ou o `lume-sleep`, quando a sessão não desliga em 30 s) então deixa o cartão 1 limpo e chama `poweroff -n -f` (ou `reboot -n -f`), porque o `init` esperaria para sempre pelo `sync` de tudo |
+| `slot2 stop` (desligamento) | desmonta o cartão, ou o deixa só leitura. Sai com `124` se um comando no cartão passou do limite dele e não volta, e com `75` se outro trabalho ainda usa o cartão normalmente. Com `124`, a sessão (ou o `lume-sleep`, quando a sessão não desliga em 30 s) chama `poweroff -n -f` (ou `reboot -n -f`), porque o `init` esperaria para sempre pelo `sync` de tudo. **Só com o cartão 1 já só leitura** (`end_direct` do `lib.sh`): quem ainda tem arquivo dele aberto é encerrado antes, e se ele não fica só leitura vale o desligamento comum |
 | `slot2 wake slept` | compara o disco (`<CID> <diskseq>`) e a impressão. Outro cartão, ou nenhum, é sabido na hora; um que não responde é tentado por 10 s, com o jogo parado. Igual: gravável de novo, sem publicar nada |
 | `slot2 wake awake` | o kernel recusou a suspensão: só desfaz |
 
@@ -808,7 +808,7 @@ essa pasta de estado: qualquer outro valor (o `ejecting` primeiro) refaz a lista
 mantém arquivo aberto nem pasta como diretório atual no cartão, e um vigia do inotify não impede o `umount`; só um
 `sync -f` ou um `find` em andamento pode dar `EBUSY` por um instante, e por isso quem desmonta tenta de novo por cerca de
 1 s. Ele nunca cria pasta no cartão 2. O `sync` do cartão 2 roda à parte, um por vez e no máximo um à espera
-(`/run/lume/savesync.card2` e `savesync.card2-next`, só travas): um cartão 2 travado não segura os saves do cartão 1.
+(`/run/lume/savesync.card2-<slot2-id>` e `savesync.card2-next-<slot2-id>`, só travas, uma por cartão): um cartão 2 travado não segura os saves do cartão 1.
 
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|

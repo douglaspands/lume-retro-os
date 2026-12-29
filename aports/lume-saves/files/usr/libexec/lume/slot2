@@ -767,12 +767,12 @@ do_build() {
 # lume-sleep gives the session 30 s for the whole power off.
 do_stop() {
 	T_SYNC=15 T_UMOUNT=10
-	! s2_late || { ev FAIL "not unmounted at the end: a command on the card does not return"; return; }
+	! s2_late || { ev FAIL "not unmounted at the end: a command on the card does not return"; return 0; }
 	s2_mounted || return 0
 	if ! wait_game; then
 		s2_limited $T_SYNC $SYNC -f "$S2_MNT"
 		ev FAIL "not unmounted at the end: a game still has it"
-		return
+		return 0
 	fi
 	leave ejecting
 	if release; then
@@ -785,6 +785,7 @@ do_stop() {
 		slot "refused busy"
 		ev FAIL "not unmounted at the end: checked the next time ($S2_TEXT)"
 	fi
+	return 0
 }
 
 ### the console sleeps (D12)
@@ -1035,10 +1036,11 @@ look)
 	do_look
 	;;
 stop)
-	take 100 && do_stop
-	# 124: a command on the card hangs, and so would a sync of everything. Nobody looks at the slot again
-	! s2_late || exit 124
-	exit 0
+	# nobody looks at the slot again. 124: a command on the card hangs, and so would a sync of
+	# everything. 75: another job works on it, and nothing hangs
+	take 100 && do_stop && rc=0 || rc=75
+	! s2_hung || rc=124
+	exit $rc
 	;;
 build-card2)
 	take 10 || busy card2

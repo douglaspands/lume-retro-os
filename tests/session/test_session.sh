@@ -169,7 +169,33 @@ mkdir -p "$LUME_RUN/card-slot2"; :> "$LUME_RUN/card-slot2/late"
 run_off unmounted
 check "power off, an umount of card 2 that did not return: slot2 is asked though it is not mounted" 'grep -qx "slot2 stop" "$CALLS" && grep -qx "poweroff -n -f" "$CALLS"'
 unset LUME_RUN
-check "session: no sync of everything" '! grep -qE "^[[:space:]]*sync$" $S'
+# card 1 still being written: never cut. Its writers are ended first, and only then
+HOLD=$W/storage; mkdir -p "$HOLD"
+end_case() {  # <what a remount does to the mount table>: what end_direct did, in $CALLS
+	: > "$CALLS"
+	echo "/dev/a $HOLD exfat rw 0 0" > "$W/mounts"
+	( exec 4> "$HOLD/save"; exec sleep 60 ) & HP=$!
+	( sleep 60 ) & OP=$!
+	sleep 0.2
+	(
+		. "$L/lib.sh"
+		MOUNTS_FILE=$W/mounts
+		sleep() { command sleep 0.1; }
+		sync() { echo "sync $*" >> "$CALLS"; }
+		eval "mount() { echo \"mount \$*\" >> \"$CALLS\"; $1; }"
+		end_direct "$HOLD" echo ended >> "$CALLS"
+		echo "code $?" >> "$CALLS"
+	)
+}
+end_case 'kill -0 $HP 2>/dev/null || echo "/dev/a $HOLD exfat ro 0 0" > "$W/mounts"'
+wait $HP 2>/dev/null
+check "end_direct: who writes on card 1 is ended, then read-only, then the end" '[ "$(sed -n "\$p" "$CALLS")" = "code 0" ] && grep -qx ended "$CALLS" && grep -qx "mount -o remount,ro $HOLD" "$CALLS" && ! kill -0 $HP 2>/dev/null && kill -0 $OP'
+kill $OP; wait $OP 2>/dev/null
+end_case false
+check "end_direct: card 1 that stays writable: the power is never cut" '! grep -qx ended "$CALLS" && [ "$(tail -n 1 "$CALLS")" = "code 1" ]'
+kill $HP $OP 2>/dev/null; wait $HP $OP 2>/dev/null
+rm "$W/mounts"
+check "no sync of everything on the way to the end: session, persist, logd" '! grep -nE "(^|[;&[:space:]])sync *(;|$)" $S aports/lume-saves/files/usr/libexec/lume/persist aports/lume-core/files/usr/libexec/lume/logd'
 rm -f "$L/slot2"
 check "session: exit 0 of the frontend goes through power_off" \
 	'grep -A 2 "if \[ \"\$rc\" -eq 0 \] || \[ -n \"\$closed_by\" \]; then" $S | grep -q "^		power_off$" && [ "$(grep -c "^[[:space:]]*poweroff$" $S)" = 1 ]'

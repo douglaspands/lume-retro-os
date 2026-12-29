@@ -521,6 +521,29 @@ fn the_options_of_card_2_are_kept_in_memory_and_written_over_the_ones_of_the_car
     assert!(a.has_badge(g));
 }
 
+/// Lists read just before a change of the player and delivered after it do not bring the old value back.
+#[test]
+fn a_change_made_while_the_lists_were_read_stays() {
+    let c = same_game("race");
+    let mut a = settings_of(&c, Card::Two);
+    let g = a.lib.find(Card::Two, "snes", "Game A.sfc").unwrap();
+    c.scan2();
+    fs::write(c.dir.join("storage2/system/lume/cache/index/GEN"), "99\n").unwrap();
+    let old = c.lists();
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Right);
+    assert!(a.has_badge(g));
+    assert!(a.handle(Ev::Card2(old)));
+    let g = a.lib.find(Card::Two, "snes", "Game A.sfc").unwrap();
+    assert!(a.has_badge(g));
+    // read after it: what the card says
+    fs::remove_file(c.dir.join("storage2/system/lume/games/snes.toml")).unwrap();
+    fs::write(c.dir.join("storage2/system/lume/cache/index/GEN"), "100\n").unwrap();
+    assert!(a.handle(Ev::Card2(c.lists())));
+    let g = a.lib.find(Card::Two, "snes", "Game A.sfc").unwrap();
+    assert!(!a.has_badge(g));
+}
+
 #[test]
 fn a_favorite_of_card_2_goes_to_card_2() {
     let c = Cards::new("star");

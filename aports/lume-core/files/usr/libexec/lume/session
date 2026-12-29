@@ -215,12 +215,13 @@ end_clean() {
 }
 
 # end_hung <poweroff|reboot>: card 2 hangs. init syncs everything before the end, and would never
-# get there: with card 1 already clean (end_clean), the kernel is asked directly, with no sync. It
-# returns only when that failed, and the usual way follows.
+# get there: once card 1 is read-only (end_direct), the kernel is asked directly, with no sync. When
+# that cannot be, the usual way follows: a power off that waits is better than a write of card 1 cut.
 end_hung() {
 	[ -n "$C2_HUNG" ] || return 0
 	kmsg "card 2 does not answer: $1 without waiting for it"
-	"$1" -n -f
+	end_direct "$STORAGE" "$1" -n -f
+	kmsg "ERROR: $1: card 1 is still being written, or the kernel refused: the usual way"
 }
 
 # Exit 0 of the frontend, or the power button held (SIGUSR1, $closed_by): power off.

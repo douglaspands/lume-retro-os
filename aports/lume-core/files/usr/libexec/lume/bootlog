@@ -155,7 +155,7 @@ else
 	rm -f "$tmp"
 	set -- $(ls "$FALLBACK_DIR" | sed -n 's/^boot-\([0-9][0-9]*\)\.log$/\1/p' | sort -n)
 	while [ $# -gt $FALLBACK_KEEP ]; do rm -f "$FALLBACK_DIR/boot-$1.log"; shift; done
-	sync
+	sync -f "$BOOT_DIR"
 	mount -o remount,ro "$BOOT_DIR"
 fi
 echo "$dst" > "$LUME_RUN/bootlog"

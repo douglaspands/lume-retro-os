@@ -1193,7 +1193,7 @@ cmd_kick() {
 cmd_stop() {
 	event shutdown OK "clean"
 	logs_flush
-	logs_on_disk && { : > "$CLEAN_MARK"; fsync "$CLEAN_MARK" 2>/dev/null; sync; }
+	logs_on_disk && { : > "$CLEAN_MARK"; fsync "$CLEAN_MARK" 2>/dev/null; sync -f "$CLEAN_MARK"; }
 	return 0
 }
 

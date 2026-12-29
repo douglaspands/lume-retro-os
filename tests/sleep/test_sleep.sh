@@ -851,13 +851,21 @@ check "poweroff: no session, powers off at once" \
 fresh
 rm -f "$W/run/frontend.pid"
 mkdir -p "$C2"; : >"$C2/late"
+card_fresh
 printf '#!/bin/sh\necho "slot2 $*" >> "$CALLS"\nexit 124\n' >"$W/bin/slot2-hangs"
 printf '#!/bin/sh\necho "poweroff $*" >> "$CALLS"\n' >"$W/bin/poweroff-n"
 chmod +x "$W/bin/slot2-hangs" "$W/bin/poweroff-n"
 : >"$CALLS"
-SL_SLOT2=$W/bin/slot2-hangs SL_POWEROFF=$W/bin/poweroff-n SL_MOUNT=$W/bin/mount LOGS_MOUNT=$CARD request poweroff
+SL_SLOT2=$W/bin/slot2-hangs SL_POWEROFF=$W/bin/poweroff-n SL_MOUNT=$W/bin/mount MOUNTS_FILE=$W/mounts LOGS_MOUNT=$CARD request poweroff
 check "poweroff, card 2 hangs: card 1 synced and read-only, then the kernel is asked" \
-	'grep -qx "slot2 stop" "$CALLS" && grep -qx "poweroff -n -f" "$CALLS" && grep -qx "run $W/bin/sync -f $CARD" "$T" && grep -qx "run $W/bin/mount -o remount,ro $CARD" "$T"'
+	'grep -qx "slot2 stop" "$CALLS" && grep -qx "poweroff -n -f" "$CALLS" && ! grep -q "$CARD .* rw," "$W/mounts"'
+# another job works on it (75): waited for, then the usual power off
+fresh
+rm -f "$W/run/frontend.pid"
+printf '#!/bin/sh\necho "slot2 $*" >> "$CALLS"\nexit 75\n' >"$W/bin/slot2-hangs"
+: >"$CALLS"
+SL_SLOT2=$W/bin/slot2-hangs SL_POWEROFF=$W/bin/poweroff-n request poweroff
+check "poweroff, card 2 only busy: never forced" 'grep -qx "slot2 stop" "$CALLS" && grep -qx "poweroff " "$CALLS" && ! grep -q "poweroff -n" "$CALLS"'
 rm -r "$C2"
 
 ### 10. unknown names and own files

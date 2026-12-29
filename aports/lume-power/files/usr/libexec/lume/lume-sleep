@@ -938,18 +938,20 @@ sl_suspend() {
 	fi
 }
 
-# sl_off: the power off without the session. With a card 2 that hangs (a game may be stuck on it, and
-# the session with the game) init would wait for its sync of everything: card 1 is left clean here, and
-# the kernel is asked directly
+# sl_off <tries>: the power off without the session. With a card 2 that hangs (a game may be stuck on it,
+# and the session with the game) init would wait for its sync of everything: the kernel is asked directly,
+# once card 1 is read-only (end_direct). A job on card 2 that only works (75: it may be the session's own
+# `slot2 stop`) is waited for, 10 s a try
 sl_off() {
-	if sl_card2_there && [ -x "$SL_SLOT2" ]; then
+	local n=$1 rc=75
+	while [ $rc = 75 ] && [ "$n" -gt 0 ] && sl_card2_there && [ -x "$SL_SLOT2" ]; do
 		"$SL_SLOT2" stop </dev/null >/dev/null 2>&1
-		if [ $? = 124 ]; then
-			sl_kmsg "card 2 does not answer: powering off without waiting for it"
-			sl_run_cmd sync "$SL_SYNC" -f "$LOGS_MOUNT"
-			sl_run_cmd remount "$SL_MOUNT" -o remount,ro "$LOGS_MOUNT"
-			$SL_POWEROFF -n -f
-		fi
+		rc=$?
+		n=$((n - 1))
+	done
+	if [ $rc = 124 ]; then
+		sl_kmsg "card 2 does not answer: powering off without waiting for it"
+		MOUNT=$SL_MOUNT SYNC=$SL_SYNC end_direct "$LOGS_MOUNT" $SL_POWEROFF -n -f
 	fi
 	$SL_POWEROFF
 }
@@ -972,13 +974,13 @@ sl_poweroff() {
 			sleep "$SL_POWEROFF_WAIT"
 			sl_kmsg "the session did not power off within ${SL_POWEROFF_WAIT}s: powering off"
 			sl_trace "poweroff fallback"
-			sl_off
+			sl_off 3
 		) </dev/null >/dev/null 2>&1 &
 		return 0
 	fi
 	sl_trace "poweroff direct"
 	sl_kmsg "power button held: no session, powering off"
-	sl_off </dev/null >/dev/null 2>&1
+	sl_off 1 </dev/null >/dev/null 2>&1
 }
 
 # sl_handle <event> <name>: one inotifyd event in the folder

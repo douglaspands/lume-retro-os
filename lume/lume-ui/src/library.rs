@@ -15,13 +15,14 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lume_core::cardmark::Mark;
 use lume_core::cardreq::{self, Slot2};
 use lume_core::catalog::Catalog;
 use lume_core::gameid::{Card, GameId};
 use lume_core::options::{Layer, Options};
+use lume_core::powerconf::PowerConf;
 use lume_index::index::{Game, Index, FLAG_FAVORITE, FLAG_OPTIONS, NO_THUMB};
 use lume_index::merge::{merge, Row};
 use lume_index::thumbs::{self, Tile};
@@ -140,6 +141,10 @@ pub struct Card2Lists {
     root: PathBuf,
     key: Card2Key,
     lists: Vec<Card2List>,
+    /// its power.conf, for the lines of its games
+    power: PowerConf,
+    /// when the reading began: what the launcher wrote since then is newer
+    since: Instant,
 }
 
 impl std::fmt::Debug for Card2Lists {
@@ -167,6 +172,7 @@ impl Card2Lists {
 
     /// None when card 2 is not ready, or left while it was read.
     pub fn load(service: &Path, root: &Path, catalog: &Catalog) -> Option<Card2Lists> {
+        let since = Instant::now();
         let key = Card2Lists::key_now(service, root)?;
         let cache = root.join("system/lume/cache");
         let options = Options::new(root.join("system/lume"));
@@ -178,8 +184,9 @@ impl Card2Lists {
                 lists.push(Card2List { id: s.id.clone(), index, thumbs: thumbs.map(Arc::new), options: options.games(&s.id) });
             }
         }
+        let power = PowerConf::load(&root.join("system/lume/power.conf")).unwrap_or_default();
         // the generation may have moved on (the watcher sees that), the card may not
-        (Card2Lists::key_now(service, root)?.mark == key.mark).then(|| Card2Lists { root: root.to_path_buf(), key, lists })
+        (Card2Lists::key_now(service, root)?.mark == key.mark).then(|| Card2Lists { root: root.to_path_buf(), key, lists, power, since })
     }
 
     /// [`Card2Lists::load`], given up after `wait`: a card that fails may take seconds to answer, and
@@ -196,6 +203,19 @@ impl Card2Lists {
     /// The options of the games of each console, as they were when the lists were read.
     pub fn options(&self) -> BTreeMap<String, BTreeMap<String, Layer>> {
         self.lists.iter().map(|l| (l.id.clone(), l.options.clone())).collect()
+    }
+
+    pub fn power(&self) -> &PowerConf {
+        &self.power
+    }
+
+    pub fn since(&self) -> Instant {
+        self.since
+    }
+
+    /// The same card in the same mount as these other lists.
+    pub fn same_mount(&self, o: &Card2Lists) -> bool {
+        self.key.mark.is_some() && self.key.mark == o.key.mark
     }
 
     pub fn key(&self) -> &Card2Key {

@@ -763,7 +763,9 @@ pub struct App<S: SystemAdapter> {
     /// the request folder of lume-card (/run/lume/card)
     pub card_run: PathBuf,
     /// the options of the games of card 2, by console: read with its lists
-    card2_own: BTreeMap<String, BTreeMap<String, Layer>>,
+    card2_own: BTreeMap<String, (BTreeMap<String, Layer>, Option<Instant>)>,
+    /// and its power.conf; each with when it was last read around a write of the launcher
+    card2_power: (lume_core::powerconf::PowerConf, Option<Instant>),
     /// the thread that reads the covers of card 2, and until when this frame waits for it
     covers: Option<crate::covers::Covers>,
     covers_until: Instant,
@@ -1012,6 +1014,7 @@ impl<S: SystemAdapter> App<S> {
             card_info: None,
             card_run: lume_core::cardreq::request_dir(),
             card2_own: BTreeMap::new(),
+            card2_power: Default::default(),
             covers: None,
             covers_until: Instant::now(),
             clock_mark: false,
@@ -1690,13 +1693,14 @@ impl<S: SystemAdapter> App<S> {
             .and_then(|_| if two { path.parent().map_or(Ok(()), std::fs::create_dir_all).map_err(|e| e.to_string()) } else { Ok(()) })
             .and_then(|_| lume_core::powerconf::PowerConf::load(&path).map_err(|e| e.to_string()))
             .and_then(|mut c| c.set(setting, state.as_ref()).map_err(|e| format!("{e:?}")).map(|_| c))
-            .and_then(|c| c.save(&path).map_err(|e| e.to_string()));
+            .and_then(|c| c.save(&path).map(|_| c).map_err(|e| e.to_string()));
         match res {
-            Ok(()) if two => {
+            Ok(c) if two => {
+                self.card2_power = (c, Some(Instant::now()));
                 lume_core::log::line("lume-ui", &format!("energy: {setting:?} saved on card 2"));
                 true
             }
-            Ok(()) => {
+            Ok(_) => {
                 lume_core::log::line("lume-ui", &format!("energy: {setting:?} saved"));
                 let _ = lume_core::power::send_to(&self.power_fifo, &lume_core::power::Message::Reload);
                 true
@@ -2375,7 +2379,7 @@ impl<S: SystemAdapter> App<S> {
                 // a card 2 asks for no overclock (power::Message::Card2Game): an "on" there, of
                 // another console or written by hand, is no choice here and stays in the file
                 let two = self.card_of(g) == Card::Two;
-                let conf = if two { PowerConf::load(&self.power_conf_of(game)).unwrap_or_default() } else { conf };
+                let conf = if two { &self.card2_power.0 } else { &conf };
                 (conf.game_overclock(&self.game_power_key(g)).filter(|on| !two || !*on), system.unwrap_or(factory))
             }
             None => (system, factory),
@@ -2410,7 +2414,7 @@ impl<S: SystemAdapter> App<S> {
         let system = conf.system_performance(&self.lib.systems[sys].id);
         match game {
             Some(g) => {
-                let conf = if self.card_of(g) == Card::Two { PowerConf::load(&self.power_conf_of(game)).unwrap_or_default() } else { conf };
+                let conf = if self.card_of(g) == Card::Two { &self.card2_power.0 } else { &conf };
                 (conf.game_performance(&self.game_power_key(g)), system.unwrap_or(global))
             }
             None => (system, global),
