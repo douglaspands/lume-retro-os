@@ -61,6 +61,14 @@ Repetido: mesmo sistema e mesmo nome de arquivo, sem diferença de maiúsculas, 
 o nome mostrado também tem de ser o mesmo: dois jogos podem guardar um `disc.cue` cada um na sua pasta. O sufixo é só de tela e
 fica visível mesmo com o nome cortado. SD1 vem antes do SD2. As cópias numeradas mostram sempre o cartão.
 
+- **Onde aparece (3.1):** grade, busca, Favoritos, Recentes, menu do jogo, save states, partidas, telas de carregamento e menu
+  Fn. Não aparece nas capturas de tela, cujo arquivo não diz o cartão, nem vai para o outro console numa partida.
+- **Arquivos:** `mark=1|2` em `loading-game`, só para um jogo repetido; `near_system=` e `near_path=` no `state` do launcher, só
+  com o foco num jogo do cartão 2. Com um cartão só, os dois arquivos ficam iguais aos de antes.
+- **Quando o cartão 2 sai com o foco num jogo dele:** o foco vai para a cópia do SD1; sem ela, para o próximo jogo do cartão 1;
+  sem próximo, para o anterior. Um console que só o cartão 2 tinha cede o foco ao seguinte no Dock.
+- **Etiqueta na capa:** medida a partir da borda da capa do launcher, cerca de 3,5 px abaixo do protótipo.
+
 ### D7. Como a cópia numerada é feita
 - **Arquivo único:** "Jogo X (USA).ext" vira "Jogo X (USA) 2.ext", e save, states e fotos são renomeados junto.
 - **Número livre:** um número só serve se nenhum jogo, save ou state do sistema usa aquele nome. Sem isso, a cópia de um
