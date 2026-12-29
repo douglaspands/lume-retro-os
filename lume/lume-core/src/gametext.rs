@@ -99,9 +99,12 @@ pub enum Text {
     /// words of the launcher's warning and of lume-power's message
     LowBattery,
     ConnectCharger,
-    /// the sleep that waits for a job on card 2 (second-card D12), and the line under it
-    Card2Busy,
-    SleepsAfter,
+    /// the sleep that waits for a job on card 2 (second-card D12) and how to cancel it, then the
+    /// cancelled one; each with the line under it
+    SleepWaitT,
+    SleepWaitX,
+    SleepOffT,
+    SleepOffX,
     /// the Controls screens (msx-core 5.3, the prototype's `ks_*`): the line of the menu and the
     /// title, the scope at its right, the title of the choice (the button in `app`), a way of the
     /// right stick, a joystick button and an arrow key (`app`), and the names of the keys
@@ -215,8 +218,10 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             TheConsole => "console",
             LowBattery => return format!("Bateria fraca {app}%"),
             ConnectCharger => "Ligue o carregador",
-            Card2Busy => "Cartão 2 em uso",
-            SleepsAfter => "O console dorme quando terminar",
+            SleepWaitT => "Cartão 2 em uso: dorme ao terminar",
+            SleepWaitX => "Toque no botão de novo para cancelar",
+            SleepOffT => "O console não vai mais dormir",
+            SleepOffX => "Pedido cancelado",
             KeysTitle => "Controles",
             KeysScope => "Só neste jogo",
             KeysFor => return format!("Tecla do {app}"),
@@ -307,8 +312,10 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             TheConsole => "consola",
             LowBattery => return format!("Batería baja {app}%"),
             ConnectCharger => "Conecte el cargador",
-            Card2Busy => "Tarjeta 2 en uso",
-            SleepsAfter => "La consola se duerme al terminar",
+            SleepWaitT => "Tarjeta 2 en uso: se duerme al terminar",
+            SleepWaitX => "Pulsa el botón otra vez para cancelar",
+            SleepOffT => "La consola ya no se dormirá",
+            SleepOffX => "Petición cancelada",
             KeysTitle => "Controles",
             KeysScope => "Solo en este juego",
             KeysFor => return format!("Tecla de {app}"),
@@ -399,8 +406,10 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             TheConsole => "console",
             LowBattery => return format!("Low battery {app}%"),
             ConnectCharger => "Connect the charger",
-            Card2Busy => "Card 2 in use",
-            SleepsAfter => "The console sleeps when it ends",
+            SleepWaitT => "Card 2 in use: sleeps when it ends",
+            SleepWaitX => "Tap the button again to cancel",
+            SleepOffT => "The console will not sleep any more",
+            SleepOffX => "Request cancelled",
             KeysTitle => "Controls",
             KeysScope => "This game only",
             KeysFor => return format!("Key for {app}"),
@@ -444,7 +453,7 @@ mod tests {
                    CallOther, FindOther, Cancel, Ok, CallAgain, CallWaitT, CallWaitX, CallRefusedT, CallRefusedX,
                    CallBusyT, CallBusyX, CallNoModeT, CallNoModeX, CallBiosT, CallBiosX, CallOptionsT, CallOptionsX, CardFullT, CardFullX, CopyFailT, CopyFailX,
                    CallLostX, SearchT, SearchX, SearchNoPowerX, NotFoundT, NotFoundX, InvitedT, InvitedX, Accept, Decline, PlayingTogether,
-                   LowBattery, ConnectCharger, Card2Busy, SleepsAfter, KeysTitle, KeysScope, KeysFor, KeysStick, KeysButton, KeysBoth, KeysNone, KeysSpace,
+                   LowBattery, ConnectCharger, SleepWaitT, SleepWaitX, SleepOffT, SleepOffX, KeysTitle, KeysScope, KeysFor, KeysStick, KeysButton, KeysBoth, KeysNone, KeysSpace,
                    KeysArrow, KeysDefault, KeysReset, KeysAskT, KeysAskX, KeysMove, KeysChange, KeysFullX, KeysFailX, KeysGameT, KeysGameX];
         for lang in crate::settings::LANGUAGES {
             for t in all {

@@ -1179,6 +1179,10 @@ impl Run {
                 let n = lowbat::sleep_waits(&ov.lang);
                 self.notice(ov, pid, &n);
             }
+            Message::Sleep(lume_core::sleep::Notice::Stay(_)) => {
+                let n = lowbat::sleep_cancelled(&ov.lang);
+                self.notice(ov, pid, &n);
+            }
             Message::Sleep(_) => {}
         }
         self.pending_end.take()

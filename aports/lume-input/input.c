@@ -1660,7 +1660,9 @@ static void log_safe(char *s)
 			*s = '?';
 }
 
-/* Creates the request `name` in the sleep folder, never twice (O_EXCL); 1 when made. */
+/* Creates the request `name` in the sleep folder, never twice (O_EXCL); 1 when made. Its content says
+ * that a person asked: a tap cancels a sleep that waits for card 2, a request of the idle launcher
+ * does not. */
 static int sleep_request(const char *name)
 {
 	char path[512];
@@ -1669,6 +1671,8 @@ static int sleep_request(const char *name)
 	snprintf(path, sizeof(path), "%s/%s", sleep_dir, name);
 	fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
 	if (fd >= 0) {
+		if (write(fd, "button\n", 7) != 7)
+			logline("%s request made without its origin", name);
 		close(fd);
 		return 1;
 	}
@@ -2196,11 +2200,12 @@ static void read_phase(const struct profile *p, struct chord *c, int out)
 		sleep_begin(seq, c);
 	} else if (seq && !strcmp(word, "resume")) {
 		sleep_end(seq, p, c, out);
-	} else if (seq && !strcmp(word, "wait")) {
-		/* the sleep comes when card 2 is free: the clients say so, nothing else changes */
+	} else if (seq && (!strcmp(word, "wait") || !strcmp(word, "stay"))) {
+		/* the sleep comes when card 2 is free, or a tap cancelled it: the clients say so, nothing
+		 * else changes */
 		char msg[32];
 
-		snprintf(msg, sizeof(msg), "wait %u", seq);
+		snprintf(msg, sizeof(msg), "%s %u", word, seq);
 		send_all(msg, 1);
 	} else {
 		char shown[32];

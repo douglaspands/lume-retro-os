@@ -192,11 +192,15 @@ fn the_notices_of_the_slot_in_the_three_languages() {
         // the power button with a job on card 2 (2.15)
         let mut a = c.after(lang, &[READY]);
         a.dismiss_notice();
-        a.handle(Ev::Sleep(lume_core::sleep::Notice::Wait(7)));
-        let cv = draw(&mut a);
-        assert!(says(&cv, a.texts.get("s2_sleepWait")), "{lang}: {}", all(&cv));
-        fits(&cv, &format!("{lang} s2_sleepWait"));
-        above_the_buttons(&cv, &a, &format!("{lang} s2_sleepWait"));
+        // and a new tap, which cancels the sleep
+        for (n, key) in [(lume_core::sleep::Notice::Wait(7), "s2_sleepWait"), (lume_core::sleep::Notice::Stay(8), "s2_sleepStay")] {
+            assert!(a.handle(Ev::Sleep(n)));
+            let cv = draw(&mut a);
+            assert!(says(&cv, a.texts.get(key)), "{lang}: {}", all(&cv));
+            fits(&cv, &format!("{lang} {key}"));
+            above_the_buttons(&cv, &a, &format!("{lang} {key}"));
+            assert_eq!(a.suspend_reply, None, "nothing to answer, nothing stops");
+        }
     }
 }
 

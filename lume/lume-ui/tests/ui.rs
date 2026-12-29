@@ -4421,27 +4421,6 @@ fn low_battery_texts_in_every_language() {
     }
 }
 
-/// second-card D12: the power button with a job on card 2 says why the console is still on.
-#[test]
-fn a_sleep_that_waits_for_card_2_is_said_whole_in_every_language() {
-    use lume_core::sleep::Notice;
-    let c = card("sleep-wait", 3, false);
-    for (lang, text) in [
-        ("pt", "Cartão 2 em uso: o console dorme ao terminar"),
-        ("es", "Tarjeta 2 en uso: la consola se duerme al terminar"),
-        ("en", "Card 2 in use: the console sleeps when it ends"),
-    ] {
-        let mut a = app(&c, FakeSystem::default());
-        a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
-        assert!(a.handle(Ev::Sleep(Notice::Wait(7))));
-        let mut cv = FakeCanvas::new(640, 480);
-        a.draw(&mut cv);
-        assert!(cv.has_text(text), "{lang}: {:?}", cv.texts);
-        assert!(!cv.clipped.iter().any(|t| t == text), "{lang}: cut");
-        assert_eq!(a.suspend_reply, None, "nothing to answer, nothing stops");
-    }
-}
-
 /// The charge mark against the prototype measured at 640x480 (2026-11-17, design-das-telas.md):
 /// the bolt 9.5 x 11.5 px at (13.6, 3.4) from the icon's origin, in the text color with a halo
 /// in the background color; none when discharging or full; the percent and the icon keep

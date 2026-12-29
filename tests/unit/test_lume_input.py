@@ -1381,6 +1381,7 @@ def _tap_power(d: Daemon, source: str = PWR):
 
 
 def test_a_short_power_tap_requests_the_suspension(ga36):
+    # (its content tells it from a request of the idle launcher)
     c = ga36.client()
     _tap_power(ga36)
     assert ga36.requests() == ["suspend"]
@@ -1614,6 +1615,8 @@ def test_the_sleep_folder_may_appear_after_the_daemon(daemon_exe, tmp_path):
         # a sleep that waits for card 2: told, and the input goes on
         d.phase("wait 77")
         assert c.recv(32) == b"wait 77"
+        d.phase("stay 78")
+        assert c.recv(32) == b"stay 78"
         d.phase("suspend 0")
         d.phase("hibernate 2")
         assert _recv_all(c) == []

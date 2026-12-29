@@ -484,9 +484,26 @@ sl_card2_old() {
 	[ $((SL_UP - since)) -ge "$SL_CARD2_JOB" ]
 }
 
+# sl_card2_cancel: a tap of the button ($SL_TAP) while a request waits for card 2 takes it back, and the
+# screen says so (phase `stay <n>`). 1: no tap, or nothing waits
+sl_card2_cancel() {
+	local pid=
+	[ -n "$SL_TAP" ] || return 1
+	{ read -r pid <"$SL_CARD2_WAIT"; } 2>/dev/null
+	case $pid in '' | *[!0-9]*) return 1 ;; esac
+	kill -0 "$pid" 2>/dev/null || return 1
+	rm -f "$SL_CARD2_WAIT"
+	kill "$pid" 2>/dev/null
+	rm -f "$SL_DIR/suspend"   # the one that it may just have made
+	sl_kmsg "suspend request cancelled by the button: card 2 is still in use"
+	sl_uptime
+	sl_phase "stay $SL_UP"
+}
+
 # sl_card2_wait: the request is not lost. The screen says that card 2 is in use and that the console
 # sleeps by itself (phase `wait <n>`, another n each time), and the request is made again when the job
-# ends, or when it is old enough to be given up. In the background: the button held still powers off
+# ends, or when it is old enough to be given up. In the background: the button held still powers off,
+# and a new tap cancels it (sl_card2_cancel)
 sl_card2_wait() {
 	local pid= end
 	sl_kmsg "suspend request kept: a job on card 2 is running"
@@ -502,7 +519,8 @@ sl_card2_wait() {
 			[ "$SL_UP" -lt "$end" ] || break
 			sleep 1
 		done
-		[ ! -e "$SL_CARD2_WAIT" ] || : >"$SL_DIR/suspend"
+		# no pid any more: from here on a tap is one that asks for the sleep
+		[ ! -e "$SL_CARD2_WAIT" ] || { echo again >"$SL_CARD2_WAIT"; : >"$SL_DIR/suspend"; }
 	) </dev/null >/dev/null 2>&1 &
 	echo "$!" >"$SL_CARD2_WAIT"
 }
@@ -854,6 +872,7 @@ sl_suspend() {
 			return 0
 		fi
 	fi
+	! sl_card2_cancel || return 0
 	# a job on card 2 (a repair, an umount, a mount) ends first: asleep in the middle of its writes,
 	# it would go on at the wake on a card that may be another
 	SL_C2_OLD=
@@ -995,6 +1014,11 @@ sl_handle() {
 	'' | phase | clients | state | .*) return 0 ;;
 	esac
 	[ -f "$SL_DIR/$name" ] || return 0
+	# a tap of the button, and one made after the request that waits was told: a second tap within the
+	# 5 s before the notice is the same wish
+	SL_TAP=
+	{ read -r SL_TAP <"$SL_DIR/$name"; } 2>/dev/null
+	[ "$SL_TAP" = button ] && [ "$SL_DIR/$name" -nt "$SL_CARD2_WAIT" ] || SL_TAP=
 	rm -f "$SL_DIR/$name"
 	case $name in
 	suspend) sl_suspend ;;

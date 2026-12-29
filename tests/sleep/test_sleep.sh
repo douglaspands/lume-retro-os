@@ -686,7 +686,7 @@ card2_fresh() {  # <slot2 state>, mounted unless it is safe
 }
 card2_request() {
 	fake_input ok
-	: >"$DIR/suspend"
+	echo ${BY:-} >"$DIR/suspend"
 	SL_SLOT2=$W/bin/slot2 SL_STORAGE2=$W/storage2 SL_CARD2_TRIES=${TRIES:-5} card_env busybox sh "$S" w "$DIR" suspend
 	stop_input
 }
@@ -787,6 +787,27 @@ while [ $n -lt 40 ] && [ ! -e "$DIR/suspend" ]; do sleep 0.1; n=$((n + 1)); done
 check "the job ends: the suspension is asked for again" '[ -e "$DIR/suspend" ]'
 card2_request
 check "and the console sleeps, with card 2 protected" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake slept|" ] && has_event "OK suspend freeze" && [ ! -e "$C2/unprotected" ]'
+
+# a new tap of the button takes back a request that waits; the idle launcher asking again does not
+card2_fresh ready
+( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 60 ) &
+JOB=$!
+sleep 0.2
+BY=button card2_request
+WAITER=$(cat "$W/run/sleep.card2-wait")
+card2_request
+check "the idle launcher asks again: the request still waits" 'kill -0 "$WAITER" && grep -q "^wait " "$DIR/phase"'
+echo button >"$DIR/suspend"; touch -d "2020-01-01 00:00" "$DIR/suspend"
+SL_SLOT2=$W/bin/slot2 SL_STORAGE2=$W/storage2 SL_CARD2_TRIES=5 card_env busybox sh "$S" w "$DIR" suspend
+check "a second tap from before the notice: the same wish, not a cancel" 'kill -0 "$WAITER" && grep -q "^wait " "$DIR/phase"'
+BY=button card2_request
+sleep 0.2
+check "a new tap: cancelled, told, awake" 'grep -qE "^stay [1-9][0-9]*$" "$DIR/phase" && ! kill -0 "$WAITER" 2>/dev/null && [ ! -e "$W/run/sleep.card2-wait" ] && grep -q "suspend request cancelled by the button" "$W/kmsg" && [ "$(cat "$W/run/sleep.status")" = awake ]'
+kill "$JOB"; wait "$JOB" 2>/dev/null
+sleep 1.5
+check "the job ends after it: the console does not sleep" '[ ! -e "$DIR/suspend" ] && [ -z "$(c2_calls)" ]'
+BY=button card2_request
+check "a tap with nothing waiting: the console sleeps" 'has_event "OK suspend freeze"'
 
 # the power goes first: a job on card 2 holds back no power off
 card2_fresh ready

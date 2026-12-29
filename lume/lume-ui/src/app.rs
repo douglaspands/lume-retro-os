@@ -1331,6 +1331,10 @@ impl<S: SystemAdapter> App<S> {
                 self.notice(self.tr("s2_sleepWait"), WARN_TOAST);
                 true
             }
+            Notice::Stay(_) => {
+                self.notice(self.tr("s2_sleepStay"), WARN_TOAST);
+                true
+            }
             Notice::PowerTap | Notice::PowerHold => false,
         }
     }
