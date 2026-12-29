@@ -35,8 +35,7 @@ PATCHES = ["0001-lume-sh2-dynarec-arm.patch", "0002-lume-libchdr.patch",
            "0019-lume-free-blocks-after-a-reset.patch",
            "0020-lume-frame-skipping-after-a-fast-forward.patch",
            "0021-lume-mac-reads-ram-directly.patch",
-           "0022-lume-wake-the-sound-every-second-line.patch",
-           "0023-lume-no-picture-when-nothing-changed.patch"]
+           "0022-lume-wake-the-sound-every-second-line.patch"]
 TOOLS = REPO_ROOT / "tests/yabause"
 PROFILE = "libretro-yabause-armv7.tar.xz"
 
@@ -158,7 +157,7 @@ def test_the_test_disc_is_the_same_for_the_same_seed(tmp_path):
     one = make("a.iso", "--seed", "3")
     assert one == make("b.iso", "--seed", "3") != make("c.iso", "--seed", "4")
     assert one.startswith(b"SEGA SEGASATURN ")
-    # the disc of the pictures left out (patch 0023)
+    # the disc whose pictures change now and then, for a core that would leave some out
     changes = make("d.iso", "--seed", "3", "--changes")
     assert changes == make("e.iso", "--seed", "3", "--changes") != make("f.iso", "--seed", "4", "--changes")
     assert changes != one

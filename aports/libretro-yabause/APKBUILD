@@ -23,10 +23,9 @@
 #   0020 frame skipping comes back after a fast forward
 #   0021 MAC.L and MAC.W read the RAM without a call
 #   0022 the sound thread is woken every second line
-#   0023 no picture is made when nothing changed
 pkgname=libretro-yabause
 pkgver=0_git20261228
-pkgrel=5
+pkgrel=6
 _commit="80f30ebb54f5799b5eab577cef4fffb94c9f5ece"
 _libchdr_ver="0.3.0"
 pkgdesc="Sega Saturn emulator, with a 32-bit ARM recompiler and threads"
@@ -58,7 +57,6 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/yabause/archive/$_
 	0020-lume-frame-skipping-after-a-fast-forward.patch
 	0021-lume-mac-reads-ram-directly.patch
 	0022-lume-wake-the-sound-every-second-line.patch
-	0023-lume-no-picture-when-nothing-changed.patch
 	"
 builddir="$srcdir/yabause-$_commit"
 options="!check" # tests/yabause in the project
@@ -103,7 +101,7 @@ package() {
 sha512sums="
 41d9c87609242b9509839d6f31285bcb1de55fd47e5a80a9e13aaaf442b62b0f926ff59b82514b8b7e70051f1a99c299001642d01e909ff66b5efb75b3496d8c  libretro-yabause-80f30ebb54f5799b5eab577cef4fffb94c9f5ece.tar.gz
 db86bd9d604bc8623231cfed7f6eb21b035f70c7a8748a4f80ce7e9a3610f8898f7db5fb75a707a357857970a2104d0e6e71d6953bf359001eb763851e248ac4  libchdr-0.3.0.tar.gz
-1db85f8871a6607f3fbdf23e416afd73d48cc7f4ad8dd00c6e7783e200f64847625d5ef48ad1827b071efc7c598606d8ddbf7f02547b7c63d66b6ee6e05bd492  libretro-yabause-armv7.tar.xz
+d92399cdbcca58ee31324dda16c077a78205d3651ae2fd9f8b53d843055af35fc4d3d79fec43f31b66dedb45e8cb6855ecfd3fea4a698ba0e53477bb7b8475e1  libretro-yabause-armv7.tar.xz
 08026e0cf0c5cd24bbb8f62573ea9e7f4b5c4d40f067d2e49e36fbece8696a97864ad0f943823608e7379e66002c097cb6ec8599737e926a9a97a523608c1dca  0001-lume-sh2-dynarec-arm.patch
 9421834b7358e5939fb1ae04730f805e39ffffa1ed0a088cf65be869e0edbd01e7e38f79338f8258fcff76c92ce1e4ca479bb0a12c6a8a0edc6377adfc43c327  0002-lume-libchdr.patch
 32784d1fc85655a7cf6301e7c1abda656df9f8dfd36e7da1338e35fa29ade7fbfd208b55acdb447ac134c7d9421cbd83d28affbda3fc5770562925b577809568  0003-lume-video-threads.patch
@@ -126,5 +124,4 @@ b94cac163b809ea9264d27f63889aa1483a8ce0975d92ee809a6a7de8c6521084c722fc64c6c0fb4
 878a11788f57f3c2af2feb2dbde05fa3dc2b399bee9b4c512b48bad61d9b4b79a046c9bfc6d8a4f0b1bce12f2abcf2d1fa2c746a607cde9a5521e2a6d730ac1b  0020-lume-frame-skipping-after-a-fast-forward.patch
 4943957e16d59e731a1342a82fe55534ae6458b0e1b68de2a9f83dc73fe3b380825c5287d9c6675d13d2bc7a036822b920fb8b8b05043d96b69c94b56d68d1af  0021-lume-mac-reads-ram-directly.patch
 f46b6e04ad5c35aea2f2af14cf995487ccd607fb34433574aca0d551a1a90f9c6a712554faed1dd9c290a6724fb846e64224297e11a40d57fdc6a29a16b38b7a  0022-lume-wake-the-sound-every-second-line.patch
-ed88383881e6747cdcdcd92f3d48a61a5cbae7891326b9e7253127c34f144c461b851ca940f5b9bf8242d68248966991090720b3afccd7303b89de41825cc1b1  0023-lume-no-picture-when-nothing-changed.patch
 "
