@@ -1349,6 +1349,32 @@ iguais byte a byte aos de antes, e um arquivo antigo continua válido.
 Um valor desconhecido **nunca** vira cartão 1: o jogo de mesmo nome no outro cartão tem outro save. Os Recentes não têm
 arquivo próprio: vêm do `lastplayed` do `gamelist.xml` de cada cartão.
 
+### Abrir um jogo do cartão 2 (change `second-card`, D5, D11 e D19)
+
+**O save e os states ficam sempre no cartão do jogo.** O emulador, o core e a BIOS são os do console.
+
+| Programa | Como recebe as pastas do cartão 2 |
+|---|---|
+| RetroArch | `--lume-set savefile_directory=/storage2/saves` e `--lume-set savestate_directory=/storage2/states` |
+| PPSSPP e Saturn | `LUME_SAVES=/storage2/saves` |
+| LÖVE | `XDG_DATA_HOME=/storage2/saves/love`: os dados ficam em `/storage2/saves/love/love/<identidade do jogo>` |
+
+A pasta do LÖVE fica dentro de `saves/` para o `savesync` a gravar logo e para ela ir junto numa cópia dos saves. No
+cartão 1 nada muda, nem um argumento nem uma variável.
+
+- **Antes de gravar ou abrir qualquer coisa**, o `lume-run` pega a trava `game` e confere `slot2 ready`
+  ([`SERVICOS.md`](SERVICOS.md), 9.3). Ele também recusa um pedido em que o jogo, o save ou os states não estejam no
+  cartão 2, e cria `saves/` e `states/` se o cartão não as tiver: sem a pasta, o RetroArch gravaria na dele.
+- **A trava vale até nada do jogo usar o cartão:** os processos que ele deixou são encerrados, o cartão é
+  sincronizado e o `lume-index --touch` acaba (até 10 s). Nenhum processo do jogo herda a trava.
+- **O cartão saiu com o jogo aberto:** o jogo e tudo o que ele abriu são encerrados na hora, e nada é gravado em outro
+  lugar. Se foi o `lume-card` que parou, o cartão pode estar lá: o jogo é encerrado como pelo Fn+Start e salva nele.
+- **Ports só abrem do cartão 1** (sistema `ports`, runners `port` e `sh`): recusados no `lume-ui`, no `lume-run` e no
+  `port-run` (saída 3), antes de criar qualquer coisa. Aviso: "Ports abrem do cartão 1. Copie este para lá".
+- **Fotos (Fn+Y)** continuam no cartão 1, onde a tela Fotos as lê.
+
+O motivo de uma recusa ou do fim do jogo chega ao launcher pelo `link-notice` ([`SERVICOS.md`](SERVICOS.md), 6).
+
 ## Pedidos de manutenção do cartão (interface congelada)
 
 O launcher pede o trabalho ao serviço `lume-card` com uma linha na FIFO `/run/lume/card/cmd` (o contrato da

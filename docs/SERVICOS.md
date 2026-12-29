@@ -233,7 +233,7 @@ pelo patch do `gambatte` com `sscanf("%15s %63s %d")`; `tests/unit/test_link_sig
 | `/run/user/1000/lume/link-cable` | arquivo (rename) | `lume-run` (`signals::write_cable`, `run/link.rs`) | o core `gambatte` (patch 0002: lê ao ver `link-want` e a cada ~1 s enquanto o cabo vale) | `server 10.55.237.17 56400` ou `client 10.55.237.17 56400` | 1, declarada (sem linha no arquivo) | durante uma partida automática de um core com `core_options`; remover o arquivo tira o cabo |
 | `/run/user/1000/lume/link-bind` | arquivo (rename) | `lume-run` (`rundir::write_link_bind`, `run/link.rs`) | o RetroArch (patch 0030, variável `LUME_NETPLAY_BIND`: lê ao começar a hospedar no jogo aberto) | `10.55.8.214` e fim de linha | 1, declarada (sem linha no arquivo) | desde a primeira partida hospedada no jogo aberto; apagado quando outro jogo que liga sozinho abre |
 | `/run/user/1000/lume/link-search` | arquivo (rename) | `lume-run` (`linkcall.rs`, "Procurar outro console" do menu do jogo) e `lume-ui` (`link_panel.rs`, "Jogar com outro console" sem sessão) | `usb-gadget` (`LINK_SEARCH`, `search_watch`: lê e apaga; um pid morto ou que não é pid é apagado sem fazer nada) | `4242` e fim de linha | 1, declarada (sem linha no arquivo) | do pedido até o `usb-gadget` apagar |
-| `/run/user/1000/lume/link-notice` | arquivo (rename) | `lume-run` (`signals::write_notice`) | `lume-ui` (`link_panel.rs`, `take_notice`: lê e apaga) | `no_bios` e fim de linha | 1, declarada (sem linha no arquivo) | até o launcher voltar e ler |
+| `/run/user/1000/lume/link-notice` | arquivo (rename) | `lume-run` (`signals::write_notice`) | `lume-ui` (`link_panel.rs`, `take_notice`: lê e apaga) | uma palavra e fim de linha: `no_bios`; de um jogo do cartão 2, `card2_out` (o cartão saiu e o jogo foi fechado), `card2_not_ready` (não abriu: o cartão não está em uso ou está saindo) ou `card2_port` (um port não abre do cartão 2) | 1, declarada (sem linha no arquivo) | até o launcher voltar e ler |
 | `/run/user/1000/lume/link-accept` | arquivo (rename) | `lume-run` (`run/invited.rs`, `signals::write_accept`: convite aceito sobre um jogo) | `lume-ui` (`link_panel.rs`, `take_accept`: lê e apaga) | `16777236` (o número do convite) e fim de linha | 1, declarada (sem linha no arquivo) | do aceite até o launcher voltar e ler |
 | `/run/user/1000/lume/link-core-options.opt` | arquivo | `lume-run` (`linkrun.rs`, `Plan.options`) | o RetroArch (a chave `core_options_path` da partida) | opções do core, `chave = "valor"` por linha | não tem | durante uma partida de um core com `core_options`, no modo cabo |
 | `/run/user/1000/lume/single-pak/` | pasta | `lume-run` (`fresh_no_game_dir`) | o RetroArch (`savefile_directory` e `savestate_directory` da partida sem jogo) | os saves do núcleo sem cartucho, descartados | não tem | numa partida sem o jogo (P-150); removida com o jogo |
@@ -717,9 +717,15 @@ Scripts do pacote `lume-saves` (`savesync`, `persist`, `port-home`, `port-sync`)
 do `lib.sh`. `port-home` e `port-sync` rodam como o usuário `game` e põem o estado em
 `/run/user/1000/lume/` (variável `PORTHOME_RUN`), porque `/run/lume` é do root; os outros usam `/run/lume/`.
 
+O `savesync` cuida também de `saves/` e `states/` do cartão 2, só com `slot2 ready` no `state` do `lume-card`. Ele vigia
+essa pasta de estado: qualquer outro valor (o `ejecting` primeiro) refaz a lista sem o cartão 2 (0,2 s no teste). Não
+mantém arquivo aberto nem pasta como diretório atual no cartão, e um vigia do inotify não impede o `umount`; só um
+`sync -f` ou um `find` em andamento pode dar `EBUSY` por um instante, e por isso quem desmonta tenta de novo por cerca de
+1 s. Ele nunca cria pasta no cartão 2.
+
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
-| `/run/lume/watch.<nome>` (`savesync`, `persist`) | FIFO `0600` | `watch_tree` (cria); `watch_wake` (os tratadores `savesync-event`, `persist-event`) | `watch_tree` (`read -t` com `inotifyd`) | uma linha (`dirty`, `rescan`) | não tem | enquanto o vigia roda; sem arquivo nada acorda |
+| `/run/lume/watch.<nome>` (`savesync`, `persist`) | FIFO `0600` | `watch_tree` (cria); `watch_wake` (os tratadores `savesync-event`, `persist-event`) | `watch_tree` (`read -t` com `inotifyd`) | uma linha (`dirty`, `rescan`, `card2`) | não tem | enquanto o vigia roda; sem arquivo nada acorda |
 | `/run/lume/rescan.<nome>` | arquivo vazio | `note_new_dir` (de `lib.sh`) | `watch_tree` | vazio | não tem | até a próxima volta do vigia |
 | `/run/lume/persist.dirty` | arquivo vazio | `persist-event` | `persist` (o ciclo de descarga) | vazio | não tem | do primeiro evento até a descarga |
 | `/run/lume/savesync.log` | arquivo, só acréscimo | `savesync-event` | `selftest` | `1766340000 saves/snes/Jogo.srm` = `<época> <pasta>/<arquivo>` (a pasta pode nomear um jogo: só aparece no autoteste) | não tem | durante o autoteste e o uso |
