@@ -41,5 +41,7 @@ def test_the_table_has_the_size_the_counter_asks_for(dc):
 
 
 def test_only_the_counted_run_loads_the_counter(dc):
-    assert "LD_PRELOAD" in dc.psp_script(True) and "LD_PRELOAD" not in dc.psp_script(False)
-    assert f"XDG_CONFIG_HOME={dc.WORK}/" in dc.psp_script(False)
+    assert "LD_PRELOAD" in dc.psp_script("counted") and "LD_PRELOAD" not in dc.psp_script("plain")
+    assert "fast.so" in dc.preload("plain+fast") and "drmcalls" not in dc.preload("plain+fast")
+    assert dc.preload("plain+lib") == ""
+    assert f"XDG_CONFIG_HOME={dc.WORK}/" in dc.psp_script("plain")

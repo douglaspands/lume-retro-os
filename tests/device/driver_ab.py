@@ -35,8 +35,11 @@ import time
 from collections import Counter
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+REPO = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(REPO / "src"), str(REPO / "tests/device")]
+import kept_saves  # noqa: E402
 from gpu_memory import READ, parse as parse_memory  # noqa: E402
+from lume_tool import dev  # noqa: E402
 from msx_check import HOSTS  # noqa: E402
 from n64_bench import parse, summary  # noqa: E402
 from picture_check import PictureCheck, untouched, without_names  # noqa: E402
@@ -134,6 +137,7 @@ def sizes(c: Counter[int], top: int = 12) -> str:
 
 
 class DriverBench(PictureCheck):
+    saves_in_ram = True
     lib = ""
 
     def send(self, data: bytes, dest: str, mode: str = "644") -> None:
@@ -308,6 +312,7 @@ def main(argv: list[str] | None = None) -> int:
         if c.running():
             c.close()
         c.umount()
+        kept_saves.fetch_ram(lambda x: dev.ssh_argv(c.host, x), WORK, args.console, REPO / "cache/kept-saves")
         c.sh(f"rm -rf {WORK} ; lume-index ; sync")
         return 0
     if set(runs) - set(libs) or not args.tools:
@@ -369,11 +374,12 @@ def main(argv: list[str] | None = None) -> int:
         c.umount()
         c.clean()
         c.sched(sched)
+        kept_saves.fetch_ram(lambda x: dev.ssh_argv(c.host, x), WORK, args.console, REPO / "cache/kept-saves")
         if irqs:
             c.route(irqs, [])
         c.sh(f"rm -rf {WORK}")
-        same = all(c.written(s) == c.before[s] for s in args.systems)
-        print("same list of save files" if same else "THE LIST OF SAVE FILES CHANGED", flush=True)
+        gone = [f for s in args.systems for f in c.before[s] - c.written(s)]
+        print(f"THE CARD LOST {len(gone)} SAVE FILES" if gone else "every save of the start is on the card", flush=True)
     return 0
 
 

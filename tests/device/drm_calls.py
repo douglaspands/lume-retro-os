@@ -27,6 +27,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO / "src"), str(REPO / "tests/device")]
 from driver_ab import RETROARCH, WORK, DriverBench, start_script  # noqa: E402
+import kept_saves  # noqa: E402
+from lume_tool import dev  # noqa: E402
 from msx_check import HOSTS  # noqa: E402
 from n64_bench import parse  # noqa: E402
 from picture_check import untouched  # noqa: E402
@@ -63,14 +65,18 @@ def per_frame(first: bytes, last: bytes, frames: int) -> dict[int, tuple[float, 
     return out
 
 
-def psp_script(counted: bool, state: bool = False) -> str:
+def psp_script(run: str, state: bool = False) -> str:
     return ("#!/bin/sh\n"
-            f"export XDG_CONFIG_HOME={WORK}/psp-config\n" + preload(counted)
+            f"export XDG_CONFIG_HOME={WORK}/psp-config\n" + preload(run)
             + f'exec {WORK}/psp/PPSSPPSDL "$@"' + (f" --state={WORK}/state.ppst" if state else "") + "\n")
 
 
-def preload(counted: bool) -> str:
-    return f"export LUME_DRM_CALLS={WORK}/calls LD_PRELOAD={WORK}/drmcalls.so\n" if counted else ""
+def preload(run: str) -> str:
+    """The environment of a run: plain or counted, with +fast for the library of --preload."""
+    base, *more = run.split("+")
+    libs = [f"{WORK}/{n}.so" for n, on in (("drmcalls", base == "counted"), ("fast", "fast" in more)) if on]
+    return (f"export LUME_DRM_CALLS={WORK}/calls\n" if base == "counted" else "") + (
+        f"export LD_PRELOAD={':'.join(libs)}\n" if libs else "")
 
 
 class Calls(DriverBench):
@@ -78,7 +84,7 @@ class Calls(DriverBench):
         return PPSSPP if system == "psp" else RETROARCH
 
     def off(self) -> None:
-        for path in (PPSSPP, RETROARCH):
+        for path in (PPSSPP, RETROARCH, self.lib):
             self.sh(f"while grep -q ' {path} ' /proc/mounts ; do umount -l {path} || break ; done")
             if self.sh(f"grep -q ' {path} ' /proc/mounts && echo left || true").strip():
                 raise RuntimeError(f"{path}: still mounted")
@@ -133,13 +139,23 @@ def main() -> int:
     ap.add_argument("--console", choices=("ga36", "r36s"), required=True)
     ap.add_argument("--tools", type=Path, required=True)
     ap.add_argument("--systems", nargs="+", required=True, metavar="SYSTEM[:POSITION]")
-    ap.add_argument("--runs", default="plain,counted")
+    ap.add_argument("--runs", default="plain,counted",
+                    help="plain or counted, then +lib (the driver of --lib) and +fast (the library of --preload)")
+    ap.add_argument("--lib", type=Path)
+    ap.add_argument("--preload", type=Path)
     ap.add_argument("--delay", type=float, default=20.0, help="seconds from the program to the first window")
     ap.add_argument("--window", type=float, default=10.0)
     ap.add_argument("--windows", type=int, default=2)
     ap.add_argument("--psp-state", type=Path)
     ap.add_argument("--cool", type=float, default=58.0)
     args = ap.parse_args()
+    runs = args.runs.split(",")
+    for run in runs:
+        base, *more = run.split("+")
+        if base not in ("plain", "counted") or set(more) - {"lib", "fast"}:
+            raise SystemExit(f"{run}: not a run")
+        if ("lib" in more and not args.lib) or ("fast" in more and not args.preload):
+            raise SystemExit(f"{run}: its file was not given")
     wanted = [(s.split(":")[0], int(s.split(":")[1]) if ":" in s else 0) for s in args.systems]
     Calls.systems = tuple(dict.fromkeys(s for s, _ in wanted))
     names = {**NAMES, **(LIMA if args.console == "ga36" else PANFROST)}
@@ -147,8 +163,11 @@ def main() -> int:
     if c.running() or c.sh(f"[ -e {WORK} ] && echo yes || true").strip():
         raise SystemExit("the console is in use, or a run was cut short: nothing was done")
     try:
-        c.sh(f"mkdir -p {WORK}/saves {WORK}/states {WORK}/bin-plain {WORK}/bin-counted {WORK}/psp "
-             f"{WORK}/psp-config/ppsspp/PSP/SYSTEM ; cp {RETROARCH} {WORK}/bin-plain/ ; cp {RETROARCH} {WORK}/bin-counted/")
+        c.sh(f"mkdir -p {WORK}/saves {WORK}/states {WORK}/bin {WORK}/psp "
+             f"{WORK}/psp-config/ppsspp/PSP/SYSTEM ; cp {RETROARCH} {WORK}/bin/")
+        for file, name in ((args.lib, "driver"), (args.preload, "fast")):
+            if file:
+                c.send(file.read_bytes(), f"{WORK}/{name}.so", "755")
         c.send((args.tools / "flipcost").read_bytes(), f"{WORK}/flipcost", "755")
         c.send((args.tools / "drmcalls.so").read_bytes(), f"{WORK}/drmcalls.so", "755")
         if "psp" in Calls.systems:
@@ -158,23 +177,26 @@ def main() -> int:
             c.send(args.psp_state.read_bytes(), f"{WORK}/state.ppst")
         c.sh(f"chmod -R a+rwX {WORK}")
         keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states"}
-        for run in ("plain", "counted"):
+        for run in dict.fromkeys(runs):
+            c.sh(f"ln -s {WORK}/bin {WORK}/bin-{run}")
             text = start_script(run, keys, False)
-            c.send(text.replace("\nexec ", "\n" + preload(run == "counted") + "exec ").encode(), f"{WORK}/start-{run}", "755")
-            c.send(psp_script(run == "counted", bool(args.psp_state)).encode(), f"{WORK}/start-psp-{run}", "755")
+            c.send(text.replace("\nexec ", "\n" + preload(run) + "exec ").encode(), f"{WORK}/start-{run}", "755")
+            c.send(psp_script(run, bool(args.psp_state)).encode(), f"{WORK}/start-psp-{run}", "755")
         for system, position in wanted:
             games = c.games(system)
             if not games:
                 print(f"SKIP {system}: no game", flush=True)
                 continue
             position = position or (untouched(games, c.before[system]) or [1])[0]
-            for run in args.runs.split(","):
+            for run in runs:
                 c.off()
+                if "+lib" in run:
+                    c.mount(f"{WORK}/driver.so", c.lib)
                 c.mount(f"{WORK}/start-{'psp-' if system == 'psp' else ''}{run}", c.program(system))
                 print(f"{system} #{position} {run}", flush=True)
                 c.cool(args.cool)
                 try:
-                    c.one(system, position, args.delay, args.window, run == "counted", names,
+                    c.one(system, position, args.delay, args.window, run.startswith("counted"), names,
                           args.windows)
                 except RuntimeError as e:
                     print(f"   FAILED: {e}", flush=True)
@@ -186,9 +208,10 @@ def main() -> int:
             c.close()
         c.off()
         c.clean()
+        kept_saves.fetch_ram(lambda x: dev.ssh_argv(c.host, x), WORK, args.console, REPO / "cache/kept-saves")
         c.sh(f"rm -rf {WORK}")
-        same = all(c.written(s) == c.before[s] for s in Calls.systems)
-        print("same list of save files" if same else "THE LIST OF SAVE FILES CHANGED", flush=True)
+        gone = [f for s in Calls.systems for f in c.before[s] - c.written(s)]
+        print(f"THE CARD LOST {len(gone)} SAVE FILES" if gone else "every save of the start is on the card", flush=True)
     return 0
 
 
