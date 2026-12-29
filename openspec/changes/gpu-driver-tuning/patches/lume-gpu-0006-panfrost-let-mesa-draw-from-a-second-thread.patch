@@ -1,0 +1,60 @@
+panfrost: let Mesa run the GL calls in a second thread. In the heaviest N64 scene measured on the R36S
+the driver is 31% of the 18.3 ms the emulation thread takes per frame and the submit another 6%, with a
+core idle. Mesa has a mode for that (glthread), but refuses it on a driver that does not declare
+map_unsynchronized_thread_safe. Nothing changes for a program that does not ask for it with
+mesa_glthread=true.
+
+What the thread of the program reaches in panfrost, and why each part is safe. It only creates the
+buffers that carry vertices and indices, and maps each one once, whole, for writing and without waiting:
+- the transfer: it was a child of the context, in a list with no lock that the driver thread also
+  changes (rzalloc, ralloc_free). A thread safe map now has no parent; the unmap frees it as before.
+- cache of buffers, with lume-gpu-0003 too: the lists and the count of mapped bytes are only touched
+  under bo_cache.lock.
+- new and freed buffers: the kernel gives a handle again only after it was closed, and both tables are
+  cleared before that.
+- first map of a buffer: it belongs to the thread that just created it. The other one sees it only in a
+  later command, and the lock of Mesa's queue orders the two.
+- batches and dirty state of the context: only touched by a map that waits, discards or needs a staging
+  copy. Mesa asks for none here, and an assert says so.
+- range cache of the indices: these buffers are created as vertex buffers and have none.
+
+Not measured yet.
+
+Written by an AI (biblioklept) at the request of the owner of Lume, for Lume only. The Panfrost
+developers ask for no AI-written patches (docs/drivers/panfrost.rst): never send it upstream.
+
+Generated-by: LLM
+
+diff --git a/src/gallium/drivers/panfrost/pan_resource.c b/src/gallium/drivers/panfrost/pan_resource.c
+--- a/src/gallium/drivers/panfrost/pan_resource.c
++++ b/src/gallium/drivers/panfrost/pan_resource.c
+@@ -1565,7 +1565,17 @@
+        rsrc->modifier != DRM_FORMAT_MOD_LINEAR)
+       return NULL;
+ 
+-   struct panfrost_transfer *transfer = rzalloc(pctx, struct panfrost_transfer);
++   /* A thread safe map comes from another thread than the one that draws: nothing of the
++    * context may be touched below.
++    */
++   assert(!(usage & PIPE_MAP_THREAD_SAFE) ||
++          ((usage & PIPE_MAP_UNSYNCHRONIZED) && resource->target == PIPE_BUFFER &&
++           rsrc->modifier == DRM_FORMAT_MOD_LINEAR &&
++           !(usage & PIPE_MAP_DISCARD_WHOLE_RESOURCE)));
++
++   /* the list of children of the context has no lock */
++   struct panfrost_transfer *transfer = rzalloc(
++      usage & PIPE_MAP_THREAD_SAFE ? NULL : pctx, struct panfrost_transfer);
+    transfer->base.level = level;
+    transfer->base.usage = usage;
+    transfer->base.box = *box;
+diff --git a/src/gallium/drivers/panfrost/pan_screen.c b/src/gallium/drivers/panfrost/pan_screen.c
+--- a/src/gallium/drivers/panfrost/pan_screen.c
++++ b/src/gallium/drivers/panfrost/pan_screen.c
+@@ -752,6 +752,7 @@
+    caps->indep_blend_func = true;
+    caps->generate_mipmap = true;
+    caps->uma = true;
++   caps->map_unsynchronized_thread_safe = true;
+    caps->texture_float_linear = true;
+    caps->texture_half_float_linear = true;
+    caps->shader_array_components = true;
