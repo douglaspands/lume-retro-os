@@ -376,6 +376,8 @@ dessa leitura; o resto do core continua protegido. O GA36 usa outro hash e não 
   a 0021, A,B,B,A e depois B,A,A,B: 18,12 / 18,30 / 18,16 / 18,46 ms sem e 18,28 / 17,77 / 17,97 / 18,08 ms com. A média
   cai 1,3% (86,3 → 87,1%), mas as rodadas do mesmo core variam até 2,8% entre si: ganho pequeno e incerto. Também não
   entra: no recompilador, 12 funções com ponto flutuante mudam de código, e não está provado que o resultado é o mesmo.
+- **Assunto do perfil encerrado** (decisão da coordenadora, 2026-12-29): sem o recompilador, o ganho seria ainda menor que
+  1,3%. Reabrir na próxima troca grande do código do vídeo, treinando com o core compilado na pasta do pacote.
 - **Jogo 2 no R36S, 0018 a 0021 contra 0017, A,B,B,A:** 17,09 / 17,28 ms sem e 17,17 / 17,34 ms com. Empate: esse jogo não
   ganhou nada.
 - **Vale procurar em outros emuladores:** no aarch64, uma instrução `brk` perto de um laço quente. Corrigir só o laço, sem
