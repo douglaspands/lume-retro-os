@@ -184,6 +184,7 @@ def test_a_driver_to_try_comes_from_ram_and_has_to_be_the_one_that_opens():
     assert s.index("LD_LIBRARY_PATH=") < s.index("the driver to try is not") < s.index("deqp-runner\" suite")
     assert "mount" not in s and " /usr/lib/libgallium" not in s
     assert subprocess.run(["sh", "-n"], input=s, text=True).returncode == 0
+    assert "/proc/$p/maps" in s and "gl-threads=" in s
     plain = gc.run_script(plan, "base")
     assert "the driver to try is not" not in plain and "glthread" not in plain
     # a copy left in RAM by an earlier run would be found first

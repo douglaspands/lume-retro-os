@@ -45,6 +45,7 @@ DEVICE_DIR = "/storage/.lume-gpu/conformance"
 GROUP_PREFIX = "group-"
 DEFAULT_JOBS = 2       # the R36S has 1 GiB: a dEQP-VK process each per core is too much
 DEQP_LIB_DIR = "/run/lume-deqp/lib"  # tmpfs: the unversioned library links dEQP opens
+RESULT_FILES = ("results.csv", "failures.csv", "runner.log", "driver", "opened", "stopped")
 LOWEST_BATTERY = 35    # percent
 HOTTEST = 80           # degrees C
 DEFAULT_TIMEOUT = 60.0  # per test, seconds (deqp-runner's default, Mesa CI's)
@@ -325,6 +326,12 @@ def run_script(plan: Plan, label: str, base: str = DEVICE_DIR, jobs: int = DEFAU
         "> \"$OUT/runner.log\" 2>&1 &",
         "P=$!",
         "while kill -0 $P 2>/dev/null; do",
+        # the driver the tests have open, and whether Mesa draws from a second thread
+        "  for p in $(pidof deqp-gles2 deqp-gles3 deqp-gles31); do",
+        "    m=$(sed -n 's/.* \\(\\/.*libgallium.*\\)/\\1/p' /proc/$p/maps 2>/dev/null | head -n 1)",
+        "    g=$(cat /proc/$p/task/*/comm 2>/dev/null | grep -c ':gl0$')",
+        "    [ -n \"$m\" ] && echo \"$m gl-threads=$g\" >> \"$OUT/opened\"",
+        "  done",
         "  sleep 10",
         "  C=$(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -n 1)",
         "  T=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)",
@@ -336,6 +343,7 @@ def run_script(plan: Plan, label: str, base: str = DEVICE_DIR, jobs: int = DEFAU
         "done",
         "wait $P",
         "echo $? > \"$OUT/exit.tmp\"",
+        "[ -f \"$OUT/opened\" ] && sort \"$OUT/opened\" | uniq -c > \"$OUT/opened.tmp\" && mv -f \"$OUT/opened.tmp\" \"$OUT/opened\"",
         *([f"rm -f \"$L/{driver}\""] if driver else []),
         "mv -f \"$OUT/exit.tmp\" \"$OUT/exit\"",
         "",
@@ -718,7 +726,7 @@ def start(plan: Plan, label: str, remote, base: str = DEVICE_DIR, jobs: int = DE
     _send_text(remote, f"{base}/runs/{label}.toml", suite_toml(plan, f"{base}/root", thinned))
     _send_text(remote, f"{base}/runs/{label}.sh", script)
     dest.mkdir(parents=True, exist_ok=True)
-    for old in ("results.csv", "failures.csv", "runner.log"):
+    for old in RESULT_FILES:
         (dest / old).unlink(missing_ok=True)
     (dest / "meta.json").write_text(json.dumps(asdict(record), indent=2) + "\n")
     remote.run(f"nohup sh {q(base + '/runs/' + label + '.sh')} </dev/null >/dev/null 2>&1 &")
@@ -742,7 +750,7 @@ def fetch(board: str, label: str, remote, base: str = DEVICE_DIR,
 
     out = f"{check_dir(base)}/runs/{check_label(label)}"
     cmd = (f"cd {shlex.quote(out)} && test -f exit && set -- && "
-           "for f in runner.log out/results.csv out/failures.csv; do "
+           "for f in runner.log driver opened stopped out/results.csv out/failures.csv; do "
            "if [ -f \"$f\" ]; then set -- \"$@\" \"$f\"; fi; done && tar -czf - \"$@\"")
     r = (run or subprocess.run)([*remote.base, cmd], stdin=subprocess.DEVNULL,
                                 capture_output=True)
@@ -754,7 +762,7 @@ def fetch(board: str, label: str, remote, base: str = DEVICE_DIR,
     with tarfile.open(fileobj=io.BytesIO(r.stdout), mode="r:gz") as tar:
         for m in tar:
             name = Path(m.name).name
-            if m.isfile() and name in ("results.csv", "failures.csv", "runner.log"):
+            if m.isfile() and name in RESULT_FILES:
                 (dest / name).write_bytes(tar.extractfile(m).read())
     if not (dest / "results.csv").is_file():
         raise ConformanceError(f"run {label!r} ended without results.csv (see "
@@ -855,6 +863,9 @@ def main_conformance(args: argparse.Namespace, sleep=time.sleep, poll: float = 3
                 sleep(poll)
             dest = fetch(args.board, args.label, remote, args.dir)
             print(f"done: deqp-runner exit {code}; results in {dest}")
+            for name in ("driver", "opened", "stopped"):
+                if (dest / name).is_file():
+                    print(f"  {name}: {(dest / name).read_text().strip()}")
             return 0
         if cmd == "fetch":
             print(f"results in {fetch(args.board, args.label, remote, args.dir)}")
