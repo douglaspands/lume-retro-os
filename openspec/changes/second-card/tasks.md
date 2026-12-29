@@ -53,7 +53,7 @@ Outras changes ativas no branch, que dividem esses recursos: `saturn-emulator`, 
 
 Modelos da tabela original aprovados pelo usuário em 2026-12-29. Nós novos (2.10, 2.11, 3.3, 6.6 e 6.9): aprovados
 pela coordenadora em 2026-12-29, por delegação do usuário. Onda 2 (2.2, 2.3 e 2.4 ao mesmo tempo) também, com 1 job por agente até
-6h30 e 2 depois. A 1.4 e a 2.12 (opus) também foram aprovadas por ela.
+8h e 2 depois. A 6.7 e a 6.8 vêm depois da entrega do GA36 (8h30 de 2026-12-29). A 1.4 e a 2.12 (opus) também foram aprovadas por ela.
 
 ```
 1ª: 2.1 -+-> 2.2 -+-> 2.5, 2.11 ----------+
