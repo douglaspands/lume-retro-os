@@ -242,7 +242,6 @@ PPSSPP_CPU_PATCHES = {
     "0012-arm-jumps-with-their-own-branch.patch": "each of these jumps has its own indirect branch",
     "0013-arm-vector-compares-compiled.patch": "case 7:  // vslt",
     "0014-prefetch-commands-and-vertices.patch": "PrefetchRange(Memory::base + list.pc + 128, 1);",
-    "0015-arm-link-new-blocks-without-a-search.patch": "source.exitAddress[e] == b.originalAddress",
     "0016-build-flags-of-the-profile.patch": "if(LUME_PGO_FLAGS)",
     "0017-arm-vertices-reuse-the-bone-matrix.patch": "Jit_SkipSameWeights(2)",
 }
