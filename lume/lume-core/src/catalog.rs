@@ -1380,10 +1380,16 @@ bios = [{ files = ["fast.zip"], required = true }]
 
     #[test]
     fn a_system_with_no_emulator_on_the_architecture_is_not_offered() {
-        // saturn-emulator 3.1: hidden on every console until each passes its proof
-        let image = image_catalog();
-        let saturn = image.system("saturn").unwrap();
+        // the image offers the Saturn on both consoles, each with its own emulator, and not on x86_64
+        let mut image = image_catalog();
+        let saturn = image.systems.iter_mut().find(|s| s.id == "saturn").unwrap();
         assert_eq!(saturn.extensions, ["chd", "cue", "ccd", "mds", "m3u"]);
+        assert_eq!(saturn.emulators("aarch64"), [Emulator { runner: "saturn".into(), core: None }]);
+        assert_eq!(saturn.emulators("armv7"), [Emulator::libretro("yabause")]);
+        assert!(saturn.emulators("x86_64").is_empty());
+        // with no emulator in the catalog, it is hidden on every console
+        saturn.emulators_by_arch.clear();
+        saturn.core_by_arch.clear();
         for arch in ["x86_64", "aarch64", "armv7"] {
             let mut cat = image.clone();
             cat.retain_offered(arch);
