@@ -512,6 +512,21 @@ in_use; touch "$W/ctl/sync-hangs"; T_SYNC=60 "$W/bin/slot2" eject-card2 & JOB=$!
 wait_for 'grep -q ^sync "$W/calls"'; slot2 stop; RC=$?
 check "stop during an eject that only takes long: 75, never 124" '[ $RC = 75 ]'
 rm "$W/ctl/sync-hangs"; wait $JOB
+# the console ends with much to write on a slow card: past the limit, but the disk moves
+moving() { local n=0; while [ $n -lt "$1" ]; do n=$((n + 1)); echo "1 0 8 0 $n 0 $((n * 8)) 0 1 5 5" > "$W/sys/mmcblk1/stat"; sleep 0.2; done; }
+in_use; touch "$W/ctl/sync-hangs"; ( moving 25; rm "$W/ctl/sync-hangs" ) & MOVER=$!
+T0=$(date +%s); T_END=1 T_STILL=1 slot2 stop; RC=$?
+check "stop, a slow card that still writes: waited for, unmounted, no 124" '[ $RC = 0 ] && [ $(($(date +%s) - T0)) -ge 4 ] && [ "$(key slot2)" = safe ]'
+wait $MOVER
+in_use; touch "$W/ctl/sync-hangs"; ( moving 10 ) & MOVER=$!
+T0=$(date +%s); T_END=1 T_STILL=1 slot2 stop; RC=$?
+check "stop, a card that stops writing: 124 soon after" '[ $RC = 124 ] && [ $(($(date +%s) - T0)) -le 6 ]'
+rm "$W/ctl/sync-hangs"; wait $MOVER
+# lume-sleep asks while the stop of the session still runs
+in_use; touch "$W/ctl/sync-hangs"; ( T_END=3 slot2 stop ) & JOB=$!
+wait_for 'grep -q ^sync "$W/calls"'; T0=$(date +%s); slot2 stop; RC=$?
+check "a second stop waits for the first and says that the card hangs" '[ $RC = 124 ] && [ $(($(date +%s) - T0)) -ge 1 ]'
+rm "$W/ctl/sync-hangs"; wait $JOB
 # the service started again while a job runs: its pid is the one published
 in_use; echo stuck > "$W/ctl/umount"; "$W/bin/slot2" eject-card2 & JOB=$!
 wait_for 'grep -q ^umount "$W/calls"'

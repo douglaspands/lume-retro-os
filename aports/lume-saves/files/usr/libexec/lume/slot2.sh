@@ -190,8 +190,11 @@ s2_unlock_users() { exec 5>&- 6>&- 7>&-; }
 # background WITHOUT the locks and the FIFO (fds 3 and 5 to 9), so one that hangs keeps none of
 # them. A line of $S2_WORK/late names it while it runs (s2_late). Its output is $S2_WORK/out. One that
 # comes back late has its own files: it is never taken for the command that runs after it.
+# With S2_STILL set (the console ends, and what is cut is lost), a card that is only slow has more
+# time: past the limit, the command is given up after S2_STILL seconds in which the disk moved no
+# data, or after 10 minutes.
 s2_limited() {
-	local n=$(($1 * 20)) rc=124 f
+	local n=$(($1 * 20)) rc=124 f moved more=12000
 	S2_N=$((${S2_N:-0} + 1))
 	f="$S2_WORK/rc.$$.$S2_N"
 	shift
@@ -202,14 +205,29 @@ s2_limited() {
 		mv -f "$f.new" "$f"
 	) > "$S2_WORK/out" 2>&1 < /dev/null 3>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
 	echo "$! $f" >> "$S2_WORK/late"
+	s2_moved
+	moved=$S2_MOVED
 	while [ ! -e "$f" ] && [ "$n" -gt 0 ]; do
 		sleep 0.05
 		n=$((n - 1))
+		[ "$n" = 0 ] && [ -n "${S2_STILL:-}" ] && [ "$more" -gt 0 ] || continue
+		s2_moved
+		[ "$S2_MOVED" != "$moved" ] || continue
+		moved=$S2_MOVED n=$((S2_STILL * 20))
+		more=$((more - n))
 	done
 	[ -e "$f" ] || { : > "$f.hung"; return 124; }
 	read -r rc < "$f"
 	s2_late || :   # forgets this one, unless one before it still runs
 	return "$rc"
+}
+
+# s2_moved: the sectors that the disk has read and written, in S2_MOVED. Not its times: those go on
+# with a request that hangs
+s2_moved() {
+	local r= w= x
+	{ read -r x x r x x x w x < "$S2_SYS/$S2_NAME/stat"; } 2>/dev/null
+	S2_MOVED="$r $w"
 }
 
 # s2_late: a command that did not return in its time is still running. When none is, their files go

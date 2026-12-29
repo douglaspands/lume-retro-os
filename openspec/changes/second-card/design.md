@@ -260,7 +260,7 @@ primeira gravação, com o CID visto quando o usuário confirmou: um cartão tro
    - Desligar, reiniciar e dormir: o `sync` é só do cartão 1. Se um comando no cartão 2 não volta (`slot2 stop` com `124`),
      o fim é pedido direto ao kernel (`poweroff -n -f`), sem o `sync` de tudo do `init`, e só com o cartão 1 já só leitura.
      Se ele não fica, vale o desligamento comum: esperar é melhor que cortar uma gravação do cartão 1. Um comando ainda
-     dentro do limite dele não conta como travado. Falta ver num console se o kernel desliga com o slot 2 travado.
+     dentro do limite dele não conta como travado, nem um que passou dele com o disco ainda lendo ou gravando. Falta ver num console se o kernel desliga com o slot 2 travado.
    - Launcher: as listas têm até 500 ms na abertura, e depois chegam sozinhas. As capas são lidas por uma linha própria, e um
      quadro espera por elas no máximo 30 ms. As opções dos jogos e o `power.conf` ficam na memória. Ainda leem o cartão na hora, por ação do
      jogador: gravar uma opção, abrir o menu de um jogo dele (o tamanho do arquivo, em alguns

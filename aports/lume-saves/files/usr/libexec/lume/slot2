@@ -52,6 +52,8 @@ SETTLE=${SETTLE:-0.25}      # between two looks at a card that comes in; four eq
 T_SYNC=${T_SYNC:-60}        # seconds
 T_UMOUNT=${T_UMOUNT:-30}
 T_FLUSH=${T_FLUSH:-15}
+T_END=${T_END:-15}          # the sync when the console ends,
+T_STILL=${T_STILL:-10}      # and then for as long as the card moves data, looked at this often
 T_READ=30
 T_COPY=${T_COPY:-120}       # to copy saves and states before a repair
 T_COMPARE=${T_COMPARE:-240}  # and to compare them after it
@@ -764,9 +766,9 @@ do_build() {
 # The console ends: nobody is asked. A game that does not end
 # keeps the card: its data are written and OpenRC unmounts it after it kills the processes. A card
 # that cannot be unmounted is left read-only, which is clean too. The first command that hangs ends it:
-# lume-sleep gives the session 30 s for the whole power off.
+# lume-sleep gives the session 30 s for the whole power off. A card that still writes does not hang.
 do_stop() {
-	T_SYNC=15 T_UMOUNT=10
+	T_SYNC=$T_END T_UMOUNT=10 S2_STILL=$T_STILL
 	! s2_late || { ev FAIL "not unmounted at the end: a command on the card does not return"; return 0; }
 	s2_mounted || return 0
 	if ! wait_game; then
@@ -985,7 +987,8 @@ take() {
 		[ "$n" -gt 0 ] || return 1
 		n=$((n - 1))
 		{ read -r CUR < "$S2_WORK/job"; } 2>/dev/null
-		[ "$CUR" != "$JOB" ] || return 1
+		# the same request twice is one; but who ends the console waits for the end of the other stop
+		[ "$CUR" != "$JOB" ] || [ "$JOB" = stop ] || return 1
 		sleep 0.1
 	done
 	echo "$JOB" > "$S2_WORK/job"
