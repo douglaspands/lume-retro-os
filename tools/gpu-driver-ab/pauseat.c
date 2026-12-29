@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "go")) { if (state(&paused) >= 0 && paused) say("PAUSE_TOGGLE"); return 0; }
   long want = atol(argv[1]), at = -1;
   double end = now() + (argc > 2 ? atof(argv[2]) : 60);
-  while (now() < end && (at = state(&paused)) < want - 12) usleep(20000);
+  while (now() < end && (at = state(&paused)) < want - 30) usleep(20000);
   if (at >= 0 && !paused) say("PAUSE_TOGGLE");
   for (int i = 0; i < 50 && !paused; i++) { usleep(20000); at = state(&paused); }
   while (paused && at < want && now() < end) {
