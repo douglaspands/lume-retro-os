@@ -24,7 +24,7 @@
 #   0021 MAC.L and MAC.W read the RAM without a call
 pkgname=libretro-yabause
 pkgver=0_git20261228
-pkgrel=2
+pkgrel=3
 _commit="80f30ebb54f5799b5eab577cef4fffb94c9f5ece"
 _libchdr_ver="0.3.0"
 pkgdesc="Sega Saturn emulator, with a 32-bit ARM recompiler and threads"
