@@ -1,0 +1,201 @@
+Draws that are entirely off the screen are dropped before they reach the GPU
+(emulator-code-tuning 2.11).
+
+Why: in the moments when a game slows down, the vertices of a frame double, and 30 to 50% of them belong to draws of which
+nothing is on the screen. They were still decoded, uploaded and transformed.
+What: when a batch is flushed (OpenGL ES and Vulkan), the box of its vertices is tested against the left, right, top and
+bottom planes. The batch is dropped only if every draw in it is past the same side. The test reads 4 vertices, then 8, 16 and
+so on, and stops at the first box that touches the screen, so a batch that stays costs little. Not tested, always drawn:
+points and lines, 2D ("through") and clear draws, curves, morph, bones on the GPU, depth raster, VR, and screens with an
+offset past the edge. A position that is not a number is always drawn.
+Gain (GA36): in a heavy football scene, 12 seconds of 51 below 28 frames a second become 7 at 1200 MHz, and 10 become 3
+at 1344 MHz. In an open world with many small batches, the worst case for the test, 3% more frames. See docs/tuning/codigo-emuladores.md.
+Picture: 1478 of 1478 captures of 12 scenes are equal with and without it. Drawing only what the test would drop
+gives the same picture as drawing nothing that it looks at, 931 of 931. 1.16 million made-up draws on each ARM: none dropped by mistake.
+Origin: written for Lume Retro OS from profiles of the consoles.
+After an upgrade: check the conditions at the top of CullDeferredDraws() against new kinds of draw, and that Flush() still
+decodes before it sets textures and state.
+
+--- a/GPU/Common/DrawEngineCommon.cpp
++++ b/GPU/Common/DrawEngineCommon.cpp
+@@ -17,6 +17,8 @@
+ 
+ #include <algorithm>
+ #include <cfloat>
++#include <cmath>
++#include <type_traits>
+ 
+ #include "Common/Data/Convert/ColorConv.h"
+ #include "Common/Profiler/Profiler.h"
+@@ -788,6 +790,127 @@
+ 	applySkinInDecode_ = g_Config.bSoftwareSkinning;
+ }
+ 
++// Lume: makes the box lo..hi grow to hold count more positions. One that is not a number stays in the box.
++template <class T>
++static inline void GrowBox(const u8 *pos, int stride, int count, float scale, Vec4F32 &lo, Vec4F32 &hi) {
++#if PPSSPP_ARCH(ARM_NEON)
++	float32x4_t mn, mx;
++	if constexpr (std::is_same<T, float>::value) {
++		mn = mx = vld1q_f32((const float *)pos);
++		for (int i = 1; i < count; i++) {
++			const float32x4_t p = vld1q_f32((const float *)(pos + i * stride));
++			mn = vminq_f32(mn, p);
++			mx = vmaxq_f32(mx, p);
++		}
++	} else {
++		int16x4_t mn16 = vdup_n_s16(32767), mx16 = vdup_n_s16(-32768);
++		for (int i = 0; i < count; i++) {
++			const T *s = (const T *)(pos + i * stride);
++			int16x4_t p;
++			if constexpr (sizeof(T) == 2)
++				p = vld1_s16((const s16 *)s);
++			else
++				p = vget_low_s16(vmovl_s8(vreinterpret_s8_s32(vld1_dup_s32((const s32 *)s))));
++			mn16 = vmin_s16(mn16, p);
++			mx16 = vmax_s16(mx16, p);
++		}
++		mn = vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(mn16)), scale);
++		mx = vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(mx16)), scale);
++	}
++	// Not a number stays in a minimum and in a maximum.
++	lo.v = vminq_f32(lo.v, mn);
++	hi.v = vmaxq_f32(hi.v, mx);
++#else
++	float a[4], b[4];
++	lo.Store(a);
++	hi.Store(b);
++	for (int k = 0; k < 3; k++) {
++		for (int i = 0; i < count; i++) {
++			const float p = (float)((const T *)(pos + i * stride))[k] * scale;
++			a[k] = p < a[k] || p != p ? p : a[k];
++			b[k] = p > b[k] || p != p ? p : b[k];
++		}
++	}
++	lo = Vec4F32::Load(a);
++	hi = Vec4F32::Load(b);
++#endif
++}
++
++// Lume: true if every draw collected since the last flush is entirely past one of the four sides of the screen: then nothing
++// of the batch has to be prepared or sent. Games draw a lot that is not in the picture, most of all in their heaviest scenes.
++// As TestBoundingBoxFast, but for any count, with indices and with bones. It stops at the first draw that may be seen, and in
++// that draw after the first vertices that no side can leave out: what is in the picture costs little.
++bool DrawEngineCommon::CullDeferredDraws() {
++	constexpr int TRIANGLES = (1 << GE_PRIM_TRIANGLES) | (1 << GE_PRIM_TRIANGLE_STRIP) | (1 << GE_PRIM_TRIANGLE_FAN);
++	if ((seenPrims_ & ~TRIANGLES) || !CanUseHardwareTransform(prevPrim_) || gstate_c.submitType != SubmitType::DRAW ||
++		dec_->morphcount > 1 || useDepthRaster_ || gstate_c.Use(GPU_USE_VIRTUAL_REALITY))
++		return false;
++	const bool skinned = dec_->skinInDecode;
++	if ((dec_->VertexType() & GE_VTYPE_WEIGHT_MASK) && !skinned)
++		return false;
++	if (!skinned && decodeVertsCounter_)
++		return false;
++
++	if (gstate_c.IsDirty(DIRTY_CULL_PLANES)) {
++		UpdatePlanes();
++		gpuStats.numPlaneUpdates++;
++		gstate_c.Clean(DIRTY_CULL_PLANES);
++	}
++	if (offsetOutsideEdge_)
++		return false;
++
++	if (skinned) {
++		// The bones are already in these positions, which the draw needs anyway.
++		DecodeVerts(dec_, decoded_);
++		if (decodeVertsCounter_ != numDrawVerts_)
++			return false;
++	}
++
++	// The planes in the space of the model, one in each lane.
++	const float *m = gstate.worldMatrix;
++	const Vec4F32 px = Vec4F32::Load(planes_.x), py = Vec4F32::Load(planes_.y), pz = Vec4F32::Load(planes_.z);
++	const Vec4F32 x = px * m[0] + py * m[1] + pz * m[2];
++	const Vec4F32 y = px * m[3] + py * m[4] + pz * m[5];
++	const Vec4F32 z = px * m[6] + py * m[7] + pz * m[8];
++	const Vec4F32 w = px * m[9] + py * m[10] + pz * m[11] + Vec4F32::Load(planes_.w);
++	const auto abs4 = [](Vec4F32 v) { v &= Vec4S32::Splat(0x7FFFFFFF); return v; };
++	const Vec4F32 ax = abs4(x), ay = abs4(y), az = abs4(z), aw = abs4(w);
++
++	const int stride = skinned ? dec_->GetDecVtxFmt().stride : dec_->VertexSize();
++	for (int i = 0; i < numDrawVerts_; i++) {
++		const DeferredVerts &dv = drawVerts_[i];
++		const int first = dv.indexLowerBound, count = dv.indexUpperBound - first + 1;
++		if (count <= 0)
++			return false;
++		Vec4F32 lo = Vec4F32::Splat(INFINITY), hi = Vec4F32::Splat(-INFINITY);
++		for (int done = 0, block = 4; done < count; done += block, block *= 2) {
++			const int n = std::min(block, count - done);
++			const int at = first + done;
++			if (skinned) {
++				GrowBox<float>(decoded_ + (int)(drawVertexOffsets_[i] + at) * stride + dec_->GetDecVtxFmt().posoff, stride, n, 1.0f, lo, hi);
++			} else {
++				const u8 *pos = (const u8 *)dv.verts + at * stride + dec_->posoff;
++				switch (dec_->VertexType() & GE_VTYPE_POS_MASK) {
++				case GE_VTYPE_POS_8BIT: GrowBox<s8>(pos, stride, n, 1.0f / 128.0f, lo, hi); break;
++				case GE_VTYPE_POS_16BIT: GrowBox<s16>(pos, stride, n, 1.0f / 32768.0f, lo, hi); break;
++				case GE_VTYPE_POS_FLOAT: GrowBox<float>(pos, stride, n, 1.0f, lo, hi); break;
++				default: return false;
++				}
++			}
++			const Vec4F32 c = (hi + lo) * 0.5f, h = (hi - lo) * 0.5f;
++			const Vec4F32 mid = x * c.GetLane<0>() + y * c.GetLane<1>() + z * c.GetLane<2>();
++			const Vec4F32 reach = ax * h.GetLane<0>() + ay * h.GetLane<1>() + az * h.GetLane<2>();
++			// The last term is more than the rounding of the sums. Not a number is not outside.
++			const Vec4S32 outside = (mid + w + reach).CompareLt((abs4(mid) + aw + reach) * -1e-5f);
++			// More vertices only make the box larger. All bits are set in the lane of a plane that leaves the box out.
++			if (!AnyZeroSignBit(outside ^ Vec4S32::Splat(-1)))
++				return false;
++		}
++	}
++	gpuStats.numCulledDraws += numDrawInds_;
++	return true;
++}
++
+ void DrawEngineCommon::DecodeVerts(const VertexDecoder *dec, u8 *dest) {
+ 	const int numDrawVerts = numDrawVerts_;
+ 	if (!numDrawVerts) {
+--- a/GPU/Common/DrawEngineCommon.h
++++ b/GPU/Common/DrawEngineCommon.h
+@@ -171,6 +171,7 @@
+ 	virtual bool UpdateUseHWTessellation(bool enabled) const { return enabled; }
+ 	void UpdatePlanes();
+ 
++	bool CullDeferredDraws();
+ 	void DecodeVerts(const VertexDecoder *dec, u8 *dest);
+ 	int DecodeInds();
+ 
+--- a/GPU/GLES/DrawEngineGLES.cpp
++++ b/GPU/GLES/DrawEngineGLES.cpp
+@@ -241,6 +241,14 @@
+ 		return;
+ 	}
+ 
++	if (CullDeferredDraws()) {
++		// Nothing was applied: what is dirty stays so for the next batch.
++		ResetAfterDrawInline();
++		framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
++		gpuCommon_->NotifyFlush();
++		return;
++	}
++
+ 	bool textureNeedsApply = false;
+ 	if (gstate_c.IsDirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate.isModeClear() && gstate.isTextureMapEnabled()) {
+ 		textureCache_->SetTexture();
+--- a/GPU/Vulkan/DrawEngineVulkan.cpp
++++ b/GPU/Vulkan/DrawEngineVulkan.cpp
+@@ -226,6 +226,14 @@
+ 
+ 	PROFILE_THIS_SCOPE("Flush");
+ 
++	if (CullDeferredDraws()) {
++		// Nothing was applied: what is dirty stays so for the next batch.
++		ResetAfterDrawInline();
++		framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
++		gpuCommon_->NotifyFlush();
++		return;
++	}
++
+ 	bool tess = gstate_c.submitType == SubmitType::HW_BEZIER || gstate_c.submitType == SubmitType::HW_SPLINE;
+ 
+ 	bool textureNeedsApply = false;

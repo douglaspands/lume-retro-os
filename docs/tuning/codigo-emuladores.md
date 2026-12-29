@@ -177,3 +177,21 @@ Esses dois jogos continuam abaixo da velocidade do PSP: o ganho é grande, mas n
 - **Nenhum segundo abaixo de 28 quadros/s** nas 14 rodadas. O ganho aqui é folga e menos trabalho do processador, não mais quadros.
 - **Por vértice, sem jogo:** cerca de -12%, -29% e -45% com 2, 4 e 8 pesos como os jogos usam; +12 a +17% no pior caso inventado. O clock variou entre as rodadas, então são valores aproximados.
 - **A imagem e o som são os mesmos** em seis cenas, em aarch64 emulado no PC, e cada vértice é igual bit a bit. Em 3.456 casos inventados só muda o sinal de alguns zeros.
+
+## PSP: `ppsspp-standalone`, patch 0020 (tarefa 2.11)
+
+2026-12-29, GA36. Nos momentos lentos do futebol os vértices por quadro dobram, e de 30 a 50% deles são de desenhos inteiros fora da tela. O 0020 descarta esses desenhos antes de mandá-los à GPU. A é o pacote r13; B é o mesmo mais o 0020. Os quadros/s são as trocas de imagem na tela, contadas pelo kernel, e não o contador do PPSSPP; o pulo de quadros fica desligado na medida.
+
+| Cena | Clock | Quadros/s, A | Quadros/s, B | Segundos abaixo de 28, A | B | Emulação por quadro, A | B |
+|---|---|---|---|---|---|---|---|
+| futebol, cena 4 (A, B, B, A) | 1344 MHz | 29,42 e 29,33 | 29,88 e 29,85 | 10 e 10 de 51 | 3 e 3 | 28,31 e 28,97 ms | 27,46 e 27,52 ms |
+| futebol, cena 4 (A, B) | 1200 MHz | 29,24 | 29,64 | 12 de 51 | 7 | 30,07 ms | 29,43 ms |
+| mundo aberto, pior caso do teste (A, B, B, A) | 1200 MHz | 7,79 e 7,83 | 8,07 e 8,07 | todos | todos | 46,34 e 45,32 ms | 45,95 e 45,89 ms |
+| jogo leve (A, B, B, A) | 1344 MHz | 30,01 e 29,96 | 29,94 e 29,93 | 0 e 0 de 26 | 0 e 0 | 26,26 e 26,16 ms | 26,35 e 26,35 ms |
+
+- **O pior segundo do futebol** sobe de 24,3 para 26,4 a 26,8 a 1344 MHz, e de 24,1 para 25,2 a 1200 MHz. A última rodada A a 1344 MHz esquentou (75 °C) e perdeu clock; a primeira, limpa, mostra a mesma diferença.
+- **O pior caso** tem cerca de 1.455 lotes pequenos por quadro e só 4% dos vértices fora da tela. Mesmo assim ficou 3% mais rápido. O jogo continua lento no GA36 por outros motivos.
+- **O jogo leve** paga cerca de 0,14 ms por quadro, perto do ruído, sem segundo lento.
+- **Som:** nenhuma falha nas rodadas com o 0020 a 1344 MHz e no pior caso.
+- **R36S:** esta versão não foi medida em jogo. Duas versões anteriores do mesmo teste deram ganho ou empate em três jogos. O custo por lote que fica, medido no console sem jogo, é de 0,18 a 0,32 µs.
+- **A imagem é a mesma** em 1.478 de 1.478 capturas de 12 cenas, no PC. Desenhar só o que seria descartado dá a mesma imagem que não desenhar nada do que é testado (931 de 931). Em 1,16 milhão de desenhos inventados, em cada ARM, nenhum descarte errado.
