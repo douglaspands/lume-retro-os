@@ -198,5 +198,5 @@ Esses dois jogos continuam abaixo da velocidade do PSP: o ganho é grande, mas n
 - **O jogo leve** paga cerca de 0,14 ms por quadro, perto do ruído, sem segundo lento.
 - **Som:** nenhuma falha nas rodadas com o 0020 a 1344 MHz e no pior caso.
 - **R36S (1296 MHz, A é o r14):** futebol, oito rodadas: emulação por quadro A 24,90, 24,86, 25,46 e 25,47 ms, B 24,24, 24,27, 24,93 e 24,77 ms (cerca de -2,5%), segundos lentos A 1, 1, 0 e 0, B nenhum. Mundo aberto, andando, A, B, B, A: A 28,41 e 27,22 ms, B 26,53 e 26,65 ms, com janelas curtas e a primeira A fora do comum. O pior caso não foi medido no R36S.
-- **Som no R36S, a conferir:** 5 falhas em 6 rodadas B e 1 em 6 rodadas A. A única com o segundo gravado foi no primeiro segundo, com o save state carregando. São poucas para dizer se o 0020 influi.
+- **Som no R36S:** em mais 12 rodadas do futebol (A, B, B, A três vezes, 16 s cada), contando do 4º segundo em diante, nenhuma falha em A nem em B. Na carga do save state houve uma de cada lado. A emulação ficou em 25,35 ms em A e 24,67 ms em B, na média (-2,7%); segundos lentos, 3 em A e nenhum em B.
 - **A imagem é a mesma** em 1.478 de 1.478 capturas de 12 cenas, no PC. Desenhar só o que seria descartado dá a mesma imagem que não desenhar nada do que é testado (931 de 931). Em 1,16 milhão de desenhos inventados, em cada ARM, nenhum descarte errado.
