@@ -9,7 +9,10 @@ closed while it still loads. At the end: what the kernel said meanwhile.
     .venv/bin/python tests/device/driver_soak.py --console ga36 --system n64 --games 3,2,5,1,4 \\
         --minutes 30 --env mesa_glthread=true
 
---env says which variable the emulator must have: the image sets it, this only looks.
+--env says which variable the emulator must have. The image sets it and this only looks, unless --lib gives a
+driver to try, mounted over the image's: then this sets the variable too.
+A state is known to have loaded when the memory of the game is again nearer to the saved one: the state is
+saved, saved again some seconds later, loaded and saved once more, and the bytes that differ are counted.
 Saves and states go to an empty folder in RAM (the emulator is told to use it; nothing is copied there and
 nothing is mounted over the user's folders): the user's files are not read, written or moved. What sends the
 emulator there is a mount over its program. It goes away in every end of the script, and a guard on the console
@@ -34,15 +37,27 @@ SHOWN = "lume-menu: shown in"
 FRAMES = "printf GET_STATUS | nc -u -w1 127.0.0.1 55355 | sed -n 's/.*frames=\\([0-9]*\\).*/\\1/p' | head -n 1"
 HOT = 80.0
 GUARD_S = 180
+LOWEST = 35         # percent of battery
 ALIVE = f"{WORK}/alive"
 
 
-def guard_script(silent: int = GUARD_S, step: int = 10) -> str:
+STATE_TRY = """f=$(find {w}/states -type f -name '*.state' -exec ls -t {{}} + | head -n 1)
+say() {{ printf "$1" | nc -u -w1 127.0.0.1 55355 ; }}
+[ -s "$f" ] || exit 1
+cp "$f" {w}/base ; sleep 6 ; say SAVE_STATE ; sleep 3 ; cp "$f" {w}/later
+cat {w}/base > "$f" ; say LOAD_STATE ; sleep 1 ; say SAVE_STATE ; sleep 3
+echo "$(cmp -l {w}/base {w}/later | wc -l) $(cmp -l {w}/base "$f" | wc -l)"
+rm -f {w}/base {w}/later
+"""
+
+
+def guard_script(silent: int = GUARD_S, step: int = 10, lib: str = "") -> str:
     """Runs on the console. Without the file the run ended well and there is nothing to do."""
     return ("#!/bin/sh\n"
             f"while [ -e {ALIVE} ] ; do\n"
             f"\tif [ $(( $(date +%s) - $(stat -c %Y {ALIVE}) )) -ge {silent} ] ; then\n"
-            f"\t\twhile grep -q ' {RETROARCH} ' /proc/mounts ; do umount -l {RETROARCH} || exit 1 ; done\n"
+            + "".join(f"\t\twhile grep -q ' {x} ' /proc/mounts ; do umount -l {x} || exit 1 ; done\n"
+                      for x in (RETROARCH, lib) if x) +
             f"\t\techo 'driver_soak: silent, unmounted' > /dev/kmsg\n\t\texit 0\n\tfi\n"
             f"\tsleep {step}\ndone\n")
 
@@ -78,9 +93,8 @@ class Soak(DriverBench):
     def states(self) -> int:
         return int(self.sh(f"find {WORK}/states -type f | wc -l"))
 
-    def loads(self) -> int:
-        """The lines about states in the log of the emulator (in the language of the console)."""
-        return len(self.log.log_since_mark("grep -F '[State]' | grep -viE 'sav|salv|guard'"))
+    def battery(self) -> int:
+        return int(self.sh("cat /sys/class/power_supply/*/capacity 2>/dev/null | head -n 1").strip() or 100)
 
     def play(self, system: str, position: int, seconds: float, want: str) -> None:
         self.log.mark_log()
@@ -108,8 +122,8 @@ class Soak(DriverBench):
             memory.append(pss)
             slow.append(fps)
             print(f"     game {position}: {fps:.1f} frames/s, Pss {pss:.1f} MB, GPU {gpu:.1f} MB, {heat:.0f} C", flush=True)
-            if heat > HOT:
-                raise RuntimeError(f"{heat:.0f} C: stopped")
+            if heat > HOT or self.battery() < LOWEST:
+                raise RuntimeError(f"{heat:.0f} C, battery {self.battery()}%: stopped")
             if not did:
                 did = True
                 self.menu_and_state(position)
@@ -131,13 +145,13 @@ class Soak(DriverBench):
         d = self.frame()
         self.result(f"game {position} stands still under the Lume menu and goes on after it",
                     len(set(answers)) <= 1 and speed(c, d) > 20, f"{len(answers)} answers with it open, {speed(c, d):.0f} frames/s after")
-        states, loads = self.states(), self.loads()
+        states = self.states()
         self.keys("fn+r1,wait:4000")
         self.result(f"game {position} saves a state", self.states() > states, "in RAM")
         # Fn+L1 looks for the file in the user's folder and finds none: the command it would send
-        self.sh("printf LOAD_STATE | nc -u -w1 127.0.0.1 55355 || true")
-        time.sleep(3)
-        self.result(f"game {position} loads it", self.until(lambda: self.loads() > loads, 40) and self.running())
+        counts = [int(x) for x in self.sh(f"touch {ALIVE} ; sh {WORK}/state-try || true").split()]
+        self.result(f"game {position} loads it", len(counts) == 2 and counts[1] < counts[0] and self.running(),
+                    "bytes that differ from the saved state: " + " later, ".join(map(str, counts)) + " after loading")
         e = self.frame()
         time.sleep(3)
         self.result(f"game {position} goes on after the state", speed(e, self.frame()) > 20)
@@ -152,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--games", default="1")
     ap.add_argument("--minutes", type=float, default=30)
     ap.add_argument("--env", default="", metavar="KEY=VALUE")
+    ap.add_argument("--lib", type=Path, help="a driver to try, mounted over the image's")
     ap.add_argument("--shots", type=Path)
     args = ap.parse_args(argv)
     Soak.systems = (args.system,)
@@ -160,7 +175,9 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"{args.console}: a game is open: nothing was done")
     if c.sh(f"[ -e {WORK} ] && echo yes || true").strip():
         raise SystemExit(f"{args.console}: another run left files: use --recover of driver_ab.py first")
-    c.lib = ""          # nothing over the driver: the one of the image
+    c.lib = c.sh("ls /usr/lib/libgallium-*.so").strip() if args.lib else ""      # none: the driver of the image
+    if len(c.lib.split()) > 1:
+        raise SystemExit("there is not exactly one driver in the image")
     games = [int(g) for g in args.games.split(",")]
     said = len(c.sh("dmesg").splitlines())
     for s in (signal.SIGTERM, signal.SIGHUP):       # these end in the finally below too
@@ -168,11 +185,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states {WORK}/bin-image ; chmod 777 {WORK} {WORK}/saves {WORK}/states ; "
              f"cp {RETROARCH} {WORK}/bin-image/retroarch")
-        keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states"}
-        c.send(start_script("image", keys, False).encode(), f"{WORK}/start-image", "755")
-        c.send(guard_script().encode(), f"{WORK}/guard", "755")
+        keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states",
+                "savestate_auto_index": "false", "savestate_file_compression": "false"}
+        env = dict([args.env.split("=", 1)]) if args.lib and args.env else {}
+        c.send(start_script("image", keys, False, env=env).encode(), f"{WORK}/start-image", "755")
+        c.send(guard_script(lib=c.lib).encode(), f"{WORK}/guard", "755")
+        c.send(STATE_TRY.format(w=WORK).encode(), f"{WORK}/state-try")
         c.umount()
         c.sh(f"touch {ALIVE} ; setsid {WORK}/guard < /dev/null > /dev/null 2>&1 &")
+        if args.lib:
+            c.send(args.lib.read_bytes(), f"{WORK}/new.so", "755")
+            c.mount(f"{WORK}/new.so", c.lib)
         c.mount(f"{WORK}/start-image", RETROARCH)
         began = time.monotonic()
         each = args.minutes * 60 / len(games)
@@ -195,9 +218,9 @@ def main(argv: list[str] | None = None) -> int:
         kept_saves.fetch_ram(lambda x: c.dev.ssh_argv(c.host, x), WORK, args.console, REPO / "cache/kept-saves")
         c.sh(f"rm -rf {WORK}")
     new = [x for x in c.sh("dmesg").splitlines()[said:]
-           if re.search(r"lima|gpu|mmu|oops|segfault|fault|hung|panic|oom|out of memory|warning", x, re.I)]
+           if re.search(r"lima|panfrost|gpu|mmu|oops|segfault|fault|hung|panic|oom|out of memory|warning", x, re.I)]
     c.result("the kernel said nothing about the GPU or a fault", not new, " | ".join(new[:5]))
-    left = c.sh(f"grep -E ' ({RETROARCH}|/storage/saves[^ ]*|/storage/states[^ ]*) ' /proc/mounts || true ; ls -d {WORK} 2>/dev/null || true").strip()
+    left = c.sh(f"grep -E ' ({RETROARCH}|/usr/lib/libgallium[^ ]*|/storage/saves[^ ]*|/storage/states[^ ]*) ' /proc/mounts || true ; ls -d {WORK} 2>/dev/null || true").strip()
     c.result("nothing stays mounted and the folder in RAM is gone", not left, left)
     gone = c.before[args.system] - c.written(args.system)
     c.result("every save of the start is on the card", not gone, str(len(gone)))
