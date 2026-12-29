@@ -274,3 +274,31 @@ A queda vem de mais coisa na tela: o desenho responde por cerca de 6 dos 8,8 ms 
 - Nas outras cenas, acordado: 1,6 ms no futebol cena 1, 0,9 ms no jogo leve e 1,1 ms no mundo aberto.
 - **O que a simulação não conta:** cache fria no outro núcleo e disputa de memória com a thread do driver. O ganho real tende a ser menor.
 - **Fila de núcleo:** não é a causa da queda. Nos segundos lentos a thread de emulação roda 98 a 99% do tempo.
+
+**Comandos de desenho por função (GA36, cena 4, mesmas amostras do mapa acima).** O grupo de 6,4 ms, em ms por quadro:
+
+| Função | Segundo lento | Segundo bom |
+|---|---|---|
+| leitura da lista (`FastRunLoop`) | 1,16 | 0,85 |
+| `Execute_Prim` | 0,95 | 0,65 |
+| `SubmitPrim` | 0,77 | 0,57 |
+| `DrawEngineGLES::Flush` | 0,59 | 0,38 |
+| `UpdateUniforms` | 0,46 | 0,33 |
+| matriz de ossos (`Execute_BoneMtxNum`) | 0,31 | 0,12 |
+| `Execute_Call` | 0,31 | 0,24 |
+| `ApplyFragmentShader` | 0,25 | 0,16 |
+| as outras 82 funções | 1,57 | 1,13 |
+
+- Quase metade é custo por comando e por desenho, espalhado. A leitura de `Execute_Prim` e `SubmitPrim` não mostrou desperdício evidente. **Sem proposta.**
+
+**Cópias de memória da thread de emulação (PC, média por quadro, 2026-12-29).**
+
+| Cena | Total | Vértices com ossos | Índices |
+|---|---|---|---|
+| futebol, cena 4 | 517 KiB | 391 KiB (76%) | 103 KiB (20%) |
+| futebol, cena 1 | 246 KiB | 168 KiB (68%) | 50 KiB (20%) |
+| jogo leve | 155 KiB | 129 KiB (83%) | 11 KiB (7%) |
+| mundo aberto | 161 KiB | 81 KiB (50%) | 37 KiB (23%) |
+
+- São bytes, não tempo: o custo no A7 depende da cache.
+- **Patch 0021, em prova:** os vértices com ossos são decodificados direto no buffer de envio, só no OpenGL ES. No PC, 1.216 imagens de 7 cenas e o som ficaram iguais, também com o lugar recusado de propósito uma vez a cada cinco. Falta medir no GA36.
