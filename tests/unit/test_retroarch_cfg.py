@@ -40,7 +40,10 @@ def test_the_menu_has_the_colors_of_lume():
         lume.setdefault(key, value.upper())           # the first is the general one
     want = {"entry_normal": "fg", "entry_hover": "accent", "title": "accent", "bg_dark": "bg", "bg_light": "bg",
             "border_dark": "panel_bg", "border_light": "tile_bg_sel"}
-    assert {k: preset[k] for k in want} == {k: lume[v] for k, v in want.items()}
+    # rgui has 16 levels per color and cuts the rest off: the file has the nearest ones
+    def near(c):
+        return "".join(f"{round(int(c[i:i + 2], 16) / 17) * 17:02X}" for i in (0, 2, 4))
+    assert {k: preset[k] for k in want} == {k: near(lume[v]) for k, v in want.items()}
 
 
 def test_a_card_with_the_old_menu_recorded_gets_the_new_one_once(tmp_path):
