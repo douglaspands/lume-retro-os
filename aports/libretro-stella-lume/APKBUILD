@@ -16,16 +16,18 @@
 # alternates between frames; the marked ones keep it from the start. Not in the save state.
 # 0002-lume-hold-flicker.patch (D11): at auto, an object drawn in one of three or four frames, a ghost
 # for example, is shown in all of them.
+# 0003-lume-run-ahead.patch (emulator-code-tuning 7.5): the TIA goes over the clocks in which nothing
+# happens in one step. Picture, sound and save state stay the ones of upstream (tests/stella).
 pkgname=libretro-stella-lume
 pkgver=7.0c
-pkgrel=6
+pkgrel=7
 _commit="c4016ea4891cb0f90979cb35182214af4c1cb4e7"
 pkgdesc="Atari 2600 core for libretro (Stella) (Lume build)"
 url="https://github.com/stella-emu/stella"
 arch="all"
 license="GPL-2.0-or-later"
 makedepends="linux-headers libretro-core-info binutils"
-source="$pkgname-$_commit.tar.gz::https://github.com/stella-emu/stella/archive/$_commit.tar.gz 0001-lume-auto-phosphor.patch 0002-lume-hold-flicker.patch"
+source="$pkgname-$_commit.tar.gz::https://github.com/stella-emu/stella/archive/$_commit.tar.gz 0001-lume-auto-phosphor.patch 0002-lume-hold-flicker.patch 0003-lume-run-ahead.patch"
 builddir="$srcdir/stella-$_commit"
 options="!check" # No tests
 
@@ -93,4 +95,5 @@ sha512sums="
 cc754fdc5c3130df16247847cdaa576c6dfec7402601e32025b3fd6883308c6ce7704797abf5de912a5c6d90f6f2e5e139bdf28401abcff4fa3a576f5139accd  libretro-stella-lume-c4016ea4891cb0f90979cb35182214af4c1cb4e7.tar.gz
 0aca41996cc6188c2389fb1f4da99bba2b253578f803ef06aa4be6d07126bec95245d40fd95c46117bb5c4800510c51f142888ab3f9b25e6d974a70642af9d1e  0001-lume-auto-phosphor.patch
 ebc8966180a1d66006bfe92799dc229000f850bc7d8a4142ba58dfca71b111ae6462b448349afb0d6843930cf5b4a9eb8bbc8b62b3e63ce2081f05ba818f6da4  0002-lume-hold-flicker.patch
+a12d3304ccc6ab9e13ef92c3b394a4f898ada86aa75ec7361aaa599348f5e9527e451febff037da5abcbd5331baee264710104d6435f5d30610dc250808f1b28  0003-lume-run-ahead.patch
 "

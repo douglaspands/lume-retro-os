@@ -1,0 +1,454 @@
+Lume: go over the clocks in which nothing happens at once
+
+TIA::cycle() did the whole work of the chip for every color clock. In most of them no write takes
+effect, no line ends and no object is drawn: only counters move, and the visible pixels are playfield
+and background. Such a run of clocks is now done in one step; every other clock goes through the code
+of upstream, as do debug colors, RSYNC, a movement in the visible part and the layout detector.
+Picture, sound and save state are the ones of upstream in every frame (tests/stella).
+
+--- a/src/emucore/tia/Audio.hxx
++++ b/src/emucore/tia/Audio.hxx
+@@ -47,6 +47,11 @@
+ 
+     FORCE_INLINE void tick();
+ 
++    /**
++      Lume: the same as that many calls of tick().
++     */
++    FORCE_INLINE void advance(uInt32 clocks);
++
+     AudioChannel& channel0() { return myChannel0; }
+ 
+     AudioChannel& channel1() { return myChannel1; }
+@@ -124,4 +129,28 @@
+   if (++myCounter == 228) myCounter = 0;
+ }
+ 
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++void Audio::advance(uInt32 clocks)
++{
++  while (clocks > 0)
++  {
++    // The volume only changes in the two phases, so up to there a product is the sum
++    const uInt32 last = myCounter <= 9 ? 9 : myCounter <= 37 ? 37 :
++        myCounter <= 81 ? 81 : myCounter <= 149 ? 149 : 227;
++    const uInt32 run = std::min(clocks, last - myCounter);
++
++    mySumChannel0 += run * myChannel0.actualVolume();
++    mySumChannel1 += run * myChannel1.actualVolume();
++    mySumCt += run;
++    myCounter += run;
++    clocks -= run;
++
++    if (clocks > 0)
++    {
++      tick();
++      --clocks;
++    }
++  }
++}
++
+ #endif // TIA_AUDIO_HXX
+--- a/src/emucore/tia/Ball.hxx
++++ b/src/emucore/tia/Ball.hxx
+@@ -175,6 +175,13 @@
+      */
+     FORCE_INLINE void tick(bool isReceivingRegularClock = true);
+ 
++    /**
++      Lume: the number of calls of tick() from now on in which nothing is drawn and only the
++      counter moves, and the same as that many calls of it.
++     */
++    FORCE_INLINE uInt32 idle() const;
++    FORCE_INLINE void skip(uInt32 clocks);
++
+   public:
+ 
+     /**
+@@ -416,4 +423,22 @@
+       myCounter = 0;
+ }
+ 
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++uInt32 Ball::idle() const
++{
++  if (myIsRendering || (myUseInvertedPhaseClock && myInvertedPhaseClock)) return 0;
++
++  return myCounter <= 156 ? 156 - myCounter : 156 + TIAConstants::H_PIXEL - myCounter;
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++void Ball::skip(uInt32 clocks)
++{
++  mySignalActive = false;
++  collision = myCollisionMaskDisabled;
++
++  const uInt32 counter = myCounter + clocks;
++  myCounter = counter >= TIAConstants::H_PIXEL ? counter - TIAConstants::H_PIXEL : counter;
++}
++
+ #endif // TIA_BALL
+--- a/src/emucore/tia/DelayQueue.hxx
++++ b/src/emucore/tia/DelayQueue.hxx
+@@ -18,6 +18,8 @@
+ #ifndef TIA_DELAY_QUEUE
+ #define TIA_DELAY_QUEUE
+ 
++#include <bit>
++
+ #include "Serializable.hxx"
+ #include "bspf.hxx"
+ #include "smartmod.hxx"
+@@ -45,6 +47,13 @@
+     template<typename T> void execute(T executor);
+ 
+     /**
++      Lume: the number of calls of execute() from now on that find nothing to do (no limit if
++      there is nothing in the queue), and the same as that many calls of it.
++     */
++    uInt32 idle() const;
++    void skip(uInt32 clocks);
++
++    /**
+       Serializable methods (see that class for more information).
+     */
+     bool save(Serializer& out) const override;
+@@ -55,6 +64,12 @@
+     uInt8 myIndex{0};
+     std::array<uInt8, 0xFF> myIndices{};
+ 
++    // Lume: a bit for each member that is not empty. Not in the save state
++    uInt32 myFilled{0};
++    static_assert(length < 32);
++
++    void updateFilled(uInt8 index);
++
+   private:
+     DelayQueue(const DelayQueue&) = delete;
+     DelayQueue(DelayQueue&&) = delete;
+@@ -83,10 +98,14 @@
+   const uInt8 currentIndex = myIndices[address];
+ 
+   if (currentIndex < length)
++  {
+     myMembers[currentIndex].remove(address);
++    updateFilled(currentIndex);
++  }
+ 
+   const uInt8 index = smartmod<length>(myIndex + delay);
+   myMembers[index].push(address, value);
++  updateFilled(index);
+ 
+   myIndices[address] = index;
+ }
+@@ -100,6 +119,35 @@
+ 
+   myIndex = 0;
+   myIndices.fill(0xFF);
++  myFilled = 0;
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++template<unsigned length, unsigned capacity>
++FORCE_INLINE void DelayQueue<length, capacity>::updateFilled(uInt8 index)
++{
++  const uInt32 bit = 1U << index;
++
++  myFilled = myMembers[index].mySize ? myFilled | bit : myFilled & ~bit;
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++template<unsigned length, unsigned capacity>
++FORCE_INLINE uInt32 DelayQueue<length, capacity>::idle() const
++{
++  if (!myFilled) return ~0U;
++
++  // The members from the current one on, then the ones before it
++  const uInt32 ahead = myFilled >> myIndex;
++
++  return ahead ? std::countr_zero(ahead) : length - myIndex + std::countr_zero(myFilled);
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++template<unsigned length, unsigned capacity>
++FORCE_INLINE void DelayQueue<length, capacity>::skip(uInt32 clocks)
++{
++  myIndex = (myIndex + clocks) % length;
+ }
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+@@ -115,6 +163,7 @@
+   }
+ 
+   currentMember.clear();
++  updateFilled(myIndex);
+ 
+   myIndex = smartmod<length>(myIndex + 1);
+ }
+@@ -151,7 +200,10 @@
+     if (in.getInt() != length) throw runtime_error("delay queue length mismatch");
+ 
+     for (uInt32 i = 0; i < length; ++i)
++    {
+       myMembers[i].load(in);
++      updateFilled(i);
++    }
+ 
+     myIndex = in.getByte();
+     in.getByteArray(myIndices.data(), myIndices.size());
+--- a/src/emucore/tia/DrawCounterDecodes.cxx
++++ b/src/emucore/tia/DrawCounterDecodes.cxx
+@@ -54,6 +54,10 @@
+   myDecodes4[60] = 2;                     // TJ: two copies wide (+64)
+   myDecodes6[28] = 2; myDecodes6[60] = 3; // TJ: three copies medium (+32, +64)
+ 
++  for (auto* decodes: decodeTables)
++    for (uInt32 i = 0; i < 160; ++i)
++      while (!decodes[(i + decodes[160 + i]) % 160]) ++decodes[160 + i];
++
+   // TJ: assigning decodes to players
+   myPlayerDecodes[0] = myDecodes0;
+   myPlayerDecodes[1] = myDecodes1;
+--- a/src/emucore/tia/DrawCounterDecodes.hxx
++++ b/src/emucore/tia/DrawCounterDecodes.hxx
+@@ -41,8 +41,9 @@
+     uInt8* myMissileDecodes[8]{}; // TJ: one per NUSIZ number and size
+ 
+     // TJ: 6 scanline pixel arrays, one for each copy pattern
+-    uInt8 myDecodes0[160]{}, myDecodes1[160]{}, myDecodes2[160]{},
+-          myDecodes3[160]{}, myDecodes4[160]{}, myDecodes6[160]{};
++    // Lume: each one is followed by the clocks from every counter value to the next decode
++    uInt8 myDecodes0[320]{}, myDecodes1[320]{}, myDecodes2[320]{},
++          myDecodes3[320]{}, myDecodes4[320]{}, myDecodes6[320]{};
+ 
+     static DrawCounterDecodes myInstance;
+ 
+--- a/src/emucore/tia/Missile.hxx
++++ b/src/emucore/tia/Missile.hxx
+@@ -82,6 +82,13 @@
+ 
+     FORCE_INLINE void tick(uInt8 hclock, bool isReceivingMclock = true);
+ 
++    /**
++      Lume: the number of calls of tick() from now on in which nothing is drawn and only the
++      counter moves, and the same as that many calls of it.
++     */
++    FORCE_INLINE uInt32 idle() const;
++    FORCE_INLINE void skip(uInt32 clocks);
++
+   public:
+ 
+     uInt32 collision{0};
+@@ -216,4 +223,23 @@
+   if (++myCounter >= TIAConstants::H_PIXEL) myCounter = 0;
+ }
+ 
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++uInt32 Missile::idle() const
++{
++  if (myIsRendering || (myUseInvertedPhaseClock && myInvertedPhaseClock)) return 0;
++
++  // Locked to its player it is never decoded
++  return myResmp ? TIAConstants::H_PIXEL : myDecodes[TIAConstants::H_PIXEL + myCounter];
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++void Missile::skip(uInt32 clocks)
++{
++  myIsVisible = false;
++  collision = myCollisionMaskDisabled;
++
++  const uInt32 counter = myCounter + clocks;
++  myCounter = counter >= TIAConstants::H_PIXEL ? counter - TIAConstants::H_PIXEL : counter;
++}
++
+ #endif // TIA_MISSILE
+--- a/src/emucore/tia/Player.hxx
++++ b/src/emucore/tia/Player.hxx
+@@ -93,6 +93,13 @@
+ 
+     FORCE_INLINE void tick();
+ 
++    /**
++      Lume: the number of calls of tick() from now on in which nothing is drawn and only the
++      counter moves, and the same as that many calls of it.
++     */
++    FORCE_INLINE uInt32 idle() const;
++    FORCE_INLINE void skip(uInt32 clocks);
++
+   public:
+ 
+     uInt32 collision{0};
+@@ -229,4 +236,21 @@
+   if (++myCounter >= TIAConstants::H_PIXEL) myCounter = 0;
+ }
+ 
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++uInt32 Player::idle() const
++{
++  if (myIsRendering || (myUseInvertedPhaseClock && myInvertedPhaseClock)) return 0;
++
++  return myDecodes[TIAConstants::H_PIXEL + myCounter];
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++void Player::skip(uInt32 clocks)
++{
++  collision = myCollisionMaskDisabled;
++
++  const uInt32 counter = myCounter + clocks;
++  myCounter = counter >= TIAConstants::H_PIXEL ? counter - TIAConstants::H_PIXEL : counter;
++}
++
+ #endif // TIA_PLAYER
+--- a/src/emucore/tia/Playfield.hxx
++++ b/src/emucore/tia/Playfield.hxx
+@@ -137,6 +137,12 @@
+      */
+     FORCE_INLINE void tick(uInt32 x);
+ 
++    /**
++      Lume: does the color of a pixel depend on more than its playfield bit and its half of
++      the screen (debug colors, score mode glitch)?
++     */
++    bool hasSpecialColors() const { return myDebugEnabled || myScoreHaste; }
++
+   public:
+ 
+     /**
+--- a/src/emucore/tia/TIA.cxx
++++ b/src/emucore/tia/TIA.cxx
+@@ -1609,8 +1609,18 @@
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ void TIA::cycle(uInt32 colorClocks)
+ {
+-  for (uInt32 i = 0; i < colorClocks; ++i)
++  while (colorClocks > 0)
+   {
++    const uInt32 idle = idleClocks(colorClocks);
++
++    if (idle > 0)
++    {
++      skipClocks(idle);
++      colorClocks -= idle;
++      continue;
++    }
++    --colorClocks;
++
+     myDelayQueue.execute(
+       [this] (uInt8 address, uInt8 value) {delayedWrite(address, value);}
+     );
+@@ -1640,6 +1650,92 @@
+   }
+ }
+ 
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++FORCE_INLINE uInt32 TIA::idleClocks(uInt32 limit) const
++{
++  if (myCollisionUpdateScheduled || myHctr >= TIAConstants::H_CLOCKS - 1) return 0;
++
++  // The last clock of a line is never part of a run
++  uInt32 clocks = std::min(limit, TIAConstants::H_CLOCKS - 1U - myHctr);
++  clocks = std::min(clocks, myDelayQueue.idle());
++
++  // A line that is a copy of the last one
++  if (clocks == 0 || myLinesSinceChange >= 2) return clocks;
++
++  if (myHstate == HState::blank)
++  {
++    // See tickMovement() and tickHblank() for the clocks with something to do
++    if (myHctr == 0 || myHctr >= TIAConstants::H_BLANK_CLOCKS - 1) return 0;
++
++    clocks = std::min(clocks, TIAConstants::H_BLANK_CLOCKS - 1U - myHctr);
++    if (myMovementInProgress) clocks = std::min(clocks, (4U - (myHctr & 0x03)) & 0x03);
++
++    return clocks;
++  }
++
++  if (myMovementInProgress || myHctrDelta != 0 || myIsLayoutDetector ||
++      myHctr < TIAConstants::H_BLANK_CLOCKS || myPlayfield.hasSpecialColors())
++    return 0;
++
++  clocks = std::min(clocks, myPlayer0.idle());
++  clocks = std::min(clocks, myPlayer1.idle());
++  clocks = std::min(clocks, myMissile0.idle());
++  clocks = std::min(clocks, myMissile1.idle());
++  return std::min(clocks, myBall.idle());
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++FORCE_INLINE void TIA::skipClocks(uInt32 clocks)
++{
++  myDelayQueue.skip(clocks);
++
++  myCollisionUpdateRequired = false;
++  if (myLinesSinceChange < 2 && myHstate == HState::frame) skipHframe(clocks);
++
++  myHctr += clocks;
++#ifdef SOUND_SUPPORT
++  myAudio.advance(clocks);
++#endif
++  myTimestamp += clocks;
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++void TIA::skipHframe(uInt32 clocks)
++{
++  const bool vblank = myFrameManager->vblank();
++  uInt8* pixel = myFrameManager->isRendering()
++      ? myBackBuffer.data() + static_cast<size_t>(myFrameManager->getY() * TIAConstants::H_PIXEL)
++      : nullptr;
++  uInt32 x = myHctr - TIAConstants::H_BLANK_CLOCKS;
++  const uInt32 end = x + clocks;
++
++  myCollisionUpdateRequired = true;
++
++  myMissile0.skip(clocks);
++  myMissile1.skip(clocks);
++  myPlayer0.skip(clocks);
++  myPlayer1.skip(clocks);
++  myBall.skip(clocks);
++
++  // No collision to take: every one needs an object that is drawn, and here is only the playfield.
++  // It changes every four pixels, its reflection at x = 79 is latched for the next ones
++  while (x < end)
++  {
++    const uInt32 next = std::min(end, (x | 0x03) + 1);
++
++    myPlayfield.tick(x);
++    if (pixel)
++    {
++      const uInt8 color = vblank ? 0 :
++          myPlayfield.isOn() ? myPlayfield.getColor() : myBackground.getColor();
++
++      std::fill(pixel + x, pixel + next, color);
++    }
++    if (next - 1 != x) myPlayfield.tick(next - 1);
++    x = next;
++  }
++}
++
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ FORCE_INLINE void TIA::tickMovement()
+ {
+--- a/src/emucore/tia/TIA.hxx
++++ b/src/emucore/tia/TIA.hxx
+@@ -667,6 +667,18 @@
+     void cycle(uInt32 colorClocks);
+ 
+     /**
++     * Lume: the number of clocks from now on, up to a limit, in which no write takes effect, no
++     * line ends and no object is drawn, and the same as that many clocks one by one.
++     */
++    uInt32 idleClocks(uInt32 limit) const;
++    void skipClocks(uInt32 clocks);
++
++    /**
++     * Lume: skipClocks() for the visible part of a line that is drawn: playfield and background.
++     */
++    void skipHframe(uInt32 clocks);
++
++    /**
+      * Advance the movement logic by a single clock.
+      */
+     void tickMovement();

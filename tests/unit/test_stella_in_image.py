@@ -16,7 +16,8 @@ from lume_tool.paths import REPO_ROOT
 from lume_tool.targets import get_target
 
 PACKAGES = ("libretro-stella", "libretro-stella-lume")
-PATCHES = ("0001-lume-auto-phosphor.patch", "0002-lume-hold-flicker.patch")
+PATCHES = ("0001-lume-auto-phosphor.patch", "0002-lume-hold-flicker.patch",
+           "0003-lume-run-ahead.patch")
 
 
 def test_only_the_stella_lume_package_is_in_the_common_list():
@@ -44,13 +45,14 @@ def test_stella_aports_exist_for_every_arch_and_every_target_builds_them():
         assert all(p in names for p in PACKAGES), t
 
 
-def test_the_phosphor_patches_are_in_every_stella_build():
-    # game-integrity-effects 2.2 and 2.5; what they do is proved by tests/stella/run_tests.sh
+def test_the_lume_patches_are_in_every_stella_build():
+    # game-integrity-effects 2.2 and 2.5, emulator-code-tuning 7.5; what they do is proved by
+    # tests/stella/run_tests.sh
     for pkg in (*PACKAGES, "libretro-stella-lto-lume"):
         folder = REPO_ROOT / "aports" / pkg
         text = (folder / "APKBUILD").read_text()
         source = re.search(r'^source="([^"]*)"$', text, re.M).group(1).split()
-        assert source[-2:] == list(PATCHES), pkg
+        assert source[-len(PATCHES):] == list(PATCHES), pkg
         for name in PATCHES:
             digest = hashlib.sha512((folder / name).read_bytes()).hexdigest()
             assert f"{digest}  {name}\n" in text, pkg
