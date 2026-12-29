@@ -217,7 +217,10 @@ def test_lume_patches_go_to_the_lume_builds_only():
         "0011-glide64-a-neon-hash-for-the-texture-cache-where-there-is-no-crc32.patch",
         "0012-glide64-send-only-the-uniforms-that-changed.patch",
         "0013-rsp-hle-a-whole-display-list-of-a-streaming-microcode-goes-to-the-renderer.patch",
-        "0014-glide64-keep-the-scissor-between-the-pieces-of-a-low-level-list.patch"] for v in n64)
+        "0014-glide64-keep-the-scissor-between-the-pieces-of-a-low-level-list.patch",
+        "0015-glide64-give-gl-the-state-when-something-is-drawn-not-when-it-is-asked-for.patch",
+        "0016-glide64-hash-a-texture-or-a-palette-again-only-when-it-was-loaded-again.patch",
+        "0017-glide64-a-triangle-that-needs-no-clipping-goes-straight-to-the-batch.patch"] for v in n64)
     assert "libretro-parallel-n64-lume" in {v.package for v in n64}
 
     pico = [v for v in cl.VARIANTS if v.upstream == "libretro-picodrive"]

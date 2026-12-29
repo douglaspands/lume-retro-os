@@ -250,6 +250,33 @@ custa uns 20,4 ms de CPU e 23,3 ms de relógio; o alvo é 16,7 ms.
 - **`mesa_glthread` não serve aqui:** depende de `map_unsynchronized_thread_safe`, que nenhum driver gallium
   do Mesa 26.3.1 liga.
 
+### Patches 0015 a 0017: menos trabalho no Glide64 (tarefa 2.9)
+
+- **0015:** o estado do GL só é passado quando algo é desenhado. O que muda e volta antes do desenho não custa nada.
+- **0016:** textura e paleta só têm a soma refeita quando foram carregadas de novo.
+- **0017:** o triângulo que não precisa de recorte vai direto para o lote, sem as cópias do recortador.
+
+2026-12-28, contra a imagem 20261228-223325 (que já tem o driver e o RetroArch novos), ordem A,B,B,A, uma passada
+por jogo, média das duas rodadas de cada lado; as rodadas começaram abaixo de 58 °C:
+
+| Console | Jogo | A, ms por quadro | B, ms por quadro | A, velocidade | B, velocidade |
+|---|---|---|---|---|---|
+| R36S | 1 | 12,00 | 11,81 | 97,0% | 97,2% |
+| R36S | 2 | 16,92 | 16,46 | 94,6% | 96,0% |
+| R36S | 3 | 18,77 | 18,47 | 84,5% | 86,1% |
+| R36S | 4 | 18,52 | 18,33 | 76,4% | 76,8% |
+| GA36 | 1 | 12,39 | 12,44 | 98,2% | 97,9% |
+| GA36 | 2 | 17,65 | 16,72 | 92,4% | 96,0% |
+| GA36 | 3 | 21,91 | 21,48 | 74,1% | 75,9% |
+
+- Ganham os jogos 2 e 3, nos dois consoles. O jogo 1 (nos dois) e o 4 (no R36S) ficam dentro da variação entre as rodadas.
+- **Falta** o jogo 4 no GA36: alguém usou o console durante as rodadas dele, e elas não valem.
+- **Prova no PC:** imagem, som e memória iguais aos do core da imagem em dez jogos, nas duas arquiteturas.
+- **O perfil PGO** é de antes destes patches, e o gcc avisa que algumas funções não combinam mais com ele. Os números
+  acima são com esse perfil.
+- **A GPU do R36S não é o limite nestas cenas:** lida direto, fica em 200 MHz e no máximo uns 22% ocupada, nas amostras.
+- **A medida pesa:** a sonda de onde o jogo dorme (`--waits`) custa 1 a 2 ms por quadro no R36S. Velocidade se mede sem ela.
+
 **Lição da prova:** comparar o core novo com o da imagem não acha um defeito que os dois têm. Em jogo
 novo, olhar também a imagem.
 
