@@ -256,3 +256,27 @@ de teste no cartão (`lume dev roms push`) e `bios_MD.bin`, `bios_CD_U.bin`, `bi
    dessincronia do RetroArch no log.
 7. **Saves**: um save de bateria (`.srm`) de um jogo que salva, feito no
    `genesis_plus_gx_lume`, aberto no `picodrive_lume` (e o contrário): o progresso aparece?
+
+## 9. Clock no R36S (item 1 do protocolo, 2026-12-29)
+
+Imagem `20261228-223325`, `genesis_plus_gx_lume` (A) contra `picodrive_lume` r6 (B), A,B,A por jogo, 20 s de espera e
+40 s medidos, sem botões, saves e estados na RAM. Seis dos dez jogos de Mega Drive (a janela era curta), o de Master System e
+o de Sega CD. **Os dois cores ficam em velocidade cheia, sem falha de som, nos oito.** O A é a média das duas rodadas.
+
+| Sistema | Jogo | A, MHz | B, MHz | Diferença | Temperatura A → B, °C |
+|---|---|---|---|---|---|
+| Mega Drive | #1 | 1217 | 817 | -400 | 60,2 → 56,0 |
+| Mega Drive | #2 | 1034 | 801 | -233 | 57,4 → 55,5 |
+| Mega Drive | #4 | 827 | 741 | -86 | 55,6 → 54,7 |
+| Mega Drive | #5 | 1110 | 831 | -279 | 58,1 → 55,4 |
+| Mega Drive | #7 | 1096 | 881 | -215 | 58,1 → 55,9 |
+| Mega Drive | #9 | 1135 | 894 | -241 | 58,5 → 55,6 |
+| Master System | #1 | 772 | 724 | -48 | 54,6 → 54,1 |
+| Sega CD | #1 | 1071 | 829 | -242 | 57,8 → 55,6 |
+| **Média** | 8 | **1033** | **815** | **-218 (21%)** | **57,5 → 55,4** |
+
+- O ganho aparece em todos os jogos, sempre acima do ruído (as duas rodadas do A diferem de 4 a 35 MHz).
+- É clock e temperatura, **não horas de bateria**: a corrente só se mede com o console fora do carregador.
+- O `picodrive_lume` rodou como está hoje: sem o filtro FM e sem a BIOS do Mega Drive. O custo das duas opções no console não
+  foi medido.
+- Falta o GA36, e faltam os itens 2 a 7. A troca é decisão do usuário; nada mudou no catálogo.

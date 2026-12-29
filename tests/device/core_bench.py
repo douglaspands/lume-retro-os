@@ -5,12 +5,12 @@ in every build, at a fixed CPU clock (emulator-code-tuning D6).
     .venv/bin/python tests/device/core_bench.py --console ga36 --clock 1200000 \\
         --build A=old.so --build B=new.so --order A,B,A \\
         --tool framelog-armv7 --superfx 1 [--state X.state --first N] [--script play.txt] \\
-        [--frames 1800] [--profile DIR]
+        [--frames 1800] [--profile DIR] [--system snes]
 
 The tool is tools/core-ab-harness/framelog.c built for the console. Everything goes to a folder in
-RAM and is removed at the end. The game is one of the card (--position N of the snes folder in
-name order, or --superfx N, the N-th one whose header names the Super FX chip); it is unpacked in
-RAM, and no name of it is printed. The clock limits are put back at the end, also after an error.
+RAM and is removed at the end. The game is one of the card (--position N of the folder of --system
+in name order, or --superfx N, the N-th SNES one whose header names the Super FX chip); it is
+unpacked in RAM, and no name of it is printed. The clock limits are put back at the end, also after an error.
 A game left open in RetroArch stops the run: the measurement needs the console idle.
 
 A run stopped with a signal cleans up too. After one killed outright, put the limits it printed
@@ -29,19 +29,31 @@ from lume_tool import dev, push
 
 RAM = "/run/lume/core-bench"
 POLICY = "/sys/devices/system/cpu/cpufreq/policy0"
-GAMES = "/storage/roms/snes"
+GAMES = "/storage/roms"
+# system: the files of a zip that are the game, and the extension the core gets it with
+SYSTEMS = {"snes": ("*.[sS]*", "sfc"), "atari2600": ("*.[aAbB]*", "a26"),
+           "sega32x": ("*.[3bB]*", "32x"), "megadrive": ("*.[mMgGbB]*", "md"),
+           "mastersystem": ("*.[sS]*", "sms")}
 RESULT = re.compile(r"^FRAMELOG .*$", re.M)
 
 
-def find_command(position: int, superfx: int) -> str:
-    """Unpacks the wanted game to RAM/game.sfc; prints only how many were seen. The Super FX chip
+def game_file(system: str) -> str:
+    return f"{RAM}/game.{SYSTEMS[system][1]}"
+
+
+def find_command(position: int, superfx: int, system: str = "snes") -> str:
+    """Unpacks the wanted game to game_file(); prints only how many were seen. The Super FX chip
     is ROM type 13, 14, 15 or 1a (hex) with map mode 20, at 7fd5 of the header (LoROM)."""
+    if superfx and system != "snes":
+        raise ValueError("--superfx is for the snes")
+    game, member = game_file(system), SYSTEMS[system][0]
     want = superfx or position
     test = "case $t in 2013|2014|2015|201a) ;; *) continue ;; esac; " if superfx else ""
-    return (f"n=0; for f in {GAMES}/*.zip; do "
-            f"unzip -p \"$f\" '*.[sS]*' > {RAM}/game.sfc 2>/dev/null || continue; "
-            f"s=$(stat -c %s {RAM}/game.sfc); o=$((s % 1024 + 32725)); "
-            f"t=$(dd if={RAM}/game.sfc bs=1 skip=$o count=2 2>/dev/null | od -An -tx1 | tr -d ' \\n'); "
+    return (f"n=0; for f in {GAMES}/{system}/*; do case \"${{f##*/}}\" in "
+            f"*.zip) unzip -p \"$f\" '{member}' > {game} 2>/dev/null || continue ;; "
+            f"{member}) cat \"$f\" > {game} 2>/dev/null || continue ;; *) continue ;; esac; "
+            f"s=$(stat -c %s {game}); o=$((s % 1024 + 32725)); "
+            f"t=$(dd if={game} bs=1 skip=$o count=2 2>/dev/null | od -An -tx1 | tr -d ' \\n'); "
             f"{test}n=$((n + 1)); [ $n = {want} ] && break; done; "
             f"[ $n = {want} ] && echo found $n || {{ echo only $n; exit 1; }}")
 
@@ -79,6 +91,7 @@ def main() -> int:
     ap.add_argument("--order", default="", help="names in the order of the runs (default A,B,A)")
     ap.add_argument("--tool", type=Path)
     ap.add_argument("--clock", type=int, help="fixed CPU clock in kHz (default: as it is)")
+    ap.add_argument("--system", choices=sorted(SYSTEMS), default="snes")
     ap.add_argument("--position", type=int, default=1)
     ap.add_argument("--superfx", type=int, default=0)
     ap.add_argument("--state", type=Path)
@@ -95,6 +108,8 @@ def main() -> int:
         return b.put_back(args.restore.split(","))
     if not args.build or not args.tool:
         ap.error("--build and --tool are needed")
+    if args.superfx and args.system != "snes":
+        ap.error("--superfx is for the snes")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))
     builds = dict(b.split("=", 1) for b in args.build)
     names = list(builds)
@@ -117,13 +132,13 @@ def main() -> int:
         if args.script:
             b.put(args.script, "play.txt")
             opts += f" -I {RAM}/play.txt"
-        print(b.sh(find_command(args.position, args.superfx)).strip())
+        print(b.sh(find_command(args.position, args.superfx, args.system)).strip())
         if args.clock:
             b.sh(f"echo {args.clock} > {POLICY}/scaling_max_freq; echo {args.clock} > {POLICY}/scaling_min_freq; "
                  f"echo {args.clock} > {POLICY}/scaling_max_freq")
         for i, name in enumerate(order):
             prof = f" -p {RAM}/prof.txt" if args.profile else ""
-            out = b.sh(f"{RAM}/framelog {RAM}/{name}.so {RAM}/game.sfc {args.frames}{opts}{prof} 2>&1; "
+            out = b.sh(f"{RAM}/framelog {RAM}/{name}.so {game_file(args.system)} {args.frames}{opts}{prof} 2>&1; "
                        f"echo clock $(cat {POLICY}/scaling_cur_freq) temp "
                        f"$(cat /sys/class/thermal/thermal_zone0/temp)")
             m = RESULT.search(out)

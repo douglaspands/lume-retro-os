@@ -1,0 +1,12 @@
+# Sega 32X alone on the image of today (emulator-code-tuning 7.4, P-118): picodrive_lume with the
+# SH-2 recompiler, the CPU flags and the PGO profile of 2026-12-23, and the dithering patch of
+# 2026-12-26, which came after the profile. Three games; no variant: only the speed is asked for.
+# Run: .venv/bin/python tests/device/tuning_ab.py sega32x-now --console r36s --rebaseline \
+#      --warmup 20 --measure 40 [--dry-run]
+description = "32X alone: picodrive_lume of the image in three games"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "picodrive_lume"
+system = "sega32x"
+positions = [1, 2, 3]

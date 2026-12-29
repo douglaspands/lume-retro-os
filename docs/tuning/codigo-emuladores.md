@@ -219,8 +219,8 @@ Tela inteira conferida por captura nos dois consoles.
 
 **Prova no PC**, nas duas arquiteturas: os outros nove jogos de teste têm todas as imagens, o som e a
 memória final iguais aos do core da imagem, em 3000 quadros. O 0014 foi visto também sozinho, no RSP LLE:
-tela inteira. A medição nos consoles e esta prova são de antes da condição do PC em 0; com ela, o jogo corrigido
-tem as mesmas imagens e o mesmo som em 1500 quadros, nas duas arquiteturas, e os outros nove não foram repetidos.
+tela inteira. A medição nos consoles é de antes da condição do PC em 0; com ela, o jogo corrigido tem as mesmas
+imagens e o mesmo som em 1500 quadros, e a prova dos outros nove foi repetida, igual, nas duas arquiteturas.
 
 **Save states de antes:** noutros três jogos, o do core da imagem abre no novo com imagem, som e memória
 iguais, nas duas arquiteturas. **No jogo corrigido, não serve:** abre e para na primeira imagem. O defeito
@@ -232,8 +232,79 @@ pelo core novo abre e segue. O salvamento do próprio jogo é outro arquivo e n�
 **Não provado:** nenhum jogo de teste monta a lista aos poucos. A escolha entre os dois caminhos só tem o
 teste de unidade (`tests/unit/test_parallel_n64_patches.py`), com listas feitas à mão.
 
+### O que falta para 100% no R36S (2026-12-28, em andamento)
+
+Perfil da mesma cena no R36S, com os patches 0013 e 0014: core 28,9%, libgallium 22,7% (espalhado, sem um
+ponto quente), kernel 20,5%, código gerado pelo dynarec 20,4%, musl 3,6%, RetroArch 3,6%. Cada quadro
+custa uns 20,4 ms de CPU e 23,3 ms de relógio; o alvo é 16,7 ms.
+
+- **Menos chamadas GL repetidas não bastou.** Três mudanças no Glide64, fora da imagem, tiram quase todas as
+  chamadas de parâmetro de textura (de 548 para 0,3 por imagem) e poucas das outras (desenhos, de 132 para
+  127). No console, A,B,B,A: 20,25, 19,49, 19,77 e 20,13 ms; 70,1, 72,4, 70,7 e 71,3%. São uns 3% de CPU,
+  e o ganho de velocidade fica perto da variação entre as rodadas.
+- **Faltas de página:** 90.283 em 600 quadros, uns 150 por quadro; 80% na musl (quase tudo `memcpy`) e 20%
+  na libgallium. Nos números do kernel, faltas e mapeamentos somam 7,7% do tempo.
+- **A GPU ficou em 200 MHz em todas as leituras** (uma a cada 12 s; o teto é 520). Não está provado que ela
+  seja um limite. Um piso mais alto não foi testado: `gpu_min=480000000` já travou o console duas vezes
+  (`r36s.conf`).
+- **`mesa_glthread` não serve aqui:** depende de `map_unsynchronized_thread_safe`, que nenhum driver gallium
+  do Mesa 26.3.1 liga.
+
+### Patches 0015 a 0017: menos trabalho no Glide64 (tarefa 2.9)
+
+- **0015:** o estado do GL só é passado quando algo é desenhado. O que muda e volta antes do desenho não custa nada.
+- **0016:** textura e paleta só têm a soma refeita quando foram carregadas de novo.
+- **0017:** o triângulo que não precisa de recorte vai direto para o lote, sem as cópias do recortador.
+
+2026-12-28, contra a imagem 20261228-223325 (que já tem o driver e o RetroArch novos), ordem A,B,B,A, uma passada
+por jogo, média das duas rodadas de cada lado; as rodadas começaram abaixo de 58 °C:
+
+| Console | Jogo | A, ms por quadro | B, ms por quadro | A, velocidade | B, velocidade |
+|---|---|---|---|---|---|
+| R36S | 1 | 12,00 | 11,81 | 97,0% | 97,2% |
+| R36S | 2 | 16,92 | 16,46 | 94,6% | 96,0% |
+| R36S | 3 | 18,77 | 18,47 | 84,5% | 86,1% |
+| R36S | 4 | 18,52 | 18,33 | 76,4% | 76,8% |
+| GA36 | 1 | 12,39 | 12,44 | 98,2% | 97,9% |
+| GA36 | 2 | 17,65 | 16,72 | 92,4% | 96,0% |
+| GA36 | 3 | 21,91 | 21,48 | 74,1% | 75,9% |
+| GA36 | 4 | 22,35 | 21,70 | 64,4% | 65,9% |
+
+- Ganham os jogos 2 e 3, nos dois consoles, e o 4 no GA36. O jogo 1 (nos dois) e o 4 (no R36S) ficam dentro da variação entre as rodadas.
+- **Prova no PC:** imagem, som e memória iguais aos do core da imagem em dez jogos, nas duas arquiteturas.
+- **O perfil PGO** é de antes destes patches, e o gcc avisa que algumas funções não combinam mais com ele. Os números
+  acima são com esse perfil.
+- **A GPU do R36S não é o limite nestas cenas:** lida direto, fica em 200 MHz e no máximo uns 22% ocupada, nas amostras.
+- **A medida pesa:** a sonda de onde o jogo dorme (`--waits`) custa 1 a 2 ms por quadro no R36S. Velocidade se mede sem ela.
+
 **Lição da prova:** comparar o core novo com o da imagem não acha um defeito que os dois têm. Em jogo
 novo, olhar também a imagem.
+
+### Patch 0018: a imagem desenhada linha por linha vai num lote só (tarefa 2.9, só no GA36)
+
+A abertura do jogo 4 desenha a figura uma linha de cada vez. Cada linha era uma textura própria, com a sua cor
+primitiva, e cada uma virava um desenho: cerca de 300 por imagem, com 55% da thread de emulação no driver e no kernel.
+O patch guarda as texturas de uma linha em páginas comuns e leva a cor nos vértices, só no que é plano na tela.
+Nessa cena, os desenhos caem de 300 para 6 por imagem.
+
+2026-12-29, GA36, os dois lados com 0015 a 0017, ordem B,A,A,B, média das duas rodadas:
+
+| Jogo | Sem o 0018, ms por quadro | Com o 0018 | Velocidade sem | Velocidade com |
+|---|---|---|---|---|
+| 4 | 21,87 | 12,38 | 65,5% | 100,0% |
+| 1 | 12,50 | 12,51 | 97,5% | 98,1% |
+
+- **A imagem muda no último bit.** Emulador pausado e avançado quadro a quadro, foto da tela, no GA36: no jogo 4, no
+  máximo 2 degraus em 255 e 2164 dos 307.200 pontos da tela; no jogo 1, nenhum. O core sem o patch, contra ele mesmo,
+  dá fotos idênticas. Causa provável, não provada: a GPU arredonda diferente a cor que vem do vértice. A coordenadora
+  aceitou esse limite para o GA36.
+- **Fora do R36S:** no PC, em aarch64, até 103 pontos por imagem mudam 1 degrau no jogo 1, e a causa não é conhecida. O
+  `prepare()` do pacote tira o patch nas outras arquiteturas (`PATCH_ARCHES` em `cores_lume.py`), e o core do R36S fica
+  igual ao de antes.
+- **Uma série sem explicação:** numa série anterior do jogo 4, com outra forma do mesmo patch, as rodadas deram
+  21,8 / 21,6 / 12,1 / 29,9 ms, com e sem o patch fora do normal. As rodadas seguintes foram todas normais.
+- **Perfil PGO novo, recusado (GA36):** o jogo 3 ganha 0,4 ms por quadro (76,6 para 77,5%), os jogos 1, 2 e 4 ficam
+  empatados, e algumas imagens mudam 1 degrau. Fica o perfil anterior.
 
 ## PSP: `ppsspp-standalone`, patches 0004 a 0008 (tarefa 2.1)
 

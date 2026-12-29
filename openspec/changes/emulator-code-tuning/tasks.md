@@ -11,7 +11,8 @@
 | 2.2 | 1.1 | GA36, R36S (pela fila) | AG | opus | 2 |
 | 2.3 | 1.1 | GA36, R36S (pela fila) | AG | opus | 2 |
 | 2.8 | 2.3 | GA36, R36S (pela fila) | PR | — | 2 |
-| 3.1 | 2.1, 2.2, 2.3, 2.8 | MERGE, CPU, ARCH | PR | — | 3 |
+| 2.9 | 2.8 | GA36, R36S (pela fila) | PR | — | 2 |
+| 3.1 | 2.1, 2.2, 2.3, 2.8, 2.9 | MERGE, CPU, ARCH | PR | — | 3 |
 | 3.2 | 3.1 | GA36, R36S | PR | — | 4 |
 | 3.3 | 3.2 | GA36, R36S, USUARIO | PR | — | 5 |
 | 6.1 | 2.2 | — | PR (sessão SNES) | — | 3 |
@@ -23,6 +24,13 @@
 | 6.7 | 6.1 | — | PR (sessão SNES) | — | 3 |
 | 6.8 | 6.7 | — | PR (sessão SNES) | — | 4 |
 | 6.9 | 6.8 | MERGE, CPU, ARCH, R36S | PR (coordenadora) | — | 5 |
+| 7.1 | 2.9 | R36S, GA36 | PR (sessão N64) | — | 6 |
+| 7.2 | 2.9 | R36S | PR (sessão N64) | — | 6 |
+| 7.3 | 2.4, 2.5, 2.7 | R36S, GA36 | PR (sessão PSP) | — | 6 |
+| 7.4 | — | CPU, R36S, GA36 | PR (sessão SNES) | — | 6 |
+| 7.5 | — | CPU, ARCH, R36S, GA36 | PR (sessão SNES) | — | 6 |
+| 7.6 | — | CPU, ARCH, MERGE, R36S, GA36 | PR (coordenadora) | — | 6 |
+| 7.7 | 7.4 | R36S, GA36, USUARIO | PR (sessão SNES) | — | 6 |
 
 Modelos aprovados pelo usuário em 2026-12-28 ("Deixo preaprovado a change e os modelos, pode iniciar o tuning de codigo"), que também pediu os subagentes em paralelo e com o contexto vazio.
 
@@ -34,6 +42,8 @@ Caminho crítico: 1.1 → 2.1 → 3.1 → 3.2 → 3.3
 ```
 
 **Ondas:** 1: 1.1. 2: 2.1, 2.2 e 2.3 em paralelo (compilações leves, com poucos processos cada). 3: 3.1. 4: 3.2. 5: 3.3.
+
+**Onda 6 (grupo 7, pendências puxadas a pedido do usuário em 2026-12-29):** começa no R36S depois da entrega do GA36, às 7h de 2026-12-29; a parte do GA36 espera ele voltar ao cabo. Nenhum nó usa subagente.
 
 **Janelas de aparelho:** as medições da onda 2 e a 3.2 rodam sem o usuário, com os consoles no cabo. A 3.3 é a única com ele.
 
@@ -51,6 +61,7 @@ Caminho crítico: 1.1 → 2.1 → 3.1 → 3.2 → 3.3
 - [ ] 2.6 PSP fecha sozinho com `sig11`, 3 a 5 s depois de abrir. **Causa desconhecida.** *(2026-12-28: 5 em 67 aberturas no R36S e 1 em 39 no GA36, com e sem save state, a primeira já antes desta rodada. Depois, 0 em 54 no R36S, 0 em 31 no GA36 com o binário de diagnóstico e 0 em 40 no PC. Entre os dois períodos do R36S mudaram a imagem e a forma de fechar o jogo nos testes, de `killall` para Fn+Start; não está provado que um deles explique. O binário de diagnóstico, que escreve no log onde morreu, está em `cache/psp-sig11/` do checkout principal.)*
 - [ ] 2.7 PSP, memória pedida antes e gravação simples dos vértices (0014 e 0011). Verificação: 30 quadros/s no mundo aberto do R36S, andando, sem piora nos outros jogos, imagem e som iguais no PC e em ARM. *(2026-12-28: 28,8 para 30,1 quadros/s no R36S; dois outros jogos iguais; GA36 sem ganho e sem piora; imagem e som iguais. A procura de texturas foi testada e saiu, sem ganho. Falta o usuário jogar no aparelho.)*
 - [x] 2.8 N64: a tela cortada em um quarto e a lentidão de um jogo (relato do usuário, 2026-12-28), com correção geral. Verificação: tela inteira por captura e velocidade A,B,B,A nos dois consoles; os outros nove jogos com imagem, som e memória iguais no PC, nas duas arquiteturas. *(2026-12-28: patches 0013 e 0014; a mesma cena foi de 10,4% para 71,5% no R36S e de 8,6% para 92,7% no GA36, com a tela inteira nos dois; ainda não é a velocidade cheia. **Save state desse jogo feito no core anterior não serve:** ele já guarda o jogo sem som, relógio e controle, e para ao abrir; os dos outros jogos testados abrem iguais. **Não testado com jogo real:** a lista de desenho montada aos poucos, que deve continuar no RSP LLE; só há o teste de unidade.)*
+- [ ] 2.9 N64: menos trabalho por quadro no Glide64 (0015 a 0017), perfil PGO refeito e a abertura do jogo 4. Verificação: A,B,B,A nos dois consoles sem piora em nenhum jogo; imagem, som e memória iguais em dez jogos no PC, nas duas arquiteturas. *(Em parte, 2026-12-28: os três patches provados no PC; no console, jogo 2 de 94,6 para 96,0% no R36S e de 92,4 para 96,0% no GA36, jogo 3 de 84,5 para 86,1% e de 74,1 para 75,9%, jogo 4 de 64,4 para 65,9% no GA36, os outros sem mudança. 2026-12-29: o patch 0018 junta as linhas da abertura do jogo 4 num lote só e a leva de 65,5 para 100% no GA36; entra só no armv7, com diferença de até 2 degraus em 255 aceita pela coordenadora. Perfil novo do GA36 medido e recusado. Faltam: o 0018 em aarch64, com a causa da diferença; o perfil do R36S; e os jogos 2 e 3 no GA36 com o 0018.)*
 
 ## 3. Entrega
 
@@ -69,3 +80,39 @@ Caminho crítico: 1.1 → 2.1 → 3.1 → 3.2 → 3.3
 - [x] 6.7 Save state que carrega e segue outro caminho nos jogos Super FX. Verificação, no PC: imagem e estado iguais aos do jogo que não carregou, por 40 quadros; jogo sem carga igual em imagem e som; tamanho do estado igual; estados de antes abrindo; mesmo estado nas arquiteturas dos consoles. *(2026-12-28: patch 0010. O estado não levava os canais de HDMA ligados, e o quadro pode terminar no meio da imagem. Cargas diferentes em seis jogos: 69 de 318 antes, 0 agora. Tabela no `docs/tuning/codigo-emuladores.md`.)*
 - [x] 6.8 O mesmo problema em jogos com chip DSP: o estado não leva o que o chip guarda. Medido no PC, em 53 cargas cada: 4 diferentes num jogo DSP-1 e 11 num DSP-2; 0 no DSP-4. Verificação: a da 6.7. *(2026-12-28: patch 0012. Com a carga num jogo recém-aberto, a falha aparecia também no OBC1, no ST010 e no SA-1, e o patch cobre todos. Cargas diferentes em 23 jogos: 163 de 1219 antes, 0 agora. Estados de antes abrem e dão a mesma imagem nos cores dos dois consoles. Tabela no `docs/tuning/codigo-emuladores.md`. Sem jogo para testar: ST011, ST018 e S-RTC.)*
 - [x] 6.9 R36S com a imagem que leva o patch 0012: conferir que o core instalado é o do pacote, uma rodada curta num Super FX e num SA-1, e um save state de antes abrindo. Verificação: velocidade cheia, 0 falhas de som e a cena certa na tela. *(No GA36 isso foi conferido na 6.5. R36S, 2026-12-28, imagem `20261228-223325`: core do pacote, Super FX e SA-1 a 100,3%, 0 falhas de som, 59,1 e 59,0 quadros mostrados por segundo, save state antigo na cena certa.)*
+
+## 7. Pendências que ganham com esta change (pedido do usuário, 2026-12-29)
+
+As do driver e do sistema (P-89, P-93, P-147 pelo caminho (b), P-159 e a parte de desempenho da P-137) ficam na `gpu-driver-tuning`.
+
+- [ ] 7.1 P-146: jogo que morre sozinho com `sig9`, visto no N64. Registrar quem manda o sinal durante muitas aberturas seguidas e corrigir. Verificação: 50 aberturas seguidas sem `sig9`, em cada console.
+- [ ] 7.2 P-140: repetir o parallel-RDP no PanVK com o Mesa 26.3.1 da imagem. Verificação: 60 s sem `js fault` no kernel; só então o A/B contra o Glide64, com imagem e temperatura. Se falhar igual, o item volta a esperar outro Mesa.
+- [ ] 7.3 P-145, só o PPSSPP: o antes e o depois da troca de distro, com os números de antes que já existem e o emulador de hoje. Verificação: tabela por console no `docs/tuning/`, dizendo o que é da distro e o que é dos patches, ou que não dá para separar.
+- [ ] 7.4 P-118 e P-149, juntos porque os dois são o `picodrive`: velocidade do 32X nos dois consoles, com o recompilador, as flags do processador e o perfil PGO; e o protocolo do item 8 de `docs/tuning/picodrive-ab.md` contra o `genesis_plus_gx`. Verificação: tabela por console; a troca de core e o destino do 32X no GA36 são perguntados ao usuário.
+  - **O que já existe (lido em 2026-12-29, sem medir):** a P-118 descreve o core de novembro. O recompilador do SH-2 entrou em 2026-12-07 e levou o 1º jogo do GA36 de 38,7% a 100,4% (`docs/tuning/ga36.md`); as flags do processador e o perfil PGO (dois jogos de 32X, 2026-12-23, um por console) já estão no `picodrive_lume` da imagem. Nenhuma tabela mede o 32X sozinho depois do PGO nem do filtro de pontilhado (2026-12-26, posterior ao perfil). Do R36S sozinho há 98,5%, em novembro, e 50,2 de 50 quadros num jogo a 50 Hz, em 2026-12-21 (`lume-link`). **Dúvida que a medição responde:** no A/B do PGO um quadro levou 18,07 ms no GA36 e 15,75 ms no R36S; isso cabe em 50 Hz (20 ms), mas no GA36 não cabe em 60 Hz (16,7 ms), se a cena for típica. O perfil só treinou 32X: no Mega Drive, no Master System e no Sega CD ele não prova ganho.
+  - **Roteiro do 32X, por console (~10 min):** `tuning_ab.py sega32x-now --rebaseline --warmup 20 --measure 40`, e o tempo de cada quadro com `core_bench.py --system sega32x` no clock máximo (percentis 95 e 99, pior quadro e quantos passam do tempo do jogo): a média esconde o pico que o jogador sente. Parar acima de 80 °C. Com os três jogos em 99% ou mais, sem falha de som e quase nenhum quadro atrasado, a P-118 fecha e não há o que perguntar sobre esconder o sistema. Abaixo disso: perfil com o `framelog -p`, e só então o código.
+  - **Roteiro da P-149, por console (até 54 min mais o resfriamento, sem o usuário):** `tuning_ab.py sega-cores --only genesis_plus_gx_lume:picodrive_lume --warmup 20 --measure 40` (item 1 do protocolo; o `picodrive` do upstream fica de fora, porque saiu da imagem). Se o clock não cair, para aí e o estudo fecha a favor do core de hoje. Se cair, vem o item 2 (custo do filtro FM) e faltam os itens 3 a 7, com o usuário (imagem, BIOS, ouvido, partida e saves), e a troca é decisão dele. O estudo já conta contra a troca: som mais longe da referência, partida menos exata e sem a BIOS do Master System e do Game Gear.
+- [ ] 7.5 P-114, só o Stella: perfil, opções que custam CPU sem mudar a imagem e PGO. Verificação: clock médio menor nos dois consoles, com imagem e som iguais no PC.
+  - **O que já existe (lido em 2026-12-29, sem medir):** o `stella_lume` tem as flags do processador, `-O3` e LTO (do Makefile do upstream), por isso o `-lto-lume` não promete ganho. **Não tem PGO.** As opções caras já estão no mais leve (filtro NTSC desligado). O fósforo automático fica: os jogos contam com ele. Última medição no GA36: seis jogos a 1200 MHz, em novembro, antes da detecção de alternância; no R36S, nenhuma.
+  - **Suspeita, da leitura da fonte:** `TIA::cycle()` dá uma volta por ciclo de cor (228 por linha, cerca de 3,6 milhões por segundo), com a fila de escritas, a soma do som e os contadores, também nas linhas repetidas que o próprio core copia da anterior. Um caminho rápido que pule de uma vez os ciclos em que nada acontece daria a mesma imagem, o mesmo som e o mesmo estado. Vale para todos os jogos. O perfil decide se compensa.
+  - **Medido no R36S, 2026-12-29:** velocidade cheia em três jogos, com o clock preso no máximo (1294 a 1295 de 1296 MHz); só o core leva de 11,9 a 13,7 ms por quadro. O perfil, tirado no console, põe 75% do tempo em `TIA::cycle()` (43%) e `TIA::tickHframe()` (32%) (`docs/tuning/r36s.md`). A suspeita aponta para o lugar certo, mas o caminho rápido das linhas copiadas só alcança uma parte: o `tickHframe()` roda nas linhas que mudaram, e também precisa ficar mais leve. O item (1) abaixo está feito, no console.
+  - **Desenho do patch (2026-12-29, só leitura da fonte, nada compilado):** `TIA::cycle()` passa a andar em trechos em que nada muda, e volta ao código de hoje, ciclo a ciclo, em todo o resto.
+    - **Fim do trecho:** a próxima escrita da fila (uma máscara de bits das posições ocupadas, refeita ao abrir um estado), o último ciclo da linha, os ciclos 0, 67 e 75 do apagamento e, com um HMOVE em curso, o próximo múltiplo de 4. Uma colisão agendada também volta ao código de hoje.
+    - **Linha repetida e apagamento:** só somam o contador, o relógio e o índice da fila.
+    - **Linha que mudou (`tickHframe()`):** enquanto nenhum dos cinco objetos está sendo desenhado nem começa a ser (distância até o próximo início, por tabela), a cor só depende do campo de fundo, que muda de 4 em 4 pontos: preenche o grupo de uma vez e soma a colisão uma vez por grupo.
+    - **Som:** o volume só muda por escrita, que antes atualiza a emulação, ou nas fases 9, 37, 81 e 149: a soma vira uma multiplicação entre elas.
+    - **Sempre no código de hoje:** movimento durante a imagem, fase invertida, cores de depuração, falha de cor do placar, linha deslocada por RSYNC e a detecção do formato da tela na abertura.
+    - **Formato do estado:** o mesmo; estados antigos abrem.
+  - **Prova do patch:** imagem, som e estado iguais **em todos os quadros** (`framelog -h -k 1`), core de hoje contra o novo: no PC com os cartuchos gerados, acrescentando um para cada caso da lista acima; e no console com os jogos do conjunto de teste, comparando só os hashes. Estado salvo num core e aberto no outro, nos dois sentidos. Uma diferença em qualquer quadro reprova o patch.
+  - **Roteiro no PC:** (1) `framelog -p` com os cartuchos gerados pelo `tests/stella/stella_test.c`; (2) patch do caminho rápido, se o perfil confirmar; (3) `framelog -h` do core de hoje contra o novo: imagem, som e estado iguais em todos os quadros, e estado antigo abrindo; (4) `tests/stella/run_tests.sh`; (5) PGO treinado sob a QEMU, como no SNES, com os jogos do treino fora da prova.
+  - **Roteiro no console (~15 min cada):** `tuning_ab.py stella-now --rebaseline --warmup 20 --measure 40` (clock de hoje e a parte do fósforo, só como diagnóstico); depois `core_bench.py --system atari2600` com o clock fixo, A,B,B,A, e o clock médio dentro do RetroArch com o core novo.
+  - **32X no R36S, 2026-12-29:** três jogos em 100,3% a 100,4%, sem falha de som, de 1069 a 1177 MHz; no clock máximo, média de 6,4 a 9,8 ms por quadro e no máximo 1 atrasado em 3600 (`docs/tuning/r36s.md`). A P-118 não pede código no R36S; falta o GA36.
+  - **P-149 no R36S, 2026-12-29:** o clock cai em todos os oito jogos, de 1033 para 815 MHz em média (21%), e a temperatura de 57,5 para 55,4 °C, com velocidade cheia e sem falha de som nos dois cores (`docs/tuning/picodrive-ab.md`, item 9; seis dos dez jogos de Mega Drive). O estudo não fecha: o que falta para a escolha é a 7.7. Falta o GA36.
+- [ ] 7.6 P-68 e P-155: RetroArch sem o que nenhum caminho usa, e os cerca de 3 s antes de ele carregar o core separados em etapas. Verificação: memória do RetroArch e tempo até o primeiro quadro, antes e depois, com `tests/device/splash_time.py`, sem perder netplay, modo avançado nem o menu do Lume.
+- [ ] 7.7 P-149, o que falta para o usuário escolher entre o `genesis_plus_gx` e o `picodrive` (nada é trocado aqui; protocolo em `docs/tuning/picodrive-ab.md`, item 8). Verificação: cada linha abaixo com resultado no estudo, e a escolha do usuário registrada.
+  - **Sem o usuário:** o clock no GA36; o custo do filtro FM e da BIOS do Mega Drive no console (o ganho de 21% é sem os dois); o save de bateria feito num core e aberto no outro, nos dois sentidos, com cópias na RAM.
+  - **Som:** no PC o `picodrive` ficou mais longe da referência, e o filtro FM reduz a diferença. Quem decide é o ouvido do usuário, no alto-falante e no fone.
+  - **Netplay:** no PC o `picodrive` não é exato ao refazer os quadros (estado final igual em 4 de 11 jogos, contra 11 de 11). Falta uma partida de 10 minutos entre os dois consoles.
+  - **BIOS:** Mega Drive (patch 0001) e Sega CD usam a original; a do Master System e a do Game Gear não existem no `picodrive`. O usuário diz se aceita perdê-las, ou se vale um patch.
+  - **Estados salvos:** os de um core **não abrem** no outro. Uma troca deixaria sem uso os estados salvos antigos desses sistemas; antes dela, decidir como avisar ou manter o core antigo para eles.
+  - **Imagem:** os mesmos trechos nos dois cores, olhados pelo usuário.

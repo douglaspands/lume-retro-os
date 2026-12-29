@@ -1,0 +1,29 @@
+Build: an option with the compiler flags of the PGO profile, only for the emulator itself
+(emulator-code-tuning 2.7).
+
+Why: the emulation thread runs a lot of cold, branchy code, and the profile of a run on the console tells the
+compiler which side is the usual one. The libraries in ext/ and the interface gain nothing from it.
+What: LUME_PGO_FLAGS is added to the targets Core and Common. Empty, the build is the upstream one.
+Gain (GA36, the only console with a profile so far): the emulation thread needs 4.6% less time a frame in one game and
+1.7% less in a game that was not in the training; see docs/tuning/codigo-emuladores.md.
+Picture: compiler flags only, no change of the source.
+Origin: written for Lume Retro OS.
+After an upgrade: train again (the names and the control flow of the profile are of this version); the compiler
+ignores the functions that no longer match.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2751,6 +2751,13 @@
+ 
+ setup_target_project(${CoreLibName} Core)
+ 
++# Lume: the flags of the PGO profile, only for the emulator itself: the libraries of ext/ and the interface are built as before.
++if(LUME_PGO_FLAGS)
++	separate_arguments(LUME_PGO_FLAGS)
++	target_compile_options(Common PRIVATE ${LUME_PGO_FLAGS})
++	target_compile_options(${CoreLibName} PRIVATE ${LUME_PGO_FLAGS})
++endif()
++
+ # Generate git-version at build time.
+ add_custom_target(GitVersion DEPENDS something_that_never_exists)
+ 

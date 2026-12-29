@@ -311,7 +311,7 @@ int main(int argc, char **argv)
    p_retro_set_input_state(state_cb);
    p_retro_init();
 
-   struct retro_game_info gi = { .path = "game.sfc" };
+   struct retro_game_info gi = { .path = argv[2] }; /* some cores open the file by its name */
    size_t n;
    void *rom = read_file(argv[2], &n);
    gi.data = rom; gi.size = n;

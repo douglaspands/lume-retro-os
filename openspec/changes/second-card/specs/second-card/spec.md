@@ -1,0 +1,139 @@
+# Spec Delta
+
+## Purpose
+
+Define como o cartão do slot 2 soma jogos à biblioteca do cartão do sistema, sem remover nem mudar nada dele, e como ele
+entra e sai com segurança.
+
+## ADDED Requirements
+
+### Requirement: Biblioteca do cartão 2 somada à do cartão 1
+Com um cartão exFAT ou FAT32 no slot 2, o launcher MUST mostrar numa lista só os jogos de `roms/<sistema>/` dos dois cartões, com as capas de cada um. Pôr o cartão 2 MUST NOT remover, mover nem alterar arquivos de jogos, saves ou states do cartão 1.
+
+#### Scenario: Jogos dos dois cartões
+- **WHEN** o cartão 1 tem 10 jogos de NES, o cartão 2 tem outros 5 e o console liga
+- **THEN** a grade do NES mostra os 15, sem sufixo
+
+#### Scenario: Sistema só no cartão 2
+- **WHEN** só o cartão 2 tem jogos de Mega Drive
+- **THEN** o Mega Drive aparece no Dock
+
+### Requirement: Jogo repetido com o sufixo do cartão
+Um jogo com o mesmo nome de arquivo e o mesmo sistema nos dois cartões MUST aparecer duas vezes, com SD1 e SD2 no nome mostrado, um ao lado do outro. O sufixo MUST NOT mudar o nome do arquivo e MUST continuar visível quando o nome é cortado.
+
+#### Scenario: Mesmo jogo nos dois
+- **WHEN** o "Jogo X" está nos dois cartões
+- **THEN** a lista mostra "Jogo X (SD1)" e, em seguida, "Jogo X (SD2)"
+
+#### Scenario: Repetição acaba
+- **WHEN** o cartão 2 é retirado
+- **THEN** o jogo do cartão 1 volta a aparecer como "Jogo X"
+
+### Requirement: Progresso separado por cartão
+Cada jogo MUST ler e gravar o save e os states no cartão em que está. Favorito, histórico e opções MUST ser separados para o SD1 e o SD2.
+
+#### Scenario: Saves diferentes
+- **WHEN** o SD1 está na fase 3, o SD2 na fase 8 e o usuário abre o SD2
+- **THEN** o jogo abre na fase 8, grava no cartão 2 e o save do cartão 1 não muda
+
+#### Scenario: Favorito de um só
+- **WHEN** o usuário marca o SD2 como favorito
+- **THEN** só o SD2 aparece em Favoritos
+
+### Requirement: Configurações do aparelho só no cartão 1
+Idioma, tema, brilho, volume, redes, opções de cada sistema e logs MUST vir do cartão 1 e MUST NOT ser gravados no cartão 2. Os que já existam no cartão 2 MUST ser ignorados e preservados.
+
+#### Scenario: Cartão do Lume no slot 2
+- **WHEN** um cartão do Lume com outro idioma e outro tema é posto no slot 2
+- **THEN** os jogos dele aparecem, o idioma e o tema continuam os do cartão 1, e os dele não mudam
+
+### Requirement: Configurações dos jogos no cartão deles
+As opções próprias de um jogo do cartão 2, as opções do core e o mapeamento dos botões usados por ele MUST ficar no cartão 2 e valer em qualquer console. Sem opções de um core no cartão 2, MUST valer uma cópia das do cartão 1.
+
+#### Scenario: Mapeamento viaja com o cartão
+- **WHEN** o usuário muda os botões de um jogo do cartão 2 no GA36 e leva o cartão ao R36S
+- **THEN** o jogo abre no R36S com os botões mudados
+
+#### Scenario: Cartão 1 não muda
+- **WHEN** o usuário muda o shader e os botões de um jogo do cartão 2
+- **THEN** o mesmo jogo no cartão 1 continua com o shader e os botões que tinha
+
+#### Scenario: Primeira vez
+- **WHEN** um jogo do cartão 2 abre num core cujas opções só existem no cartão 1
+- **THEN** ele começa com as opções e os botões do cartão 1
+
+### Requirement: Emulador sempre o do console
+O cartão 2 MAY trazer a configuração de um emulador, mas o emulador e o core MUST vir do console. Um core ou runner que esteja no cartão 2 MUST NOT ser executado. Se a configuração pede um emulador que o console não tem, MUST valer o padrão do sistema naquele console, e a escolha MUST continuar guardada no cartão.
+
+#### Scenario: Core que só um console tem
+- **WHEN** um jogo do cartão 2 foi configurado no R36S para um emulador que o GA36 não tem, e o cartão vai para o GA36
+- **THEN** o jogo abre no GA36 com o emulador padrão dele, e de volta ao R36S abre com o escolhido
+
+#### Scenario: Arquivo de core no cartão
+- **WHEN** o cartão 2 traz um arquivo de core junto das configurações
+- **THEN** ele é ignorado e preservado
+
+### Requirement: BIOS nos dois cartões
+Um jogo de qualquer dos cartões MUST poder usar as BIOS de `bios/` do cartão 1 ou do cartão 2. O cartão 1 MUST valer primeiro, e o cartão 2 MUST ser usado quando falta no 1 o que o jogo pede. Nenhuma BIOS MUST ser copiada de um cartão para o outro.
+
+#### Scenario: BIOS só no cartão 2
+- **WHEN** o jogo precisa de uma BIOS que só está em `bios/` do cartão 2
+- **THEN** o jogo abre com ela, esteja ele no cartão 1 ou no 2
+
+#### Scenario: BIOS nos dois
+- **WHEN** a BIOS está nos dois cartões
+- **THEN** o jogo usa a do cartão 1
+
+#### Scenario: BIOS em nenhum
+- **WHEN** nenhum dos cartões tem a BIOS exigida
+- **THEN** o launcher mostra o aviso de BIOS faltando, com o nome do arquivo
+
+### Requirement: Cartão 2 nunca formatado sem pedido
+O sistema MUST NOT formatar nem reparticionar o cartão 2 fora de "Formatar cartão 2" e "Instalar no cartão 2", as duas pedidas e confirmadas pelo usuário. Um cartão que não pode ser lido MUST ser deixado como está, com o motivo no painel Cartão.
+
+#### Scenario: Formato desconhecido
+- **WHEN** o cartão 2 tem um formato que não é exFAT nem FAT32
+- **THEN** nada é gravado nele, e o painel Cartão diz que o formato não é aceito e oferece "Formatar cartão 2"
+
+### Requirement: Sem custo no boot
+O cartão 2 MUST ser procurado só depois da primeira tela do launcher, e a lista do cartão 1 MUST aparecer sem esperar por ele.
+
+#### Scenario: Cartão 2 lento
+- **WHEN** o console liga com um cartão 2 grande e nunca lido
+- **THEN** a primeira tela aparece no mesmo tempo de um boot sem ele, e os jogos dele entram depois
+
+#### Scenario: Cartão do Lume nos dois slots
+- **WHEN** há um cartão do Lume em cada slot
+- **THEN** o console inicia pelo cartão do slot 1
+
+### Requirement: Pôr o cartão 2 com o console ligado
+Um cartão posto no slot 2 com o console ligado MUST ser reconhecido sem reiniciar.
+
+#### Scenario: Cartão posto no launcher
+- **WHEN** o usuário põe o cartão 2 com o launcher na tela
+- **THEN** os jogos dele aparecem sem reiniciar o console
+
+### Requirement: Remover o cartão 2 com segurança
+O painel Cartão MUST oferecer a remoção segura do cartão 2, que grava o pendente, libera o cartão e avisa que ele pode ser tirado.
+
+#### Scenario: Remoção pelo painel
+- **WHEN** o usuário escolhe remover o cartão 2 com segurança
+- **THEN** a tela diz que ele pode ser tirado, e o cartão não é marcado como sujo
+
+### Requirement: Cartão 2 tirado sem aviso
+Se o cartão 2 sair sem a remoção segura, o sistema MUST continuar funcionando, tirar os jogos dele da lista e avisar. Um jogo dele em execução MUST ser encerrado. Os saves dele MUST NOT ser gravados no cartão 1.
+
+#### Scenario: Retirada no meio do jogo
+- **WHEN** o usuário tira o cartão 2 com um jogo dele aberto
+- **THEN** o jogo fecha, o launcher volta e diz que o cartão 2 foi retirado
+
+#### Scenario: Volta do cartão
+- **WHEN** o mesmo cartão é posto de novo
+- **THEN** os jogos voltam com as capas, os favoritos, as opções, os saves e os states que tinham
+
+### Requirement: Cartão 2 sujo é verificado
+Um cartão 2 em exFAT marcado como não desmontado direito MUST ser verificado e reparado antes de receber gravações. Um cartão limpo MUST NOT passar pela verificação.
+
+#### Scenario: Depois de uma retirada sem aviso
+- **WHEN** um cartão exFAT tirado sem aviso é posto de novo
+- **THEN** ele é verificado antes de os jogos aparecerem, e o resultado vai para o `events.log`

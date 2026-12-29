@@ -81,6 +81,21 @@ O guardrail (`scripts/guardrail.py`, regras em `policy.toml`) aplica as decisõe
 - **Subagente** só para tarefa fechada: um assunto, pedido curto, relatório de até uma página.
 - **Assunto novo** que apareça numa sessão de change vai para a coordenadora, não é resolvido ali.
 
+## A coordenadora decide pelo usuário (regra do projeto, usuário, 2026-12-29)
+
+- Pedido do usuário: "como coordenadora, tenha o poder de aprovar ou não. que consiga tomar decisões por mim e
+  permitir ou reprovar alguma pergunta das sessões".
+- **Como funciona:** a sessão que tem uma pergunta de projeto a manda à coordenadora (`SendMessage`), com a
+  recomendação, o risco e como desfazer. A resposta dela vale como a decisão do projeto. Cada decisão fica em
+  `cache/tmp/sessions/decisions.md`, com o motivo, e entra no resumo ao usuário, que pode mudar qualquer uma.
+- **Ela decide o que dá para desfazer:** escopo e ordem das tarefas, modelos de subagentes, protótipos e textos de
+  tela (até o usuário ver no aparelho), entrada de patch com prova, uso dos consoles, build e instalação.
+- **Continua só com o usuário:** `git push` e qualquer publicação; apagar ou formatar dado dele (saves, jogos,
+  cartões); kernel ou bootloader que possa impedir o console de ligar; diminuir uma proteção; gasto de dinheiro; e
+  mudar uma decisão que ele já tomou. Exceção de tuning para um jogo só: a coordenadora pode recusar, não aprovar.
+- **Não muda permissão de ferramenta:** o guardrail, o modo automático e um pedido de permissão na tela de uma sessão
+  valem como antes. A coordenadora não libera o que eles recusaram.
+
 ## Teste sem o console: perguntar pelo emulador x86 (regra do projeto)
 
 - Sempre que um teste ou uma prova precisar de um console (GA36 ou R36S) e ele não estiver no
