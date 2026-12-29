@@ -65,11 +65,12 @@ def find_command(position: int, superfx: int, system: str = "snes") -> str:
 
 def compare_command(first: str, other: str) -> str:
     """Says whether two logs of framelog are the same, or the first frame that is not; and in how
-    many ways the picture was drawn, so a still screen does not pass for a proof."""
+    many pictures and sounds there were, so a still or silent game does not pass for a proof."""
     a, b = f"{RAM}/{first}.log", f"{RAM}/{other}.log"
     return (f"n=$(wc -l < {a}); if [ $n -gt 0 ] && cmp -s {a} {b}; then echo same; else echo DIFFERENT "
             f"from line $(LC_ALL=C cmp {a} {b} 2>&1 | sed 's/.*line //'); fi; "
-            f"echo $n frames, $(cut -d' ' -f2 {a} | sort -u | wc -l) pictures")
+            f"echo $n frames, $(cut -d' ' -f2 {a} | sort -u | wc -l) pictures, "
+            f"$(cut -d' ' -f3 {a} | sort -u | wc -l) sounds")
 
 
 class Bench:

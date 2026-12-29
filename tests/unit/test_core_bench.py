@@ -68,6 +68,7 @@ def test_the_logs_of_two_builds_are_compared_frame_by_frame(bench, tmp_path):
     log = "0 aa 11 s0\n1 bb 11 s1\n2 bb 22 s2\n"
     for name, text in (("old", log), ("new", log), ("bad", log.replace("s2", "s3")), ("none", "")):
         (tmp_path / f"ram/{name}.log").write_text(text)
-    assert run(bench.compare_command("old", "new")).stdout.split("\n")[:2] == ["same", "3 frames, 2 pictures"]
+    assert run(bench.compare_command("old", "new")).stdout.split("\n")[:2] == [
+        "same", "3 frames, 2 pictures, 2 sounds"]
     assert run(bench.compare_command("old", "bad")).stdout.startswith("DIFFERENT from line 3\n")
     assert run(bench.compare_command("none", "none")).stdout.startswith("DIFFERENT")
