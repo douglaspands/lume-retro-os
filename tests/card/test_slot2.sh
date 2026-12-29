@@ -593,7 +593,7 @@ wait_for lock_free; rm "$W/ctl/held"; slot2 mount-card2
 check "and used when asked, once it is free" ready
 
 # another card, or none
-in_use; nap; card_b; B=$(sums); up; check "swapped: gone, nothing written to the new card" '[ "$(key slot2)" = gone ] || ready'
+in_use; nap; card_b; up; check "swapped: gone, or already the new card"'[ "$(key slot2)" = gone ] || ready'
 wait_for ready; wait_for lock_free
 check "swapped: the new card is in use, never the old mount for writing" 'ready && [ "$(key slot2-id)" != "$ID" ] && ! sed -n "1,/^umount/p" "$W/calls" | grep -q "remount,rw" && event_is FAIL "another card took its place"'
 in_use; nap; pull; up; wait_for lock_free
@@ -611,7 +611,7 @@ in_use; touch "$W/ctl/no-ro"; nap; rm "$W/ctl/no-ro"; up
 check "a file open for writing: said, compared all the same, the game goes on" 'untouched && is_rw && event_is FAIL "sleep: not read-only" && [ "$(grep -c "^mount -o remount,ro" "$W/calls")" = 5 ]'
 in_use; touch "$W/ctl/sync-hangs"; T0=$(date +%s); nap
 check "a command that hangs: given up in its time, and said" '[ $RC != 0 ] && [ $(($(date +%s) - T0)) -le 3 ]'
-up awake; check "it hangs, the kernel refused: never left read-only, the lock is let go" 'wait_for lock_free'
+up awake; check "it hangs, the kernel refused: the lock is let go" 'wait_for lock_free'
 rm "$W/ctl/sync-hangs"
 in_use; nap; touch "$W/ctl/print-hangs"; T0=$(date +%s); up
 check "the fingerprint hangs at the wake: gone, in 5 s" '[ "$(key slot2)" = gone ] && [ $(($(date +%s) - T0)) -le 5 ]'
