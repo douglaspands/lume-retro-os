@@ -8,6 +8,7 @@
 #                                    the device is let go. `keep`: a copy made right before, for `back`
 #   back                             the card that came out goes in again
 #   fail                             the card stays in the slot and every read and write fails
+#   nowrite                          new data is lost and reads work, until the system notes a lost write
 #   arm [keep]                       pull it in the next suspension
 #   put <system> <name>              the file $F/upload to roms/<system>/ of the card
 #   dup <system> <n>                 game n of card 1 (files in the order of their names) to the card
@@ -32,6 +33,7 @@ STORAGE=${STORAGE:-/storage}
 STORAGE2=${STORAGE2:-/storage2}
 CARD=${CARD:-/run/lume/card}
 LIBEXEC=${LIBEXEC:-/usr/libexec/lume}
+WORK2=${WORK2:-${CARD%/*}/card-slot2}
 SLEEP_STATE=${SLEEP_STATE:-/run/lume/sleep/state}
 SUSPENDS=${SUSPENDS:-/sys/power/suspend_stats/success}
 MEMINFO=${MEMINFO:-/proc/meminfo}
@@ -262,6 +264,7 @@ v_card() {
 # between the two, so it is tried until both hold
 cut_off() {
 	local n=0
+	rm -f "$F/room"   # `nowrite` gives no room back from here on
 	while :; do
 		truncate -s 0 "$IMAGE" && room 0 2>/dev/null && [ ! -s "$IMAGE" ] && return 0
 		n=$((n + 1))
@@ -309,6 +312,38 @@ v_fail() {
 	the_card
 	cut_off
 	say "the card fails: every read and write of it"
+}
+
+# nowrite: the RAM file system takes no page more, so what goes to a place of the card never written
+# before is lost, and the rest works. The card is good again when the system noted the loss
+v_nowrite() {
+	local all used rest n=0
+	ours_mounted || refuse "the card is not in use"
+	the_card
+	[ ! -f "$F/room" ] || refuse "it already loses what is written"
+	[ ! -e "$WORK2/unsaved" ] || refuse "a lost write is already noted"
+	SESSION=$(cat "$F/session")
+	read -r all used rest <<-EOF
+		$(df -Pk "$IMG" | awk 'END { print $2, $3 }')
+	EOF
+	echo "$all" > "$F/room"
+	# a write on its way takes a page between the two
+	until $MOUNT -o "remount,size=${used}k" "$IMG" 2>/dev/null; do
+		n=$((n + 1))
+		[ $n -lt 50 ] || die "the room of the card cannot be cut"
+		used=$(df -Pk "$IMG" | awk 'END { print $3 }')
+	done
+	( trap '' HUP; recover ) > /dev/null 2>&1 < /dev/null 9>&- &
+	say "the card loses what is written, until the system notes it"
+}
+recover() {
+	while [ -f "$F/room" ] && get "$F/session" && [ "$GOT" = "$SESSION" ]; do
+		if [ ! -e "$WORK2/unsaved" ]; then sleep 0.1; continue; fi
+		exec 9>> "$F/lock"
+		flock -x 9
+		get "$F/room" && $MOUNT -o "remount,size=${GOT}k" "$IMG" && rm -f "$F/room"
+		return
+	done
 }
 
 v_back() {
@@ -425,6 +460,7 @@ v_state() {
 		say "mounted none"
 	fi
 	[ ! -f "$F/armed" ] || say "armed yes"
+	[ ! -f "$F/room" ] || say "nowrite yes"
 	[ ! -f "$F/pulled" ] || say "suspension $(cat "$F/pulled")"
 	return 0
 }
@@ -442,7 +478,7 @@ v_clean() {
 		rmdir "$F" 2>/dev/null && { say "clean"; return 0; }
 		die "$F was not made by this tool: nothing was touched"
 	fi
-	rm -f "$F/armed"
+	rm -f "$F/armed" "$F/room"
 	# a card being written: it comes out first, and the writer ends by itself
 	if get "$CARD2_PID" && kill -0 "$GOT" 2>/dev/null; then
 		PID=$GOT
@@ -489,7 +525,7 @@ main() {
 	clean) ours || { v_clean; return; } ;;
 	state) v_state; return ;;
 	log) v_log; return ;;
-	card | pull | back | fail | arm | put | dup | ask | lease) need ;;
+	card | pull | back | fail | nowrite | arm | put | dup | ask | lease) need ;;
 	*) refuse "no verb '$verb'" ;;
 	esac
 	# one command at a time; the guard and a command cut short may still be at work

@@ -337,7 +337,16 @@ tool pull
 check "pulled when safe: what is on it stays" '[ $RC = 0 ] && is_slot absent && grep -q "(whole)" "$W/said"'
 tool back
 check "taken out when safe, and back: what was on it is there" '[ $RC = 0 ] && is_slot ready && [ "$(key slot2-id | cut -d" " -f1)" = "$(sed -n "s/^id //p" "$MNT/.lume-card")" ]'
+tool nowrite
+check "nowrite: no room for a new page, the file of the card is whole" '[ $RC = 0 ] && [ -s "$FAKE/img/card-$ID.img" ] && [ -e "$FAKE/room" ] && grep -q "^mount -o remount,size=[0-9]*k" "$W/calls"'
+tool nowrite; check "nowrite twice: refused" '[ $RC = 3 ]'
+ALL=$(cat "$FAKE/room"); echo "io x" > "$WORK/unsaved"
+check "nowrite: the room is back when the system noted a lost write" 'wait_for "[ ! -e $FAKE/room ]" && [ "$(grep "^mount -o remount" "$W/calls" | tail -n 1 | cut -d" " -f3)" = "remount,size=${ALL}k" ]'
+rm -f "$WORK/unsaved"
+tool nowrite
 tool fail
+check "fail after nowrite: the room does not come back" '[ ! -e "$FAKE/room" ] && echo "io x" > "$WORK/unsaved" && sleep 0.5 && grep "^mount -o remount" "$W/calls" | tail -n 1 | grep -q "size=4k "'
+rm -f "$WORK/unsaved"
 check "fail: the card stays in the slot, nothing of it can be read" '[ $RC = 0 ] && [ ! -s "$FAKE/img/card-$ID.img" ] && [ "$(cat "$W/sys/loop0/size")" != 0 ]'
 over
 

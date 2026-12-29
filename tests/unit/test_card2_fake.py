@@ -83,7 +83,7 @@ def test_a_whole_test(fake, test):
     assert not test.file.exists()
 
 
-@pytest.mark.parametrize("argv", [("card", "exfat"), ("pull",), ("fail",), ("arm",), ("back",), ("dup", "nes", "1"),
+@pytest.mark.parametrize("argv", [("card", "exfat"), ("pull",), ("fail",), ("nowrite",), ("arm",), ("back",), ("dup", "nes", "1"),
                                   ("ask", "eject-card2"), ("expect", "ready"), ("lease", "60"), ("state",)])
 def test_nothing_runs_without_the_copy_of_the_saves(fake, test, argv):
     assert do(fake, test, *argv) == fake.REFUSED

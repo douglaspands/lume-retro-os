@@ -9,6 +9,7 @@ on, the console does not look at the real slot 2 at all (docs/SERVICOS.md 9.6).
     card2_fake.py --console r36s pull [--keep]    the card comes out, whatever is using it
     card2_fake.py --console r36s back             the card that came out goes in again
     card2_fake.py --console r36s fail             the card stays and every read and write fails
+    card2_fake.py --console r36s nowrite          what is written is lost, until the system notes it
     card2_fake.py --console r36s arm [--keep]     pull it in the middle of the next suspension
     card2_fake.py --console r36s put SYSTEM FILE  a game of the PC to the card
     card2_fake.py --console r36s dup SYSTEM N     game N of card 1 to the card (SD1 and SD2)
@@ -316,7 +317,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--ram", type=int, help="MiB of it that can be written (default: all); past that, a write fails")
     for name in ("pull", "arm"):
         sub.add_parser(name).add_argument("--keep", action="store_true", help="keep what is on the card, for `back`")
-    for name in ("back", "fail", "state", "log", "end"):
+    for name in ("back", "fail", "nowrite", "state", "log", "end"):
         sub.add_parser(name)
     p = sub.add_parser("put")
     p.add_argument("system")
