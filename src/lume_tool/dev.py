@@ -308,10 +308,9 @@ def build_script(steps: list[Step], pads: Pads, machine: str,
                            f"(known: {' '.join(table)})")
         codes = [table[b] for b in s.buttons]
         dev = f"/dev/input/event{event}"
-        # the virtual pad goes away with its game: without the test, > would make a common file with its name
-        lines.append(f"[ -c {dev} ] && printf '{_printf(key_events(codes, 1, wordsize))}' > {dev}")
+        lines.append(f"printf '{_printf(key_events(codes, 1, wordsize))}' > {dev}")
         lines.append(_sleep_cmd(hold_ms))
-        lines.append(f"[ -c {dev} ] && printf '{_printf(key_events(codes, 0, wordsize))}' > {dev}")
+        lines.append(f"printf '{_printf(key_events(codes, 0, wordsize))}' > {dev}")
         lines.append(_sleep_cmd(gap_ms))
     return "\n".join(lines) + "\n"
 

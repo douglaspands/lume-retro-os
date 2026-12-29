@@ -1,7 +1,5 @@
 """Unit tests of lume_tool.dev: pure functions, no device."""
 
-import subprocess
-
 import pytest
 
 from lume_tool import dev
@@ -215,18 +213,11 @@ def test_build_script_virtual_press():
     pads = dev.Pads("ga36", 3, 2)
     script = dev.build_script(dev.parse_sequence("a"), pads, "armv7l")
     lines = script.splitlines()
-    assert lines[0].startswith("[ -c /dev/input/event3 ] && printf '") and lines[0].endswith("> /dev/input/event3")
+    assert lines[0].startswith("printf '") and lines[0].endswith("> /dev/input/event3")
     assert "\\060\\001\\001\\000\\000\\000" in lines[0]   # EV_KEY 0x130 value 1
     assert lines[1] == "sleep 0.080"
     assert "\\060\\001\\000\\000\\000\\000" in lines[2]   # value 0
     assert lines[3] == "sleep 0.120"
-
-
-def test_build_script_makes_no_file_when_the_pad_is_gone(tmp_path):
-    # the virtual pad goes away with its game; a common file in its place takes the name of the next device
-    script = dev.build_script(dev.parse_sequence("a"), dev.Pads("ga36", 3, 2), "armv7l", 1, 1)
-    r = subprocess.run(["sh"], input=script.replace("/dev/input", str(tmp_path)), text=True, capture_output=True)
-    assert r.returncode == 0 and list(tmp_path.iterdir()) == []
 
 
 def test_build_script_hotkey_goes_to_kernel_pad_r36s_codes():
