@@ -97,7 +97,7 @@ def test_game_environment_keeps_the_inherited_cache_variables():
     # game) and stores it back after each game
     main = (ROOT / "lume/lume-run/src/main.rs").read_text()
     assert "sc.prepare()" in main and "sc.store()" in main
-    assert main.index("sc.store()") < main.index("        sync_storage();")
+    assert main.index("sc.store()") < main.index("        sync_storage(&lume_core::paths::storage());")
 
 
 def test_glibc_ports_keep_the_cache_variables():
