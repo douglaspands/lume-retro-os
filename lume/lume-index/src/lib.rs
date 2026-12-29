@@ -7,8 +7,15 @@
 //! - A gamelist with no change is not written, and a system whose input (files, gamelist,
 //!   options) did not change since the last index is skipped without reading the XML.
 
+//!
+//! Each card is on its own: its files, its gamelists, its index and its thumbnails. The functions
+//! here work on card 1; [`card2::Card2`] has the same ones for the card in slot 2, and
+//! [`merge::merge`] makes one list out of both indexes (second-card 2.3).
+
+pub mod card2;
 pub mod gamelist;
 pub mod index;
+pub mod merge;
 pub mod thumbs;
 pub mod titles;
 
@@ -24,6 +31,7 @@ use std::path::{Path, PathBuf};
 use lume_core::catalog::{Catalog, System};
 use lume_core::options::Options;
 
+use card2::Medium;
 use gamelist::Gamelist;
 use index::{Game, FLAG_FAVORITE, FLAG_OPTIONS, NO_THUMB};
 use thumbs::Tile;
@@ -45,31 +53,53 @@ pub struct RomFile {
 /// Every game file of a system folder, recursively, skipping media folders and hidden
 /// entries; sorted by path.
 pub fn scan(system_dir: &Path, system: &System) -> Vec<RomFile> {
-    fn walk(dir: &Path, rel: &str, system: &System, depth: u32, out: &mut Vec<RomFile>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
-        for e in entries.flatten() {
+    scan_on(system_dir, system, Medium::Card1).unwrap_or_default()
+}
+
+/// [`scan`] on either card: on card 2 a folder that does not read is an error, never a shorter list.
+fn scan_on(system_dir: &Path, system: &System, medium: Medium) -> Result<Vec<RomFile>, String> {
+    fn walk(dir: &Path, rel: &str, system: &System, depth: u32, medium: Medium, out: &mut Vec<RomFile>) -> Result<(), String> {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(e) => e,
+            Err(e) => return medium.unread(dir, e),
+        };
+        for e in entries {
+            let e = match e {
+                Ok(e) => e,
+                Err(e) => {
+                    medium.unread(dir, e)?;
+                    continue;
+                }
+            };
             let name = e.file_name().to_string_lossy().into_owned();
             if name.starts_with('.') {
                 continue;
             }
-            let Ok(meta) = e.metadata() else { continue };
+            let meta = match e.metadata() {
+                Ok(m) => m,
+                Err(err) => {
+                    medium.unread(&e.path(), err)?;
+                    continue;
+                }
+            };
             let child_rel = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
             if meta.is_dir() {
                 if depth == 0 && MEDIA_DIRS.contains(&name.to_lowercase().as_str()) {
                     continue;
                 }
                 if depth < system.max_scan_depth() {
-                    walk(&e.path(), &child_rel, system, depth + 1, out);
+                    walk(&e.path(), &child_rel, system, depth + 1, medium, out)?;
                 }
             } else if meta.is_file() && system.accepts(&name) {
                 out.push(RomFile { rel: child_rel, size: meta.len(), mtime: meta.mtime() });
             }
         }
+        Ok(())
     }
     let mut out = Vec::new();
-    walk(system_dir, "", system, 0, &mut out);
+    walk(system_dir, "", system, 0, medium, &mut out)?;
     out.sort_by(|a, b| a.rel.cmp(&b.rel));
-    out
+    Ok(out)
 }
 
 /// File name without the extension: the name of a new game.
@@ -159,18 +189,34 @@ pub struct SystemResult {
 
 /// Updates one system; `force` reads the gamelist even if the input hash did not change.
 pub fn update_system(ctx: &Ctx, system: &System, force: bool) -> Result<SystemResult, String> {
+    update_system_on(ctx, system, force, Medium::Card1)
+}
+
+fn update_system_on(ctx: &Ctx, system: &System, force: bool, medium: Medium) -> Result<SystemResult, String> {
     let dir = ctx.roms().join(&system.id);
-    // a system created by the card gets its folder (the image ones come from the boot)
-    if !dir.exists() {
+    let gl_path = dir.join("gamelist.xml");
+    let idx_path = ctx.index_path(&system.id);
+    if medium.is_card2() {
+        // card 2 has the folders it has: a system with none, and never listed, is not there
+        if !dir.exists() && !idx_path.exists() {
+            medium.check()?;
+            return Ok(SystemResult { skipped: true, ..Default::default() });
+        }
+        // a gamelist the card does not read now is not a broken one: the index stays as it is
+        if let Err(e) = std::fs::read(&gl_path) {
+            medium.unread(&gl_path, e)?;
+        }
+    } else if !dir.exists() {
+        // a system created by the card gets its folder (the image ones come from the boot)
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let gl_path = dir.join("gamelist.xml");
     let opt_path = ctx.card().join("games").join(format!("{}.toml", system.id));
-    let idx_path = ctx.index_path(&system.id);
-    let files = scan(&dir, system);
+    let files = scan_on(&dir, system, medium)?;
+    // an empty folder may be the mount point of a card that left
+    medium.check()?;
     // arcade files are named after their romset: the title comes from the table (15.9)
     let table = system.romset.is_some().then(|| lume_core::paths::share().join(titles::FILE));
-    let old_index = index::Index::open(&idx_path).ok();
+    let old_index = if medium.is_card2() { index::Index::read(&idx_path) } else { index::Index::open(&idx_path) }.ok();
     let (tbin, tkeys) = (ctx.thumbs_dir().join(format!("{}.bin", system.id)), ctx.thumbs_dir().join(format!("{}.keys", system.id)));
     if !force {
         if let Some(old) = &old_index {
@@ -202,8 +248,8 @@ pub fn update_system(ctx: &Ctx, system: &System, force: bool) -> Result<SystemRe
     if !new.is_empty() && !broken {
         let base = gl.take().unwrap_or_else(Gamelist::empty);
         let text = base.with_new_games(&new);
-        lume_core::atomic::write(&gl_path, text.as_bytes()).map_err(|e| format!("{}: {e}", gl_path.display()))?;
-        gl = Some(Gamelist::parse(text, &dir)?);
+        medium.write(&gl_path, text.as_bytes()).map_err(|e| format!("{}: {e}", gl_path.display()))?;
+        gl =Some(Gamelist::parse(text, &dir)?);
         result.added = new.len();
     }
 
@@ -246,7 +292,16 @@ pub fn update_system(ctx: &Ctx, system: &System, force: bool) -> Result<SystemRe
             image,
         ));
     }
-    let built = thumbs::build(&dir, &images, ctx.tile, &tbin, &tkeys)
+    // card 2 may leave between the thumbnails and the index: until both are written the old index
+    // has no cover (never another game's) and is not taken as up to date
+    let before = || match &old_index {
+        Some(old) if medium.is_card2() => {
+            let plain: Vec<Game> = old.games().into_iter().map(|g| Game { thumb: NO_THUMB, ..g }).collect();
+            medium.write(&idx_path, &index::encode(&plain, 0, old.header.thumbs))
+        }
+        _ => Ok(()),
+    };
+    let built = thumbs::build_on(&dir, &images, ctx.tile, &tbin, &tkeys, medium, before)
         .map_err(|e| format!("thumbnails of {}: {e}", system.id))?;
     let games: Vec<Game> = games
         .into_iter()
@@ -260,7 +315,7 @@ pub fn update_system(ctx: &Ctx, system: &System, force: bool) -> Result<SystemRe
     let bytes = index::encode(&games, source_hash(&files, &gl_path, &opt_path, ctx.tile, table.as_deref()), ctx.tile.packed());
     let same = std::fs::read(&idx_path).map(|old| old == bytes).unwrap_or(false);
     if !same {
-        lume_core::atomic::write(&idx_path, &bytes).map_err(|e| format!("{}: {e}", idx_path.display()))?;
+        medium.write(&idx_path, &bytes).map_err(|e| format!("{}: {e}", idx_path.display()))?;
     }
     result.games = games.len();
     // thumbnails moved to other slots also need the interface to reload
@@ -270,28 +325,47 @@ pub fn update_system(ctx: &Ctx, system: &System, force: bool) -> Result<SystemRe
 
 /// Scans `ids` (all systems when empty), bumps GEN if an index changed and returns the
 /// count per system. `progress` is called before each system.
-pub fn update_all(ctx: &Ctx, ids: &[String], force: bool, mut progress: impl FnMut(usize, usize, &str)) -> Vec<(String, Result<SystemResult, String>)> {
-    let _lock = ctx.lock();
+pub fn update_all(ctx: &Ctx, ids: &[String], force: bool, progress: impl FnMut(usize, usize, &str)) -> Vec<(String, Result<SystemResult, String>)> {
+    // card 1 never stops in the middle
+    update_all_on(ctx, ids, force, Medium::Card1, progress).unwrap_or_default()
+}
+
+#[allow(clippy::type_complexity)]
+fn update_all_on(ctx: &Ctx, ids: &[String], force: bool, medium: Medium, mut progress: impl FnMut(usize, usize, &str)) -> Result<Vec<(String, Result<SystemResult, String>)>, String> {
+    medium.check()?;
+    let _lock = match ctx.lock() {
+        Err(e) if medium.is_card2() => return Err(format!("card 2: lock: {e}")),
+        l => l,
+    };
     let systems: Vec<&System> = ctx.catalog.systems.iter().filter(|s| ids.is_empty() || ids.contains(&s.id)).collect();
     let mut out = Vec::new();
     for (i, s) in systems.iter().enumerate() {
         progress(i, systems.len(), &s.id);
-        out.push((s.id.clone(), update_system(ctx, s, force)));
+        let r = update_system_on(ctx, s, force, medium);
+        if r.is_err() {
+            medium.check()?;
+        }
+        out.push((s.id.clone(), r));
     }
     progress(systems.len(), systems.len(), "");
     if out.iter().any(|(_, r)| matches!(r, Ok(r) if r.index_changed)) {
+        medium.check()?;
         if let Err(e) = index::bump_gen(&ctx.gen_path()) {
             lume_core::log::line(PROG, &format!("GEN not written: {e}"));
         }
     }
-    out
+    Ok(out)
 }
 
 /// Changes fields of one game in its gamelist and refreshes the index of that system.
-fn edit_game(ctx: &Ctx, id: &str, path: &str, edit: impl FnOnce(Option<&gamelist::Entry>) -> Vec<(&'static str, String)>) -> Result<(), String> {
+fn edit_game(ctx: &Ctx, id: &str, path: &str, medium: Medium, edit: impl FnOnce(Option<&gamelist::Entry>) -> Vec<(&'static str, String)>) -> Result<(), String> {
     let system = ctx.catalog.system(id).ok_or_else(|| format!("unknown system {id}"))?;
-    let _lock = ctx.lock().map_err(|e| e.to_string())?;
+    medium.check()?;
     let dir = ctx.roms().join(id);
+    if medium.is_card2() && !dir.is_dir() {
+        return Err(format!("card 2 has no folder {id}"));
+    }
+    let _lock = ctx.lock().map_err(|e| e.to_string())?;
     let gl_path = dir.join("gamelist.xml");
     let key = gamelist::normalize(path, &dir);
     let mut gl = Gamelist::load(&gl_path, &dir)?.unwrap_or_else(Gamelist::empty);
@@ -302,9 +376,10 @@ fn edit_game(ctx: &Ctx, id: &str, path: &str, edit: impl FnOnce(Option<&gamelist
     }
     let fields = edit(gl.find(&key));
     let text = gl.with_fields(&key, &fields).expect("entry exists");
-    lume_core::atomic::write(&gl_path, text.as_bytes()).map_err(|e| e.to_string())?;
-    let r = update_system(ctx, system, true)?;
+    medium.write(&gl_path, text.as_bytes()).map_err(|e| e.to_string())?;
+    let r = update_system_on(ctx, system, true, medium)?;
     if r.index_changed {
+        medium.check()?;
         index::bump_gen(&ctx.gen_path()).map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -312,12 +387,20 @@ fn edit_game(ctx: &Ctx, id: &str, path: &str, edit: impl FnOnce(Option<&gamelist
 
 /// After a game: `playcount` + 1 and `lastplayed` now.
 pub fn touch(ctx: &Ctx, id: &str, path: &str, now: u64) -> Result<(), String> {
-    edit_game(ctx, id, path, |e| {
+    touch_on(ctx, id, path, now, Medium::Card1)
+}
+
+fn touch_on(ctx: &Ctx, id: &str, path: &str, now: u64, medium: Medium) -> Result<(), String> {
+    edit_game(ctx, id, path, medium, |e| {
         let count = e.and_then(|e| e.field("playcount")).and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0);
         vec![("playcount", (count + 1).to_string()), ("lastplayed", gamelist::format_es_time(now))]
     })
 }
 
 pub fn set_favorite(ctx: &Ctx, id: &str, path: &str, on: bool) -> Result<(), String> {
-    edit_game(ctx, id, path, |_| vec![("favorite", if on { "true" } else { "false" }.to_string())])
+    set_favorite_on(ctx, id, path, on, Medium::Card1)
+}
+
+fn set_favorite_on(ctx: &Ctx, id: &str, path: &str, on: bool, medium: Medium) -> Result<(), String> {
+    edit_game(ctx, id, path, medium, |_| vec![("favorite", if on { "true" } else { "false" }.to_string())])
 }

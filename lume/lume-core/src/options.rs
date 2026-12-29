@@ -76,6 +76,8 @@ pub struct Effective {
 
 pub struct Options {
     root: PathBuf,
+    /// the card with the games' own options
+    games_root: PathBuf,
 }
 
 fn read_toml<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> T {
@@ -91,7 +93,14 @@ fn read_toml<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> T {
 impl Options {
     /// `root` is `ROMS/system/lume`.
     pub fn new(root: impl Into<PathBuf>) -> Options {
-        Options { root: root.into() }
+        let root = root.into();
+        Options { games_root: root.clone(), root }
+    }
+
+    /// The options of the games of another card, whose `system/lume` is `games_root`: a game's own
+    /// are on its card, the console's stay the ones of `root` (second-card D19).
+    pub fn of_card(root: impl Into<PathBuf>, games_root: impl Into<PathBuf>) -> Options {
+        Options { root: root.into(), games_root: games_root.into() }
     }
 
     fn system_file(&self, id: &str) -> PathBuf {
@@ -99,7 +108,7 @@ impl Options {
     }
 
     fn games_file(&self, id: &str) -> PathBuf {
-        self.root.join("games").join(format!("{id}.toml"))
+        self.games_root.join("games").join(format!("{id}.toml"))
     }
 
     pub fn system(&self, id: &str) -> Layer {
@@ -229,6 +238,20 @@ mod tests {
     fn tmp(name: &str) -> (Options, crate::testdir::TestDir) {
         let d = crate::testdir::TestDir::new(&format!("lume-options-{name}"));
         (Options::new(d.to_path_buf()), d)
+    }
+
+    #[test]
+    fn a_game_of_another_card_has_its_own_options_and_the_console_s() {
+        let (one, d) = tmp("two-cards");
+        let s = snes();
+        let two = Options::of_card(d.to_path_buf(), d.join("card2"));
+        one.set_system("snes", &Layer { aspect: Some("4:3".into()), ..Default::default() }).unwrap();
+        two.set_game(&s, "aarch64", "./a.sfc", Layer { emulator: Some(Emulator::libretro("bsnes")), ..Default::default() }).unwrap();
+        let e = two.resolve(&s, "aarch64", "./a.sfc");
+        assert_eq!((e.emulator, e.aspect.as_deref()), (Emulator::libretro("bsnes"), Some("4:3")));
+        // the game of the same name on card 1 is another one
+        assert!(!one.resolve(&s, "aarch64", "./a.sfc").has_game_options);
+        assert!(d.join("card2/games/snes.toml").is_file() && !d.join("games").exists());
     }
 
     #[test]

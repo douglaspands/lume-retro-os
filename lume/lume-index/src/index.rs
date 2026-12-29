@@ -126,6 +126,8 @@ enum Mapping {
 
 // The mapping is read-only and private to this value
 unsafe impl Send for Mapping {}
+// and never written: any thread may read it
+unsafe impl Sync for Mapping {}
 
 impl Drop for Mapping {
     fn drop(&mut self) {
@@ -154,6 +156,12 @@ impl Index {
     pub fn from_vec(v: Vec<u8>) -> Result<Index, String> {
         let header = check(&v)?;
         Ok(Index { data: Mapping::Owned(v), header })
+    }
+
+    /// Reads the whole file into memory and checks it: for card 2, whose files are never mapped (a
+    /// card taken out would kill who reads the mapping).
+    pub fn read(path: &Path) -> Result<Index, String> {
+        Index::from_vec(std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?)
     }
 
     /// Maps the file read-only and checks it.

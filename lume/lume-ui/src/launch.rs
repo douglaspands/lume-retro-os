@@ -58,6 +58,7 @@ pub struct Request {
     pub link: Option<String>,
 }
 
+#[derive(Debug, Clone)]
 pub struct Dirs {
     /// card 1, the system's: also the BIOS files and everything of the console
     pub storage: PathBuf,

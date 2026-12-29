@@ -112,6 +112,7 @@ ADDED_AFTER_MOVE = {
     "etc/init.d/lume-coldplug",   # fast-boot 4.2 (D7): the devices in two parts
     "etc/init.d/lume-coldplug-late",   # fast-boot 4.2 (D7): the devices in two parts
     "usr/libexec/lume/playlists-boot",   # fast-boot 4.2: the lists after the first frame
+    "usr/libexec/lume/index-card2",   # second-card 2.3: the game lists of card 2, run by lume-card
     # lume-link 3.1: another console on the USB port starts lume-link as the centre (lume-usb)
     "etc/udev/rules.d/90-lume-usb-link.rules",
     "usr/libexec/lume/power-profiles.sh",  # game-governor 1.1: profile validator (lume-power)

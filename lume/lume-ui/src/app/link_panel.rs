@@ -34,9 +34,10 @@
 use super::{App, Cover, Overlay, SheetRow, SheetValue, TOAST};
 use crate::canvas::{Align, Canvas, Color, Rect};
 use crate::input::Action;
-use crate::library::GameRef;
+use crate::library::{GameKey, GameRef};
 use crate::system::SystemAdapter;
 use std::time::{Duration, Instant};
+use lume_core::gameid::Card;
 use lume_core::link::{LinkState, Offer, Phase, Reason, Request};
 use lume_core::linkmatch::{MatchInput, MATCH_PORT};
 use lume_core::savecopy::{Backup, CopyError, SaveSet};
@@ -151,7 +152,7 @@ pub struct LinkSheet {
     /// `{g}`: the game of the invitation
     pub title: String,
     /// the game of this console (system id, gamelist path): "Invite again"
-    game: Option<(String, String)>,
+    game: Option<GameKey>,
     /// the games of the Pick step
     picks: Vec<GameRef>,
     /// the Pick step offers "Join without the game" (P-150)
@@ -166,7 +167,7 @@ pub struct LinkFlow {
     /// this console invited
     mine: bool,
     /// the game of this console (system id, gamelist path)
-    game: Option<(String, String)>,
+    game: Option<GameKey>,
     /// the offer of an invitation received
     offer: Option<Offer>,
     other: String,
@@ -420,11 +421,24 @@ impl<S: SystemAdapter> App<S> {
         lume_core::linkmatch::offer_of(&self.catalog, id, &core, &rom, &dirs, self.lib.name(g), |_| true)
     }
 
-    fn game_key(&self, g: GameRef) -> (String, String) {
-        (self.lib.systems[g.sys].id.clone(), self.lib.path(g).to_string())
+    /// The games of the Pick step on the screen, when the lists are about to change, and the same
+    /// ones afterwards.
+    pub(super) fn link_picked(&self) -> Vec<GameRef> {
+        self.link_sheet.as_ref().map(|s| s.picks.clone()).unwrap_or_default()
     }
 
-    fn sheet(&mut self, step: LinkStep, other: String, title: String, game: Option<(String, String)>) {
+    pub(super) fn link_repick(&mut self, picks: Vec<GameRef>) {
+        if let Some(s) = self.link_sheet.as_mut() {
+            // (the last line may be "Join without the game")
+            let last = (picks.len() + s.no_game as usize).saturating_sub(1);
+            if picks.len() != s.picks.len() {
+                s.focus = s.focus.min(last);
+            }
+            s.picks = picks;
+        }
+    }
+
+    fn sheet(&mut self, step: LinkStep, other: String, title: String, game: Option<GameKey>) {
         let focus = match step {
             LinkStep::Invite | LinkStep::Refused | LinkStep::NoGame => 1,
             _ => 0,
@@ -475,7 +489,7 @@ impl<S: SystemAdapter> App<S> {
     /// A on "Play with another console": the invitation, or the sheet that says why not.
     pub(super) fn link_invite(&mut self, g: GameRef) {
         let title = self.lib.name(g).to_string();
-        let game = Some(self.game_key(g));
+        let game = Some(self.lib.key(g));
         let nobody = |s: &LinkState| s.phase == Phase::Search || (s.phase == Phase::Session && s.others().next().is_none());
         let Some(st) = self.link.clone().filter(|s| !nobody(s)) else { return self.link_search_start(g) };
         match st.phase {
@@ -505,7 +519,7 @@ impl<S: SystemAdapter> App<S> {
     /// The search on the cable: the flag for usb-gadget, which turns the host role on (R36S) or
     /// starts the member's search again (GA36); the sheet waits for the other console.
     fn link_search_start(&mut self, g: GameRef) {
-        let (key, title) = (self.game_key(g), self.lib.name(g).to_string());
+        let (key, title) = (self.lib.key(g), self.lib.name(g).to_string());
         if let Err(e) = lume_core::signals::ask_search(&self.runtime, std::process::id() as i32) {
             lume_core::log::line("lume-ui", &format!("link: search: the flag for usb-gadget was not written: {e}"));
             return self.sheet(LinkStep::NotFound, String::new(), title, Some(key));
@@ -517,7 +531,7 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// The search ends (found, cancelled, given up): its game, None when none went on.
-    fn link_search_end(&mut self) -> Option<(String, String)> {
+    fn link_search_end(&mut self) -> Option<GameKey> {
         let (game, _) = self.link_search.take()?;
         lume_core::signals::end_search(&self.runtime);
         if self.link_step().is_some_and(|s| s.searching()) {
@@ -616,7 +630,7 @@ impl<S: SystemAdapter> App<S> {
                 // found (or a cable that cannot link): what the line does with it, at once
                 Phase::Session | Phase::Version | Phase::NoPower if st.phase != Phase::Session || st.others().next().is_some() => {
                     let game = self.link_search_end();
-                    if let Some(g) = game.and_then(|(id, p)| self.lib.find(&id, &p)) {
+                    if let Some(g) = game.and_then(|k| self.lib.find_key(&k)) {
                         lume_core::log::line("lume-ui", "link: search: another console answered");
                         self.link_guided = Some((st.pid, st.phase));
                         self.link_invite(g);
@@ -738,7 +752,7 @@ impl<S: SystemAdapter> App<S> {
             (false, _) => None,
         };
         // the invited console names its own game: the other has none that links with it
-        let title = if f.mine { f.title } else { f.game.as_ref().and_then(|(s, p)| self.lib.find(s, p)).map(|g| self.lib.name(g).to_string()).unwrap_or(f.title) };
+        let title = if f.mine { f.title } else { f.game.as_ref().and_then(|k| self.lib.find_key(k)).map(|g| self.lib.name(g).to_string()).unwrap_or(f.title) };
         match step {
             Some(step) => self.sheet(step, f.other, title, f.game.filter(|_| f.mine)),
             None => self.link_sheet = None,
@@ -758,7 +772,7 @@ impl<S: SystemAdapter> App<S> {
             }
             return true;
         }
-        let g = f.game.as_ref().and_then(|(s, p)| self.lib.find(s, p));
+        let g = f.game.as_ref().and_then(|k| self.lib.find_key(k));
         let Some(g) = g else {
             lume_core::log::line("lume-ui", &format!("link: invitation {invite}: the game is not in the lists any more"));
             self.link_send(&Request::End { invite, reason: Reason::StartFailed });
@@ -811,9 +825,9 @@ impl<S: SystemAdapter> App<S> {
             }
             return;
         }
-        let Some(g) = f.game.as_ref().and_then(|(s, p)| self.lib.find(s, p)) else { return };
+        let Some(g) = f.game.as_ref().and_then(|k| self.lib.find_key(k)) else { return };
         let Some(core) = self.link_core(g) else { return };
-        let (id, path) = self.game_key(g);
+        let (_, id, path) = self.lib.key(g);
         let m = MatchInput::to_serve(st, &id, &core, &path, MATCH_PORT).or_else(|| MatchInput::from_state(st, &id, &core, &path));
         let Some(m) = m else { return };
         lume_core::log::line("lume-ui", &format!("link: invitation {}: the game opens as the {} of a {} match", f.invite.unwrap_or(0), m.role.as_str(), m.mode));
@@ -840,12 +854,16 @@ impl<S: SystemAdapter> App<S> {
                 continue;
             }
             let console = self.options.system(&s.id);
-            let games = self.options.games(&s.id);
+            // the choices of each game, from its card (read once per card)
+            let all = self.lib.games_of(sys);
+            let of = |card| all.iter().find(|g| self.lib.card(**g) == card).map(|g| self.options_of(*g).games(&s.id)).unwrap_or_default();
+            let (one, two) = (of(Card::One), of(Card::Two));
             let system_core = {
                 let eff = lume_core::options::Options::resolve_layers(s, &self.arch, &console, &Default::default());
                 self.linking_core(&s.id, &eff)
             };
-            for g in self.lib.games_of(sys) {
+            for g in all {
+                let games = if self.lib.card(g) == Card::One { &one } else { &two };
                 let layer = games.get(self.lib.path(g)).cloned().unwrap_or_default();
                 let eff = lume_core::options::Options::resolve_layers(s, &self.arch, &console, &layer);
                 // the game's own core when it links, else the system's (link_effective)
@@ -882,7 +900,7 @@ impl<S: SystemAdapter> App<S> {
             (Some(invite), Some(offer)) => {
                 self.link_send(&Request::Accept { invite, offer });
                 lume_core::log::line("lume-ui", &format!("link: invitation {invite} accepted"));
-                let key = self.game_key(g);
+                let key = self.lib.key(g);
                 if let Some(f) = self.link_flow.as_mut() {
                     f.game = Some(key);
                 }
@@ -1014,7 +1032,7 @@ impl<S: SystemAdapter> App<S> {
                 self.link_take(s, g);
             }
             Act::Again => {
-                let g = s.game.as_ref().and_then(|(id, p)| self.lib.find(id, p));
+                let g = s.game.as_ref().and_then(|k| self.lib.find_key(k));
                 if let Some(g) = g {
                     self.link_invite(g);
                 }
