@@ -493,6 +493,13 @@ fi
 if [ "$BOARD" = r36s ] && [ "$want" != frame-copy ]; then
 	export LUME_FRAME_DMABUF=1
 fi
+# N64 on the GA36 (gpu-driver-tuning): Mesa runs the GL calls in a second thread, on another
+# core. The heaviest scene went from 76% to 98% of full speed, same picture and no more delay;
+# it needs lume-gpu-0005 of aports/mesa (an older driver ignores it). To turn it off without a
+# new image: an empty file named no-glthread in system/lume of the games card.
+if [ "$BOARD" = ga36 ] && [ ! -e "${LUME_NO_GLTHREAD:-/storage/system/lume/no-glthread}" ]; then
+	case $CORE in parallel_n64*) export mesa_glthread=true ;; esac
+fi
 if [ "$want" = noafbc ] && [ "$BOARD" = r36s ]; then
 	export PAN_MESA_DEBUG=noafbc
 	echo "retroarch frontend: bench panfrost without AFBC" >&2

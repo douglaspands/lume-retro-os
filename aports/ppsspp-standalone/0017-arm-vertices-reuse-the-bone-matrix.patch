@@ -5,7 +5,8 @@ Why: each vertex of a character mixed up to eight bone matrices. Counted in two 
 vertex had more than two weights that are not zero, and 60 to 88% had the weights of the vertex before.
 What: the weights are compared with those of the vertex the matrix was made for, and bones after the first with
 weight zero are skipped. The comparison starts over at every call of the decoder, so new bones are never missed.
-Gain (to be measured on the GA36, the worst case too): see docs/tuning/codigo-emuladores.md.
+Gain (GA36, time per vertex): 16%, 38% and 53% less with two, four and eight weights as games use them; 5 to 8% more in
+a made-up worst case (all weights different, none zero). See docs/tuning/codigo-emuladores.md for the games.
 Picture: under emulated ARMv7, 3456 made-up cases (three weight formats, one to eight bones, morph, NaN and
 infinite weights) give the same values; only the sign of some zeros differs. In six scenes of play every vertex
 is equal bit for bit, and so are the pictures and the sound.

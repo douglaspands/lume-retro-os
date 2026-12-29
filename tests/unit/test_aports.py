@@ -244,6 +244,7 @@ PPSSPP_CPU_PATCHES = {
     "0014-prefetch-commands-and-vertices.patch": "PrefetchRange(Memory::base + list.pc + 128, 1);",
     "0016-build-flags-of-the-profile.patch": "if(LUME_PGO_FLAGS)",
     "0017-arm-vertices-reuse-the-bone-matrix.patch": "Jit_SkipSameWeights(2)",
+    "0018-gpu-made-on-the-emulator-thread.patch": "std::lock_guard<std::mutex> lock(pushBufferMutex_);",
 }
 
 
