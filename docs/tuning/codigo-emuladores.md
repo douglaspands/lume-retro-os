@@ -362,6 +362,11 @@ dessa leitura; o resto do core continua protegido. O GA36 usa outro hash e não 
   outras quatro foram B,A,B,A.
 - **Prova:** CRC igual ao antigo em 81 mil casos de tamanho e alinhamento; imagem, som e memória idênticos em quatro jogos
   (1, 3, 4 e 10) no PC, na arquitetura do R36S.
+- **Perfil PGO novo do R36S, fora por enquanto:** treinado com 0018 a 0020 e comparado só no PC, onde muda 4 de 1204
+  imagens do jogo 1 (teste interrompido ali). A velocidade no console não foi medida. A causa é o `-Ofast` do core, que
+  deixa o compilador reordenar as contas em ponto flutuante, e o perfil muda essa ordem: sem ele
+  (`-O3 -ffp-contract=off`), o perfil atual e o novo dão as mesmas 692 imagens, incluindo as quatro que mudavam. A conta
+  exata também difere do core de hoje (252 dessas 692 imagens; tamanho da diferença não medido).
 - **Vale procurar em outros emuladores:** no aarch64, uma instrução `brk` perto de um laço quente. Corrigir só o laço, sem
   desligar a proteção do core.
 
