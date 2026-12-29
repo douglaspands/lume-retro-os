@@ -454,7 +454,13 @@ wait_game() {
 
 ### the jobs
 do_look() {
-	local seen=
+	local seen= said=
+	# once each time it changes: nobody may take a test for a card (or miss that the slot is off)
+	{ read -r said < "$S2_WORK/test"; } 2>/dev/null
+	if [ "$S2_TEST" != "$said" ]; then
+		echo "$S2_TEST" > "$S2_WORK/test"
+		ev FAIL "test switch: ${S2_TEST:-off}"
+	fi
 	slot_now
 	{ read -r seen < "$S2_WORK/seen"; } 2>/dev/null
 	case $SLOT in
