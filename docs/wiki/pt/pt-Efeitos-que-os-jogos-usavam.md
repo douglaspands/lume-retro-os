@@ -30,7 +30,7 @@ O que um efeito não resolve: no NES, um objeto que troca de desenho enquanto pi
 
 ## Desligar um efeito
 
-1. Com o jogo aberto, aperte **Fn + B** (menu do RetroArch).
+1. Ligue **Configurações → Games → Menu completo**, abra o jogo e aperte **Fn + B** (menu do RetroArch).
 2. No Menu rápido, abra **Opções do núcleo** (Core Options).
 3. Mude a opção da tabela.
 

@@ -45,7 +45,7 @@ Fn is the system button, like the center button of a modern controller. It has t
 | Fn + ◀ / ▶ | in a game | previous / next slot |
 | Fn + Y | in a game | takes a picture of the game screen (see [Photos](en-Photos)) |
 | Fn + X | in a game | shows or hides the status bar |
-| Fn + B | in a game | opens and closes the RetroArch menu |
+| Fn + B | in a game | opens and closes the RetroArch menu, with **Settings → Games → Full menu** on |
 
 The other Fn + button combinations are free and do nothing. In a Port or a LÖVE game, only Fn + Start works.
 

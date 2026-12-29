@@ -15,7 +15,8 @@ PERSONA_DB = GAMES / "usr/share/lume/ports/control/gamecontrollerdb.txt"
 def _run(tmp_path, *args, bios=(), persona=False):
     fake = tmp_path / "yabasanshiro"
     fake.write_text('#!/bin/sh\necho "args $*"\necho "home $HOME"\necho "cache $XDG_CACHE_HOME"\n'
-                    'echo "egl $SDL_VIDEO_EGL_DRIVER $SDL_VIDEO_GL_DRIVER"\n')
+                    'echo "egl $SDL_VIDEO_EGL_DRIVER $SDL_VIDEO_GL_DRIVER"\n'
+                    'echo "atomic $SDL_KMSDRM_ATOMIC"\n')
     fake.chmod(0o755)
     (tmp_path / "bios").mkdir(exist_ok=True)
     for name in bios:
@@ -47,6 +48,8 @@ def test_opens_the_disc_with_the_saves_on_the_card(tmp_path):
     # the caches are not taken to the card with HOME
     assert out["cache"] == str(tmp_path / "home/.cache")
     assert out["egl"] == "libEGL.so.1 libGLESv2.so.2"
+    # the GPU does not wait for the screen between two pictures (2026-12-28)
+    assert out["atomic"] == "0"
     # a name without its folder
     assert _run(tmp_path, disc.name)[1]["args"] == f"-r 3 -i {disc}"
 

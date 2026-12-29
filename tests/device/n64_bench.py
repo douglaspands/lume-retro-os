@@ -50,6 +50,12 @@ def parse(text: str) -> dict:
             out["frames"], out["wall"] = int(part[2]) - int(part[1]), float(part[4])
         elif line.startswith("THREAD"):
             out["threads"][int(part[1])] = (int(part[2]), " ".join(part[3:]))
+        elif line.startswith("SCREEN"):
+            out["screen"] = int(part[1]), float(part[2]), int(part[3])
+        elif line.startswith("PACE"):
+            out["pace"] = [int(n) for n in part[1:5]]
+        elif line.startswith("SHORT"):
+            out["short"] = int(part[1])
         elif line.startswith("COUNT"):
             out["counters"][part[1]] = float(part[2])
     if not out.get("frames"):
@@ -77,13 +83,18 @@ class Bench(Check):
                 f"cp -a /storage/$d/{SYSTEM} {ASIDE}/$d ; done ; sync")
 
     def back(self) -> None:
+        """The saves of the games as they were; what the run left goes to KEPT (the user may have saved)."""
         when = stamp()
         self.sh(f"for d in saves states ; do [ ! -d {ASIDE}/$d ] || {{ mkdir -p {KEPT}/{when}/$d && "
                 f"{{ [ ! -d /storage/$d/{SYSTEM} ] || mv /storage/$d/{SYSTEM} {KEPT}/{when}/$d/ ; }} && "
                 f"mv {ASIDE}/$d /storage/$d/{SYSTEM} ; }} ; done ; rmdir {ASIDE} ; sync")
 
+    def unplace(self, placed: str) -> None:
+        """Takes away the state the bench placed, unless the user saved over it: then back() keeps it."""
+        self.sh(f"if cmp -s {shlex.quote(placed)} {WORK}/placed.state ; then rm -f {shlex.quote(placed)} ; fi")
+
     def state_path(self, position: int) -> str:
-        """The state of slot 0 of a game (the folder is put back by back())."""
+        """The state of slot 0 of a game (taken away by unplace())."""
         return f"/storage/states/{SYSTEM}/{Path(self.games(SYSTEM)[position - 1]).stem}.state"
 
     def umount(self) -> None:
@@ -129,8 +140,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--state", type=Path, help="start from this save state (one game only)")
     ap.add_argument("--load-frame", type=int, default=300, help="load --state at this frame")
     ap.add_argument("--profile", type=Path, help="sample the program counter and keep the answers here")
-    ap.add_argument("--event", help="sample on this raw event (0x17: L2 refill) and not on the time")
+    ap.add_argument("--event", help="sample on this raw event (0x17: L2 refill; -1: page faults) and not on the time")
     ap.add_argument("--counters", action="store_true")
+    ap.add_argument("--waits", action="store_true", help="say in which calls the emulation thread sleeps, the pictures shown and the sound failures")
     ap.add_argument("--recover", action="store_true",
                     help="only put back what a run cut short left: the game open, the core, the saves")
     ap.add_argument("--log", help="print the lines of the frontend log with this expression")
@@ -157,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"{args.console}: a game is open: nothing was done")
     if c.sh(f"[ -e {ASIDE} ] && echo yes || true").strip():
         raise SystemExit(f"{args.console}: {ASIDE} was left by another run: put the saves back first")
-    extra = (f"-l {args.load_frame} " if args.state else "") + ("-p 997 " if args.profile else "") + (f"-e {int(args.event, 0)} " if args.event else "") + ("-c" if args.counters else "")
+    extra = (f"-l {args.load_frame} " if args.state else "") + ("-p 997 " if args.profile else "") + (f"-e {int(args.event, 0)} " if args.event else "") + ("-c " if args.counters else "") + ("-w" if args.waits else "")
     placed = None
     c.aside()
     try:
@@ -169,7 +181,8 @@ def main(argv: list[str] | None = None) -> int:
                 c.send(Path(path).read_bytes(), f"{WORK}/{name}.so")
         if args.state:
             placed = c.state_path(int(args.games))
-            c.send(args.state.read_bytes(), shlex.quote(placed))
+            c.send(args.state.read_bytes(), f"{WORK}/placed.state")
+            c.sh(f"cp {WORK}/placed.state {shlex.quote(placed)}")
         for position in map(int, args.games.split(",")):
             for i, name in enumerate(runs, 1):
                 c.umount()
@@ -182,6 +195,18 @@ def main(argv: list[str] | None = None) -> int:
                       f"{s['all_ms']:.3f}, {s['fps']:.1f} fps, speed {s['speed']:.1f}%", flush=True)
                 if args.counters:
                     print("   " + ", ".join(f"{k} {v / r['frames'] / 1000:.1f}k" for k, v in r["counters"].items()))
+                if args.waits:
+                    if "screen" in r:
+                        n, longest, over = r["screen"]
+                        print(f"   screen: {n / r['wall']:.1f} changes/s, longest {longest:.0f} ms, {over} over 60 ms; "
+                              f"sound failures {r.get('short', '?')}")
+                    if "pace" in r:
+                        total = sum(r["pace"]) or 1
+                        print("   refreshes between pictures: " + ", ".join(
+                            f"{name}: {100 * n / total:.1f}%" for name, n in zip(("1", "2", "3", "4+"), r["pace"])))
+                    rows = [line.split(None, 3) for line in text.splitlines() if line.startswith("WAIT ")]
+                    for _, ms, times, where in sorted(rows, key=lambda x: -float(x[1])):
+                        print(f"   asleep {float(ms) / r['frames']:.2f} ms/frame, {int(times) / r['frames']:.2f} times: {where}")
                 if args.log:
                     for line in c.log.log_since_mark(f"grep -E '{re.sub('[^A-Za-z0-9_ .|:-]', '', args.log)}'")[:40]:
                         print("   " + line)
@@ -194,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
             c.close()
         c.umount()
         if placed:
-            c.sh(f"rm -f {shlex.quote(placed)}")
+            c.unplace(placed)
         c.back()
         c.lists_back()
         c.sh(f"rm -rf {WORK} ; lume-index ; sync")

@@ -6,7 +6,7 @@ estado e avisa quem pediu. "Suspeita" é o que ainda não foi medido. Nenhum nom
 
 | ID | Console | De quem | O que foi medido | Estado |
 |---|---|---|---|---|
-| G1 | R36S, GLES | Saturn, N64 | O driver desliga e religa à memória os blocos que ele mesmo guardou: 535 vezes por segundo no Saturn (85 ms por segundo só nas chamadas, fora as faltas de página depois), 225 no N64 (41 ms). Imitação da correção: Saturn 60,3 → 75,4% (duas rodadas por lado); N64 70,9 → 75,8%, 15% menos CPU por quadro | aprovada, patch escrito |
+| G1 | R36S, GLES | Saturn, N64 | O driver desliga e religa à memória os blocos que ele mesmo guardou: 535 vezes por segundo no Saturn (85 ms por segundo só nas chamadas, fora as faltas de página depois), 225 no N64 (41 ms). Imitação da correção: Saturn 60,3 → 75,4% (duas rodadas por lado); N64 70,9 → 75,8%, 15% menos CPU por quadro | **patch 0003 na série**. Com o driver compilado: Saturn 60 → 78% (cena pesada); N64 67 → 74%, e 88 a 90% somado ao 0036 do RetroArch; nenhum jogo pior. Faltam 30 min sem travar e a memória ao longo do tempo |
 | G2 | R36S, GLES | Saturn, N64 | Cada bloco recebe um nome no kernel mesmo sem depuração. Vale menos de 1 ponto no Saturn | vai junto com G1 |
 | G3 | R36S, GLES | Saturn, N64 | Código do driver: 25% da thread de vídeo do Saturn; 22,7% do N64, espalhado, sem um ponto quente. A biblioteca medida não tem nomes de funções | investigar |
 | G4 | R36S, GLES | Saturn, N64 | Envios à GPU: 320 por segundo no Saturn (40 ms), 255 no N64 (38 ms). Cada lote gera até dois (geometria e pintura), então são uns 3 lotes por quadro no N64; suspeita: a imagem do jogo, a passagem para a tela e um não identificado | investigar; talvez seja do emulador |
@@ -15,10 +15,12 @@ estado e avisa quem pediu. "Suspeita" é o que ainda não foi medido. Nenhum nom
 | G7 | R36S, Vulkan | PSP | `CmdDrawIndexed` vira sempre indireto, com trabalhos em série. O contorno (0004) rendeu 5,8 → 13,3 e 3,8 → 7,8 quadros/s: o defeito é caro, e outro programa em Vulkan paga por ele | não fazer no driver (leitura, 2.3): os índices só são finais no envio; o contorno 0004 resolve no PSP |
 | G8 | GA36, GLES 2 | PSP | `u_vbuf_get_minmax_index` lê os índices de memória sem cache (contorno 0005: 5,2 → 6,0 quadros/s) e `lima_job_add_bo` percorre a lista inteira por bloco (contorno 0006: 6,0 → 7,6, à custa de recargas de cor e profundidade que uma tabela por identificador evitaria) | medir em outro sistema antes |
 | G9 | GA36, GLES 2 | P-89 | Um shader de GBA a 26,7 quadros por segundo, 60 na imagem de fábrica; suspeita no compilador `ppir` | investigar por último |
-| G10 | R36S, GLES | N64 | Espera pela tela na cena pesada: 75,4 e 75,9% com vsync, 90,4% sem (uma rodada, com o G1 imitado) | **não é do driver:** vai para o RetroArch, com a coordenadora |
+| G10 | R36S, GLES | N64 | Espera pela tela na cena pesada: 75,4 e 75,9% com vsync, 90,4% sem (uma rodada, com o G1 imitado) | **não é do driver:** patch 0036 do RetroArch. No SDL o mesmo caso é o G17 |
 | G11 | R36S, Vulkan | P-140 | O desenho do N64 por compute (parallel-RDP) não roda no PanVK da Mali-G31 | recusado antes; fora desta change, a não ser que G5 a G7 mudem isso |
-| G12 | R36S, Vulkan | PSP | `gpu_queue_submit` manda os blocos do command buffer inteiro em cada lote, dois envios por lote (o próprio Mesa tem um FIXME). O contorno (0008) rendeu 8,1 → 10,5 quadros/s num jogo e baixou a thread de desenho de 97 para 44% de um núcleo | patch pequeno, dá para imitar antes. O PSP já o contorna (0008): só vale se outro programa em Vulkan da imagem ganhar |
-| G13 | R36S, GLES | Saturn | Textura que a CPU atualiza em pedaços continua comprimida (AFBC): cada atualização vira uma cópia numa área temporária e um desenho da GPU ("AFBC write staging blit", 2,5 por imagem na cena pesada). A volta para o formato linear só conta reescrita da textura inteira | contado com `PAN_MESA_DEBUG=perf`; ganho máximo a medir com `noafbc`, sem patch até lá |
+| G12 | R36S, Vulkan | PSP | `gpu_queue_submit` manda os blocos do command buffer inteiro em cada lote, dois envios por lote (o próprio Mesa tem um FIXME). O contorno (0008) rendeu 8,1 → 10,5 quadros/s num jogo e baixou a thread de desenho de 97 para 44% de um núcleo | patch pequeno, dá para imitar antes. O PSP já o contorna (0008): só vale se outro programa em Vulkan da imagem ganhar. O usuário aprovou o patch; imitação antes |
+| G13 | R36S, GLES | Saturn | Textura que a CPU atualiza em pedaços continua comprimida (AFBC): cada atualização vira uma cópia numa área temporária e um desenho da GPU ("AFBC write staging blit", 2,5 por imagem na cena pesada). A volta para o formato linear só conta reescrita da textura inteira | contado com `PAN_MESA_DEBUG=perf`; **fim da lista:** sem compressão nenhuma a cena pesada caiu de 76,4 para 73,0% (uma rodada por lado) |
+| G17 | R36S, GLES | Saturn, ports | O SDL segura a GPU (`eglWaitSync`) até a troca de tela. Num jogo no limite da GPU: 86,2 e 85,9% com a espera, 100,4 e 100,4% sem. Na cena limitada pela CPU, +1,3 ponto | **não é do driver:** o Saturn usa `SDL_KMSDRM_ATOMIC=0`. Comparar um port pesado |
+| G18 | R36S, GLES | Saturn | Nesse mesmo jogo, a GPU passa 78 a 85% do tempo na geometria e só 15 a 17% pintando; nos outros quatro a geometria fica entre 5 e 28% | só medir: vértices, índices, passes sem desenho; sem patch até lá |
 
 ## Lima (GA36): o que o código mostra
 
@@ -36,7 +38,7 @@ vêm da leitura do Mesa 26.3.1 e **ainda não foram medidos**; a medida diz quai
 | L7 | segurança | A memória guardada para reuso não tem teto, e fica ligada ao programa: o kernel não pode retomá-la. Só sai depois de 6 s parada | `lima_bo_cache_put` |
 | L8 | segurança | Se o envio à GPU falha, o driver escreve uma linha e segue: a imagem se perde e nem o jogo nem o log do Lume ficam sabendo | `lima_job.c` |
 | L9 | segurança | Não se sabe como o GA36 se recupera de uma GPU travada no meio do jogo | kernel, módulo `lima` |
-| L10 | memória | O RetroArch usa 62 a 63 MB de memória de GPU em sistemas 2D (o launcher usa menos de 5). Descobrir o que são: suspeita de blocos em uso, não guardados | medido no `fdinfo` em dois sistemas; a causa não foi vista |
+| L10 | memória | O RetroArch usa 62 a 63 MB de memória de GPU em sistemas 2D (o launcher usa menos de 5). Descobrir o que são: suspeita de blocos em uso, não guardados | medido no `fdinfo` em dois sistemas; **resolvido fora do driver:** eram as imagens do menu Ozone, 51 dos 63 MB. O menu passou a ser o rgui (11 a 12 MB) |
 
 ## Outros cores e ports
 

@@ -42,7 +42,9 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0032-kms-wait-for-the-screen.patch",
            "0033-lume-turbo-on-x-and-y.patch",
            "0034-lume-border-on-the-black-bars.patch",
-           "0035-lume-fps-counts-new-pictures.patch"]
+           "0035-lume-fps-counts-new-pictures.patch",
+           "0036-lume-a-late-game-does-not-wait-for-the-screen.patch",
+           "0037-lume-rgui-title-as-written.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
@@ -138,7 +140,8 @@ TOUCHED = ["menu/cbs/menu_cbs_ok.c", "intl/msg_hash_us.h", "intl/msg_hash_pt_br.
            "audio/drivers/alsathread.c", "audio/audio_driver.h", "menu/menu_displaylist.c",
            "gfx/drivers/gl2.c", "gfx/drivers_context/drm_ctx.c",
            "network/netplay/netplay_frontend.c", "network/netplay/netplay_private.h",
-           "save.c", "input/input_driver.c", "gfx/video_driver.c"]
+           "save.c", "input/input_driver.c", "gfx/video_driver.c",
+           "menu/drivers/rgui.c"]
 
 
 def test_frame_dmabuf_patch_is_off_unless_asked_and_touches_only_the_frame_path():
@@ -605,3 +608,55 @@ def test_the_fps_on_the_screen_counts_new_pictures():
     assert re.findall(r"^\+\+\+ b/(\S+)", text, re.M) == ["gfx/video_driver.c"]
     assert "+   if (data)\n+      new_pictures++;" in text
     assert "+         last_fps     = TIME_TO_FPS(curr_time, new_time, new_pictures);" in text
+
+
+LATE = r"""
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+typedef int64_t retro_time_t;
+typedef struct { struct { float video_refresh_rate, audio_max_timing_skew; } floats; } settings_t;
+static settings_t conf = {{59.021554f, 0.05f}};
+static settings_t *config_get_ptr(void) { return &conf; }
+%s
+static int late(int frames, double step, double fps)
+{
+   static double now = 1000000.0;
+   int i, n = 0;
+   for (i = 0; i < frames; i++) { now += step; n += lume_video_is_late((retro_time_t)now, true, fps); }
+   return n;
+}
+int main(void)
+{
+   printf("%%d ", late(600, 1e6 / 59.021554, 60.0));    /* paced by the screen */
+   printf("%%d ", late(100, 1e6 / 45.0, 60.0));         /* 75%% of the speed */
+   printf("%%d ", late(600, 1e6 / 60.0, 60.0));         /* a little faster than the screen */
+   conf.floats.video_refresh_rate = 55.687557f;
+   printf("%%d ", late(600, 1e6 / 60.0, 60.0));         /* a slower screen does not make it late */
+   printf("%%d ", late(100, 1e6 / 55.687557, 60.0));    /* held by that screen */
+   printf("%%d\n", lume_video_is_late(0, false, 60.0)); /* menu, pause, fast forward */
+   return 0;
+}
+"""
+
+
+def test_a_late_game_does_not_wait_for_the_screen(tmp_path):
+    # 0036: the clock of the patch, run with the rates of both screens
+    text = (APORT / "0036-lume-a-late-game-does-not-wait-for-the-screen.patch").read_text()
+    assert re.findall(r"^\+\+\+ b/(\S+)", text, re.M) == ["gfx/video_driver.c", "gfx/drivers_context/drm_ctx.c"]
+    added = [ln[1:] for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    start = next(i for i, ln in enumerate(added) if ln.startswith("static bool lume_video_is_late"))
+    code = "\n".join(added[start:added.index("}", start) + 1])
+    (tmp_path / "t.c").write_text(LATE % code)
+    subprocess.run(["cc", "-Wall", "-Werror", "-o", str(tmp_path / "t"), str(tmp_path / "t.c"), "-lm"], check=True)
+    out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout.split()
+    on_time, slow, recovering, own_rate, held, off = map(int, out)
+    assert on_time == 0
+    assert slow >= 97            # late from the second or third frame on
+    assert recovering < 150      # pays the two frames of debt and waits again
+    assert own_rate == 0
+    assert held > 80
+    assert off == 0
+    # a frame that repeats the picture is left out only when the screen has the last one
+    assert "if (lume_video_late && !data && !lume_video_dropped && skipped < 3)" in text

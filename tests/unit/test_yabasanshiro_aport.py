@@ -15,7 +15,7 @@ from lume_tool.targets import get_target
 APORT = REPO_ROOT / "aports/yabasanshiro-standalone"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "381d4ad9e7118c928231513413318fe18fae138b"
-OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP, ATLAS, SMOOTH = PATCHES = [
+OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP, ATLAS, SMOOTH, READS = PATCHES = [
     "0001-build-offline-with-system-libraries.patch",
     "0002-leave-retroachievements-out.patch",
     "0003-musl-mesa-and-help.patch",
@@ -28,6 +28,7 @@ OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP, ATLAS, SMOOT
     "0010-lume-dsp-program-decoded-once.patch",
     "0011-lume-textures-from-common-memory.patch",
     "0012-lume-smooth-picture.patch",
+    "0013-lume-work-ram-read-without-a-call.patch",
 ]
 
 
@@ -221,3 +222,20 @@ def test_the_picture_is_smoothed_only_on_the_way_to_the_screen():
     added = "\n".join(_lines(SMOOTH, "+"))
     assert "_Ygl->aamode == AA_BILNEAR_FILTER && targetFbo == _Ygl->default_fbo" in added
     assert 'yinit.video_filter_type = pre.getInt("filter", 3);' in added
+
+
+def test_the_work_ram_is_read_without_a_call_and_the_rest_goes_back_to_it():
+    added = "\n".join(_lines(READS, "+"))
+    code = {n: int(v, 16) for n, v in re.findall(r"^#define (\w+)\s+(0x[0-9A-F]{8})u", added, re.M)}
+    # ldr x10, [x19, #104 / #112 / #120]: the three functions the recompiled code calls
+    for n, name in enumerate(("CALL_BYTE", "CALL_WORD", "CALL_LONG")):
+        assert code[name] == 0xF9400000 | (104 + 8 * n) // 8 << 10 | 19 << 5 | 10, name
+    assert code["BLR_X10"] == 0xD63F0000 | 10 << 5
+    # a read of w0 = [x27 + w0] in one, two and four bytes
+    for n, name in enumerate(("LDRB", "LDRH", "LDR")):
+        assert code[name] == n << 30 | 0x38604800 | 27 << 5, name
+    # every read that is replaced can be put back
+    for size, call in (("LDR", "CALL_LONG"), ("LDRH", "CALL_WORD"), ("LDRB", "CALL_BYTE")):
+        assert re.search(rf"at\[0\] == {size} .*\n?.*\n?.*put\(at(?: - 1)?, {call}, BLR_X10\)", added), size
+    assert 'getenv("LUME_FASTMEM")' in added
+    assert added.count("FastmemWram(0x") == 2 and added.count("      FastmemWramFree(") == 2

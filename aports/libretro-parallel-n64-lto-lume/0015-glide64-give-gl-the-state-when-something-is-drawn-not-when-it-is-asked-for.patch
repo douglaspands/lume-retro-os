@@ -1,0 +1,948 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 23:29:44 -0300
+Subject: [PATCH] glide64: give GL the state when something is drawn, not when
+ it is asked for
+
+Every change of state drew the triangles batched so far. Glide64 sets the same
+state several times over before it draws, and often puts it back as it was, so
+up to two thirds of the draw calls of a game changed nothing at all.
+
+The gr* calls now note the state wanted. The next triangle compares it with
+what GL has, only in what the bound program reads (a texture unit or a uniform
+it does not have is no change), and draws the batch first if it differs. A clear
+and the end of a frame apply what they depend on.
+
+This also draws the triangles before a depth image with their own depth test:
+they were drawn after it was already changed.
+
+Origin: written for Lume.
+How to check after an upgrade: the hashes of every picture Glide64 draws with
+llvmpipe, 3000 frames of ten games with parallel-n64-glide64-shared-shader off,
+are the same with and without this patch, on armv7 and on aarch64. With the
+shared shader on, the frame in which an effect is first seen may differ by one
+colour level: its own program takes over from the shared one a draw later.
+---
+ .../src/Glitch64/geometry.c                   | 168 ++++++++-----
+ .../src/Glitch64/glitch64_combiner.c          | 237 ++++++++++++------
+ .../src/Glitch64/glitch64_textures.c          | 152 +++++------
+ .../src/Glitch64/glitchmain.c                 |  42 +++-
+ .../src/Glitch64/glitchmain.h                 |  14 ++
+ 5 files changed, 390 insertions(+), 223 deletions(-)
+
+diff --git a/mupen64plus-video-glide64/src/Glitch64/geometry.c b/mupen64plus-video-glide64/src/Glitch64/geometry.c
+index 0f29c3e..08db139 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/geometry.c
++++ b/mupen64plus-video-glide64/src/Glitch64/geometry.c
+@@ -240,42 +240,112 @@ void vbo_disable(void)
+    glitch64_tex_forget();
+ }
+ 
+-/* What GL holds, so a call that changes nothing keeps the batch going.
+- * Glitch64's own draws (the LFB and depth image writes) set GL behind
+- * these and put it back as it was; a new context starts them over
+- * (init_geometry). */
+-static int32_t cull_set = -1;
+-static GLenum depth_func_set = GL_LESS;
+-static int depth_mask_set = -1;
+-static int32_t depth_bias_set = -1;
++/* What the next triangles are drawn with (want), and what GL holds (set): the
++ * calls below only note the first, and a change that is changed back before
++ * anything is drawn costs nothing. Glitch64's own draws (the LFB and depth
++ * image writes) set GL behind these and put it back as it was; a new context
++ * starts them over (init_geometry). */
++typedef struct
++{
++   int32_t cull;
++   uint32_t depth_func;
++   int32_t depth_mask;
++   int32_t depth_bias;
++} raster_state;
++
++static const raster_state raster_default = { -1, GL_LESS, -1, -1 };
++static raster_state want = { -1, GL_LESS, -1, -1 };
++static raster_state set  = { -1, GL_LESS, -1, -1 };
+ static int32_t depth_mode_set = -1;
++bool glitch64_state_dirty = true;
++
++extern float polygonOffsetFactor;
++extern float polygonOffsetUnits;
+ 
+ void glitch64_depth_forget(void)
+ {
+    depth_mode_set = -1;
+ }
+ 
+-void grCullMode( int32_t mode )
++static void raster_apply(void)
++{
++   if (want.cull != set.cull)
++   {
++      switch (want.cull)
++      {
++         case GR_CULL_DISABLE:
++            glDisable(GL_CULL_FACE);
++            break;
++         case GR_CULL_NEGATIVE:
++            glCullFace(GL_FRONT);
++            glEnable(GL_CULL_FACE);
++            break;
++         case GR_CULL_POSITIVE:
++            glCullFace(GL_BACK);
++            glEnable(GL_CULL_FACE);
++            break;
++      }
++   }
++   if (want.depth_func != set.depth_func)
++      glDepthFunc(want.depth_func);
++   if (want.depth_mask != set.depth_mask)
++      glDepthMask(want.depth_mask);
++   if (want.depth_bias != set.depth_bias)
++   {
++      if (want.depth_bias)
++      {
++         glPolygonOffset(polygonOffsetFactor, (float)want.depth_bias * settings.depth_bias * 0.01f);
++         glEnable(GL_POLYGON_OFFSET_FILL);
++      }
++      else
++      {
++         glPolygonOffset(0,0);
++         glDisable(GL_POLYGON_OFFSET_FILL);
++      }
++   }
++   set = want;
++}
++
++/* all but the program and the textures, for what is not a triangle: a clear,
++ * the end of the frame */
++void glitch64_raster_sync(void)
+ {
+-   GLITCH64_VK(vk_grCullMode(mode));
+-   if (mode == cull_set)
+-      return;
+-   cull_set = mode;
+    glitch64_flush();
+-   switch(mode)
++   raster_apply();
++   if (glitch64_blend_differs())
++      glitch64_blend_apply();
++   if (glitch64_scissor_differs())
++      glitch64_scissor_apply();
++}
++
++/* the state wanted, to GL; the batch is drawn before the first change */
++static void state_apply(void)
++{
++   unsigned units;
++
++   if (need_to_compile || glitch64_program_differs())
+    {
+-      case GR_CULL_DISABLE:
+-         glDisable(GL_CULL_FACE);
+-         break;
+-      case GR_CULL_NEGATIVE:
+-         glCullFace(GL_FRONT);
+-         glEnable(GL_CULL_FACE);
+-         break;
+-      case GR_CULL_POSITIVE:
+-         glCullFace(GL_BACK);
+-         glEnable(GL_CULL_FACE);
+-         break;
++      glitch64_flush();
++      compile_shader();
++   }
++   units = glitch64_textures_read();
++   if (glitch64_tex_differ(units))
++   {
++      glitch64_flush();
++      glitch64_tex_apply(units);
+    }
++   if (memcmp(&want, &set, sizeof(want)) || glitch64_blend_differs() || glitch64_scissor_differs())
++      glitch64_raster_sync();
++   glitch64_state_dirty = false;
++}
++
++void grCullMode( int32_t mode )
++{
++   GLITCH64_VK(vk_grCullMode(mode));
++   if (want.cull == mode)
++      return;
++   want.cull = mode;
++   glitch64_state_dirty = true;
+ }
+ 
+ // Depth buffer
+@@ -283,11 +353,10 @@ void grCullMode( int32_t mode )
+ void grDepthBufferFunction(uint32_t func)
+ {
+    GLITCH64_VK(vk_grDepthBufferFunction(func));
+-   if (func == depth_func_set)
++   if (want.depth_func == func)
+       return;
+-   glitch64_flush();
+-   depth_func_set = func;
+-   glDepthFunc(func);
++   want.depth_func = func;
++   glitch64_state_dirty = true;
+ }
+ 
+ void grDepthBufferMode(int32_t mode)
+@@ -306,43 +375,28 @@ void grDepthBufferMode(int32_t mode)
+ void grDepthMask(bool mask)
+ {
+    GLITCH64_VK(vk_grDepthMask(mask));
+-   if ((int)mask == depth_mask_set)
++   if (want.depth_mask == mask)
+       return;
+-   glitch64_flush();
+-   depth_mask_set = mask;
+-   glDepthMask(mask);
++   want.depth_mask = mask;
++   glitch64_state_dirty = true;
+ }
+ 
+-extern float polygonOffsetFactor;
+-extern float polygonOffsetUnits;
+-
+ void grDepthBiasLevel( int32_t level )
+ {
+    GLITCH64_VK(vk_grDepthBiasLevel(level));
+-   if (level == depth_bias_set)
++   if (want.depth_bias == level)
+       return;
+-   depth_bias_set = level;
+-   glitch64_flush();
+-   if (level)
+-   {
+-      glPolygonOffset(polygonOffsetFactor, (float)level * settings.depth_bias * 0.01f);
+-      glEnable(GL_POLYGON_OFFSET_FILL);
+-   }
+-   else
+-   {
+-      glPolygonOffset(0,0);
+-      glDisable(GL_POLYGON_OFFSET_FILL);
+-   }
++   want.depth_bias = level;
++   glitch64_state_dirty = true;
+ }
+ 
+ void grDrawVertexArrayContiguous(uint32_t mode, uint32_t count, void *pointers)
+ {
+    GLITCH64_VK(vk_grDrawVertexArrayContiguous(mode, count, pointers));
+-   if(need_to_compile)
+-   {
+-      glitch64_flush();
+-      compile_shader();
+-   }
++   if (count < 3)
++      return;
++   if (glitch64_state_dirty || need_to_compile)
++      state_apply();
+ 
+    vbo_enable();
+    vbo_append(mode, count, pointers);
+@@ -351,11 +405,9 @@ void grDrawVertexArrayContiguous(uint32_t mode, uint32_t count, void *pointers)
+ void init_geometry()
+ {
+    /* GL's own defaults */
+-   cull_set = -1;
++   want = set = raster_default;
+    depth_mode_set = -1;
+-   depth_func_set = GL_LESS;
+-   depth_mask_set = -1;
+-   depth_bias_set = -1;
++   glitch64_state_dirty = true;
+    vbo_init();
+ }
+ 
+diff --git a/mupen64plus-video-glide64/src/Glitch64/glitch64_combiner.c b/mupen64plus-video-glide64/src/Glitch64/glitch64_combiner.c
+index e7f3f8b..ab52e56 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/glitch64_combiner.c
++++ b/mupen64plus-video-glide64/src/Glitch64/glitch64_combiner.c
+@@ -81,12 +81,12 @@ typedef struct _shader_program_key
+    /* its program still linking (1), or left for the next session (2):
+     * the shared program draws for it until then */
+    int pending;
+-   /* the uniforms the program has (send_uniform), once all were sent */
++   /* the uniforms the program has (uniforms), once all were sent */
+    int sent_all;
+    float sent[48];
+ } shader_program_key;
+ 
+-static int alpha_ref, alpha_func;
++static int alpha_ref;
+ bool alpha_test = 0;
+ 
+ static shader_program_key *shader_programs = NULL;
+@@ -117,7 +117,9 @@ static float n64_values[4][4];
+ static float n64_key_values[2][3];
+ /* K0 to K3, for a second texel converted from the first */
+ static float n64_convert[4];
+-/* the fog colour the uniforms have */
++/* the fog and blend colours, as the constants came */
++static float n64_fog[4];
++static float n64_blend[3];
+ static uint32_t n64_fog_rgba;
+ static uint32_t n64_blend_rgba;
+ /* dFdx and dFdy, for LOD_FRACTION per pixel */
+@@ -132,7 +134,7 @@ static GLuint vertex_shader_object;
+ GLuint program_object_default;
+ 
+ static void init_depth_shader(void);
+-static void n64_upload(shader_program_key *prog);
++static bool uniforms(shader_program_key *prog, bool send);
+ 
+ #if defined(HAVE_OPENGLES) // Desktop GL fix
+ #define GLSL_VERSION "100"
+@@ -1010,16 +1012,20 @@ void init_combiner(void)
+ 
+    need_to_compile = 1;
+    dither_enabled = 0;
++   glitch64_blend_forget();
+ 
+    combiner_cache_load();
+ }
+ 
+-/* @n floats to a uniform of the bound program, unless it has them: GL keeps
+- * the uniforms with each program. @at is their place in prog->sent. */
+-static void send_uniform(shader_program_key *prog, unsigned at, unsigned n, int location, const float *v)
++/* Has the program other than @n floats at @location? They are sent if @send
++ * (to the bound program). GL keeps the uniforms with each program, and @at is
++ * their place in prog->sent. */
++static bool uniform(shader_program_key *prog, unsigned at, unsigned n, int location, const float *v, bool send)
+ {
+    if (location < 0 || (prog->sent_all && !memcmp(&prog->sent[at], v, n * sizeof(float))))
+-      return;
++      return false;
++   if (!send)
++      return true;
+    memcpy(&prog->sent[at], v, n * sizeof(float));
+    switch (n)
+    {
+@@ -1033,45 +1039,63 @@ static void send_uniform(shader_program_key *prog, unsigned at, unsigned n, int
+          glUniform4fv(location, 1, v);
+          break;
+    }
++   return true;
+ }
+ 
+-static void n64_upload(shader_program_key *prog)
+-{
+-   const float fog[4] = { g_gdp.fog_color.r / 255.0f, g_gdp.fog_color.g / 255.0f,
+-         g_gdp.fog_color.b / 255.0f, g_gdp.fog_color.a / 255.0f };
+-   const float blend[3] = { g_gdp.blend_color.r / 255.0f, g_gdp.blend_color.g / 255.0f,
+-         g_gdp.blend_color.b / 255.0f };
+-
+-   send_uniform(prog, 0,  4, prog->n64Prim_location, n64_values[0]);
+-   send_uniform(prog, 4,  4, prog->n64Env_location, n64_values[1]);
+-   send_uniform(prog, 8,  4, prog->n64Const_location, n64_values[2]);
+-   send_uniform(prog, 12, 4, prog->n64Level_location, n64_values[3]);
+-   send_uniform(prog, 16, 3, prog->n64KeyCenter_location, n64_key_values[0]);
+-   send_uniform(prog, 19, 3, prog->n64KeyScale_location, n64_key_values[1]);
+-   send_uniform(prog, 22, 4, prog->n64Convert_location, n64_convert);
+-   send_uniform(prog, 26, 3, prog->fogColor_location, fog);
+-   send_uniform(prog, 29, 1, prog->fogAlpha_location, &fog[3]);
+-   send_uniform(prog, 30, 3, prog->n64Blend_location, blend);
+-}
+-
+-static void update_uniforms(shader_program_key *prog)
++/* Is a uniform the program reads other than the next draw wants it? With
++ * @send all are made so. */
++static bool uniforms(shader_program_key *prog, bool send)
+ {
+    const float offset[3] = { (GLfloat)width / 2.f, (GLfloat)height / 2.f, 1.0f };
+-   const float sizes[4] = { (float)tex_width[0], (float)tex_height[0], (float)tex_width[1], (float)tex_height[1] };
+-   const float exact[4] = { (float)tex_exactWidth[0], (float)tex_exactHeight[0],
++   float sizes[4] = { (float)tex_width[0], (float)tex_height[0], (float)tex_width[1], (float)tex_height[1] };
++   float exact[4] = { (float)tex_exactWidth[0], (float)tex_exactHeight[0],
+          (float)tex_exactWidth[1], (float)tex_exactHeight[1] };
+    const float ref = alpha_test ? alpha_ref/255.0f : -1.0f;
++   const struct { unsigned at, n; int location; const float *v; } u[] = {
++      { 0,  4, prog->n64Prim_location,      n64_values[0] },
++      { 4,  4, prog->n64Env_location,       n64_values[1] },
++      { 8,  4, prog->n64Const_location,     n64_values[2] },
++      { 12, 4, prog->n64Level_location,     n64_values[3] },
++      { 16, 3, prog->n64KeyCenter_location, n64_key_values[0] },
++      { 19, 3, prog->n64KeyScale_location,  n64_key_values[1] },
++      { 22, 4, prog->n64Convert_location,   n64_convert },
++      { 26, 3, prog->fogColor_location,     n64_fog },
++      { 29, 1, prog->fogAlpha_location,     &n64_fog[3] },
++      { 30, 3, prog->n64Blend_location,     n64_blend },
++      { 33, 3, prog->vertexOffset_location, offset },
++      { 36, 4, prog->textureSizes_location, sizes },
++      { 40, 4, prog->exactSizes_location,   exact },
++      { 44, 1, prog->alphaRef_location,     &ref },
++   };
++   bool differ = false;
++   unsigned i;
++
++   if (prog->sent_all)
++   {
++      /* the size of a texture it does not read is no change (LOD_FRACTION
++       * reads the second one's without its texels) */
++      if (prog->texture0_location < 0)
++      {
++         memcpy(&sizes[0], &prog->sent[36], 2 * sizeof(float));
++         memcpy(&exact[0], &prog->sent[40], 2 * sizeof(float));
++      }
++      if (prog->texture1_location < 0 && prog->exactSizes_location < 0)
++         memcpy(&sizes[2], &prog->sent[38], 2 * sizeof(float));
++   }
++   for (i = 0; i < sizeof(u) / sizeof(u[0]) && (send || !differ); i++)
++      if (uniform(prog, u[i].at, u[i].n, u[i].location, u[i].v, send))
++         differ = true;
++   return differ;
++}
+ 
++static void update_uniforms(shader_program_key *prog)
++{
+    if (!prog->sent_all)
+    {
+       glUniform1i(prog->texture0_location, 0);
+       glUniform1i(prog->texture1_location, 1);
+    }
+-   send_uniform(prog, 33, 3, prog->vertexOffset_location, offset);
+-   send_uniform(prog, 36, 4, prog->textureSizes_location, sizes);
+-   send_uniform(prog, 40, 4, prog->exactSizes_location, exact);
+-   send_uniform(prog, 44, 1, prog->alphaRef_location, &ref);
+-   n64_upload(prog);
++   uniforms(prog, true);
+    prog->sent_all = 1;
+ }
+ 
+@@ -1079,6 +1103,18 @@ static void update_uniforms(shader_program_key *prog)
+ #define GL_COMPLETION_STATUS_KHR 0x91B1
+ #endif
+ 
++/* what the shared program was last told to be: the key, the dither and the
++ * three point filters */
++static uint32_t uber_is[GLITCH64_N64_KEY_WORDS + 3];
++
++static void uber_state(uint32_t *s)
++{
++   memcpy(s, n64_key, sizeof(n64_key));
++   s[GLITCH64_N64_KEY_WORDS]     = dither_enabled;
++   s[GLITCH64_N64_KEY_WORDS + 1] = three_point_filter[0];
++   s[GLITCH64_N64_KEY_WORDS + 2] = three_point_filter[1];
++}
++
+ /* the shared program, reading the combiner and the options as now */
+ static void use_uber_program(void)
+ {
+@@ -1090,6 +1126,7 @@ static void use_uber_program(void)
+    glitch64_n64_inputs(&n64, k);
+    for (i = 0; i < 16; i++)
+       ops[i] = k[i];
++   uber_state(uber_is);
+    current_shader = &uber_program;
+    glUseProgram(uber_program.program_object);
+    glUniform1iv(uber_program.n64Ops_location, 16, ops);
+@@ -1216,7 +1253,32 @@ void compile_shader(void)
+    }
+    finish_shader_program_setup(&shader);
+ 
+-   update_uniforms(&shader);
++   update_uniforms(current_shader);
++}
++
++/* does the next draw need another program, or other uniforms? */
++bool glitch64_program_differs(void)
++{
++   if (!current_shader)
++      return true;
++   if (current_shader == &uber_program)
++   {
++      uint32_t now[GLITCH64_N64_KEY_WORDS + 3];
++      uber_state(now);
++      if (memcmp(now, uber_is, sizeof(now)))
++         return true;
++   }
++   else if (!program_is(current_shader))
++      return true;
++   return uniforms(current_shader, false);
++}
++
++/* the units the bound program reads, a bit each */
++unsigned glitch64_textures_read(void)
++{
++   if (!current_shader)
++      return 3;
++   return (current_shader->texture0_location >= 0 ? 1u : 0u) | (current_shader->texture1_location >= 0 ? 2u : 0u);
+ }
+ 
+ void free_combiners(void)
+@@ -1373,11 +1435,10 @@ void grN64Combine(const glitch64_n64_combiner *c)
+    if (!n64_derivatives)
+       m.flags &= ~GLITCH64_N64_LOD;
+    glitch64_n64_key(&m, key);
+-   if (memcmp(key, n64_key, sizeof(key)))
++   if (memcmp(n64_key, key, sizeof(key)))
+    {
+-      glitch64_flush();
+       memcpy(n64_key, key, sizeof(key));
+-      need_to_compile = 1;
++      glitch64_state_dirty = true;
+    }
+ }
+ 
+@@ -1385,19 +1446,21 @@ void grN64Constants(const float prim[4], const float env[4], const float consts[
+       const float level[4], const float key_center[3], const float key_scale[3], const float convert[4])
+ {
+    GLITCH64_VK(vk_grN64Constants(prim, env, consts, level, key_center, key_scale, convert));
+-   if (!memcmp(n64_values[0], prim, sizeof(n64_values[0]))
+-         && !memcmp(n64_values[1], env, sizeof(n64_values[1]))
+-         && !memcmp(n64_values[2], consts, sizeof(n64_values[2]))
+-         && !memcmp(n64_values[3], level, sizeof(n64_values[3]))
+-         && !memcmp(n64_key_values[0], key_center, sizeof(n64_key_values[0]))
+-         && !memcmp(n64_key_values[1], key_scale, sizeof(n64_key_values[1]))
+-         && !memcmp(n64_convert, convert, sizeof(n64_convert))
+-         && n64_fog_rgba == g_gdp.fog_color.total
+-         && n64_blend_rgba == g_gdp.blend_color.total)
+-      return;
+-   glitch64_flush();
+-   n64_fog_rgba = g_gdp.fog_color.total;
+-   n64_blend_rgba = g_gdp.blend_color.total;
++   if (n64_fog_rgba != g_gdp.fog_color.total)
++   {
++      n64_fog_rgba = g_gdp.fog_color.total;
++      n64_fog[0] = g_gdp.fog_color.r / 255.0f;
++      n64_fog[1] = g_gdp.fog_color.g / 255.0f;
++      n64_fog[2] = g_gdp.fog_color.b / 255.0f;
++      n64_fog[3] = g_gdp.fog_color.a / 255.0f;
++   }
++   if (n64_blend_rgba != g_gdp.blend_color.total)
++   {
++      n64_blend_rgba = g_gdp.blend_color.total;
++      n64_blend[0] = g_gdp.blend_color.r / 255.0f;
++      n64_blend[1] = g_gdp.blend_color.g / 255.0f;
++      n64_blend[2] = g_gdp.blend_color.b / 255.0f;
++   }
+    memcpy(n64_values[0], prim, sizeof(n64_values[0]));
+    memcpy(n64_values[1], env, sizeof(n64_values[1]));
+    memcpy(n64_values[2], consts, sizeof(n64_values[2]));
+@@ -1405,57 +1468,67 @@ void grN64Constants(const float prim[4], const float env[4], const float consts[
+    memcpy(n64_key_values[0], key_center, sizeof(n64_key_values[0]));
+    memcpy(n64_key_values[1], key_scale, sizeof(n64_key_values[1]));
+    memcpy(n64_convert, convert, sizeof(n64_convert));
+-   if (!need_to_compile && current_shader)
+-      n64_upload(current_shader);
++   glitch64_state_dirty = true;
+ }
+ 
+-/* the alpha test's reference is a uniform: a change sends it up again
+- * (need_to_compile finds the program and updates its uniforms) */
++/* the alpha test's reference is a uniform (uniforms) */
+ void grAlphaTestReferenceValue(uint8_t value)
+ {
+    GLITCH64_VK(vk_grAlphaTestReferenceValue(value));
+-   if (alpha_ref != value)
+-   {
+-      glitch64_flush();
+-      alpha_ref = value;
+-      need_to_compile = 1;
+-   }
++   if (alpha_ref == value)
++      return;
++   alpha_ref = value;
++   glitch64_state_dirty = true;
+ }
+ 
+ void grAlphaTestFunction( int32_t function, uint8_t value, int set_alpha_ref)
+ {
+    GLITCH64_VK(vk_grAlphaTestFunction(function, value, set_alpha_ref));
+-   const bool test = (function == GR_CMP_ALWAYS) ? false : true;
+-   const int ref = (set_alpha_ref) ? value : alpha_ref;
+-   if (alpha_func == function && alpha_test == test && alpha_ref == ref)
++   if (alpha_test == (function != GR_CMP_ALWAYS) && (!set_alpha_ref || alpha_ref == value))
+       return;
+-   glitch64_flush();
+-   alpha_func = function;
+-   alpha_test = test;
+-   alpha_ref = ref;
+-   need_to_compile = 1;
++   alpha_test = function != GR_CMP_ALWAYS;
++   if (set_alpha_ref)
++      alpha_ref = value;
++   glitch64_state_dirty = true;
+ }
+ 
+ void grStippleMode( int32_t mode )
+ {
+    GLITCH64_VK(vk_grStippleMode(mode));
+-   const int dither = mode != GR_STIPPLE_DISABLE;
+-   if (dither == dither_enabled)
++   if (dither_enabled == (mode != GR_STIPPLE_DISABLE))
+       return;
+-   glitch64_flush();
+-   dither_enabled = dither;
+-   need_to_compile = 1;
++   dither_enabled = mode != GR_STIPPLE_DISABLE;
++   glitch64_state_dirty = true;
++}
++
++/* the blend wanted and the one GL has; none until the first */
++#define BLEND_NONE { ~0u, ~0u, ~0u, ~0u }
++static uint32_t blend_want[4] = BLEND_NONE;
++static uint32_t blend_set[4]  = BLEND_NONE;
++
++void glitch64_blend_forget(void)
++{
++   memset(blend_set, 0xFF, sizeof(blend_set));
++   glitch64_state_dirty = true;
++}
++
++bool glitch64_blend_differs(void)
++{
++   return memcmp(blend_want, blend_set, sizeof(blend_want)) != 0;
++}
++
++void glitch64_blend_apply(void)
++{
++   memcpy(blend_set, blend_want, sizeof(blend_set));
++   glEnable(GL_BLEND);
++   glBlendFuncSeparate(blend_set[0], blend_set[1], blend_set[2], blend_set[3]);
+ }
+ 
+ void grAlphaBlendFunction(uint32_t rgb_sf, uint32_t rgb_df, uint32_t alpha_sf, uint32_t alpha_df)
+ {
+    GLITCH64_VK(vk_grAlphaBlendFunction(rgb_sf, rgb_df, alpha_sf, alpha_df));
+-   static GLenum last[4];
+-   if (last[0] == rgb_sf && last[1] == rgb_df && last[2] == alpha_sf && last[3] == alpha_df
+-         && glIsEnabled(GL_BLEND))
++   if (blend_want[0] == rgb_sf && blend_want[1] == rgb_df && blend_want[2] == alpha_sf && blend_want[3] == alpha_df)
+       return;
+-   last[0] = rgb_sf; last[1] = rgb_df; last[2] = alpha_sf; last[3] = alpha_df;
+-   glitch64_flush();
+-   glEnable(GL_BLEND);
+-   glBlendFuncSeparate(rgb_sf, rgb_df, alpha_sf, alpha_df);
++   blend_want[0] = rgb_sf; blend_want[1] = rgb_df; blend_want[2] = alpha_sf; blend_want[3] = alpha_df;
++   glitch64_state_dirty = true;
+ }
+diff --git a/mupen64plus-video-glide64/src/Glitch64/glitch64_textures.c b/mupen64plus-video-glide64/src/Glitch64/glitch64_textures.c
+index 11d276c..6f26a12 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/glitch64_textures.c
++++ b/mupen64plus-video-glide64/src/Glitch64/glitch64_textures.c
+@@ -60,55 +60,86 @@ unsigned char *filter(unsigned char *source, int width, int height, int *width2,
+  * respecifies the slot's texture, nothing is made or deleted mid-game */
+ static GLuint tex_names[GLITCH64_TEX_SLOTS];
+ 
+-/* What GL holds, so that a texture set again as it is keeps the batch going:
+- * the slot bound to each unit, and the parameters each slot's texture has.
+- * Forgotten (glitch64_tex_forget) where something else binds a texture, and
+- * with each frame. */
+-#define TEX_NONE 0xFFFFFFFFu
+-static uint32_t tex_bound[2] = { TEX_NONE, TEX_NONE };
+-static uint32_t tex_last[2]  = { TEX_NONE, TEX_NONE };   /* not forgotten: GL may still have it */
+-static int      tex_params[GLITCH64_TEX_SLOTS][4];
++/* The slot each unit is to have (want) and has (bound), and the parameters each
++ * slot's texture has: the draw that needs them sets them (glitch64_tex_apply).
++ * Bound is forgotten (glitch64_tex_forget) where something else binds a
++ * texture, and with each frame. */
++#define TEX_NONE    0xFFFFFFFFu   /* no slot: GL's texture 0 */
++#define TEX_UNKNOWN 0xFFFFFFFEu
++#define TEX_AT(slot) ((slot) < GLITCH64_TEX_SLOTS ? (slot) : GLITCH64_TEX_SLOTS)
++static uint32_t tex_want[2]  = { TEX_NONE, TEX_NONE };
++static uint32_t tex_bound[2] = { TEX_UNKNOWN, TEX_UNKNOWN };
++static int      tex_params[GLITCH64_TEX_SLOTS + 1][4];
++/* the unit asked for last: where both have one texture, its parameters are
++ * the texture's */
++static unsigned tex_latest;
+ 
+ void glitch64_tex_forget(void)
+ {
+-   tex_bound[0] = tex_bound[1] = TEX_NONE;
++   tex_bound[0] = tex_bound[1] = TEX_UNKNOWN;
++   glitch64_state_dirty = true;
+ }
+ 
+-static bool tex_params_are(uint32_t slot, int minf, int magf, int s, int t)
++/* the unit whose parameters the texture of unit @i gets */
++static unsigned tex_params_of(unsigned i)
+ {
+-   const int *p;
++   return tex_want[0] == tex_want[1] ? tex_latest : i;
++}
+ 
+-   if (slot >= GLITCH64_TEX_SLOTS)
+-      return false;
+-   p = tex_params[slot];
+-   return p[0] == minf && p[1] == magf && p[2] == s && p[3] == t;
++static bool tex_params_differ(unsigned i)
++{
++   const int *p     = tex_params[TEX_AT(tex_want[i])];
++   const unsigned k = tex_params_of(i);
++   return p[0] != min_filter[k] || p[1] != mag_filter[k] || p[2] != wrap_s[k] || p[3] != wrap_t[k];
+ }
+ 
+-/* the wanted parameters of @index, to the texture bound to the active unit */
+-static void tex_params_set(uint32_t slot, unsigned index)
++/* is any of @units (a bit each) not as wanted? */
++bool glitch64_tex_differ(unsigned units)
+ {
+-   if (tex_params_are(slot, min_filter[index], mag_filter[index], wrap_s[index], wrap_t[index]))
+-      return;
+-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter[index]);
+-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag_filter[index]);
+-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_s[index]);
+-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_t[index]);
+-   /* the texture that got them may be the last one of this unit */
+-   if (slot == TEX_NONE && tex_last[index] < GLITCH64_TEX_SLOTS)
+-      tex_params[tex_last[index]][0] = 0;
+-   if (slot < GLITCH64_TEX_SLOTS)
++   unsigned i;
++   for (i = 0; i < 2; i++)
++      if ((units & (1u << i)) && (tex_bound[i] != tex_want[i] || tex_params_differ(i)))
++         return true;
++   return false;
++}
++
++/* the texture bound to the active unit @i gets its parameters */
++static void tex_params_apply(unsigned i)
++{
++   int *p           = tex_params[TEX_AT(tex_want[i])];
++   const unsigned k = tex_params_of(i);
++
++   if (p[0] != min_filter[k])
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, p[0] = min_filter[k]);
++   if (p[1] != mag_filter[k])
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, p[1] = mag_filter[k]);
++   if (p[2] != wrap_s[k])
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, p[2] = wrap_s[k]);
++   if (p[3] != wrap_t[k])
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, p[3] = wrap_t[k]);
++}
++
++void glitch64_tex_apply(unsigned units)
++{
++   unsigned i;
++   for (i = 0; i < 2; i++)
+    {
+-      tex_params[slot][0] = min_filter[index];
+-      tex_params[slot][1] = mag_filter[index];
+-      tex_params[slot][2] = wrap_s[index];
+-      tex_params[slot][3] = wrap_t[index];
++      if (!(units & (1u << i)) || (tex_bound[i] == tex_want[i] && !tex_params_differ(i)))
++         continue;
++      glActiveTexture(i ? GL_TEXTURE1 : GL_TEXTURE0);
++      if (tex_bound[i] != tex_want[i])
++      {
++         glBindTexture(GL_TEXTURE_2D, tex_want[i] < GLITCH64_TEX_SLOTS ? tex_names[tex_want[i]] : 0);
++         tex_bound[i] = tex_want[i];
++      }
++      tex_params_apply(i);
+    }
+ }
+ 
+ void init_textures(void)
+ {
+    glitch64_tex_forget();
+-   tex_last[0] = tex_last[1] = TEX_NONE;
++   tex_want[0] = tex_want[1] = TEX_NONE;
+    memset(tex_params, 0, sizeof(tex_params));
+    glGenTextures(GLITCH64_TEX_SLOTS, tex_names);
+ }
+@@ -326,16 +357,16 @@ void grTexSource( int32_t tmu,
+    int gltexfmt, glpixfmt, glpackfmt;
+    unsigned index = (tmu == GR_TMU1) ? 0 : 1;
+ 
+-   if (!do_download && slot < GLITCH64_TEX_SLOTS && tex_bound[index] == slot
+-         && tex_exactWidth[index] == (int)info->width && tex_exactHeight[index] == (int)info->height
+-         && tex_params_are(slot, min_filter[index], mag_filter[index], wrap_s[index], wrap_t[index]))
+-      return;
+-   glitch64_flush();
+-
+-   glActiveTexture((tmu == GR_TMU1) ? GL_TEXTURE0 : GL_TEXTURE1);
++   tex_want[index]      = slot;
++   tex_latest           = index;
++   glitch64_state_dirty = true;
+    if (!do_download)
+       goto grtexsource;
+ 
++   /* the batch may read what the slot had, or what the unit has */
++   glitch64_flush();
++   glActiveTexture(index ? GL_TEXTURE1 : GL_TEXTURE0);
++
+    width = info->width;
+    height = info->height;
+ 
+@@ -348,23 +379,15 @@ void grTexSource( int32_t tmu,
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, gltexfmt, width, height, 0, glpixfmt, glpackfmt, info->data);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
++   tex_bound[index] = slot;
++   tex_params_apply(index);
+ 
+ grtexsource:
+    /* the coordinates run to 256 along the longer side */
+    tex_width[index] = info->width >= info->height ? 256 : 256 * info->width / info->height;
+    tex_height[index] = info->height >= info->width ? 256 : 256 * info->height / info->width;
+-
+-   if (!do_download)
+-      glBindTexture(GL_TEXTURE_2D, slot < GLITCH64_TEX_SLOTS ? tex_names[slot] : 0);
+-   tex_bound[index] = tex_last[index] = slot;
+-   tex_params_set(slot, index);
+-   if (tex_exactWidth[index] != (int)info->width || tex_exactHeight[index] != (int)info->height)
+-   {
+-      tex_exactWidth[index] = info->width;
+-      tex_exactHeight[index] = info->height;
+-      /* the sizes are uniforms: update them for the next draw */
+-      need_to_compile = 1;
+-   }
++   tex_exactWidth[index] = info->width;
++   tex_exactHeight[index] = info->height;
+ }
+ 
+ 
+@@ -377,14 +400,7 @@ void grTexFilterClampMode(
+       )
+ {
+    GLITCH64_VK(vk_grTexFilterClampMode(tmu, s_clampmode, t_clampmode, minfilter_mode, magfilter_mode));
+-   unsigned active_texindex = GL_TEXTURE1;
+-   unsigned index = 1;
+-
+-   if (tmu == GR_TMU1)
+-   {
+-      index = 0;
+-      active_texindex = GL_TEXTURE0;
+-   }
++   const unsigned index = (tmu == GR_TMU1) ? 0 : 1;
+ 
+    {
+       const int minf = (minfilter_mode == GR_TEXTUREFILTER_POINT_SAMPLED) ? GL_NEAREST : GL_LINEAR;
+@@ -395,25 +411,13 @@ void grTexFilterClampMode(
+       const int three_point = (magfilter_mode == GR_TEXTUREFILTER_3POINT_LINEAR);
+ #endif
+ 
+-      if (wrap_s[index] == s_clampmode && wrap_t[index] == t_clampmode
+-            && min_filter[index] == minf && mag_filter[index] == magf
+-            && three_point_filter[index] == three_point
+-            && tex_params_are(tex_bound[index], minf, magf, s_clampmode, t_clampmode))
+-         return;
+-
+-      glitch64_flush();
+       wrap_s[index] = s_clampmode;
+       wrap_t[index] = t_clampmode;
+       min_filter[index] = minf;
+       mag_filter[index] = magf;
+       /* only the program knows of the three points */
+-      if (three_point_filter[index] != three_point)
+-      {
+-         three_point_filter[index] = three_point;
+-         need_to_compile = 1;
+-      }
++      three_point_filter[index] = three_point;
++      tex_latest = index;
++      glitch64_state_dirty = true;
+    }
+-
+-   glActiveTexture(active_texindex);
+-   tex_params_set(tex_bound[index], index);
+ }
+diff --git a/mupen64plus-video-glide64/src/Glitch64/glitchmain.c b/mupen64plus-video-glide64/src/Glitch64/glitchmain.c
+index 5b1d475..f892937 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/glitchmain.c
++++ b/mupen64plus-video-glide64/src/Glitch64/glitchmain.c
+@@ -125,6 +125,7 @@ uint32_t grSstWinOpen(void)
+    init_geometry();
+    init_combiner();
+    init_textures();
++   glitch64_scissor_forget();
+ 
+    return 1;
+ }
+@@ -363,6 +364,9 @@ void grDepthImageWrite(const void *words, uint32_t w, uint32_t h,
+    GLint func = GL_LESS, mask = 1;
+    float data[16];
+ 
++   /* the triangles before it, with the depth test they were given */
++   glitch64_flush();
++
+    /* Glide64 sets the depth test again only when the game changes it: what
+     * the triangles after this were drawn with is put back */
+    glGetIntegerv(GL_DEPTH_FUNC, &func);
+@@ -458,31 +462,51 @@ void grBufferSwap(void)
+       retro_return(true);
+       return;
+    }
+-   glitch64_flush();
++   glitch64_raster_sync();
+    /* the frontend draws between two frames: nothing is taken for set */
+    glitch64_tex_forget();
+    glitch64_depth_forget();
++   glitch64_blend_forget();
++   glitch64_scissor_forget();
+    need_to_compile = 1;
+    retro_return(true);
+ }
+ 
++/* the clip window wanted and the one GL has; none until the first */
++static uint32_t clip_want[4] = { ~0u, ~0u, ~0u, ~0u };
++static uint32_t clip_set[4]  = { ~0u, ~0u, ~0u, ~0u };
++
++void glitch64_scissor_forget(void)
++{
++   memset(clip_set, 0xFF, sizeof(clip_set));
++   glitch64_state_dirty = true;
++}
++
++bool glitch64_scissor_differs(void)
++{
++   return memcmp(clip_want, clip_set, sizeof(clip_want)) != 0;
++}
++
++void glitch64_scissor_apply(void)
++{
++   memcpy(clip_set, clip_want, sizeof(clip_set));
++   glScissor(clip_set[0], height - clip_set[3], clip_set[2] - clip_set[0], clip_set[3] - clip_set[1]);
++   glEnable(GL_SCISSOR_TEST);
++}
++
+ void grClipWindow(uint32_t minx, uint32_t miny, uint32_t maxx, uint32_t maxy)
+ {
+    GLITCH64_VK(vk_grClipWindow(minx, miny, maxx, maxy));
+-   static uint32_t last[4] = { ~0u, ~0u, ~0u, ~0u };
+-   if (minx == last[0] && miny == last[1] && maxx == last[2] && maxy == last[3]
+-         && glIsEnabled(GL_SCISSOR_TEST))
++   if (clip_want[0] == minx && clip_want[1] == miny && clip_want[2] == maxx && clip_want[3] == maxy)
+       return;
+-   last[0] = minx; last[1] = miny; last[2] = maxx; last[3] = maxy;
+-   glitch64_flush();
+-   glScissor(minx, height - maxy, maxx - minx, maxy - miny);
+-   glEnable(GL_SCISSOR_TEST);
++   clip_want[0] = minx; clip_want[1] = miny; clip_want[2] = maxx; clip_want[3] = maxy;
++   glitch64_state_dirty = true;
+ }
+ 
+ void grBufferClear(uint32_t color, uint32_t alpha, uint32_t depth)
+ {
+    GLITCH64_VK(vk_grBufferClear(color, alpha, depth));
+-   glitch64_flush();
++   glitch64_raster_sync();
+    glClearColor(((color >> 24) & 0xFF) / 255.0f,
+          ((color >> 16) & 0xFF) / 255.0f,
+          (color         & 0xFF) / 255.0f,
+diff --git a/mupen64plus-video-glide64/src/Glitch64/glitchmain.h b/mupen64plus-video-glide64/src/Glitch64/glitchmain.h
+index 4ca4c94..d2c32a2 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/glitchmain.h
++++ b/mupen64plus-video-glide64/src/Glitch64/glitchmain.h
+@@ -97,6 +97,20 @@ extern int culling_mode;
+ extern int need_to_compile;
+ void glitch64_tex_forget(void);
+ void glitch64_depth_forget(void);
++/* The state is asked for by the gr* calls and given to GL by the next draw
++ * (geometry.c), which draws the batch first if anything it reads changed. */
++extern bool glitch64_state_dirty;
++bool glitch64_program_differs(void);
++unsigned glitch64_textures_read(void);
++bool glitch64_blend_differs(void);
++void glitch64_blend_apply(void);
++void glitch64_blend_forget(void);
++bool glitch64_tex_differ(unsigned units);
++void glitch64_tex_apply(unsigned units);
++bool glitch64_scissor_differs(void);
++void glitch64_scissor_apply(void);
++void glitch64_scissor_forget(void);
++void glitch64_raster_sync(void);
+ extern int three_point_filter[2];
+ 
+ extern int bgra8888_support;

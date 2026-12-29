@@ -1,0 +1,236 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 23:29:44 -0300
+Subject: [PATCH] glide64: a triangle that needs no clipping goes straight to
+ the batch
+
+Each triangle was copied whole into the clipping buffers, 180 bytes a vertex,
+and from there into the batch, though most are inside the clip rectangle and the
+depth range. Such a triangle is now written into the batch from the vertices of
+the game. The others, lines, and the software depth buffer go the way they went.
+
+Origin: written for Lume.
+How to check after an upgrade: the hashes of every picture Glide64 draws with
+llvmpipe, 3000 frames of ten games with parallel-n64-glide64-shared-shader off,
+are the same with and without this patch, on armv7 and on aarch64. With the
+shared shader on, the frame in which an effect is first seen may differ by one
+colour level: its own program takes over from the shared one a draw later.
+---
+ .../src/Glide64/glide64_util.c                | 48 +++++++++++++++
+ .../src/Glitch64/geometry.c                   | 60 +++++++++----------
+ .../src/Glitch64/glide.h                      | 18 ++++++
+ 3 files changed, 96 insertions(+), 30 deletions(-)
+
+diff --git a/mupen64plus-video-glide64/src/Glide64/glide64_util.c b/mupen64plus-video-glide64/src/Glide64/glide64_util.c
+index 89b87e0..4c02bae 100644
+--- a/mupen64plus-video-glide64/src/Glide64/glide64_util.c
++++ b/mupen64plus-video-glide64/src/Glide64/glide64_util.c
+@@ -39,6 +39,7 @@
+ //****************************************************************
+ 
+ #include <math.h>
++#include "../Glitch64/glitch64_vk.h"
+ #include "Gfx_1.3.h"
+ #include "Util.h"
+ #include "Combine.h"
+@@ -1247,6 +1248,50 @@ static void draw_tri_uv_calculation(VERTEX **vtx, VERTEX *v)
+    v->uv_calculated = rdp.tex_ctr;
+ }
+ 
++/* Most triangles are inside the clip rectangle and the depth range: such a one
++ * goes to the batch as it is. False, and nothing done, for one that has to be
++ * clipped, or that do_triangle_stuff() does more with (nothing is clipped at
++ * the near plane: only G_OBJLT_TLUT asks if all of it is behind). */
++static bool draw_tri_inside(VERTEX **vtx)
++{
++   const bool prim_z = g_gdp.other_modes.z_source_sel == G_ZS_PRIM;
++   const float maxZ  = prim_z ? g_gdp.prim_color.z : gSP.viewport.vtrans[2] + gSP.viewport.vscale[2];
++   GrVertex *out;
++   int i;
++
++   if (glitch64_vulkan || (gfx_plugin_accuracy >= 3 && fb_depth_render_enabled))
++      return false;
++   for (i = 0; i < 3; i++)
++   {
++      const VERTEX *v = vtx[i];
++      const float z   = prim_z ? g_gdp.prim_color.z : v->sz;
++      if ((v->scr_off & 16) || v->sx > rdp.clip_max_x || v->sx < rdp.clip_min_x
++            || v->sy > rdp.clip_max_y || v->sy < rdp.clip_min_y || z > maxZ || (z < 0.0f && (gDP.otherMode.l & G_OBJLT_TLUT)))
++         return false;
++   }
++
++   if ((rdp.rm & 0xC10) == 0xC10)
++      grDepthBiasLevel(-deltaZ);
++   out = grTriangle();
++   for (i = 0; i < 3; i++, out++)
++   {
++      const VERTEX *v = vtx[i];
++      out->x = v->sx;
++      out->y = v->sy;
++      out->z = ScaleZ(prim_z ? g_gdp.prim_color.z : v->sz);
++      out->q = v->oow;
++      out->b = v->b;
++      out->g = v->g;
++      out->r = v->r;
++      out->a = v->a;
++      out->coord[(rdp.t0 << 1)  ] = v->u_w[0];
++      out->coord[(rdp.t0 << 1)+1] = v->v_w[0];
++      out->coord[(rdp.t1 << 1)  ] = v->u_w[1];
++      out->coord[(rdp.t1 << 1)+1] = v->v_w[1];
++   }
++   return true;
++}
++
+ static void draw_tri (VERTEX **vtx, uint16_t linew)
+ {
+    int i;
+@@ -1265,6 +1310,9 @@ static void draw_tri (VERTEX **vtx, uint16_t linew)
+ 
+    vtx[0]->not_zclipped = vtx[1]->not_zclipped = vtx[2]->not_zclipped = 1;
+ 
++   if (linew == 0 && draw_tri_inside(vtx))
++      return;
++
+    // Set vertex buffers
+    rdp.vtxbuf = rdp.vtx1;  // copy from v to rdp.vtx1
+    rdp.vtxbuf2 = rdp.vtx2;
+diff --git a/mupen64plus-video-glide64/src/Glitch64/geometry.c b/mupen64plus-video-glide64/src/Glitch64/geometry.c
+index 08db139..89fd132 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/geometry.c
++++ b/mupen64plus-video-glide64/src/Glitch64/geometry.c
+@@ -30,26 +30,11 @@
+ /* TODO: try glDrawElements */
+ /* TODO: investigate triangle degeneration to allow caching GL_TRIANGLE_STRIP */
+ 
+-/* This structure is a truncated version of VERTEX, we use it to lower memory
+- * usage and speed up the caching process. */
+-typedef struct
+-{
+-  float    x;
+-  float    y;
+-  float    z;
+-  float    q;
+-  uint8_t  b;
+-  uint8_t  g;
+-  uint8_t  r;
+-  uint8_t  a;
+-  float    coord[4];
+-} VBufVertex;
+-
+ /* triangles, batched while the state stays: a state change, a read of
+  * the frame or a full buffer draws them (glitch64_flush) */
+ #define VERTEX_BUFFER_SIZE (3 * 4096)
+ 
+-static VBufVertex vbuf_data[VERTEX_BUFFER_SIZE];
++static GrVertex vbuf_data[VERTEX_BUFFER_SIZE];
+ static GLenum     vbuf_primitive = GL_TRIANGLES;
+ static unsigned   vbuf_length    = 0;
+ static bool       vbuf_use_vbo   = false;
+@@ -126,7 +111,7 @@ static void vbo_draw(void)
+    {
+       glBindBuffer(GL_ARRAY_BUFFER, vbuf_vbo);
+ 
+-      glBufferSubData(GL_ARRAY_BUFFER, 0, vbuf_length * sizeof(VBufVertex), vbuf_data);
++      glBufferSubData(GL_ARRAY_BUFFER, 0, vbuf_length * sizeof(GrVertex), vbuf_data);
+ 
+       glDrawArrays(vbuf_primitive, 0, vbuf_length);
+       glBindBuffer(GL_ARRAY_BUFFER, 0);
+@@ -172,9 +157,9 @@ static void vbo_append(GLenum mode, GLsizei count, void *pointers)
+       {
+          a = i; b = i + 1; c = i + 2;
+       }
+-      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(a), sizeof(VBufVertex));
+-      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(b), sizeof(VBufVertex));
+-      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(c), sizeof(VBufVertex));
++      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(a), sizeof(GrVertex));
++      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(b), sizeof(GrVertex));
++      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(c), sizeof(GrVertex));
+    }
+ }
+ 
+@@ -200,13 +185,13 @@ static void vbo_enable(void)
+    if (vbuf_vbo)
+    {
+       glBindBuffer(GL_ARRAY_BUFFER, vbuf_vbo);
+-      if (vbuf_vbo_size < VERTEX_BUFFER_SIZE * sizeof(VBufVertex))
+-         vbo_buffer_data(NULL, VERTEX_BUFFER_SIZE * sizeof(VBufVertex));
++      if (vbuf_vbo_size < VERTEX_BUFFER_SIZE * sizeof(GrVertex))
++         vbo_buffer_data(NULL, VERTEX_BUFFER_SIZE * sizeof(GrVertex));
+ 
+-      vp  = (void*)offsetof(VBufVertex, x);
+-      vc  = (void*)offsetof(VBufVertex, b);
+-      tc0 = (void*)offsetof(VBufVertex, coord[2]);
+-      tc1 = (void*)offsetof(VBufVertex, coord[0]);
++      vp  = (void*)offsetof(GrVertex, x);
++      vc  = (void*)offsetof(GrVertex, b);
++      tc0 = (void*)offsetof(GrVertex, coord[2]);
++      tc1 = (void*)offsetof(GrVertex, coord[0]);
+    }
+    else
+    {
+@@ -220,10 +205,10 @@ static void vbo_enable(void)
+    glEnableVertexAttribArray(COLOUR_ATTR);
+    glEnableVertexAttribArray(TEXCOORD_0_ATTR);
+    glEnableVertexAttribArray(TEXCOORD_1_ATTR);
+-   glVertexAttribPointer(POSITION_ATTR,   4, GL_FLOAT,         false,  sizeof(VBufVertex), (void*)vp);
+-   glVertexAttribPointer(COLOUR_ATTR,     4, GL_UNSIGNED_BYTE, true,   sizeof(VBufVertex), (void*)vc);
+-   glVertexAttribPointer(TEXCOORD_0_ATTR, 2, GL_FLOAT,         false, sizeof(VBufVertex), (void*)tc0);
+-   glVertexAttribPointer(TEXCOORD_1_ATTR, 2, GL_FLOAT,         false, sizeof(VBufVertex), (void*)tc1);
++   glVertexAttribPointer(POSITION_ATTR,   4, GL_FLOAT,         false,  sizeof(GrVertex), (void*)vp);
++   glVertexAttribPointer(COLOUR_ATTR,     4, GL_UNSIGNED_BYTE, true,   sizeof(GrVertex), (void*)vc);
++   glVertexAttribPointer(TEXCOORD_0_ATTR, 2, GL_FLOAT,         false, sizeof(GrVertex), (void*)tc0);
++   glVertexAttribPointer(TEXCOORD_1_ATTR, 2, GL_FLOAT,         false, sizeof(GrVertex), (void*)tc1);
+ 
+    if (vbuf_vbo)
+       glBindBuffer(GL_ARRAY_BUFFER, 0);
+@@ -402,6 +387,21 @@ void grDrawVertexArrayContiguous(uint32_t mode, uint32_t count, void *pointers)
+    vbo_append(mode, count, pointers);
+ }
+ 
++GrVertex *grTriangle(void)
++{
++   GrVertex *v;
++
++   if (glitch64_state_dirty || need_to_compile)
++      state_apply();
++   vbo_enable();
++   if (vbuf_length + 3 > VERTEX_BUFFER_SIZE)
++      vbo_draw();
++   vbuf_primitive = GL_TRIANGLES;
++   v = &vbuf_data[vbuf_length];
++   vbuf_length += 3;
++   return v;
++}
++
+ void init_geometry()
+ {
+    /* GL's own defaults */
+diff --git a/mupen64plus-video-glide64/src/Glitch64/glide.h b/mupen64plus-video-glide64/src/Glitch64/glide.h
+index 84eb0fd..20937ae 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/glide.h
++++ b/mupen64plus-video-glide64/src/Glitch64/glide.h
+@@ -246,6 +246,24 @@ typedef struct
+   int   scr_off, z_off; // off the screen?
+ } VERTEX;
+ 
++/* what the batch keeps of a vertex */
++typedef struct
++{
++  float    x;
++  float    y;
++  float    z;
++  float    q;
++  uint8_t  b;
++  uint8_t  g;
++  uint8_t  r;
++  uint8_t  a;
++  float    coord[4];
++} GrVertex;
++
++/* room in the batch for the three vertices of a triangle drawn with the state
++ * as it is now, for the caller to fill (not with the Vulkan renderer) */
++GrVertex *grTriangle(void);
++
+ extern int width, height;
+ 
+ #ifdef __cplusplus

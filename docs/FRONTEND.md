@@ -94,8 +94,8 @@ launcher; com o launcher, o item do menu se chama "Sair", não "Desligar".
 Atalhos do jogo (lume-hud-actions): o Fn nunca chega ao programa. O `lume-input` manda ao
 `lume-run` o gesto (`fn_tap`, `fn_hold`, `fn_release`) ou a ação do acorde (`app_menu`,
 `save_state`, `load_state`, `screenshot`, `hud`, `quit`), e o `lume-run` a executa pelo runner
-(tabela em `docs/LAUNCHER.md`). O menu do RetroArch abre por **Fn+B** ou pelo item do menu do
-Lume (toque no Fn); Start + Select é do jogo. Num controle externo com botão central (Xbox,
+(tabela em `docs/LAUNCHER.md`). Com o **Menu completo** ligado, o menu do RetroArch abre
+por **Fn+B** ou pelo item do menu do Lume (toque no Fn); Start + Select é do jogo. Num controle externo com botão central (Xbox,
 Home, PS), esse botão é o Fn daquele controle, com os mesmos gestos e atalhos (P-120; ver
 `docs/LAUNCHER.md`, "Controle externo"). Como frontend de reserva (`FRONTEND="retroarch"`,
 sem `lume-run`), o script do frontend devolve o Start + Select ao menu, o único caminho até ele
@@ -137,8 +137,12 @@ gravado quando não há linha nova.
 
 ## Menu do RetroArch num jogo e Modo avançado
 
-Num jogo aberto pelo launcher, o menu do RetroArch fica **preso ao Menu rápido** (device-fixes
-9.9): a `lume_menu_lock` do `retroarch-lume.cfg` (patch 0013 do RetroArch) faz o B na raiz do
+Num jogo aberto pelo launcher, o menu do RetroArch fica **escondido** (usuário, 2026-12-28): sem o Menu
+completo ligado, o launcher não entrega a ação `app_menu` ao `lume-run`, e o Fn+B, o item do menu do Lume e
+a linha da dica somem juntos. A exceção é o jogo aberto por uma lista de discos (`.m3u`), porque a troca de
+disco só existe ali. O menu é o `rgui`, com as cores do Lume (`rgui-lume.cfg`).
+
+Onde ele abre, fica **preso ao Menu rápido** (device-fixes 9.9): a `lume_menu_lock` do `retroarch-lume.cfg` (patch 0013 do RetroArch) faz o B na raiz do
 Menu rápido voltar ao jogo e nunca deixa a tela principal aparecer, e as linhas `lock` do
 `retroarch-core.keys` escondem, só durante o jogo, os itens da tela principal e as abas da barra
 lateral (valores de uma execução só, devolvidos ao fim dela). Os avisos do próprio RetroArch

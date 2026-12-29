@@ -1,0 +1,198 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 23:29:44 -0300
+Subject: [PATCH] glide64: hash a texture or a palette again only when it was
+ loaded again
+
+The texels of a texture were hashed at every change of state that could need
+another texture, though TMEM is loaded far less often: the last four hashes are
+kept with the count of the loads. A palette loaded again with the same colours,
+as games do, is not hashed again, and of another only the sixteens that changed.
+
+glide64gDPLoadTile had a copy of load_tile_tmem: it calls it.
+
+Origin: written for Lume.
+How to check after an upgrade: the hashes of every picture Glide64 draws with
+llvmpipe, 3000 frames of ten games with parallel-n64-glide64-shared-shader off,
+are the same with and without this patch, on armv7 and on aarch64. With the
+shared shader on, the frame in which an effect is first seen may differ by one
+colour level: its own program takes over from the shared one a draw later.
+---
+ .../src/Glide64/TexCache.c                    | 32 +++++++++++++++++-
+ .../src/Glide64/glide64_gDP.c                 | 33 +++----------------
+ .../src/Glide64/glide64_rdp.c                 | 22 ++++++++++---
+ mupen64plus-video-glide64/src/Glide64/rdp.h   |  2 ++
+ 4 files changed, 55 insertions(+), 34 deletions(-)
+
+diff --git a/mupen64plus-video-glide64/src/Glide64/TexCache.c b/mupen64plus-video-glide64/src/Glide64/TexCache.c
+index dd4c8c6..ca04200 100644
+--- a/mupen64plus-video-glide64/src/Glide64/TexCache.c
++++ b/mupen64plus-video-glide64/src/Glide64/TexCache.c
+@@ -186,7 +186,7 @@ void ClearCache(void)
+ 
+ #include "tex_hash_neon.h"
+ 
+-static uint32_t textureCRC(uint32_t crc, uint8_t *addr, int width, int height, int line)
++static uint32_t texels_hash(uint32_t crc, uint8_t *addr, int width, int height, int line)
+ {
+ #ifdef TEX_HASH_NEON
+    return tex_hash_neon(crc, addr, width, height, line);
+@@ -209,6 +209,36 @@ static uint32_t textureCRC(uint32_t crc, uint8_t *addr, int width, int height, i
+ #endif
+ }
+ 
++/* The last hashes. The state a texture is looked up for changes far more often
++ * than TMEM is loaded, and its texels are then the ones already hashed. */
++static uint32_t textureCRC(uint32_t crc, uint8_t *addr, int width, int height, int line)
++{
++   static struct
++   {
++      const uint8_t *addr;
++      uint32_t loads, seed, hash;
++      int width, height, line;
++   } last[4];
++   static unsigned next;
++   unsigned i;
++
++   for (i = 0; i < 4; i++)
++      if (last[i].addr == addr && last[i].loads == rdp.tmem_loads && last[i].seed == crc
++            && last[i].width == width && last[i].height == height && last[i].line == line)
++         return last[i].hash;
++
++   i              = next;
++   next           = (next + 1) & 3;
++   last[i].addr   = addr;
++   last[i].loads  = rdp.tmem_loads;
++   last[i].seed   = crc;
++   last[i].width  = width;
++   last[i].height = height;
++   last[i].line   = line;
++   last[i].hash   = texels_hash(crc, addr, width, height, line);
++   return last[i].hash;
++}
++
+ /* Gets information for either t0 or t1, checks if in cache & fills tex_found */
+ static void GetTexInfo (int id, int tile)
+ {
+diff --git a/mupen64plus-video-glide64/src/Glide64/glide64_gDP.c b/mupen64plus-video-glide64/src/Glide64/glide64_gDP.c
+index 35fb8e3..668da9c 100644
+--- a/mupen64plus-video-glide64/src/Glide64/glide64_gDP.c
++++ b/mupen64plus-video-glide64/src/Glide64/glide64_gDP.c
+@@ -460,6 +460,7 @@ void glide64gDPLoadBlock( uint32_t tile, uint32_t ul_s, uint32_t ul_t,
+       cnt = (sizeof(g_gdp.tmem) >> 3) - (g_gdp.tile[tile].tmem);
+    }
+ 
++   rdp.tmem_loads++;
+    if (g_gdp.ti_size == G_IM_SIZ_32b)
+       LoadBlock32b(tile, ul_s, ul_t, lr_s, dxt);
+    else
+@@ -481,6 +482,7 @@ static void load_tile_tmem(uint32_t tile, uint32_t ul_s, uint32_t ul_t, uint32_t
+    offs  += g_gdp.ti_address;
+    if (offs >= BMASK)
+       return;
++   rdp.tmem_loads++;
+ 
+    if (g_gdp.ti_size == G_IM_SIZ_32b)
+    {
+@@ -522,8 +524,7 @@ static void load_tile_skipped(uint32_t tile, uint32_t ul_s, uint32_t ul_t,
+ void glide64gDPLoadTile(uint32_t tile, uint32_t ul_s, uint32_t ul_t,
+       uint32_t lr_s, uint32_t lr_t)
+ {
+-   uint32_t offs, height, width;
+-   int line_n;
++   uint32_t height, width;
+ 
+    if (rdp.skip_drawing)
+    {
+@@ -568,33 +569,7 @@ void glide64gDPLoadTile(uint32_t tile, uint32_t ul_s, uint32_t ul_t,
+ #endif
+ 
+ 
+-   line_n = g_gdp.ti_width << g_gdp.tile[tile].size >> 1;
+-   offs   = ul_t * line_n;
+-   offs  += ul_s << g_gdp.tile[tile].size >> 1;
+-   offs  += g_gdp.ti_address;
+-   if (offs >= BMASK)
+-      return;
+-
+-   if (g_gdp.ti_size == G_IM_SIZ_32b)
+-   {
+-      LoadTile32b(tile, ul_s, ul_t, width, height);
+-   }
+-   else
+-   {
+-      uint8_t *dst, *end;
+-      uint32_t wid_64;
+-
+-      // check if points to bad location
+-      if (offs + line_n*height > BMASK)
+-         height = (BMASK - offs) / line_n;
+-      if (height == 0)
+-         return;
+-
+-      wid_64 = g_gdp.tile[tile].line;
+-      dst    = ((uint8_t*)g_gdp.tmem) + (g_gdp.tile[tile].tmem << 3);
+-      end    = ((uint8_t*)g_gdp.tmem) + 4096 - (wid_64<<3);
+-      loadTile((uint32_t *)gfx_info.RDRAM, (uint32_t *)dst, wid_64, height, line_n, offs, (uint32_t *)end);
+-   }
++   load_tile_tmem(tile, ul_s, ul_t, width, height);
+ }
+ 
+ void glide64gDPFillRectangle(uint32_t ul_x, uint32_t ul_y, uint32_t lr_x, uint32_t lr_y)
+diff --git a/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c b/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c
+index 3163326..0e667ca 100644
+--- a/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c
++++ b/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c
+@@ -1157,12 +1157,19 @@ static void rdp_setothermode(uint32_t w0, uint32_t w1)
+ void load_palette (uint32_t addr, uint16_t start, uint16_t count)
+ {
+    uint16_t i, p;
+-   uint16_t *dpal = (uint16_t*)(rdp.pal_8 + start);
+    uint16_t end   = start+count;
++   bool changed   = false;
+ 
++   /* games load the palettes they have again: only the colours that are not
++    * the same are hashed again */
+    for (i=start; i<end; i++)
+    {
+-      *(dpal++) = *(uint16_t *)(gfx_info.RDRAM + (addr^2));
++      const uint16_t colour = *(uint16_t *)(gfx_info.RDRAM + (addr^2));
++      if (rdp.pal_8[i] != colour)
++      {
++         rdp.pal_8[i]      = colour;
++         rdp.pal_8_hashed &= ~(1u << (i >> 4));
++      }
+       addr += 2;
+    }
+ 
+@@ -1171,8 +1178,15 @@ void load_palette (uint32_t addr, uint16_t start, uint16_t count)
+    if (end == start) // it can be if count < 16
+       end = start + 1;
+    for (p = start; p < end; p++)
+-      rdp.pal_8_crc[p] = tex_hash_run( 0xFFFFFFFF, (const uint8_t*)&rdp.pal_8[(p << 4)], 32 );
+-   gDP.paletteCRC256   = tex_hash_run( 0xFFFFFFFF, (const uint8_t*)rdp.pal_8_crc, 64 );
++   {
++      if (rdp.pal_8_hashed & (1u << p))
++         continue;
++      rdp.pal_8_crc[p]  = tex_hash_run( 0xFFFFFFFF, (const uint8_t*)&rdp.pal_8[(p << 4)], 32 );
++      rdp.pal_8_hashed |= 1u << p;
++      changed           = true;
++   }
++   if (changed)
++      gDP.paletteCRC256 = tex_hash_run( 0xFFFFFFFF, (const uint8_t*)rdp.pal_8_crc, 64 );
+ }
+ 
+ static void rdp_loadtlut(uint32_t w0, uint32_t w1)
+diff --git a/mupen64plus-video-glide64/src/Glide64/rdp.h b/mupen64plus-video-glide64/src/Glide64/rdp.h
+index 14dd029..41a9e4a 100644
+--- a/mupen64plus-video-glide64/src/Glide64/rdp.h
++++ b/mupen64plus-video-glide64/src/Glide64/rdp.h
+@@ -351,6 +351,8 @@ struct RDP
+    // Texture palette
+    uint16_t pal_8[256];
+    uint32_t pal_8_crc[16];
++   uint32_t tmem_loads;       // loads into TMEM so far (TexCache.c)
++   uint16_t pal_8_hashed;     // a bit for each 16 colours pal_8_crc is of
+    uint8_t tlut_mode;
+    int force_wrap;
+ 

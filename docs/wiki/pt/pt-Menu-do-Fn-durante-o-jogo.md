@@ -103,4 +103,4 @@ Volume + / − e Fn + Volume mostram a linha do volume (à direita) ou do brilho
 
 ## O menu do RetroArch (Fn + B)
 
-O Fn + B abre o menu do próprio RetroArch, limitado ao **Menu rápido**. Para o menu completo do RetroArch, ligue **Configurações → Games → Menu completo**.
+O menu do próprio RetroArch fica escondido. Para abri-lo com o Fn + B, ligue **Configurações → Games → Menu completo**. Num jogo de vários discos (`.m3u`), o Fn + B abre o **Menu rápido** mesmo assim, para a troca de disco.
