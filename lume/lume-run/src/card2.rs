@@ -248,6 +248,10 @@ pub fn check(l: &Launch, root: &Root) -> Result<(), Refusal> {
             let mut of_key = l.argv.windows(2).filter(|w| w[0] == "--lume-set" && w[1].split('=').next() == Some(k)).peekable();
             of_key.peek().is_some() && of_key.all(|w| w[1] == want)
         };
+        // the options and the mappings too: without them the game would change the ones of card 1 (D19)
+        if !set("rgui_config_directory", &root.retroarch_config()) || !set("input_remapping_directory", &root.retroarch_remaps()) {
+            return Err(refusal("the settings of the request are not on card 2"));
+        }
         set("savefile_directory", &root.saves()) && set("savestate_directory", &root.states())
     } else {
         // the last one of a name is the one the game gets (gameenv.rs)
@@ -357,12 +361,18 @@ mod tests {
         let root = Root::at(Card::Two, "/storage2");
         let word = |t: &str| check(&parse(t).unwrap(), &root).err().map(|r| r.word);
         let ra = "system=snes\nrunner=retroarch\npath=sub/a.sfc\nstates=/storage2/states/sub/a\ncard=2\narg=/ra\n\
-                  arg=--lume-set\narg=savefile_directory=/storage2/saves\narg=--lume-set\narg=savestate_directory=/storage2/states\narg=/storage2/roms/snes/sub/a.sfc\n";
+                  arg=--lume-set\narg=savefile_directory=/storage2/saves\narg=--lume-set\narg=savestate_directory=/storage2/states\n\
+                  arg=--lume-set\narg=rgui_config_directory=/storage2/system/retroarch/config\n\
+                  arg=--lume-set\narg=input_remapping_directory=/storage2/system/retroarch/config/remaps\narg=/storage2/roms/snes/sub/a.sfc\n";
         assert_eq!(word(ra), None);
         for (from, to) in [
             ("savefile_directory=/storage2/saves", "savefile_directory=/storage/saves"),
             ("savefile_directory=/storage2/saves", "aspect_ratio_index=22"),
             ("savestate_directory=/storage2/states", "savestate_directory=/storage/states"),
+            ("rgui_config_directory=/storage2/", "rgui_config_directory=/storage/"),
+            ("rgui_config_directory=/storage2/system/retroarch/config", "aspect_ratio_index=22"),
+            ("input_remapping_directory=/storage2/", "input_remapping_directory=/storage/"),
+            ("input_remapping_directory=/storage2/system/retroarch/config/remaps", "aspect_ratio_index=22"),
             ("states=/storage2/states/sub/a", "states=/storage/states/sub/a"),
             ("arg=/storage2/roms/", "arg=/storage/roms/"),
             ("path=sub/a.sfc", "path=../snes/sub/a.sfc"),

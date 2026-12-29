@@ -1314,6 +1314,8 @@ outro). A partir da raiz, os caminhos são os mesmos nos dois. No código, `path
 | `lume()` | `system/lume/` | |
 | `game_options()` | `system/lume/games/` | opções de cada jogo |
 | `state_cores()` | `system/lume/states/` | core que gravou cada state |
+| `keys()` | `system/lume/keys/` | teclas de cada jogo do MSX e do ColecoVision |
+| `power_conf()` | `system/lume/power.conf` | Overclock e Desempenho de cada jogo (no cartão 2 só essas linhas valem) |
 | `cache()` | `system/lume/cache/` | índice e miniaturas |
 | `journal()` | `system/lume/work-journal` | diário da cópia em andamento (D9) |
 | `retroarch_config()`, `retroarch_remaps()` | `system/retroarch/config/`, `system/retroarch/config/remaps/` | opções dos cores e mapeamentos (no cartão 1 o RetroArch usa a cópia em RAM do `lume-persist`) |

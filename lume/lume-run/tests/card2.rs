@@ -65,7 +65,9 @@ fn game_x(e: &Env, card: u8, program: &str) -> String {
     let root = root.display();
     let mut s = format!("kind=game\nsystem=snes\nrunner=retroarch\ncore=c\nquit=sigterm\ntimeout=30\npath=Game X.sfc\nstates={root}/states/Game X\narg={program}\n");
     if card == 2 {
-        s.push_str(&format!("card=2\narg=--lume-set\narg=savefile_directory={root}/saves\narg=--lume-set\narg=savestate_directory={root}/states\n"));
+        s.push_str(&format!("card=2\narg=--lume-set\narg=savefile_directory={root}/saves\narg=--lume-set\narg=savestate_directory={root}/states\n\
+                             arg=--lume-set\narg=rgui_config_directory={root}/system/retroarch/config\n\
+                             arg=--lume-set\narg=input_remapping_directory={root}/system/retroarch/config/remaps\n"));
     }
     s + &format!("arg={root}/roms/snes/Game X.sfc\n")
 }

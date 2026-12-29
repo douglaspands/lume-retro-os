@@ -2113,7 +2113,9 @@ fn the_save_of_a_card_2_game_is_copied_on_card_2_before_a_match() {
     let two = e.dir.join("storage2").display().to_string();
     e.step(1, 64, &format!("kind=game\nsystem=gba\nrunner=retroarch\ncore=pk\nquit=retroarch-cmd\ntimeout=1\npath=a.gba\ncard=2\n\
                              {RA_ACTIONS}states={two}/states/gba/a\narg={fe}\narg=--lume-set\narg=savefile_directory={two}/saves\n\
-                             arg=--lume-set\narg=savestate_directory={two}/states\narg=-L\narg=pk.so\narg={two}/roms/gba/a.gba\n"));
+                             arg=--lume-set\narg=savestate_directory={two}/states\n\
+                             arg=--lume-set\narg=rgui_config_directory={two}/system/retroarch/config\n\
+                             arg=--lume-set\narg=input_remapping_directory={two}/system/retroarch/config/remaps\narg=-L\narg=pk.so\narg={two}/roms/gba/a.gba\n"));
     e.step(2, 0, "");
     fake_lume_menu(&e, "ok");
     let extra: Vec<(&str, &str)> = extra.iter().map(|(k, v)| (*k, v.as_str())).collect();

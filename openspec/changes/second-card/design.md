@@ -193,8 +193,13 @@ A divisão é entre o que é **do jogo**, que viaja com o cartão, e o que é **
 - **Primeira vez de um core no cartão 2:** sem arquivo dele lá, começa com uma cópia do que vale no cartão 1. Depois, cada
   cartão segue com o seu.
 - **Ordem das opções:** a do jogo (do cartão dele), a do sistema (do cartão 1), a do catálogo.
-- **Overclock e desempenho por jogo** ficam hoje no `power.conf`. A 2.9 decide como separar as linhas do cartão 2, sem
-  mudar as do cartão 1 e com os limites do console valendo sempre.
+- **Overclock e desempenho por jogo** ficam em `system/lume/power.conf` do cartão 2, no formato do cartão 1. O `lume-run`
+  lê só as duas linhas daquele jogo e as manda na mensagem `game`; o `lume-power`, que é root, nunca abre o cartão 2. O
+  cartão 2 pode **desligar** o overclock de um jogo, nunca ligar: um cartão de outro console não sobe um clock que este
+  não permitiu. O Desempenho pode ser ligado ou desligado, sob o teto do console.
+- **Teclas do MSX e do ColecoVision** (achado da 2.9): vão em `system/lume/keys/` do cartão do jogo.
+- **Padrões de fábrica no cartão 2:** o registro do que já foi aplicado é `system/retroarch/config/.lume-applied`.
+- **"Limpar opções dos jogos"** limpa a lista que está na tela: os dois cartões com o cartão 2 em uso, senão só o 1.
 - **Cartão do Lume no slot 2:** as opções e os mapeamentos que ele já tem valem para os jogos dele. O resto do `system/`
   dele é ignorado e preservado.
 - **O emulador é sempre o do console** (usuário, 2026-12-29): o cartão 2 guarda a escolha e as opções, nunca o programa.
