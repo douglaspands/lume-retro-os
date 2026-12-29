@@ -198,6 +198,8 @@ está **montado** em `/storage` e em `/boot`. Um aparelho é recusado como cart�
 3. alguma partição dele está montada fora de `/storage2`;
 4. não é um cartão SD (memória interna).
 
+Cartões baratos às vezes repetem o CID: o painel diz esse motivo ("Identificador repetido"), e não "com defeito".
+
 Se não dá para achar o cartão do sistema, ou ler o CID de um dos dois, nada é gravado. A conferência é repetida logo antes da
 primeira gravação, com o CID visto quando o usuário confirmou: um cartão trocado durante a pergunta não é formatado.
 - **A assinatura e o rótulo não servem como recusa:** o "Instalar no cartão 2" copia a assinatura do cartão do sistema, então
@@ -209,6 +211,8 @@ primeira gravação, com o CID visto quando o usuário confirmou: um cartão tro
    entradas e saídas rápidas, que viram uma só.
 2. **Só leitura primeiro:** a D20, o formato e a marca de sujo são lidos sem gravar nada.
 3. **Sujo:** exFAT passa pelo `fsck.exfat -p`; se o reparo falha, o cartão não é usado e o painel diz que está com defeito.
+   Antes, uma passada sem gravar (`-n`) diz o que seria mudado. O log guarda o que mudou, e a lista de `saves/` e `states/`
+   de antes e de depois é comparada: um arquivo que sumiu ou mudou de tamanho é registrado e avisado, nunca some calado.
 4. **Monta só leitura, lê a raiz e só então libera a gravação.** Um cartão que só aceita leitura não é usado, porque o
    progresso se perderia sem aviso.
 5. **Erro de leitura em uso:** o sistema de arquivos passa a só leitura (`errors=remount-ro`), o jogo dele é encerrado e o

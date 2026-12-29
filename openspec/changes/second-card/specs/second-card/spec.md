@@ -164,3 +164,7 @@ Um cartão 2 em exFAT marcado como não desmontado direito MUST ser verificado e
 #### Scenario: Depois de uma retirada sem aviso
 - **WHEN** um cartão exFAT tirado sem aviso é posto de novo
 - **THEN** ele é verificado antes de os jogos aparecerem, e o resultado vai para o `events.log`
+
+#### Scenario: Reparo que mexe num save
+- **WHEN** o reparo muda ou remove um arquivo de `saves/` ou `states/`
+- **THEN** a mudança fica registrada no log e o usuário é avisado

@@ -466,19 +466,19 @@
       s2_free: 'Livre no cartão 2', s2_row: 'Cartão 2', s2_eject: 'Remover cartão 2 com segurança', s2_again: 'Usar o cartão 2 de novo', s2_ejectNote: 'Grava o que falta e libera o cartão 2. Os jogos dele saem da lista até ele voltar.',
       s2_checking: 'Verificando o cartão 2…', s2_in: 'Cartão 2: {n} jogos na lista', s2_in0: 'Cartão 2 pronto, sem jogos', s2_safe: 'Já pode tirar o cartão 2', s2_out: 'Cartão 2 retirado',
       s2_outGame: 'O cartão 2 saiu e o jogo foi fechado', s2_bad: 'Cartão 2 não lido. Veja Configurações > Cartão',
-      s2_rSafe: 'Pode tirar', s2_rFormat: 'Formato não aceito', s2_rDamaged: 'Com defeito', s2_rFormatNote: 'O Lume lê cartões exFAT e FAT32. Nada foi gravado neste cartão.', s2_rDamagedNote: 'O cartão 2 não pôde ser reparado. Copie os arquivos dele num PC.'
+      s2_rSafe: 'Pode tirar', s2_rFormat: 'Formato não aceito', s2_rDamaged: 'Com defeito', s2_rTwin: 'Identificador repetido', s2_rTwinNote: 'O cartão 2 tem o mesmo identificador de fábrica do cartão do sistema. Use outro cartão.', s2_rFormatNote: 'O Lume lê cartões exFAT e FAT32. Nada foi gravado neste cartão.', s2_rDamagedNote: 'O cartão 2 não pôde ser reparado. Copie os arquivos dele num PC.'
     },
     'en': {
       s2_free: 'Free on card 2', s2_row: 'Card 2', s2_eject: 'Remove card 2 safely', s2_again: 'Use card 2 again', s2_ejectNote: 'Writes what is left and releases card 2. Its games leave the list until it is back.',
       s2_checking: 'Checking card 2…', s2_in: 'Card 2: {n} games in the list', s2_in0: 'Card 2 ready, no games', s2_safe: 'You can take card 2 out', s2_out: 'Card 2 removed',
       s2_outGame: 'Card 2 came out and the game was closed', s2_bad: 'Card 2 not read. See Settings > Card',
-      s2_rSafe: 'Can be removed', s2_rFormat: 'Format not supported', s2_rDamaged: 'Damaged', s2_rFormatNote: 'Lume reads exFAT and FAT32 cards. Nothing was written to this card.', s2_rDamagedNote: 'Card 2 could not be repaired. Copy its files on a PC.'
+      s2_rSafe: 'Can be removed', s2_rFormat: 'Format not supported', s2_rDamaged: 'Damaged', s2_rTwin: 'Repeated identifier', s2_rTwinNote: 'Card 2 has the same factory identifier as the system card. Use another card.', s2_rFormatNote: 'Lume reads exFAT and FAT32 cards. Nothing was written to this card.', s2_rDamagedNote: 'Card 2 could not be repaired. Copy its files on a PC.'
     },
     'es': {
       s2_free: 'Libre en la tarjeta 2', s2_row: 'Tarjeta 2', s2_eject: 'Retirar la tarjeta 2 con seguridad', s2_again: 'Usar otra vez la tarjeta 2', s2_ejectNote: 'Escribe lo pendiente y libera la tarjeta 2. Sus juegos salen de la lista hasta que vuelva.',
       s2_checking: 'Comprobando la tarjeta 2…', s2_in: 'Tarjeta 2: {n} juegos en la lista', s2_in0: 'Tarjeta 2 lista, sin juegos', s2_safe: 'Ya puedes sacar la tarjeta 2', s2_out: 'Tarjeta 2 retirada',
       s2_outGame: 'La tarjeta 2 salió y el juego se cerró', s2_bad: 'Tarjeta 2 no leída. Ve a Ajustes > Tarjeta',
-      s2_rSafe: 'Se puede sacar', s2_rFormat: 'Formato no admitido', s2_rDamaged: 'Dañada', s2_rFormatNote: 'Lume lee tarjetas exFAT y FAT32. No se escribió nada en esta tarjeta.', s2_rDamagedNote: 'No se pudo reparar la tarjeta 2. Copia sus archivos en un PC.'
+      s2_rSafe: 'Se puede sacar', s2_rFormat: 'Formato no admitido', s2_rDamaged: 'Dañada', s2_rTwin: 'Identificador repetido', s2_rTwinNote: 'La tarjeta 2 tiene el mismo identificador de fábrica que la del sistema. Usa otra tarjeta.', s2_rFormatNote: 'Lume lee tarjetas exFAT y FAT32. No se escribió nada en esta tarjeta.', s2_rDamagedNote: 'No se pudo reparar la tarjeta 2. Copia sus archivos en un PC.'
     }
   };
   for (const l in S2) Object.assign(dict[l], S2[l]);

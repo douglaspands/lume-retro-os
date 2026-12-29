@@ -78,7 +78,7 @@
      (carregamento.html?tela=task&tarefa=card2). The card2* screens and ?cartao2=1 put a card in slot 2 (the other card
      screens keep slot 2 empty, as approved); &motivo=<why> for card2-fail */
   const CARD2 = { size: QS.get('cartao2') === '1' || /^card2/.test(QS.get('tela') || '') ? '31,9 GB' : '', res: '', roms: '29,7 GB', why: 'small' };
-  /* second-card 1.1a: card 2 in use. st = '' (no card 2: the panel of today), 'use', 'safe', 'format', 'damaged'.
+  /* second-card 1.1a: card 2 in use. st = '' (no card 2: the panel of today), 'use', 'safe', 'format', 'damaged', 'twin'.
      Simulated: on the device it is the state of lume-card. A game with .sd ('SD1' | 'SD2') is on both cards. */
   const SD2 = { st: '', free: '21,4 GB' };
   const sdOf = g => (g.sd ? ` <span class="sd">(${g.sd})</span>` : '');
@@ -767,11 +767,11 @@
     // 20.1: the note at the foot is the one of the focused action: card 2's replaces the expansion's
     const c2Note = CARD2.res === 'ok' ? t('c2OkNote') : CARD2.res === 'fail' ? t('c2FailNote') : t('c2Note');
     // second-card: its free space, or why it is not in use; the safe removal comes before the install, which erases the card
-    const sd2Why = { safe: 's2_rSafe', format: 's2_rFormat', damaged: 's2_rDamaged' }[SD2.st];
+    const sd2Why = { safe: 's2_rSafe', format: 's2_rFormat', damaged: 's2_rDamaged', twin: 's2_rTwin' }[SD2.st];
     const sd2Row = !SD2.st ? '' : SD2.st === 'use' ? `<div class="row"><span class="muted">${t('s2_free')}</span><span>${SD2.free}</span></div>`
       : `<div class="row"><span class="muted">${t('s2_row')}</span><span class="st${SD2.st === 'safe' ? '' : ' bad'}">${t(sd2Why)}</span></div>`;
     const sd2Act = SD2.st === 'use' || SD2.st === 'safe' ? `<div class="row act${sel('eject')}"><span>${t(SD2.st === 'use' ? 's2_eject' : 's2_again')}</span></div>` : '';
-    const sd2Note = i >= 0 && acts[i] === 'eject' && SD2.st === 'use' ? t('s2_ejectNote') : SD2.st === 'format' ? t('s2_rFormatNote') : SD2.st === 'damaged' ? t('s2_rDamagedNote') : '';
+    const sd2Note = i >= 0 && acts[i] === 'eject' && SD2.st === 'use' ? t('s2_ejectNote') : onC2 ? '' : { format: t('s2_rFormatNote'), damaged: t('s2_rDamagedNote'), twin: t('s2_rTwinNote') }[SD2.st] || '';
     return `<h3>${t('card')}</h3>
       <div class="row"><span class="muted">${t('free')}</span><span>${CARD.free}</span></div>${sd2Row}
       <div class="row"><span class="muted">${t('lastTrim')}</span><span>${bootTxt(CARD.trim)}</span></div>` +
@@ -1270,12 +1270,12 @@
     const go = (key, sub) => { openSettings(); S.si = setKeys().indexOf(key); if (sub) S.sub = { k: key, i: sub.i }; renderSettings(); };
     /* second-card 1.1a (demo data only): sd2-grade = a game on both cards, SD2 focused; sd2-longo = with a long name;
        sd2-menu = its sheet; sd2-pos | sd2-vazio | sd2-verifica | sd2-tirado | sd2-jogo | sd2-ilegivel = the notices over the
-       grid; sd2-cartao | sd2-remover | sd2-pode | sd2-formato | sd2-defeito = the Card panel */
+       grid; sd2-cartao | sd2-remover | sd2-pode | sd2-formato | sd2-defeito | sd2-repetido = the Card panel */
     if (/^sd2-/.test(n || '')) {
-      const k = n.slice(4), panel = { cartao: 'use', remover: 'use', pode: 'safe', formato: 'format', defeito: 'damaged' }[k];
+      const k = n.slice(4), panel = { cartao: 'use', remover: 'use', pode: 'safe', formato: 'format', defeito: 'damaged', repetido: 'twin' }[k];
       const note = { pos: ['s2_in', 5], vazio: ['s2_in0'], verifica: ['s2_checking'], tirado: ['s2_out'], jogo: ['s2_outGame'], ilegivel: ['s2_bad'] }[k];
       if (panel) {
-        SD2.st = panel; CARD.spare = ''; CARD.grow = ''; CARD2.size = panel === 'use' || panel === 'safe' ? '31,9 GB' : '';
+        SD2.st = panel; CARD.spare = ''; CARD.grow = ''; CARD2.size = panel === 'twin' ? '' : '31,9 GB';   // an unread card can still be installed on; one with the system's CID never
         go('card', { i: k === 'remover' || k === 'pode' ? cardActs().indexOf('eject') : 0 });
         if (k === 'pode') toast(t('s2_safe'), 3600000);
         return;

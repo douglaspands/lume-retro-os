@@ -1632,15 +1632,15 @@ Protótipo: `index.html?res=640x480&tema=lume&idioma=pt-BR&hora=14:35&relogio=b&
 | :--- | :--- |
 | Jogo nos dois cartões; com o nome comprido; a folha dele | `grade`, `longo`, `menu` |
 | Avisos: posto, posto sem jogos, verificando, retirado, retirado no meio do jogo, não lido | `pos`, `vazio`, `verifica`, `tirado`, `jogo`, `ilegivel` |
-| Painel Cartão: em uso, foco em remover, já pode tirar, formato não aceito, com defeito | `cartao`, `remover`, `pode`, `formato`, `defeito` |
+| Painel Cartão: em uso, foco em remover, já pode tirar, formato não aceito, com defeito, identificador repetido | `cartao`, `remover`, `pode`, `formato`, `defeito`, `repetido` |
 
 - **Sufixo:** "(SD1)" ou "(SD2)" depois do nome, na cor de destaque. O nome é cortado, o sufixo nunca. Um selo no canto da capa
   distingue os dois sem precisar do foco. Sem repetição, nem sufixo nem selo.
 - **Painel:** "Remover cartão 2 com segurança" vem antes de "Instalar no cartão 2", que apaga tudo. Depois de liberado, a linha
-  vira "Usar o cartão 2 de novo". "Pode tirar" só aparece com a resposta do serviço.
+  vira "Usar o cartão 2 de novo". "Instalar" continua oferecido para um cartão que não pôde ser lido, menos com o identificador repetido. "Pode tirar" só aparece com a resposta do serviço.
 - **Avisos:** o toast do tema, 4 s. A linha "Cartão 2" do painel guarda o motivo depois que ele some.
 
-Medido no Chrome sem janela, 14 estados × 3 idiomas, em 2026-12-29. Nenhuma linha do painel quebra e nada sai dele. Px, origem no canto da tela.
+Medido no Chrome sem janela, 15 estados × 3 idiomas, em 2026-12-29. Nenhuma linha do painel quebra e nada sai dele. Px, origem no canto da tela.
 
 | Elemento | x | y | largura | altura | Observação |
 | :--- | ---: | ---: | ---: | ---: | :--- |
@@ -1652,7 +1652,7 @@ Medido no Chrome sem janela, 14 estados × 3 idiomas, em 2026-12-29. Nenhuma lin
 | Painel: "Remover cartão 2 com segurança" | 298,5 | 241,2 | 311,1 | 25,8 | uma linha nos três idiomas |
 | Painel: nota da remoção | 298,5 | 302,4 | 311,1 | 38 | duas linhas |
 
-| Aprovação | pendente: o usuário delegou à coordenadora em 2026-12-29 |
+| Aprovação | **provisória, da coordenadora, em 2026-12-29** (por delegação do usuário, que confirma no aparelho) |
 | :--- | :--- |
 
 Voltar: [Visão geral](visao-geral.md)
