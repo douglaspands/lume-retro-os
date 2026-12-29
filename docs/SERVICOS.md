@@ -553,7 +553,23 @@ case $n in '' | 0* | *[!0-9]* | ??????????*) id= ;; esac
 [ ${#id} = 16 ] || id=
 ```
 
-### 9.3 Canais
+### 9.3 Quem está usando o cartão 2: as travas (congelado; `lume-card` na 2.2, `lume-run` na 2.4)
+
+Um `umount` que funciona não prova que ninguém precisa do cartão: um jogo de cartucho pode não ter nenhum arquivo aberto. Por
+isso quem usa o cartão 2 segura uma trava (`flock`) num arquivo de `/run/lume/card/use/`: `game` (o `lume-run`, do antes de
+abrir ao fim do jogo), `copy` (o app de arquivos, tarefa 4.1) e `pc` (o MTP, tarefa 2.6). O `lume-card` cria a pasta
+(`root:game` `0750`) e os três arquivos (`root:game` `0660`), vazios, antes de criar o `cmd`; ninguém os apaga nem troca.
+
+- **Quem usa:** abre o arquivo com `O_CLOEXEC`, pega a trava **compartilhada** sem esperar, e **só depois** lê o `state`. Só
+  segue com `slot2 ready`; senão, solta. A trava que não vem quer dizer que o cartão está saindo: não abre o jogo.
+- **Quem libera** (`eject-card2`, `format-card2`, `build-card2`): pega as três **exclusivas** sem esperar, antes de mudar o
+  `slot2`, e as segura até o fim. A que não vem dá o motivo: `game`, `copy` ou `pc`.
+- Nessa ordem, não há instante em que um jogo comece e o cartão saia ao mesmo tempo. O kernel solta a trava de um programa
+  que morreu, então nenhuma fica presa.
+- **Retirada sem aviso:** o serviço não espera trava nenhuma. Ele muda para `gone`; o `lume-run`, que vigia o `slot2` durante um
+  jogo do cartão 2, encerra o jogo quando o valor deixa de ser `ready`.
+
+### 9.4 Canais
 
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
