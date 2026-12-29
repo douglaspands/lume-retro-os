@@ -7,7 +7,9 @@ CMake, the recompiler and the threads switched on, zstd in libchdr, RetroAchieve
 import hashlib
 import re
 import subprocess
+import tarfile
 
+from lume_tool import cores_lume as cl
 from lume_tool.packages import aport_arches, local_aports
 from lume_tool.paths import REPO_ROOT
 from lume_tool.targets import get_target
@@ -32,6 +34,11 @@ OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP, ATLAS, SMOOT
     "0014-lume-saves-never-over-another-save.patch",
 ]
 
+PROFILE = "yabasanshiro-standalone-aarch64.tar.xz"
+MOVED = "a.c:9:1: warning: source locations for function 'Fine' have changed, the profile data may be out of date [-Wcoverage-mismatch]"
+LOST = ("a.c:9:1: warning: the control flow of function 'Changed' does not match its profile data (counter 'arcs') [-Wcoverage-mismatch]",
+        "a.c:9:1: warning: number of counters in profile data for function 'Changed' does not match its profile data (counter 'arcs', expected 10 and have 9) [-Wcoverage-mismatch]")
+
 
 def _patch(name):
     return (APORT / name).read_bytes().decode()
@@ -43,15 +50,22 @@ def _lines(name, sign):
             if x.startswith(sign) and not x.startswith(sign * 3)]
 
 
-def _run(call, tmp_path, carch="aarch64"):
+def _run(call, tmp_path, carch="aarch64", says="", check=True):
     """Source the APKBUILD as abuild does, with cmake and install printing their arguments."""
-    script = ('CARCH="$2"; CFLAGS="-Os"; CXXFLAGS="-Os"; LDFLAGS="-Wl,--as-needed"\n'
+    script = ('CARCH="$2"; SAYS="$4"; CFLAGS="-Os"; CXXFLAGS="-Os"; LDFLAGS="-Wl,--as-needed"\n'
               'srcdir="$1/src"; pkgdir="$1/pkg"\n'
-              'cmake() { printf "%s\\n" "CFLAGS=$CFLAGS" "CXXFLAGS=$CXXFLAGS" "$@"; }\n'
+              'cmake() { printf "%s\\n" "CFLAGS=$CFLAGS" "CXXFLAGS=$CXXFLAGS" "$@" "$SAYS"; }\n'
+              'error() { echo "ERROR: $*"; }\n'
               'install() { printf "%s\\n" "$*"; }\n'
               f'. "$3"\n{call}\n')
-    return subprocess.run(["sh", "-c", script, "sh", str(tmp_path), carch, str(APORT / "APKBUILD")],
-                          capture_output=True, text=True, check=True).stdout.splitlines()
+    return subprocess.run(["sh", "-c", script, "sh", str(tmp_path), carch, str(APORT / "APKBUILD"), says],
+                          capture_output=True, text=True, check=check).stdout.splitlines()
+
+
+def _profile(tmp_path):
+    folder = tmp_path / "src/pgo-profile-aarch64"
+    folder.mkdir(parents=True)
+    (folder / "a.gcda").write_bytes(b"x")
 
 
 def test_only_the_r36s_builds_it():
@@ -65,10 +79,10 @@ def test_sources_are_pinned_by_their_checksum():
     assert f"_commit={COMMIT}\n" in APKBUILD
     sums = {n: h for h, n in re.findall(r"^([0-9a-f]{128})  (\S+)$", APKBUILD, re.M)}
     assert sorted(sums) == sorted(
-        [f"yabasanshiro-pirry-{COMMIT}.tar.gz", "libchdr-0.3.0.tar.gz", *PATCHES])
-    for name in PATCHES:
+        [f"yabasanshiro-pirry-{COMMIT}.tar.gz", "libchdr-0.3.0.tar.gz", PROFILE, *PATCHES])
+    for name in [PROFILE, *PATCHES]:
         assert hashlib.sha512((APORT / name).read_bytes()).hexdigest() == sums[name], name
-    assert sorted(p.name for p in APORT.iterdir()) == sorted(["APKBUILD", *PATCHES])
+    assert sorted(p.name for p in APORT.iterdir()) == sorted(["APKBUILD", PROFILE, *PATCHES])
 
 
 def test_the_patches_are_applied_in_order():
@@ -144,12 +158,40 @@ def test_a_failed_read_is_never_the_hunk_before_it():
 
 
 def test_the_build_turns_the_recompiler_and_the_threads_on(tmp_path):
+    _profile(tmp_path)
     out = _run("build", tmp_path)
     for flags in (x for x in out if x.startswith(("CFLAGS=", "CXXFLAGS="))):
         assert "-mcpu=cortex-a35" in flags and "-fno-strict-aliasing" in flags
+        # no fused sums: which ones would follow the profile
+        assert "-ffp-contract=off" in flags and cl.PGO_FLAGS in flags
+        assert f"-fprofile-use={tmp_path}/src/pgo-profile-aarch64 -fprofile-prefix-path={tmp_path}/src/yabasanshiro-pirry-{COMMIT} " in flags
     for option in ("-DYAB_WANT_DYNAREC_DEVMIYAX=ON", "-DUSE_EGL=ON", "-DYAB_PORTS=retro_arena",
                    "-DYAB_WANT_VULKAN=OFF", f"-DGIT_SHA1={COMMIT}", "-DCMAKE_BUILD_TYPE=Release"):
         assert option in out, option
+
+
+def test_the_build_stops_without_the_profile_or_with_an_old_one(tmp_path):
+    (tmp_path / "src").mkdir()
+    build = "build && echo BUILT"
+    assert _run(build, tmp_path, check=False) == [f"ERROR: no profile in {tmp_path}/src/pgo-profile-aarch64"]
+    (tmp_path / "src").rmdir()
+    _profile(tmp_path)
+    assert _run(build, tmp_path, says=MOVED)[-1] == "BUILT"
+    for lost in LOST:
+        out = _run(build, tmp_path, says=lost, check=False)
+        assert out[-1].startswith("ERROR: the profile is older") and "'Changed'" in out[-2]
+        # the training build changes this one itself
+        assert _run(build, tmp_path, says=lost.replace("Changed", "void GlCleanShutdown()"))[-1] == "BUILT"
+
+
+def test_the_profile_is_the_packed_one():
+    assert cl.PGO_BY_HAND["yabasanshiro-standalone"] == ("aarch64",)
+    assert (APORT / PROFILE).read_bytes() == (cl.PGO_DIR / PROFILE).read_bytes()
+    with tarfile.open(APORT / PROFILE) as tar:
+        names = tar.getnames()
+    assert names and all(n.startswith("pgo-profile-aarch64/") and n.endswith(".gcda") for n in names)
+    for part in ("sh2", "vdp1", "vdp2", "scsp"):
+        assert [n for n in names if part in n.lower()], part
 
 
 def test_the_package_holds_the_program_and_the_licenses(tmp_path):
