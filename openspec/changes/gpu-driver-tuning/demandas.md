@@ -38,6 +38,17 @@ vêm da leitura do Mesa 26.3.1 e **ainda não foram medidos**; a medida diz quai
 | L9 | segurança | Não se sabe como o GA36 se recupera de uma GPU travada no meio do jogo | kernel, módulo `lima` |
 | L10 | memória | O RetroArch usa 62 a 63 MB de memória de GPU em sistemas 2D (o launcher usa menos de 5). Descobrir o que são: suspeita de blocos em uso, não guardados | medido no `fdinfo` em dois sistemas; a causa não foi vista |
 
+## Outros cores e ports
+
+Pergunta do usuário (2026-12-28): analisar os outros cores e os ports do PortMaster mostra mais melhorias para o driver?
+Nada abaixo foi medido ainda.
+
+| ID | Console | De quem | O que medir | Por quê |
+|---|---|---|---|---|
+| G14 | os dois | ports | Um port leve e um pesado: motivos de cada envio (`PAN_MESA_DEBUG=perf`), blocos ligados e desligados por segundo, CPU da thread de desenho | Os ports usam OpenGL de formas que nenhum emulador daqui usa (motores prontos, OpenGL antigo traduzido). Eles carregam **outra cópia do driver**, a da base glibc: sem a tarefa 1.5, nenhum patch chega a eles |
+| G15 | R36S, Vulkan | ports | O G12 num port em Vulkan | Já houve um port em Vulkan provado aqui, então o PPSSPP pode não ser o único que ganha com o G12 |
+| G16 | os dois | cores 2D | A chegada da imagem do jogo à GPU: tempo da troca de textura por quadro, nos dois drivers | Os cores que desenham na CPU passam todos por ela, a cada quadro. Um ganho pequeno (L1, L2, G13) valeria para quase todos os sistemas, em bateria mais que em velocidade |
+
 ## Descartadas
 
 - O G1 no GA36. O `lima` já guarda os blocos ligados à memória (`lima_bo.c`).
