@@ -32,8 +32,8 @@
 # LUME_PORTS_CONTROL (the control folder), LUME_BASH (the shell), LUME_PERSONA (lume-persona),
 # LUME_PORT_HOME (port-home), LUME_PORT_SYNC (port-sync), LUME_LOVE (the LOVE binary of the
 # notice), LUME_LIB (lib.sh), LUME_GLIBC (lume-glibc), LUME_BOOT (/boot), LUME_BOARD (the
-# content of /etc/lume/board), LUME_PORTS_ROOT (/storage/roms/ports) and LUME_UNAME_M change
-# for the tests.
+# content of /etc/lume/board), LUME_PORTS_ROOT (/storage/roms/ports), LUME_STORAGE2 (/storage2)
+# and LUME_UNAME_M change for the tests.
 set -u
 
 # The runtimes lume-glibc mounts (RUNTIMES in lume-glibc.c; a unit test keeps both equal).
@@ -50,6 +50,15 @@ if [ -z "$rom" ] || [ ! -f "$rom" ]; then
 	echo "usage: port-run SCRIPT (a .sh file)" >&2
 	exit 2
 fi
+# a port opens from card 1 only (second-card D19): the launcher and lume-run refuse it already;
+# here, before anything is made or mounted, whatever way the script is named
+STORAGE2="${LUME_STORAGE2:-/storage2}"
+case "$rom/$(cd "$(dirname -- "$rom")" 2>/dev/null && pwd -P)/" in
+"$STORAGE2"/*|*"/$STORAGE2"/*)
+	echo "port-run: ports open from card 1: copy this one there" >&2
+	exit 3
+	;;
+esac
 CONTROL="${LUME_PORTS_CONTROL:-/usr/share/lume/ports/control}"
 NOTICE="${LUME_PORTS_NOTICE:-/usr/share/lume/ports/notice}"
 
