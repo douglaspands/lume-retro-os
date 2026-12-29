@@ -302,7 +302,7 @@ são pedidos. Qualquer outro nome é apagado e registrado (`sleep FAIL refused r
 **Admissão do pedido** (o arquivo é apagado em todo caso): `suspend` roda com o `status` em
 `awake`; durante uma sequência (`suspending`, `suspended`, `resuming`) o pedido em dobro é
 apagado sem rodar, só com uma linha no log do kernel; dentro da guarda de 1 s depois de
-acordar também. `poweroff` roda em qualquer estado, menos depois de outro `poweroff`. O
+acordar também, e com um trabalho no cartão 2 que não acaba em 5 s (abaixo). `poweroff` roda em qualquer estado, menos depois de outro `poweroff`. O
 `poweroff` leva ao desligamento da sessão, pelo mesmo caminho do item Desligar.
 
 **Como o `poweroff` chega à sessão (8.3):** o `lume-sleep` grava `status` `poweroff`, registra
@@ -317,7 +317,8 @@ se ela não desligar em 30 s (frontend travado), o `lume-sleep` chama `poweroff`
 
 **Ordem da suspensão no `lume-sleep` (8.3):** `status` `suspending <seq>` e `phase`
 `suspend <seq>`; espera o `clients` (3 s); som: nada (a pausa do jogo já fecha o PCM, D9);
-`lume-clock save` se a imagem tiver (9.1); `persist flush` se a imagem tiver; `sync`; o
+`lume-clock save` se a imagem tiver (9.1); `persist flush` se a imagem tiver; o cartão 2, se
+houver um em uso (second-card D12, abaixo); `sync`; o
 cartão (game-experience-tuning D11, abaixo): marca da suspensão, `ROMS` remontada só leitura
 e a impressão digital do cartão; luz em 0 (o nível
 guardado); rádio do Wi-Fi desligado, se estava ligado (`nmcli`); `suspend` na FIFO do
@@ -326,7 +327,7 @@ despertar da lista do console desligadas (8.1, abaixo); o modo do console
 (`deep` em `mem_sleep` antes do `mem`); `sleep OK suspend <modo>`, `status`
 `suspended <seq> <modo>` e a gravação em `/sys/power/state`. Na volta, antes de tudo, a
 conferência do cartão (abaixo): se ele mudou, o console reinicia ali. Na volta com o mesmo
-cartão (ou na recusa do kernel), ao contrário: `ROMS` gravável de novo e a marca apagada,
+cartão (ou na recusa do kernel), ao contrário: `ROMS` gravável de novo e a marca apagada, o cartão 2,
 fontes de despertar religadas, gadget religado em segundo plano ~1 s depois, `resume` na FIFO do
 `lume-power`, Wi-Fi, luz no nível guardado, `status` `resuming`, `phase` `resume <seq>`,
 `status` `awake` e `sleep OK resume after <s>` (ou `sleep FAIL suspend <modo>: <motivo>`).
@@ -369,6 +370,15 @@ conferência roda do mesmo jeito, mas sem a garantia de que nada gravou antes de
 (`sleep FAIL card: no fingerprint ...`). O custo de um despertar normal: duas remontagens e a
 leitura de alguns setores mais o bitmap (o número de clusters dividido por 8: 128 KiB num
 cartão de 128 GB com clusters de 128 KiB).
+
+**Cartão 2 durante o sono (second-card D12).** O cartão 2 também dorme só leitura e com a impressão
+guardada, mas a regra dele é outra: se ele foi trocado, retirado ou gravado por outro aparelho, o console
+**não** reinicia. O `slot2` vira `gone`, o jogo dele termina, nada da memória é gravado nele e o cartão que
+estiver lá é lido de novo. O launcher vê, nesse caso, `gone` e depois `mounting` e `ready` com outro
+`slot2-id`, sem ninguém ter tirado o cartão com o console ligado. Com o mesmo cartão nada é publicado e o jogo
+segue. Um trabalho em andamento no cartão 2 é esperado por 5 s; depois disso o pedido de suspensão é
+descartado (só uma linha no log do kernel) e o console fica ligado. Detalhes em
+[`SERVICOS.md`](SERVICOS.md), 9.5.
 
 **Modo de cada console:** `/usr/share/lume/sleep/<placa>.conf` (pacote `lume-power`), linha
 `mode freeze` ou `mode mem` (`#` comenta); sem arquivo ou com valor inválido, `freeze`.

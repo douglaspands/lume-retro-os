@@ -119,6 +119,7 @@ arquivos vazios na pasta (o `lume-input` os cria em C com `O_EXCL`), sem `cmd`.
 | `/run/lume/sleep.status` | arquivo (privado, fora da pasta que `game` escreve) | `lume-sleep` (`sl_status`) | `lume-sleep` (admissão: `sl_current`); PC (`dev_run.py`) só numa imagem anterior à 3.2 | `awake`, `suspending 3`, `suspended 3 freeze`, `resuming 3`, `poweroff` (`sleep::Status::line`) | não tem | do start do serviço |
 | `/run/lume/sleep.seq` | arquivo | `lume-sleep` | `lume-sleep` | `7` (a última sequência) | não tem | do primeiro `suspend` |
 | `/run/lume/sleep.awake` | arquivo | `lume-sleep` (ao acordar) | `lume-sleep` (guarda de 1 s contra o toque que acordou) | `123456` (uptime em centésimos de segundo) | não tem | depois do primeiro despertar |
+| `/run/lume/sleep.card2-busy` | arquivo | `lume-sleep` | `lume-sleep` (há quanto tempo o mesmo trabalho no cartão 2 impede a suspensão) | `1798500000 123456` (a data do `card-slot2/job` e o uptime em centésimos) | não tem | da primeira recusa até a próxima suspensão que pega a trava |
 | `/run/lume/sleep.usb` | arquivo | `lume-sleep` (o nome do UDC a religar) | `lume-sleep` (religação do gadget em segundo plano) | `ff300000.usb` | não tem | de `suspend` até a religação ~1 s depois do despertar |
 | `/run/lume/sleep.usb.pid` | arquivo | `lume-sleep` | `lume-sleep`, `usb-gadget` (`gadget_watch`: só confere que existe) | `3412` | não tem | idem |
 | `/run/lume/sleep.test-wake` | arquivo (`root`, `0600`, regular) | PC (`dev_run.py`, a suspensão de teste com despertar pelo RTC; grava `.sleep.test-wake.tmp.<pid>` e renomeia) | `lume-sleep` (confere dono e modo, arma o RTC e apaga) | `30` (segundos, inteiro positivo) | não tem | só no modo de teste; apagado ao ser lido |
@@ -544,12 +545,12 @@ count 42
   formato vale "sem identidade", e a montagem grava um `id` **novo** com `count 1`. Metade de um arquivo nunca é
   aproveitada, para um par antigo não voltar. Linhas depois das três são ignoradas.
 - **O que o par não vê:** uma gravação feita por um PC, ou por um console que usou o cartão no slot 1. Um par igual não
-  prova sozinho que o cartão não mudou; a suspensão (tarefa 2.5) precisa também da impressão do sistema de arquivos.
+  prova sozinho que o cartão não mudou; a suspensão compara também a impressão do sistema de arquivos (9.5).
 
 | Lado | O que faz | De onde |
 |---|---|---|
 | `lume-card` (shell) | único escritor: lê, soma 1 e grava logo depois de montar, antes de qualquer outra gravação (temporário oculto na raiz, `sync`, `mv`) | `/storage2/.lume-card` |
-| `lume-cardid` (C) | lê ao suspender e ao acordar, sem o cache do kernel; cabe num setor | o dispositivo cru |
+| `lume-cardid --card2` (C) | lê ao suspender e ao acordar, sem o cache do kernel; é uma parte da impressão (9.5) | o dispositivo cru |
 | `lume-ui`, `lume-index` | não abrem o arquivo: leem `slot2-id` | `/run/lume/card/state` |
 
 Leitura em shell (`$1` é o arquivo; `id` vazio = sem identidade; o teste
@@ -590,8 +591,42 @@ abrir ao fim do jogo), `copy` (o app de arquivos, tarefa 4.1) e `pc` (o MTP, tar
 | `/run/lume/card-work/{trim,plan,card2}` | arquivos (rename), uma linha | `card-event` (`trim`: o trabalhador do `trim`; `plan`; `card2` = `running` ao aceitar o pedido), `card2` (o fim) | `state_publish` | `ok 1288490188`, `part 3758096384`, `running`, `fail write`... (o texto cortado ao ASCII imprimível, sem espaço nas pontas) | não tem | da primeira vez que a chave é posta até o serviço parar ou recomeçar |
 | `/run/lume/card-work/{slot2,slot2-fs,slot2-size,slot2-id,eject-card2,mount-card2,format-card2}` | arquivos (rename), uma linha | `slot2` (`format-card2`: `card-event`) | `state_publish`, `lume-card` (`slot2`) | os valores da 9.1 | não tem | como na 9.1 |
 | `/run/lume/card/use/{game,copy,pc}` | arquivos vazios `root:game` `0660`, para `flock` | ninguém (só a trava) | `slot2`, e quem usa o cartão 2 (9.3) | vazio | não tem | do start do serviço; não saem quando ele para |
-| `/run/lume/card-slot2/` | pasta de trabalho (root, `0700`) | `slot2` | `slot2`, `lume-card` (`late`) | `lock` (um trabalho por vez), `waiting`, `job`, `seen` (`<CID> <diskseq>` do cartão olhado por último), `id` (o `slot2-id` do cartão montado), `late` (um comando que não voltou no limite) e temporários | não tem | do primeiro trabalho até desligar |
+| `/run/lume/card-slot2/` | pasta de trabalho (root, `0700`) | `slot2` | `slot2`, `lume-card` (`late`), `lume-sleep` (`lock`, que ele segura durante a suspensão; `job`, `asleep`) | `lock` (um trabalho por vez), `waiting`, `job`, `seen` (`<CID> <diskseq>` do cartão olhado por último), `id` (o `slot2-id` do cartão montado), `late` (um comando que não voltou no limite), `asleep` (a impressão, durante a suspensão), `stale` (o cartão mudou durante o sono: o disco é relido antes de montar), `woke` (a hora em que o console acordou com o cartão em `safe`) e temporários | não tem | do primeiro trabalho até desligar |
 | `/run/lume/card-trim.pid`, `/run/lume/card2.pid`, `/run/lume/card2/` | arquivos e pasta de trabalho | `card-event` (pids dos trabalhadores), `card2` (a pasta) | `card-event` (evita dois trabalhos ao mesmo tempo), `lume-sleep` (não suspende com o `card2.pid` vivo) | pid; a pasta guarda os arquivos temporários do `card2` | não tem | enquanto o trabalhador roda |
+
+### 9.5 A suspensão com o cartão 2 (`second-card` D12)
+
+O `lume-sleep` chama o `slot2`, que faz tudo o que toca no cartão. Os dois trabalhos usam a trava `card-slot2/lock`, que o
+`lume-sleep` pega (descritor 9) antes de pedir aos clientes e solta logo depois do `wake`. Com ela presa, a conferência de
+10 s do `lume-card` não toma o cartão só leitura por um cartão com defeito.
+
+| Trabalho | O que faz |
+|---|---|
+| `slot2 sleep` | para o scan da lista, `sync` do cartão, remonta **só leitura** (5 tentativas) e guarda a impressão em `asleep`. Sai com erro se um comando no cartão não volta: o `lume-sleep` então só sincroniza o cartão 1 e desliga o `sync` do kernel (`/sys/power/sync_on_suspend`) naquela suspensão |
+| `slot2 wake slept` | compara o disco (`<CID> <diskseq>`) e a impressão, por 3 s no máximo. Igual: gravável de novo, sem publicar nada |
+| `slot2 wake awake` | o kernel recusou a suspensão: só desfaz |
+
+**A impressão** é a linha do `lume-cardid --card2 <partição>`, lida sem o cache do kernel: o par do `.lume-card`, o setor de
+boot (sem a marca de sujo e a porcentagem de uso), a alocação (o bitmap do exFAT; a primeira FAT, até 64 MiB, e o FSInfo no
+FAT32) e as entradas da raiz e das pastas de `saves`, `states`, `logs` e `system` (256 pastas no máximo). O conteúdo das ROMs
+não entra. Sem impressão antes do sono, o cartão conta como mudado.
+
+| Cartão 2 ao acordar | `slot2` | O que acontece |
+|---|---|---|
+| o mesmo, igual | continua `ready`, com o mesmo `slot2-id` | o jogo segue |
+| gravado por outro aparelho | `gone`, depois `mounting` e `ready` (outro `slot2-id`) | o jogo termina, nada da memória vai ao cartão, ele é lido de novo |
+| outro cartão | `gone`, depois o do cartão novo | idem; nada do antigo é gravado no novo |
+| retirado | `gone` | o jogo termina, os jogos dele saem da lista |
+| não volta a ser gravável | `refused read` | nunca fica só leitura em uso |
+| em `safe` antes do sono | `safe` | não é montado sozinho, mesmo que o kernel crie outro disco para ele nos 10 s depois de acordar |
+
+O `gone` sai antes de o console continuar a acordar; o fim do jogo, o `umount` e a nova montagem seguem em segundo plano, com a
+trava. Se um programa ainda segura a montagem antiga, o cartão fica em `refused busy`: montar de novo devolveria o que o kernel
+lembra dele. **O console nunca reinicia por causa do cartão 2.**
+
+**Um trabalho em andamento** (montar, reparar, liberar, instalar): o `lume-sleep` espera 5 s e, se ele não acaba, descarta o
+pedido e o console fica ligado. Se for o mesmo trabalho 15 min depois, está preso: o console dorme sem essa proteção. Sem
+cartão 2, nada disto roda.
 
 ## 10. Relógio: `lume-clock` (pedido de acerto)
 
