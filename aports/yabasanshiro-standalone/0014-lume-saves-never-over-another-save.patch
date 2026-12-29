@@ -1,0 +1,329 @@
+Lume: a save is never written over another one, and an old save stays until the new one fits.
+
+The routines that take the place of the BIOS's (the 8 MiB save memory of all the games) read
+the list of blocks of a save as if it went on in the next block of the memory. It goes on in
+the next block of the save. With saves deleted and written again the two are not the same:
+blocks in use counted as free, and the next save was written over them.
+
+- the list of a save is followed through its own blocks, for the free space, the free blocks
+  and the size shown; a broken list ends at the first number that is not a block
+- the blocks counted are the ones the file has (65536): half of the space announced was not there
+- a save with 29 bytes more than a number of full blocks got one block too few, and its last
+  byte went to a block of another save
+- the old save of the same name goes only after there is room for the new one; before, a save
+  that did not fit erased it and then failed
+
+The new save still takes the blocks of the old one when it can, so a power cut in the middle of
+a write can lose that save, as before. Writing it beside the old one would scatter the blocks.
+
+diff --git a/yabause/src/bios.c b/yabause/src/bios.c
+index 46d4458..3ec68d5 100644
+--- a/yabause/src/bios.c
++++ b/yabause/src/bios.c
+@@ -563,47 +563,99 @@ static int CheckHeader(UNUSED u32 device)
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
+-static int CalcSaveSize(u32 tableaddr, int blocksize)
++/* A block number has 16 bits, and the 8 MiB file has no more blocks than that */
++static u32 CountBlocks(u32 size, u32 blocksize)
+ {
+-   int numblocks=0;
++   u32 blocks = size / blocksize;
+ 
++   return blocks > 0x10000 ? 0x10000 : blocks;
++}
+ 
+-   // Now figure out how many blocks this save is
+-   for(;;)
++//////////////////////////////////////////////////////////////////////////////
++
++/* The blocks of a save after its first one, in order. The list begins in the first block and
++   goes on in the blocks it names, wherever they are in the memory. It ends with a 0; a number
++   that is not a block ends it too. chain has room for all the blocks. */
++static u32 ReadChain(u32 addr, u32 block, u32 blocksize, u32 blocks, u16 *chain)
++{
++   u32 tableaddr = addr + (block * blocksize * 2) + 0x45;
++   u32 count = 0, next = 0;
++
++   while (count < blocks)
+    {
+-       u16 block;
+-       block = (MappedMemoryReadByte(tableaddr, NULL) << 8) | MappedMemoryReadByte(tableaddr + 2, NULL);
+-//       LOG("CalcSaveSize: %08X,%d,%04X numblocks", tableaddr, numblocks, block);
+-       if (block == 0)
++      u16 number = (MappedMemoryReadByte(tableaddr, NULL) << 8) | MappedMemoryReadByte(tableaddr + 2, NULL);
++      if (number < 2 || number >= blocks)
+          break;
+-       tableaddr += 4;
+-       if (((tableaddr - 1) & ((blocksize << 1) - 1)) == 0) {
+-         tableaddr += 8;
+-       }
+-       numblocks++;
++      chain[count++] = number;
++      tableaddr += 4;
++      if (((tableaddr - 1) & ((blocksize << 1) - 1)) == 0)
++         tableaddr = addr + (chain[next++] * blocksize * 2) + 9;
+    }
+ 
+-   return numblocks;
++   return count;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
+-static u32 GetFreeSpace(UNUSED u32 device, u32 size, u32 addr, u32 blocksize)
++/* One byte for each block, 1 when a save uses it. The save that starts at skip is left out. */
++static u8 *MarkUsedBlocks(u32 addr, u32 blocksize, u32 blocks, u32 skip)
+ {
+-   u32 i;
+-   u32 usedblocks=0;
++   u8 *used = (u8 *)calloc(blocks, 1);
++   u16 *chain = (u16 *)malloc(sizeof(u16) * blocks);
++   u32 i, n;
+ 
+-   for (i = ((2 * blocksize) << 1); i < (size << 1); i += (blocksize << 1))
++   if (used == NULL || chain == NULL)
++   {
++      free(used);
++      free(chain);
++      return NULL;
++   }
++
++   for (i = 2; i < blocks; i++)
+    {
+       // Find a block with the start of a save
+-      if (((s8)MappedMemoryReadByte(addr + i + 1, NULL)) < 0)
+-      {
+-         // Now figure out how many blocks this save is
+-         usedblocks += (CalcSaveSize(addr+i+0x45, blocksize) + 1);
+-      }
++      if (i == skip || ((s8)MappedMemoryReadByte(addr + (i * blocksize * 2) + 1, NULL)) >= 0)
++         continue;
++      used[i] = 1;
++      for (n = ReadChain(addr, i, blocksize, blocks, chain); n > 0; n--)
++         used[chain[n - 1]] = 1;
+    }
+ 
+-   return ((size / blocksize) - 2 - usedblocks);
++   free(chain);
++   return used;
++}
++
++//////////////////////////////////////////////////////////////////////////////
++
++static int CalcSaveSize(u32 addr, u32 block, u32 blocksize, u32 size)
++{
++   u32 blocks = CountBlocks(size, blocksize);
++   u16 *chain = (u16 *)malloc(sizeof(u16) * blocks);
++   int numblocks;
++
++   if (chain == NULL)
++      return 0;
++   numblocks = ReadChain(addr, block, blocksize, blocks, chain);
++   free(chain);
++
++   return numblocks;
++}
++
++//////////////////////////////////////////////////////////////////////////////
++
++static u32 GetFreeSpace(UNUSED u32 device, u32 size, u32 addr, u32 blocksize)
++{
++   u32 blocks = CountBlocks(size, blocksize);
++   u8 *used = MarkUsedBlocks(addr, blocksize, blocks, 0);
++   u32 i, count = 0;
++
++   if (used == NULL)
++      return 0;
++   for (i = 2; i < blocks; i++)
++      count += !used[i];
++   free(used);
++
++   return count;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -698,65 +750,33 @@ static void DeleteSave(u32 addr, u32 blockoffset, u32 blocksize)
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
+-static u16 *GetFreeBlocks(u32 addr, u32 blocksize, u32 numblocks, u32 size)
++/* numblocks free blocks, or NULL when there are not so many. The blocks of the save that starts
++   at replaced (0: none) count as free: the new save takes its place. */
++static u16 *GetFreeBlocks(u32 addr, u32 blocksize, u32 numblocks, u32 size, u32 replaced)
+ {
+-   u8 *blocktbl;
++   u32 blocks = CountBlocks(size, blocksize);
++   u8 *used;
+    u16 *freetbl;
+-   u32 tableaddr;
+-   u32 i;
+-   u32 blockcount=0;
++   u32 i, count = 0;
+ 
+-   // Create a table that tells us which blocks are free and used
+-   if ((blocktbl = (u8 *)malloc(sizeof(u8) * (size / blocksize))) == NULL)
++   if (numblocks > blocks || (used = MarkUsedBlocks(addr, blocksize, blocks, replaced)) == NULL)
+       return NULL;
+ 
+-   memset(blocktbl, 0, (size / blocksize));
+-
+-   for (i = ((2 * blocksize) << 1); i < (size << 1); i += (blocksize << 1))
++   // One more than asked: the writers look at the next block after the last byte
++   if ((freetbl = (u16 *)calloc(numblocks + 1, sizeof(u16))) != NULL)
+    {
+-      // Find a block with the start of a save
+-      if (((s8)MappedMemoryReadByte(addr + i + 1, NULL)) < 0)
++      for (i = 2; i < blocks && count < numblocks; i++)
+       {
+-         tableaddr = addr+i+0x45;
+-         blocktbl[i / (blocksize << 1)] = 1;
+-
+-         // Now let's figure out which blocks are used
+-         for(;;)
+-         {
+-            u16 block;
+-            block = (MappedMemoryReadByte(tableaddr, NULL) << 8) | MappedMemoryReadByte(tableaddr + 2, NULL);
+-            if (block == 0)
+-               break;
+-            tableaddr += 4;
+-            if (((tableaddr-1) & ((blocksize << 1) - 1)) == 0)
+-               tableaddr += 8;
+-            // block is used
+-            blocktbl[block] = 1;
+-         }
++         if (!used[i])
++            freetbl[count++] = (u16)i;
+       }
+-   }
+-
+-   if ((freetbl = (u16 *)malloc(sizeof(u16) * numblocks)) == NULL)
+-   {
+-      free(blocktbl);
+-      return NULL;
+-   }
+-
+-   // Find some free blocks for us to use
+-   for (i = 2; i < (size / blocksize); i++)
+-   {
+-      if (blocktbl[i] == 0)
++      if (count < numblocks)
+       {
+-         freetbl[blockcount] = (u16)i;
+-         blockcount++;
+-
+-         if (blockcount >= numblocks)
+-            break;
++         free(freetbl);
++         freetbl = NULL;
+       }
+    }
+-
+-   // Ok, we're all done
+-   free(blocktbl);
++   free(used);
+ 
+    return freetbl;
+ }
+@@ -782,7 +802,7 @@ static u16 *ReadBlockTable(u32 addr, u32 *tableaddr, int block, int blocksize, i
+    {
+        u16 block;
+        block = (MappedMemoryReadByte(tableaddr[0], NULL) << 8) | MappedMemoryReadByte(tableaddr[0] + 2, NULL);
+-       if (block == 0) {
++       if (block == 0 || index >= 0x10000) {   // a broken list may go round for ever
+          break;
+        }
+        tableaddr[0] += 4;
+@@ -998,35 +1018,25 @@ static void FASTCALL BiosBUPWrite(SH2_struct * sh)
+          return;
+       }
+ 
+-      // Delete old save
+-      DeleteSave(addr, block, blocksize);
+    }
+ 
+    // Let's figure out how many blocks will be needed for the save
+    datasize = MappedMemoryReadLongNocache(sh->regs.R[5]+0x1C);
+-   savesize = (datasize + 0x1D) / (blocksize - 6);
+-   if ((datasize + 0x1D) % (blocksize - 6))
+-      savesize++;
++   savesize = (datasize + 0x1D) / (blocksize - 6) + 1;
+ 
+-   // Will it blend? Err... fit
+-   if (savesize > GetFreeSpace(sh->regs.R[4], size, addr, blocksize))
++   // Find free blocks for the save
++   if ((blocktbl = GetFreeBlocks(addr, blocksize, savesize, size, block)) == NULL)
+    {
+-      // Nope, time to bail
++      // It does not fit: the old save stays
+       sh->regs.R[0] = 4;
+       sh->regs.PC = sh->regs.PR;
+       SH2SetRegisters(sh, &sh->regs);
+       return;
+    }
+ 
+-   // Find free blocks for the save
+-   if ((blocktbl = GetFreeBlocks(addr, blocksize, savesize, size)) == NULL)
+-   {
+-      // Just return an error that might make sense
+-      sh->regs.R[0] = 8;
+-      sh->regs.PC = sh->regs.PR;
+-      SH2SetRegisters(sh, &sh->regs);
+-      return;
+-   }
++   // Delete old save
++   if (block != 0)
++      DeleteSave(addr, block, blocksize);
+ 
+    // Create save
+    workaddr = addr + (blocktbl[0] * blocksize * 2);
+@@ -2062,7 +2072,7 @@ saveinfo_struct *BupGetSaveList(u32 device, int *numsaves)
+                                     MappedMemoryReadByte(workaddr+0x43, NULL);
+ 
+          // Calculate size in blocks
+-         save[savecount].blocksize = CalcSaveSize(workaddr+0x45, blocksize) + 1;
++         save[savecount].blocksize = CalcSaveSize(addr, i / (blocksize << 1), blocksize, size) + 1;
+          savecount++;
+       }
+    }
+@@ -2294,31 +2304,22 @@ int BiosBUPImport( u32 device, saveinfo_struct * saveinfo, const char * buf, int
+    }
+ 
+    // See if save exists already
+-   if ((block = FindSave2(device, saveinfo->filename, 2, size, addr, blocksize)) != 0)
+-   {
+-      // Delete old save
+-      DeleteSave(addr, block, blocksize);
+-   }
++   block = FindSave2(device, saveinfo->filename, 2, size, addr, blocksize);
+ 
+    // Let's figure out how many blocks will be needed for the save
+    datasize = bufsize;
+-   savesize = (datasize + 0x1D) / (blocksize - 6);
+-   if ((datasize + 0x1D) % (blocksize - 6))
+-      savesize++;
++   savesize = (datasize + 0x1D) / (blocksize - 6) + 1;
+ 
+-   // Will it blend? Err... fit
+-   if (savesize > GetFreeSpace(device, size, addr, blocksize))
++   // Find free blocks for the save
++   if ((blocktbl = GetFreeBlocks(addr, blocksize, savesize, size, block)) == NULL)
+    {
+-      // Nope, time to bail
++      // It does not fit: the old save stays
+       return 4;
+    }
+ 
+-   // Find free blocks for the save
+-   if ((blocktbl = GetFreeBlocks(addr, blocksize, savesize, size)) == NULL)
+-   {
+-      // Just return an error that might make sense
+-      return 8;
+-   }
++   // Delete old save
++   if (block != 0)
++      DeleteSave(addr, block, blocksize);
+ 
+    // Create save
+    workaddr = addr + (blocktbl[0] * blocksize * 2);

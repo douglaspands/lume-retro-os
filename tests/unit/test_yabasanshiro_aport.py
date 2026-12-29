@@ -15,7 +15,7 @@ from lume_tool.targets import get_target
 APORT = REPO_ROOT / "aports/yabasanshiro-standalone"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "381d4ad9e7118c928231513413318fe18fae138b"
-OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP, ATLAS, SMOOTH, READS = PATCHES = [
+OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP, ATLAS, SMOOTH, READS, SAVES = PATCHES = [
     "0001-build-offline-with-system-libraries.patch",
     "0002-leave-retroachievements-out.patch",
     "0003-musl-mesa-and-help.patch",
@@ -29,6 +29,7 @@ OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP, ATLAS, SMOOT
     "0011-lume-textures-from-common-memory.patch",
     "0012-lume-smooth-picture.patch",
     "0013-lume-work-ram-read-without-a-call.patch",
+    "0014-lume-saves-never-over-another-save.patch",
 ]
 
 
@@ -239,3 +240,14 @@ def test_the_work_ram_is_read_without_a_call_and_the_rest_goes_back_to_it():
         assert re.search(rf"at\[0\] == {size} .*\n?.*\n?.*put\(at(?: - 1)?, {call}, BLR_X10\)", added), size
     assert 'getenv("LUME_FASTMEM")' in added
     assert added.count("FastmemWram(0x") == 2 and added.count("      FastmemWramFree(") == 2
+
+
+def test_a_save_is_never_written_over_another_one():
+    # what the code does is proved in tests/saturn/saves_proof.py; here, that both writers use it
+    added, removed = _lines(SAVES, "+"), _lines(SAVES, "-")
+    assert "         tableaddr = addr + (chain[next++] * blocksize * 2) + 9;" in added
+    assert len([x for x in added if "GetFreeBlocks(addr, blocksize, savesize, size, block)" in x]) == 2
+    assert len([x for x in added if x.strip() == "savesize = (datasize + 0x1D) / (blocksize - 6) + 1;"]) == 2
+    # the old save went before the check of the room
+    assert len([x for x in removed if "DeleteSave(addr, block, blocksize);" in x]) == 2
+    assert len([x for x in added if "DeleteSave(addr, block, blocksize);" in x]) == 2

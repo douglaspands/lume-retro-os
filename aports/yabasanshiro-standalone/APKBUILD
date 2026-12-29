@@ -9,7 +9,7 @@
 # Nothing is downloaded by CMake; RetroAchievements (network, libcurl) is left out.
 pkgname=yabasanshiro-standalone
 pkgver=1.6.4
-pkgrel=2
+pkgrel=3
 _commit=381d4ad9e7118c928231513413318fe18fae138b
 _chdrver=0.3.0
 pkgdesc="Sega Saturn emulator, SDL2 app (Yaba Sanshiro)"
@@ -37,6 +37,7 @@ source="yabasanshiro-pirry-$_commit.tar.gz::https://github.com/pirrypirrypirry/y
 	0011-lume-textures-from-common-memory.patch
 	0012-lume-smooth-picture.patch
 	0013-lume-work-ram-read-without-a-call.patch
+	0014-lume-saves-never-over-another-save.patch
 	"
 builddir="$srcdir/yabasanshiro-pirry-$_commit"
 options="!check"
@@ -98,4 +99,5 @@ d31da347501f691153f0dc10f02e390f1c71051659772d5d523353835659e5e5833b567bc3937ceb
 a1c85cc21d794327b327465ff4fa53b542e22f7c3d740507a3b457e3b1766210a8051691e9d8ff983496107a148aaf21f04628da3891b5edc81c719be03b33c8  0011-lume-textures-from-common-memory.patch
 4c1a0dfd49038edc6f9f51b8241b517480d972524296f2ebefaf815d5e3735ec056d458075b5a48f4d9e1af43a13c7b409b820c3daa87a7971b1f6913cc13115  0012-lume-smooth-picture.patch
 8fe40c8097d17ae00355cd3fab4ac6fa42820be2d329e66de922657345d9c61202497c67f3c8eafacb08e4e017f1aa5f4986a335c4deb032a4d8eefac16d4526  0013-lume-work-ram-read-without-a-call.patch
+a18905474db827975c41700845abce2b070d3867a7f72ddc0f8856df788c37b8858207958860e9309c75764e7bb45abf9d7652ca3e9537fd61a7ae884cfe2bb9  0014-lume-saves-never-over-another-save.patch
 "
