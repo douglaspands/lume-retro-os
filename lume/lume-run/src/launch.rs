@@ -60,6 +60,16 @@ impl Launch {
     pub fn action(&self, name: &str) -> Option<&ActionForm> {
         self.actions.iter().find(|(n, _)| n == name).map(|(_, f)| f)
     }
+
+    /// The folders of the card of the game: its save is only there.
+    pub fn root(&self) -> lume_core::paths::Root {
+        lume_core::paths::Root::of(self.card)
+    }
+
+    /// A game of card 2 (the menu without a game is of no card).
+    pub fn on_card_2(&self) -> bool {
+        !self.menu && self.card == Card::Two
+    }
 }
 
 pub fn parse(text: &str) -> Result<Launch, String> {

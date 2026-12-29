@@ -43,6 +43,12 @@ pub struct Child {
     pub pidfd: OwnedFd,
 }
 
+impl Child {
+    pub fn pidfd_raw(&self) -> RawFd {
+        self.pidfd.as_raw_fd()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
     Code(i32),
@@ -221,6 +227,34 @@ pub fn reap(pid: libc::pid_t) -> Exit {
     } else {
         Exit::Signal(libc::WTERMSIG(status))
     }
+}
+
+/// Reaps a killed child, waiting up to `limit`: None when it is still there (stuck in the kernel on
+/// a card that came out), and then the caller goes on without it.
+pub fn reap_within(child: &Child, limit: Duration) -> Option<Exit> {
+    let end = Instant::now() + limit;
+    loop {
+        let left = end.saturating_duration_since(Instant::now());
+        // a signal interrupts the wait
+        if poll(&[child.pidfd.as_raw_fd()], Some(left))[0] {
+            return Some(reap(child.pid));
+        }
+        if left.is_zero() {
+            return None;
+        }
+    }
+}
+
+/// Waits until no process of the group `pgid` is left, up to `limit`.
+pub fn wait_group(pgid: libc::pid_t, limit: Duration) -> bool {
+    let end = Instant::now() + limit;
+    while unsafe { libc::kill(-pgid, 0) } == 0 {
+        if Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
 }
 
 /// Reaps finished background helpers (lume-index --touch) without blocking.

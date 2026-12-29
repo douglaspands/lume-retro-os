@@ -19,6 +19,9 @@
 //! (hud.rs). The game loop waits without a timeout unless the quit deadline, the bar, the
 //! menu or the hint need a tick (1 s).
 //!
+//! A game of card 2 (second-card, card2.rs) opens only with the lock of the card and `slot2
+//! ready`, and ends when the card comes out.
+//!
 //! Environment (defaults in parentheses): LUME_UI (/usr/bin/lume-ui), LUME_INDEX
 //! (/usr/bin/lume-index), LUME_CGROUP (/sys/fs/cgroup/lume), LUME_INPUT_SOCK
 //! (/run/lume/input.sock), LUME_RA_PORT (55355), LUME_RUN (/run/lume), LUME_GAME_END
@@ -31,6 +34,7 @@
 //! effects; the other methods of [`Run`] live in run/ by subject (run.rs lists them).
 
 mod actions;
+mod card2;
 mod events;
 mod gameenv;
 mod hud;
@@ -112,6 +116,12 @@ struct Run {
     /// the slot whose user state was set aside for the reopen: put back once the reopened game
     /// loaded the state (the state file and its picture)
     resume_slot: Option<(PathBuf, PathBuf)>,
+    /// card 2, in use by the game that runs (run/card2.rs); None for a game of card 1
+    card2: Option<card2::Use>,
+    /// `lume-index --touch` of that game, which writes on the card after it
+    card2_touch: Option<proc::Child>,
+    /// the lock of the game of card 2 that ended, until lume-index does
+    releasing: Option<run::card2::Releasing>,
 }
 
 /// The reopen of a member of an automatic match (5.5) on its way: the state being saved.
@@ -168,6 +178,8 @@ enum End {
     Relink,
     /// closed for another console's invitation, accepted over it (run/invited.rs)
     Invited,
+    /// card 2, where the game is, came out (second-card D11)
+    CardOut,
 }
 
 impl End {
@@ -181,6 +193,7 @@ impl End {
             End::Session => "session",
             End::Relink => "relink",
             End::Invited => "invited",
+            End::CardOut => "card-out",
         }
     }
 }
@@ -387,11 +400,11 @@ fn power_end(l: &Launch) {
 }
 
 /// The net under the saves (game-experience-tuning 18.9): after any end of a game, what it
-/// left in the page cache of the card goes to it (`sync -f /storage`, syncfs of LUME_STORAGE).
-/// Nothing dirty, nothing written: the card is not woken for nothing.
-fn sync_storage() {
-    let dir = lume_core::paths::storage();
-    match std::fs::File::open(&dir) {
+/// left in the page cache of the card goes to it (`sync -f /storage`, syncfs of LUME_STORAGE; for
+/// a game of card 2, that card too). Nothing dirty, nothing written: the card is not woken for
+/// nothing.
+fn sync_storage(dir: &Path) {
+    match std::fs::File::open(dir) {
         Ok(f) => {
             if unsafe { libc::syncfs(f.as_raw_fd()) } != 0 {
                 log(&format!("syncfs of the storage failed: {}", std::io::Error::last_os_error()));
@@ -438,6 +451,9 @@ impl Run {
             auto_way: None,
             reopen: None,
             resume_slot: None,
+            card2: None,
+            card2_touch: None,
+            releasing: None,
         })
     }
 
@@ -465,8 +481,12 @@ impl Run {
             proc::reap_some(&mut self.helpers);
             // a pending helper (lume-index --touch) is reaped within a second of its end, not
             // left a zombie until the interface exits (9.6); no helper, no wake-up at all
-            let wait = if self.helpers.is_empty() { None } else { Some(Duration::from_secs(1)) };
-            let r = proc::poll(&[child.pidfd.as_raw_fd(), self.sig.as_raw_fd()], wait);
+            // the game of card 2 that ended: its lock goes as soon as lume-index is done
+            self.card2_settle(false);
+            let releasing = self.releasing_fd();
+            let wait = if self.helpers.is_empty() && releasing.is_none() { None } else { Some(Duration::from_secs(1)) };
+            let fds: Vec<RawFd> = [child.pidfd.as_raw_fd(), self.sig.as_raw_fd()].into_iter().chain(releasing).collect();
+            let r = proc::poll(&fds, wait);
             if r[0] {
                 return Some(proc::reap(child.pid));
             }
@@ -658,6 +678,8 @@ impl Run {
         // time, whichever comes first), and the kill timeout counts from there
         let mut quit_pending: Option<Instant> = None;
         let mut session_stop = false;
+        // card 2 is not there any more: nothing is written on it, nor in its place
+        let mut card_out = false;
         let mut next_tick = Instant::now() + TICK;
         let exit = loop {
             // before the wait, which may be long: the first frame came, or nothing can tell it
@@ -679,6 +701,11 @@ impl Run {
             }
             let link_idx = link_state.as_ref().map(|w| {
                 fds.push(w.fd());
+                fds.len() - 1
+            });
+            // the state of lume-card, for a game of card 2: an event, never a poll
+            let card_idx = self.card2.as_ref().map(|c| {
+                fds.push(c.fd());
                 fds.len() - 1
             });
             // the replies of RetroArch while the game starts (loading.rs), always last
@@ -733,6 +760,39 @@ impl Run {
                 session_stop = true;
                 end = End::Session;
                 quit = true;
+            }
+            if let (Some(c), true) = (&self.card2, card_idx.is_some_and(|i| r[i])) {
+                c.drain();
+                match c.look() {
+                    card2::Look::Ready => {}
+                    // its files are gone: killed at once, with everything it started
+                    card2::Look::Out => {
+                        log("card 2 came out: killing the game");
+                        end = End::CardOut;
+                        card_out = true;
+                        if ov.menu.is_open() {
+                            actions::to_daemon(input.as_ref().map(|i| i.as_raw_fd()), lume_core::input::CAPTURE_OFF);
+                        }
+                        self.force_kill(cg.as_ref(), child.pid);
+                        break match proc::reap_within(&child, KILL_GRACE) {
+                            Some(e) => e,
+                            None => {
+                                log("the killed game is still there: left in the background");
+                                self.helpers.push(child.pid);
+                                Exit::Signal(libc::SIGKILL)
+                            }
+                        };
+                    }
+                    // lume-card stopped: nobody would tell the card is out, but it may be there
+                    // still, so the game is asked to end and saves
+                    card2::Look::Silent => {
+                        if deadline.is_none() && quit_pending.is_none() && !quit {
+                            log("lume-card says nothing of card 2 any more: the game ends");
+                            end = End::CardOut;
+                            quit = true;
+                        }
+                    }
+                }
             }
             if let Some(w) = load.as_mut() {
                 if load_idx.is_some_and(|i| r[i]) {
@@ -822,7 +882,7 @@ impl Run {
             if deadline.is_some_and(|d| Instant::now() >= d) {
                 log(&format!("the game did not end in {} s: killing it", l.timeout));
                 // a reopen (5.5) goes on: its state is saved already
-                end = if matches!(end, End::Session | End::Relink) { end } else { End::Killed };
+                end = if matches!(end, End::Session | End::Relink | End::CardOut) { end } else { End::Killed };
                 self.force_kill(cg.as_ref(), child.pid);
                 break proc::reap(child.pid);
             }
@@ -838,6 +898,11 @@ impl Run {
                 next_tick = Instant::now() + TICK;
             }
         };
+        // a game that ended because its files went away, before the state said so
+        if !card_out && self.card2.as_ref().is_some_and(|c| c.look() == card2::Look::Out) {
+            card_out = true;
+            end = if end == End::Session { end } else { End::CardOut };
+        }
         if end == End::Invited {
             self.invited_hold();
         } else {
@@ -847,7 +912,7 @@ impl Run {
         linkrun::remove_cable(&self.runtime);
         // a call or a search of the menu (5.3, 5.4) still going on ends with the game
         self.call_end(&mut ov, end == End::Relink);
-        if let Some((_, st, pic)) = ov.restore.take() {
+        if let Some((_, st, pic)) = ov.restore.take().filter(|_| !card_out) {
             linkrun::restore_slot(&st, &pic);
         }
         if end == End::Relink {
@@ -915,7 +980,14 @@ impl Run {
                 }
             }
             Some(_) => {}
-            None => proc::kill_group(child.pid, libc::SIGKILL),
+            None => {
+                proc::kill_group(child.pid, libc::SIGKILL);
+                // the lock of card 2 goes only when the group is gone; one that left the group
+                // makes the umount say busy
+                if self.card2.is_some() && !proc::wait_group(child.pid, KILL_GRACE) {
+                    log("the group of the game is still there after the kill");
+                }
+            }
         }
         drop(cg);
         // the cgroup is empty (or given up on): every end path of a started game comes here
@@ -933,11 +1005,17 @@ impl Run {
                 Err(e) => log(&format!("shader cache not stored on the card: {e}")),
             }
         }
-        sync_storage();
+        sync_storage(&lume_core::paths::storage());
+        if self.card2.is_some() && !card_out {
+            sync_storage(&l.root().dir);
+        }
+        if end == End::CardOut {
+            self.notice_word(lume_core::signals::NOTICE_CARD2_OUT);
+        }
         let secs = started.elapsed().as_secs();
         let ok = matches!(exit, Exit::Code(0)) || matches!(end, End::QuitCombo | End::MenuQuit | End::Relink | End::Invited);
         self.events.game(ok, l, end.as_str(), &exit.describe(), secs);
-        if !l.menu && !l.path.is_empty() {
+        if !l.menu && !l.path.is_empty() && !card_out {
             self.touch(l, &states::changed(&l.states, &before));
         }
         // the interface comes next; it ends this task at its first frame (5.3)
@@ -1165,7 +1243,7 @@ impl Run {
                 self.pending_end.set(Some(End::MenuQuit));
             }
             // the call to another console (lume-link 5.3, 5.4); the caller redraws the menu
-            Effect::Call => self.call_start(ov, pid),
+            Effect::Call => self.call_start(ov, l, pid),
             Effect::CallCancel => self.call_cancel(ov),
             Effect::Keys => self.keys_open(ov),
             Effect::KeysSave => self.keys_save(ov),
@@ -1246,6 +1324,12 @@ impl Run {
             argv.push(slots.join(","));
         }
         match proc::spawn(&argv) {
+            // the lock of card 2 waits for it (card2_release)
+            Ok(c) if l.on_card_2() => {
+                if let Some(old) = self.card2_touch.replace(c) {
+                    self.helpers.push(old.pid);
+                }
+            }
             Ok(c) => self.helpers.push(c.pid),
             Err(e) => log(&format!("lume-index --touch not started: {e}")),
         }
@@ -1287,6 +1371,11 @@ fn main() -> ExitCode {
                 let mut next = Some(l);
                 // the same game may open again at once as a member of an automatic match (5.5)
                 while let Some(mut l) = next.take() {
+                    // card 2 before anything is written or started (second-card D5)
+                    if let Err(r) = run.card2_take(&l) {
+                        run.card2_refused(&l, &r);
+                        continue;
+                    }
                     // a reopen that never finished (the console went off) left the user's
                     // state of a slot aside: back before a game alone
                     if run.resume_slot.is_none() && !l.menu && !l.states.is_empty() {
@@ -1322,6 +1411,10 @@ fn main() -> ExitCode {
                         return ExitCode::SUCCESS;
                     }
                     next = run.reopen.take();
+                    // the game that reopens keeps the card
+                    if next.is_none() {
+                        run.card2_release();
+                    }
                 }
             }
             Err(e) => log(&format!("launch request refused: {e}")),

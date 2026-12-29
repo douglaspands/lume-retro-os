@@ -48,7 +48,7 @@ impl Run {
 
     /// A on "Call another console": the save copied once per game (6.2, D7), then the invitation
     /// with the game's offer; a game that hosts in place (netpacket) offers its port.
-    pub(crate) fn call_start(&self, ov: &mut Overlay, pid: libc::pid_t) {
+    pub(crate) fn call_start(&self, ov: &mut Overlay, l: &Launch, pid: libc::pid_t) {
         use linkcall::Sheet;
         let Some(g) = ov.call_game.clone() else { return };
         let st = lume_core::link::LinkState::read(&lume_core::link::state_path());
@@ -59,7 +59,7 @@ impl Run {
         let other = linkcall::other_of(s);
         ov.menu.set_other(&other);
         if !ov.call_copied {
-            let saves = lume_core::savecopy::SaveSet::of_rom(&lume_core::paths::storage().join("saves"), &g.rom);
+            let saves = lume_core::savecopy::SaveSet::of_rom(&l.root().saves(), &g.rom);
             match saves.backup(&lume_core::savecopy::stamp_now()) {
                 Ok(b) => {
                     log(&format!("link: call: save copied ({})", if matches!(b, lume_core::savecopy::Backup::NoSave) { "no save yet" } else { "copy made" }));
@@ -203,7 +203,7 @@ impl Run {
                         // the search was to play together: the invitation goes at once, as from
                         // the launcher (the user, 2026-12-26)
                         ov.menu.back_to_list();
-                        self.call_start(ov, pid);
+                        self.call_start(ov, l, pid);
                     }
                 } else {
                     log("link: search: no console on the cable");

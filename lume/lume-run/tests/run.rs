@@ -100,15 +100,21 @@ fn the_card_of_the_game_goes_to_the_index_and_an_unknown_one_opens_nothing() {
     fs::write(&index, "#!/bin/sh\n[ \"$1\" = --touch ] && echo \"$*\" >> \"$FAKE/touched-$5\"\nexit 0\n").unwrap();
     fs::set_permissions(&index, fs::Permissions::from_mode(0o755)).unwrap();
     let ran = e.dir.join("ran");
+    let mut extra = card2(&e);
+    extra.push(("LUME_INDEX", index.to_string_lossy().into_owned()));
+    let two = e.dir.join("storage2");
+    let two = two.display();
     let game = |card: &str| {
         let argv = format!("echo '{card}' >> '{}'", ran.display());
-        format!("{}{card}", launch("snes", "sigterm", 2, &["/bin/sh", "-c", &argv.replace('\n', "")]))
+        let rom = format!("{two}/roms/snes/Secret Name.bin");
+        format!("{}{card}", launch("snes", "sigterm", 2, &["/bin/sh", "-c", &argv.replace('\n', ""), &rom]))
     };
+    let saves = format!("env=LUME_SAVES={two}/saves\nenv=XDG_DATA_HOME={two}/saves/fake\n");
     e.step(1, 64, &game(""));
-    e.step(2, 64, &game("card=2\n"));
-    e.step(3, 64, &game("card=3\n"));
+    e.step(2, 64, &format!("{}{saves}", game("card=2\n")));
+    e.step(3, 64, &format!("{}{saves}", game("card=3\n")));
     e.step(4, 0, "");
-    assert_eq!(wait(&mut e.spawn(&[("LUME_INDEX", index.to_string_lossy().into_owned())]), Duration::from_secs(5)), 0);
+    assert_eq!(wait(&mut e.spawn(&extra), Duration::from_secs(5)), 0);
     assert_eq!(e.ui_runs(), 4);
     assert_eq!(fs::read_to_string(&ran).unwrap(), "\ncard=2\n", "card 3 never ran, as card 1 or as any");
     // the index runs in the background
@@ -2037,6 +2043,44 @@ fn the_center_copies_the_save_hosts_in_place_once_and_tells_the_match() {
     // the second match on, then the game's end clears it in the power service
     drain(&mut pw, &mut power);
     assert!(scenarios(&power).ends_with("match off\nmatch on\nend\n"), "{power}");
+}
+
+/// second-card 2.4: the copy of the save before a match is of the card of the game, although card
+/// 1 has the same game with its own save.
+#[test]
+fn the_save_of_a_card_2_game_is_copied_on_card_2_before_a_match() {
+    use lume_core::link::Request;
+    let e = setup("auto-card2", false);
+    let ra = FakeRa::new("PLAYING");
+    let _listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    let mut extra = card2(&e);
+    extra.push(("LUME_CATALOG", auto_catalog(&e)));
+    for (card, save) in [("storage", "one"), ("storage2", "two")] {
+        fs::create_dir_all(e.dir.join(card).join("saves/gba")).unwrap();
+        fs::write(e.dir.join(card).join("saves/gba/a.srm"), save).unwrap();
+    }
+    let two = e.dir.join("storage2").display().to_string();
+    e.step(1, 64, &format!("kind=game\nsystem=gba\nrunner=retroarch\ncore=pk\nquit=retroarch-cmd\ntimeout=1\npath=a.gba\ncard=2\n\
+                             {RA_ACTIONS}states={two}/states/gba/a\narg={fe}\narg=--lume-set\narg=savefile_directory={two}/saves\n\
+                             arg=--lume-set\narg=savestate_directory={two}/states\narg=-L\narg=pk.so\narg={two}/roms/gba/a.gba\n"));
+    e.step(2, 0, "");
+    fake_lume_menu(&e, "ok");
+    let extra: Vec<(&str, &str)> = extra.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut run = spawn_logged_with(&e, ra.port, &extra);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let mut fifo = auto_fifo(&e);
+    let mut acc = String::new();
+    auto_state(&e, own(), "session", 1, 0, None);
+    wait_requests(&mut fifo, &mut acc, 1);
+    auto_state(&e, own(), "starting", 1, 16777217, Some(("1,2", "10.55.0.202:0")));
+    let r = wait_requests(&mut fifo, &mut acc, 2);
+    assert_eq!(r[1], Request::Ready { invite: 16777217 });
+    let copies = fs::read_dir(e.dir.join("storage2/saves/.link-copies/gba/a")).unwrap();
+    assert_eq!(copies.count(), 1);
+    assert!(!e.dir.join("storage/saves/.link-copies").exists(), "nothing on card 1");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
 }
 
 /// Waits until the power FIFO got `line` (everything read so far in `acc`).
