@@ -46,6 +46,12 @@ Ajustes já recusados, que não se repetem: opções do PPSSPP (sem buffer effec
 - *Vértices em outro núcleo:* o decodificador de vértices é 14,5% da thread numa cena (5,7 ms) e 10,7% na outra (cerca de 4 ms), e esse é o teto do ganho. Os lotes têm de 15 a 25 vértices, pequenos demais para acordar uma thread a cada um: seria preciso uma fila, uma cópia dos ossos por lote e uma espera antes do desenho e antes de o jogo mexer na memória. Fica para depois de reaproveitar a matriz dos ossos na própria thread, que tira parte do mesmo custo.
 - *Conta vetorial do jogo em NEON:* o código recompilado é de 38 a 40% da thread, mas espalhado: metade do tempo está em 156 a 218 pedaços de 256 bytes, e o maior tem 0,9%. Não há um bloco ruim para consertar; o ganho viria de uma mudança geral no recompilador do armv7, que faz a conta vetorial em VFP escalar. É obra para change própria. Antes dela, medir quanto desse código é conta vetorial.
 
+**D10. Dividir o desenho do FBNeo entre os núcleos: adiado, com os números** (coordenadora, 2026-12-29). Medidas no GA36, core sozinho a 1200 MHz (`docs/tuning/ga36.md`). A imagem custa 10,6 de 19,2 ms no jogo 1 da pasta, 6,5 de 16,5 ms no 10 e só 2,0 de 23,0 ms no 7.
+- *Faixas da tela (o jeito escolhido, se for feito):* nas placas dos jogos 1 e 10 a imagem é desenhada depois de a CPU emulada terminar o quadro, então 3 ou 4 threads podem desenhar uma faixa cada uma, e o core espera todas. Sem cópia, sem atraso, sem mexer em state e netplay. Exige recorte e buffers por thread nas funções comuns e em cada chip de vídeo. Conta, não medida: 19,2 para cerca de 13,9 ms e 16,7 para cerca de 13,4 ms.
+- *Segunda thread com um quadro de atraso:* ganha mais na conta (cerca de 11,1 e 10,5 ms), mas copia toda a RAM de vídeo por quadro, atrasa os botões em um quadro e complica state, netplay e run-ahead.
+- *Só em parte geral:* cada família com desenho próprio é um trabalho separado; a placa deco32 desenha em partes durante o quadro.
+- *Por que adiar:* os jogos 1 e 10 passam de 100% em outro core da imagem. Voltar aqui se um jogo que só abre no FBNeo ficar abaixo de 99%, ou se o usuário recusar o outro core (8.5).
+
 ## Risks / Trade-offs
 
 - [O perfil não aponta nada barato de mudar] → a trilha termina com o relatório, sem patch.

@@ -90,6 +90,8 @@ PATCH_MARKERS = {
     "libretro-fbalpha2012": "LUME-QSOUND-STATE",
     # the option of the sprites drawn by turns (game-integrity-effects D15)
     "libretro-fceumm": "fceumm_steady_sprites",
+    # the check of the wait loop that the deco32 board skips (emulator-code-tuning 8.4)
+    "libretro-fbneo": "Lume: no wait loop at",
 }
 
 # Lines of the info file a core's Lume patches make true, set in the info file of every Lume build
@@ -99,6 +101,10 @@ INFO_OVERRIDES: dict[str, tuple[tuple[str, str], ...]] = {
     # the QSound state without its bank pointer (patch 0001) makes the state the same on 32 and
     # 64 bit, so RetroArch's netplay may run the core in a match (lume-link)
     "libretro-fbalpha2012": (("savestate_features", "deterministic"),),
+    # lume-link compares this text before a match, and patch 0001 changes when a game draws its
+    # random numbers: a console without it must not join. The number goes up with each patch that
+    # changes the emulation (emulator-code-tuning 8.4)
+    "libretro-fbneo": (("display_version", "v1.0.0.03-lume1"),),
 }
 
 FLAGS = {

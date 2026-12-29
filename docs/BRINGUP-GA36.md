@@ -537,7 +537,7 @@ boot, cada uma se anuncia com `experiment kernel <nome>: …`.
 
 | Variante | O que muda | Link por via | Quadro |
 |---|---|---|---|
-| (padrão) | modo de 30 MHz pedido; o `pll-mipi` só chega a 297 × 6 / 5 = 356,4 MHz | 356,4 Mbit/s | 29,7 MHz / (1040 × 518) = **55,13 Hz** reais (o `retroarch-ga36.cfg` diz 55,69, falta medir) |
+| (padrão) | modo de 30 MHz pedido; o `pll-mipi` só chega a 297 × 6 / 5 = 356,4 MHz | 356,4 Mbit/s | 29,7 MHz / (1040 × 518) = **55,13 Hz** reais (medido em 2026-12-29 pela interrupção do `lcd-controller`: 55,127 por segundo em 60 s; o `retroarch-ga36.cfg` usa 55,130680) |
 | `e4-slow` | pixel de 27,5 MHz (`pll-mipi` 297 × 10 / 9 = 330 MHz exatos), totais de fábrica | 330 (−7,4%) | 51,05 Hz |
 | `e4-nonburst` | vídeo sem rajada com pulsos de sincronia (link em HS na linha toda) | 356,4 | 55,13 Hz |
 | `e4-eotp` | pacote EoT depois de cada transmissão HS (`lcd_dsi_eotp = 1` da fábrica) | 356,4 | 55,13 Hz |

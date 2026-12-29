@@ -306,7 +306,8 @@ def test_a_few_bytes_are_in_step_and_thousands_are_not():
 def test_the_speed_asked_of_a_match_is_one_the_panel_can_show():
     both = ["R36S", "GA36"]
     assert link_match.reachable(60.25, both) == link_match.PANEL_HZ["r36s"]
-    assert link_match.reachable(60.25, ["GA36"]) == 60.25     # paced by the audio, not by its 55.69 Hz
+    assert link_match.reachable(60.25, ["GA36"]) == 60.25     # paced by the audio, not by its 55.13 Hz
+    assert link_match.reachable(57.44, ["GA36"]) == 57.44     # beyond its 0.5%
     assert link_match.reachable(50.0, both) == 50.0
     assert link_match.reachable(75.47, both) == 75.47
     assert link_match.reachable(None, both) is None
@@ -315,7 +316,8 @@ def test_the_speed_asked_of_a_match_is_one_the_panel_can_show():
 def test_the_panel_rates_are_the_ones_of_the_image():
     for console, rate in link_match.PANEL_HZ.items():
         cfg = REPO_ROOT / f"aports/lume-retroarch-cfg/files/usr/share/lume/retroarch-{console}.cfg"
-        assert f'video_refresh_rate = "{rate}"' in cfg.read_text()
+        assert f'video_refresh_rate = "{rate:.6f}"' in cfg.read_text()
+        assert f'audio_max_timing_skew = "{link_match.PANEL_SKEW[console]:.6f}"' in cfg.read_text()
 
 
 def test_the_host_of_a_match_by_hand_listens_without_an_address_file():

@@ -236,9 +236,9 @@ def test_ga36_has_no_keyboard_enable_hotkey():
     assert 'input_enable_hotkey = "rshift"' in CFG
     ga36 = (SHARE / "retroarch-ga36.cfg").read_text()
     assert re.findall(r"^(\w+) = ", ga36, re.M) == ["input_enable_hotkey", "video_refresh_rate",
-                                                    "video_threaded"]
+                                                    "audio_max_timing_skew", "video_threaded"]
     assert 'input_enable_hotkey = "nul"' in ga36
-    # P-93: on the 55.69 Hz panel the video thread brings the page flips from 42-48 to 54-55
+    # P-93: on the 55.13 Hz panel the video thread brings the page flips from 42-48 to 54-55
     assert 'video_threaded = "true"' in ga36
     assert 'video_threaded = "true"' in (SHARE / "retroarch-r36s.cfg").read_text()
     assert not (SHARE / "retroarch-vm.cfg").exists()
@@ -246,14 +246,23 @@ def test_ga36_has_no_keyboard_enable_hotkey():
 
 def test_ga36_refresh_rate_matches_panel_mode():
     # RetroArch assumes 60 Hz; the GA36 panel runs slower, and a wrong rate starves the
-    # audio buffer (crackle). The value must follow the kernel panel mode.
+    # audio buffer (crackle). The value must follow the kernel panel mode, with the pixel clock
+    # the A33 makes: the video PLL stops at 356.4 MHz, 29.7 MHz where the mode asks for 30.
     patch = (REPO_ROOT / "kernel/patches/0005-drm-panel-add-GA36-MB-JD9366-panels.patch").read_text()
     mode = patch.split("jd9366_mode = {", 1)[1].split("};", 1)[0]
     field = {k: int(v) for k, v in re.findall(r"\.(clock|htotal|vtotal) = (\d+)", mode)}
-    hz = field["clock"] * 1000 / (field["htotal"] * field["vtotal"])
+    assert field["clock"] == 30000
+    hz = 29_700_000 / (field["htotal"] * field["vtotal"])
     ga36 = (SHARE / "retroarch-ga36.cfg").read_text()
     value = float(re.search(r'^video_refresh_rate = "([\d.]+)"', ga36, re.M).group(1))
     assert abs(value - hz) < 1e-5
+
+
+def test_a_game_follows_the_ga36_screen_only_when_its_sound_can():
+    # emulator-code-tuning 8.4: within what the rate control absorbs; the R36S keeps the default
+    ga36, r36s = ((SHARE / f"retroarch-{b}.cfg").read_text() for b in ("ga36", "r36s"))
+    assert 'audio_max_timing_skew = "0.005000"' in ga36
+    assert 'audio_max_timing_skew = "0.050000"' in r36s
 
 
 def test_r36s_refresh_rate_matches_panel_mode():
@@ -282,12 +291,12 @@ def test_fixed_keys_are_the_same_on_both_consoles():
 def test_single_card_each_console_gets_its_own_refresh_rate(tmp_path):
     # the same user config on the ROMS, started on the GA36, the R36S and the GA36 again
     _, cfg, _ = _frontend(tmp_path, "ga36", 'user_language = "4"\n')
-    assert 'video_refresh_rate = "55.687557"' in cfg
+    assert 'video_refresh_rate = "55.130680"' in cfg
     _, cfg, _ = _frontend(tmp_path, "r36s")
-    assert 'video_refresh_rate = "59.021554"' in cfg and "55.687557" not in cfg
+    assert 'video_refresh_rate = "59.021554"' in cfg and "55.130680" not in cfg
     assert 'user_language = "4"' in cfg                     # the user's choice goes along
     _, cfg, _ = _frontend(tmp_path, "ga36")
-    assert 'video_refresh_rate = "55.687557"' in cfg and "59.021554" not in cfg
+    assert 'video_refresh_rate = "55.130680"' in cfg and "59.021554" not in cfg
 
 
 FAKE_RETROARCH = """#!/bin/sh
@@ -474,7 +483,7 @@ def test_frontend_writes_fixed_keys_into_the_user_config_without_appendconfig(tm
     assert 'ozone_font_scale = "1"' in lines and 'ozone_font_scale = "0"' not in lines
     assert lines.index('video_driver = "gl"') == 1               # replaced in place
     assert 'input_enable_hotkey = "nul"' in lines                # the board file wins
-    assert 'video_refresh_rate = "55.687557"' in lines
+    assert 'video_refresh_rate = "55.130680"' in lines
     assert sum(1 for line in lines if line.startswith("input_enable_hotkey ")) == 1
 
 
@@ -519,7 +528,7 @@ def test_reset_defaults_are_the_factory_config_with_the_fixed_keys(tmp_path):
     assert f"defaults={tmp_path}/run/retroarch-defaults.cfg" in args
     assert 'ozone_font_scale_factor_global = "1.200000"' in defaults   # factory, not the user's
     assert "input_volume" not in defaults
-    assert 'ozone_font_scale = "1"' in defaults and 'video_refresh_rate = "55.687557"' in defaults
+    assert 'ozone_font_scale = "1"' in defaults and 'video_refresh_rate = "55.130680"' in defaults
 
 
 RUN_ARGS = ("--lume-set", "aspect_ratio_index=1", "--lume-keep", "state_slot",

@@ -53,6 +53,20 @@ def test_a_game_outside_a_zip_counts_in_name_order(bench, tmp_path):
     assert run(bench.find_command(4, 0, "atari2600")).returncode == 1
 
 
+def test_an_arcade_game_is_read_where_it_is_and_a_bios_is_not_a_game(bench, tmp_path, monkeypatch):
+    folder = tmp_path / "roms/arcade"
+    for name in ("a one.zip", "b.7z", "neogeo.zip", "z.zip", "notes.txt"):
+        zipped(folder, name, "rom", b"x")
+    monkeypatch.setattr(bench, "BIOS", str(tmp_path / "bios"))
+    zipped(tmp_path / "bios", "set.zip", "rom", b"x")
+    for n, name in ((1, "a one.zip"), (2, "b.7z"), (3, "z.zip")):
+        assert run(bench.find_command(n, 0, "arcade")).stdout.strip() == f"found {n}"
+        assert run(f"ls {bench.game_file('arcade')}").stdout.strip() == str(folder / name)
+    assert run(bench.find_command(4, 0, "arcade")).returncode == 1
+    # the core writes in a folder in RAM, where the sets of the card are links
+    assert run(f"readlink {bench.RAM}/bios/set.zip").stdout.strip() == str(tmp_path / "bios/set.zip")
+
+
 def test_super_fx_games_are_counted_by_the_header(bench, tmp_path):
     rom = bytearray(0x8000)
     zipped(tmp_path / "roms/snes", "a.zip", "x.sfc", bytes(rom))

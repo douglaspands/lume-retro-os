@@ -39,10 +39,20 @@ GAMES = "/storage/roms"
 SYSTEMS = {"snes": ("*.[sS]*", "sfc"), "atari2600": ("*.[aAbB]*", "a26"),
            "sega32x": ("*.[3bB]*", "32x"), "megadrive": ("*.[mMgGbB]*", "md"),
            "mastersystem": ("*.[sS]*", "sms")}
+# A core of these knows the game by the name of its zip, and looks for the parent set next to it: the
+# file is read where it is, and its path stays in a file on the console. A BIOS set is not a game.
+ARCADE = ("arcade", "cps1", "cps2", "cps3", "neogeo")
+ARCADE_BIOS = "neogeo.*|pgm.*|qsound*|decocass.*|isgsm.*|midssio.*|nmk004.*|skns.*|cchip.*"
+BIOS = "/storage/bios"
+# such a core also writes in its system folder: it gets one in RAM, with links to the sets of the card
+ARCADE_DIRS = f" -S {RAM}/bios -D {RAM}/saves"
 RESULT = re.compile(r"^FRAMELOG .*$", re.M)
 
 
 def game_file(system: str) -> str:
+    """The game as a word of the shell of the console."""
+    if system in ARCADE:
+        return f'"$(cat {RAM}/path)"'
     return f"{RAM}/game.{SYSTEMS[system][1]}"
 
 
@@ -51,6 +61,12 @@ def find_command(position: int, superfx: int, system: str = "snes") -> str:
     is ROM type 13, 14, 15 or 1a (hex) with map mode 20, at 7fd5 of the header (LoROM)."""
     if superfx and system != "snes":
         raise ValueError("--superfx is for the snes")
+    if system in ARCADE:
+        return (f"mkdir -p {RAM}/bios {RAM}/saves; for f in {BIOS}/*.zip; do [ ! -f \"$f\" ] || "
+                f"ln -sf \"$f\" {RAM}/bios/; done; "
+                f"n=0; for f in {GAMES}/{system}/*; do case \"${{f##*/}}\" in {ARCADE_BIOS}) continue ;; "
+                f"*.zip|*.7z) ;; *) continue ;; esac; n=$((n + 1)); [ $n = {position} ] && break; done; "
+                f"[ $n = {position} ] && printf %s \"$f\" > {RAM}/path && echo found $n || {{ echo only $n; exit 1; }}")
     game, member = game_file(system), SYSTEMS[system][0]
     want = superfx or position
     test = "case $t in 2013|2014|2015|201a) ;; *) continue ;; esac; " if superfx else ""
@@ -103,7 +119,8 @@ def compare(b: Bench, args: argparse.Namespace, names: list[str], opts: str) -> 
     game, wrong = game_file(args.system), 0
     if not args.state:
         # some cores start with random memory: one start for all
-        b.sh(f"{RAM}/framelog {RAM}/{names[0]}.so {game} 1 -T -w {RAM}/in.state >/dev/null 2>&1")
+        bios = ARCADE_DIRS if args.system in ARCADE else ""
+        b.sh(f"{RAM}/framelog {RAM}/{names[0]}.so {game} 1 -T{bios} -w {RAM}/in.state >/dev/null 2>&1")
         opts += f" -l {RAM}/in.state"
     opts = opts.replace(" -T", "")
     for name in names:
@@ -125,7 +142,7 @@ def main() -> int:
     ap.add_argument("--order", default="", help="names in the order of the runs (default A,B,A)")
     ap.add_argument("--tool", type=Path)
     ap.add_argument("--clock", type=int, help="fixed CPU clock in kHz (default: as it is)")
-    ap.add_argument("--system", choices=sorted(SYSTEMS), default="snes")
+    ap.add_argument("--system", choices=sorted([*SYSTEMS, *ARCADE]), default="snes")
     ap.add_argument("--position", type=int, default=1)
     ap.add_argument("--superfx", type=int, default=0)
     ap.add_argument("--state", type=Path)
@@ -163,6 +180,8 @@ def main() -> int:
         for name, path in builds.items():
             b.put(Path(path), f"{name}.so")
         opts = "" if args.hash else " -T"
+        if args.system in ARCADE:
+            opts += ARCADE_DIRS
         if args.state:
             b.put(args.state, "in.state")
             opts += f" -l {RAM}/in.state -l0 {args.first}"

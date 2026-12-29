@@ -1,7 +1,7 @@
 # psp-n64-portmaster 10.2 (P-93): the PS1 of the GA36 runs at full speed but shows ~50 of the ~55.7
 # frames of the panel, because pcsx_rearmed keeps the video in the main thread (video_threaded off:
 # it crashed once at a resolution change, the user's decision of 2026-11-18) and a 60 Hz game has to
-# drop frames on a 55.7 Hz panel. Already measured: 2 swapchain images show 54.9 but the game slows
+# drop frames on a 55.1 Hz panel. Already measured: 2 swapchain images show 54.9 but the game slows
 # to 91.5% (refused, 2026-11-20). Here, the ways of dropping them evenly:
 #   .venv/bin/python tests/device/tuning_ab.py pacing-psx-ga36 --console ga36
 description = "PS1 frame pacing with the video in the main thread"

@@ -14,7 +14,13 @@
  *   -k N              frames between two hashes of the save state (default 60, 0 = never)
  *   -T                time only: no hash of any frame (the number of new pictures is not counted)
  *   -s N:out.ppm      picture of frame N (repeatable)
- *   -o key=value      core option
+ *   -o key=value      core option (the others have the default the core declares)
+ *   -S folder         folder of the BIOS files (default: none). A core may write in it, and MAME
+ *                     2003-Plus crashes when it cannot: give a copy, never the folder of the card
+ *   -D folder         folder of the saves (default: none)
+ *   -N parts          video, audio or video,audio: ask the core to skip them (what each part costs;
+ *                     the core may ignore it, and the game may answer in another way)
+ *   -V                the log of the core, on the error output
  *   -c out.csv        CPU time of every frame in microseconds
  *   -p out.txt        profile: the program counter every millisecond of CPU time, as offsets in
  *                     the core (addr2line and nm read them; - is outside of the core)
@@ -49,6 +55,47 @@
 
 static struct { const char *key, *val; } opts[MAXOPT];
 static int nopt;
+
+/* The defaults the core declares: without them some cores run with no sound or with wrong colors */
+#define MAXDEFAULT 1024
+static struct { char *key, *val; } defaults[MAXDEFAULT];
+static int ndefault;
+
+static void set_default(const char *key, const char *val, size_t n)
+{
+   int i;
+   for (i = 0; i < ndefault && strcmp(defaults[i].key, key); i++) {}
+   if (i == MAXDEFAULT) return;
+   if (i == ndefault) defaults[ndefault++].key = strdup(key);
+   else free(defaults[i].val);
+   defaults[i].val = strndup(val, n);
+}
+
+static void set_variables(const struct retro_variable *v)
+{
+   for (; v && v->key; v++) {
+      /* "Description; first|second|third": the first is the default */
+      const char *s = v->value ? strchr(v->value, ';') : NULL;
+      if (!s) continue;
+      for (s++; *s == ' '; s++) {}
+      set_default(v->key, s, strcspn(s, "|"));
+   }
+}
+
+#define SET_DEFINITIONS(d) \
+   for (; d && d->key; d++) { \
+      const char *s = d->default_value ? d->default_value : d->values[0].value; \
+      if (s) set_default(d->key, s, strlen(s)); \
+   }
+
+static void set_options(const struct retro_core_option_definition *d) { SET_DEFINITIONS(d) }
+
+static void set_options_v2(const struct retro_core_options_v2 *o)
+{
+   const struct retro_core_option_v2_definition *d = o ? o->definitions : NULL;
+   SET_DEFINITIONS(d)
+}
+
 static struct { long from, to, period, on; unsigned mask; } rules[MAXRULE];
 static int nrule;
 static struct { long at; const char *path; } shots[MAXSHOT];
@@ -63,6 +110,8 @@ static uint64_t hv, ha, last_hv;
 static long pictures;
 static enum retro_pixel_format pixfmt = RETRO_PIXEL_FORMAT_0RGB1555;
 static const char *shot_path;
+/* FBNeo copies a fixed number of bytes from the system folder: the names have room after them */
+static char system_dir[8192] = "/nonexistent", save_dir[8192] = "/nonexistent";
 
 static uint64_t mix(uint64_t h, const void *data, size_t n)
 {
@@ -129,13 +178,24 @@ static unsigned buttons(void)
    return m;
 }
 
-static void RETRO_CALLCONV log_cb(enum retro_log_level l, const char *fmt, ...) { (void)l; (void)fmt; }
+static int verbose;
+static int av_enable = -1;                /* -1: the core is told that there is no such call */
+
+static void RETRO_CALLCONV log_cb(enum retro_log_level l, const char *fmt, ...)
+{
+   va_list ap;
+   (void)l;
+   if (!verbose) return;
+   va_start(ap, fmt);
+   vfprintf(stderr, fmt, ap);
+   va_end(ap);
+}
 
 static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data)
 {
    switch (cmd & ~RETRO_ENVIRONMENT_EXPERIMENTAL) {
-   case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
-   case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *(const char **)data = "/nonexistent"; return true;
+   case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *(const char **)data = system_dir; return true;
+   case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *(const char **)data = save_dir; return true;
    case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: pixfmt = *(const enum retro_pixel_format *)data; return true;
    case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: ((struct retro_log_callback *)data)->log = log_cb; return true;
    case RETRO_ENVIRONMENT_GET_VARIABLE: {
@@ -143,8 +203,21 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data)
       v->value = NULL;
       for (int i = 0; i < nopt; i++)
          if (!strcmp(opts[i].key, v->key)) { v->value = opts[i].val; return true; }
+      for (int i = 0; i < ndefault; i++)
+         if (!strcmp(defaults[i].key, v->key)) { v->value = defaults[i].val; return true; }
       return false;
    }
+   case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: *(unsigned *)data = 2; return true;
+   case RETRO_ENVIRONMENT_SET_VARIABLES: set_variables(data); return true;
+   case RETRO_ENVIRONMENT_SET_CORE_OPTIONS: set_options(data); return true;
+   case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL:
+      set_options(((const struct retro_core_options_intl *)data)->us); return true;
+   case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2: set_options_v2(data); return true;
+   case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+      set_options_v2(((const struct retro_core_options_v2_intl *)data)->us); return true;
+   case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE & ~RETRO_ENVIRONMENT_EXPERIMENTAL:
+      if (av_enable < 0) return false;
+      *(int *)data = av_enable; return true;
    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *(bool *)data = false; return true;
    case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: return true;
    default: return false;
@@ -279,6 +352,7 @@ int main(int argc, char **argv)
    long frames = atol(argv[3]);
    for (int i = 4; i < argc; i++) {
       if (!strcmp(argv[i], "-T")) { hashing = 0; continue; }
+      if (!strcmp(argv[i], "-V")) { verbose = 1; continue; }
       if (i + 1 >= argc) { fprintf(stderr, "no value for %s\n", argv[i]); return 2; }
       char *v = argv[i + 1];
       if (!strcmp(argv[i], "-I")) load_script(v);
@@ -290,6 +364,10 @@ int main(int argc, char **argv)
       else if (!strcmp(argv[i], "-k")) every = atol(v);
       else if (!strcmp(argv[i], "-c")) csv = v;
       else if (!strcmp(argv[i], "-p")) prof = v;
+      else if (!strcmp(argv[i], "-S")) snprintf(system_dir, sizeof system_dir, "%s", v);
+      else if (!strcmp(argv[i], "-N"))   /* 1 video, 2 audio, 8 no audio at all */
+         av_enable = (strstr(v, "video") ? 0 : 1) | (strstr(v, "audio") ? 8 : 2);
+      else if (!strcmp(argv[i], "-D")) snprintf(save_dir, sizeof save_dir, "%s", v);
       else if (!strcmp(argv[i], "-o") && nopt < MAXOPT && strchr(v, '=')) {
          opts[nopt].key = v; *strchr(v, '=') = 0; opts[nopt].val = v + strlen(v) + 1; nopt++;
       } else if (!strcmp(argv[i], "-s") && nshot < MAXSHOT && strchr(v, ':')) {

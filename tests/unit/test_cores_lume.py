@@ -185,7 +185,7 @@ def test_lume_patches_go_to_the_lume_builds_only():
     # aport (the baseline) nor in a Cyclone build (and the optional TMSS boot ROM of picodrive,
     # docs/tuning/picodrive-ab.md)
     folders = sorted(p.name for p in cl.LUME_PATCH_DIR.iterdir())
-    assert folders == ["libretro-fbalpha2012", "libretro-fceumm", "libretro-gambatte", "libretro-genesis-plus-gx",
+    assert folders == ["libretro-fbalpha2012", "libretro-fbneo", "libretro-fceumm", "libretro-gambatte", "libretro-genesis-plus-gx",
                        "libretro-gpsp",
                        "libretro-parallel-n64", "libretro-picodrive", "libretro-snes9x2005-plus"]
     for name in folders:
