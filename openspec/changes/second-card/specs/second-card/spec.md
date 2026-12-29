@@ -173,8 +173,12 @@ O painel Cartão MUST oferecer a remoção segura do cartão 2, que grava o pend
 - **WHEN** o cartão foi liberado, não saiu do slot, e o usuário escolhe usá-lo de novo
 - **THEN** os jogos dele voltam à lista
 
+#### Scenario: O serviço recomeça depois de "pode tirar"
+- **WHEN** a tela disse que o cartão pode ser tirado, ele continua no slot e o serviço do cartão recomeça
+- **THEN** o cartão continua liberado e nada é montado nem gravado nele, até ele sair ou o usuário pedir para usá-lo
+
 ### Requirement: Cartão 2 tirado sem aviso
-Se o cartão 2 sair sem a remoção segura, o sistema MUST continuar funcionando, tirar os jogos dele da lista e avisar. Um jogo dele em execução MUST ser encerrado. Os saves dele MUST NOT ser gravados no cartão 1 nem no sistema, e os que já tinham sido gravados antes da retirada MUST estar no cartão.
+Se o cartão 2 sair sem a remoção segura, o sistema MUST continuar funcionando, tirar os jogos dele da lista e avisar. Um jogo dele em execução MUST ser encerrado, e o aviso MUST dizer o motivo e que vale o último save gravado no cartão. Os saves dele MUST NOT ser gravados no cartão 1 nem no sistema, e os que já tinham sido gravados antes da retirada MUST estar no cartão.
 
 #### Scenario: Retirada no meio do jogo
 - **WHEN** o usuário tira o cartão 2 com um jogo dele aberto
@@ -193,4 +197,8 @@ Um cartão 2 em exFAT marcado como não desmontado direito MUST ser verificado e
 
 #### Scenario: Reparo que mexe num save
 - **WHEN** o reparo muda ou remove um arquivo de `saves/` ou `states/`
-- **THEN** a mudança fica registrada no log e o usuário é avisado
+- **THEN** a mudança fica registrada no log, e o aviso diz quantos arquivos sumiram ou mudaram e onde está a cópia deles, ou que não há cópia
+
+#### Scenario: Cópia antes do reparo
+- **WHEN** a verificação acha erros num cartão 2 e o cartão 1 tem espaço
+- **THEN** os saves e states são copiados para uma pasta de recuperação no cartão 1 antes do reparo, fora das pastas dos jogos dele, e a cópia só é apagada se nenhum deles mudou

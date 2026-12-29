@@ -93,6 +93,7 @@ cat > "$W/bin/fsck" <<'EOF'
 #!/bin/busybox sh
 # the real one; ctl/fsck is a script run with the repair (-p), its exit code the answer
 echo "fsck $1" >> "$W/calls"
+[ "$1" != -n ] || [ ! -e "$W/ctl/bad" ] || { echo "ERROR: a test error"; exit 4; }
 if [ "$1" = -p ] && [ -e "$W/ctl/fsck" ]; then
 	fsck.exfat "$@" > /dev/null 2>&1
 	. "$W/ctl/fsck"
@@ -253,7 +254,7 @@ check "the identity cannot be written: refused write, unmounted" '[ "$(key slot2
 ### 3. exFAT not unmounted the last time (D21)
 fresh; disk 1 $CIDA mbr dirty; mkdir -p "$W/dev/mmcblk1p1.d/saves/x"; echo save > "$W/dev/mmcblk1p1.d/saves/x/secret-name"; slot2 look
 check "dirty: checked, repaired, ready" 'ready && [ "$(grep -E "^(fsck|mount -t|umount)" "$W/calls" | cut -d" " -f1,2 | tr "\n" "|")" = "fsck -n|mount -t|umount $MNT|fsck -p|mount -t|" ]'
-check "dirty: the events" 'event_is OK "dirty (flags 0x0002): 0 problem(s) to repair$" && event_is OK "dirty: checked: " && ! event_is FAIL "repair"'
+check "dirty: the events" 'event_is OK "dirty (flags 0x0002): 0 problem(s) to repair$" && event_is OK "dirty: checked: " && ! event_is FAIL "repair" && [ -z "$(key slot2-repair)" ]'
 slot2 eject-card2
 check "dirty: the flag is gone from the card after the removal" '[ "$(key slot2)" = safe ] && [ "$(dd if="$W/dev/mmcblk1p1" bs=1 skip=106 count=1 2>/dev/null | hexdump -v -e "/1 \"%u\"")" = 0 ]'
 fresh; disk 1 $CIDA mbr dirty; D=$W/dev/mmcblk1p1.d; mkdir -p "$D/saves/x" "$D/states"
@@ -261,11 +262,66 @@ for n in 1 2 3; do echo "save $n" > "$D/saves/x/secret-$n"; echo "state $n" > "$
 echo 'rm "$W/dev/mmcblk1p1.d/saves/x/secret-1"; : > "$W/dev/mmcblk1p1.d/states/secret-2"; echo longer >> "$W/dev/mmcblk1p1.d/states/secret-3"; exit 1' > "$W/ctl/fsck"
 slot2 look
 check "a repair that lost data: ready, never silent" 'ready && event_is OK "dirty: checked: errors corrected$" && event_is FAIL "repair: saves: 1 file(s) gone, 0 with another size$" && event_is FAIL "repair: states: 0 file(s) gone, 2 with another size$"'
+check "a repair that lost data: the launcher is told" '[ "$(key slot2-repair)" = "1 2" ]'
+slot2 eject-card2; check "a repair: told only while the card is in use" '[ -z "$(key slot2-repair)" ]'
 check "a repair: no file name in the log, no list left" '! events | grep -q secret && [ ! -e "$WORK/before" ] && [ ! -e "$WORK/after" ]'
 fresh; disk 1 $CIDA mbr dirty; echo 'exit 4' > "$W/ctl/fsck"; slot2 look
 check "not repairable: damaged, never for writing" '[ "$(key slot2)" = "refused damaged" ] && [ ! -s "$W/m2" ] && ! grep -q "remount,rw" "$W/calls"'
 fresh; disk 1 $CIDA mbr dirty; touch "$W/ctl/no-mount"; echo 'rm "$W/ctl/no-mount"; exit 1' > "$W/ctl/fsck"; slot2 look
-check "dirty, not readable before the repair: said in the log" 'ready && event_is FAIL "repair: saves and states not compared"'
+check "dirty, not readable before the repair: said in the log" 'ready && event_is FAIL "repair: saves and states not compared" && [ "$(key slot2-repair)" = unknown ]'
+
+### a copy on card 1 before a repair (task 2.14)
+cat > "$W/bin/df" <<'EOF'
+#!/bin/busybox sh
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted\nx 1 1 %s 1%% /\n' "$(cat "$W/ctl/free" 2>/dev/null || echo 99999999)"
+EOF
+cat > "$W/bin/cp" <<'EOF'
+#!/bin/busybox sh
+busybox cp "$@"
+[ ! -e "$W/ctl/cp-fails" ] || exit 1
+[ ! -e "$W/ctl/cp-hangs" ] || exec sleep 60
+EOF
+chmod +x "$W/bin/df" "$W/bin/cp"; export DF="$W/bin/df" CP="$W/bin/cp" T_COPY=3
+REC=$W/storage/recovery
+# broken <repair script>: a card with errors, three saves and three states, seen by the service
+broken() {
+	fresh; rm -rf "$REC"; disk 1 $CIDA mbr dirty; D=$W/dev/mmcblk1p1.d
+	echo 1 > "$W/ctl/bad"; echo "$1" > "$W/ctl/fsck"
+	mkdir -p "$D/saves/x" "$D/states" "$W/storage/saves"; printf 'version 1\nid %s\ncount 4\n' $I > "$D/.lume-card"
+	for n in 1 2 3; do echo "save $n" > "$D/saves/x/secret $n"; echo "state $n" > "$D/states/secret $n"; done
+	echo "card 1" > "$W/storage/saves/own"; OWN=$(cat "$W/storage/saves/own" | sum /dev/stdin)
+}
+copies() { ls "$REC" 2>/dev/null | wc -l; }
+own_kept() { [ "$(sum "$W/storage/saves/own")" = "$OWN" ] && [ "$(ls -A "$W/storage/saves")" = own ]; }
+fresh; rm -rf "$REC"; disk 1 $CIDA mbr dirty; mkdir -p "$W/dev/mmcblk1p1.d/saves"; echo a > "$W/dev/mmcblk1p1.d/saves/a"; slot2 look
+check "copy: only marked dirty, no error: none is made" 'ready && [ ! -e "$REC" ]'
+broken 'exit 1'; slot2 look
+check "copy: nothing lost: removed again" 'ready && event_is OK "repair: saves and states copied first to recovery/card2-$I-" && [ "$(copies)" = 0 ] && [ -z "$(key slot2-repair)" ] && own_kept'
+broken 'printf "SAVE 2\n" > "$W/dev/mmcblk1p1.d/saves/x/secret 2"; exit 1'; slot2 look
+N=$(ls "$REC")
+check "copy: a save corrupted with the same size is seen" 'ready && [ "$(key slot2-repair)" = "0 1 $N" ] && event_is FAIL "repair: saves: 0 file(s) gone, 1 changed$"'
+check "copy: it stays, whole, as before the repair" '[ "$(cat "$REC/$N/saves/x/secret 2")" = "save 2" ] && [ "$(find "$REC/$N" -type f | wc -l)" = 6 ] && own_kept'
+check "copy: compared before the card takes a write" '[ "$(grep -nE "remount,rw" "$W/calls" | wc -l)" = 1 ] && [ "$(cat "$D/saves/x/secret 2")" = "SAVE 2" ]'
+check "copy: no file name in the log" '! events | grep -q secret'
+broken 'rm "$W/dev/mmcblk1p1.d/saves/x/secret 1" "$W/dev/mmcblk1p1.d/states/secret 3"; exit 1'
+mkdir -p "$REC/card2-old"; echo old > "$REC/card2-old/a"; slot2 look
+N=$(ls "$REC" | grep -v old)
+check "copy: files gone: said, with the folder" '[ "$(key slot2-repair)" = "2 0 $N" ] && [ -f "$REC/$N/saves/x/secret 1" ] && [ -f "$REC/$N/states/secret 3" ]'
+broken 'exit 1'; mkdir -p "$REC/card2-old"; echo old > "$REC/card2-old/a"; slot2 look
+check "copy: only the folder of this run is removed" '[ "$(ls "$REC")" = card2-old ] && [ "$(cat "$REC/card2-old/a")" = old ]'
+broken 'rm "$W/dev/mmcblk1p1.d/saves/x/secret 1"; exit 1'; echo 262144 > "$W/ctl/free"; slot2 look
+check "copy: no room on card 1: repaired, and told there is none" 'ready && [ ! -e "$REC" ] && [ "$(key slot2-repair)" = "1 0" ] && event_is FAIL "repair: no copy .*: card 1 has no room"'
+broken 'rm "$W/dev/mmcblk1p1.d/saves/x/secret 1"; exit 1'; touch "$W/ctl/cp-fails"; slot2 look
+check "copy: a file that cannot be read: no copy at all, repaired" 'ready && [ "$(copies)" = 0 ] && [ "$(key slot2-repair)" = "1 0" ] && event_is FAIL "repair: no copy .*: not all could be read"'
+broken 'rm "$W/dev/mmcblk1p1.d/saves/x/secret 1"; exit 1'; touch "$W/ctl/cp-hangs"; slot2 look
+check "copy: a read that hangs: given up in time, repaired" 'ready && [ "$(copies)" = 0 ] && [ "$(key slot2-repair)" = "1 0" ]'
+broken 'exit 1'; T_COMPARE=0 slot2 look
+check "copy: not all compared in time: unknown, the copy kept and said" 'ready && [ "$(copies)" = 1 ] && [ "$(key slot2-repair)" = "unknown $(ls "$REC")" ]'
+broken 'exit 4'; slot2 look
+check "copy: not repairable: the card refused, the copy kept and said" '[ "$(key slot2)" = "refused damaged" ] && [ "$(key slot2-repair)" = "unknown $(ls "$REC")" ] && [ "$(copies)" = 1 ]'
+pull; slot2 look
+check "copy: the card taken out: no word of it any more, the copy stays" '[ -z "$(key slot2-repair)" ] && [ "$(copies)" = 1 ]'
+rm -rf "$REC" "$W/storage/saves"
 
 ### 4. contact, and cards that change
 fresh
@@ -503,6 +559,29 @@ stop_service; echo "version 1" > "$MNT/.lume-card"; start_service; wait_for read
 check "restart: another identity on the card: not adopted, mounted anew" 'ready && [ "$(mounts_n)" -ge 2 ] && [ "$(key slot2-id | cut -d" " -f2)" = 1 ]'
 sleep 0.5; : > "$W/calls"; stop_service YES
 check "the console ends: the service unmounts card 2" 'grep -q "^umount $MNT$" "$W/calls" && [ ! -s "$W/m2" ]'
+
+### a card the player was told to take out is not mounted again by a service that starts
+fresh; card_a; start_service; wait_for ready; sleep 0.5; ID=$(key slot2-id)
+echo eject-card2 > "$W/run/card/cmd"; wait_for '[ "$(key slot2)" = safe ]'; sleep 0.5
+stop_service; : > "$W/calls"; : > "$W/published"; B=$(sums)
+start_service; wait_for '[ "$(key slot2)" = safe ]'; sleep 1.5
+check "restart after a removal: still safe, the only slot2 ever published" '[ "$(sort -u "$W/published")" = safe ]'
+check "restart after a removal: never mounted, nothing written" '[ ! -s "$W/calls" ] && [ ! -s "$W/m2" ] && [ "$(sums)" = "$B" ]'
+check "restart after a removal: its format and size" '[ "$(key slot2-fs)" = exfat ] && [ "$(key slot2-size)" = $((64000 * 512)) ]'
+$EV wake; sleep 1
+check "restart after a removal: an event of udev does not mount it" '[ "$(key slot2)" = safe ] && [ ! -s "$W/calls" ]'
+echo mount-card2 > "$W/run/card/cmd"; wait_for ready
+check "restart after a removal: used again when asked" 'ready && [ "$(key slot2-id)" = "${ID% *} 2" ] && [ ! -e "$WORK/safe" ]'
+sleep 0.5; stop_service; start_service; wait_for ready
+check "used again, then a restart: in use" 'ready && [ "$(key slot2-id)" = "${ID% *} 2" ]'
+sleep 0.5; slot2 eject-card2; stop_service; pull; card_a; start_service; wait_for ready
+check "taken out and put back with the service stopped: another insertion, used" ready
+sleep 0.5; slot2 eject-card2; pull; $EV wake; wait_for '[ "$(key slot2)" = absent ]'; sleep 0.3
+check "taken out: the mark goes" '[ ! -e "$WORK/safe" ]'
+stop_service
+fresh; card_a; slot2 look; slot2 eject-card2; : > "$W/calls"
+echo ejecting > "$W/run/card-work/slot2"; sed -i "s/^slot2 .*/slot2 ejecting/" "$S"; slot2 look
+check "a removal cut between the mark and the answer: safe, not mounted" '[ "$(key slot2)" = safe ] && [ ! -s "$W/calls" ] && [ ! -s "$W/m2" ]'
 
 ### 12. the index of card 2 (task 2.3) and savesync (2.4)
 cat > "$W/bin/index" <<'EOF'
