@@ -130,6 +130,13 @@ body.clean #tools, body.clean #themedesc, body.clean #help { display: none; }
 #o-menu.top { z-index: 35; }
 #gcount { padding: 0 1em; text-align: right; font-size: var(--fs-s); line-height: 1.2; color: var(--muted); font-variant-numeric: tabular-nums; }
 #gtitle, #stitle { padding: .15em 1em; text-align: center; font-size: var(--fs-m); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* second-card 1.1a: a game that is on both cards. The name is cut, the suffix never is; the tag on the cover tells the two
+   apart without the focus */
+#gtitle.two { display: flex; justify-content: center; gap: .35em; }
+#gtitle .gn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#gtitle .sd { flex: none; color: var(--accent); }
+.tile .sdt { position: absolute; right: .35em; bottom: .35em; padding: .05em .4em; border-radius: var(--radius-item); background: var(--panel-bg-opaque); color: var(--fg); font-size: var(--fs-s); font-weight: 700; line-height: 1.2; }
+.sheet h2 .sd { color: var(--accent); white-space: nowrap; }
 #empty { flex: 1; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 1.5em; font-size: var(--fs-m); }
 
 /* ---------- Menu do jogo ---------- */

@@ -9,68 +9,85 @@ Outras changes ativas no branch, que dividem esses recursos: `saturn-emulator`, 
 `game-integrity-effects`, `tamagotchi-core`, `picture-smoothing`, `battery-tracking`, `usb-link-stability`,
 `release-pipeline`, `lume-link`, `lume-integration` e `lume-tennis`.
 
-| Nó | Depende de | Recursos | Executor | Modelo | Onda |
-|---|---|---|---|---|---|
-| 1.1 | — | USUARIO | PR | — | 1 |
-| 1.2 | — | — | AG | opus | 1 |
-| 2.1 | — | — | AG | opus | 1 |
-| 2.2 | 2.1 | — | AG | opus | 2 |
-| 2.3 | 2.1 | — | AG | opus | 2 |
-| 2.4 | 2.1 | — | AG | opus | 2 |
-| 2.5 | 2.2 | — | AG | opus | 3 |
-| 2.6 | 2.2 | — | AG | sonnet | 3 |
-| 2.7 | 2.1, 2.4 | — | AG | opus | 3 |
-| 2.8 | 2.1 | — | AG | sonnet | 2 |
-| 2.9 | 2.1, 2.4 | — | AG | opus | 3 |
-| 3.1 | 1.1, 2.2, 2.3 | — | AG | opus | 3 |
-| 3.2 | 1.1, 2.2, 3.1 | — | AG | sonnet | 4 |
-| 4.1 | 1.2, 2.1 | — | AG | opus | 2 |
-| 4.2 | 4.1 | — | AG | opus | 3 |
-| 4.3 | 1.1, 3.1, 4.2 | — | AG | opus | 4 |
-| 5.1 | 2.3 | — | AG | sonnet | 3 |
-| 6.1 | 2.2 a 2.9, 3.1, 3.2, 4.3, 5.1 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR | — | 5 |
-| 6.2 | 6.1 | GA36, R36S, USUARIO | PR | — | 6 |
-| 6.3 | 6.1 | GA36, R36S, USUARIO | PR | — | 6 |
-| 6.4 | 5.1, 6.1 | GA36, R36S | PR | — | 6 |
-| 6.5 | 6.2, 6.3 | GA36, R36S, USUARIO | PR | — | 7 |
+**Duas entregas** (usuário, pela coordenadora, 2026-12-29): a primeira é pequena, para ele testar cedo com um segundo cartão.
+- **1ª entrega:** o cartão monta, os jogos aparecem e abrem, save, state e configurações ficam nele, suspender, pôr e tirar
+  são seguros. Sem "Formatar cartão 2", sem BIOS no cartão 2, sem MTP e sem o app.
+- **2ª entrega:** o resto.
+- A 2.9 fica na primeira: sem ela, mudar um botão num jogo do cartão 2 mudaria o jogo igual do cartão 1.
 
-Modelos aprovados pelo usuário em 2026-12-29.
+| Nó | Depende de | Recursos | Executor | Modelo | Onda | Entrega |
+|---|---|---|---|---|---|---|
+| 1.1 | — | — | PR | — | 1 | 1ª |
+| 1.2 | — | — | AG | opus | 1 | 2ª |
+| 2.1 | — | — | AG | opus | 1 | 1ª |
+| 2.2 | 2.1 | — | AG | opus | 2 | 1ª |
+| 2.3 | 2.1 | — | AG | opus | 2 | 1ª |
+| 2.4 | 2.1 | — | AG | opus | 2 | 1ª |
+| 2.5 | 2.2 | — | AG | opus | 3 | 1ª |
+| 2.9 | 2.1, 2.4 | — | AG | opus | 3 | 1ª |
+| 2.11 | 2.2 | — | AG | opus | 3 | 1ª |
+| 3.1 | 1.1, 2.2, 2.3 | — | AG | opus | 3 | 1ª |
+| 3.2 | 1.1, 2.2, 3.1 | — | AG | sonnet | 4 | 1ª |
+| 6.6 | 2.2 a 2.5, 2.9, 2.11, 3.1, 3.2 | — | AG | opus | 5 | 1ª |
+| 6.7 | 6.6 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR (coordenadora) | — | 6 | 1ª |
+| 6.8 | 6.7 | R36S | PR | — | 7 | 1ª |
+| 6.2 | 6.8 | GA36, R36S, USUARIO | PR | — | 8 | 1ª |
+| 1.3 | 1.1 | USUARIO | PR | — | 5 | 2ª |
+| 2.6 | 2.2 | — | AG | sonnet | 5 | 2ª |
+| 2.7 | 2.1, 2.4 | — | AG | opus | 5 | 2ª |
+| 2.8 | 2.1 | — | AG | sonnet | 5 | 2ª |
+| 2.10 | 2.2, 2.11 | — | AG | opus | 5 | 2ª |
+| 4.1 | 1.2, 2.1 | — | AG | opus | 5 | 2ª |
+| 5.1 | 2.3 | — | AG | sonnet | 5 | 2ª |
+| 3.3 | 1.3, 2.10, 3.2 | — | AG | sonnet | 6 | 2ª |
+| 4.2 | 4.1 | — | AG | opus | 6 | 2ª |
+| 4.3 | 1.3, 3.1, 4.2 | — | AG | opus | 7 | 2ª |
+| 6.9 | 2.6 a 2.8, 2.10, 3.3, 4.3, 5.1 | — | AG | opus | 8 | 2ª |
+| 6.1 | 6.9, 6.2 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR (coordenadora) | — | 9 | 2ª |
+| 6.10 | 6.1 | R36S | PR | — | 10 | 2ª |
+| 6.3 | 6.10 | GA36, R36S, USUARIO | PR | — | 11 | 2ª |
+| 6.4 | 5.1, 6.1 | GA36, R36S | PR | — | 11 | 2ª |
+| 6.5 | 6.2, 6.3 | GA36, R36S, USUARIO | PR | — | 12 | 2ª |
+
+Modelos da tabela original aprovados pelo usuário em 2026-12-29. Nós novos (2.10, 2.11, 3.3, 6.6 e 6.9): o usuário deixou a
+decisão com esta sessão e a aprovação com a coordenadora (2026-12-29).
 
 ```
-2.1 (formato) -+-> 2.2 (montar) -+-> 2.5 (suspensao) ----------+
-               |                 +-> 2.6 (MTP) ----------------+
-               +-> 2.3 (indice) -+-> 5.1 (versao anterior) ----+
-               |                 +-> 3.1 (lista) -> 3.2 -------+-> 6.1 -> 6.2, 6.3, 6.4 -> 6.5
-               +-> 2.4 (abrir jogo) ---> 2.7 (BIOS), 2.9 ------+
-               +-> 2.8 (copia pelo PC) ------------------------+
-1.2 (estudo) ----> 4.1 (motor) -> 4.2 -> 4.3 (app) ------------+
-1.1 (prototipo) -> 3.1, 3.2, 4.3
+1ª: 2.1 -+-> 2.2 -+-> 2.5, 2.11 ----------+
+         |        +-> 3.1 -> 3.2 ---------+-> 6.6 (revisao) -> 6.7 (build) -> 6.8 (falso) -> 6.2 (usuario)
+         +-> 2.3 ---> 3.1                 |
+         +-> 2.4 ---> 2.9 ----------------+
+2ª: 1.2 -> 4.1 -> 4.2 -> 4.3 --+
+    1.3 -> 3.3, 4.3            +-> 6.9 -> 6.1 -> 6.10 -> 6.3, 6.4 -> 6.5
+    2.6, 2.7, 2.8, 2.10, 5.1 --+
 ```
 
-Caminho crítico: 2.1 → 2.3 → 3.1 → 4.3 → 6.1 → 6.2 → 6.5. O protótipo (1.1) espera o usuário e segura 3.1, 3.2 e 4.3.
+Caminho crítico da 1ª: 2.1 → 2.3 → 3.1 → 3.2 → 6.6 → 6.7 → 6.8 → 6.2. O merge de cada nó no `wt/second-card` é um por vez.
 
-Ondas:
-- 1: 1.1, 1.2 e 2.1.
-- 2: 2.2, 2.3, 2.4, 2.8 e 4.1, cada um na sua worktree.
-- 3: 2.5, 2.6, 2.7, 2.9, 3.1, 4.2 e 5.1. A 2.7 e a 2.9 mexem na abertura do jogo: merge um por vez.
-- 4: 3.2 e 4.3. Os dois mexem no `lume-ui`: merge um por vez.
-- 5: 6.1, sozinho.
-- 6 e 7: provas nos consoles.
+**Portões, nesta ordem, nas duas entregas:** suítes de unidade, de shell e em Rust inteiras; leitura independente da
+diferença, sem a conclusão de quem fez; build pela coordenadora; cartão falso no R36S; só então o usuário põe um cartão.
+
+**Regras das provas:**
+- O primeiro teste de cada etapa é o console com **um cartão só**: tem de se comportar igual a hoje.
+- "Formatar" e "Instalar" no R36S só contra o falso, até o usuário pôr o cartão dele.
+- Os saves do cartão 1 do R36S são de outra pessoa: cópia no PC antes do primeiro teste, `tests/device/kept_saves.py` em
+  todos, e o mesmo sha256 no fim.
 
 Janelas de aparelho:
-- **Com o usuário (pôr e tirar cartões):** 6.2, 6.3 e 6.5. Precisa de dois cartões além dos do sistema, um exFAT e um FAT32,
-  sem nada que o usuário queira guardar.
-- **Sem o usuário, os consoles no cabo:** 6.4.
+- **Sem o usuário, R36S no cabo:** 6.8 e 6.10. A 6.4 também, nos dois consoles.
+- **Com o usuário (pôr e tirar cartões):** 6.2, 6.3 e 6.5. Na 1ª entrega basta um cartão exFAT ou FAT32. Na 2ª, dois, sem
+  nada que o usuário queira guardar.
 
 ## 1. Telas e estudo
 
-- [ ] 1.1 Protótipo em 640x480, em inglês, português e espanhol: o app (lista, seleção, destino, progresso, perguntas e erros), o nome e o ícone dele, o sufixo SD1/SD2 na grade, o painel Cartão com "Formatar cartão 2" e a pergunta dela, e os avisos (D15, D16). Verificação: o usuário aprova as imagens, e `docs/lume-launcher/design-das-telas.md` tem as medidas.
+- [ ] 1.1 Protótipo do cartão 2 em 640x480, nos três idiomas: o sufixo SD1/SD2 na grade e na folha do jogo, os avisos, e o painel Cartão com o espaço, o motivo da recusa e "Remover cartão 2 com segurança" (D6, D11, D15). Verificação: imagens aprovadas (pela coordenadora, por delegação do usuário em 2026-12-29), e `docs/lume-launcher/design-das-telas.md` com as medidas.
 - [ ] 1.2 Estudo de onde cada emulador guarda saves e states e do que acontece na cópia numerada de arcade, CPS, Neo Geo, PSP, Saturn e ports; se dá para extrair do `backup.bin` do Saturn só os saves de um jogo; se um port abre a partir do cartão 2 (D7, D8). Verificação: uma tabela por sistema no `design.md`, com arquivos, regra e teste feito no PC, sem nomes de jogos.
+- [ ] 1.3 Protótipo do app (lista, seleção, destino, progresso, perguntas e erros), o nome e o ícone dele, e "Formatar cartão 2" com a pergunta (D15, D16). Verificação: o usuário aprova as imagens, e `design-das-telas.md` tem as medidas.
 
 ## 2. Cartão 2 no sistema
 
 - [ ] 2.1 Congelar os formatos: a referência de jogo com o cartão, as raízes em `lume-core::paths`, o campo do cartão no `launch` e no `state` do launcher, o `.lume-card`, os caminhos do `system/` do cartão 2 (D19) e as chaves e pedidos novos do `lume-card` (D2 a D4). Verificação: testes de leitura e escrita, inclusive de arquivos antigos sem o campo; `docs/SERVICOS.md` e `docs/LAUNCHER.md` atualizados; o teste do inventário passa.
-- [ ] 2.2 `lume-card`: montar em `/storage2` depois da primeira tela e ao pôr o cartão, escolher a partição, verificar só o exFAT sujo, criar as pastas que faltam, remoção segura, retirada sem aviso, desmontar no desligamento, "Formatar cartão 2" e "Instalar no cartão 2" com o cartão em uso (D2, D11, D14, D16). Verificação: testes de shell com cartões em arquivo (Lume, exFAT, FAT32, outro formato, sujo, retirado), a formatação de cada um deles, as recusas sem nenhum byte gravado, o cartão do sistema igual no fim, o `test_card2.sh` inteiro passando, e os eventos em `docs/LOGS.md`.
+- [ ] 2.2 `lume-card`: a função que diz qual é o cartão 2 (D20), montar em `/storage2` depois da primeira tela e ao pôr o cartão (D21), escolher a partição, verificar só o exFAT sujo, criar as pastas que faltam, remoção segura, usar de novo, retirada sem aviso (D11), desmontar no desligamento, e "Instalar no cartão 2" com o cartão em uso (D2, D14). Verificação: testes de shell com cartões em arquivo (Lume, exFAT, FAT32, outro formato, sujo, sem reparo, só leitura, contato ruim, retirado); os nomes `mmcblk0` e `mmcblk1` trocados e o mesmo CID, recusados sem nenhum byte gravado; a desmontagem que falha nunca diz que pode tirar; `/storage2` sem o cartão não aceita gravação; com um cartão só, nada muda; o `test_card2.sh` inteiro passando, e os eventos em `docs/LOGS.md`.
 - [ ] 2.3 `lume-index` com duas raízes: índice e miniaturas por cartão, repetidos marcados, favorito e histórico no cartão do jogo (D1, D3, D6). Verificação: testes com um cartão, dois, repetidos, cartão ausente e de volta; com um cartão só, o índice é igual ao de antes.
 - [ ] 2.4 Abrir um jogo do cartão 2: save e states no cartão dele no RetroArch, no PPSSPP e no Saturn, `savesync` nas duas raízes, cópia do save antes de uma partida, e o encerramento do jogo quando o cartão sai (D5, D11). Verificação: testes dos argumentos e do ambiente nos dois cartões, e um teste em que o save do cartão 1 não muda.
 - [ ] 2.5 Suspensão com dois cartões: só leitura, impressão pelo `.lume-card`, FAT32 no `lume-cardid`, e o cartão 2 trocado sem reiniciar o console (D12). Verificação: `tests/sleep/test_sleep.sh` e `test_cardid.py` com o cartão 2 igual, trocado, retirado e alterado por outro aparelho; a regra do cartão 1 sem mudança.
@@ -78,11 +95,14 @@ Janelas de aparelho:
 - [ ] 2.7 BIOS nos dois cartões: a escolha da pasta a cada abertura, as BIOS opcionais no catálogo, e a mesma regra no `saturn-run`, no aviso de BIOS e nas partidas (D17). Verificação: testes com a BIOS só no 1, só no 2, nos dois, dividida e em nenhum, para jogos dos dois cartões; com um cartão só, os argumentos são os de antes; `docs/CATALOG.md` e a wiki atualizados.
 - [ ] 2.8 `lume dev roms push` com o cartão 2 como destino: jogos, capas, listas, BIOS, saves, states e configurações dos jogos, só acrescentando e conferindo (D18). Verificação: os testes do `test_roms_push.py` nos dois destinos, um save existente que não muda, a recusa sem cartão 2, e nenhum nome de jogo na saída.
 - [ ] 2.9 Configurações e mapeamentos dos jogos no cartão 2: opções por jogo, opções e mapeamento dos cores, PPSSPP e Saturn, core de cada state, overclock e desempenho por jogo (D19). Verificação: testes de cada linha da tabela da D19 nos dois cartões, da primeira vez de um core, de um emulador que o console não tem (vale o padrão e a escolha fica), de um core posto no cartão 2 (ignorado), de um cartão do Lume com opções próprias e de uma partida entre consoles; os arquivos do cartão 1 iguais byte a byte; `docs/LAUNCHER.md` e a wiki atualizados.
+- [ ] 2.10 "Formatar cartão 2" no `lume-card` (D16, D20). Verificação: a formatação de cada tipo de cartão em arquivo; recusas sem nenhum byte gravado: sistema (cada sinal da D20 sozinho), nomes trocados, cartão trocado depois da pergunta, em uso por jogo, cópia ou PC; o cartão do sistema igual no fim, por sha256; corte em cada etapa.
+- [ ] 2.11 Cartão 2 falso (D22): a chave de teste em `/run` e o `tests/device/card2_fake.py`, que cria, liga, falha e retira o cartão, sempre com `kept_saves`. Verificação: testes no PC de que a chave só aceita `/dev/loopN`, de que com ela nenhum `mmcblk` é usado, e de que sem ela nada muda; a limpeza no fim, também depois de um erro.
 
 ## 3. Cartão 2 no launcher
 
 - [ ] 3.1 Lista única: sufixo nos repetidos, visível com o nome cortado, ordem SD1 e SD2, Favoritos, Recentes, busca, opções por jogo e volta ao mesmo jogo (D4, D6). Verificação: testes do `lume-ui`, inclusive o teste de régua contra o protótipo; wiki atualizada.
-- [ ] 3.2 Painel Cartão com o cartão 2 (espaço, motivo da recusa, remoção segura, formatar com a pergunta e o progresso, instalar) e os avisos de cartão posto e retirado. Verificação: testes do `lume-ui` por estado, com régua, nos três idiomas; página das Configurações na wiki atualizada.
+- [ ] 3.2 Painel Cartão com o cartão 2 (espaço, motivo da recusa, remoção segura, usar de novo, instalar com o cartão em uso) e os avisos de cartão posto, verificado, recusado e retirado. Verificação: testes do `lume-ui` por estado, com régua, nos três idiomas; "pode tirar" só com a resposta do serviço; página das Configurações na wiki atualizada.
+- [ ] 3.3 "Formatar cartão 2" no painel, com a pergunta e o progresso. Verificação: testes por estado, com régua, nos três idiomas; o foco começa em Cancelar; wiki atualizada.
 
 ## 4. App de arquivos
 
@@ -96,8 +116,13 @@ Janelas de aparelho:
 
 ## 6. Build e prova
 
-- [ ] 6.1 Merge e build dos dois consoles. Verificação: as suítes de unidade, de shell e em Rust passam inteiras, e o build termina sem erro.
-- [ ] 6.2 Cartão 2 nos dois consoles: exFAT, FAT32 e cartão do Lume no slot 2 com outro no slot 1; pôr, remover com segurança e tirar no launcher e no meio de um jogo; suspender e trocar; formatar um cartão ilegível e um em uso; instalar no cartão 2 em uso; copiar a coleção pelo PC e abrir um jogo com a BIOS só no cartão 2. Verificação: cada cenário das specs `second-card`, `card-maintenance` e `system-sleep` conferido, o cartão formatado legível no PC, os dois cartões limpos no `fsck` no fim, e o tempo da primeira tela igual com e sem o cartão 2.
-- [ ] 6.3 App nos dois consoles: copiar, mover e remover um jogo de cartucho, um de CD, um de PSP e um de arcade, um save e um state, nos dois sentidos; cortar a energia no meio de uma cópia. Verificação: os jogos abrem com o progresso certo, os hashes batem e nenhum save do usuário muda (cópia feita antes e comparada depois).
+- [ ] 6.1 Merge e build dos dois consoles, 2ª entrega. Verificação: as suítes de unidade, de shell e em Rust passam inteiras, e o build termina sem erro.
+- [ ] 6.2 Cartão 2 real, 1ª entrega, nos dois consoles: pôr, remover com segurança e tirar no launcher e no meio de um jogo; suspender e trocar; cartão do Lume no slot 2 com outro no slot 1. Verificação: cada cenário da 1ª entrega das specs `second-card` e `system-sleep` conferido, os cartões limpos no `fsck` no fim, os saves do cartão 1 com o mesmo sha256, e o tempo da primeira tela igual com e sem o cartão 2.
+- [ ] 6.3 2ª entrega nos dois consoles. Cartão 2: formatar um ilegível e um em uso, instalar num em uso, copiar a coleção pelo PC, abrir um jogo com a BIOS só nele, e o cartão formatado legível no PC. App: copiar, mover e remover um jogo de cartucho, um de CD, um de PSP e um de arcade, um save e um state, nos dois sentidos; cortar a energia no meio de uma cópia. Verificação: os jogos abrem com o progresso certo, os hashes batem e nenhum save do usuário muda (cópia feita antes e comparada depois).
 - [ ] 6.4 Recuperar as listas danificadas em 2026-11-19 (P-111): ver primeiro se ainda estão ruins nos cartões atuais, guardar cópia no PC e refazer da cópia mais completa. Verificação: os seis sistemas com nomes e capas no launcher, ou o registro de que já estavam bons.
 - [ ] 6.5 Ida e volta (P-47, item 9.2) e conferência do usuário: o cartão 2 sai de um console e entra no outro, com save e botões mudados em cada um. Verificação: o save e o mapeamento de um aparecem no outro nos dois sentidos, e o usuário aprova o uso do cartão 2 e do app.
+- [ ] 6.6 Leitura independente da diferença da 1ª entrega, por quem não a escreveu e sem as conclusões de quem escreveu. Verificação: cada achado corrigido ou respondido, e as suítes de unidade, de shell e em Rust inteiras.
+- [ ] 6.7 Merge e build dos dois consoles, 1ª entrega. Verificação: as suítes passam inteiras no branch principal, e o build termina sem erro.
+- [ ] 6.8 Cartão 2 falso no R36S, 1ª entrega, sem o usuário (D22): primeiro com um cartão só; depois exFAT, FAT32, cartão do Lume, ilegível e sujo; montar, listar, abrir um jogo, save e state no cartão certo, SD1 e SD2, suspender e acordar pelo relógio, remoção segura, retirada no launcher e no meio de um jogo. Verificação: cada cenário registrado, os saves do cartão 1 com o mesmo sha256, a primeira tela no mesmo tempo da imagem anterior, e a lista do que o falso não prova.
+- [ ] 6.9 Leitura independente da diferença da 2ª entrega. Verificação: como na 6.6.
+- [ ] 6.10 Cartão 2 falso no R36S, 2ª entrega: formatar, instalar, BIOS, MTP e o app inteiro, com cortes no meio. Verificação: como na 6.8.

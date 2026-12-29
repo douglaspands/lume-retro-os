@@ -92,10 +92,24 @@ termina a remoção do que já foi conferido. Durante o trabalho, o console não
 O usuário `game` já é dono dos arquivos dos dois cartões, então o app não precisa de root nem de serviço novo. O motor é
 uma biblioteca testável sem tela; o `lume-ui` o roda numa thread e mostra o progresso com a tela que já existe.
 
-### D11. Retirada do cartão 2
-- **Pelo painel:** grava o pendente, desmonta e diz que pode tirar.
-- **De surpresa, sem uso:** os jogos somem da lista, com um aviso.
-- **De surpresa, no meio de um jogo dele:** o `lume-run` encerra o jogo e o launcher explica. Nada é regravado no cartão 1.
+### D11. Tirar o cartão 2 (revista em 2026-12-29: o usuário pediu uma forma segura de pôr e tirar)
+**"Remover cartão 2 com segurança"**, no painel Cartão, antes de "Instalar no cartão 2" na lista:
+1. Recusa, com o motivo, se um jogo, uma cópia ou o PC (MTP) usa o cartão.
+2. O launcher solta a lista dele; o `savesync` e o índice param de abrir arquivos nele.
+3. `sync`, desmontagem normal (nunca a forçada, `umount -l`) e a gravação do que resta no aparelho.
+4. **Só com a desmontagem concluída** a tela diz "Já pode tirar o cartão 2". Se ela falhar, o cartão continua em uso e a
+   tela diz isso.
+5. O cartão fica liberado, sem ser montado de novo sozinho, até sair do slot ou o usuário escolher "Usar o cartão 2 de novo".
+
+Desligar e reiniciar desmontam o cartão 2 antes do cartão 1.
+
+**De surpresa** (não dá para impedir, então nada além do último instante se perde):
+- **O que já foi salvo está no cartão:** o `savesync` grava cada save e state logo depois de escrito, nas duas raízes.
+- **Ordem ao sair:** primeiro o estado diz que o cartão saiu, para ninguém mais gravar; depois o jogo dele é encerrado; só
+  então a desmontagem forçada. Um cartão novo só é aceito depois de a montagem antiga sumir.
+- **Nunca no lugar errado:** sem o cartão, a pasta `/storage2` é vazia e não aceita gravação do usuário `game`. Um save do
+  cartão 2 não cai no sistema nem no cartão 1.
+- **Avisos:** no launcher, "Cartão 2 retirado"; com um jogo dele aberto, "O cartão 2 saiu e o jogo foi fechado".
 - **Durante uma cópia:** o trabalho para com erro e a origem fica inteira.
 
 ### D12. Suspensão
@@ -176,10 +190,47 @@ A divisão é entre o que é **do jogo**, que viaja com o cartão, e o que é **
   são programas (ports e LÖVE) continuam abrindo, porque ali o arquivo é o próprio jogo.
 - **Recusado:** guardar isso no cartão 1 com o identificador do cartão 2, porque ao trocar de console tudo se perderia.
 
+### D20. Qual aparelho é o cartão 2
+Montar, formatar e instalar usam uma função só, que nunca confia no nome `mmcblk1`. O cartão do sistema é achado pelo que
+está **montado** em `/storage` e em `/boot`. Um aparelho é recusado como cartão 2 se **qualquer** sinal o liga ao sistema:
+1. é o disco de `/storage` ou de `/boot`;
+2. tem o mesmo identificador de fábrica (CID) do cartão do sistema;
+3. alguma partição dele está montada fora de `/storage2`;
+4. não é um cartão SD (memória interna).
+
+Se não dá para achar o cartão do sistema, ou ler o CID de um dos dois, nada é gravado. A conferência é repetida logo antes da
+primeira gravação, com o CID visto quando o usuário confirmou: um cartão trocado durante a pergunta não é formatado.
+- **A assinatura e o rótulo não servem como recusa:** o "Instalar no cartão 2" copia a assinatura do cartão do sistema, então
+  todo cartão feito por ele a tem igual. Recusar por ela impediria formatar um cartão legítimo. Ela vai só para o log.
+- **Teste obrigatório:** os dois aparelhos com os nomes trocados (sistema no `mmcblk1`).
+
+### D21. Pôr o cartão 2
+1. **Contato firme:** o aparelho precisa ficar presente, com o mesmo tamanho e CID, por cerca de 1 s. Pôr devagar gera
+   entradas e saídas rápidas, que viram uma só.
+2. **Só leitura primeiro:** a D20, o formato e a marca de sujo são lidos sem gravar nada.
+3. **Sujo:** exFAT passa pelo `fsck.exfat -p`; se o reparo falha, o cartão não é usado e o painel diz que está com defeito.
+4. **Monta só leitura, lê a raiz e só então libera a gravação.** Um cartão que só aceita leitura não é usado, porque o
+   progresso se perderia sem aviso.
+5. **Erro de leitura em uso:** o sistema de arquivos passa a só leitura (`errors=remount-ro`), o jogo dele é encerrado e o
+   painel diz o motivo. Um cartão falhando nunca trava o launcher.
+
+Durante um jogo do cartão 1, o cartão 2 entra sem interromper: a lista muda na volta ao launcher.
+
+### D22. Cartão 2 falso, para provar sem um cartão
+Um arquivo de imagem ligado por `loop` faz o papel do cartão. A chave de teste é um arquivo em `/run`, que só o root
+escreve, some ao reiniciar e não existe na imagem. **Ela só aceita `/dev/loopN`**, e um `loop` cujo arquivo tem CID de teste:
+com a chave ligada, nenhum cartão real pode ser montado nem formatado por engano.
+- **Suspensão:** a imagem fica na RAM (`/run`), pequena. Em `/storage`, o `loop` manteria um arquivo aberto para gravação, e
+  o `lume-sleep` não conseguiria deixar o cartão 1 só leitura.
+- **Retirada de surpresa:** o aparelho passa a dar erro (alvo `error` do `dm`, com o módulo e o `dmsetup` só do teste) e
+  depois some.
+- **O que ele não prova:** a detecção elétrica, o contato, a troca física, a velocidade e o gasto da consulta do slot no
+  GA36, o boot com um cartão no slot 2, e o GA36 inteiro. Isso continua na 6.2.
+
 ## Risks / Trade-offs
 
-- [O cartão 2 sai no meio de uma gravação e o save daquele instante se perde] → aviso na tela, "Remover com segurança" e o
-  `savesync` gravando logo depois de cada save.
+- [O cartão 2 sai no meio de uma gravação e o save daquele instante se perde] → "Remover com segurança" e o `savesync`
+  gravando logo depois de cada save; os anteriores já estão no cartão, e a verificação na volta conserta o resto.
 - [A consulta do slot no GA36 gasta bateria, ou percebe tarde a retirada] → medir na 6.2; ela já está ligada hoje.
 - [Duas leituras de cartão deixam a atualização das listas mais lenta] → um sistema sem mudança é pulado, e a lista do
   cartão 1 aparece sem esperar o 2.

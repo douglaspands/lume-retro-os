@@ -1624,4 +1624,35 @@ Google Chrome headless pelo protocolo DevTools (script de apoio fora do git), re
 | Aprovação do usuário | **aprovado em 2026-12-27**, com as quatro recomendações |
 | :--- | :--- |
 
+## Cartão 2: sufixo, avisos e remoção segura (change `second-card`, tarefa 1.1)
+
+Protótipo: `index.html?res=640x480&tema=lume&idioma=pt-BR&hora=14:35&relogio=b&tela=sd2-<estado>`, com dados de demonstração.
+
+| Estado | `<estado>` |
+| :--- | :--- |
+| Jogo nos dois cartões; com o nome comprido; a folha dele | `grade`, `longo`, `menu` |
+| Avisos: posto, posto sem jogos, verificando, retirado, retirado no meio do jogo, não lido | `pos`, `vazio`, `verifica`, `tirado`, `jogo`, `ilegivel` |
+| Painel Cartão: em uso, foco em remover, já pode tirar, formato não aceito, com defeito | `cartao`, `remover`, `pode`, `formato`, `defeito` |
+
+- **Sufixo:** "(SD1)" ou "(SD2)" depois do nome, na cor de destaque. O nome é cortado, o sufixo nunca. Um selo no canto da capa
+  distingue os dois sem precisar do foco. Sem repetição, nem sufixo nem selo.
+- **Painel:** "Remover cartão 2 com segurança" vem antes de "Instalar no cartão 2", que apaga tudo. Depois de liberado, a linha
+  vira "Usar o cartão 2 de novo". "Pode tirar" só aparece com a resposta do serviço.
+- **Avisos:** o toast do tema, 4 s. A linha "Cartão 2" do painel guarda o motivo depois que ele some.
+
+Medido no Chrome sem janela, 14 estados × 3 idiomas, em 2026-12-29. Nenhuma linha do painel quebra e nada sai dele. Px, origem no canto da tela.
+
+| Elemento | x | y | largura | altura | Observação |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Nome do jogo repetido, cortado | 22,4 | 382,2 | 531,9 | 31 | 22,4 px; termina em reticências |
+| Sufixo, com o nome cortado | 562,1 | 382,2 | 55,5 | 31 | a 7,8 px do nome; o conjunto fica centrado quando cabe |
+| Selo na capa em foco | 412 | 178,5 | 52,5 | 25,7 | 19,2 px, peso 700, `panel-bg-opaque`; 0,35 em da borda do quadrado |
+| Avisos | centrado | 361,7 | 211,8 a 531,8 | 51,2 | o mais largo é o "não lido" em português |
+| Painel: linha do cartão 2 | 298,5 | — | 311,1 | 25,8 | logo abaixo de "Espaço livre" |
+| Painel: "Remover cartão 2 com segurança" | 298,5 | 241,2 | 311,1 | 25,8 | uma linha nos três idiomas |
+| Painel: nota da remoção | 298,5 | 302,4 | 311,1 | 38 | duas linhas |
+
+| Aprovação | pendente: o usuário delegou à coordenadora em 2026-12-29 |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)

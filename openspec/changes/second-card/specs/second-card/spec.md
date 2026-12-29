@@ -95,6 +95,17 @@ O sistema MUST NOT formatar nem reparticionar o cartão 2 fora de "Formatar cart
 - **WHEN** o cartão 2 tem um formato que não é exFAT nem FAT32
 - **THEN** nada é gravado nele, e o painel Cartão diz que o formato não é aceito e oferece "Formatar cartão 2"
 
+### Requirement: Cartão do sistema nunca tratado como cartão 2
+Antes de montar, formatar ou instalar, o sistema MUST identificar o cartão do sistema pelo que está montado e pelo identificador do cartão, não pelo nome do aparelho. Na dúvida, MUST recusar sem gravar nada.
+
+#### Scenario: Nomes trocados
+- **WHEN** o cartão do sistema aparece com o nome que costuma ser o do slot 2
+- **THEN** ele não é montado como cartão 2, e "Formatar" e "Instalar" o recusam
+
+#### Scenario: Cartão trocado durante a pergunta
+- **WHEN** o usuário confirma a formatação de um cartão, mas outro está no slot
+- **THEN** nada é gravado, e a tela pede para começar de novo
+
 ### Requirement: Sem custo no boot
 O cartão 2 MUST ser procurado só depois da primeira tela do launcher, e a lista do cartão 1 MUST aparecer sem esperar por ele.
 
@@ -113,6 +124,14 @@ Um cartão posto no slot 2 com o console ligado MUST ser reconhecido sem reinici
 - **WHEN** o usuário põe o cartão 2 com o launcher na tela
 - **THEN** os jogos dele aparecem sem reiniciar o console
 
+#### Scenario: Cartão posto durante um jogo
+- **WHEN** o usuário põe o cartão 2 com um jogo do cartão 1 aberto
+- **THEN** o jogo continua, e os jogos do cartão 2 aparecem na volta ao launcher
+
+#### Scenario: Contato ruim
+- **WHEN** o cartão entra devagar e o contato falha algumas vezes
+- **THEN** ele é reconhecido uma vez só, depois de o contato firmar
+
 ### Requirement: Remover o cartão 2 com segurança
 O painel Cartão MUST oferecer a remoção segura do cartão 2, que grava o pendente, libera o cartão e avisa que ele pode ser tirado.
 
@@ -120,8 +139,16 @@ O painel Cartão MUST oferecer a remoção segura do cartão 2, que grava o pend
 - **WHEN** o usuário escolhe remover o cartão 2 com segurança
 - **THEN** a tela diz que ele pode ser tirado, e o cartão não é marcado como sujo
 
+#### Scenario: Cartão ocupado
+- **WHEN** o usuário pede a remoção e o cartão 2 não pode ser liberado
+- **THEN** a tela diz que ele continua em uso, e nunca que já pode ser tirado
+
+#### Scenario: Mudou de ideia
+- **WHEN** o cartão foi liberado, não saiu do slot, e o usuário escolhe usá-lo de novo
+- **THEN** os jogos dele voltam à lista
+
 ### Requirement: Cartão 2 tirado sem aviso
-Se o cartão 2 sair sem a remoção segura, o sistema MUST continuar funcionando, tirar os jogos dele da lista e avisar. Um jogo dele em execução MUST ser encerrado. Os saves dele MUST NOT ser gravados no cartão 1.
+Se o cartão 2 sair sem a remoção segura, o sistema MUST continuar funcionando, tirar os jogos dele da lista e avisar. Um jogo dele em execução MUST ser encerrado. Os saves dele MUST NOT ser gravados no cartão 1 nem no sistema, e os que já tinham sido gravados antes da retirada MUST estar no cartão.
 
 #### Scenario: Retirada no meio do jogo
 - **WHEN** o usuário tira o cartão 2 com um jogo dele aberto
