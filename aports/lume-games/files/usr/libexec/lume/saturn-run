@@ -45,6 +45,10 @@ rm -f "$HOME/.yabasanshiro/keymapv2.json" "$HOME/.emulationstation/es_temporaryi
 export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
 # the program asks SDL for libEGL.so and libGLESv2.so, which Alpine does not have
 export SDL_VIDEO_EGL_DRIVER=libEGL.so.1 SDL_VIDEO_GL_DRIVER=libGLESv2.so.2
+# SDL's default way of showing a picture makes the GPU wait for the change of the screen before
+# it starts the next one. A game at the limit of the GPU lost 14 points of its speed there (R36S,
+# 86% to 100%, 2026-12-28). The older way waits on the CPU, and only for the picture before.
+export SDL_KMSDRM_ATOMIC="${SDL_KMSDRM_ATOMIC:-0}"
 
 set -- "$BIN" -r 3 -i "$rom"
 for name in saturn_bios.bin sega_101.bin mpr-17933.bin; do
