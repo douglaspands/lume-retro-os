@@ -658,7 +658,7 @@ limit game_min=<khz>            piso de jogo; só no arquivo da imagem
   `performance_system <sistema>`, `performance_game <chave>`, `idle`, `enabled`.
 - `overclock_system <sistema> on|off` (overclock-and-factory-settings D10, tarefa 9.1) vale nas duas
   camadas e por sistema, com as regras do `performance_system`. A imagem dos dois consoles traz
-  `overclock off` e `overclock_system <sistema> on` para `n64`, `psp` e `saturn`. No jogo, a ordem é a
+  `overclock off` e `overclock_system n64 on`; `psp` e `saturn` ficam `on` só no R36S. No jogo, a ordem é a
   linha do jogo, a do sistema e a global, e o evento do perfil diz `(overclock game|system|global on|off)`.
 - `overclock` vale nas duas camadas, com a mesma gramática do `charge` (linha da imagem, a do
   cartão por cima, por chave). Só `on` ou `off`, exatamente: `overclock yes`, `overclock` sem

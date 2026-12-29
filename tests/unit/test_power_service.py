@@ -1433,7 +1433,8 @@ def test_ga36_conf_initial_values():
     for system in ("n64", "psp", "saturn"):
         assert ["performance_system", system, "on"] in entries
     assert [e for e in entries if e[0].startswith("overclock")] == [
-        ["overclock", "off"], ["overclock_system", "n64", "on"], ["overclock_system", "psp", "on"]]
+        ["overclock", "off"], ["overclock_system", "n64", "on"],
+        ["overclock_system", "psp", "off"]]     # off on the GA36 (the user, 2026-12-29)
 
 
 def test_r36s_conf_slows_the_clock_changes_of_the_launcher_and_of_the_games(tmp_path, services):
@@ -1955,10 +1956,10 @@ def test_mode_off_cuts_a_profile_point_with_one_event_in_every_scenario(tmp_path
 
 
 def test_mode_on_reaches_the_factory_point_in_games_only(tmp_path, services):
-    # the factory performance mode of the PSP (the user, 2026-12-21) is turned off on the card,
+    # the factory performance mode of the N64 (the user, 2026-12-21) is turned off on the card,
     # so this test sees the overclock alone
     s = services(tmp_path, conf=GA36_CONF.read_text(),
-                 card="overclock on\nperformance_system psp off\n")
+                 card="overclock on\nperformance_system n64 off\n")
     oc_tables(s)
     prio_setup(s)
     args = fake_controller(s)
@@ -1966,7 +1967,7 @@ def test_mode_on_reaches_the_factory_point_in_games_only(tmp_path, services):
     s.send("menu")
     s.wait_event("profile: menu -> menu")
     assert s.sysfs(f"{CF}/scaling_max_freq") == "1200000"
-    s.send("game psp ppsspp")
+    s.send("game n64 parallel_n64_lume")
     s.wait_event("profile: game -> heavy")
     assert s.sysfs(f"{CF}/scaling_max_freq") == "1344000"
     assert s.sysfs(f"{CF}/scaling_min_freq") == "1008000"
@@ -2124,13 +2125,15 @@ def test_a_game_line_by_reload_counts_from_the_next_game(tmp_path, services):
 
 # --- overclock by system (overclock-and-factory-settings 9.1, D10) --------------------------------
 
-def test_the_image_turns_the_overclock_on_for_the_psp_and_the_n64_only(tmp_path, services):
+def test_the_image_of_the_ga36_turns_the_overclock_on_for_the_n64_only(tmp_path, services):
     s = oc_game_service(tmp_path, services, "")
     mx = lambda: s.sysfs(f"{CF}/scaling_max_freq")  # noqa: E731
-    for system, core in (("psp", "ppsspp"), ("n64", "parallel_n64_lume")):
-        s.send(f"game {system} {core} {KEY_A}")
-        s.wait_event("profile: game -> heavy (overclock system on)", count=1 if system == "psp" else 2)
-        assert mx() == "1344000", system
+    s.send(f"game n64 parallel_n64_lume {KEY_A}")
+    s.wait_event("profile: game -> heavy (overclock system on)")
+    assert mx() == "1344000"
+    s.send(f"game psp ppsspp {KEY_A}")                  # off (the user, 2026-12-29)
+    s.wait_event("profile: game -> heavy (overclock system off)")
+    assert mx() == "1200000"
     # another heavy system and a light one follow the global line, off from the factory
     s.send(f"game nds core {KEY_A}")
     s.wait_event("profile: game -> heavy (overclock global off)")
@@ -2223,8 +2226,8 @@ def test_performance_game_wins_over_system_which_wins_over_global(tmp_path, serv
     assert s.sysfs(f"{CF}/scaling_governor") != "performance"
     # another psp game: the system line
     s.send(f"game psp ppsspp {KEY_B}")
-    s.wait_event("(overclock system on) (performance system on)")
-    assert perf_clocks(s) == ("performance", "1344000", "1344000")   # the PSP comes overclocked
+    s.wait_event("(overclock system off) (performance system on)")
+    assert perf_clocks(s) == ("performance", "1200000", "1200000")   # no overclock for the PSP
     # another system: the global line
     s.send(f"game nes fceumm {KEY_B}")
     s.wait_event("(performance global off)")
@@ -2525,7 +2528,7 @@ def test_ga36_game_steps_at_1344_mhz_and_a_game_after_a_game(tmp_path, services)
     cpu_stats(s, {f: 0 for f in map(int, GA36_OC_FREQS.split())})
     gpu_stats(s, "class/devfreq/1c40000.gpu", {144000000: 0, 240000000: 0, 384000000: 0})
     s.start()
-    s.send("game psp ppsspp")
+    s.send("game n64 parallel_n64_lume")
     s.wait_event("profile: game -> heavy")
     cpu_stats(s, {**{f: 0 for f in map(int, GA36_OC_FREQS.split())}, 1344000: 3000,
                   1200000: 25})

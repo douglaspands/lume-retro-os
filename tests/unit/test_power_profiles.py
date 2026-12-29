@@ -373,15 +373,15 @@ def test_overclock_system_lines_are_checked_and_the_card_wins(tmp_path):
         got = lines(out)
         assert rc == 1 and any(l.startswith("refused card overclock_system ") and l.endswith(why) for l in got), got
         assert "overclock_system image psp on" in got    # the image's line stays in force
-    # both consoles: on for the PSP and the N64 (the user, 2026-12-19); the R36S for the Saturn
-    # too (2026-12-28), and nothing else
-    for console in ("ga36", "r36s"):
+    # both consoles: on for the N64 (the user, 2026-12-19); the R36S for the PSP and the Saturn too
+    # (2026-12-28), the GA36 without the PSP (2026-12-29), and nothing else
+    for console, psp, saturn in (("ga36", "off", []),
+                                 ("r36s", "on", ["overclock_system image saturn on"])):
         conf = REPO_ROOT / "aports/lume-power/files/usr/share/lume/power" / f"{console}.conf"
         rc, out, _ = run(sys, f'pp_state {console} "{conf}"')
         got = [l for l in lines(out) if l.startswith("overclock")]
-        saturn = ["overclock_system image saturn on"] if console == "r36s" else []
         assert sorted(got) == ["overclock image off", "overclock_system image n64 on",
-                               "overclock_system image psp on", *saturn], (console, got)
+                               f"overclock_system image psp {psp}", *saturn], (console, got)
 
 
 def test_overclock_in_the_state_defaults_to_off(tmp_path):
