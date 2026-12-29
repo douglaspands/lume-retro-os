@@ -140,5 +140,11 @@ O usuário quer boa velocidade nos jogos de arcade que só rodam no `fbneo`. Os 
 - [ ] 8.2 PGO do `fbneo` para o R36S, que hoje não tem perfil. Verificação: imagem, som e estado iguais quadro a quadro ao core sem PGO, `lume profile-check` sem função importante perdida, e ganho em jogos fora do treino.
 - [ ] 8.3 Perfil do `fbneo` com símbolos, por família de placa, só nas que dependem dele. Verificação: onde o tempo vai, o teto de cada ideia e a escolhida, aprovados pela coordenadora antes do primeiro patch. Inclui o CPS-3 com e sem PGO, se houver jogo.
 - [ ] 8.4 Patches gerais no `fbneo`, um por vez. Verificação: imagem, som e estado iguais quadro a quadro, e velocidade em placas leves e pesadas nos dois consoles, sem nenhuma pior.
+  - 2026-12-29, patch 0001 (placa deco32), escrito: pula o laço em que o jogo espera o fim do quadro, com a chave que o upstream já tem e deixa desligada.
+  - Prova no PC: sem a gravação da semente do sorteio, as imagens são as mesmas com e sem a chave em três partidas de 6000 quadros; 2 ou 3 quadros por partida saem em outro momento. Os states abrem nos dois sentidos.
+  - **Só uma das cinco listas da placa foi provada. As outras quatro estão SEM PROVA** e contam só com a guarda: a chave age apenas se o código no endereço for um laço de espera.
+  - Para desligar sem recompilar: opção `Skip Wait Loop` do core. O nome é novo porque o RetroArch pode ter guardado "Off" no antigo.
+  - Netplay não testado; os dois consoles precisam da mesma imagem.
+  - Falta: a guarda no binário da receita, o A,B,B,A no GA36 dentro do RetroArch, com som, e o R36S.
 - [ ] 8.5 Core por placa: tabela com velocidade, imagem, som, botões, saves e states de cada core que abre o jogo. Verificação: a escolha do usuário registrada, com o aviso de que os states de um core não abrem no outro.
 - [ ] 8.6 Merge, build e prova nos dois consoles.
