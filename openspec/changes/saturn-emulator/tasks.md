@@ -89,7 +89,7 @@ Janelas de aparelho:
 
 ## 5. Otimização
 
-- [ ] 5.1 R36S (D9): A/B de flags, LTO, PGO, threads e do que o perfil mostrar, nos jogos-alvo abaixo da meta, e o custo da transparência. Verificação: linhas A,B,A em `docs/tuning/r36s.md`, imagem e som iguais antes e depois, e a lista de jogos aprovados.
+- [ ] 5.1 R36S (D9): (**Achado, 2026-12-28:** o jogo 3D mais pesado passa de 80 °C em menos de 4 minutos com o clock de fábrica, tabela em `docs/tuning/r36s.md`. Falta: PGO treinado no console; 30 minutos seguidos num jogo mais leve, com o Mesa 0003 e a memória do jogo acompanhada, porque ela ainda subia aos 3,5 minutos, de 139 para 197 MB; o pesado em trechos até 78 °C, que não prova 30 minutos seguidos dele.) A/B de flags, LTO, PGO, threads e do que o perfil mostrar, nos jogos-alvo abaixo da meta, e o custo da transparência. Verificação: linhas A,B,A em `docs/tuning/r36s.md`, imagem e som iguais antes e depois, e a lista de jogos aprovados.
 - [ ] 5.2 GA36 (D9, D4): (**Em parte, 2026-12-28, código provado só no PC:** o VDP1 desenha a lista só na troca de quadro, patch 0011, e as linhas sem uma chamada e uma decodificação por ponto, patch 0012. A thread do VDP1 gasta de 5 a 6 vezes menos num jogo 3D de 20 quadros por segundo. O 0012 dá o mesmo framebuffer do código de antes em 6 milhões de linhas sorteadas, `tests/yabause/lines.py`. Com o 0011 a troca passa para a saída do retraço, e algumas cenas aparecem até 50 ms depois do que antes. Falta medir no console, e o próximo alvo é a emulação dos SH-2.) o mesmo, com o pulo de quadros. Verificação: linhas A,B,A em `docs/tuning/ga36.md`, imagem e som iguais nos quadros mostrados, e a lista de jogos aprovados.
 
 ## 6. Entrega
