@@ -108,8 +108,8 @@ static uint64_t hv, ha, last_hv;
 static long pictures;
 static enum retro_pixel_format pixfmt = RETRO_PIXEL_FORMAT_0RGB1555;
 static const char *shot_path;
-static const char *system_dir = "/nonexistent";
-static const char *save_dir = "/nonexistent";
+/* FBNeo copies a fixed number of bytes from the system folder: the names have room after them */
+static char system_dir[8192] = "/nonexistent", save_dir[8192] = "/nonexistent";
 
 static uint64_t mix(uint64_t h, const void *data, size_t n)
 {
@@ -358,8 +358,8 @@ int main(int argc, char **argv)
       else if (!strcmp(argv[i], "-k")) every = atol(v);
       else if (!strcmp(argv[i], "-c")) csv = v;
       else if (!strcmp(argv[i], "-p")) prof = v;
-      else if (!strcmp(argv[i], "-S")) system_dir = v;
-      else if (!strcmp(argv[i], "-D")) save_dir = v;
+      else if (!strcmp(argv[i], "-S")) snprintf(system_dir, sizeof system_dir, "%s", v);
+      else if (!strcmp(argv[i], "-D")) snprintf(save_dir, sizeof save_dir, "%s", v);
       else if (!strcmp(argv[i], "-o") && nopt < MAXOPT && strchr(v, '=')) {
          opts[nopt].key = v; *strchr(v, '=') = 0; opts[nopt].val = v + strlen(v) + 1; nopt++;
       } else if (!strcmp(argv[i], "-s") && nshot < MAXSHOT && strchr(v, ':')) {
