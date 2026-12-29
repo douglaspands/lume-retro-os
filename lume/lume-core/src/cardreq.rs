@@ -177,6 +177,8 @@ impl Status {
 pub enum Reason {
     /// neither exFAT nor FAT32, or no partition
     BadFs,
+    /// its file system or its partition is larger than the card
+    Size,
     /// the check could not repair it
     Damaged,
     /// the card only reads (its lock, or a worn card)
@@ -216,8 +218,9 @@ pub enum Reason {
 }
 
 impl Reason {
-    pub const ALL: [Reason; 19] = [
+    pub const ALL: [Reason; 20] = [
         Reason::BadFs,
+        Reason::Size,
         Reason::Damaged,
         Reason::ReadOnly,
         Reason::Read,
@@ -242,6 +245,7 @@ impl Reason {
     pub fn name(self) -> &'static str {
         match self {
             Reason::BadFs => "badfs",
+            Reason::Size => "size",
             Reason::Damaged => "damaged",
             Reason::ReadOnly => "readonly",
             Reason::Read => "read",

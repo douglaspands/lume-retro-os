@@ -345,13 +345,14 @@ fn a_repair_says_what_changed_and_where_the_copy_is() {
 
 /// The panel: the value beside "Card 2", the action of card 2, whether "Install" is offered and
 /// the note.
-const PANELS: [(&str, &str, Option<&str>, bool, Option<&str>); 17] = [
+const PANELS: [(&str, &str, Option<&str>, bool, Option<&str>); 18] = [
     ("slot2 ready", "s2_free", Some("s2_eject"), true, None),
     ("slot2 mounting", "s2_rMounting", None, false, None),
     ("slot2 checking", "s2_rChecking", None, false, None),
     ("slot2 ejecting", "s2_rEjecting", None, false, None),
     ("slot2 safe", "s2_rSafe", Some("s2_again"), true, None),
     ("slot2 refused badfs", "s2_rFormat", None, true, Some("s2_rFormatNote")),
+    ("slot2 refused size", "s2_rSize", None, true, Some("s2_rSizeNote")),
     ("slot2 refused damaged", "s2_rDamaged", None, true, Some("s2_rDamagedNote")),
     ("slot2 refused samecid", "s2_rTwin", None, false, Some("s2_rTwinNote")),
     ("slot2 refused readonly", "s2_rReadOnly", None, true, Some("s2_rReadOnlyNote")),

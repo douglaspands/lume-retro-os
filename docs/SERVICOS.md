@@ -535,6 +535,7 @@ trabalho no cartão 2 responde `fail busy`. Uma recusa não grava nada e não mu
 | Motivo | Sentido | Usar | Remover | Formatar e instalar |
 |---|---|---|---|---|
 | `badfs` | nem exFAT nem FAT32, ou sem partição | sim | | |
+| `size` | o sistema de arquivos ou a partição passa do fim do cartão (capacidade falsa, ou a imagem de um cartão maior): o kernel monta assim mesmo, e o que for gravado lá se perde | sim | | |
 | `damaged` | a verificação não conseguiu reparar | sim | | |
 | `readonly` | o cartão só deixa ler (trava ou cartão gasto) | sim | | sim |
 | `read` | erro de leitura, ou leitura que muda de uma vez para outra | sim | | sim |
