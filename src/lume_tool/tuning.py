@@ -587,9 +587,27 @@ def runner_next_command(env) -> str:
             f"else rm -f {card}; fi; echo applied")
 
 
-SAMPLER = r"""
-P=$(pidof __PROC__ | awk '{print $1}')
-[ -n "$P" ] || { echo "error no __PROC__ process"; exit 3; }
+# game_pid NAME...: the process of the game. The script that opens a program can have the program's
+# name (retroarch), and pidof lists the highest number first: that is the game, until the numbers
+# start again from the beginning between the two (GA36, 2026-12-29: a round measured the shell, and
+# came out with no picture, sound or thread). So the executable decides, and between two programs
+# the one with more threads. Prints nothing when no process serves.
+GAME_PID = r"""
+game_pid() {
+	best=""; most=-1
+	for q in $(pidof "$@"); do
+		x=$(readlink "/proc/$q/exe" 2>/dev/null); x=${x##*/}
+		case "${x%% *}" in ""|busybox|sh|ash|dash|bash) continue ;; esac
+		n=$(ls "/proc/$q/task" 2>/dev/null | wc -l)
+		[ "$n" -gt "$most" ] && { most=$n; best=$q; }
+	done
+	[ -n "$best" ] && echo "$best"
+}
+"""
+
+SAMPLER = GAME_PID + r"""
+P=$(game_pid __PROC__)
+[ -n "$P" ] || { echo "error no __PROC__ process that is not a shell"; exit 3; }
 echo "pid $P"
 awk 'NR > 1 { print "shm", $1, $5 }' /proc/sysvipc/shm 2>/dev/null
 snap() {
