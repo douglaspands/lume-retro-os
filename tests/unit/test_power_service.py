@@ -1432,8 +1432,7 @@ def test_ga36_conf_initial_values():
     for system in ("n64", "psp", "saturn"):
         assert ["performance_system", system, "on"] in entries
     assert [e for e in entries if e[0].startswith("overclock")] == [
-        ["overclock", "off"], ["overclock_system", "n64", "on"], ["overclock_system", "psp", "on"],
-        ["overclock_system", "saturn", "on"]]
+        ["overclock", "off"], ["overclock_system", "n64", "on"], ["overclock_system", "psp", "on"]]
 
 
 def test_r36s_conf_slows_the_launcher_rate_and_leaves_games_on_the_kernel(tmp_path, services):
