@@ -6,7 +6,7 @@
 # fingerprint of card 2, exFAT or FAT32 (second-card D12), taken by slot2 at the same moments.
 pkgname=lume-cardid
 pkgver=1.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Fingerprint of the ROMS card read past the kernel caches (Lume Retro OS)"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"
