@@ -1,0 +1,77 @@
+lima: let Mesa run the GL calls in a second thread. In a heavy N64 scene of the GA36 the driver and its
+kernel calls take about 5 of the 17.9 ms of the emulation thread, with other cores idle. Mesa has a mode
+for that (glthread), but refuses it on a driver that does not declare map_unsynchronized_thread_safe.
+Nothing changes for a program that does not ask for it with mesa_glthread=true.
+
+What the thread of the program reaches in lima, and why each part is safe. It only creates the buffers
+that carry vertices and indices, and maps each one once, whole, for writing and without waiting:
+- list of kept buffers (lima_bo_cache_get, lima_bo_cache_put): already under bo_cache_lock.
+- first map of a buffer (lima_bo_map): a buffer just created, or just taken from the list, belongs to
+  the thread that asked for it. The other one sees it only in a later command, and the lock of Mesa's
+  queue orders the two.
+- the transfer: it came from the pool of the context, which has no lock and is used by the driver
+  thread. A thread safe map now allocates its own, and the unmap frees it the same way.
+- jobs and dirty state of the context: only touched by a map that waits or discards. Mesa asks for
+  neither here, and an assert says so.
+- range cache of the indices: these buffers are created as vertex buffers and have none.
+- lume-gpu-0004 (replace a busy texture buffer) and 0005 (cap of the list) are not in the package. 0004
+  only acts on textures, that stay in the driver thread; 0005 works inside bo_cache_lock.
+
+Written by an AI (biblioklept) at the request of the owner of Lume, for Lume only: never send it
+upstream.
+
+Generated-by: LLM
+
+diff --git a/src/gallium/drivers/lima/lima_resource.c b/src/gallium/drivers/lima/lima_resource.c
+--- a/src/gallium/drivers/lima/lima_resource.c
++++ b/src/gallium/drivers/lima/lima_resource.c
+@@ -581,6 +581,13 @@
+    struct lima_transfer *trans;
+    struct pipe_transfer *ptrans;
+ 
++   /* A thread safe map comes from another thread than the one that draws: nothing of the
++    * context may be touched below.
++    */
++   assert(!(usage & PIPE_MAP_THREAD_SAFE) ||
++          ((usage & PIPE_MAP_UNSYNCHRONIZED) && !res->tiled &&
++           !(usage & PIPE_MAP_DISCARD_WHOLE_RESOURCE)));
++
+    /* No direct mappings of tiled, since we need to manually
+     * tile/untile.
+     */
+@@ -619,7 +626,11 @@
+    if (!lima_bo_map(bo))
+       return NULL;
+ 
+-   trans = slab_zalloc(&ctx->transfer_pool);
++   /* the pool of the context has no lock */
++   if (usage & PIPE_MAP_THREAD_SAFE)
++      trans = CALLOC_STRUCT(lima_transfer);
++   else
++      trans = slab_zalloc(&ctx->transfer_pool);
+    if (!trans)
+       return NULL;
+ 
+@@ -784,7 +795,10 @@
+    }
+ 
+    pipe_resource_reference(&ptrans->resource, NULL);
+-   slab_free(&ctx->transfer_pool, trans);
++   if (ptrans->usage & PIPE_MAP_THREAD_SAFE)
++      FREE(trans);
++   else
++      slab_free(&ctx->transfer_pool, trans);
+ }
+ 
+ static void
+diff --git a/src/gallium/drivers/lima/lima_screen.c b/src/gallium/drivers/lima/lima_screen.c
+--- a/src/gallium/drivers/lima/lima_screen.c
++++ b/src/gallium/drivers/lima/lima_screen.c
+@@ -150,6 +150,7 @@
+    caps->uma = true;
+    caps->clip_halfz = true;
+    caps->native_fence_fd = true;
++   caps->map_unsynchronized_thread_safe = true;
+    caps->fragment_shader_texture_lod = true;
+    caps->texture_swizzle = true;
+    caps->vertex_color_unclamped = true;

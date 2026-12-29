@@ -19,6 +19,10 @@ configuration in RAM: the user's file is not written. --bin NAME=FILE runs anoth
 screen stands still (menuflip), the memory with the menu open and closed, and a picture of each in
 --shots (they may show the game: they stay under cache/).
 
+--env NAME:KEY=VALUE sets a variable for the emulator, --core NAME=FILE mounts another core, and
+--delay N asks for the menu 2 x N times after the measured frames: ms until the picture changes, to
+see whether a driver keeps one more picture in line (screendelay).
+
 The driver under test is mounted over the image's (in RAM: gone at the end and at any reboot). The
 games under test read and write their saves and states in an empty folder in /run: the user's files
 are not touched, moved or loaded. Every run starts at --cool degrees or less.
@@ -29,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -52,7 +57,8 @@ CALLS = {"41": "create", "42": "info", "43": "submit", "44": "wait"}
 BLOCK = re.compile(r"^(lima_bo_\w+): (?:put BO: |got BO: |found BO )?(0x[0-9a-f]+)(?: \(size=(\d+)\))?")
 
 
-def start_script(name: str, keys: dict[str, str], report: bool, preload: str = "") -> str:
+def start_script(name: str, keys: dict[str, str], report: bool, preload: str = "",
+                 env: dict[str, str] | None = None) -> str:
     """What runs in the place of the emulator: a copy of the configuration with `keys`."""
     names = "|".join(keys)
     lines = "".join(f'{k} = "{v}"\\n' for k, v in keys.items())
@@ -62,6 +68,7 @@ def start_script(name: str, keys: dict[str, str], report: bool, preload: str = "
             f"printf '{lines}' >> {WORK}/config.cfg\n"
             + ("export LIMA_DEBUG=bocache\n" if report else "")
             + (f"export LD_PRELOAD={preload}\n" if preload else "")
+            + "".join(f"export {k}={shlex.quote(v)}\n" for k, v in (env or {}).items())
             + f'exec {WORK}/bin-{name}/retroarch "$@" --config {WORK}/config.cfg' + (f" 2> {WORK}/report\n" if report else "\n"))
 
 
@@ -139,13 +146,14 @@ def sizes(c: Counter[int], top: int = 12) -> str:
 class DriverBench(PictureCheck):
     saves_in_ram = True
     lib = ""
+    core = ""
 
     def send(self, data: bytes, dest: str, mode: str = "644") -> None:
         subprocess.run(self.dev.ssh_argv(self.host, f"cat > {dest} && chmod {mode} {dest}"), input=data, check=True)
 
     def umount(self) -> None:
         # -l: a program that still maps the library makes a plain umount fail
-        for path in (self.lib, RETROARCH):
+        for path in filter(None, (self.lib, RETROARCH, self.core)):
             self.sh(f"while grep -q ' {path} ' /proc/mounts ; do umount -l {path} || break ; done")
             if self.sh(f"grep -q ' {path} ' /proc/mounts && echo left || true").strip():
                 raise RuntimeError(f"{path}: still mounted")
@@ -203,7 +211,7 @@ class DriverBench(PictureCheck):
         return int(found[0])
 
     def one(self, system: str, position: int, f1: int, f2: int, timeout: int, report: bool,
-            menu: str = "", profile: Path | None = None, pin: str = "") -> None:
+            menu: str = "", profile: Path | None = None, pin: str = "", delay: int = 0, shot: str = "") -> None:
         self.log.mark_log()
         self.driver.open(system, position)
         if not self.until(self.running, 60):
@@ -238,6 +246,14 @@ class DriverBench(PictureCheck):
                   f"{int(rollup['Private_Dirty']) / 1024:.1f} MB; {len(r['threads'])} threads, % of a core: "
                   + ", ".join(f"{name} {ns / 1e7 / r['wall']:.1f}" for ns, name in
                               sorted(r["threads"].values(), reverse=True)[:6]), flush=True)
+        if shot and self.shots:
+            self.shot(shot)
+        if delay:
+            text = self.sh(f"{WORK}/screendelay {delay}")
+            each = {k: sorted(float(v) for v in re.findall(rf"^{k} ([\d.]+)$", text, re.M)) for k in ("OPEN", "CLOSE")}
+            print("   request to picture: " + ("; ".join(
+                f"{k.lower()} mean {sum(v) / len(v):.1f} ms, median {v[len(v) // 2]:.1f}, {v[0]:.0f} to {v[-1]:.0f} ({len(v)})"
+                for k, v in each.items() if v) or text.strip()), flush=True)
         if menu:
             self.menu(pid, menu, f"{system}-{int(time.time())}")
         if not self.close():
@@ -284,6 +300,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--shots", type=Path)
     ap.add_argument("--set", action="append", default=[], metavar="NAME:KEY=VALUE")
     ap.add_argument("--preload", action="append", default=[], metavar="NAME=FILE", help="a library loaded first")
+    ap.add_argument("--env", action="append", default=[], metavar="NAME:KEY=VALUE", help="a variable of the emulator")
+    ap.add_argument("--core", action="append", default=[], metavar="NAME=FILE", help="mounted over --core-path")
+    ap.add_argument("--core-path", default="/usr/lib/libretro/parallel_n64_lume_libretro.so")
+    ap.add_argument("--delay", type=int, default=0, metavar="N", help="time N openings and closings of the menu")
     ap.add_argument("--pin", action="append", default=[], metavar="NAME:HEXMASK", help="CPUs of the emulation thread")
     ap.add_argument("--irq", action="append", default=[], metavar="NAME:TEXT@CPUS",
                     help="CPUs of the interrupts with TEXT in their line during the run; back at the end")
@@ -303,6 +323,8 @@ def main(argv: list[str] | None = None) -> int:
     bins = dict(x.split("=", 1) for x in args.bin)
     c = DriverBench(args.console, HOSTS[args.console], args.shots)
     c.lib = c.sh("ls /usr/lib/libgallium-*.so").strip()
+    cores = dict(x.split("=", 1) for x in args.core)
+    c.core = args.core_path if cores or args.recover else ""
     if len(c.lib.split()) != 1:
         raise SystemExit("there is not exactly one driver in the image")
     left = c.sh(f"[ -e {WORK} ] && echo yes || true").strip()
@@ -329,7 +351,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # the emulator runs as another user and writes here
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states ; chmod 777 {WORK} {WORK}/saves {WORK}/states")
-        for tool in ("framecost", "drmwait", *(["menuflip"] if args.menu else []), *(["pin"] if args.pin else [])):
+        for tool in ("framecost", "drmwait", *(["menuflip"] if args.menu else []), *(["pin"] if args.pin else []),
+                     *(["screendelay"] if args.delay else [])):
             c.send((args.tools / tool).read_bytes(), f"{WORK}/{tool}", "755")
         c.sh(f"mkdir -p {WORK}/bin-image ; cp {RETROARCH} {WORK}/bin-image/retroarch")
         for name, path in libs.items():
@@ -340,11 +363,14 @@ def main(argv: list[str] | None = None) -> int:
                 c.send(Path(bins[name]).read_bytes(), f"{WORK}/bin-{name}/retroarch", "755")
             else:
                 c.sh(f"ln -s {WORK}/bin-image/retroarch {WORK}/bin-{name}/retroarch")
+            if name in cores:
+                c.send(Path(cores[name]).read_bytes(), f"{WORK}/core-{name}.so", "755")
+            env = dict(s.split(":", 1)[1].split("=", 1) for s in args.env if s.startswith(f"{name}:"))
             keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states"}
             keys.update(s.split(":", 1)[1].split("=", 1) for s in args.set if s.startswith(f"{name}:"))
             if name in preloads:
                 c.send(Path(preloads[name]).read_bytes(), f"{WORK}/preload-{name}.so", "755")
-            c.send(start_script(name, keys, args.blocks, f"{WORK}/preload-{name}.so" if name in preloads else "").encode(),
+            c.send(start_script(name, keys, args.blocks, f"{WORK}/preload-{name}.so" if name in preloads else "", env).encode(),
                    f"{WORK}/start-{name}", "755")
         for system in args.systems:
             games = c.games(system)
@@ -358,6 +384,8 @@ def main(argv: list[str] | None = None) -> int:
                 if libs[name] != "image":
                     c.mount(f"{WORK}/{name}.so", c.lib)
                 c.mount(f"{WORK}/start-{name}", RETROARCH)
+                if name in cores:
+                    c.mount(f"{WORK}/core-{name}.so", c.core)
                 if irqs:
                     c.route(irqs, [s.split(":", 1)[1] for s in args.irq if s.startswith(f"{name}:")])
                 c.sched({**sched, **dict(s.split(":", 1)[1].split("=", 1) for s in args.sched if s.startswith(f"{name}:"))})
@@ -366,7 +394,7 @@ def main(argv: list[str] | None = None) -> int:
                 c.one(system, position, args.from_frame, args.to_frame, args.timeout, args.blocks,
                       name if args.menu else "",
                       args.profile / f"{args.console}-{system}-{position}-{i}-{name}.txt" if args.profile else None,
-                      pins.get(name, ""))
+                      pins.get(name, ""), args.delay, f"{system}-{position}-{i}-{name}" if args.shots and not args.menu else "")
                 time.sleep(2)
     finally:
         if c.running():
