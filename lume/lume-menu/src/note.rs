@@ -326,6 +326,48 @@ mod tests {
         assert_eq!(rect(&f, &n, 640, 480).2, 384);
     }
 
+    /// second-card D12: the sleep that waits for card 2, and its cancel, whole in the three
+    /// languages. LUME_MENU_PNG=<folder>: the pictures at 640x480, over a plain "game".
+    #[test]
+    fn the_notices_of_the_sleep_are_never_cut() {
+        use lume_core::gametext::{text, Text};
+        let Some(f) = crate::bar::tests::fonts() else {
+            eprintln!("skipped: no Roboto on this host (LUME_TEST_FONTS)");
+            return;
+        };
+        let mut cut = Vec::new();
+        for lang in ["pt", "es", "en"] {
+            for (name, title, sub) in [("waits", Text::SleepWaitT, Text::SleepWaitX), ("cancelled", Text::SleepOffT, Text::SleepOffX)] {
+                let line = format!("ok 6000 {}|{}|", text(lang, title, ""), text(lang, sub, ""));
+                let n = parse(&line, Instant::now()).unwrap();
+                for (font, t) in [(&f.bold, &n.title), (&f.regular, &n.sub)] {
+                    let need = text_x(&n, 1.0) + text_width(font, t, px::TEXT) + px::RIGHT_PAD;
+                    eprintln!("{lang} {name}: {need:.1} of {} {t}", px::MAX_W);
+                    if need > px::MAX_W {
+                        cut.push(format!("{lang}: {t}: {need:.1}"));
+                    }
+                }
+                let Some(dir) = std::env::var_os("LUME_MENU_PNG") else { continue };
+                let (x, y, w, h) = rect(&f, &n, 640, 480);
+                let mut buf = vec![0u8; (w * h * 4) as usize];
+                draw(&mut Strip { px: &mut buf, w: w as usize, h: h as usize, pitch: w as usize * 4 }, &f, &n, 480.0);
+                let mut rgb = [0x4a, 0x6a, 0x5a].repeat(640 * 480);
+                for (i, p) in buf.chunks(4).enumerate() {
+                    let o = ((y as usize + i / w as usize) * 640 + x as usize + i % w as usize) * 3;
+                    for c in 0..3 {
+                        rgb[o + c] = (p[2 - c] as u32 + rgb[o + c] as u32 * (255 - p[3] as u32) / 255) as u8;
+                    }
+                }
+                let file = std::fs::File::create(Path::new(&dir).join(format!("game-sleep-{name}-{lang}.png"))).unwrap();
+                let mut enc = png::Encoder::new(std::io::BufWriter::new(file), 640, 480);
+                enc.set_color(png::ColorType::Rgb);
+                enc.set_depth(png::BitDepth::Eight);
+                enc.write_header().unwrap().write_image_data(&rgb).unwrap();
+            }
+        }
+        assert!(cut.is_empty(), "cut: {cut:#?}");
+    }
+
     #[test]
     fn the_card_has_its_stripe_picture_and_mark() {
         let Some(f) = crate::bar::tests::fonts() else { return };
