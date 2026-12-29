@@ -263,6 +263,8 @@ impl<S: SystemAdapter> App<S> {
         } else {
             match slot {
                 Slot2::Checking if old.last != Some(slot) => self.notice(self.tr("s2_checking"), NOTICE),
+                // the console started from slot 2: that card is the system's, and nothing is wrong with it
+                Slot2::Refused(Reason::System) => {}
                 Slot2::Refused(_) if old.last != Some(slot) && was != Some(slot) => self.notice(self.tr("s2_bad"), NOTICE),
                 Slot2::Safe if was.is_some_and(|w| w != Slot2::Safe) => self.notice(self.tr("s2_safe"), NOTICE),
                 // taken out without being released (lume-run's notice says more of a game's card)
@@ -365,7 +367,7 @@ impl<S: SystemAdapter> App<S> {
             Slot2::Installing => row("s2_rInstalling", false),
             Slot2::Formatting(..) => row("s2_rFormatting", false),
             Slot2::Safe => row("s2_rSafe", false),
-            Slot2::Refused(r) => row(short_key(r), true),
+            Slot2::Refused(r) => row(short_key(r), r != Reason::System),
             Slot2::Failed(_) => row("s2_rFailed", true),
             Slot2::Absent | Slot2::Gone => None,
         }

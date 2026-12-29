@@ -47,6 +47,8 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPT = Path(__file__).with_name("card2_fake.sh")
 UPLOAD = "/run/lume/card2-fake/upload"
 BOOT_ID = "cat /proc/sys/kernel/random/boot_id"
+# the copies of saves that a repair of card 2 left on card 1: no game name in these
+COPIES = "ls /storage/recovery 2>/dev/null | grep ^card2- || true"
 KINDS = {  # what the system must make of each
     "exfat": "ready", "fat32": "ready", "lume": "ready", "dirty": "ready",
     "other": "refused badfs", "unreadable": "refused read", "readonly": "refused readonly",
@@ -134,7 +136,8 @@ class Session:
         except (kept_saves.NotKept, OSError) as e:
             raise Refused(f"no copy of the saves, so no test: {e}") from None
         self.say(f"{len(sums)} saves and states of card 1 copied to {copy}")
-        record = {"copy": str(copy), "sums": sums, "boot": self.console.text(BOOT_ID), "lease": lease}
+        record = {"copy": str(copy), "sums": sums, "boot": self.console.text(BOOT_ID), "lease": lease,
+                  "copies": self.console.text(COPIES).split()}
         self.write(record)
         try:
             self.say(self.console.script("open", str(lease)))
@@ -167,6 +170,9 @@ class Session:
             after = kept_saves.card_sums(self.console.ssh)
         except kept_saves.NotKept as e:
             raise Failed(str(e)) from None
+        left = sorted(set(self.console.text(COPIES).split()) - set(record.get("copies", [])))
+        if left:
+            self.say(f"NOTE a repair of the fake card left on card 1, for the user to remove: {', '.join(f'recovery/{n}' for n in left)}")
         found = kept_saves.changes(before, after)
         self.file.replace(self.file.with_name("last.json"))
         if any(found.values()):

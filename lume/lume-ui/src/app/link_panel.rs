@@ -896,8 +896,7 @@ impl<S: SystemAdapter> App<S> {
             let console = self.options.system(&s.id);
             // the choices of each game, from its card (read once per card)
             let all = self.lib.games_of(sys);
-            let of = |card| all.iter().find(|g| self.lib.card(**g) == card).map(|g| self.options_of(*g).games(&s.id)).unwrap_or_default();
-            let (one, two) = (of(Card::One), of(Card::Two));
+            let (one, two) = (self.own_options(Card::One, &s.id), self.own_options(Card::Two, &s.id));
             let system_core = {
                 let eff = lume_core::options::Options::resolve_layers(s, &self.arch, &console, &Default::default());
                 self.linking_core(&s.id, &eff)

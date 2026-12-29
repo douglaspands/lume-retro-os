@@ -1,17 +1,21 @@
 //! The games of the two cards in the launcher (second-card 2.3): the folders of the card a game is
 //! on, and the lists changing under what is open when card 2 arrives, leaves or is scanned.
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use lume_core::catalog::Catalog;
 use lume_core::gameid::Card;
-use lume_core::options::{Effective, Options};
+use lume_core::options::{Effective, Layer, Options};
 use lume_core::runner::Runner;
 
 use super::{App, DockItem, Overlay, Screen};
 use crate::launch::{self, Request, Slot};
-use crate::library::{alphabetical, Card2Lists, GameRef, Library};
+use crate::covers::Covers;
+use crate::library::{alphabetical, Card2Lists, GameRef, Library, Thumb};
 use crate::state::State;
 use crate::system::SystemAdapter;
 
@@ -19,6 +23,41 @@ impl<S: SystemAdapter> App<S> {
     /// The options a game is resolved with: its own from its card, the console's from card 1.
     pub(super) fn options_of(&self, g: GameRef) -> Options {
         Options::of_card(&self.card, self.root_of(g).lume())
+    }
+
+    /// The options of the games of a console on a card. Card 2's come from memory: they were read with
+    /// its lists, and again before and after each write.
+    pub(super) fn own_options(&self, card: Card, id: &str) -> Cow<'_, BTreeMap<String, Layer>> {
+        match card {
+            Card::One => Cow::Owned(self.options.games(id)),
+            Card::Two => self.card2_own.get(id).map(Cow::Borrowed).unwrap_or_default(),
+        }
+    }
+
+    pub(super) fn own_layer(&self, g: GameRef) -> Layer {
+        self.own_options(self.card_of(g), &self.lib.systems[g.sys].id).get(self.lib.path(g)).cloned().unwrap_or_default()
+    }
+
+    /// Reads the options of card 2 again, around a write of them.
+    pub(super) fn reread_own(&mut self, id: &str) {
+        if self.card_2_there() {
+            let own = Options::of_card(&self.card, self.dirs.root(Card::Two).lume()).games(id);
+            self.card2_own.insert(id.to_string(), own);
+        }
+    }
+
+    /// The covers of card 2 are read in a thread from now on; `wake` is told when a late one comes
+    /// ([`super::Ev::Cover`]). Without this call (the tests, a screenshot) they are read as drawn.
+    pub fn covers_apart(&mut self, wake: impl Fn() + Send + 'static) {
+        self.covers = Some(Covers::start(|job| job.read(), wake));
+    }
+
+    /// The cover of a game, for which card 2 is waited until `until` at most.
+    pub(super) fn cover_of(&self, g: GameRef, until: Instant) -> Option<Thumb<'_>> {
+        match (&self.covers, self.lib.card2_cover(g)) {
+            (Some(c), Some(job)) => c.get(job, until),
+            _ => self.lib.thumb(g),
+        }
     }
 
     /// The `power.conf` with the lines of the sheet: the game's on its card (second-card D19), the
@@ -50,16 +89,22 @@ impl<S: SystemAdapter> App<S> {
         v
     }
 
+    /// How many games of a console have options of their own, on each card of its list.
+    fn own_counts(&self, id: &str) -> Vec<usize> {
+        let cards = if self.card_2_there() { &[Card::One, Card::Two][..] } else { &[Card::One] };
+        cards.iter().map(|c| self.own_options(*c, id).len()).collect()
+    }
+
     /// How many games of a console have options of their own.
     pub(super) fn games_with_options(&self, id: &str) -> usize {
-        self.options_in_use().iter().map(|o| o.games(id).len()).sum()
+        self.own_counts(id).iter().sum()
     }
 
     /// The question before the options of the games are cleared: how many on each card, and that
     /// it is both cards when card 2 is in use.
     pub(super) fn clear_question(&self) -> String {
         let id = self.clear_for.as_deref().unwrap_or_default();
-        let n: Vec<usize> = self.options_in_use().iter().map(|o| o.games(id).len()).collect();
+        let n = self.own_counts(id);
         match n[..] {
             [one, two] => self.tr("clear_ask2").replace("{a}", &one.to_string()).replace("{b}", &two.to_string()),
             _ => {
@@ -70,14 +115,16 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// False when a card kept its options.
-    pub(super) fn clear_games(&self, id: &str) -> bool {
-        self.options_in_use().iter().fold(true, |ok, o| match o.clear_games(id) {
+    pub(super) fn clear_games(&mut self, id: &str) -> bool {
+        let ok = self.options_in_use().iter().fold(true, |ok, o| match o.clear_games(id) {
             Ok(()) => ok,
             Err(e) => {
                 lume_core::log::line("lume-ui", &format!("options of the games not cleared: {e}"));
                 false
             }
-        })
+        });
+        self.reread_own(id);
+        ok
     }
 
     /// The request that opens the game: always with its card and that card's folders, so a game of
@@ -104,6 +151,10 @@ impl<S: SystemAdapter> App<S> {
         }
         if let Some(l) = &lists {
             self.dirs.storage2 = l.root().to_path_buf();
+        }
+        self.card2_own = lists.as_ref().map(|l| l.options()).unwrap_or_default();
+        if let Some(c) = &self.covers {
+            c.forget();
         }
         self.change_library(|lib, catalog| lib.set_card2(lists, catalog));
         if arrived {

@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod canvas;
+pub mod covers;
 pub mod font;
 pub mod glyphs;
 pub mod i18n;

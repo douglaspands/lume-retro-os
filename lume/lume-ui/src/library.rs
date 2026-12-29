@@ -9,16 +9,19 @@
 //! index's own and nothing is merged.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use lume_core::cardmark::Mark;
 use lume_core::cardreq::{self, Slot2};
 use lume_core::catalog::Catalog;
 use lume_core::gameid::{Card, GameId};
+use lume_core::options::{Layer, Options};
 use lume_index::index::{Game, Index, FLAG_FAVORITE, FLAG_OPTIONS, NO_THUMB};
 use lume_index::merge::{merge, Row};
 use lume_index::thumbs::{self, Tile};
@@ -64,7 +67,8 @@ pub struct Thumb<'a> {
 }
 
 /// The thumbnails of a system on card 2, read one at a time.
-struct ThumbFile {
+#[derive(Debug, PartialEq, Eq)]
+pub struct ThumbFile {
     path: PathBuf,
     tile: Tile,
     /// size and date when the index was read: another file has other covers in the same slots
@@ -103,10 +107,25 @@ impl ThumbFile {
     }
 }
 
+/// A cover of card 2 still to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoverJob {
+    file: Arc<ThumbFile>,
+    slot: u32,
+}
+
+impl CoverJob {
+    pub fn read(&self) -> Option<Thumb<'static>> {
+        self.file.read(self.slot)
+    }
+}
+
 struct Card2List {
     id: String,
     index: Index,
-    thumbs: Option<ThumbFile>,
+    thumbs: Option<Arc<ThumbFile>>,
+    /// the options of its games, for the screens: the card is not read while one is drawn
+    options: BTreeMap<String, Layer>,
 }
 
 /// Which lists of card 2: the card and its mount, and the generation of its index.
@@ -150,16 +169,33 @@ impl Card2Lists {
     pub fn load(service: &Path, root: &Path, catalog: &Catalog) -> Option<Card2Lists> {
         let key = Card2Lists::key_now(service, root)?;
         let cache = root.join("system/lume/cache");
+        let options = Options::new(root.join("system/lume"));
         let mut lists = Vec::new();
         for s in &catalog.systems {
             let Ok(index) = Index::read(&cache.join(format!("index/{}.bin", s.id))) else { continue };
             if !index.is_empty() {
                 let thumbs = ThumbFile::open(cache.join(format!("thumbs/{}.bin", s.id)));
-                lists.push(Card2List { id: s.id.clone(), index, thumbs });
+                lists.push(Card2List { id: s.id.clone(), index, thumbs: thumbs.map(Arc::new), options: options.games(&s.id) });
             }
         }
         // the generation may have moved on (the watcher sees that), the card may not
         (Card2Lists::key_now(service, root)?.mark == key.mark).then(|| Card2Lists { root: root.to_path_buf(), key, lists })
+    }
+
+    /// [`Card2Lists::load`], given up after `wait`: a card that fails may take seconds to answer, and
+    /// the interface starts without it (the thread that follows card 2 brings it when it comes). With
+    /// no card in use this is one look in RAM.
+    pub fn load_within(service: &Path, root: &Path, catalog: &Catalog, wait: Duration) -> Option<Card2Lists> {
+        cardreq::read_card2(service).filter(|c| c.slot == Slot2::Ready)?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (service, root, catalog) = (service.to_path_buf(), root.to_path_buf(), catalog.clone());
+        std::thread::spawn(move || tx.send(Card2Lists::load(&service, &root, &catalog)));
+        rx.recv_timeout(wait).ok().flatten()
+    }
+
+    /// The options of the games of each console, as they were when the lists were read.
+    pub fn options(&self) -> BTreeMap<String, BTreeMap<String, Layer>> {
+        self.lists.iter().map(|l| (l.id.clone(), l.options.clone())).collect()
     }
 
     pub fn key(&self) -> &Card2Key {
@@ -417,6 +453,16 @@ impl Library {
         }
         let t = thumbs::read_slot(s.one.as_ref()?.1.as_ref()?.bytes(), slot)?;
         Some(Thumb { tile: t.tile, content: t.content, pixels: t.pixels.into() })
+    }
+
+    /// The cover of a game of card 2, to be read elsewhere; None when it has none, or is of card 1.
+    pub fn card2_cover(&self, r: GameRef) -> Option<CoverJob> {
+        let slot = self.field(r, 3);
+        if slot == NO_THUMB || self.card(r) != Card::Two {
+            return None;
+        }
+        let file = self.card2_list(&self.systems[r.sys]).thumbs.clone()?;
+        Some(CoverJob { file, slot })
     }
 
     /// Finds a game by card, system id and gamelist path (the launcher state after a game).

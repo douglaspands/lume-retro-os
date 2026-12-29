@@ -89,6 +89,8 @@ pub enum Ev {
     /// the lists of card 2, read by the thread that follows it (second-card 2.3); None: card 2 is
     /// not in use any more
     Card2(Option<std::sync::Arc<crate::library::Card2Lists>>),
+    /// a cover of card 2 came that the frame did not wait for (second-card D21)
+    Cover,
     /// what lume-card says of card 2, from the same thread (second-card 3.2)
     Slot2(Option<lume_core::cardreq::Card2Seen>),
     /// a line of `lume-index --progress`
@@ -760,6 +762,11 @@ pub struct App<S: SystemAdapter> {
     pub card_info: Option<CardPanel>,
     /// the request folder of lume-card (/run/lume/card)
     pub card_run: PathBuf,
+    /// the options of the games of card 2, by console: read with its lists
+    card2_own: BTreeMap<String, BTreeMap<String, Layer>>,
+    /// the thread that reads the covers of card 2, and until when this frame waits for it
+    covers: Option<crate::covers::Covers>,
+    covers_until: Instant,
     /// the clock (launcher-adjustments 3.3): the mark of a real time source was seen (the
     /// clock shows only with it), read at the start, each minute and after "Set the time"
     pub clock_mark: bool,
@@ -935,6 +942,8 @@ pub struct Paths {
 }
 
 const TOAST: Duration = Duration::from_millis(1800);
+/// how long the opening of a game waits for its cover on card 2, when it is not there yet
+const COVER_WAIT: Duration = Duration::from_millis(200);
 /// the volume bar stays this long after the last volume key
 pub const VOLUME_BAR: Duration = Duration::from_millis(1500);
 /// Frame interval while an animation runs: 60 fps, the screen's rate (30 fps made the Dock
@@ -1002,6 +1011,9 @@ impl<S: SystemAdapter> App<S> {
             colors_pic: None,
             card_info: None,
             card_run: lume_core::cardreq::request_dir(),
+            card2_own: BTreeMap::new(),
+            covers: None,
+            covers_until: Instant::now(),
             clock_mark: false,
             clock_fixed: None,
             clock_drawn: std::cell::RefCell::new(None),
@@ -1474,6 +1486,7 @@ impl<S: SystemAdapter> App<S> {
                 false
             }
             Ev::Card2(lists) => self.set_card2(lists),
+            Ev::Cover => true,
             Ev::Slot2(seen) => self.on_slot2(seen),
             Ev::Progress(i, n) => {
                 // a new folder is a new step: its time runs from now
@@ -2304,7 +2317,7 @@ impl<S: SystemAdapter> App<S> {
     fn effective(&self, sys: usize, game: Option<GameRef>) -> lume_core::options::Effective {
         let s = &*self.system_for(sys, game);
         match game {
-            Some(g) => self.options_of(g).resolve(s, &self.arch, self.lib.path(g)),
+            Some(g) => Options::resolve_layers(s, &self.arch, &self.options.system(&s.id), &self.own_layer(g)),
             None => Options::resolve_layers(s, &self.arch, &self.options.system(&s.id), &Layer::default()),
         }
     }
@@ -2530,7 +2543,7 @@ impl<S: SystemAdapter> App<S> {
 
     fn layer(&self, sys: usize, game: Option<GameRef>) -> Layer {
         match game {
-            Some(g) => self.options_of(g).game(&self.lib.systems[sys].id, self.lib.path(g)),
+            Some(g) => self.own_layer(g),
             None => self.options.system(&self.lib.systems[sys].id),
         }
     }
@@ -2546,6 +2559,11 @@ impl<S: SystemAdapter> App<S> {
 
     fn cycle(&mut self, sys: usize, game: Option<GameRef>, row: Row, dir: i32) {
         let mut values = self.row_values(sys, row);
+        let on_card_2 = game.is_some_and(|g| self.card_of(g) == Card::Two);
+        let id = self.lib.systems[sys].id.clone();
+        if on_card_2 {
+            self.reread_own(&id);
+        }
         let mut layer = self.layer(sys, game);
         let cur = self.row_current(&layer, row);
         if game.is_some() {
@@ -2559,7 +2577,6 @@ impl<S: SystemAdapter> App<S> {
         }
         let i = values.iter().position(|v| *v == cur).unwrap_or(0) as i32;
         let next = values[((i + dir).rem_euclid(values.len() as i32)) as usize].clone();
-        let id = self.lib.systems[sys].id.clone();
         match row {
             Row::Emulator => {
                 layer.emulator = next.map(|s| {
@@ -2591,6 +2608,9 @@ impl<S: SystemAdapter> App<S> {
             }
             None => self.options.set_system(&id, &layer),
         };
+        if on_card_2 {
+            self.reread_own(&id);
+        }
         if let Err(e) = r {
             lume_core::log::line("lume-ui", &format!("options not saved: {e}"));
         }
@@ -2599,7 +2619,7 @@ impl<S: SystemAdapter> App<S> {
     /// Own options badge: the index flag (set by lume-index) or the options file itself,
     /// which changes before the next scan.
     pub fn has_badge(&self, g: GameRef) -> bool {
-        self.lib.has_options(g) || !self.options_of(g).game(&self.lib.systems[g.sys].id, self.lib.path(g)).is_empty()
+        self.lib.has_options(g) || !self.own_layer(g).is_empty()
     }
 
     fn overlay_input(&mut self, ov: Overlay, a: Action, _repeat: bool) -> Option<Overlay> {
@@ -2878,7 +2898,7 @@ impl<S: SystemAdapter> App<S> {
         use lume_core::loading::{Cover, GameInfo, Screen};
         let name = self.lib.name(g).to_string();
         let system = self.lib.systems[g.sys].name.clone();
-        let cover = self.lib.thumb(g).map(|s| Cover { w: s.tile.w, h: s.tile.h, content: s.content, pixels: s.pixels.to_vec() });
+        let cover = self.cover_of(g, Instant::now() + COVER_WAIT).map(|s| Cover { w: s.tile.w, h: s.tile.h, content: s.content, pixels: s.pixels.to_vec() });
         let mark = self.lib.repeated(g).then(|| self.lib.card(g));
         if let Err(e) = (GameInfo { name: name.clone(), system: system.clone(), cover, mark }).save(&self.runtime) {
             lume_core::log::line("lume-ui", &format!("loading screen's game not saved: {e}"));
@@ -3554,6 +3574,7 @@ impl<S: SystemAdapter> App<S> {
 
     pub fn draw(&mut self, c: &mut dyn Canvas) {
         self.free_textures(c);
+        self.covers_until = Instant::now() + crate::covers::FRAME_WAIT;
         if self.screen == Screen::Settings {
             self.keep_settings_focus();
         }
@@ -4364,12 +4385,13 @@ impl<S: SystemAdapter> App<S> {
         if let Some(t) = self.thumbs.get(&r) {
             return Some(*t);
         }
-        let s = self.lib.thumb(r)?;
+        let s = self.cover_of(r, self.covers_until)?;
         let (tw, th) = (s.tile.w as i32, s.tile.h as i32);
         let (cw, ch) = (s.content.0.max(1) as i32, s.content.1.max(1) as i32);
         let src = Rect::new((tw - cw) / 2, (th - ch) / 2, cw, ch);
+        let bytes = s.tile.pixel_bytes();
         let t = c.texture_rgb565(tw as u32, th as u32, &s.pixels)?;
-        for (old, _) in self.thumbs.insert(r, (t, src), s.tile.pixel_bytes()) {
+        for (old, _) in self.thumbs.insert(r, (t, src), bytes) {
             c.free_texture(old);
         }
         Some((t, src))

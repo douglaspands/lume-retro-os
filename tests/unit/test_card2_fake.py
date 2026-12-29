@@ -38,7 +38,9 @@ class Console:
         return ""
 
     def text(self, command: str) -> str:
-        return self.boot
+        if command == self.fake.BOOT_ID:
+            return self.boot
+        return subprocess.run(self.ssh(command), capture_output=True, text=True, check=True).stdout.strip()
 
     def send(self, data: bytes) -> None:
         self.calls.append(("send", data))
@@ -173,6 +175,16 @@ def test_a_save_that_changed_is_told_without_its_name_and_not_put_right(fake, te
     line = next(x for x in test.said if x.startswith("FAIL"))
     assert said in line and "game's" not in line and "new.srm" not in line
     assert not save.exists() if what == "gone" else save.exists()
+
+
+def test_a_copy_that_a_repair_left_on_card_1_is_told(fake, test):
+    recovery = test.console.root / "recovery"
+    (recovery / "card2-old").mkdir(parents=True)
+    do(fake, test, "start")
+    (recovery / "card2-new-1").mkdir()
+    assert do(fake, test, "end") == 0
+    note = next(x for x in test.said if x.startswith("NOTE"))
+    assert note.endswith(": recovery/card2-new-1") and (recovery / "card2-new-1").is_dir()
 
 
 def test_the_wrong_result_is_a_failure_and_the_test_goes_on(fake, test):

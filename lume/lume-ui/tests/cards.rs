@@ -450,6 +450,77 @@ fn clearing_the_games_of_a_console_reaches_the_cards_in_use() {
     assert!(!file("storage").exists() && file("storage2").exists());
 }
 
+/// A FIFO in the place of a file: whoever opens it waits, as for a card that does not answer.
+fn hang(p: &std::path::Path) {
+    fs::remove_file(p).unwrap();
+    let c = std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+}
+
+/// second-card D21: a card 2 that does not answer holds neither the start nor a frame.
+#[test]
+fn a_card_that_does_not_answer_never_holds_the_launcher() {
+    let c = Cards::new("hangs");
+    let cache = c.dir.join("storage2/system/lume/cache");
+    let load = |ms| Card2Lists::load_within(&c.service(), &c.dir.join("storage2"), &c.catalog, Duration::from_millis(ms));
+    assert_eq!(load(5000).map(Arc::new), c.lists());
+    let mut a = c.app2();
+    let (tx, late) = std::sync::mpsc::channel();
+    a.covers_apart(move || tx.send(()).unwrap());
+    // a card that answers: its cover is in the first frame, and nothing is late
+    a.focus_game("snes", "Game C.sfc").unwrap();
+    common::draw(&mut a);
+    assert!(a.thumb_bytes() > 0);
+    assert!(late.try_recv().is_err());
+
+    // the covers stop answering
+    let thumbs = cache.join("thumbs/snes.bin");
+    let mut a = c.app2();
+    let (tx, late) = std::sync::mpsc::channel();
+    a.covers_apart(move || tx.send(()).unwrap());
+    let kept = fs::read(&thumbs).unwrap();
+    hang(&thumbs);
+    a.focus_game("snes", "Game C.sfc").unwrap();
+    let t = Instant::now();
+    for _ in 0..20 {
+        common::draw(&mut a);
+        press(&mut a, Action::Right);
+        press(&mut a, Action::Left);
+    }
+    assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    assert_eq!(a.thumb_bytes(), 0);
+    // it answers at last: the launcher is told to draw
+    fs::write(&thumbs, kept).unwrap();
+    late.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(a.handle(Ev::Cover));
+
+    // and the lists
+    hang(&cache.join("index/snes.bin"));
+    let t = Instant::now();
+    assert!(load(100).is_none());
+    assert!(t.elapsed() < Duration::from_secs(2));
+    c.slot("absent", 1);
+    assert!(load(5000).is_none());
+}
+
+/// The screens show the options of card 2 from memory, and a change starts from what is on the card.
+#[test]
+fn the_options_of_card_2_are_kept_in_memory_and_written_over_the_ones_of_the_card() {
+    let c = same_game("memory");
+    let file = c.dir.join("storage2/system/lume/games/snes.toml");
+    let mut a = settings_of(&c, Card::Two);
+    let g = a.lib.find(Card::Two, "snes", "Game A.sfc").unwrap();
+    // changed behind the launcher, as by lists read a moment before a write
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "[\"Game A.sfc\"]\nsmooth = \"off\"\n").unwrap();
+    assert!(!a.has_badge(g));
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Right);
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains("smooth = \"off\"") && text.contains("aspect"), "{text}");
+    assert!(a.has_badge(g));
+}
+
 #[test]
 fn a_favorite_of_card_2_goes_to_card_2() {
     let c = Cards::new("star");

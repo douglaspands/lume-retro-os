@@ -214,7 +214,8 @@ fn no_notice_at_boot_nor_for_what_the_player_did() {
     let mut a = c.after("en", &["slot2 mounting", READY]);
     assert!(!any_notice(&mut a), "{}", all(&draw(&mut a)));
     // no card, or one released before this launcher started
-    for first in [ABSENT, "slot2 safe", "slot2 mounting"] {
+    // (or the system's own, when the console started from slot 2)
+    for first in [ABSENT, "slot2 safe", "slot2 mounting", "slot2 refused system"] {
         let mut a = c.after("en", &[first]);
         assert!(!any_notice(&mut a), "{first}");
     }

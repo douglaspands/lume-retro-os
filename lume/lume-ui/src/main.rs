@@ -45,9 +45,10 @@ fn main() -> ExitCode {
         let mut app = App::new(paths, loaded.catalog, loaded.runners, &lume_core::paths::arch(), RealSystem::new());
         app.preload_logos();
         // back from a game, card 2 is there already: its lists come with the first frame. At boot
-        // lume-card starts after that frame and this is one look in RAM (second-card 2.3)
+        // lume-card starts after that frame and this is one look in RAM (second-card 2.3). A card
+        // that does not answer in time comes later, from its own thread (D21)
         let (service, catalog) = app.card2_source();
-        if let Some(lists) = Card2Lists::load(&service, &lume_core::paths::storage2(), &catalog) {
+        if let Some(lists) = Card2Lists::load_within(&service, &lume_core::paths::storage2(), &catalog, Duration::from_millis(500)) {
             app.handle(Ev::Card2(Some(std::sync::Arc::new(lists))));
         }
         app.handle(Ev::Slot2(lume_core::cardreq::read_card2_seen(&service)));
@@ -222,6 +223,10 @@ fn main() -> ExitCode {
     }));
     // card 2 (second-card 2.3): its lists each time it arrives, leaves or is scanned, read in this
     // thread; inotify, nothing runs while nothing changes
+    let t = tx.clone();
+    app.covers_apart(move || {
+        let _ = t.send(Ev::Cover);
+    });
     let t = tx.clone();
     let (service, catalog) = app.card2_source();
     let known = app.lib.card2().map(|l| l.key().clone());
