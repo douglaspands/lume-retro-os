@@ -19,9 +19,10 @@
 #   0016 loops that only wait are passed over
 #   0017 a late picture is shown late, the emulation does not wait for it
 #   0018 a layer drawn by the 8 points of a cell, and only the used layers joined
+#   0019 resetting the whole CD buffer gives its blocks back
 pkgname=libretro-yabause
 pkgver=0_git20261228
-pkgrel=1
+pkgrel=2
 _commit="80f30ebb54f5799b5eab577cef4fffb94c9f5ece"
 _libchdr_ver="0.3.0"
 pkgdesc="Sega Saturn emulator, with a 32-bit ARM recompiler and threads"
@@ -48,6 +49,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/yabause/archive/$_
 	0016-lume-pass-over-waiting-loops.patch
 	0017-lume-late-pictures.patch
 	0018-lume-layers-by-cells.patch
+	0019-lume-free-blocks-after-a-reset.patch
 	"
 builddir="$srcdir/yabause-$_commit"
 options="!check" # tests/yabause in the project
@@ -95,4 +97,5 @@ b2bccaf2819bf0358d18e39414c742fd3a986585dc59d608e62b3b26aaa870c978152436bfa76078
 877d362207f9e4f77c886c3601eabfee91a63db8842060d1816f73f27822d9a7db616588937336664615ed49964934a0b62c4753c73040185b9438e7bddb69c7  0016-lume-pass-over-waiting-loops.patch
 70060432ca06f43c68b26d9709ef382dc72d2b2c43040a2d88c4cb4c28eef7f345ce62c011947a009c3bdbf95dbf8960465482e1ed0a87e3dd678a135d9138d4  0017-lume-late-pictures.patch
 79a87790d2b0ca3af8c1898dfbc4ddb1874c23f975df4c15404b2630f70ac1371ccc4eeae85f0af9bf78800300875e57ab9e77f0531e9f5b1eadeea48cbf8c68  0018-lume-layers-by-cells.patch
+b94cac163b809ea9264d27f63889aa1483a8ce0975d92ee809a6a7de8c6521084c722fc64c6c0fb4715d01fcf6dc3f2807f29580d9cc81ae0552ed499e1c2144  0019-lume-free-blocks-after-a-reset.patch
 "
