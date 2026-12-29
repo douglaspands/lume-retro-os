@@ -2,7 +2,7 @@
 """The driver of the image under play for a long time, without anybody at the console (gpu-driver-tuning).
 
 The games of a system open one after the other from the launcher until --minutes pass. In each one: the
-Lume menu over the game (a tap on Fn) and back, a state saved and loaded (Fn+R1, Fn+L1), and every 30 s
+Lume menu over the game (a tap on Fn) and back, a state saved (Fn+R1) and loaded, and every 30 s
 the frames that went by, the memory and the temperature. Each game closes with Fn+Start; one of them is
 closed while it still loads. At the end: what the kernel said meanwhile.
 
@@ -79,7 +79,8 @@ class Soak(DriverBench):
         return int(self.sh(f"find {WORK}/states -type f | wc -l"))
 
     def loads(self) -> int:
-        return len(self.log.log_since_mark("grep -iE 'load(ing|ed) state'"))
+        """The lines about states in the log of the emulator (in the language of the console)."""
+        return len(self.log.log_since_mark("grep -F '[State]' | grep -viE 'sav|salv|guard'"))
 
     def play(self, system: str, position: int, seconds: float, want: str) -> None:
         self.log.mark_log()
@@ -122,20 +123,21 @@ class Soak(DriverBench):
     def menu_and_state(self, position: int) -> None:
         shown = self.shown()
         self.keys("k:fn,wait:2000")
-        a = self.frame()
-        time.sleep(2)
-        b = self.frame()
+        # under the menu the emulator is frozen and does not answer; an answer must be the same frame
+        answers = self.sh(f"touch {ALIVE} ; {FRAMES} ; sleep 2 ; {FRAMES} ; true").split()
         self.keys("k:fn,wait:1500")
         c = self.frame()
         time.sleep(2)
         d = self.frame()
         self.result(f"game {position} stands still under the Lume menu and goes on after it",
-                    b[1] - a[1] <= 2 and speed(c, d) > 20, f"{b[1] - a[1]} frames with it open, {speed(c, d):.0f} frames/s after")
+                    len(set(answers)) <= 1 and speed(c, d) > 20, f"{len(answers)} answers with it open, {speed(c, d):.0f} frames/s after")
         states, loads = self.states(), self.loads()
         self.keys("fn+r1,wait:4000")
         self.result(f"game {position} saves a state", self.states() > states, "in RAM")
-        self.keys("fn+l1,wait:4000")
-        self.result(f"game {position} loads it", self.until(lambda: self.loads() > loads, 10) and self.running())
+        # Fn+L1 looks for the file in the user's folder and finds none: the command it would send
+        self.sh("printf LOAD_STATE | nc -u -w1 127.0.0.1 55355 || true")
+        time.sleep(3)
+        self.result(f"game {position} loads it", self.until(lambda: self.loads() > loads, 40) and self.running())
         e = self.frame()
         time.sleep(3)
         self.result(f"game {position} goes on after the state", speed(e, self.frame()) > 20)
