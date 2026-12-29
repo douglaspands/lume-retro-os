@@ -66,6 +66,10 @@ Cada jogo MUST ler e gravar o save e os states no cartão em que está. Favorito
 - **WHEN** o usuário marca o SD2 como favorito
 - **THEN** só o SD2 aparece em Favoritos
 
+#### Scenario: Convite de partida para um jogo repetido
+- **WHEN** outro console convida para o "Jogo X", que está nos dois cartões deste
+- **THEN** o convite diz "Jogo X (SD1)" antes de ser aceito, e é o do SD1, com o save dele, que abre
+
 ### Requirement: Configurações do aparelho só no cartão 1
 Idioma, tema, brilho, volume, redes, opções de cada sistema e logs MUST vir do cartão 1 e MUST NOT ser gravados no cartão 2. Os que já existam no cartão 2 MUST ser ignorados e preservados.
 

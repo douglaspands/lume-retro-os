@@ -319,6 +319,19 @@ broken 'exit 1'; T_COMPARE=0 slot2 look
 check "copy: not all compared in time: unknown, the copy kept and said" 'ready && [ "$(copies)" = 1 ] && [ "$(key slot2-repair)" = "unknown $(ls "$REC")" ]'
 broken 'exit 4'; slot2 look
 check "copy: not repairable: the card refused, the copy kept and said" '[ "$(key slot2)" = "refused damaged" ] && [ "$(key slot2-repair)" = "unknown $(ls "$REC")" ] && [ "$(copies)" = 1 ]'
+N=$(ls "$REC"); mkdir "$REC/card2-old"; echo old > "$REC/card2-old/a"
+# again: the card out and back in, still with no repair
+again() { pull; slot2 look; mv "$D" "$W/keep"; disk 1 $CIDA mbr dirty; mv "$W/keep" "$D"; slot2 look; }
+again; again
+check "copy: no repair, tried again: the first copy is the only one, and said" '[ "$(key slot2)" = "refused damaged" ] && [ "$(ls "$REC" | grep -vc old)" = 1 ] && [ -d "$REC/$N" ] && [ "$(key slot2-repair)" = "unknown $N" ]'
+check "copy: the first copy whole, another folder untouched" '[ "$(find "$REC/$N" -type f | wc -l)" = 6 ] && [ "$(cat "$REC/card2-old/a")" = old ]'
+echo "SAVE 1" > "$D/saves/x/secret 1"; again
+check "copy: tried again with another content: a second copy" '[ "$(ls "$REC" | grep -vc old)" = 2 ] && [ "$(cat "$REC/$N/saves/x/secret 1")" = "save 1" ] && [ "$(key slot2-repair)" != "unknown $N" ]'
+echo more > "$D/states/new"; again
+check "copy: one file more: a third copy" '[ "$(ls "$REC" | grep -vc old)" = 3 ]'
+again
+check "copy: equal to the last, not to the first: still three" '[ "$(ls "$REC" | grep -vc old)" = 3 ]'
+broken 'exit 4'; slot2 look
 pull; slot2 look
 check "copy: the card taken out: no word of it any more, the copy stays" '[ -z "$(key slot2-repair)" ] && [ "$(copies)" = 1 ]'
 rm -rf "$REC" "$W/storage/saves"

@@ -93,6 +93,7 @@ in_use() {
 refused() {  # S2_WHY, S2_TEXT: the card is not used, and stays as it is until it leaves
 	leave "refused $S2_WHY"
 	if [ -n "${COPY:-}" ]; then
+		same_copy
 		result slot2-repair "unknown ${COPY##*/}"
 		ev OK "repair: the copy stays in recovery/${COPY##*/}"
 	fi
@@ -203,6 +204,27 @@ _copy_saves() {
 	set --
 	for d in saves states; do [ ! -d $d ] || set -- "$@" $d; done
 	timeout -k 2 "$T_COPY" $CP -r "$@" "$COPY/" && $SYNC -f "$COPY"
+}
+# same_copy: a card with no repair, tried again, leaves no second copy of the same content. An equal
+# one of before, of this card, takes the place of the one this run made, the only one removed. Not
+# known to be equal (no id, another content, no answer in time): both stay.
+same_copy() {
+	local old
+	case "${COPY##*/}" in card2-noid-*) return 0 ;; esac
+	s2_limited "$T_COMPARE" _equal_copy || return 0
+	old=$(cat "$S2_WORK/out")
+	[ -n "$old" ] && [ "$old" != "$COPY" ] && [ -d "$old" ] || return 0
+	drop_copy
+	COPY=$old
+	ev OK "repair: the same copy was already there, the new one removed"
+}
+_equal_copy() {
+	local d base=${COPY%-*-*-*}
+	for d in "$base"-*; do
+		[ "$d" != "$COPY" ] && [ -d "$d" ] || continue
+		! diff -rq "$d" "$COPY" >/dev/null 2>&1 || { echo "$d"; return 0; }
+	done
+	return 1
 }
 drop_copy() { [ -z "$COPY" ] || rm -rf "$COPY"; COPY=; }
 
