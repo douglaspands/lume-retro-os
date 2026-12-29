@@ -1,5 +1,7 @@
 """Unit tests of lume_tool.dev: pure functions, no device."""
 
+import subprocess
+
 import pytest
 
 from lume_tool import dev
@@ -88,7 +90,7 @@ def test_vm_buttons_are_the_keys_of_vm_conf():
 def test_build_script_vm_buttons_use_keyboard_codes():
     pads = dev.Pads("vm", 3, 1)
     script = dev.build_script(dev.parse_sequence("a,start"), pads, "x86_64")
-    assert "> /dev/input/event3" in script
+    assert "exec 3< /dev/input/event3 " in script
     assert "\\055\\000\\001\\000\\000\\000" in script    # KEY_X (45) = a
     assert "\\034\\000\\001\\000\\000\\000" in script    # KEY_ENTER (28) = start
 
@@ -96,7 +98,7 @@ def test_build_script_vm_buttons_use_keyboard_codes():
 def test_build_script_vm_fn_chord_goes_to_the_source_keyboard():
     pads = dev.Pads("vm", 3, 1)
     script = dev.build_script(dev.parse_sequence("fn+start"), pads, "x86_64")
-    assert "> /dev/input/event1" in script and "event3" not in script
+    assert "exec 3< /dev/input/event1 " in script and "event3" not in script
     assert "\\073\\000\\001\\000\\000\\000" in script    # KEY_F1 (59)
     assert "\\034\\000\\001\\000\\000\\000" in script    # KEY_ENTER (28)
 
@@ -213,17 +215,44 @@ def test_build_script_virtual_press():
     pads = dev.Pads("ga36", 3, 2)
     script = dev.build_script(dev.parse_sequence("a"), pads, "armv7l")
     lines = script.splitlines()
-    assert lines[0].startswith("printf '") and lines[0].endswith("> /dev/input/event3")
-    assert "\\060\\001\\001\\000\\000\\000" in lines[0]   # EV_KEY 0x130 value 1
-    assert lines[1] == "sleep 0.080"
-    assert "\\060\\001\\000\\000\\000\\000" in lines[2]   # value 0
-    assert lines[3] == "sleep 0.120"
+    assert lines[0].startswith("exec 3< /dev/input/event3 ")
+    assert lines[1].startswith("printf '") and "> /proc/self/fd/3" in lines[1]
+    assert "\\060\\001\\001\\000\\000\\000" in lines[1]   # EV_KEY 0x130 value 1
+    assert lines[2] == "sleep 0.080"
+    assert "\\060\\001\\000\\000\\000\\000" in lines[3]   # value 0
+    assert lines[4] == "sleep 0.120"
+
+
+def _press_on(path):
+    script = dev.build_script(dev.parse_sequence("a"), dev.Pads("ga36", 3, 2), "armv7l", 1, 1)
+    return subprocess.run(["sh", "-s"], input=script.replace("/dev/input/event3", str(path)),
+                          capture_output=True, text=True)
+
+
+def test_a_key_never_makes_a_file_in_the_place_of_a_device(tmp_path):
+    gone = tmp_path / "event3"
+    r = _press_on(gone)
+    assert r.returncode != 0 and "event3" in r.stderr
+    assert not gone.exists()
+
+
+def test_a_key_is_not_written_to_a_plain_file(tmp_path):
+    left = tmp_path / "event3"
+    left.write_bytes(b"left by another tool")
+    r = _press_on(left)
+    assert r.returncode == 1 and "is not a device: no key was sent" in r.stderr
+    assert left.read_bytes() == b"left by another tool"
+
+
+def test_a_key_goes_to_a_device():
+    r = _press_on("/dev/null")
+    assert (r.returncode, r.stderr) == (0, "")
 
 
 def test_build_script_hotkey_goes_to_kernel_pad_r36s_codes():
     pads = dev.Pads("r36s", 4, 1)
     script = dev.build_script(dev.parse_sequence("fn+start"), pads, "aarch64")
-    assert "> /dev/input/event1" in script
+    assert "exec 3< /dev/input/event1 " in script
     assert "\\304\\002" in script    # BTN_TRIGGER_HAPPY5 (0x2c4)
     assert "\\301\\002" in script    # BTN_TRIGGER_HAPPY2 (0x2c1)
 

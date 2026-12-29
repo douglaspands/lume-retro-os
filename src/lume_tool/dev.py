@@ -284,6 +284,15 @@ def _sleep_cmd(ms: int) -> str:
     return f"sleep {ms // 1000}.{ms % 1000:03d}"
 
 
+def _open_device(dev: str) -> str:
+    """Descriptor 3 on the device. A pad can go away between the look at the list and the key, and
+    `> /dev/input/eventN` would then make a plain file there: the next device with that number has
+    no node, and what reads it gets no key (R36S, 2026-12-29: no save state in a game). To open for
+    reading never makes a file, and the keys go to what was opened and checked, not to the name."""
+    return (f"exec 3< {dev} || exit 1; "
+            f'[ -c /proc/self/fd/3 ] || {{ echo "{dev} is not a device: no key was sent" >&2; exit 1; }}')
+
+
 def build_script(steps: list[Step], pads: Pads, machine: str,
                  hold_ms: int = HOLD_MS, gap_ms: int = GAP_MS) -> str:
     """Shell script (one line per command) that plays `steps` on the console."""
@@ -308,9 +317,11 @@ def build_script(steps: list[Step], pads: Pads, machine: str,
                            f"(known: {' '.join(table)})")
         codes = [table[b] for b in s.buttons]
         dev = f"/dev/input/event{event}"
-        lines.append(f"printf '{_printf(key_events(codes, 1, wordsize))}' > {dev}")
+        lines.append(_open_device(dev))
+        lines.append(f"printf '{_printf(key_events(codes, 1, wordsize))}' > /proc/self/fd/3 || exit 1")
         lines.append(_sleep_cmd(hold_ms))
-        lines.append(f"printf '{_printf(key_events(codes, 0, wordsize))}' > {dev}")
+        # the press may have closed the game, and its pad with it: nothing is held then
+        lines.append(f"printf '{_printf(key_events(codes, 0, wordsize))}' 2>/dev/null > /proc/self/fd/3 || true")
         lines.append(_sleep_cmd(gap_ms))
     return "\n".join(lines) + "\n"
 
