@@ -235,7 +235,7 @@ Esses dois jogos continuam abaixo da velocidade do PSP: o ganho é grande, mas n
 | **vértices** | **5,1 ms** | **2,4 ms** | **+2,7** |
 | índices e teste de fora da tela | 2,1 ms | 1,3 ms | +0,8 |
 | texturas (procura, hash, paleta) | 1,6 ms | 1,0 ms | +0,6 |
-| biblioteca C, na maior parte cópias | 1,7 ms | 1,3 ms | +0,4 |
+| biblioteca C | 1,7 ms | 1,3 ms | +0,4 |
 | decodificador de áudio do jogo | 1,1 ms | 0,9 ms | +0,2 |
 | conta vetorial em C++, kernel e o resto | 5,2 ms | 4,5 ms | +0,7 |
 
