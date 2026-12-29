@@ -27,6 +27,7 @@ cat > "$W/sync" <<EOF
 #!/bin/busybox sh
 case \$2 in "$W/storage2") echo x >> "$W/hangs.all"; [ ! -e "$W/hang" ] && [ ! -e "$W/hangs" ] || echo x >> "$W/hangs" ;; esac
 while [ "\$2" = "$W/storage2" ] && [ -e "$W/hang" ]; do sleep 0.1; done
+[ ! -e "$W/fails" ] || { cat "$W/fails" >&2; exit 1; }
 exec busybox sync "\$@"
 EOF
 chmod +x "$W/sync"; export SAVESYNC_SYNC="$W/sync"
@@ -88,6 +89,31 @@ until_cs 300 'watched "$W/storage2/states"'
 echo state > "$W/storage2/states/two.state"
 until_cs 300 'synced "$W/storage2/states/two.state"'
 check "card 2: a states/ made later is synced too" 'synced "$W/storage2/states/two.state"'
+# a sync that fails: lume-card is asked to look at the card, and only then
+mkfifo "$W/run/card/cmd"; exec 7<> "$W/run/card/cmd"
+echo state > "$W/storage2/states/good.state"
+until_cs 300 'synced "$W/storage2/states/good.state"'
+asked=; read -r -t 1 asked <&7
+check "card 2: a sync that works asks for nothing" '[ -z "$asked" ] && [ ! -e "$W/run/card-slot2/unsaved" ]'
+mkdir -p "$W/run/card-slot2"; UNSAVED=$W/run/card-slot2/unsaved
+echo "sync: I/O error" > "$W/fails"
+echo state > "$W/storage2/states/lost.state"
+asked=; read -r -t 5 asked <&7
+check "card 2: a sync that fails has the card checked" '[ "$asked" = check-card2 ] && [ "$(cat "$UNSAVED")" = io ]'
+echo "sync: No space left on device" > "$W/fails"
+echo state > "$W/storage2/states/full.state"
+asked=; read -r -t 5 asked <&7
+check "card 2: full after a failure: the failure is what is told" '[ "$asked" = check-card2 ] && [ "$(cat "$UNSAVED")" = io ]'
+rm "$UNSAVED"
+echo state > "$W/storage2/states/full2.state"
+asked=; read -r -t 5 asked <&7
+check "card 2: full: told as full" '[ "$asked" = check-card2 ] && [ "$(cat "$UNSAVED")" = full ]'
+rm "$UNSAVED"
+echo sram > "$W/storage/saves/one-card.srm"
+until_cs 300 'synced "$W/storage/saves/one-card.srm"'
+asked=; read -r -t 1 asked <&7
+check "card 1: a sync that fails asks for no check of card 2" '[ -z "$asked" ] && [ ! -e "$UNSAVED" ]'
+rm "$W/fails"; exec 7>&-; rm "$W/run/card/cmd"
 echo sram > "$W/storage/saves/one.srm"
 until_cs 300 'synced "$W/storage/saves/one.srm"'
 check "card 2: card 1 goes on being synced" 'synced "$W/storage/saves/one.srm"'

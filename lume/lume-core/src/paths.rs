@@ -162,6 +162,8 @@ pub const LAUNCH: Channel = Channel::runtime("launch");
 pub const UI_STATE: Channel = Channel::runtime("state");
 /// the last state of card 2 that the launcher saw: a card that came or left during a game is said after it
 pub const CARD2_SEEN: Channel = Channel::runtime("card2-seen");
+/// the last `slot2-unsaved` the player was told of, by lume-run or by the launcher
+pub const CARD2_TOLD: Channel = Channel::runtime("card2-told");
 /// What lume-run runs now, for `lume-logd` ([`crate::rundir`]).
 pub const STATUS: Channel = Channel::runtime("status");
 /// The status bar on or off across games ([`crate::rundir`]).
@@ -204,6 +206,7 @@ pub const STATE_SLOT: Channel = Channel::runtime("state-slot");
 /// Every channel above.
 pub const CHANNELS: &[Channel] = &[
     CARD2_SEEN,
+    CARD2_TOLD,
     POWER,
     POWER_CMD,
     POWER_STATE,

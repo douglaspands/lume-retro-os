@@ -326,10 +326,10 @@ mod tests {
         assert_eq!(rect(&f, &n, 640, 480).2, 384);
     }
 
-    /// second-card D12: the sleep that waits for card 2, and its cancel, whole in the three
+    /// second-card D11, D12: a save that did not reach card 2, the sleep that waits for it, whole in the three
     /// languages. LUME_MENU_PNG=<folder>: the pictures at 640x480, over a plain "game".
     #[test]
-    fn the_notices_of_the_sleep_are_never_cut() {
+    fn the_notices_of_card_2_are_never_cut() {
         use lume_core::gametext::{text, Text};
         let Some(f) = crate::bar::tests::fonts() else {
             eprintln!("skipped: no Roboto on this host (LUME_TEST_FONTS)");
@@ -337,8 +337,13 @@ mod tests {
         };
         let mut cut = Vec::new();
         for lang in ["pt", "es", "en"] {
-            for (name, title, sub) in [("waits", Text::SleepWaitT, Text::SleepWaitX), ("cancelled", Text::SleepOffT, Text::SleepOffX)] {
-                let line = format!("ok 6000 {}|{}|", text(lang, title, ""), text(lang, sub, ""));
+            for (name, kind, title, sub) in [
+                ("sleep-waits", "ok", Text::SleepWaitT, Text::SleepWaitX),
+                ("sleep-cancelled", "ok", Text::SleepOffT, Text::SleepOffX),
+                ("card2-unsaved", "fail", Text::SaveDoubt, Text::SaveAgain),
+                ("card2-full", "fail", Text::CardFullT, Text::SaveDoubt),
+            ] {
+                let line = format!("{kind} 6000 {}|{}|", text(lang, title, ""), text(lang, sub, ""));
                 let n = parse(&line, Instant::now()).unwrap();
                 for (font, t) in [(&f.bold, &n.title), (&f.regular, &n.sub)] {
                     let need = text_x(&n, 1.0) + text_width(font, t, px::TEXT) + px::RIGHT_PAD;
@@ -358,7 +363,7 @@ mod tests {
                         rgb[o + c] = (p[2 - c] as u32 + rgb[o + c] as u32 * (255 - p[3] as u32) / 255) as u8;
                     }
                 }
-                let file = std::fs::File::create(Path::new(&dir).join(format!("game-sleep-{name}-{lang}.png"))).unwrap();
+                let file = std::fs::File::create(Path::new(&dir).join(format!("game-{name}-{lang}.png"))).unwrap();
                 let mut enc = png::Encoder::new(std::io::BufWriter::new(file), 640, 480);
                 enc.set_color(png::ColorType::Rgb);
                 enc.set_depth(png::BitDepth::Eight);

@@ -55,6 +55,8 @@ pub enum Look {
 const PACE: Duration = Duration::from_secs(3);
 /// How long the card may take to answer a read: a slow card under a loading game takes its time.
 const ANSWER: Duration = Duration::from_secs(10);
+/// How long the notice of a save that did not reach the card stays.
+const UNSAVED_MS: u32 = 5000;
 /// How often the answer is looked for.
 const ANSWER_LOOK: Duration = Duration::from_millis(200);
 
@@ -100,6 +102,15 @@ pub struct Use {
     service: Option<OwnedFd>,
     silence: Option<Silence>,
     told: bool,
+    /// what the last look saw of a save that did not reach the card
+    pub unsaved: Option<cardreq::Unsaved>,
+}
+
+/// The notice of it over the game: a card that is full says so, it is not a bad one.
+pub fn unsaved_notice(lang: &str, u: &cardreq::Unsaved) -> crate::slots::Notice {
+    use lume_core::gametext::{text, Text};
+    let (title, sub) = if u.full { (Text::CardFullT, Text::SaveDoubt) } else { (Text::SaveDoubt, Text::SaveAgain) };
+    crate::slots::Notice { kind: crate::slots::Kind::Fail, ms: UNSAVED_MS, title: text(lang, title, ""), sub: text(lang, sub, ""), pic: None }
 }
 
 /// The process of lume-card, from its state.
@@ -119,7 +130,7 @@ impl Use {
         let watch = StateWatch::new(&at.dir.join("state")).ok_or_else(|| refusal("the state of card 2 cannot be watched"))?;
         match cardreq::read_card2(&at.dir) {
             Some(c) if c.slot == Slot2::Ready => {
-                let mut u = Use { _lock: lock, watch, at, mark: c.mark, mount: None, service: None, silence: None, told: false };
+                let mut u = Use { _lock: lock, watch, at, mark: c.mark, mount: None, service: None, silence: None, told: false, unsaved: None };
                 u.mount = u.mount_now();
                 u.service = service_of(&u.at.dir);
                 if u.service.is_none() {
@@ -149,6 +160,7 @@ impl Use {
             Some(c) if c.slot == Slot2::Ready && c.mark == self.mark => {
                 self.give_up(helpers);
                 self.silence = None;
+                self.unsaved = c.unsaved;
                 if self.service.is_none() {
                     self.service = service_of(&self.at.dir);
                     if self.service.is_none() {

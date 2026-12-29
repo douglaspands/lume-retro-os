@@ -203,6 +203,10 @@ Um cartão 2 que deixa de gravar ou de ler, sem sair do slot, MUST deixar de ser
 - **WHEN** um exame falha e o seguinte passa
 - **THEN** o cartão continua em uso, e o jogo aberto continua
 
+#### Scenario: Gravação perdida num cartão que responde
+- **WHEN** a gravação de um save ou state no cartão 2 dá erro e o exame seguinte passa
+- **THEN** o jogo continua, e um aviso diz, uma vez, que o save pode não ter sido gravado; com o cartão cheio, o aviso diz isso
+
 #### Scenario: Cartão cheio
 - **WHEN** o cartão 2 não tem espaço e pode ser lido
 - **THEN** ele continua em uso

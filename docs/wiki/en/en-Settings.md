@@ -142,7 +142,7 @@ With an exFAT or FAT32 card in **slot 2**, the games in its `roms/<console>/` jo
 
 **Notices.** When a card goes in, the console says how many games joined the list. A card taken out without removing it is said; if one of its games was open, the game closes and **the last save written on the card is the one that counts**.
 
-**Faulty card.** After each game of card 2, the console checks that the card still writes and reads. If it does not, its games leave the list and the notice says that the **last save may not have been written**. If the card fails only for a moment and recovers by itself, the console may not notice: with a card that has already given this notice, copy the saves somewhere else and replace the card.
+**Faulty card.** After each game of card 2, the console checks that the card still writes and reads. If it does not, its games leave the list and the notice says that the **last save may not have been written**. If the card fails only for a moment while saving, the game goes on and a notice asks you to **save again**. With a card that has already given one of these notices, copy the saves somewhere else and replace the card.
 
 **Repair.** A card taken out without removing it is checked when it comes back. If the repair takes or changes save or state files, the notice says how many and where the copy made before is, in the `recovery/` folder of card 1, or that there is none. Only you delete that copy.
 

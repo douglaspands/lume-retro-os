@@ -575,6 +575,19 @@ wait_for '[ "$(key check-card2)" = "fail read" ]'
 check "check: after the first failure: still ready, and the panel is told" ready
 wait $JOB; kill $HOLDER; wait $HOLDER 2>/dev/null
 check "check: the second failure lets it go" let_go
+# a sync of savesync failed (its word in `unsaved`)
+unsaved() { key slot2-unsaved | grep -qE "^[0-9]+ $1$" && [ ! -e "$WORK/unsaved" ]; }
+in_use; hold game; echo io > "$WORK/unsaved"; slot2 check-card2; U=$(key slot2-unsaved)
+check "check: a save was lost on a card that answers: told, and the game stays" 'kept && unsaved io && event_is FAIL "a save or a state did not reach the card .io., and the card answers$"'
+slot2 check-card2
+check "check: told once: the next check says nothing new" 'kept && [ "$(key slot2-unsaved)" = "$U" ]'
+sleep 0.1; echo full > "$WORK/unsaved"; echo once > "$W/ctl/dd"; slot2 check-card2
+check "check: another failure, and a check that passes the second time: told again" 'kept && unsaved full && [ "$(key slot2-unsaved)" != "$U" ]'
+kill $HOLDER; wait $HOLDER 2>/dev/null
+echo io > "$WORK/unsaved"; echo read > "$W/ctl/dd"; slot2 check-card2
+check "check: a save was lost and the card fails: the card is what is told" 'let_go && [ -z "$(key slot2-unsaved)" ]'
+in_use
+check "check: nothing of it is left for the next card" '[ -z "$(key slot2-unsaved)" ] && [ ! -e "$WORK/unsaved" ]'
 # full, or with something of somebody else in the way: no failure
 in_use; echo full > "$W/ctl/dd"; slot2 check-card2
 check "check: a card that fills up meanwhile is not a bad one" 'kept && [ ! -e "$PROBE" ]'

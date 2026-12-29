@@ -252,7 +252,11 @@ impl<S: SystemAdapter> App<S> {
         let out_game = self.toast_is("s2_outGame");
         let back_game = out_game && slot == Slot2::Ready;
         let lost_save = matches!(slot, Slot2::Refused(Reason::Read)) && self.card2_after_game.take().is_some_and(|t| Instant::now() < t);
-        if lost_save {
+        // one the player was not told of over the game: it closed before the check ended
+        let unsaved = s.card.unsaved.as_ref().filter(|u| u.take(&self.runtime));
+        if let Some(u) = unsaved {
+            self.notice(self.tr(if u.full { "s2_fullSave" } else { "s2_doubtSave" }), super::WARN_TOAST);
+        } else if lost_save {
             self.notice(self.tr("s2_lostSave"), super::WARN_TOAST);
         } else if (closed || out_game) && matches!(slot, Slot2::Refused(_)) {
             self.notice(self.tr("s2_errGame"), super::WARN_TOAST);

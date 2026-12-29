@@ -788,7 +788,13 @@ impl Run {
             if let (Some(c), true) = (self.card2.as_mut(), card_look) {
                 c.drain();
                 match c.look(&mut self.helpers) {
-                    card2::Look::Ready => {}
+                    card2::Look::Ready => {
+                        if let Some(u) = c.unsaved.take().filter(|u| u.take(&self.runtime)) {
+                            log("card 2: a save or a state did not reach the card: the player is told");
+                            let n = card2::unsaved_notice(&ov.lang, &u);
+                            self.notice(&mut ov, child.pid, &n);
+                        }
+                    }
                     // its files are gone: killed at once, with everything it started
                     card2::Look::Out => {
                         log("card 2 came out: killing the game");
