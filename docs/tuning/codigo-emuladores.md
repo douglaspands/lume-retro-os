@@ -369,8 +369,8 @@ dessa leitura; o resto do core continua protegido. O GA36 usa outro hash e não 
 - **Ganho:** 1,3% menos tempo no jogo 3 e 0,8% no jogo 1.
 - **Ressalva:** no jogo 3 a ordem não foi A,B,B,A. A conexão com o console caiu depois das duas primeiras rodadas, e as
   outras quatro foram B,A,B,A.
-- **Prova:** CRC igual ao antigo em 81 mil casos de tamanho e alinhamento; imagem, som e memória idênticos em quatro jogos
-  (1, 3, 4 e 10) no PC, na arquitetura do R36S.
+- **Prova:** CRC igual ao antigo em 81 mil casos de tamanho e alinhamento; imagem, som e memória idênticos nos dez jogos
+  no PC, nas duas arquiteturas.
 - **Perfil PGO novo do R36S, fora por enquanto:** treinado com 0018 a 0020 e comparado só no PC, onde muda 4 de 1204
   imagens do jogo 1 (teste interrompido ali). A velocidade no console está abaixo. A causa é o `-Ofast` do core, que
   deixa o compilador reordenar as contas em ponto flutuante, e o perfil muda essa ordem: sem ele
