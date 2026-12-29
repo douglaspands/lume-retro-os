@@ -1233,6 +1233,12 @@ impl Run {
     /// playcount, lastplayed and the core of the changed save state slots, in the background.
     fn touch(&mut self, l: &Launch, slots: &[String]) {
         let mut argv = vec![self.index.to_string_lossy().into_owned(), "--touch".into(), l.system.clone(), l.path.clone()];
+        // the card of the game (second-card D4); a lume-index that does not know the option
+        // refuses it, and the entry of the same name on card 1 is not touched
+        if l.card != lume_core::gameid::Card::One {
+            argv.push("--card".into());
+            argv.push(l.card.name().into());
+        }
         if !l.core.is_empty() && !slots.is_empty() {
             argv.push("--core".into());
             argv.push(l.core.clone());

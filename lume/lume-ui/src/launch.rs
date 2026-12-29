@@ -17,6 +17,7 @@
 use std::path::{Path, PathBuf};
 
 use lume_core::catalog::{Catalog, Emulator, Smooth};
+use lume_core::gameid::Card;
 use lume_core::options::Effective;
 use lume_core::runner::{Context, Kind, Quit, Runner};
 
@@ -43,6 +44,9 @@ pub struct Request {
     pub core: String,
     pub path: String,
     pub states: String,
+    /// the card the game, its save and its states are on: whoever sets it gives [`game`] the
+    /// folders of that card too
+    pub card: Card,
     pub argv: Vec<String>,
     /// a game opened as part of a match with another console (lume-link 5.2): the value of
     /// the `link=` line, `MatchInput::launch_value()` (lume-run opens the game alone without it)
@@ -169,7 +173,7 @@ pub fn game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, path:
         argv.splice(1..1, extra);
         states = dirs.states_prefix(&rom).to_string_lossy().into_owned();
     }
-    Request { system: system.into(), runner: runner.clone(), core, path: path.into(), states, argv, link: None }
+    Request { system: system.into(), runner: runner.clone(), core, path: path.into(), states, card: Card::One, argv, link: None }
 }
 
 /// P-150: a libretro core with no content, as a member of the match `link` (the GBA single-pak
@@ -204,7 +208,7 @@ pub fn no_game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, co
         extra.extend(["--set-shader".into(), sh]);
     }
     argv.splice(1..1, extra);
-    Request { system: system.into(), runner: runner.clone(), core: core.into(), path: String::new(), states: String::new(), argv, link: Some(link) }
+    Request { system: system.into(), runner: runner.clone(), core: core.into(), path: String::new(), states: String::new(), card: Card::One, argv, link: Some(link) }
 }
 
 /// The RetroArch menu without a game (Settings > RetroArch, exit code 65).
@@ -215,6 +219,7 @@ pub fn retroarch_menu(runner: &Runner) -> Request {
         core: String::new(),
         path: String::new(),
         states: String::new(),
+        card: Card::One,
         argv: vec![runner.exec[0].clone()],
         link: None,
     }
@@ -248,6 +253,8 @@ impl Request {
             self.path,
             self.states
         );
+        // second-card D4: only for a game that is not on card 1
+        s.push_str(&self.card.line("card"));
         // lume-hud-actions D3: what the runner draws and how it carries out each action
         // (a lume-run that does not know these keys ignores them)
         if let Some(o) = &self.runner.overlay {
@@ -429,7 +436,7 @@ mod tests {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let (runners, _) = lume_core::runner::load(&[repo.join("aports/lume-games/files/usr/share/lume/runners.d")], false);
         let sh = Request { system: "ports".into(), runner: runners["sh"].clone(), core: String::new(),
-                           path: "x.sh".into(), states: String::new(), argv: vec!["/bin/sh".into()], link: None };
+                           path: "x.sh".into(), states: String::new(), card: Card::One, argv: vec!["/bin/sh".into()], link: None };
         assert!(!sh.file(false).contains("action=") && !sh.file(false).contains("overlay="));
         assert!(!sh.file(false).contains("env="));
     }
@@ -460,7 +467,7 @@ mod tests {
         runner.env.insert("ZED".into(), "a=b c".into());
         runner.env.insert("SDL_VIDEODRIVER".into(), "kmsdrm".into());
         let r = Request { system: "ports".into(), runner, core: String::new(),
-                          path: "x.sh".into(), states: String::new(), argv: vec!["/bin/sh".into()], link: None };
+                          path: "x.sh".into(), states: String::new(), card: Card::One, argv: vec!["/bin/sh".into()], link: None };
         let text = r.file(false);
         let env: Vec<&str> = text.lines().filter(|l| l.starts_with("env=")).collect();
         // sorted by name, the value kept whole (an `=` in it included)
@@ -484,6 +491,18 @@ mod tests {
         assert_eq!(m.port(), 55435);
         r.link = Some("member\n10.55.8.214:55435 pads".into());
         assert!(r.write(&std::env::temp_dir(), false).is_err());
+    }
+
+    #[test]
+    fn launch_file_names_the_card_only_when_it_is_not_card_1() {
+        let (d, cat, ra) = setup();
+        let mut r = game(&d, &cat, &ra, "nes", "sub/Jogo Ação = 2.nes", &eff("fceumm", None, None), None);
+        let one = r.file(false);
+        assert!(!one.contains("card="), "{one}");
+        r.card = Card::Two;
+        let two = r.file(false);
+        assert_eq!(two.replace("\ncard=2\n", "\n"), one, "one line more and nothing else");
+        assert!(two.contains("\npath=sub/Jogo Ação = 2.nes\n"));
     }
 
     #[test]

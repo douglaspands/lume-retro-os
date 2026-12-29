@@ -1119,7 +1119,10 @@ impl<S: SystemAdapter> App<S> {
                     let g = self.grid.as_mut().unwrap();
                     g.filter = st.filter.clone();
                     self.apply_filter();
-                    if let Some(r) = self.lib.find(&st.game_system, &st.game_path) {
+                    // the library holds card 1 only: a game of card 2 is not the one of the same
+                    // name here (second-card D4)
+                    let on_card_1 = st.game_card == lume_core::gameid::Card::One;
+                    if let Some(r) = self.lib.find(&st.game_system, &st.game_path).filter(|_| on_card_1) {
                         let g = self.grid.as_mut().unwrap();
                         if let Some(i) = g.items.iter().position(|x| *x == r) {
                             g.focus = i;

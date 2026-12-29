@@ -57,6 +57,7 @@ impl<S: SystemAdapter> App<S> {
             list: format!("sys:{system}"),
             game_system: system.into(),
             game_path: path.into(),
+            game_card: lume_core::gameid::Card::One,
             ..self.current_state()
         };
         self.restore(&st);
