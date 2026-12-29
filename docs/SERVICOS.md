@@ -631,7 +631,7 @@ lembra dele. **O console nunca reinicia por causa do cartão 2.**
 
 **Um trabalho em andamento** (montar, reparar, liberar, instalar): o `lume-sleep` espera 5 s e, se ele não acaba, guarda o
 pedido (`/run/lume/sleep.card2-wait`): a tela diz que o cartão 2 está em uso, o console fica ligado e dorme sozinho quando
-o trabalho termina. Um novo toque curto no botão depois do aviso cancela o pedido (`stay <n>`), e a tela diz que o console não vai mais dormir; o launcher parado, que também pede para dormir, não cancela nada. O desligamento, pelo botão ou por bateria fraca, não espera por ele (o `slot2 stop` desiste em 10 s). Se for o mesmo trabalho 30 min depois (o reparo mais longo, com a cópia dos saves, leva até 28), está preso: o console dorme sem essa proteção, e na volta o cartão conta como trocado (`card-slot2/unprotected`). Sem
+o trabalho termina. Um novo toque curto no botão depois do aviso cancela o pedido (`stay <n>`), e a tela diz "Suspensão cancelada"; o launcher parado, que também pede para dormir, não cancela nada. O desligamento, pelo botão ou por bateria fraca, não espera por ele (o `slot2 stop` desiste em 10 s). Se for o mesmo trabalho 30 min depois (o reparo mais longo, com a cópia dos saves, leva até 28), está preso: o console dorme sem essa proteção, e na volta o cartão conta como trocado (`card-slot2/unprotected`). Sem
 cartão 2, nada disto roda.
 
 ### 9.6 Cartão 2 falso: a chave de teste (second-card D22)
