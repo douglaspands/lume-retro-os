@@ -274,3 +274,11 @@ Nenhuma função passa de 0,2 ms: **um patch pontual não paga** (0004, 0006 e 0
 - O controle mostra que o teste enxerga o problema: ele acusa a reserva de memória do contexto (`slab_alloc` em `lima_transfer_map`), que o 0008 deixa de usar.
 - Os 3 do Mesa são um `assert` que lê um contador sem trava (`bufferobj.h:150`). O pacote é compilado sem `assert` (`b_ndebug=true`).
 - **O que esta prova não alcança:** a GPU de verdade (a simulada não desenha e responde na hora a toda espera), a ordem em que as escritas do processador chegam à memória da GPU no ARM, o RetroArch, o Glide64 e o `lume-menu` por cima. Isso fica para o GA36, onde o mesmo teste confere as cores (`CHECK=1`).
+
+**Ordem das escritas no ARM, conferida no código (2026-12-29).** O programa escreve os vértices em memória sem cache (`map_wc`, `lima_gem.c:257`) e outra thread manda desenhar. As barreiras no caminho:
+
+1. O programa entrega o lote pela fila do Mesa, sob uma trava (`u_queue.c`): soltar e pegar a trava ordena as escritas entre os dois núcleos.
+2. A thread do driver chama o kernel, que entrega a tarefa ao agendador; ele a inicia em outra thread, que pode estar em outro núcleo. Isso já é assim hoje, sem o 0008: o núcleo que liga a GPU já podia ser diferente do que escreveu os vértices.
+3. `lima_gp_task_run` liga a GPU com `writel`, que no ARM executa `dsb st` antes de cada escrita (`io.h:176` e `301`, `barrier.h:66`), depois de `lima_sched_run_job` esvaziar o cache L2 da GPU.
+
+Pela leitura não falta barreira. É análise de código, não prova: no GA36 o `glthread_race` faz, em metade das imagens, 5 desenhos pequenos por célula com a cor certa só no último, e na outra metade manda também texturas pequenas; uma escrita atrasada deixa a cor velha. Com esses casos, o ThreadSanitizer repetido no PC segue com 0 conflitos no lima (57 na GPU simulada, 4 no mesmo `assert`).

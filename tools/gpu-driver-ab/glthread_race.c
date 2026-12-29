@@ -1,5 +1,7 @@
 /* Draw as the N64 core does (interleaved arrays in the memory of the program, one uniform per draw), plus the other
  * paths of Mesa's threaded GL: indices, buffer updates, textures, arrays over 1 MiB, a read of the picture.
+ * Odd pictures are only small draws, five for each cell with the right colour last (a write that reaches the memory
+ * after the GPU reads it leaves an old colour); even ones also send small textures, which make the threads meet.
  * Run on the simulated GPU of Mesa (liblima_noop_drm_shim.so) with ThreadSanitizer, or on the console, where the
  * colours that come back are checked too (CHECK=1: the simulated GPU draws nothing).
  *
@@ -66,14 +68,14 @@ int main(int argc, char **argv) {
   GLint u = glGetUniformLocation(p, "u");
   for (int i = 0; i < 5; i++) glEnableVertexAttribArray(i);
 
-  GLuint tex[2], fbo, vbo;
+  GLuint tex[3], fbo, vbo;
   static unsigned char white[64 * 64 * 4], out[W * H * 4];
   memset(white, 255, sizeof white);
-  glGenTextures(2, tex);
-  for (int i = 0; i < 2; i++) {
+  glGenTextures(3, tex);
+  for (int i = 0; i < 3; i++) {
     glBindTexture(GL_TEXTURE_2D, tex[i]);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, i ? 64 : W, i ? 64 : H, 0, GL_RGBA, GL_UNSIGNED_BYTE, i ? white : NULL);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, i == 2 ? 8 : i ? 64 : W, i == 2 ? 8 : i ? 64 : H, 0, GL_RGBA, GL_UNSIGNED_BYTE, i ? white : NULL);
   }
   glGenFramebuffers(1, &fbo); glBindFramebuffer(GL_FRAMEBUFFER, fbo);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex[0], 0);
@@ -98,6 +100,19 @@ int main(int argc, char **argv) {
       if (i == 100 && f % 16 == 0) {   /* a big array: the last six vertices are the ones to see */
         for (int k = 0; k < many; k += 6) cell(big + k, i, rgb[i]);
         arrays(big); glDrawArrays(GL_TRIANGLES, 0, many); continue;
+      }
+      if (f % 2) for (int k = 1; k < 5; k++) {
+        const unsigned char old[3] = { rgb[i][0] ^ 128, rgb[i][1] ^ 128, rgb[i][2] ^ 128 };
+        cell(v, i, old); arrays(v); glDrawArrays(GL_TRIANGLES, 0, 6);
+      }
+      if (f % 2 == 0 && i % 16 == 3) { /* the colour comes from a small texture sent now */
+        static const unsigned char one[3] = { 255, 255, 255 };
+        unsigned char small[8 * 8 * 4];
+        for (int k = 0; k < 64; k++) { memcpy(small + k * 4, rgb[i], 3); small[k * 4 + 3] = 255; }
+        glBindTexture(GL_TEXTURE_2D, tex[2]);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 8, 8, GL_RGBA, GL_UNSIGNED_BYTE, small);
+        cell(v, i, one); arrays(v); glDrawArrays(GL_TRIANGLES, 0, 6);
+        glBindTexture(GL_TEXTURE_2D, tex[1]); continue;
       }
       cell(v, i, rgb[i]);
       if (i % 24 == 5) {               /* a buffer object, updated in place */
