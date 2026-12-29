@@ -253,3 +253,24 @@ A queda vem de mais coisa na tela: o desenho responde por cerca de 6 dos 8,8 ms 
 - **2, áudio.** O PSP já dá 2,3 ms do tempo dele para essa conta, e a espera cabe ali. Não é a causa da queda: o ganho vale o tempo todo, mas é pequeno.
 - **3, lista inteira.** O tempo da lista entra na conta do relógio do PSP, e o jogo pode ler a imagem ou mudar a memória logo depois. Um erro aparece como travamento raro.
 - **Limites:** uma rodada, um jogo. As amostras têm um pequeno custo próprio.
+
+**Vértices num ajudante: contagem no PC, sem mudar o emulador (2026-12-29).** Os 20% de quadros com mais vértices de cada cena. O tempo do PC foi escalado para o do GA36 pela cena 4 (5,1 ms de vértices e 10,6 ms no resto da lista).
+
+| Cena | Vértices que podem ir sem espera | Pedaços por quadro | Vértices por pedaço (10%, metade, 90%) |
+|---|---|---|---|
+| futebol, cena 4 | 89% | 310 | 16, 47, 227 |
+| futebol, cena 1 | 84% | 177 | 16, 47, 227 |
+| jogo leve | 98% | 127 | 4, 30, 144 |
+| mundo aberto | 59% | 141 | 7, 52, 446 |
+
+- **O que precisa do vértice na hora:** quase só o lote em que "todas as cores são opacas" muda o teste de alfa (11% na cena 4, 40% no mundo aberto). Leitura de volta dentro de uma lista: nenhuma.
+- **Depois do último pedaço** sobra pouco trabalho na lista: metade das listas tem até 32 µs na cena 4. A espera final não some: 1,3 ms por quadro.
+
+| Ganho simulado, cena 4 (meta: 3,1 ms) | Acordar custa 5 µs | 10 µs |
+|---|---|---|
+| ajudante dorme entre os pedaços | 2,8 ms | 2,4 ms |
+| ajudante fica acordado durante a lista | 3,3 ms | 3,3 ms |
+
+- Nas outras cenas, acordado: 1,6 ms no futebol cena 1, 0,9 ms no jogo leve e 1,1 ms no mundo aberto.
+- **O que a simulação não conta:** cache fria no outro núcleo e disputa de memória com a thread do driver. O ganho real tende a ser menor.
+- **Fila de núcleo:** não é a causa da queda. Nos segundos lentos a thread de emulação roda 98 a 99% do tempo.
