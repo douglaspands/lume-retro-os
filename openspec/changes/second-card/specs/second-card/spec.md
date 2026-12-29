@@ -197,4 +197,8 @@ Um cartão 2 em exFAT marcado como não desmontado direito MUST ser verificado e
 
 #### Scenario: Reparo que mexe num save
 - **WHEN** o reparo muda ou remove um arquivo de `saves/` ou `states/`
-- **THEN** a mudança fica registrada no log, e o aviso diz quantos arquivos sumiram ou mudaram e que não há cópia deles
+- **THEN** a mudança fica registrada no log, e o aviso diz quantos arquivos sumiram ou mudaram e onde está a cópia deles, ou que não há cópia
+
+#### Scenario: Cópia antes do reparo
+- **WHEN** a verificação acha erros num cartão 2 e o cartão 1 tem espaço
+- **THEN** os saves e states são copiados para uma pasta de recuperação no cartão 1 antes do reparo, fora das pastas dos jogos dele, e a cópia só é apagada se nenhum deles mudou

@@ -27,9 +27,10 @@ Outras changes ativas no branch, que dividem esses recursos: `saturn-emulator`, 
 | 2.9 | 2.1, 2.4 | — | AG | opus | 3 | 1ª |
 | 2.11 | 2.2 | — | AG | opus | 3 | 1ª |
 | 2.13 | 2.4 | — | PR | — | 3 | 1ª |
+| 2.14 | 2.2 | — | PR | — | 3 | 1ª |
 | 3.1 | 1.1, 2.2, 2.3 | — | AG | opus | 3 | 1ª |
 | 3.2 | 1.1, 2.2, 3.1 | — | AG | sonnet | 4 | 1ª |
-| 6.6 | 2.2 a 2.5, 2.9, 2.11, 2.13, 3.1, 3.2 | — | AG | opus | 5 | 1ª |
+| 6.6 | 2.2 a 2.5, 2.9, 2.11, 2.13, 2.14, 3.1, 3.2 | — | AG | opus | 5 | 1ª |
 | 6.7 | 6.6 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR (coordenadora) | — | 6 | 1ª |
 | 6.8 | 6.7 | R36S | PR | — | 7 | 1ª |
 | 6.2 | 6.8 | GA36, R36S, USUARIO | PR | — | 8 | 1ª |
@@ -63,6 +64,7 @@ quando um deles terminar.
          |        +-> 3.1 -> 3.2 ---------+-> 6.6 (revisao) -> 6.7 (build) -> 6.8 (falso) -> 6.2 (usuario)
          +-> 2.3 ---> 3.1                 |
          +-> 2.4 ---> 2.9, 2.13 ----------+
+1ª: 2.2 -> 2.14 -> 6.6
 2ª: 1.2 -> 4.1 -> 4.2 -> 4.3 --+
     1.3 -> 3.3, 4.3            +-> 6.9 -> 6.1 -> 6.10 -> 6.3, 6.4 -> 6.5
     2.6, 2.7, 2.8, 2.10, 5.1 --+
@@ -106,11 +108,12 @@ Janelas de aparelho:
 - [ ] 2.11 Cartão 2 falso (D22): a chave de teste em `/run` e o `tests/device/card2_fake.py`, que cria, liga, falha e retira o cartão, sempre com `kept_saves`. Verificação: testes no PC de que a chave só aceita `/dev/loopN`, de que com ela nenhum `mmcblk` é usado, e de que sem ela nada muda; a limpeza no fim, também depois de um erro.
 - [ ] 2.12 Ports do PortMaster a partir do cartão 2 (D19): `control.txt`, `port-run`, `pm_launch.txt`, `port-home` e `lume-glibc` pela raiz do jogo. Verificação: o mesmo port nos dois cartões abre cada um da sua pasta, e o outro cartão fica igual byte a byte.
 - [x] 2.13 Dois testes do `lume-run` que falharam com o PC carregado (2026-12-29) e passaram ao repetir: `silent_retroarch_is_stopped_and_force_closed` e `key_and_signal_actions_and_undeclared_ones`. Achar se a corrida é do teste ou do programa, porque é ele que encerra o jogo quando o cartão sai. Verificação: a causa escrita aqui; a correção no programa, se for dele, ou o teste esperando pelo fato e não por um tempo fixo; os dois passam 50 vezes seguidas com o PC carregado. **Causa:** os testes, não o programa. O `SIGSTOP` sai antes do menu, mas o kernel só mostra o processo parado depois que ele roda; e o outro teste encerrava o jogo antes de o `lume-run` ler a última mensagem. Agora esperam pelo fato: 50 rodadas seguidas, carga de 22 a 25.
+- [x] 2.14 Cópia dos saves e states do cartão 2 no cartão 1 antes de um reparo que tem erro a corrigir (pedido da coordenadora, 2026-12-29): em `recovery/`, inteira ou nada, só com espaço, comparada pelo conteúdo antes de qualquer gravação, e apagada só se nada mudou. O cartão 1 não muda: igualar os dois mexe no initramfs e fica como pendência, com o usuário. Verificação: `test_slot2.sh` com save corrompido do mesmo tamanho, arquivo sumido, sem espaço, leitura que falha ou trava, comparação que não termina e cartão sem reparo; a pasta de outra execução nunca apagada. Limite: um cartão que não tem reparo, usado de novo várias vezes, deixa uma cópia por vez.
 
 ## 3. Cartão 2 no launcher
 
 - [ ] 3.1 Lista única: sufixo nos repetidos, visível com o nome cortado, ordem SD1 e SD2, Favoritos, Recentes, busca, opções por jogo e volta ao mesmo jogo (D4, D6). Verificação: testes do `lume-ui`, inclusive o teste de régua contra o protótipo; wiki atualizada.
-- [ ] 3.2 Painel Cartão com o cartão 2 (espaço, motivo da recusa, remoção segura, usar de novo, instalar com o cartão em uso ou não lido) e os avisos de cartão posto, verificado, recusado e retirado, e o do port. Verificação: testes do `lume-ui` por estado, com régua, nos três idiomas; "pode tirar" só com a resposta do serviço; página das Configurações na wiki atualizada. Decisões da coordenadora (2026-12-29): (a) aviso do `slot2-repair`, com quantos arquivos de saves e states sumiram ou mudaram e que não há cópia; (b) o aviso da retirada no meio do jogo diz o motivo e que vale o último save gravado no cartão; (c) "Limpar opções dos jogos" passa a confirmar, com a contagem de cada cartão e "nos dois cartões" quando o 2 está em uso, a ação em cima e o foco em Cancelar; um teste prova que saves e states não mudam; (d) cartão recusado por `write`: dizer que está cheio e quanto liberar; (e) texto para o `card2_not_ready`; (f) os motivos novos do "Instalar no cartão 2" (`game`, `copy`, `pc`, `busy`, `samecid`, `gone`).
+- [ ] 3.2 Painel Cartão com o cartão 2 (espaço, motivo da recusa, remoção segura, usar de novo, instalar com o cartão em uso ou não lido) e os avisos de cartão posto, verificado, recusado e retirado, e o do port. Verificação: testes do `lume-ui` por estado, com régua, nos três idiomas; "pode tirar" só com a resposta do serviço; página das Configurações na wiki atualizada. Decisões da coordenadora (2026-12-29): (a) aviso do `slot2-repair`, com quantos arquivos de saves e states sumiram ou mudaram e a pasta da cópia, ou que não há cópia (2.14); (b) o aviso da retirada no meio do jogo diz o motivo e que vale o último save gravado no cartão; (c) "Limpar opções dos jogos" passa a confirmar, com a contagem de cada cartão e "nos dois cartões" quando o 2 está em uso, a ação em cima e o foco em Cancelar; um teste prova que saves e states não mudam; (d) cartão recusado por `write`: dizer que está cheio e quanto liberar; (e) texto para o `card2_not_ready`; (f) os motivos novos do "Instalar no cartão 2" (`game`, `copy`, `pc`, `busy`, `samecid`, `gone`).
 - [ ] 3.3 "Formatar cartão 2" no painel, com a pergunta e o progresso. Verificação: testes por estado, com régua, nos três idiomas; o foco começa em Cancelar; wiki atualizada.
 
 ## 4. App de arquivos

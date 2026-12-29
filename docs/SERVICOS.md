@@ -443,6 +443,7 @@ continua `1`: são chaves novas, que o leitor antigo ignora, e as antigas não m
   cartão nem muda as travas; quem desmonta é o desligamento (`slot2 stop`).
 - **Índice:** depois de cada `ready` roda `/usr/libexec/lume/index-card2 scan`; antes de cada `umount`, `index-card2 stop`.
   Sem o programa, nada disso roda. Uma varredura que não para não é falha: quem decide é o `umount` (`busy`).
+- **Cópia antes do reparo (`second-card`, 2.14):** se o `fsck.exfat -n` acha erro (não só a marca de sujo), `saves/` e `states/` do cartão 2 vão antes para `/storage/recovery/card2-<identidade>-<data>-<n>/`, inteiros ou nada, com até 2 min e só se sobrarem 256 MiB no cartão 1. Depois do reparo, e antes de qualquer gravação, cada arquivo é comparado com a cópia pelo conteúdo. Nada mudou: a cópia sai. Mudou, ou o cartão não pôde ser reparado: ela fica, e só o usuário a apaga. Sem cópia, a comparação é só por nome e tamanho.
 - **Limites de tempo:** `sync`, `umount`, descarga e leituras têm limite, então a remoção sempre responde (no pior caso em
   cerca de 3 minutos). Um `umount` que desmontou mas não voltou do kernel responde `fail write` e deixa `slot2 ejecting`:
   o cartão ainda não pode sair. Enquanto ele não volta, os outros pedidos respondem `busy`.
@@ -466,7 +467,7 @@ pid 812
 | `slot2-fs` | `exfat` ou `vfat` (FAT32) | há um cartão e o formato dele é um dos dois, também num recusado |
 | `slot2-size` | bytes do cartão inteiro | há um cartão, em qualquer estado |
 | `slot2-id` | `<id> <contador>` do `.lume-card` (9.2) | só com `slot2 ready` |
-| `slot2-repair` | `<sumidos> <mudados>`: arquivos de `saves/` e `states/` que o reparo do exFAT tirou ou mudou de tamanho; `unknown`: não deu para comparar. Não há cópia deles: o reparo é feito no próprio cartão | com `slot2 ready`, se o reparo desta montagem mexeu neles; o launcher avisa. Some quando o serviço recomeça |
+| `slot2-repair` | `<sumidos> <mudados> [<pasta>]`: arquivos de `saves/` e `states/` que o reparo do exFAT tirou ou mudou; `unknown [<pasta>]`: não deu para comparar. A pasta, em `/storage/recovery/`, tem a cópia de antes do reparo; sem ela, não há cópia | com `slot2 ready`, se o reparo desta montagem mexeu neles, e com `slot2 refused` se ficou uma cópia; o launcher avisa. Some quando o serviço recomeça |
 | `eject-card2`, `mount-card2`, `format-card2` | resultado do último pedido com esse nome: `running`, `ok` ou `fail <motivo>` (`format-card2 ok <bytes>`: o cartão formatado) | do pedido até o próximo igual, ou até entrar outro cartão |
 
 O espaço livre **não** está no `state`, porque muda a cada gravação: quem o mostra pergunta ao sistema de arquivos de
