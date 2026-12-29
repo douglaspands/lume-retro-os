@@ -4,6 +4,8 @@
 
 use std::path::PathBuf;
 
+use crate::gameid::Card;
+
 fn env_or(var: &str, default: &str) -> PathBuf {
     std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(default))
 }
@@ -11,6 +13,12 @@ fn env_or(var: &str, default: &str) -> PathBuf {
 /// ROMS partition (`/storage`).
 pub fn storage() -> PathBuf {
     env_or("LUME_STORAGE", "/storage")
+}
+
+/// Where the card of slot 2 is mounted (`/storage2`, openspec second-card D1). The folder may be
+/// there without a card: ask the state of `lume-card` ([`crate::cardreq::read_card2`]) before use.
+pub fn storage2() -> PathBuf {
+    env_or("LUME_STORAGE2", "/storage2")
 }
 
 /// Image data (`/usr/share/lume`): runners.d, themes, fonts, texts.
@@ -258,6 +266,92 @@ pub fn roms() -> PathBuf {
     storage().join("roms")
 }
 
+/// The folders of one card (openspec second-card, D1 and D19): the same names from the root of
+/// either card. On card 2 only what is here is read or written; the rest of its `system/` is
+/// left alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Root {
+    pub card: Card,
+    pub dir: PathBuf,
+}
+
+impl Root {
+    /// The card where it is mounted: [`storage`] or [`storage2`].
+    pub fn of(card: Card) -> Root {
+        let dir = match card {
+            Card::One => storage(),
+            Card::Two => storage2(),
+        };
+        Root::at(card, dir)
+    }
+
+    /// The same card in another folder (a program given its folders, a test tree).
+    pub fn at(card: Card, dir: impl Into<PathBuf>) -> Root {
+        Root { card, dir: dir.into() }
+    }
+
+    pub fn roms(&self) -> PathBuf {
+        self.dir.join("roms")
+    }
+
+    /// A game's file: `system` and `path` of its [`crate::gameid::GameId`].
+    pub fn rom(&self, system: &str, path: &str) -> PathBuf {
+        self.roms().join(system).join(path)
+    }
+
+    pub fn saves(&self) -> PathBuf {
+        self.dir.join("saves")
+    }
+
+    pub fn states(&self) -> PathBuf {
+        self.dir.join("states")
+    }
+
+    pub fn bios(&self) -> PathBuf {
+        self.dir.join("bios")
+    }
+
+    /// The launcher's folder, the root of [`crate::options::Options`] and [`crate::states`].
+    pub fn lume(&self) -> PathBuf {
+        self.dir.join("system/lume")
+    }
+
+    /// The options of each game, `<system>.toml`.
+    pub fn game_options(&self) -> PathBuf {
+        self.lume().join("games")
+    }
+
+    /// The core that wrote each save state, `<system>.toml`.
+    pub fn state_cores(&self) -> PathBuf {
+        self.lume().join("states")
+    }
+
+    /// The index and the thumbnails.
+    pub fn cache(&self) -> PathBuf {
+        self.lume().join("cache")
+    }
+
+    /// The journal of the copy, move or removal in progress (second-card D9).
+    pub fn journal(&self) -> PathBuf {
+        self.lume().join("work-journal")
+    }
+
+    /// RetroArch's core options. The ones of card 1 are used from RAM (`lume-persist`).
+    pub fn retroarch_config(&self) -> PathBuf {
+        self.dir.join("system/retroarch/config")
+    }
+
+    /// RetroArch's button mappings.
+    pub fn retroarch_remaps(&self) -> PathBuf {
+        self.retroarch_config().join("remaps")
+    }
+
+    /// The card's mark ([`crate::cardmark`]), on card 2 only.
+    pub fn mark(&self) -> PathBuf {
+        self.dir.join(crate::cardmark::FILE)
+    }
+}
+
 /// Machine architecture as the catalog names it (`x86_64`, `aarch64`, `armv7`).
 pub fn arch() -> String {
     if let Some(a) = std::env::var_os("LUME_ARCH") {
@@ -273,6 +367,20 @@ pub fn arch() -> String {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn both_cards_have_the_same_folders() {
+        let rel = |r: Root| {
+            let all = [r.roms(), r.rom("snes", "sub/Game X é.sfc"), r.saves(), r.states(), r.bios(), r.lume(), r.game_options(), r.state_cores(), r.cache(), r.journal(), r.retroarch_config(), r.retroarch_remaps(), r.mark()];
+            all.map(|p| p.strip_prefix(&r.dir).unwrap().to_str().unwrap().to_string())
+        };
+        let two = rel(Root::at(Card::Two, "/storage2"));
+        assert_eq!(rel(Root::at(Card::One, "/storage")), two);
+        assert_eq!(two, [
+            "roms", "roms/snes/sub/Game X é.sfc", "saves", "states", "bios", "system/lume", "system/lume/games", "system/lume/states",
+            "system/lume/cache", "system/lume/work-journal", "system/retroarch/config", "system/retroarch/config/remaps", ".lume-card",
+        ]);
+    }
 
     #[test]
     fn every_channel_is_named_once_and_lands_in_its_folder() {

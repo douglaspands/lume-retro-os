@@ -1301,6 +1301,54 @@ Os canais em RAM entre o launcher e os serviços do sistema (as pastas de pedido
 estado de energia, o progresso, o `launch` e o `state` do launcher) estão inventariados em
 [`SERVICOS.md`](SERVICOS.md).
 
+### Pastas de cada cartão (change `second-card`, D1 e D19; caminhos congelados)
+
+O cartão 1 fica em `/storage` (`LUME_STORAGE`) e o cartão 2 em `/storage2` (`LUME_STORAGE2`; uma variável não move o
+outro). A partir da raiz, os caminhos são os mesmos nos dois. No código, `paths::Root::of(Card)` dá os do console e
+`Root::at(Card, pasta)` os de outra árvore; nenhum programa monta estes caminhos à mão.
+
+| `Root` | Caminho a partir da raiz | Conteúdo |
+|---|---|---|
+| `roms()`, `rom(sistema, caminho)` | `roms/` | jogos, capas e `gamelist.xml` |
+| `saves()`, `states()`, `bios()` | `saves/`, `states/`, `bios/` | |
+| `lume()` | `system/lume/` | |
+| `game_options()` | `system/lume/games/` | opções de cada jogo |
+| `state_cores()` | `system/lume/states/` | core que gravou cada state |
+| `cache()` | `system/lume/cache/` | índice e miniaturas |
+| `journal()` | `system/lume/work-journal` | diário da cópia em andamento (D9) |
+| `retroarch_config()`, `retroarch_remaps()` | `system/retroarch/config/`, `system/retroarch/config/remaps/` | opções dos cores e mapeamentos (no cartão 1 o RetroArch usa a cópia em RAM do `lume-persist`) |
+| `mark()` | `.lume-card` | identidade, só no cartão 2 ([`SERVICOS.md`](SERVICOS.md), 9.2) |
+
+Do `system/` do cartão 2, só o que está na tabela é lido ou gravado. O cartão 2 só pode ser usado com `slot2 ready` no
+`state` do `lume-card`: a pasta `/storage2` pode existir sem ele, e gravar ali encheria a RAM.
+
+### Referência de jogo com o cartão (change `second-card`, D4; formato congelado)
+
+Um jogo é o cartão, o sistema e o caminho dentro da pasta do sistema (`lume-core` `gameid.rs`, `GameId` e `Card`).
+Numa linha só:
+
+```text
+snes/Game X (USA).sfc
+2:snes/sub/Game X (USA).sfc
+```
+
+- **Sem o prefixo vale o cartão 1.** `1:` é aceito na leitura e nunca é escrito.
+- **Recusados:** cartão que não é `1` nem `2`; caminho vazio, absoluto, com caractere de controle ou com parte vazia,
+  `.` ou `..`.
+- **Ordem:** sistema, caminho sem diferença de maiúsculas, cartão. O mesmo jogo nos dois fica lado a lado, SD1 antes.
+
+Nos arquivos `chave=valor`, o cartão é um campo próprio, **omitido no cartão 1**: com um cartão só, os arquivos são
+iguais byte a byte aos de antes, e um arquivo antigo continua válido.
+
+| Onde | Campo | Valor desconhecido |
+|---|---|---|
+| `launch` (o `lume-ui` escreve, o `lume-run` lê) | `card=2`, depois de `states=` | a abertura é recusada, com a linha no log |
+| `state` do launcher (volta ao mesmo jogo) | `game_card=2`, depois de `game_path=` | o launcher volta à lista, sem focar um jogo |
+| `lume-index --touch SISTEMA CAMINHO` (o `lume-run` chama) | `--card 2` logo depois do caminho | uso inválido, código 2 e nada gravado (o `lume-index` só passa a aceitar a opção na tarefa 2.3) |
+
+Um valor desconhecido **nunca** vira cartão 1: o jogo de mesmo nome no outro cartão tem outro save. Os Recentes não têm
+arquivo próprio: vêm do `lastplayed` do `gamelist.xml` de cada cartão.
+
 ## Pedidos de manutenção do cartão (interface congelada)
 
 O launcher pede o trabalho ao serviço `lume-card` com uma linha na FIFO `/run/lume/card/cmd` (o contrato da
@@ -1318,6 +1366,9 @@ estado em [`SERVICOS.md`](SERVICOS.md), seção 9.
 Uma linha com outro verbo (ou com argumento) é recusada e registrada. O `check-next-boot` **não é** pedido do
 serviço: o launcher grava o marcador `ROMS/system/card/check-next-boot` direto no cartão, antes do reinício, e o
 initramfs o lê (abaixo).
+
+Os pedidos `eject-card2`, `mount-card2` e `format-card2`, os estados do cartão 2 e os motivos de recusa estão congelados em
+[`SERVICOS.md`](SERVICOS.md), 9.1, e passam a ser atendidos na tarefa 2.2 da `second-card`; hoje o serviço os recusa.
 
 As chaves `trim` e `card2` do `state` têm uma linha, em um destes formatos:
 

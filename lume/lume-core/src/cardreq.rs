@@ -37,12 +37,30 @@
 //! raw partition), which answers in the key `plan` of its state. The plan only depends on the
 //! partition table, which does not change while the console runs: the answer of an earlier
 //! request is as good as a new one, so the launcher does not wait for a fresh one.
+//!
+//! Card 2 in use for games (openspec second-card, D2, D11, D16). Frozen here before the service
+//! serves it (task 2.2): until then these keys are never in the state ([`read_card2`] is None) and
+//! `card-event` refuses the three new verbs with an event, as any verb it does not know.
+//!
+//! ```text
+//! eject-card2 fail game
+//! slot2 ready
+//! slot2-fs exfat
+//! slot2-id 3f9c0a17be52d846 42
+//! slot2-size 63864569856
+//! ```
+//!
+//! `slot2` is what the card is now ([`Slot2`]); the others describe it ([`Card2`]). A request on
+//! card 2 has its result in a key of its own ([`Verb::key`]), a [`Status`] whose failure is a
+//! [`Reason`]: a refused eject leaves `slot2 ready`. `safe` is written only after an unmount that
+//! worked.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::contract::{SendError, Service};
+use crate::cardmark::Mark;
+use crate::contract::{SendError, Service, State};
 use crate::{atomic, paths};
 
 /// The state versions this build reads; the service writes the last one.
@@ -58,10 +76,16 @@ pub enum Verb {
     PlanExpand,
     /// Formats the card of slot 2 and builds Lume on it; the key `card2`.
     BuildCard2,
+    /// Writes what is pending on card 2 and unmounts it.
+    EjectCard2,
+    /// Uses the card in slot 2 again without taking it out: after an eject, a refusal or a failure.
+    MountCard2,
+    /// Formats the card of slot 2 for games only (one exFAT partition) and mounts it.
+    FormatCard2,
 }
 
 impl Verb {
-    pub const ALL: [Verb; 3] = [Verb::Trim, Verb::PlanExpand, Verb::BuildCard2];
+    pub const ALL: [Verb; 6] = [Verb::Trim, Verb::PlanExpand, Verb::BuildCard2, Verb::EjectCard2, Verb::MountCard2, Verb::FormatCard2];
 
     /// The word of the request.
     pub fn name(self) -> &'static str {
@@ -69,6 +93,18 @@ impl Verb {
             Verb::Trim => "trim",
             Verb::PlanExpand => "plan-expand",
             Verb::BuildCard2 => "build-card2",
+            Verb::EjectCard2 => "eject-card2",
+            Verb::MountCard2 => "mount-card2",
+            Verb::FormatCard2 => "format-card2",
+        }
+    }
+
+    /// The key of the state with its result: the verb's own name but for the two older ones.
+    pub fn key(self) -> &'static str {
+        match self {
+            Verb::PlanExpand => KEY_PLAN,
+            Verb::BuildCard2 => KEY_CARD2,
+            v => v.name(),
         }
     }
 
@@ -119,6 +155,241 @@ impl Status {
             // the reason is one line
             Status::Fail(r) => format!("fail {}\n", r.replace(['\n', '\r'], " ").trim()),
         }
+    }
+
+    /// Why a request on card 2 failed.
+    pub fn reason(&self) -> Option<Reason> {
+        match self {
+            Status::Fail(code) => Some(Reason::parse(code)),
+            _ => None,
+        }
+    }
+}
+
+/// Why card 2 is not used, or a request on it failed: one word, the same in `slot2 refused`,
+/// `slot2 failed` and `fail` of `card2`, `eject-card2`, `mount-card2` and `format-card2`. Which
+/// ones each may give is in docs/SERVICOS.md, section 9.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// neither exFAT nor FAT32, or no partition
+    BadFs,
+    /// the check could not repair it
+    Damaged,
+    /// the card only reads (its lock, or a worn card)
+    ReadOnly,
+    /// read errors, or what is read changes
+    Read,
+    /// it is the system card
+    System,
+    /// another card with the factory identifier (CID) of the system card: they cannot be told apart
+    SameCid,
+    /// not an SD card
+    NotSd,
+    /// no card in slot 2
+    NoCard,
+    /// a game of card 2 is running
+    Game,
+    /// files are being copied, moved or removed on it
+    Copy,
+    /// the PC has it open over the cable (MTP)
+    Pc,
+    /// the unmount said in use, or another request on card 2 is running
+    Busy,
+    /// a partition of it is mounted elsewhere
+    Mounted,
+    /// too small for the system
+    Small,
+    /// the running system cannot be the source of an install
+    Source,
+    /// a write failed
+    Write,
+    /// what was written did not read back
+    Verify,
+    /// the card left in the middle
+    Gone,
+    /// anything else, and a word of a newer service
+    Other,
+}
+
+impl Reason {
+    pub const ALL: [Reason; 19] = [
+        Reason::BadFs,
+        Reason::Damaged,
+        Reason::ReadOnly,
+        Reason::Read,
+        Reason::System,
+        Reason::SameCid,
+        Reason::NotSd,
+        Reason::NoCard,
+        Reason::Game,
+        Reason::Copy,
+        Reason::Pc,
+        Reason::Busy,
+        Reason::Mounted,
+        Reason::Small,
+        Reason::Source,
+        Reason::Write,
+        Reason::Verify,
+        Reason::Gone,
+        Reason::Other,
+    ];
+
+    /// The word in the state.
+    pub fn name(self) -> &'static str {
+        match self {
+            Reason::BadFs => "badfs",
+            Reason::Damaged => "damaged",
+            Reason::ReadOnly => "readonly",
+            Reason::Read => "read",
+            Reason::System => "system",
+            Reason::SameCid => "samecid",
+            Reason::NotSd => "notsd",
+            Reason::NoCard => "nocard",
+            Reason::Game => "game",
+            Reason::Copy => "copy",
+            Reason::Pc => "pc",
+            Reason::Busy => "busy",
+            Reason::Mounted => "mounted",
+            Reason::Small => "small",
+            Reason::Source => "source",
+            Reason::Write => "write",
+            Reason::Verify => "verify",
+            Reason::Gone => "gone",
+            Reason::Other => "other",
+        }
+    }
+
+    /// A word this build does not know is [`Reason::Other`]: still a refusal.
+    pub fn parse(word: &str) -> Reason {
+        Reason::ALL.into_iter().find(|r| r.name() == word).unwrap_or(Reason::Other)
+    }
+}
+
+/// What the card in slot 2 is now, the key `slot2`. Only [`Slot2::Ready`] has it mounted for use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slot2 {
+    /// `absent`: no card (one taken out after `safe` too)
+    Absent,
+    /// `mounting`
+    Mounting,
+    /// `checking`: a dirty exFAT being repaired, before the mount
+    Checking,
+    /// `ready`: mounted in `/storage2`, in use
+    Ready,
+    /// `refused <reason>`: a card that cannot be used as it is; nothing was written to it
+    Refused(Reason),
+    /// `ejecting`: being released, not to be taken out yet
+    Ejecting,
+    /// `safe`: unmounted, may be taken out. Stays until the card leaves or a request uses it
+    Safe,
+    /// `gone`: it left while in use. Stays until another card comes in
+    Gone,
+    /// `formatting <step> <total>`
+    Formatting(u32, u32),
+    /// `installing`: `build-card2` is running (its steps are in the task `card2`)
+    Installing,
+    /// `failed <reason>`: a format or an install stopped in the middle, the card holds nothing
+    Failed(Reason),
+}
+
+impl Slot2 {
+    /// Reads the value of the key; None for a word this build does not know, or out of the format.
+    pub fn parse(value: &str) -> Option<Slot2> {
+        let mut f = value.split(' ');
+        let word = f.next()?;
+        let (a, b) = (f.next(), f.next());
+        if f.next().is_some() {
+            return None;
+        }
+        Some(match (word, a, b) {
+            ("absent", None, None) => Slot2::Absent,
+            ("mounting", None, None) => Slot2::Mounting,
+            ("checking", None, None) => Slot2::Checking,
+            ("ready", None, None) => Slot2::Ready,
+            ("refused", Some(r), None) => Slot2::Refused(Reason::parse(r)),
+            ("ejecting", None, None) => Slot2::Ejecting,
+            ("safe", None, None) => Slot2::Safe,
+            ("gone", None, None) => Slot2::Gone,
+            ("formatting", Some(n), Some(of)) => {
+                let (n, of) = (n.parse().ok()?, of.parse().ok()?);
+                if n == 0 || n > of {
+                    return None;
+                }
+                Slot2::Formatting(n, of)
+            }
+            ("installing", None, None) => Slot2::Installing,
+            ("failed", Some(r), None) => Slot2::Failed(Reason::parse(r)),
+            _ => return None,
+        })
+    }
+
+    /// The value of the key.
+    pub fn render(self) -> String {
+        match self {
+            Slot2::Absent => "absent".into(),
+            Slot2::Mounting => "mounting".into(),
+            Slot2::Checking => "checking".into(),
+            Slot2::Ready => "ready".into(),
+            Slot2::Refused(r) => format!("refused {}", r.name()),
+            Slot2::Ejecting => "ejecting".into(),
+            Slot2::Safe => "safe".into(),
+            Slot2::Gone => "gone".into(),
+            Slot2::Formatting(n, of) => format!("formatting {n} {of}"),
+            Slot2::Installing => "installing".into(),
+            Slot2::Failed(r) => format!("failed {}", r.name()),
+        }
+    }
+}
+
+/// The file system of card 2, the key `slot2-fs`: the kernel's name of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fs {
+    Exfat,
+    /// FAT32: no file of 4 GB or more
+    Vfat,
+}
+
+impl Fs {
+    pub fn parse(value: &str) -> Option<Fs> {
+        match value {
+            "exfat" => Some(Fs::Exfat),
+            "vfat" => Some(Fs::Vfat),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Fs::Exfat => "exfat",
+            Fs::Vfat => "vfat",
+        }
+    }
+}
+
+/// Card 2 in one read of the state. The free space is not here (it changes at every write): who
+/// shows it asks the file system of [`paths::storage2`] while the card is ready.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Card2 {
+    pub slot: Slot2,
+    /// `slot2-fs`, when known
+    pub fs: Option<Fs>,
+    /// `slot2-size`: the bytes of the whole card, while there is one
+    pub size: Option<u64>,
+    /// `slot2-id <id> <count>`: which card and which mount, only when ready
+    pub mark: Option<Mark>,
+}
+
+impl Card2 {
+    /// From a state read by the contract's reader; None without the key `slot2` (the slot was not
+    /// looked at yet, or a service from before the second card) or with one out of the format.
+    pub fn of(state: &State) -> Option<Card2> {
+        let slot = Slot2::parse(state.get(KEY_SLOT2)?)?;
+        Some(Card2 {
+            slot,
+            fs: state.get(KEY_SLOT2_FS).and_then(Fs::parse),
+            size: state.get(KEY_SLOT2_SIZE).and_then(|b| b.parse().ok()).filter(|b| *b > 0),
+            mark: state.get(KEY_SLOT2_ID).filter(|_| slot == Slot2::Ready).and_then(Mark::parse_pair),
+        })
     }
 }
 
@@ -175,6 +446,12 @@ pub const LAST_EXPAND_RESULT: &str = "last-expand-result";
 pub const KEY_TRIM: &str = "trim";
 pub const KEY_PLAN: &str = "plan";
 pub const KEY_CARD2: &str = "card2";
+/// The keys of the card in slot 2 ([`Card2`]). The service sets the other three before `slot2
+/// ready`, and leaves `ready` before it takes them away: another writer may publish in between.
+pub const KEY_SLOT2: &str = "slot2";
+pub const KEY_SLOT2_FS: &str = "slot2-fs";
+pub const KEY_SLOT2_ID: &str = "slot2-id";
+pub const KEY_SLOT2_SIZE: &str = "slot2-size";
 
 /// Sends `verb` to the service in the folder `dir`, without waiting. Errors, as the contract
 /// says them: no service is `NotFound`, a full FIFO `WouldBlock`.
@@ -221,6 +498,18 @@ pub fn ask_card2(dir: &Path) -> io::Result<()> {
 /// `ok <bytes>`, `fail <code>`); None without one or with a broken one.
 pub fn read_card2_status(dir: &Path) -> Option<Status> {
     Status::parse(&read_key(dir, KEY_CARD2)?)
+}
+
+/// The card in slot 2 in the state of the service in `dir`; None when it does not say
+/// ([`Card2::of`]) or does not run: card 2 is not to be used then.
+pub fn read_card2(dir: &Path) -> Option<Card2> {
+    Card2::of(&service_in(dir).reader("lume").read().ok()?)
+}
+
+/// The result of the last request `verb` (not `plan-expand`, see [`read_plan`]) in the state of
+/// the service in `dir`.
+pub fn read_status(dir: &Path, verb: Verb) -> Option<Status> {
+    Status::parse(&read_key(dir, verb.key())?)
 }
 
 /// The status of this boot's last trim in the state of the service in `dir`.
@@ -357,6 +646,8 @@ mod tests {
         assert_eq!(Verb::parse("trim"), Some(Verb::Trim));
         assert_eq!(Verb::parse("plan-expand"), Some(Verb::PlanExpand));
         assert_eq!(Verb::parse("build-card2"), Some(Verb::BuildCard2));
+        assert_eq!(Verb::ALL.map(Verb::name), ["trim", "plan-expand", "build-card2", "eject-card2", "mount-card2", "format-card2"]);
+        assert_eq!(Verb::ALL.map(Verb::key), ["trim", "plan", "card2", "eject-card2", "mount-card2", "format-card2"]);
         // the check at the next boot is a marker on the card, no request of the service
         assert_eq!(Verb::parse("check-next-boot"), None);
         assert_eq!(Verb::parse("status"), None);
@@ -436,6 +727,85 @@ mod tests {
         }
     }
 
+    /// Card 2 as the service will write it (second-card 2.2), the older keys beside it.
+    const SAMPLE_CARD2: &str = "version 1\ncard2 ok 63887458304\neject-card2 fail game\nplan part 3758096384\nslot2 ready\nslot2-fs exfat\nslot2-id 3f9c0a17be52d846 42\nslot2-size 63864569856\ntrim ok 1288490188\npid 1\n";
+
+    #[test]
+    fn card_2_in_the_state() {
+        let d = crate::testdir::TestDir::create("lume-cardreq-slot2");
+        assert_eq!(read_card2(&d), None, "no service");
+        // the shell's own writer (state.sh) makes the sample from the parts
+        let script = r#". "$1"
+while read -r k v; do state_part "$2/parts" "$k" "$v"; done
+state_publish "$2/state" 1 "$2/parts" 1"#;
+        let parts: String = SAMPLE_CARD2.lines().filter(|l| !l.starts_with("version") && !l.starts_with("pid")).rev().map(|l| format!("{l}\n")).collect();
+        fs::write(d.join("in"), parts).unwrap();
+        let lib = crate::testdir::repo().join("aports/lume-core/files/usr/libexec/lume/state.sh");
+        let ok = std::process::Command::new("sh").args(["-c", script, "sh"]).arg(lib).arg(d.path()).env("LC_ALL", "C").stdin(fs::File::open(d.join("in")).unwrap()).status().unwrap();
+        assert!(ok.success());
+        assert_eq!(fs::read_to_string(d.join("state")).unwrap(), SAMPLE_CARD2);
+
+        let c = read_card2(&d).unwrap();
+        assert_eq!(c, Card2 { slot: Slot2::Ready, fs: Some(Fs::Exfat), size: Some(63864569856), mark: Mark::new("3f9c0a17be52d846", 42) });
+        assert_eq!(read_status(&d, Verb::EjectCard2).unwrap().reason(), Some(Reason::Game));
+        assert_eq!((read_status(&d, Verb::FormatCard2), read_status(&d, Verb::MountCard2)), (None, None));
+        // the readers of today see what they saw
+        assert_eq!(read_plan(&d), Some(Growth::Part(3758096384)));
+        assert_eq!(read_card2_status(&d), Some(Status::Ok(Some(63887458304))));
+        assert_eq!(read_trim_status(&d), Some(Status::Ok(Some(1288490188))));
+        assert_eq!(read_status(&d, Verb::BuildCard2), read_card2_status(&d));
+
+        // a service from before the second card says nothing of the slot
+        fs::write(d.join("state"), SAMPLE).unwrap();
+        assert_eq!(read_card2(&d), None);
+        // the id counts only while the card is ready; a bad detail does not hide the state
+        fs::write(d.join("state"), "version 1\nslot2 safe\nslot2-fs ntfs\nslot2-id 3f9c0a17be52d846 42\nslot2-size x\npid 1\n").unwrap();
+        assert_eq!(read_card2(&d), Some(Card2 { slot: Slot2::Safe, fs: None, size: None, mark: None }));
+        // a service that died with the card in use: not to be used
+        fs::write(d.join("state"), "version 1\nslot2 ready\npid 4194304\n").unwrap();
+        assert_eq!(read_card2(&d), None);
+    }
+
+    #[test]
+    fn the_words_of_slot_2_round_trip() {
+        let mut all = vec![
+            (Slot2::Absent, "absent".to_string()),
+            (Slot2::Mounting, "mounting".into()),
+            (Slot2::Checking, "checking".into()),
+            (Slot2::Ready, "ready".into()),
+            (Slot2::Ejecting, "ejecting".into()),
+            (Slot2::Safe, "safe".into()),
+            (Slot2::Gone, "gone".into()),
+            (Slot2::Formatting(2, 3), "formatting 2 3".into()),
+            (Slot2::Installing, "installing".into()),
+        ];
+        for r in Reason::ALL {
+            assert_eq!(Reason::parse(r.name()), r);
+            assert_eq!(Status::Fail(r.name().into()).reason(), Some(r));
+            all.push((Slot2::Refused(r), format!("refused {}", r.name())));
+            all.push((Slot2::Failed(r), format!("failed {}", r.name())));
+        }
+        for (s, text) in all {
+            assert_eq!(s.render(), text);
+            assert_eq!(Slot2::parse(&text), Some(s));
+            assert!(crate::contract::is_value(&text));
+        }
+        for fs in [Fs::Exfat, Fs::Vfat] {
+            assert_eq!(Fs::parse(fs.name()), Some(fs));
+        }
+        // the codes `card2` gives today keep their names
+        for code in ["nocard", "notsd", "system", "mounted", "small", "source", "write", "verify", "other"] {
+            assert_eq!(Reason::parse(code).name(), code);
+        }
+        // a reason of a newer service is still a refusal; the same factory id is its own reason
+        assert_eq!(Slot2::parse("refused later"), Some(Slot2::Refused(Reason::Other)));
+        assert_eq!(Slot2::parse("refused samecid"), Some(Slot2::Refused(Reason::SameCid)));
+        assert_eq!((Status::Running.reason(), Status::Ok(None).reason()), (None, None));
+        for bad in ["", "Ready", "ready now", "refused", "failed", "safe 1", "formatting", "formatting 1", "formatting 0 3", "formatting 4 3", "formatting a b", "formatting 1 3 5", "later"] {
+            assert_eq!(Slot2::parse(bad), None, "{bad:?}");
+        }
+    }
+
     #[test]
     fn requests_are_lines_of_the_fifo() {
         use std::io::Read;
@@ -511,6 +881,14 @@ mod tests {
         let d = crate::testdir::TestDir::create("lume-cardreq");
         std::env::set_var("LUME_RUN", d.join("run"));
         std::env::set_var("LUME_STORAGE", d.join("storage"));
+
+        // each card's root follows its own variable; the helpers without a card are card 1's
+        use crate::gameid::Card;
+        let (one, two) = (paths::Root::of(Card::One), paths::Root::of(Card::Two));
+        assert_eq!((one.dir.clone(), one.roms(), one.lume()), (d.join("storage"), paths::roms(), paths::card()));
+        assert_eq!(two.dir, Path::new("/storage2"), "LUME_STORAGE does not move card 2");
+        std::env::set_var("LUME_STORAGE2", d.join("card2"));
+        assert_eq!(paths::Root::of(Card::Two).saves(), d.join("card2/saves"));
 
         // nothing exists: never, no status, no request
         assert_eq!(last_trim(), None);
