@@ -518,7 +518,7 @@ Um jogo que só o FBNeo conhece abria no core padrão do arcade e não rodava, a
 
 - [x] 29.1 Sem escolha do jogador, um jogo que não está na lista do core padrão abre no primeiro core do catálogo que o tem. Tabela `arcade-cores.tsv`, feita das listas dos cores fixados, junto com a dos títulos. Verificação: testes do módulo, do launcher (abertura, menu, escolha do jogador na frente, nada gravado no cartão) e da tabela.
   - *(2026-12-29: 13.633 nomes na tabela; na pasta `arcade`, 7.721 não estão na lista do core padrão ou estão nela como não funcionais. Contar só os cores em que o jogo funciona mudou o core de 102 deles, e de nenhum na CPS-3. No conjunto de teste, 1 dos 8 jogos da pasta `arcade` muda de core, e nenhum dos 30 de CPS-1, CPS-2 e Neo Geo. O jogo da P-115 está na lista do padrão e não muda.)*
-- [ ] 29.2 Prova nos dois consoles: quantos jogos da pasta mudam de core, só por contagem; uma amostra deles abre; o jogo com core escolhido pelo usuário continua nele; o tempo de boot e o da indexação não mudam.
+- [ ] 29.2 Prova nos dois consoles: quantos jogos da pasta mudam de core, só por contagem; uma amostra deles abre, comparada com o core padrão de antes (um que abria nele e deixa de abrir mostra que a marca da lista está errada, e vai para a coordenadora); o jogo com core escolhido pelo usuário continua nele; o tempo de boot e o da indexação não mudam.
 
 ## 4. Build e provas nos consoles
 
