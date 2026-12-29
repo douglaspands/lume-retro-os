@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kept_saves import KEPT, stamp  # noqa: E402
 from msx_check import HOSTS, Check, speed_ok  # noqa: E402
 
 SYSTEM = "tamagotchi"
@@ -31,8 +32,10 @@ class Speed(Check):
                 f"cp -a /storage/$d/{SYSTEM} {ASIDE}/$d ; done ; sync")
 
     def back(self) -> None:
-        self.sh(f"for d in saves states ; do [ ! -d {ASIDE}/$d ] || {{ rm -rf /storage/$d/{SYSTEM} && "
-                f"cp -a {ASIDE}/$d /storage/$d/{SYSTEM} ; }} ; done ; rm -rf {ASIDE} ; sync")
+        when = stamp()
+        self.sh(f"for d in saves states ; do [ ! -d {ASIDE}/$d ] || {{ mkdir -p {KEPT}/{when}/$d && "
+                f"{{ [ ! -d /storage/$d/{SYSTEM} ] || mv /storage/$d/{SYSTEM} {KEPT}/{when}/$d/ ; }} && "
+                f"mv {ASIDE}/$d /storage/$d/{SYSTEM} ; }} ; done ; rmdir {ASIDE} ; sync")
 
     def one(self, position: int) -> None:
         self.log.mark_log()

@@ -126,8 +126,7 @@ class WswanCheck(Check):
         if self.running():
             self.close()
         self.lists_back()
-        for f in sorted(self.written(SYSTEM) - self.before[SYSTEM]):
-            self.sh("rm -f '" + f.replace("'", "'\\''") + "'")
+        self.keep_new()
         self.sh("lume-index ; sync")
 
 

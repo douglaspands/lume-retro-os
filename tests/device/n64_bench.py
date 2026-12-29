@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kept_saves import KEPT, stamp  # noqa: E402
 from msx_check import HOSTS, Check  # noqa: E402
 
 SYSTEM = "n64"
@@ -76,8 +77,10 @@ class Bench(Check):
                 f"cp -a /storage/$d/{SYSTEM} {ASIDE}/$d ; done ; sync")
 
     def back(self) -> None:
-        self.sh(f"for d in saves states ; do [ ! -d {ASIDE}/$d ] || {{ rm -rf /storage/$d/{SYSTEM} && "
-                f"cp -a {ASIDE}/$d /storage/$d/{SYSTEM} ; }} ; done ; rm -rf {ASIDE} ; sync")
+        when = stamp()
+        self.sh(f"for d in saves states ; do [ ! -d {ASIDE}/$d ] || {{ mkdir -p {KEPT}/{when}/$d && "
+                f"{{ [ ! -d /storage/$d/{SYSTEM} ] || mv /storage/$d/{SYSTEM} {KEPT}/{when}/$d/ ; }} && "
+                f"mv {ASIDE}/$d /storage/$d/{SYSTEM} ; }} ; done ; rmdir {ASIDE} ; sync")
 
     def state_path(self, position: int) -> str:
         """The state of slot 0 of a game (the folder is put back by back())."""

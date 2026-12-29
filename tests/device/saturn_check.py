@@ -14,7 +14,6 @@ first and come back in the end, also after a failure.
 from __future__ import annotations
 
 import argparse
-import shlex
 import sys
 import tempfile
 import time
@@ -137,8 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         if c.running():
             c.close()
         c.sh(back_command(SYSTEM))
-        for f in sorted(c.written(SYSTEM) - c.before[SYSTEM]):      # there was no folder to put back
-            c.sh(f"rm -f {shlex.quote(f)}")
+        c.keep_new()               # there was no folder to put back
         c.lists_back()
         c.sh("lume-index ; sync")
     c.result("the saves are back", c.written(SYSTEM) == c.before[SYSTEM])

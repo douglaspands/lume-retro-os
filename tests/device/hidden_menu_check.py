@@ -13,7 +13,6 @@ first and come back in the end, also after a failure.
 from __future__ import annotations
 
 import argparse
-import shlex
 import tempfile
 import time
 from pathlib import Path
@@ -91,8 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         if c.running():
             c.close()
         c.sh(back_command(args.system))
-        for f in sorted(c.written(args.system) - c.before[args.system]):
-            c.sh(f"rm -f {shlex.quote(f)}")
+        c.keep_new()
         c.lists_back()
         c.sh("lume-index ; sync")
     c.result("the saves are back", c.written(args.system) == c.before[args.system])
