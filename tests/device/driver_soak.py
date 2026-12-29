@@ -10,7 +10,10 @@ closed while it still loads. At the end: what the kernel said meanwhile.
         --minutes 30 --env mesa_glthread=true
 
 --env says which variable the emulator must have: the image sets it, this only looks.
-Saves and states go to a folder in RAM: the user's files are not read, written or moved. Games are
+Saves and states go to an empty folder in RAM (the emulator is told to use it; nothing is copied there and
+nothing is mounted over the user's folders): the user's files are not read, written or moved. What sends the
+emulator there is a mount over its program. It goes away in every end of the script, and a guard on the console
+takes it away by itself when the script stays silent for GUARD_S (the PC died): no later game saves to RAM. Games are
 positions in the launcher's list: no name is printed. Pictures of --shots may show a game: they stay
 under cache/. --recover of driver_ab.py puts back what a run cut short left.
 """
@@ -18,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -29,6 +33,22 @@ REPO = Path(__file__).resolve().parents[2]
 SHOWN = "lume-menu: shown in"
 FRAMES = "printf GET_STATUS | nc -u -w1 127.0.0.1 55355 | sed -n 's/.*frames=\\([0-9]*\\).*/\\1/p' | head -n 1"
 HOT = 80.0
+GUARD_S = 180
+ALIVE = f"{WORK}/alive"
+
+
+def guard_script(silent: int = GUARD_S, step: int = 10) -> str:
+    """Runs on the console. Without the file the run ended well and there is nothing to do."""
+    return ("#!/bin/sh\n"
+            f"while [ -e {ALIVE} ] ; do\n"
+            f"\tif [ $(( $(date +%s) - $(stat -c %Y {ALIVE}) )) -ge {silent} ] ; then\n"
+            f"\t\twhile grep -q ' {RETROARCH} ' /proc/mounts ; do umount -l {RETROARCH} || exit 1 ; done\n"
+            f"\t\techo 'driver_soak: silent, unmounted' > /dev/kmsg\n\t\texit 0\n\tfi\n"
+            f"\tsleep {step}\ndone\n")
+
+
+def stop(signum, _frame) -> None:
+    raise SystemExit(f"stopped by signal {signum}")
 
 
 def speed(first: tuple[float, int], last: tuple[float, int]) -> float:
@@ -44,7 +64,7 @@ def growth(values: list[float]) -> float:
 class Soak(DriverBench):
     def frame(self) -> tuple[float, int]:
         for _ in range(5):
-            text = self.sh(f"cut -d' ' -f1 /proc/uptime ; {FRAMES} || true").split()
+            text = self.sh(f"touch {ALIVE} ; cut -d' ' -f1 /proc/uptime ; {FRAMES} || true").split()
             if len(text) == 2:
                 return float(text[0]), int(text[1])
         raise RuntimeError("the emulator does not answer")
@@ -141,12 +161,16 @@ def main(argv: list[str] | None = None) -> int:
     c.lib = ""          # nothing over the driver: the one of the image
     games = [int(g) for g in args.games.split(",")]
     said = len(c.sh("dmesg").splitlines())
+    for s in (signal.SIGTERM, signal.SIGHUP):       # these end in the finally below too
+        signal.signal(s, stop)
     try:
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states {WORK}/bin-image ; chmod 777 {WORK} {WORK}/saves {WORK}/states ; "
              f"cp {RETROARCH} {WORK}/bin-image/retroarch")
         keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states"}
         c.send(start_script("image", keys, False).encode(), f"{WORK}/start-image", "755")
+        c.send(guard_script().encode(), f"{WORK}/guard", "755")
         c.umount()
+        c.sh(f"touch {ALIVE} ; setsid {WORK}/guard < /dev/null > /dev/null 2>&1 &")
         c.mount(f"{WORK}/start-image", RETROARCH)
         began = time.monotonic()
         each = args.minutes * 60 / len(games)
@@ -171,6 +195,8 @@ def main(argv: list[str] | None = None) -> int:
     new = [x for x in c.sh("dmesg").splitlines()[said:]
            if re.search(r"lima|gpu|mmu|oops|segfault|fault|hung|panic|oom|out of memory|warning", x, re.I)]
     c.result("the kernel said nothing about the GPU or a fault", not new, " | ".join(new[:5]))
+    left = c.sh(f"grep -E ' ({RETROARCH}|/storage/saves[^ ]*|/storage/states[^ ]*) ' /proc/mounts || true ; ls -d {WORK} 2>/dev/null || true").strip()
+    c.result("nothing stays mounted and the folder in RAM is gone", not left, left)
     gone = c.before[args.system] - c.written(args.system)
     c.result("every save of the start is on the card", not gone, str(len(gone)))
     print(f"{args.console}: {c.passed} passed, {c.failed} failed")

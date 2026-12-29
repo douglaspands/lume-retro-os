@@ -1,6 +1,9 @@
 """tests/device/driver_soak.py: the arithmetic of its readings and the refusals before it touches a console."""
 import importlib.util
+import os
+import subprocess
 import sys
+import time
 
 import pytest
 
@@ -44,3 +47,24 @@ def test_an_open_game_or_a_run_cut_short_stops_it_before_it_writes(soak, monkeyp
     for Fake.open, why in ((True, "a game is open"), (False, "another run left files")):
         with pytest.raises(SystemExit, match=why):
             soak.main(["--console", "ga36"])
+
+
+@pytest.mark.parametrize("silent", [True, False])
+def test_the_guard_unmounts_only_after_a_silent_run(soak, tmp_path, silent):
+    alive, mounts, done = tmp_path / "alive", tmp_path / "mounts", tmp_path / "done"
+    alive.touch()
+    mounts.write_text(f"x {soak.RETROARCH} y\n")
+    fake = tmp_path / "umount"
+    fake.write_text(f"#!/bin/sh\necho \"$@\" >> {done}\n: > {mounts}\n")
+    fake.chmod(0o755)
+    script = soak.guard_script(silent=60, step=1).replace(soak.ALIVE, str(alive)).replace("/proc/mounts", str(mounts)).replace(
+        "/dev/kmsg", "/dev/null")
+    if silent:
+        os.utime(alive, (time.time() - 100,) * 2)
+    p = subprocess.Popen(["sh", "-c", script], env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
+    time.sleep(1.5)
+    if not silent:
+        assert p.poll() is None      # the run speaks: the guard waits
+        alive.unlink()               # and ends when the run does, without touching a mount
+    assert p.wait(5) == 0
+    assert done.exists() == silent
