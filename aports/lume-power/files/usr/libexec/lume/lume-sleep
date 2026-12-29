@@ -17,6 +17,7 @@
 #   2. sound: nothing to do (D9, 7.3: the paused game already closed the PCM, and the kernel
 #      powers the DAPM down on suspend)
 #   3. clock: `lume-clock save` when the image has it (device-fixes 9.1, D15)
+#   3b. card 2, only with one in use (second-card D12, below): read-only, with its fingerprint
 #   4. sync, after `persist flush` when the image has it
 #   4b. the card (game-experience-tuning D11, task 9.3): the suspension mark
 #      ROMS/logs/.suspended-<console> with the boot number, ROMS remounted read-only (no
@@ -49,7 +50,7 @@
 # even if ROMS stayed writable) and the console restarts at once with `reboot -n -f` (no sync,
 # no shutdown runlevel: nothing is written with the stale allocation table); the mark makes the
 # next boot log `sleep FAIL card changed during suspend` (logs.sh, suspend_marks). The same
-# line: ROMS writable again and the mark removed, then the rest
+# line: ROMS writable again and the mark removed, then card 2 (which never restarts the console), then the rest
 # (or after a refusal of the kernel: `sleep FAIL suspend <mode>: <reason>`, with the same
 # steps undone, so the screen is on again), backwards: the wakeup sources enabled again, the
 # gadget bound again in the background ~1 s later, governor `resume`, Wi-Fi on, backlight level back; then status `resuming`, phase
@@ -76,8 +77,8 @@
 # SL_STEP, SL_GUARD (centiseconds), SL_USB_DELAY, SL_POWEROFF, SL_POWEROFF_WAIT,
 # SL_SESSION_PID, SL_CLOCK, SL_NMCLI, SL_SYNC, SL_TIMEOUT, SL_POWER_FIFO, SL_UPTIME, SL_SELF,
 # SL_TRACE (one line per step and per sysfs write), SL_PERSIST, SL_MOUNT, SL_CARDID,
-# SL_REBOOT, SL_SYSRQ, SL_RO_TRIES, SL_CARD_TRIES, SL_TEST_WAKE, SL_RTC_DIR, SL_PID, BOARD_FILE,
-# LOGS_RAM, LOGS_DIR, LOGS_MOUNT, MOUNTS_FILE.
+# SL_REBOOT, SL_SYSRQ, SL_RO_TRIES, SL_CARD_TRIES, SL_TEST_WAKE, SL_RTC_DIR, SL_PID, SL_SLOT2,
+# SL_STORAGE2, SL_CARD2_TRIES, SL_CARD2_JOB, BOARD_FILE, LOGS_RAM, LOGS_DIR, LOGS_MOUNT, MOUNTS_FILE.
 
 SL_LIBDIR=${SL_LIBDIR:-/usr/libexec/lume}
 # lib.sh creates /run/lume when sourced (silenced for the tests, which have no /run access)
@@ -117,6 +118,14 @@ SL_SYSRQ=${SL_SYSRQ:-/proc/sysrq-trigger}
 # an unreadable card at the wake read 5 times 0.1 s apart before it counts as changed
 SL_RO_TRIES=${SL_RO_TRIES:-5}
 SL_CARD_TRIES=${SL_CARD_TRIES:-5}
+# card 2: its worker, whose lock is held here around the suspension. A job on it is waited for 5 s
+# (tries of 0.1 s), and stands in the way of a suspension for 15 min at most (centiseconds)
+SL_SLOT2=${SL_SLOT2:-$SL_LIBDIR/slot2}
+SL_STORAGE2=${SL_STORAGE2:-/storage2}
+SL_SLOT2_WORK=$SL_RUN/card-slot2
+SL_CARD2_TRIES=${SL_CARD2_TRIES:-50}
+SL_CARD2_JOB=${SL_CARD2_JOB:-90000}
+SL_CARD2_BUSY=$SL_RUN/sleep.card2-busy
 SL_UDC_FILE=$SL_SYS/kernel/config/usb_gadget/lume/UDC
 SL_TEST_WAKE=${SL_TEST_WAKE:-$SL_RUN/sleep.test-wake}
 SL_RTC_DIR=${SL_RTC_DIR:-$SL_SYS/class/rtc/rtc0}
@@ -419,6 +428,83 @@ sl_card_up() {
 	[ -z "$SL_MARK" ] || rm -f "$SL_MARK"
 }
 
+# --- 3b. card 2 (second-card D12) ------------------------------------------------------------
+# What is done to the card is in slot2 (`sleep` and `wake`), each step with a limit. Here: the lock of
+# its jobs, on fd 9, from before the clients are asked to the end of `wake`. Without a card 2 nothing
+# of this runs, not even a process.
+
+# sl_card2_there: card 2 is mounted or `safe`, or a job works on it (the shell's own reads)
+sl_card2_there() {
+	local dev mnt rest slot=
+	{ read -r slot <"$SL_RUN/card-work/slot2"; } 2>/dev/null
+	case $slot in
+	safe | mounting | checking | ejecting | installing | formatting*) return 0 ;;
+	esac
+	{
+		while read -r dev mnt rest; do
+			[ "$mnt" != "$SL_STORAGE2" ] || return 0
+		done <"${MOUNTS_FILE:-/proc/mounts}"
+	} 2>/dev/null
+	return 1
+}
+
+# sl_card2_take: the lock, in SL_C2. 1: a job still runs after SL_CARD2_TRIES
+sl_card2_take() {
+	local n=0
+	SL_C2= SL_C2_HUNG=
+	sl_card2_there && [ -x "$SL_SLOT2" ] && { : >>"$SL_SLOT2_WORK/lock"; } 2>/dev/null || return 0
+	exec 9>>"$SL_SLOT2_WORK/lock"
+	while ! flock -xn 9; do
+		n=$((n + 1))
+		if [ "$n" -ge "$SL_CARD2_TRIES" ]; then
+			exec 9>&-
+			return 1
+		fi
+		sleep "$SL_STEP"
+	done
+	SL_C2=1
+	rm -f "$SL_CARD2_BUSY"
+}
+
+# sl_card2_old: the job in the way is the one that was in the way SL_CARD2_JOB ago: it hangs
+sl_card2_old() {
+	local job was= since=
+	job=$(stat -c %Y "$SL_SLOT2_WORK/job" 2>/dev/null)
+	sl_uptime
+	{ read -r was since <"$SL_CARD2_BUSY"; } 2>/dev/null
+	if [ -z "$since" ] || [ "$was" != "$job" ]; then
+		echo "$job $SL_UP" >"$SL_CARD2_BUSY"
+		return 1
+	fi
+	[ $((SL_UP - since)) -ge "$SL_CARD2_JOB" ]
+}
+
+sl_card2_down() {
+	[ -n "$SL_C2" ] || return 0
+	sl_trace "card2 sleep"
+	"$SL_SLOT2" sleep </dev/null >/dev/null 2>&1 || sl_card2_hung
+}
+
+# sl_card2_hung: a command on the card hangs: a sync of everything would too, and so would the one the
+# kernel does before it suspends
+sl_card2_hung() {
+	local l=
+	SL_C2_HUNG=1 SL_C2_SYNC=
+	{ read -r l <"$SL_SYS/power/sync_on_suspend"; } 2>/dev/null
+	[ "$l" != 1 ] || ! sl_write "$SL_SYS/power/sync_on_suspend" 0 || SL_C2_SYNC=1
+}
+
+# sl_card2_up <slept>: after card 1, which restarts the console when it changed
+sl_card2_up() {
+	[ -z "$SL_C2_HUNG" ] || [ -z "$SL_C2_SYNC" ] || sl_write "$SL_SYS/power/sync_on_suspend" 1
+	SL_C2_HUNG=
+	[ -n "$SL_C2" ] || return 0
+	sl_trace "card2 wake"
+	if [ -n "$1" ]; then "$SL_SLOT2" wake slept; else "$SL_SLOT2" wake awake; fi </dev/null >/dev/null 2>&1
+	exec 9>&-
+	SL_C2=
+}
+
 # --- 3 to 8: the steps and their undo --------------------------------------------------------
 
 sl_steps_down() {
@@ -431,8 +517,14 @@ sl_steps_down() {
 	if [ -x "$SL_PERSIST" ]; then
 		sl_run_cmd persist "$SL_PERSIST" flush || sl_event FAIL "persist: $SL_ERR"
 	fi
-	# sync
-	sl_run_cmd sync "$SL_SYNC" || sl_event FAIL "sync: $SL_ERR"
+	# 3b. card 2
+	sl_card2_down
+	# sync (of card 1 alone when card 2 hangs)
+	if [ -z "$SL_C2_HUNG" ]; then
+		sl_run_cmd sync "$SL_SYNC" || sl_event FAIL "sync: $SL_ERR"
+	else
+		sl_run_cmd sync "$SL_SYNC" -f "$LOGS_MOUNT" || sl_event FAIL "sync: $SL_ERR"
+	fi
 	# 4b. the card: mark, read-only, fingerprint
 	sl_card_down
 	# backlight
@@ -732,6 +824,18 @@ sl_suspend() {
 			return 0
 		fi
 	fi
+	# a job on card 2 (a repair, an umount, a mount) ends first: asleep in the middle of its writes,
+	# it would go on at the wake on a card that may be another
+	SL_C2_OLD=
+	if ! sl_card2_take; then
+		if ! sl_card2_old; then
+			sl_kmsg "suspend request dropped: a job on card 2 is running"
+			return 0
+		fi
+		sl_event FAIL "card2: a job on it does not end; not protected during the sleep"
+		SL_C2_OLD=1
+		sl_card2_hung
+	fi
 	seq=0
 	read -r seq <"$SL_SEQ_FILE" 2>/dev/null
 	seq=$((${seq:-0} + 1))
@@ -745,6 +849,14 @@ sl_suspend() {
 	# 2. sound: nothing (D9, 7.3)
 	# 3 to 8
 	sl_steps_down
+	# a card 2 that came in since the request
+	if [ -z "$SL_C2$SL_C2_OLD" ]; then
+		if sl_card2_take; then
+			sl_card2_down
+		else
+			sl_event FAIL "card2: a job on it is running; not protected during the sleep"
+		fi
+	fi
 	# 9. the kernel
 	sl_mode
 	if [ -e "$SL_DIR/poweroff" ]; then
@@ -769,6 +881,7 @@ sl_suspend() {
 	fi
 	# back: the card first (it restarts the console when it changed), then the steps backwards
 	sl_card_up "$slept"
+	sl_card2_up "$slept"
 	sl_status "resuming $seq"
 	sl_steps_up
 	if [ -n "$SL_TEST_WAKE_ARMED" ] && [ -z "$slept" ] && [ -e "$SL_RTC_DIR/wakealarm" ]; then
@@ -861,6 +974,8 @@ sl_service() {
 	SL_PID=$$
 	export SL_PID
 	sl_status awake
+	# card 2 left read-only by a service that died in a sequence
+	if [ -e "$SL_SLOT2_WORK/asleep" ] && sl_card2_take; then sl_card2_up 1; fi
 	# requests made before the service came up
 	for f in "$SL_DIR"/*; do
 		[ -f "$f" ] && sl_handle w "${f##*/}"

@@ -660,6 +660,121 @@ check "card, no fingerprint: logged, no check, no restart, ROMS writable again" 
 fifo_lines >/dev/null
 sleep 0.8
 
+### 8c. card 2 (second-card D12, task 2.5). What is done to the card is in slot2 (tests/card/test_slot2.sh);
+### here: when it is called, with which lock, and that nothing of it stops the console
+C2=$W/run/card-slot2
+cat >"$W/bin/slot2" <<'EOF'
+#!/bin/sh
+echo "slot2 $*" >> "$CALLS"
+flock -xn 9 || echo "slot2 without the lock" >> "$CALLS"
+! flock -xn "$SL_RUN/card-slot2/lock" true 9>&- || echo "slot2 with a lock that is free" >> "$CALLS"
+[ "$1 $2" != "wake slept" ] || cat "$SL_SYS/power/sync_on_suspend" > "$CW/sync.wake"
+[ "$1" != wake ] || [ ! -e "$CW/c2.after" ] || sleep 2 &
+[ "$1" != sleep ] || [ ! -e "$CW/c2.hangs" ]
+EOF
+chmod +x "$W/bin/slot2"
+card2_fresh() {  # <slot2 state>, mounted unless it is safe
+	fifo_lines >/dev/null
+	sleep 0.8   # the USB of the last case
+	card_fresh
+	rm -rf "$W/run/card-work" "$C2" "$W"/c2.*
+	mkdir -p "$W/run/card-work" "$C2"
+	echo "$1" >"$W/run/card-work/slot2"
+	echo look >"$C2/job"
+	echo 1 >"$SYS/power/sync_on_suspend"
+	case $1 in safe | absent) ;; *) printf '/dev/mmcblk1p1 %s exfat rw,relatime 0 0\n' "$W/storage2" >>"$W/mounts" ;; esac
+}
+card2_request() {
+	fake_input ok
+	: >"$DIR/suspend"
+	SL_SLOT2=$W/bin/slot2 SL_STORAGE2=$W/storage2 SL_CARD2_TRIES=${TRIES:-5} card_env busybox sh "$S" w "$DIR" suspend
+	stop_input
+}
+c2_calls() { grep "^slot2" "$CALLS" | tr '\n' '|'; }
+lock_free() { flock -xn "$C2/lock" true; }
+
+card2_fresh ready
+card2_request
+check "card 2: sleep and wake once each, with the lock held" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake slept|" ]'
+check "card 2: read-only before the sync, looked at after card 1 and before the rest" \
+	'[ "$(line "card2 sleep")" -lt "$(line "run $W/bin/sync")" ] && [ "$(line "card same")" -lt "$(line "card2 wake")" ] && [ "$(line "card2 wake")" -lt "$(line "power resume")" ]'
+check "card 2: the lock is free at once after the wake" lock_free
+check "card 2: the console sleeps, no failure" 'has_event "OK suspend freeze" && ! events | grep -q " sleep FAIL"'
+
+card2_fresh safe
+card2_request
+check "card 2 safe: told of the sleep too" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake slept|" ]'
+
+card2_fresh ready
+: >"$W/c2.after"
+t0=$(date +%s)
+card2_request
+check "card 2 changed: what goes on after the wake keeps the lock, not the console" '! lock_free && [ "$(cat "$DIR/state")" = "$AWAKE" ] && ! grep -q "^reboot" "$CALLS"'
+sleep 2
+check "card 2 changed: the lock is free when it ends" lock_free
+
+# without a card 2: nothing more than before, no call, no file
+card2_fresh absent
+rm -rf "$C2"
+card2_request
+check "no card 2: the same steps, no call, no lock file" '[ -z "$(c2_calls)" ] && ! grep -q card2 "$T" && [ ! -e "$C2" ] && has_event "OK suspend freeze"'
+
+# the kernel refuses
+card2_fresh ready
+rm -f "$SYS/power/state"
+mkdir "$SYS/power/state"
+card2_request
+check "card 2, kernel refusal: undone without a comparison" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake awake|" ] && lock_free'
+
+# card 1 changed: its rule, before anything of card 2
+card2_fresh ready
+echo "boot=214 at=9:4:5a6b9000.10 bitmap=fedcba9876543210" >"$W/card.after"
+card2_request
+check "card 1 changed: the restart comes first, card 2 is not looked at" 'grep -q "^reboot -n -f" "$CALLS" && [ "$(c2_calls)" = "slot2 sleep|" ]'
+
+# a command on card 2 hangs
+card2_fresh ready
+: >"$W/c2.hangs"
+card2_request
+check "card 2 hangs: only card 1 is synced, and the kernel syncs nothing" '! grep -qx "run $W/bin/sync" "$T" && grep -qx "run $W/bin/sync -f $CARD" "$T" && grep -qx "write power/sync_on_suspend 0" "$T" && has_event "OK suspend freeze"'
+check "card 2 hangs: the sync of the kernel is back after the wake" '[ "$(cat "$SYS/power/sync_on_suspend")" = 1 ] && [ "$(cat "$W/sync.wake")" = 1 ]'
+
+# a job is running
+card2_fresh ready
+( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 60 ) &
+JOB=$!
+sleep 0.2
+t0=$(date +%s)
+card2_request
+check "a job on card 2: the request is dropped in a bounded time, the console stays on" \
+	'grep -q "suspend request dropped: a job on card 2 is running" "$W/kmsg" && [ ! -s "$T" ] && [ -z "$(c2_calls)" ] && [ $(($(date +%s) - t0)) -le 3 ] && [ "$(cat "$W/run/sleep.status")" = awake ]'
+SL_CARD2_JOB=0 card2_request
+check "a job that never ends: asleep all the same, said, no sync that would hang" \
+	'has_event "FAIL card2: a job on it does not end; not protected during the sleep" && has_event "OK suspend freeze" && [ -z "$(c2_calls)" ] && ! grep -qx "run $W/bin/sync" "$T" && [ "$(cat "$SYS/power/sync_on_suspend")" = 1 ]'
+kill "$JOB"; wait "$JOB" 2>/dev/null
+card2_fresh ready
+( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 1 ) &
+JOB=$!
+sleep 0.2
+TRIES=30 card2_request
+wait "$JOB"
+check "a job that ends in time: waited for, then the sleep" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake slept|" ] && has_event "OK suspend freeze"'
+
+# a service that died in the middle
+card2_fresh ready
+: >"$C2/asleep"
+rm -f "$DIR"/*
+SL_SLOT2=$W/bin/slot2 SL_STORAGE2=$W/storage2 MOUNTS_FILE=$W/mounts SL_SELF=$S busybox sh "$S" run &
+SV=$!
+n=0
+while [ $n -lt 40 ] && [ -z "$(c2_calls)" ]; do sleep 0.05; n=$((n + 1)); done
+sleep 0.3
+check "card 2 left read-only by a service that died: undone at the start, the lock free" '[ "$(c2_calls)" = "slot2 wake slept|" ] && lock_free'
+kill "$SV"; wait "$SV" 2>/dev/null
+rm -rf "$W/run/card-work" "$C2"
+fifo_lines >/dev/null
+sleep 0.8
+
 ### 9. poweroff: through the session, with a fallback
 fresh
 cat >"$W/session.sh" <<EOF
