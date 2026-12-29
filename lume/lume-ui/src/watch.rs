@@ -12,6 +12,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use lume_core::cardreq::{self, Card2Seen};
 use lume_core::catalog::Catalog;
 
 use crate::library::{Card2Key, Card2Lists};
@@ -125,26 +126,41 @@ pub fn folder(dir: &Path, wanted: impl Fn(&[u8]) -> bool, mut changed: impl FnMu
     }
 }
 
+/// What the watch of card 2 tells: its lists, or what lume-card says of it (the notices and the
+/// Card panel, second-card 3.2).
+#[derive(Debug)]
+pub enum Card2Change {
+    Lists(Option<Arc<Card2Lists>>),
+    Seen(Option<Card2Seen>),
+}
+
 /// Follows card 2 (second-card 2.3): `send` gets its lists each time they change, and None when it
-/// is not in use any more. `known` is what the interface already has.
+/// is not in use any more; then the state of the slot each time the service writes it. `known` is
+/// what the interface already has.
 ///
 /// Two things are watched with inotify: the state of lume-card, in RAM, which tells that the card
 /// came or left, and, only while it is ready, the folder of its index, where lume-index writes GEN.
 /// The card is never polled, and a watch keeps no file of it open: it does not hold an eject, and
 /// the kernel drops it with the file system.
-pub fn card2(service: &Path, root: &Path, catalog: &Catalog, known: Option<Card2Key>, mut send: impl FnMut(Option<Arc<Card2Lists>>)) {
+pub fn card2(service: &Path, root: &Path, catalog: &Catalog, known: Option<Card2Key>, mut send: impl FnMut(Card2Change)) {
     let mut known = known;
+    let mut said = None;
     let mut look = || {
+        // the lists first: a notice of the arrival counts them
         let now = Card2Lists::key_now(service, root);
-        if now == known {
-            return;
+        if now != known {
+            let lists = now.and_then(|_| Card2Lists::load(service, root, catalog)).map(Arc::new);
+            let key = lists.as_ref().map(|l| l.key().clone());
+            // (a card that left while it was read: nothing, as before it came)
+            if key != known {
+                known = key;
+                send(Card2Change::Lists(lists));
+            }
         }
-        let lists = now.and_then(|_| Card2Lists::load(service, root, catalog)).map(Arc::new);
-        let key = lists.as_ref().map(|l| l.key().clone());
-        // (a card that left while it was read: nothing, as before it came)
-        if key != known {
-            known = key;
-            send(lists);
+        let seen = cardreq::read_card2_seen(service);
+        if seen != said {
+            said = seen.clone();
+            send(Card2Change::Seen(seen));
         }
     };
     loop {
@@ -306,7 +322,9 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let (s, c, cat) = (service.clone(), card.clone(), catalog.clone());
         std::thread::spawn(move || super::card2(&s, &c, &cat, None, move |l| {
-            let _ = tx.send(l.map(|l| l.key().clone()));
+            if let super::Card2Change::Lists(l) = l {
+                let _ = tx.send(l.map(|l| l.key().clone()));
+            }
         }));
         let slot = |state: &str| {
             std::fs::create_dir_all(&service).unwrap();
