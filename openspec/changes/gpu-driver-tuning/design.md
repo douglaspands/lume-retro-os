@@ -213,3 +213,10 @@ Lido o patch `v7.3.9-zen1`, da mesma versão do nosso kernel. Quase tudo é para
 ## Open Questions
 
 Nenhuma que mude a primeira onda. Os patches de G3 a G9 dependem do que a investigação mostrar e da aprovação do usuário.
+
+**Demanda do N64, muitos desenhos de poucos vértices (2026-12-28, só leitura): o lugar é o emulador.**
+
+- O rastro de uma imagem tem 256 desenhos: 211 de 6 vértices, 44 de 12 e um de 36. Entre um e o seguinte, em **250 deles só mudou um uniforme** (uma cor, um degrau por faixa); a textura trocou em 6. O pedido dizia que só a textura mudava.
+- No lima, um desenho com uniforme novo precisa de outro bloco de uniformes, de outro estado de pintura (`lima_pack_render_state`, que guarda o endereço dos uniformes e dos varyings) e de outros comandos de vértice. O descritor da textura já não é refeito quando ela não muda.
+- **Teto no driver:** as funções do lima que rodam por desenho somam perto de 3,5% da thread no perfil do N64. Um caminho curto guardaria só uma parte disso.
+- **No emulador** a cor pode ir em cada vértice: os desenhos com a mesma textura e o mesmo estado viram um só, e somem também o trabalho do Mesa, do `glDrawArrays` e do próprio core. Sem patch de driver, a menos que o resultado do n64 mostre outra coisa.
