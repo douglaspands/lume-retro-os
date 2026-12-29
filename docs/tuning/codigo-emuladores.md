@@ -139,7 +139,7 @@ Cargas diferentes do jogo que não carregou, em 40 quadros, cada uma num process
 - **Jogo sem carga nenhuma:** imagem e som iguais nos 23 jogos, 3000 quadros.
 - **Estados de antes:** todos abrem (18 por jogo) e, nos cores de aarch64 e armv7, dão a mesma imagem que no core anterior (10 jogos). O que faltava neles continua faltando: é preciso salvar de novo.
 - **Arquiteturas:** estados feitos no x86_64 seguem iguais, em imagem e estado, no aarch64 e no armv7 (10 jogos).
-- **Velocidade:** o código que emula o console, o vídeo, o som e os chips é o mesmo de antes, byte a byte (32 dos 34 arquivos compilados, em aarch64 e armv7, com o mesmo perfil PGO). Nos outros dois mudam só salvar, carregar e funções curtas da interface com o RetroArch, entre elas a que chama cada quadro. No GA36, medido na 6.5: a mesma velocidade, os mesmos quadros e o mesmo clock do pacote anterior. Falta o R36S (6.9).
+- **Velocidade:** o código que emula o console, o vídeo, o som e os chips é o mesmo de antes, byte a byte (32 dos 34 arquivos compilados, em aarch64 e armv7, com o mesmo perfil PGO). Nos outros dois mudam só salvar, carregar e funções curtas da interface com o RetroArch, entre elas a que chama cada quadro. No GA36, medido na 6.5: a mesma velocidade, os mesmos quadros e o mesmo clock do pacote anterior. No R36S, velocidade cheia e clock na faixa de antes (6.9).
 - **Sem correção, por falta de jogo para testar:** ST011, ST018 e S-RTC.
 
 ## N64: `parallel_n64_lume`, patches 0006 a 0012 (tarefa 2.3)
