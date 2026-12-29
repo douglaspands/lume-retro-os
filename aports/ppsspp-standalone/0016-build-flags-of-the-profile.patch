@@ -4,7 +4,8 @@ Build: an option with the compiler flags of the PGO profile, only for the emulat
 Why: the emulation thread runs a lot of cold, branchy code, and the profile of a run on the console tells the
 compiler which side is the usual one. The libraries in ext/ and the interface gain nothing from it.
 What: LUME_PGO_FLAGS is added to the targets Core and Common. Empty, the build is the upstream one.
-Gain (to be measured on the GA36, the only console with a profile so far): see docs/tuning/codigo-emuladores.md.
+Gain (GA36, the only console with a profile so far): the emulation thread needs 4.6% less time a frame in one game and
+1.7% less in a game that was not in the training; see docs/tuning/codigo-emuladores.md.
 Picture: compiler flags only, no change of the source.
 Origin: written for Lume Retro OS.
 After an upgrade: train again (the names and the control flow of the profile are of this version); the compiler

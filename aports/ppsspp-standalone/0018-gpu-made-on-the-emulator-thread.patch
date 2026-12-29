@@ -1,0 +1,141 @@
+The GPU objects are made on the emulator thread, not on the loader thread
+
+While a game loads, the emulator thread draws the loading screen. The loader thread made the GPU objects at the same
+time with the same draw context: both add to the list of init steps (OpenGL), and one sets the invalidation callback, a
+std::function, while the other calls it (OpenGL and Vulkan). Neither has a lock. ThreadSanitizer reports both on OpenGL,
+and one start under it stopped on a buffer that was never made. The Vulkan side was only read, not run under it.
+
+What: the loader thread now loads the game and says so; PSP_InitUpdate, on the emulator thread, makes the GPU objects, as the
+libretro build always did. The loading screen stands still while the shader cache loads. The push buffers of a new game
+are added to every frame, also to the one the render thread is drawing, so that list gets a lock.
+
+Why: the app dies now and then (SIGSEGV) 3 to 5 s after opening, on both consoles. On the PC, OpenGL ES, the same build
+with ThreadSanitizer: 13 of 24 starts died without this patch, 10 of them with SIGSEGV and 7 before the game had loaded,
+where the log of the console stops too; none of 24 with it. No death on a console was recorded with its address, so
+this is the probable cause there, not a proved one.
+Gain (GA36): none in speed. The start takes as long as before on the GA36 (about 3 s to the first picture).
+Picture: six scenes under emulated ARMv7 give the same pictures and sound. Leaving at 24 moments of the load, a file that
+is not a game, a cut one and a start with a saved state end as they should.
+Origin: written for Lume Retro OS; a candidate to report to PPSSPP.
+After an upgrade: check who calls InitGPU, and whether CreatePushBuffer still adds to frames that are being drawn.
+
+--- a/Common/GPU/OpenGL/GLRenderManager.h
++++ b/Common/GPU/OpenGL/GLRenderManager.h
+@@ -799,6 +799,7 @@
+ 
+ 	void UnregisterPushBuffer(GLPushBuffer *buffer) {
+ 		int foundCount = 0;
++		std::lock_guard<std::mutex> lock(pushBufferMutex_);
+ 		for (int i = 0; i < MAX_INFLIGHT_FRAMES; i++) {
+ 			auto iter = frameData_[i].activePushBuffers.find(buffer);
+ 			if (iter != frameData_[i].activePushBuffers.end()) {
+@@ -854,10 +855,13 @@
+ 	// When using legacy functionality for push buffers (glBufferData), we need to flush them
+ 	// before actually making the glDraw* calls. It's best if the render manager handles that.
+ 	void RegisterPushBuffer(int frame, GLPushBuffer *buffer) {
++		std::lock_guard<std::mutex> lock(pushBufferMutex_);
+ 		frameData_[frame].activePushBuffers.insert(buffer);
+ 	}
+ 
+ 	GLFrameData frameData_[MAX_INFLIGHT_FRAMES];
++	// activePushBuffers of all frames: a game that starts adds to the frame that is being drawn too.
++	std::mutex pushBufferMutex_;
+ 
+ 	// Submission time state
+ 	bool insideFrame_ = false;
+--- a/Common/GPU/OpenGL/GLRenderManager.cpp
++++ b/Common/GPU/OpenGL/GLRenderManager.cpp
+@@ -485,6 +485,7 @@
+ 
+ 	// Run this after RunInitSteps so any fresh GLRBuffers for the pushbuffers can get created.
+ 	if (!skipGLCalls_) {
++		std::lock_guard<std::mutex> lock(pushBufferMutex_);
+ 		for (auto iter : frameData.activePushBuffers) {
+ 			iter->Flush();
+ 			iter->UnmapDevice();
+@@ -511,6 +512,7 @@
+ 	}
+ 
+ 	if (!skipGLCalls_) {
++		std::lock_guard<std::mutex> lock(pushBufferMutex_);
+ 		for (auto iter : frameData.activePushBuffers) {
+ 			iter->MapDevice(bufferStrategy_);
+ 		}
+--- a/Core/System.cpp
++++ b/Core/System.cpp
+@@ -17,6 +17,8 @@
+ 
+ #include "ppsspp_config.h"
+ 
++#include <atomic>
++
+ #ifdef _WIN32
+ #pragma warning(disable:4091)
+ #include "Common/CommonWindows.h"
+@@ -102,6 +104,8 @@
+ static bool g_fileLoggingWasEnabled;
+ 
+ static BootState g_bootState = BootState::Off;
++// The loader thread is done, and PSP_InitUpdate can make the GPU objects.
++static std::atomic<bool> g_loaderDone{false};
+ 
+ BootState PSP_GetBootState() {
+ 	return g_bootState;
+@@ -608,6 +612,7 @@
+ 
+ 	IncrementDebugCounter(DebugCounter::GAME_BOOT);
+ 
++	g_loaderDone = false;
+ 	g_bootState = BootState::Booting;
+ 
+ 	GraphicsContext *temp = g_CoreParameter.graphicsContext;
+@@ -670,18 +675,22 @@
+ 			return;
+ 		}
+ 
+-		// Initialize the GPU as far as we can here (do things like load cache files).
+-		_dbg_assert_(!gpu);
+-#ifndef __LIBRETRO__
+-		InitGPU(errorString);
+-#endif
+-		g_bootState = BootState::Complete;
++		// The GPU is not made here: the emulator thread is drawing the loading screen with the same draw context,
++		// and neither its command lists nor its invalidation callback have a lock.
++		g_loaderDone = true;
+ 	});
+ 
+ 	return true;
+ }
+ 
+ BootState PSP_InitUpdate(std::string *error_string) {
++	if (g_bootState == BootState::Booting && g_loaderDone) {
++		InitGPU(&g_CoreParameter.errorString);
++		if (g_bootState == BootState::Booting) {
++			g_bootState = BootState::Complete;
++		}
++	}
++
+ 	const BootState bootState = g_bootState;
+ 
+ 	if (bootState == BootState::Booting || bootState == BootState::Off) {
+@@ -704,10 +713,6 @@
+ 		return BootState::Failed;
+ 	}
+ 
+-#ifdef __LIBRETRO__
+-	InitGPU(error_string);
+-#endif
+-
+ 	// Ok, async part of the boot completed, let's finish up things on the main thread.
+ 	if (gpu) {
+ 		gpu->FinishInitOnMainThread();
+@@ -740,7 +745,8 @@
+ }
+ 
+ BootState PollBootState() {
+-	return g_bootState;
++	// For those that wait for the loader thread: with it done, only PSP_InitUpdate is left.
++	return g_bootState == BootState::Booting && g_loaderDone ? BootState::Complete : g_bootState;
+ }
+ 
+ void PSP_Shutdown(bool success) {
