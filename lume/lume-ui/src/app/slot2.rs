@@ -21,9 +21,6 @@ const REPAIR_NOTICE: Duration = Duration::from_secs(10);
 /// to have none, and how long a later list still corrects the count.
 pub(super) const SCAN_WAIT: Duration = Duration::from_secs(10);
 const SCAN_WINDOW: Duration = Duration::from_secs(60);
-/// The last state seen, in the runtime folder: the launcher starts again after each game, and a
-/// card that came or left during one is said on the way back.
-const SEEN_FILE: &str = "card2-seen";
 
 /// What was last seen of the slot.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -36,7 +33,7 @@ pub(super) struct Memory {
 
 impl Memory {
     pub(super) fn load(runtime: &std::path::Path) -> Memory {
-        let text = std::fs::read_to_string(runtime.join(SEEN_FILE)).unwrap_or_default();
+        let text = std::fs::read_to_string(lume_core::paths::CARD2_SEEN.under(runtime)).unwrap_or_default();
         let line = |key: &str| text.lines().find_map(|l| l.strip_prefix(key));
         Memory {
             last: line("last ").and_then(Slot2::parse),
@@ -297,7 +294,7 @@ impl<S: SystemAdapter> App<S> {
     }
 
     fn seen_file(&self) -> PathBuf {
-        self.runtime.join(SEEN_FILE)
+        lume_core::paths::CARD2_SEEN.under(&self.runtime)
     }
 
     /// The answer to a request of the panel: a refusal is said, with why.

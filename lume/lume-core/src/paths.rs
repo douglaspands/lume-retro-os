@@ -160,6 +160,8 @@ pub const GPU_CAPTURE: Channel = Channel::run("gpu-capture");
 pub const LAUNCH: Channel = Channel::runtime("launch");
 /// Where the launcher was, to come back to it ([`crate::rundir`]).
 pub const UI_STATE: Channel = Channel::runtime("state");
+/// the last state of card 2 that the launcher saw: a card that came or left during a game is said after it
+pub const CARD2_SEEN: Channel = Channel::runtime("card2-seen");
 /// What lume-run runs now, for `lume-logd` ([`crate::rundir`]).
 pub const STATUS: Channel = Channel::runtime("status");
 /// The status bar on or off across games ([`crate::rundir`]).
@@ -201,6 +203,7 @@ pub const STATE_SLOT: Channel = Channel::runtime("state-slot");
 
 /// Every channel above.
 pub const CHANNELS: &[Channel] = &[
+    CARD2_SEEN,
     POWER,
     POWER_CMD,
     POWER_STATE,
