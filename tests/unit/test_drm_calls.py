@@ -44,4 +44,6 @@ def test_only_the_counted_run_loads_the_counter(dc):
     assert "LD_PRELOAD" in dc.psp_script("counted") and "LD_PRELOAD" not in dc.psp_script("plain")
     assert "fast.so" in dc.preload("plain+fast") and "drmcalls" not in dc.preload("plain+fast")
     assert dc.preload("plain+lib") == ""
+    assert dc.psp_script("plain+pin", mask="6").index("/pin $$ 6\n") < dc.psp_script("plain+pin", mask="6").index("exec ")
+    assert "pin" not in dc.preload("plain")
     assert f"XDG_CONFIG_HOME={dc.WORK}/" in dc.psp_script("plain")

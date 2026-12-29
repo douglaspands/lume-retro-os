@@ -65,17 +65,20 @@ def per_frame(first: bytes, last: bytes, frames: int) -> dict[int, tuple[float, 
     return out
 
 
-def psp_script(run: str, state: bool = False) -> str:
+def psp_script(run: str, state: bool = False, mask: str = "e") -> str:
     return ("#!/bin/sh\n"
-            f"export XDG_CONFIG_HOME={WORK}/psp-config\n" + preload(run)
+            f"export XDG_CONFIG_HOME={WORK}/psp-config\n" + preload(run, mask)
             + f'exec {WORK}/psp/PPSSPPSDL "$@"' + (f" --state={WORK}/state.ppst" if state else "") + "\n")
 
 
-def preload(run: str) -> str:
-    """The environment of a run: plain or counted, with +fast for the library of --preload."""
+def preload(run: str, mask: str = "e") -> str:
+    """The environment of a run: plain or counted, with +fast for the library of --preload.
+
+    With +pin the whole program, every thread it makes later included, stays on the CPUs of --pin."""
     base, *more = run.split("+")
     libs = [f"{WORK}/{n}.so" for n, on in (("drmcalls", base == "counted"), ("fast", "fast" in more)) if on]
-    return (f"export LUME_DRM_CALLS={WORK}/calls\n" if base == "counted" else "") + (
+    return (f"{WORK}/pin $$ {mask}\n" if "pin" in more else "") + (
+        f"export LUME_DRM_CALLS={WORK}/calls\n" if base == "counted" else "") + (
         f"export LD_PRELOAD={':'.join(libs)}\n" if libs else "")
 
 
@@ -143,6 +146,7 @@ def main() -> int:
                     help="plain or counted, then +lib (the driver of --lib) and +fast (the library of --preload)")
     ap.add_argument("--lib", type=Path)
     ap.add_argument("--preload", type=Path)
+    ap.add_argument("--pin", default="e", metavar="HEXMASK", help="the CPUs of a run with +pin (default: all but CPU 0)")
     ap.add_argument("--delay", type=float, default=20.0, help="seconds from the program to the first window")
     ap.add_argument("--window", type=float, default=10.0)
     ap.add_argument("--windows", type=int, default=2)
@@ -152,7 +156,7 @@ def main() -> int:
     runs = args.runs.split(",")
     for run in runs:
         base, *more = run.split("+")
-        if base not in ("plain", "counted") or set(more) - {"lib", "fast"}:
+        if base not in ("plain", "counted") or set(more) - {"lib", "fast", "pin"}:
             raise SystemExit(f"{run}: not a run")
         if ("lib" in more and not args.lib) or ("fast" in more and not args.preload):
             raise SystemExit(f"{run}: its file was not given")
@@ -160,6 +164,7 @@ def main() -> int:
     Calls.systems = tuple(dict.fromkeys(s for s, _ in wanted))
     names = {**NAMES, **(LIMA if args.console == "ga36" else PANFROST)}
     c = Calls(args.console, HOSTS[args.console], None)
+    c.lib = c.sh("ls /usr/lib/libgallium-*.so").strip()
     if c.running() or c.sh(f"[ -e {WORK} ] && echo yes || true").strip():
         raise SystemExit("the console is in use, or a run was cut short: nothing was done")
     try:
@@ -169,6 +174,8 @@ def main() -> int:
             if file:
                 c.send(file.read_bytes(), f"{WORK}/{name}.so", "755")
         c.send((args.tools / "flipcost").read_bytes(), f"{WORK}/flipcost", "755")
+        if "+pin" in args.runs:
+            c.send((args.tools / "pin").read_bytes(), f"{WORK}/pin", "755")
         c.send((args.tools / "drmcalls.so").read_bytes(), f"{WORK}/drmcalls.so", "755")
         if "psp" in Calls.systems:
             c.sh(f"cp {PPSSPP} {WORK}/psp/ ; ln -s {PPSSPP_DIR}/assets {WORK}/psp/assets ; "
@@ -180,8 +187,8 @@ def main() -> int:
         for run in dict.fromkeys(runs):
             c.sh(f"ln -s {WORK}/bin {WORK}/bin-{run}")
             text = start_script(run, keys, False)
-            c.send(text.replace("\nexec ", "\n" + preload(run) + "exec ").encode(), f"{WORK}/start-{run}", "755")
-            c.send(psp_script(run, bool(args.psp_state)).encode(), f"{WORK}/start-psp-{run}", "755")
+            c.send(text.replace("\nexec ", "\n" + preload(run, args.pin) + "exec ").encode(), f"{WORK}/start-{run}", "755")
+            c.send(psp_script(run, bool(args.psp_state), args.pin).encode(), f"{WORK}/start-psp-{run}", "755")
         for system, position in wanted:
             games = c.games(system)
             if not games:

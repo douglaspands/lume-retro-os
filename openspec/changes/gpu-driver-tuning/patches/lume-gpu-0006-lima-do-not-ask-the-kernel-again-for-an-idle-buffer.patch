@@ -1,0 +1,65 @@
+lima: do not ask the kernel again about an idle buffer. Every map of a buffer asked the kernel whether
+the GPU still used it, 100 to 190 times per picture in a heavy PSP scene, even when nothing had been
+sent with that buffer since the last answer. The buffer now counts the submits it was in and keeps the
+count of the last wait that ended: with no submit in between, it is idle and the call is skipped.
+Buffers shared with the screen or another program always ask, because others may use them.
+
+Written by an AI (biblioklept) at the request of the owner of Lume, for Lume only: never send it
+upstream.
+
+Generated-by: LLM
+
+diff --git a/src/gallium/drivers/lima/lima_bo.c b/src/gallium/drivers/lima/lima_bo.c
+--- a/src/gallium/drivers/lima/lima_bo.c
++++ b/src/gallium/drivers/lima/lima_bo.c
+@@ -523,6 +523,13 @@
+ bool lima_bo_wait(struct lima_bo *bo, uint32_t op, uint64_t timeout_ns)
+ {
+    int64_t abs_timeout;
++   bool all = op & LIMA_GEM_WAIT_WRITE;
++   uint32_t sent = p_atomic_read(&bo->sent);
++
++   if (bo->cacheable &&
++       (p_atomic_read(&bo->idle) == sent ||
++        (!all && p_atomic_read(&bo->written) == sent)))
++      return true;
+ 
+    if (timeout_ns == 0)
+       abs_timeout = 0;
+@@ -538,5 +545,9 @@
+       .timeout_ns = abs_timeout,
+    };
+ 
+-   return drmIoctl(bo->screen->fd, DRM_IOCTL_LIMA_GEM_WAIT, &req) == 0;
+-}
++   if (drmIoctl(bo->screen->fd, DRM_IOCTL_LIMA_GEM_WAIT, &req))
++      return false;
++
++   p_atomic_set(all ? &bo->idle : &bo->written, sent);
++   return true;
++}
+diff --git a/src/gallium/drivers/lima/lima_bo.h b/src/gallium/drivers/lima/lima_bo.h
+--- a/src/gallium/drivers/lima/lima_bo.h
++++ b/src/gallium/drivers/lima/lima_bo.h
+@@ -46,6 +46,10 @@
+ 
+    void *map;
+    uint32_t va;
++
++   uint32_t sent;
++   uint32_t idle;
++   uint32_t written;
+ };
+ 
+ bool lima_bo_table_init(struct lima_screen *screen);
+diff --git a/src/gallium/drivers/lima/lima_job.c b/src/gallium/drivers/lima/lima_job.c
+--- a/src/gallium/drivers/lima/lima_job.c
++++ b/src/gallium/drivers/lima/lima_job.c
+@@ -267,6 +267,7 @@
+    bool ret = drmIoctl(job->fd, DRM_IOCTL_LIMA_GEM_SUBMIT, &req) == 0;
+ 
+    util_dynarray_foreach(job->bos + pipe, struct lima_bo *, bo) {
++      p_atomic_inc(&(*bo)->sent);
+       lima_bo_unreference(*bo);
+    }
+ 
