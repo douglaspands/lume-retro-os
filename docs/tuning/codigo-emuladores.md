@@ -422,9 +422,19 @@ Esses dois jogos continuam abaixo da velocidade do PSP: o ganho é grande, mas n
 
 - **A velocidade oscila menos, mas ainda oscila.** Numa cena mais leve não houve diferença clara nos segundos lentos. Numa cena de 45 s, só com o PGO, eles também não diminuíram.
 - **Limite da medida:** em 7 das 8 rodadas das cenas pesadas o clock caiu de 1344 para 1200 MHz, com 74 ou 75 °C, nos dois lados. Os pares concordam, mas os números não são exatos.
-- **Calor:** com cerca de 40 s de cena pesada o clock já cai. Numa partida longa, parte da oscilação pode vir daí. Falta medir.
+- **Calor:** com cerca de 40 s de cena pesada o clock já cai, mas isso explica pouco da oscilação (medida longa, abaixo).
 - **A imagem e o som são os mesmos** em seis cenas, em ARMv7 emulado no PC.
 - **Fora da imagem:** a ligação direta dos blocos recompilados (0015) saiu. O ganho dela não foi medido.
+
+**Medida longa, cena 4, 4,5 minutos seguidos, uma rodada em cada clock, pacote com os três patches:**
+
+| Teto do clock | Quadros/s | Segundos abaixo de 28 | Emulação por quadro | Clock médio no minuto 1 e no 5 | Máximo |
+|---|---|---|---|---|---|
+| 1344 MHz (o da imagem) | 29,16 | 56 de 266 | 29,1 ms | 1344 e 1264 MHz | 77 °C |
+| 1200 MHz | 29,09 | 65 de 266 | 30,2 ms | 1200 e 1200 MHz | 71 °C |
+
+- **A oscilação não vem do calor.** Com o clock parado e o console mais frio ela é quase a mesma, e não cresce com os minutos.
+- **Ela vem de momentos da partida.** Nas duas rodadas os segundos lentos caem quase nos mesmos pontos, em geral de 3 a 6 s seguidos. Neles a emulação passa de 27 ou 28 para 38 ms por quadro e a thread dela usa 97% de um núcleo; a parte gráfica passa de 16 para 26 ms. Fora deles o jogo fica em 30 quadros/s.
 
 **O fechamento ao abrir (0018).** Enquanto o jogo carregava, uma thread desenhava a tela de carga e outra criava os objetos da GPU com o mesmo contexto, sem trava.
 
