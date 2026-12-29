@@ -22,6 +22,8 @@ use std::path::{Path, PathBuf};
 use image::imageops::FilterType;
 use image::{ImageFormat, ImageReader, Limits, RgbImage};
 
+use crate::card2::Medium;
+
 pub const MAGIC: &[u8; 8] = b"LUMETHB2";
 pub const HEADER: usize = 16;
 /// Decoding limit per image (a scraper image is a few MB decoded)
@@ -193,6 +195,19 @@ pub struct Built {
 /// Builds the thumbnails of `images` (paths relative to `system_dir`, in game order) into
 /// `bin` and `keys`, reusing every slot whose key did not change.
 pub fn build(system_dir: &Path, images: &[String], tile: Tile, bin: &Path, keys: &Path) -> std::io::Result<Built> {
+    build_on(system_dir, images, tile, bin, keys, Medium::Card1, || Ok(()))
+}
+
+/// [`build`] on either card; `before` runs before the first write, when there is one.
+pub(crate) fn build_on(
+    system_dir: &Path,
+    images: &[String],
+    tile: Tile,
+    bin: &Path,
+    keys: &Path,
+    medium: Medium,
+    before: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<Built> {
     let old = load_old(bin, keys);
     let reuse = old.tile == Some(tile);
     let mut out_bin = Vec::new();
@@ -227,6 +242,8 @@ pub fn build(system_dir: &Path, images: &[String], tile: Tile, bin: &Path, keys:
             }
         };
         let Some(pixels) = pixels else {
+            // the key of a missing image: the next scan sees the file and tries again
+            let key = if medium.read_failed(&full) { MISSING } else { key };
             without.insert(rel);
             out_keys.push_str(&format!("! {} {}\t{rel}\n", key.0, key.1));
             continue;
@@ -239,8 +256,9 @@ pub fn build(system_dir: &Path, images: &[String], tile: Tile, bin: &Path, keys:
     out_bin[12..16].copy_from_slice(&count.to_le_bytes());
     let changed = out_bin != old.bin || std::fs::read_to_string(keys).unwrap_or_default() != out_keys;
     if changed {
-        lume_core::atomic::write(bin, &out_bin)?;
-        lume_core::atomic::write(keys, out_keys.as_bytes())?;
+        before()?;
+        medium.write(bin, &out_bin)?;
+        medium.write(keys, out_keys.as_bytes())?;
     }
     Ok(Built { slots, decoded, changed })
 }

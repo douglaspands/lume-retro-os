@@ -1,26 +1,33 @@
-//! lume-index command line (lume-launcher D4):
+//! lume-index command line (lume-launcher D4; the cards, second-card 2.3):
 //!
 //! ```text
-//! lume-index [--tile WxH] [--force] [--progress] [SYSTEM...]   scan (all systems by default)
-//! lume-index --touch SYSTEM PATH [--core CORE --slots 1,auto]  after a game
-//! lume-index --favorite SYSTEM PATH on|off
+//! lume-index [--card 1|2|all] [--tile WxH] [--force] [--progress] [SYSTEM...]
+//!                                                  scan (all systems by default)
+//! lume-index --touch SYSTEM PATH [--card 1|2] [--core CORE --slots 1,auto]  after a game
+//! lume-index --favorite SYSTEM PATH [--card 1|2] on|off
 //! ```
 //!
-//! Paths come from LUME_STORAGE, LUME_CATALOG and LUME_SHARE (lume_core::paths). The scan
-//! ends with one line on stderr and in events.log (category `index`) with the number of
-//! games per system, never a game name:
+//! Without `--card` it is card 1. Card 2 is used only while lume-card says `slot2 ready`: `--card 2`
+//! on another state is an error and nothing is written; `--card all` is card 1, then card 2 when it
+//! is ready.
+//!
+//! Paths come from LUME_STORAGE, LUME_STORAGE2, LUME_CATALOG, LUME_SHARE and LUME_RUN
+//! (lume_core::paths). The scan ends with one line on stderr and in events.log (category `index`)
+//! with the number of games per system, never a game name (card 2's starts with `card2`):
 //! `index OK scan systems=16 games=52 added=2 failed=0 ms=410 nes=40 snes=12`.
 
 use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use lume_core::gameid::Card;
 use lume_core::log;
-use lume_index::{thumbs::Tile, Ctx, DEFAULT_TILE, PROG};
+use lume_index::card2::Card2;
+use lume_index::{thumbs::Tile, Ctx, SystemResult, DEFAULT_TILE, PROG};
 
 fn usage() -> ExitCode {
-    eprintln!("usage: lume-index [--tile WxH] [--force] [--progress] [SYSTEM...]");
-    eprintln!("       lume-index --touch SYSTEM PATH [--core CORE --slots SLOT,...]");
-    eprintln!("       lume-index --favorite SYSTEM PATH on|off");
+    eprintln!("usage: lume-index [--card 1|2|all] [--tile WxH] [--force] [--progress] [SYSTEM...]");
+    eprintln!("       lume-index --touch SYSTEM PATH [--card 1|2] [--core CORE --slots SLOT,...]");
+    eprintln!("       lume-index --favorite SYSTEM PATH [--card 1|2] on|off");
     ExitCode::from(2)
 }
 
@@ -33,56 +40,131 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut ctx = Ctx { storage: lume_core::paths::storage(), catalog: loaded.catalog, tile: DEFAULT_TILE };
-
-    match args.first().map(String::as_str) {
-        Some("--touch") if args.len() == 3 || (args.len() == 7 && args[3] == "--core" && args[5] == "--slots") => {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-            if args.len() == 7 {
-                // the save state slots this game changed, with the core that wrote them
-                let key = lume_index::gamelist::normalize(&args[2], &ctx.roms().join(&args[1]));
-                let slots: Vec<&str> = args[6].split(',').filter(|s| !s.is_empty()).collect();
-                if let Err(e) = lume_core::states::record(&ctx.card(), &args[1], &key, &args[4], &slots) {
-                    log::line(PROG, &format!("state slots not recorded: {e}"));
-                }
-            }
-            return report(lume_index::touch(&ctx, &args[1], &args[2], now));
-        }
-        Some("--favorite") if args.len() == 4 => {
-            let on = match args[3].as_str() {
-                "on" => true,
-                "off" => false,
-                _ => return usage(),
-            };
-            return report(lume_index::set_favorite(&ctx, &args[1], &args[2], on));
-        }
-        Some("--touch" | "--favorite") => return usage(),
-        _ => {}
+    let ctx = Ctx { storage: lume_core::paths::storage(), catalog: loaded.catalog, tile: DEFAULT_TILE };
+    if matches!(args.first().map(String::as_str), Some("--touch" | "--favorite")) {
+        return edit(ctx, &args);
     }
 
-    let (mut force, mut progress, mut ids) = (false, false, Vec::new());
+    let (mut one, mut two, mut all) = (true, false, false);
+    let (mut tile, mut force, mut progress, mut ids) = (DEFAULT_TILE, false, false, Vec::new());
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--force" => force = true,
             "--progress" => progress = true,
+            "--card" => {
+                (one, two, all) = match it.next().as_deref() {
+                    Some("1") => (true, false, false),
+                    Some("2") => (false, true, false),
+                    Some("all") => (true, true, true),
+                    _ => return usage(),
+                }
+            }
             "--tile" => match it.next().as_deref().and_then(Tile::parse) {
-                Some(t) => ctx.tile = t,
+                Some(t) => tile = t,
                 None => return usage(),
             },
             s if s.starts_with('-') => return usage(),
             _ => ids.push(a),
         }
     }
-    let start = Instant::now();
-    let results = lume_index::update_all(&ctx, &ids, force, |i, n, id| {
-        if progress {
-            println!("progress {i} {n} {id}");
+    let card2 = match two.then(|| Card2::open(&lume_core::cardreq::request_dir(), card2_ctx(&ctx, tile))) {
+        Some(Err(e)) if !all => {
+            log::line(PROG, &e);
+            return ExitCode::FAILURE;
         }
-    });
+        c => c.and_then(Result::ok),
+    };
+    let ctx = Ctx { tile, ..ctx };
+
+    // with both cards the count of the progress goes over both
+    let cards = one as usize + card2.is_some() as usize;
+    let show = |before: usize| {
+        move |i: usize, n: usize, id: &str| {
+            if progress {
+                println!("progress {} {} {id}", before * n + i, cards * n);
+            }
+        }
+    };
+    let mut ok = true;
+    if one {
+        let start = Instant::now();
+        ok &= summary("scan", &lume_index::update_all(&ctx, &ids, force, show(0)), start);
+    }
+    if let Some(c) = card2 {
+        let start = Instant::now();
+        match c.update(&ids, force, show(cards - 1)) {
+            Ok(results) => ok &= summary("card2 scan", &results, start),
+            Err(e) => {
+                let line = format!("card2 scan stopped: {e}");
+                log::line(PROG, &line);
+                lume_core::events::append("index", false, &line);
+                ok = false;
+            }
+        }
+    }
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn card2_ctx(ctx: &Ctx, tile: Tile) -> Ctx {
+    Ctx { storage: lume_core::paths::storage2(), catalog: ctx.catalog.clone(), tile }
+}
+
+/// `--touch` and `--favorite`: one game of one card.
+fn edit(ctx: Ctx, args: &[String]) -> ExitCode {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let [what, system, path, rest @ ..] = args.as_slice() else { return usage() };
+    let (card, rest) = match rest {
+        ["--card", c, rest @ ..] => match Card::parse(c) {
+            Some(c) => (c, rest),
+            None => return usage(),
+        },
+        rest => (Card::One, rest),
+    };
+    let slots = match (*what, rest) {
+        ("--touch", []) | ("--favorite", ["on" | "off"]) => None,
+        ("--touch", ["--core", core, "--slots", slots]) => Some((*core, *slots)),
+        _ => return usage(),
+    };
+    let card2 = match card {
+        Card::One => None,
+        Card::Two => match Card2::open(&lume_core::cardreq::request_dir(), card2_ctx(&ctx, ctx.tile)) {
+            Ok(c) => Some(c),
+            Err(e) => return report(Err(e)),
+        },
+    };
+    if *what == "--favorite" {
+        let on = rest == ["on"];
+        return report(match &card2 {
+            None => lume_index::set_favorite(&ctx, system, path, on),
+            Some(c) => c.set_favorite(system, path, on),
+        });
+    }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if let Some((core, slots)) = slots {
+        // the save state slots this game changed, with the core that wrote them
+        let of = card2.as_ref().map(Card2::ctx).unwrap_or(&ctx);
+        let key = lume_index::gamelist::normalize(path, &of.roms().join(system));
+        let slots: Vec<&str> = slots.split(',').filter(|s| !s.is_empty()).collect();
+        if let Err(e) = lume_core::states::record(&of.card(), system, &key, core, &slots) {
+            log::line(PROG, &format!("state slots not recorded: {e}"));
+        }
+    }
+    report(match &card2 {
+        None => lume_index::touch(&ctx, system, path, now),
+        Some(c) => c.touch(system, path, now),
+    })
+}
+
+/// The closing line of one card, in the log and in events.log; false with a system that failed.
+fn summary(what: &str, results: &[(String, Result<SystemResult, String>)], start: Instant) -> bool {
     let mut counts = Vec::new();
     let (mut total, mut added, mut failed) = (0, 0, 0);
-    for (id, r) in &results {
+    for (id, r) in results {
         match r {
             Ok(r) => {
                 total += r.games;
@@ -98,7 +180,7 @@ fn main() -> ExitCode {
         }
     }
     let summary = format!(
-        "scan systems={} games={total} added={added} failed={failed} ms={} {}",
+        "{what} systems={} games={total} added={added} failed={failed} ms={} {}",
         results.len(),
         start.elapsed().as_millis(),
         counts.join(" ")
@@ -107,11 +189,7 @@ fn main() -> ExitCode {
     log::line(PROG, summary);
     // events.log: games per system only, never a name
     lume_core::events::append("index", failed == 0, summary);
-    if failed > 0 {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
+    failed == 0
 }
 
 fn report(r: Result<(), String>) -> ExitCode {
