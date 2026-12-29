@@ -197,6 +197,8 @@ end_clean() {
 	# third makes it read-only, so it is never measured: its screen takes the default);
 	# release_storage's sync takes the write to the card
 	progress_save power
+	# card 2 before card 1 (second-card D11); nothing without one in use
+	[ -x "$LIBEXEC/slot2" ] && mountpoint -q /storage2 && "$LIBEXEC/slot2" stop
 	release_storage
 	# the steps are over (16.7): the screen draws the full bar, its last picture (the smooth
 	# bar never fills a step that still runs)

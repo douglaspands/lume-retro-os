@@ -150,6 +150,15 @@ check "power off: lume-clock save comes before the remount read-only" \
 rm -f "$W/bin/lume-clock"
 run_off unmounted
 check "no ROMS: nothing to release, poweroff" '[ "$(calls)" = "persist flush|sync|mountpoint -q $W/storage|poweroff|" ]'
+### second-card 2.2 (D11): a card 2 in use is released before card 1
+printf '#!/bin/sh\necho "slot2 $*" >> "$CALLS"\n' > "$L/slot2"
+chmod +x "$L/slot2"
+run_off ""
+check "power off: card 2 unmounted before card 1" \
+	'[ "$(calls)" = "persist flush|sync|mountpoint -q /storage2|slot2 stop|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|poweroff|" ]'
+run_off unmounted
+check "power off: without a card 2 nothing runs for it" '[ "$(calls)" = "persist flush|sync|mountpoint -q /storage2|mountpoint -q $W/storage|poweroff|" ]'
+rm -f "$L/slot2"
 check "session: exit 0 of the frontend goes through power_off" \
 	'grep -A 2 "if \[ \"\$rc\" -eq 0 \] || \[ -n \"\$closed_by\" \]; then" $S | grep -q "^		power_off$" && [ "$(grep -c "^[[:space:]]*poweroff$" $S)" = 1 ]'
 

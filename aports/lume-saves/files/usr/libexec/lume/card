@@ -5,13 +5,19 @@
 # timer, no CPU. The handler is card-event; the folder belongs to root, the FIFO to the group
 # "game" (which may write to it), and everyone reads the state.
 #
-# Environment for the tests: CARD_LIBDIR, CARD_DIR, CARD_GROUP, CARD_HANDLER, CARD_PARTS.
+# Card 2 (openspec second-card D2): the slot is looked at once at the start, after the launcher's
+# first screen, and at each empty line of the FIFO (udev writes one when a card comes or goes, and
+# slot2 when its state changed). Only while a card is in use, or a job on it runs, the read has a
+# limit of TICK seconds: a file system that the kernel made read-only on an error tells nobody. That
+# check is the shell's own read of the mount table, no process.
+#
+# Environment for the tests: CARD_LIBDIR, CARD_DIR, CARD_GROUP, CARD_HANDLER, CARD_PARTS, TICK (and
+# those of slot2.sh).
 . "${CARD_LIBDIR:-/usr/libexec/lume}/lib.sh"
-CARD_DIR=${CARD_DIR:-$LUME_RUN/card}
+. "${0%/*}/slot2.sh"
 CARD_GROUP=${CARD_GROUP:-game}
 CARD_HANDLER=${CARD_HANDLER:-/usr/libexec/lume/card-event}
-# the parts of the state, root only: card-event and its workers publish from them
-CARD_PARTS=${CARD_PARTS:-$LUME_RUN/card-work}
+TICK=${TICK:-10}
 
 mkdir -p "$CARD_DIR"
 chown "root:$CARD_GROUP" "$CARD_DIR" 2>/dev/null || log "card: cannot give $CARD_DIR to the group $CARD_GROUP"
@@ -19,7 +25,17 @@ chmod 0755 "$CARD_DIR"
 # what a service that died while trimming left must not read as "running"
 rm -f "$CARD_DIR"/state "$CARD_DIR"/.*.tmp.* "$LUME_RUN/card-trim.pid"
 rm -rf "$CARD_PARTS"
+# the parts of the state, root only: card-event and its workers publish from them
 mkdir -p "$CARD_PARTS" && chmod 0700 "$CARD_PARTS"
+# the locks of who uses card 2 (docs/SERVICOS.md 9.3), before the FIFO exists. Never removed nor
+# replaced: a game may hold one across a restart of the service
+mkdir -p "$CARD_DIR/use"
+for u in game copy pc; do
+	[ -f "$CARD_DIR/use/$u" ] || : > "$CARD_DIR/use/$u"
+	chmod 0660 "$CARD_DIR/use/$u"
+done
+chown -R "root:$CARD_GROUP" "$CARD_DIR/use" 2>/dev/null
+chmod 0750 "$CARD_DIR/use"
 # the process the state names: the handler runs as its child, and so do the workers
 CARD_PID=$$
 export CARD_PID CARD_PARTS
@@ -29,9 +45,45 @@ fifo_open "$CARD_DIR/cmd" 0620 "$CARD_GROUP" || {
 	rm -f "$CARD_DIR/state"
 	exit 1
 }
+"$CARD_HANDLER" look
+
+# watched: card 2 is in use, or a job on it runs or did not end
+watched() {
+	SLOT=
+	{ read -r SLOT < "$CARD_PARTS/slot2"; } 2>/dev/null
+	case $SLOT in
+	ready | mounting | checking | ejecting | installing) return 0 ;;
+	gone) s2_mounted && return 0 ;;
+	esac
+	[ -e "$S2_WORK/late" ]
+}
+
+# healthy: the card in use is mounted, and for writing
+healthy() {
+	[ "$SLOT" = ready ] && s2_mounted || return 1
+	case ",$M_OPTS," in *,ro,*) return 1 ;; esac
+}
+
 # one request per line; the FIFO is open for writing here too, so the read never sees an end
-while read -r verb args <&3; do
-	"$CARD_HANDLER" request "$verb" "$args"
+while :; do
+	verb= args=
+	if watched; then
+		uptime_cs t0
+		if ! read -r -t "$TICK" verb args <&3; then
+			uptime_cs
+			# back at once with nothing: the FIFO broke; never spin
+			[ $((LUME_UP - t0)) -ge 5 ] || break
+			healthy || "$CARD_HANDLER" look
+			continue
+		fi
+	else
+		read -r verb args <&3 || break
+	fi
+	if [ -n "$verb" ]; then
+		"$CARD_HANDLER" request "$verb" "$args"
+	else
+		"$CARD_HANDLER" look
+	fi
 done
 rm -f "$CARD_DIR/state"
 exit 1

@@ -1,0 +1,4 @@
+# Card 2 (openspec second-card D21): an SD card came or left. Only a wake-up of lume-card, which looks
+# at the slot itself: several contacts of one insertion are one look. Without the service (the boot,
+# until the launcher's first screen) no process starts: the service looks once at its start.
+ACTION=="add|remove", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="mmcblk*", TEST=="/run/lume/card/cmd", RUN+="/usr/libexec/lume/card-event wake"

@@ -9,12 +9,17 @@
 #                    Card panel: the state key plan gets "all|part|none <bytes>", or
 #                    "fail <reason>". Only reads the card; no event.
 #   build-card2      formats the card of slot 2 and builds Lume on it (launcher-adjustments 20.2):
-#                    the state key card2 gets "running" at once, then the worker card2 runs
-#                    detached and leaves "ok <bytes of ROMS>" or "fail <code>". A request while
-#                    it runs is dropped, with an event.
+#                    the state key card2 gets "running" at once, then the worker slot2 runs
+#                    detached: it releases the card, runs card2 and mounts the new ROMS. card2
+#                    ends as "ok <bytes of ROMS>" or "fail <code>". A request while it runs is
+#                    dropped, with an event.
+#   eject-card2, mount-card2   safe removal of card 2, and its use again (second-card D11): the
+#                    worker slot2, detached; the answer is the key of the same name
+#   format-card2     refused, "fail other": task 2.10 of second-card
 # Any other verb, or one with arguments, is refused and logged. "card-event publish" writes the
 # state from its parts (the service does it once at its start); "card-event run-trim" is the
-# background worker of the trim.
+# background worker of the trim; "card-event look" has slot2 look at the slot; "card-event wake"
+# (udev, when an SD card comes or goes) only wakes the service, which then looks.
 #
 # The state is /run/lume/card/state (contract version 1): the keys trim, plan and card2, set by
 # this handler and its workers, which are different processes: each key is a part (a file in
@@ -27,13 +32,13 @@
 #
 # Environment for the tests: CARD_LIBDIR, CARD_DIR, CARD_PARTS, CARD_PID (the pid the state
 # names), CARD_STORAGE, FSTRIM, MOUNTPOINT, LOGS_RAM, PROGRESS_DIR, CARD_MOUNTS, CARD_BLOCK,
-# CARD_DEV, EXFATGROW, CARD2_BIN, CARD2_PID (and those of card2).
+# CARD_DEV, EXFATGROW, SLOT2_BIN, CARD2_PID (and those of slot2 and card2).
 . "${CARD_LIBDIR:-/usr/libexec/lume}/lib.sh"
 . "${CARD_LIBDIR:-/usr/libexec/lume}/logs.sh"
 . "${CARD_LIBDIR:-/usr/libexec/lume}/state.sh"
+CARD_PARTS=${CARD_PARTS:-$LUME_RUN/card-work}   # the parts of the state
+. "${0%/*}/slot2.sh"
 
-CARD_DIR=${CARD_DIR:-$LUME_RUN/card}
-CARD_PARTS=${CARD_PARTS:-$LUME_RUN/card-work}
 CARD_STORAGE=${CARD_STORAGE:-/storage}
 FSTRIM=${FSTRIM:-fstrim}
 MOUNTPOINT=${MOUNTPOINT:-mountpoint}
@@ -144,8 +149,9 @@ request_plan() {
 	return 0
 }
 
-# Card 2 (launcher-adjustments 20.2): the worker, detached, one at a time.
-CARD2_BIN=${CARD2_BIN:-/usr/libexec/lume/card2}
+# Card 2: the worker, detached (without the FIFO of the service), one job at a time by its own lock.
+SLOT2_BIN=${SLOT2_BIN:-/usr/libexec/lume/slot2}
+run_slot2() { "$SLOT2_BIN" "$1" > /dev/null 2>&1 < /dev/null 3>&- & }
 CARD2_PID=${CARD2_PID:-$LUME_RUN/card2.pid}
 request_card2() {
 	local pid=
@@ -155,8 +161,7 @@ request_card2() {
 		return 0
 	fi
 	set_part card2 running
-	CARD2_PID=$CARD2_PID "$CARD2_BIN" > /dev/null 2>&1 < /dev/null &
-	kill -0 "$!" 2>/dev/null && echo "$!" > "$CARD2_PID"
+	run_slot2 build-card2
 	return 0
 }
 
@@ -167,6 +172,14 @@ run-trim)
 	;;
 publish)
 	publish
+	exit 0
+	;;
+look)
+	run_slot2 look
+	exit 0
+	;;
+wake)
+	s2_wake
 	exit 0
 	;;
 request) ;;
@@ -185,6 +198,11 @@ case "$verb" in
 trim) request_trim ;;
 plan-expand) request_plan ;;
 build-card2) request_card2 ;;
+eject-card2 | mount-card2) run_slot2 "$verb" ;;
+format-card2)
+	set_part format-card2 "fail other"
+	event card FAIL "refused request: format-card2 (not in this version)"
+	;;
 *) event card FAIL "refused request: $shown" ;;
 esac
 exit 0
