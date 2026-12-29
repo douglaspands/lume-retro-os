@@ -15,6 +15,7 @@ use lume_core::loading::{self, Area, Lines, Screen};
 use lume_core::progress::{self, Bar, Label, Progress, Reader, State};
 
 use crate::canvas::{Align, Canvas, Color, Rect, TextureId};
+use crate::marked::{self, Look, Weight};
 use crate::theme::Theme;
 
 fn rect(a: Area) -> Rect {
@@ -93,7 +94,16 @@ pub fn draw(c: &mut dyn Canvas, th: &Theme, screen: &Screen, lines: &Lines, lang
         Screen::Task { .. } => {}
     }
     if let (Some(t), Some(a)) = (screen.title(lang), l.title) {
-        c.text_medium(&t, w / 2, line_top(a, l.title_px()), l.title_px(), fg, Align::Center, a.w as i32);
+        let (px, y) = (l.title_px(), line_top(a, l.title_px()));
+        match screen {
+            Screen::Game { mark: Some(card), .. } => {
+                let look = Look { weight: Weight::Medium, px, name: fg, mark: accent, gap: px * loading::SUFFIX_GAP };
+                marked::draw(c, &look, &t, card.sd(), w / 2, y, Align::Center, a.w as i32);
+            }
+            _ => {
+                c.text_medium(&t, w / 2, y, px, fg, Align::Center, a.w as i32);
+            }
+        }
     }
     if let Some(a) = l.note {
         c.text(&loading::text(lang, "ld_keepon"), w / 2, line_top(a, l.small_px()), l.small_px(), muted, Align::Center, a.w as i32);

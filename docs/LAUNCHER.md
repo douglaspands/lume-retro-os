@@ -1445,6 +1445,29 @@ cartão só, arquivos, ordem e saída são os mesmos de antes.
 - A cópia do SD2 fica logo depois da do SD1, mesmo com outro nome no `gamelist.xml`. As duas aparecem.
 - Um sistema que só o cartão 2 tem aparece, e some com ele. O menu aberto num jogo que saiu fecha.
 
+**A marca SD1/SD2** (change `second-card`, D6): só num jogo repetido, nas duas cópias. Jogo de um cartão só, ou console
+com um cartão só, não tem marca nenhuma. O texto é o mesmo nas três línguas.
+
+| Onde | Como aparece |
+|---|---|
+| grade (sistema, Favoritos, Recentes e busca) | etiqueta "SD2" no canto da capa e "(SD2)" depois do nome em foco |
+| menu do jogo, Configurações do jogo, Save states | "(SD2)" depois do título |
+| voltar a uma cópia do save | "(SD2)" depois do nome, no texto da pergunta |
+| partidas: convite, procura, fim e escolha do jogo | "(SD2)" depois do nome do jogo **deste** console; o nome que vai ao outro não leva marca |
+| tela do jogo abrindo e telas do `lume-menu` | "(SD2)" depois do título, por `mark=` no `loading-game` |
+| menu Fn durante o jogo | "(SD2)" depois do título, do `lume-run` ao `lume-menu` no 4º campo da linha do título |
+
+- **O nome é cortado, a marca nunca** (`lume-ui` `src/marked.rs`). A repetição é calculada quando a lista é montada, não
+  a cada quadro.
+- **A busca não procura na marca:** "sd2" não acha nada por causa dela.
+- **Fotos (Fn+Y)** não têm marca: o arquivo não diz de que cartão era o jogo.
+
+**O cursor quando o cartão 2 entra ou sai:** fica no mesmo jogo e, com o cartão 1 em foco, na mesma linha da tela. Se o
+jogo saiu, vai para a cópia dele no SD1, senão para o próximo jogo do cartão 1 na lista, senão para o anterior. Num
+console que só o cartão 2 tinha, volta ao Dock, no console seguinte. Depois de um jogo do cartão 2, o launcher abre com
+as listas do cartão 1 nesse vizinho (`near_system=` e `near_path=` no `state`, só para jogo do cartão 2) e vai ao jogo
+quando o cartão 2 é lido.
+
 ## Pedidos de manutenção do cartão (interface congelada)
 
 O launcher pede o trabalho ao serviço `lume-card` com uma linha na FIFO `/run/lume/card/cmd` (o contrato da
@@ -2068,7 +2091,7 @@ feito por dois pintores com as mesmas medidas, tiradas de um módulo só:
   16 px a 640x480, o bloco centrado); `indet_segment` e `indet_phase` (o trecho da barra
   indeterminada, 1,6 s); `power_mask` (o símbolo de energia); `Colors` (as cores da tela, que o
   `lume-ui` grava em `ROMS/system/lume/screen-colors` ao trocar de tema) e `GameInfo` (nome,
-  console e capa do jogo, que o `lume-ui` grava em `$XDG_RUNTIME_DIR/lume/loading-game` e
+  console, capa e, só num jogo que está nos dois cartões, o cartão, `mark=1` ou `mark=2`, que o `lume-ui` grava em `$XDG_RUNTIME_DIR/lume/loading-game` e
   `loading-cover` ao abrir um jogo).
 - **`lume-ui`** (`src/loading.rs`, pelo Canvas): as tarefas demoradas enquanto rodam (vigia por
   inotify `trim` e `card2` na pasta do progresso; a tela cobre o

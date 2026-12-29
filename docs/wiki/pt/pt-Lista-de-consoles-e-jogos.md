@@ -27,6 +27,8 @@ No topo ficam o Wi-Fi e o Bluetooth (quando ligados), o relógio e a bateria. No
 - **B** volta ao Dock.
 - Um jogo com opção própria (emulador, aspecto ou suavização só dele) ganha um ponto no canto da capa.
 
+**Com dois cartões** (em teste), os jogos dos dois aparecem na mesma lista. Um jogo que está nos dois aparece duas vezes, uma ao lado da outra, com **SD1** ou **SD2** na capa e depois do nome: cada um tem o seu save, os seus save states e o seu favorito. Um jogo que está em um cartão só não leva marca. Se você tirar o cartão 2, os jogos dele saem da lista e o foco vai para o mesmo jogo no SD1 ou para um vizinho.
+
 As capas e os nomes vêm das listas do EmulationStation (`gamelist.xml` e a pasta de imagens de cada console), se você as tiver no cartão; sem elas, o Lume desenha uma capa com o nome do arquivo.
 
 ## Busca (X)

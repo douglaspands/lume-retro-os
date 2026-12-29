@@ -36,6 +36,15 @@ impl Card {
         }
     }
 
+    /// How a screen names the card, after the name of a game that both have. The same in every
+    /// language.
+    pub fn sd(self) -> &'static str {
+        match self {
+            Card::One => "SD1",
+            Card::Two => "SD2",
+        }
+    }
+
     /// Reads the value of a field that is there. None is an unknown card: refuse what named it.
     pub fn parse(value: &str) -> Option<Card> {
         Card::ALL.into_iter().find(|c| c.name() == value)

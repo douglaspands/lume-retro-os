@@ -20,6 +20,7 @@ use crate::input::Action;
 use crate::launch::{self, Dirs, Slot, ASPECTS};
 use crate::library::{GameRef, Library};
 use crate::lru::Lru;
+use crate::marked::{self, Look, Weight};
 use crate::slots::{Outcome, SlotList, SlotRow};
 use crate::state::State;
 use crate::system::SystemAdapter;
@@ -1108,6 +1109,12 @@ impl<S: SystemAdapter> App<S> {
                 st.game_system = self.lib.systems[r.sys].id.clone();
                 st.game_path = self.lib.path(*r).into();
                 st.game_card = self.lib.card(*r);
+                if st.game_card == Card::Two {
+                    st.near = self.nearest_on_card_1(&g.items, g.focus).map(|n| {
+                        let (_, system, path) = self.lib.key(n);
+                        (system, path)
+                    });
+                }
             }
         }
         st
@@ -1119,6 +1126,8 @@ impl<S: SystemAdapter> App<S> {
             Some(i) => self.dock_focus = i,
             // the Photos item comes with the first read of its folder, after the first frame
             None if st.dock == "shots" => self.pending_dock = Some(st.dock.clone()),
+            // the console was only on card 2: the one after it in the Dock's order
+            None if st.game_card == Card::Two => self.dock_focus = self.dock_after(&st.dock),
             None => {}
         }
         self.settings_focus = st.settings;
@@ -1131,7 +1140,9 @@ impl<S: SystemAdapter> App<S> {
                     g.filter = st.filter.clone();
                     self.apply_filter();
                     // the game of that card, never the one of the same name on the other (D4)
-                    if let Some(r) = self.lib.find(st.game_card, &st.game_system, &st.game_path) {
+                    // while card 2 is not there, its neighbour of card 1
+                    let near = || st.near.as_ref().and_then(|(s, p)| self.lib.find(Card::One, s, p));
+                    if let Some(r) = self.lib.find(st.game_card, &st.game_system, &st.game_path).or_else(near) {
                         let g = self.grid.as_mut().unwrap();
                         if let Some(i) = g.items.iter().position(|x| *x == r) {
                             g.focus = i;
@@ -2785,10 +2796,11 @@ impl<S: SystemAdapter> App<S> {
         let name = self.lib.name(g).to_string();
         let system = self.lib.systems[g.sys].name.clone();
         let cover = self.lib.thumb(g).map(|s| Cover { w: s.tile.w, h: s.tile.h, content: s.content, pixels: s.pixels.to_vec() });
-        if let Err(e) = (GameInfo { name: name.clone(), system: system.clone(), cover }).save(&self.runtime) {
+        let mark = self.lib.repeated(g).then(|| self.lib.card(g));
+        if let Err(e) = (GameInfo { name: name.clone(), system: system.clone(), cover, mark }).save(&self.runtime) {
             lume_core::log::line("lume-ui", &format!("loading screen's game not saved: {e}"));
         }
-        self.leaving = Some((Screen::Game { name, system }, Some(g)));
+        self.leaving = Some((Screen::Game { name, system, mark }, Some(g)));
     }
 
     // ---- settings ----
@@ -4131,12 +4143,32 @@ impl<S: SystemAdapter> App<S> {
                 // favorite: a dot in the text color, top left (the options badge is top right)
                 c.fill(Rect::new(tile.x + e(0.4), tile.y + e(0.5), e(0.6), e(0.6)), e(0.3), th.color("fg"));
             }
+            if let Some(m) = self.lib.mark(*r) {
+                // on both cards: which one, bottom right (second-card D6). Of the size of the text:
+                // 0.35 from the tile's edges, 0.4 and 0.05 of padding, a line of 1.2
+                let px = status_px * if focused { 1.03 } else { 1.0 };
+                let tw = c.text_width_bold(m, px);
+                let (bw, bh, off) = (tw as f32 + 0.8 * px, 1.3 * px, 0.35 * px);
+                let tag = Rect::new((tile.right() as f32 - off - bw).round() as i32, (tile.bottom() as f32 - off - bh).round() as i32, bw.round() as i32, bh.round() as i32);
+                c.fill(tag, th.em("radius_item", w).min(tag.h / 2), th.color("panel_bg_opaque"));
+                c.text_bold(m, tag.x + (0.4 * px).round() as i32, tag.y + ((bh - px * 1.172) / 2.0).round() as i32, px, th.color("fg"), Align::Left, tw + 1);
+            }
         }
         // the focused game's name, centered in its band above the hints (or the keyboard)
         if let Some(r) = items.get(focus) {
             let name = self.lib.name(*r).to_string();
             // the band's top padding is 0.15 of the font (prototype)
-            c.text_medium(&name, w / 2, name_top + (name_px * 0.15).round() as i32, name_px, th.color("fg"), Align::Center, w - 2 * e(1.0));
+            let ny = name_top + (name_px * 0.15).round() as i32;
+            match self.lib.mark(*r) {
+                None => {
+                    c.text_medium(&name, w / 2, ny, name_px, th.color("fg"), Align::Center, w - 2 * e(1.0));
+                }
+                // its card after it, the two centered in the band (its padding is 1 of the font)
+                Some(m) => {
+                    let look = Look { weight: Weight::Medium, px: name_px, name: th.color("fg"), mark: th.color("accent"), gap: name_px * lume_core::loading::SUFFIX_GAP };
+                    marked::draw(c, &look, &name, m, w / 2, ny, Align::Center, w - 2 * name_px.round() as i32);
+                }
+            }
         }
         if let (Some(f), Some(r)) = (kb, kb_rect) {
             self.draw_keyboard(c, r, f, w);
@@ -4262,6 +4294,9 @@ impl<S: SystemAdapter> App<S> {
     /// muted), and from 4.4075 em the rows, 2.45 em each: a pill when focused, the label
     /// 1.25 em at (1 em, 0.475 em), the value 1.0625 em ending 1 em from the right at 0.6 em
     /// (the sheet's own value in the accent, bold; the others at 85%); a disabled row at 40%.
+    ///
+    /// The sheet of a game on both cards has its card after the name, in the accent color, a
+    /// space after it; a long name is cut before it (second-card D6).
     #[allow(clippy::too_many_arguments)]
     fn draw_sheet(&mut self, c: &mut dyn Canvas, w: i32, h: i32, cover: Cover, title: &str, sub: &str, rows: &[SheetRow], focus: usize) {
         let th = self.theme.clone();
@@ -4357,7 +4392,11 @@ impl<S: SystemAdapter> App<S> {
         }
         let bw = sx + sw - pad - bx;
         let by = sy + pad + (inner_h - body_h).max(0.0) / 2.0;
-        c.text_bold(title, bx.round() as i32, by.round() as i32, ef(1.75), th.color("fg"), Align::Left, bw as i32);
+        match cover {
+            // (the sheet of the save copies has a game's cover and a title of its own)
+            Cover::Game(g) if title == self.lib.name(g) => self.draw_name(c, g, bx.round() as i32, by.round() as i32, ef(1.75), bw as i32),
+            _ => c.text_bold(title, bx.round() as i32, by.round() as i32, ef(1.75), th.color("fg"), Align::Left, bw as i32),
+        };
         if !narrow {
             for (i, l) in sub_lines.iter().enumerate() {
                 c.text(l, bx.round() as i32, (by + ef(2.1875) + i as f32 * ef(1.2) * 1.4).round() as i32, ef(1.2), th.color("muted"), Align::Left, bw as i32);
@@ -4406,6 +4445,19 @@ impl<S: SystemAdapter> App<S> {
             };
             let gap = if vw > 0 { ef(0.8).round() as i32 } else { 0 };
             c.text(&row.label, rr.x + ef(1.0).round() as i32, rr.y + ef(0.475).round() as i32, lpx, fg, Align::Left, rr.w - 2 * ef(1.0).round() as i32 - vw - gap);
+        }
+    }
+
+    /// The name of a game in bold on a sheet, with its card after a space when both cards have it.
+    /// Returns the drawn width.
+    fn draw_name(&self, c: &mut dyn Canvas, g: GameRef, x: i32, y: i32, px: f32, max_w: i32) -> i32 {
+        let (name, fg) = (self.lib.name(g), self.theme.color("fg"));
+        match self.lib.mark(g) {
+            None => c.text_bold(name, x, y, px, fg, Align::Left, max_w),
+            Some(m) => {
+                let gap = c.text_width_bold(" ", px) as f32;
+                marked::draw(c, &Look { weight: Weight::Bold, px, name: fg, mark: self.theme.color("accent"), gap }, name, m, x, y, Align::Left, max_w)
+            }
         }
     }
 
@@ -4729,12 +4781,11 @@ impl<S: SystemAdapter> App<S> {
         c.text(&count, right, text_y(cy, head_h), px, muted, Align::Right, count_w + 1);
         let eff = self.effective(l.game.sys, Some(l.game));
         let sub = format!("{} · {}", self.tr("start_state"), launch::emulator_label(&eff.emulator));
-        let name = self.lib.name(l.game).to_string();
         let gap = ef(0.5).round() as i32;
         let avail = cw.round() as i32 - count_w - gap;
         let sub_w = c.text_width(&sub, px);
         let name_max = (avail - gap - sub_w).max(avail / 2);
-        let used = c.text_bold(&name, cx.round() as i32, text_y(cy, head_h), px, fg, Align::Left, name_max);
+        let used = self.draw_name(c, l.game, cx.round() as i32, text_y(cy, head_h), px, name_max);
         c.text(&sub, cx.round() as i32 + used + gap, text_y(cy, head_h), px, muted, Align::Left, (avail - used - gap).max(0));
         // body and footer
         let by = cy + head_h + ef(0.4);

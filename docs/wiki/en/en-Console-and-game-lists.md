@@ -27,6 +27,8 @@ At the top are Wi-Fi and Bluetooth (when on), the clock and the battery. At the 
 - **B** goes back to the Dock.
 - A game with its own option (its own emulator, aspect or smoothing) gets a dot in the corner of the cover.
 
+**With two cards** (being tested), the games of both show in the same list. A game that is on both shows twice, side by side, with **SD1** or **SD2** on the cover and after the name: each has its own save, its own save states and its own favorite. A game that is on one card only has no mark. If you take card 2 out, its games leave the list and the focus goes to the same game on SD1 or to a neighbor.
+
 Covers and names come from the EmulationStation lists (`gamelist.xml` and each console's image folder), if you have them on the card; without them, Lume draws a cover with the file name.
 
 ## Search (X)

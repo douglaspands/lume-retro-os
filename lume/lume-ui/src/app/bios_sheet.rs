@@ -49,6 +49,6 @@ impl<S: SystemAdapter> App<S> {
         let seg = |text: &str, bold: bool| Seg { text: text.to_string(), bold, nowrap: bold };
         let text = [seg(before, false), seg("bios/", true), seg(after, false)];
         let ok = [self.tr("bios_ok")];
-        self.draw_link_body(c, w, h, &title.replace("{s}", &s.system), &text, true, Middle::Files(&s.missing.files), &ok, 0);
+        self.draw_link_body(c, w, h, &title.replace("{s}", &s.system), &text, true, Middle::Files(&s.missing.files), &ok, &[], 0);
     }
 }

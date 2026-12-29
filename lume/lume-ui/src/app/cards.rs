@@ -9,9 +9,9 @@ use lume_core::gameid::Card;
 use lume_core::options::{Effective, Options};
 use lume_core::runner::Runner;
 
-use super::{App, Overlay, Screen};
+use super::{App, DockItem, Overlay, Screen};
 use crate::launch::{self, Request, Slot};
-use crate::library::{Card2Lists, GameRef, Library};
+use crate::library::{alphabetical, Card2Lists, GameRef, Library};
 use crate::state::State;
 use crate::system::SystemAdapter;
 
@@ -103,10 +103,36 @@ impl<S: SystemAdapter> App<S> {
         lost_list || (st.dock.starts_with("sys:") && !self.dock.iter().any(|d| self.dock_id(*d) == st.dock))
     }
 
+    /// Where the cursor goes when card 2 leaves with the game in focus: the copy of card 1, else the
+    /// next game of card 1 in the list, else the one before.
+    pub(super) fn nearest_on_card_1(&self, items: &[GameRef], focus: usize) -> Option<GameRef> {
+        let one = |g: &GameRef| self.lib.card(*g) == Card::One;
+        let copy = self.lib.first_copy(items[focus]);
+        if one(&copy) && items.contains(&copy) {
+            return Some(copy);
+        }
+        items[focus..].iter().copied().find(one).or_else(|| items[..focus].iter().rev().copied().find(one))
+    }
+
+    /// The Dock item that took the place of `gone` (`sys:<id>`, a console with no game any more).
+    pub(super) fn dock_after(&self, gone: &str) -> usize {
+        let name = gone.strip_prefix("sys:").and_then(|id| self.catalog.system(id)).map(|s| s.name.as_str());
+        let Some(name) = name else { return self.dock_focus };
+        let after = |d: &DockItem| match d {
+            DockItem::System(s) => alphabetical(&self.lib.systems[*s].name, name).is_gt(),
+            DockItem::Favorites => false,
+            _ => true,
+        };
+        self.dock.iter().position(after).unwrap_or(self.dock_focus)
+    }
+
     /// Changes the lists and puts everything open back on the same games: the screen, the menu or
-    /// list of a game, the games of an invitation. What was open on a game that is gone closes.
+    /// list of a game, the games of an invitation. What was open on a game that is gone closes. With
+    /// two cards the focused game stays on its row of the screen while the others come and go.
     pub(super) fn change_library(&mut self, change: impl FnOnce(&mut Library, &Catalog)) {
         let st = self.current_state();
+        let had_two = self.lib.card2().is_some();
+        let row = self.grid.as_ref().map(|g| (g.focus / self.cols.max(1)).saturating_sub(g.top));
         let key = |g: &GameRef| self.lib.key(*g);
         let game = match &self.overlay {
             Some(Overlay::Menu { game: Some(g), .. } | Overlay::Copies { game: g, .. }) => Some(key(g)),
@@ -130,6 +156,12 @@ impl<S: SystemAdapter> App<S> {
         if self.grid.is_none() && self.screen == Screen::Grid {
             // the console of the list has no game any more
             self.screen = Screen::Dock;
+        }
+        if let (Some(row), Some(g)) = (row, self.grid.as_mut().filter(|_| had_two || self.lib.card2().is_some())) {
+            let (cols, rows) = (self.cols.max(1), self.rows.max(1));
+            let last_top = g.items.len().div_ceil(cols).saturating_sub(rows);
+            g.top = (g.focus / cols).saturating_sub(row).min(last_top);
+            self.scroll_to_focus();
         }
 
         let at = game.as_ref().and_then(|k| self.lib.find_key(k));
