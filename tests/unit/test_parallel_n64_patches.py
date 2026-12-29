@@ -87,3 +87,57 @@ def test_the_scissor_is_put_back_after_the_change_of_size():
         assert re.search(rf"^\+ +const int32_t clip_{side} += g_gdp\.__clip\.{side};$", text, re.M)
         assert re.search(rf"^\+ +g_gdp\.__clip\.{side} += clip_{side};$", text, re.M)
     assert "-   rdp.scissor_set      = false;" in text
+
+
+LOADS = r"""
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#define INLINE inline
+#define SWAP32(x) __builtin_bswap32(x)
+%s
+static void load(const uint32_t *src, uint32_t *dst, uint32_t off, int dxt, int cnt)
+{
+    uint32_t v16 = 0;
+    int32_t length = cnt;
+    const uint32_t *from = (const uint32_t*)((const uint8_t*)src + off);
+%s
+}
+/* word k has its halves swapped where the top bit of k steps is set */
+static void plain(const uint32_t *src, uint32_t *dst, uint32_t dxt, int cnt)
+{
+    for (int k = 0; k < cnt; k++) {
+        const int swap = (uint32_t)k * dxt >> 31;
+        dst[2 * k] = SWAP32(src[2 * k + swap]);
+        dst[2 * k + 1] = SWAP32(src[2 * k + !swap]);
+    }
+}
+int main(void)
+{
+    static const uint32_t steps[] = { 0, 1u << 20, 0x100u << 20, 0x101u << 20, 0x7ffu << 20, 0x800u << 20, 0xfffu << 20, 0x7fffffffu };
+    static uint32_t src[1100], a[1100], b[1100];
+    int bad = 0;
+    for (int i = 0; i < 1100; i++) src[i] = i * 0x9E3779B1u;
+    for (int s = 0; s < 8; s++)
+        for (int cnt = 0; cnt <= 512; cnt++) {
+            memset(a, 0xA5, sizeof a); memset(b, 0xA5, sizeof b);
+            load(src, a, 8, (int)steps[s], cnt);
+            plain(src + 2, b, steps[s], cnt);
+            bad += memcmp(a, b, sizeof a) != 0;
+        }
+    printf("%%d\n", bad);
+    return 0;
+}
+"""
+
+
+@pytest.mark.skipif(not shutil.which("cc"), reason="no C compiler")
+def test_a_texture_load_swaps_the_words_of_every_other_line(tmp_path):
+    """Patch 0019: the runs of words loaded together end where the line changes, whatever the step."""
+    added = _added("0019-*.patch")
+    words = re.search(r"^static INLINE void load_words\(.*?^}$", added, re.S | re.M).group(0)
+    runs = re.search(r"^      while \(length > 0\)\n.*?^      }$", added, re.S | re.M).group(0)
+    (tmp_path / "t.c").write_text(LOADS % (words, runs))
+    subprocess.run(["cc", "-Wall", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
+    assert subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout == "0\n"

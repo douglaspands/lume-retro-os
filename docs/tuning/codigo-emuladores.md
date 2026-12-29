@@ -280,31 +280,68 @@ por jogo, média das duas rodadas de cada lado; as rodadas começaram abaixo de 
 **Lição da prova:** comparar o core novo com o da imagem não acha um defeito que os dois têm. Em jogo
 novo, olhar também a imagem.
 
-### Patch 0018: a imagem desenhada linha por linha vai num lote só (tarefa 2.9, só no GA36)
+### Patch 0018: a imagem desenhada linha por linha vai num lote só (tarefa 2.9)
 
 A abertura do jogo 4 desenha a figura uma linha de cada vez. Cada linha era uma textura própria, com a sua cor
 primitiva, e cada uma virava um desenho: cerca de 300 por imagem, com 55% da thread de emulação no driver e no kernel.
 O patch guarda as texturas de uma linha em páginas comuns e leva a cor nos vértices, só no que é plano na tela.
 Nessa cena, os desenhos caem de 300 para 6 por imagem.
 
-2026-12-29, GA36, os dois lados com 0015 a 0017, ordem B,A,A,B, média das duas rodadas:
+2026-12-29, os dois lados com 0015 a 0017, duas rodadas de cada lado em ordem alternada, média das duas:
 
-| Jogo | Sem o 0018, ms por quadro | Com o 0018 | Velocidade sem | Velocidade com |
-|---|---|---|---|---|
-| 4 | 21,87 | 12,38 | 65,5% | 100,0% |
-| 1 | 12,50 | 12,51 | 97,5% | 98,1% |
+| Console | Jogo | Sem o 0018, ms por quadro | Com o 0018 | Velocidade sem | Velocidade com |
+|---|---|---|---|---|---|
+| GA36 | 4 | 21,87 | 12,38 | 65,5% | 100,0% |
+| GA36 | 1 | 12,50 | 12,51 | 97,5% | 98,1% |
+| R36S | 4 | 18,17 | 13,15 | 77,6% | 97,4% |
+| R36S | 1 | 11,89 | 12,16 | 96,9% | 96,9% |
 
-- **A imagem muda no último bit.** Emulador pausado e avançado quadro a quadro, foto da tela, no GA36: no jogo 4, no
-  máximo 2 degraus em 255 e 2164 dos 307.200 pontos da tela; no jogo 1, nenhum. O core sem o patch, contra ele mesmo,
-  dá fotos idênticas. Causa provável, não provada: a GPU arredonda diferente a cor que vem do vértice. A coordenadora
-  aceitou esse limite para o GA36.
-- **Fora do R36S:** no PC, em aarch64, até 103 pontos por imagem mudam 1 degrau no jogo 1, e a causa não é conhecida. O
-  `prepare()` do pacote tira o patch nas outras arquiteturas (`PATCH_ARCHES` em `cores_lume.py`), e o core do R36S fica
-  igual ao de antes.
+No R36S o jogo 1 gasta 2% a mais de CPU, sem perder velocidade: a cor vai em todo vértice, mesmo onde não é usada. O
+0020 corrige isso.
+
+- **A imagem muda no último bit.** Emulador pausado e avançado quadro a quadro, foto da tela, dos 307.200 pontos: no
+  jogo 4, no máximo 2 degraus em 255 e 2164 pontos no GA36, e 1 degrau e 1323 pontos no R36S; no jogo 1, nenhum nos
+  dois. O core sem o patch, contra ele mesmo, dá fotos idênticas. Causa provável, não provada: a GPU arredonda
+  diferente a cor que vem do vértice. A coordenadora aceitou esse limite para os dois consoles.
+- **No PC em aarch64 a imagem 3D também muda 1 degrau**, em muitas imagens, e o R36S não mostra isso. Em duas imagens
+  conferidas, as constantes e os limites dos vértices mandados à GPU são iguais em todos os dígitos. Deve vir do
+  desenhista por software do PC (llvmpipe). Para esse patch em aarch64, a prova de imagem é a foto do console.
+- **Páginas de textura:** dos dez jogos, só o jogo 4 cria alguma nos primeiros 1500 quadros: 7 das 64 possíveis, cerca
+  de 1,3 MiB. Não é preciso reaproveitar páginas vazias por enquanto. **Se as 64 encherem, não falha:** `row_take()`
+  (`glitch64_textures.c:459`) devolve 0, `row_download()` (linha 483) desiste antes de mexer em algo, e a textura sobe
+  inteira pelo caminho antigo, só mais lenta. Provado no PC, em aarch64, com um core de 2 páginas na cena que usa 7:
+  1500 quadros com imagem, som e memória idênticos aos do core de 64.
+- **Save state antigo:** um state gravado antes do 0018 abre no core novo, e 1500 quadros têm som e memória iguais aos do
+  core sem o patch, no PC, nas duas arquiteturas.
 - **Uma série sem explicação:** numa série anterior do jogo 4, com outra forma do mesmo patch, as rodadas deram
   21,8 / 21,6 / 12,1 / 29,9 ms, com e sem o patch fora do normal. As rodadas seguintes foram todas normais.
 - **Perfil PGO novo, recusado (GA36):** o jogo 3 ganha 0,4 ms por quadro (76,6 para 77,5%), os jogos 1, 2 e 4 ficam
   empatados, e algumas imagens mudam 1 degrau. Fica o perfil anterior.
+
+### Patches 0019 e 0020: carga de textura numa passada e cor só onde é usada (tarefa 2.9)
+
+- **0019:** quase todo desenho vem depois de uma carga de textura. Ela copiava palavra por palavra e depois passava de
+  novo pelas linhas com as metades trocadas. Agora é uma passada só, 16 bytes por vez com NEON. Uma carga de 4 KB cai de
+  13,9 para 3,6 µs no GA36 (1200 MHz) e de 11,4 para 3,7 µs no R36S (600 MHz).
+- **0020:** a cor por vértice do 0018 vai numa lista separada, enviada só nos lotes que a usam.
+
+2026-12-29, R36S, rodadas alternadas (duas de cada core), média, thread de emulação em ms por quadro:
+
+| Jogo | Sem o 0018 | Com o 0018 | Com 0018 a 0020 | Velocidade com o 0018 | Velocidade com 0018 a 0020 |
+|---|---|---|---|---|---|
+| 1 | 12,01 | 12,29 | 12,04 | 96,9% | 96,9% |
+| 3 | não medido | 18,99 | 18,42 | 82,8% | 85,3% |
+| 4 | não medido | 13,09 | 12,67 | 97,6% | 98,5% |
+
+- **Prova:** contra o core com o 0018, imagem, som e memória idênticos nos dez jogos, nas duas arquiteturas, no PC. No
+  R36S, 7 fotos do jogo 4 no mesmo quadro, todas idênticas. A carga nova e a antiga deram os mesmos bytes em 400 mil
+  casos aleatórios em cada arquitetura.
+- **Falta medir no GA36.**
+- **Ideias medidas e descartadas:** guardar o hash da textura por região da TMEM evitaria só mais 0,4 a 33% dos bytes em
+  seis jogos, porque a textura quase sempre é nova; um hash com duas correntes ganha no máximo 13% de um trecho que
+  pesa 2%.
+- **O que sobra no jogo 3 do R36S:** o core e o driver de vídeo pesam 32% e 31% da mesma thread, o código recompilado
+  17% e o kernel 11%.
 
 ## PSP: `ppsspp-standalone`, patches 0004 a 0008 (tarefa 2.1)
 
@@ -338,3 +375,49 @@ Esses dois jogos continuam abaixo da velocidade do PSP: o ganho é grande, mas n
 - **Para vigiar:** o PPSSPP de antes fechou sozinho duas vezes no R36S durante as medições, com a causa desconhecida. O novo não fechou em nenhuma, mas foram poucas.
 - **Limites da prova:** dois jogos, uma cena cada. O jogo 2 não foi medido no GA36.
 - **O que resta** está no Mesa: o vértice de um quadro não roda junto com os pontos do quadro anterior.
+
+## PSP: `ppsspp-standalone`, patches 0016 a 0018 (tarefas 2.6 e 2.10)
+
+2026-12-29. A é o PPSSPP da imagem anterior. Cada rodada parte de 58 °C ou menos, com todos os quadros desenhados, na ordem A, B, B, A.
+
+| Patch | O que faz | Medido no GA36 |
+|---|---|---|
+| 0016 | perfil de uso (PGO), treinado no GA36 e só no armv7 | emulação por quadro: jogo 1, 28,4 para 27,1 ms (-4,6%); jogo 2, fora do treino, 26,4 para 25,9 ms (-1,7%) |
+| 0017 | o decodificador de vértices reusa a matriz dos ossos quando os pesos se repetem (só no armv7) | por vértice, sem jogo: -16%, -38% e -53% com 2, 4 e 8 pesos; pior caso inventado, +5 a +8%. Jogo 1: mais -2,7%; jogo 2: igual |
+| 0018 | os objetos da GPU são criados na thread do emulador | sem ganho de velocidade: corrige a provável causa do fechamento ao abrir |
+
+**Duas cenas pesadas do jogo 1, com os três patches, 18 s por rodada:**
+
+| Cena | Segundos abaixo de 28 quadros/s | Pior segundo | Emulação por quadro |
+|---|---|---|---|
+| 3 | A 4 e 4; B 3 e 3 | A 25,9 e 25,4; B 25,1 e 26,2 | 28,2 para 25,4 ms (-10%) |
+| 4 | A 4 e 4; B 2 e 2 | A 24,3 e 24,2; B 26,6 e 27,3 | 30,5 para 27,7 ms (-9%) |
+
+- **A velocidade oscila menos, mas ainda oscila.** Numa cena mais leve não houve diferença clara nos segundos lentos. Numa cena de 45 s, só com o PGO, eles também não diminuíram.
+- **Limite da medida:** em 7 das 8 rodadas das cenas pesadas o clock caiu de 1344 para 1200 MHz, com 74 ou 75 °C, nos dois lados. Os pares concordam, mas os números não são exatos.
+- **Calor:** com cerca de 40 s de cena pesada o clock já cai. Numa partida longa, parte da oscilação pode vir daí. Falta medir.
+- **A imagem e o som são os mesmos** em seis cenas, em ARMv7 emulado no PC.
+- **Fora da imagem:** a ligação direta dos blocos recompilados (0015) saiu. O ganho dela não foi medido.
+
+**O fechamento ao abrir (0018).** Enquanto o jogo carregava, uma thread desenhava a tela de carga e outra criava os objetos da GPU com o mesmo contexto, sem trava.
+
+- **No PC**, OpenGL ES, com o ThreadSanitizer: 13 de 24 aberturas morreram sem o patch (10 por `SIGSEGV`, 7 antes de o jogo carregar) e nenhuma de 24 com ele.
+- **Nos consoles**, com o patch, nenhuma falha: GA36, 9 aberturas, 3 delas saindo durante a carga; R36S, 40, com 16.
+- **Tempo até a primeira imagem:** igual nos dois consoles, cerca de 3 s.
+- **Velocidade no R36S:** igual no jogo 1 (A 29,96 e 30,03 quadros/s; B 29,89 e 29,90; nenhum segundo abaixo de 28; até 68 °C). No mundo aberto as rodadas de 40 s passaram de 75 °C, também com a imagem anterior, e não contam; o clock não caiu.
+- **O que não está provado:** nos consoles a queda é rara (uma na madrugada, e nenhuma em 74 aberturas seguidas sem o patch), e nenhuma teve o endereço registrado. Com uma queda a cada 35 a 40 aberturas, 40 boas seguidas aconteceriam cerca de uma vez em três mesmo sem conserto: elas mostram que abrir e fechar não piorou, e a prova forte é a do PC. No Vulkan, o erro foi visto lendo o código, não com o detector.
+
+## PSP: `ppsspp-standalone`, patch 0019 (tarefa 2.10)
+
+2026-12-29, R36S. É o 0017 para o decodificador de 64 bits. A é o pacote com o 0018; B é o mesmo mais o 0019. Rodadas de cerca de 18 s, ordem A, B, B, A, sem passar de 75 °C, clock fixo em 1296 MHz.
+
+| Jogo | Emulação por quadro, A | Emulação por quadro, B | Quadros/s |
+|---|---|---|---|
+| 1 (muitos personagens) | 24,64 e 24,62 ms | 24,01 e 24,15 ms (-2,2%) | 29,9 nos dois |
+| mundo aberto | 27,20 e 27,03 ms | 26,77 e 26,72 ms (-1,4%) | 30,0 nos dois |
+| 2 | 23,06 e 23,54 ms | 23,16 e 23,35 ms (igual) | 30,0 nos dois |
+
+- **No jogo 1, o B também levava uma memória de resultados do seno.** Sozinha, ela não deu ganho (24,68 e 24,76 ms). Contra ela, o 0019 tirou 2,6%. Nos outros dois jogos o B é só o 0019.
+- **Nenhum segundo abaixo de 28 quadros/s** nas 14 rodadas. O ganho aqui é folga e menos trabalho do processador, não mais quadros.
+- **Por vértice, sem jogo:** cerca de -12%, -29% e -45% com 2, 4 e 8 pesos como os jogos usam; +12 a +17% no pior caso inventado. O clock variou entre as rodadas, então são valores aproximados.
+- **A imagem e o som são os mesmos** em seis cenas, em aarch64 emulado no PC, e cada vértice é igual bit a bit. Em 3.456 casos inventados só muda o sinal de alguns zeros.

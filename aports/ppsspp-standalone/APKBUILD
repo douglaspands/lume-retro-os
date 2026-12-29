@@ -12,7 +12,7 @@
 # vm image.
 pkgname=ppsspp-standalone
 pkgver=1.20.4
-pkgrel=13
+pkgrel=14
 pkgdesc="Sony PlayStation Portable emulator, SDL2 app (PPSSPP)"
 url="https://www.ppsspp.org/"
 arch="armv7 aarch64 x86_64"
@@ -43,6 +43,7 @@ source="ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/downl
 	ppsspp-standalone-armv7.tar.xz
 	0017-arm-vertices-reuse-the-bone-matrix.patch
 	0018-gpu-made-on-the-emulator-thread.patch
+	0019-arm64-vertices-reuse-the-bone-matrix.patch
 	"
 builddir="$srcdir/ppsspp-$pkgver"
 options="!check"
@@ -186,4 +187,5 @@ bf50e426183fba499cd3744b8a9a47ef5083783ce01dd3423071bae3a0a1e09e95e3d72f04818bb6
 7c230df94fb67f3839602ef0218b7262a227dc8416cf25d22491ed0bd28424d889b7747e0a674109d2b2a8f13c3092a48762fbf58bca62fdc217f576939586fe  ppsspp-standalone-armv7.tar.xz
 ac823a558b1e3091474273983f0d72e2b0030f3c3ba276155504c9e03db74300223bf25ae13f13e5b5e9d1db868e8f6b97c675ee13a0f4f59f040ad993531bc7  0017-arm-vertices-reuse-the-bone-matrix.patch
 e6f1656cb174ab82d790ec62a1d894ea8f75898d38bcf055a0b485a6b7493223a149ce5a25a1393db0a58622684fbd32fabcd9bcf1baf9f743e7a07411462857  0018-gpu-made-on-the-emulator-thread.patch
+0f478d53b65966dcedea1f4397f64ad8d43d5c485e0ccd533d7a56c3e3bd27a54726f069278fc6a71d72a1944e3370e9ae246696d4f6273ac7a8c7eee08c5c2a  0019-arm64-vertices-reuse-the-bone-matrix.patch
 "

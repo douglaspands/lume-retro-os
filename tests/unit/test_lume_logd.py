@@ -693,3 +693,17 @@ def test_events_buffer_is_never_truncated_when_made_again():
     fn = fn[:fn.index("\n}\n")]
     assert ': >> "$LOGS_RAM/events.pending"' in fn
     assert ': > "$LOGS_RAM/events.pending"' not in fn
+
+
+def test_an_event_right_after_a_flush_leaves_the_buffer_open_to_the_game_user(tmp_path):
+    # a flush that moves the buffer between the test for it and the append made the file again
+    # with mode 644, and the next line of lume-run (user game) was refused (2026-12-29)
+    logs = REPO_ROOT / "aports/lume-core/files/usr/libexec/lume/logs.sh"
+    script = (f'umask 022; LUME_RUN={tmp_path}; . {logs}; mkdir -p "$LOGS_RAM"; '
+              'events_file() { rm -f "$LOGS_RAM/events.pending"; }; '
+              'event game OK one; event game OK two words; umask')
+    done = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True)
+    buffer = tmp_path / "logs/events.pending"
+    assert buffer.stat().st_mode & 0o777 == 0o666
+    assert buffer.read_text().endswith(" game OK two words\n")
+    assert int(done.stdout, 8) == 0o022

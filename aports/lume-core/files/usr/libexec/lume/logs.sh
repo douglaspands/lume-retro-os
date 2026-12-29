@@ -250,6 +250,17 @@ events_shared() {  # group
 	events_file
 }
 
+# events_put <line>: appends a line to the events buffer. The append itself has umask 0: a flush
+# may move the buffer away after any test for it, and the file this append then makes must take
+# the lines of lume-run too (2026-12-29: a game start line refused by a file made with mode 644).
+events_put() {
+	local mask
+	mask=$(umask)
+	umask 000
+	printf '%s\n' "$1" >> "$LOGS_RAM/events.pending"
+	umask "$mask"
+}
+
 # Event: event <category> <OK|FAIL> <detail...>
 # Linha: <time> <boot> <category> <OK|FAIL> <detail>
 event() {
@@ -258,8 +269,7 @@ event() {
 	events_file
 	log_clock
 	boot_n_var
-	printf '%s %s %s %s %s\n' "$LOG_TS" "$BOOT_N" "$cat" "$res" "$*" \
-		>> "$LOGS_RAM/events.pending"
+	events_put "$LOG_TS $BOOT_N $cat $res $*"
 	return 0
 }
 

@@ -133,7 +133,7 @@ pw_events_flush() {
 			log_stamp "$t"
 			t=$LOG_TS
 		fi
-		printf '%s %s power %s %s\n' "$t" "$n" "$r" "$d" >>"$LOGS_RAM/events.pending"
+		events_put "$t $n power $r $d"
 	done <"$PW_EARLY"
 	rm -f "$PW_EARLY"
 }
