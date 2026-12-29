@@ -367,6 +367,10 @@ dessa leitura; o resto do core continua protegido. O GA36 usa outro hash e não 
   deixa o compilador reordenar as contas em ponto flutuante, e o perfil muda essa ordem: sem ele
   (`-O3 -ffp-contract=off`), o perfil atual e o novo dão as mesmas 692 imagens, incluindo as quatro que mudavam. A conta
   exata também difere do core de hoje (252 dessas 692 imagens; tamanho da diferença não medido).
+- **Perfil gravado e funções alteradas:** o GCC 15.2 acha o perfil pelo nome da função e o descarta quando o fluxo dela
+  muda; mudar só de linha não perde nada. Com 0001 a 0021, 51 funções perderam o perfil e 48 são novas no aarch64 (48 e
+  50 no armv7). No jogo 3 elas pesam cerca de 14,5% da thread de emulação no R36S e 12,5% no GA36. Mover a função para
+  outro arquivo não devolve o perfil. Falta medir no R36S quanto isso custa.
 - **Vale procurar em outros emuladores:** no aarch64, uma instrução `brk` perto de um laço quente. Corrigir só o laço, sem
   desligar a proteção do core.
 
