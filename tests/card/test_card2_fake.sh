@@ -272,7 +272,13 @@ export F="$FAKE" SYS="$W/sys" DEV="$W/dev" MOUNTS="$W/mounts" STORAGE="$W/storag
 ram() { echo "MemAvailable: $(($1 * 1024)) kB" > "$W/meminfo"; }
 tool() { LIBEXEC="$W/lib" busybox sh -s -- "$@" < "$REPO/tests/device/card2_fake.sh" > "$W/said" 2>&1; RC=$?; }
 tree() { (cd "$W/storage" && find . | sort | while read -r x; do stat -c '%n %a %Y' "$x"; [ ! -f "$x" ] || sha256sum "$x"; done); }
+# (the replaced umount takes the loop device away in steps, in the background: the end of it is waited for)
 nothing_left() {
+	wait_for _nothing_left && return
+	echo "     left: $(ls -Ad "$FAKE" "$FAKE"/* "$W"/sys/loop* "$W"/run/* "$W"/run/.??* 2>/dev/null | tr '\n' ' ') mounts: $(cat "$W/m2" "$W/m3")"
+	return 1
+}
+_nothing_left() {
 	[ ! -e "$FAKE" ] && [ ! -L "$FAKE" ] && [ ! -s "$W/m2" ] && [ ! -s "$W/m3" ] && ! ls -d "$W"/sys/loop* > /dev/null 2>&1 &&
 		[ "$(ls -A "$W/run" | tr '\n' ' ')" = "card card-slot2 card-work " ] && [ "$(tree)" = "$CARD1" ]
 }
@@ -402,7 +408,7 @@ begin; card exfat; is_slot ready
 tool lease 50; echo 1049.00 5 > "$W/uptime"; sleep 1
 check "lease: nothing is done before its end" '[ -e "$FAKE/session" ] && [ "$(key slot2)" = ready ]'
 echo 1050.00 5 > "$W/uptime"
-check "lease: no command came: the console cleans up by itself" 'wait_for nothing_left'
+check "lease: no command came: the console cleans up by itself" nothing_left
 over
 check "the tool names no save folder of card 1" '! grep -v "^#" tests/device/card2_fake.sh | grep -E "STORAGE/(saves|states)|/storage/(saves|states)"'
 
