@@ -1,8 +1,12 @@
 """Fixed RetroArch configuration (retroarch-lume.cfg = system name, not a theme name)."""
 
+import hashlib
 import re
 import shutil
 import subprocess
+from pathlib import Path
+
+import pytest
 
 from lume_tool.paths import REPO_ROOT
 
@@ -1359,6 +1363,173 @@ def test_factory_remap_reaches_a_card_without_one_and_never_replaces_the_users(t
     # another core gets no remap
     _frontend(tmp_path, "ga36", args=GPGX, env_extra=env)
     assert sorted(p.name for p in _user_remap(tmp_path).parent.parent.iterdir()) == ["PrBoom"]
+
+
+# --- a game of card 2 (second-card D19) ---
+
+FACTORY_REMAP = (REMAPS_DIR / "PrBoom/PrBoom.rmp").read_text()
+MD = "Genesis Plus GX"
+
+
+def _card2(tmp_path, args=GPGX):
+    """(card 2, its config folder, the arguments lume-ui gives a game of it)."""
+    card = tmp_path / "storage2"
+    conf = card / "system/retroarch/config"
+    pairs = (f"savefile_directory={card}/saves", f"savestate_directory={card}/states",
+             f"rgui_config_directory={conf}", f"input_remapping_directory={conf}/remaps")
+    rom = args[2].replace("/storage/", f"{card}/")
+    return card, conf, tuple(a for p in pairs for a in ("--lume-set", p)) + (*args[:2], rom)
+
+
+def _tree(*roots: Path) -> dict[str, str]:
+    return {str(p): hashlib.sha256(p.read_bytes()).hexdigest()
+            for root in roots for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def _card1(tmp_path) -> dict[str, str]:
+    """What card 1 keeps: its own folder and the RetroArch folder lume-persist copies to it."""
+    return _tree(tmp_path / "card", cfg_dir(tmp_path))
+
+
+def _env2(tmp_path, opts=None) -> dict:
+    return {**_opt_env(tmp_path, {MD: GPGX_OPT} if opts is None else opts),
+            "LUME_STORAGE2": str(tmp_path / "storage2")}
+
+
+def _write(path: Path, text: str):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def test_card_2_starts_a_core_from_card_1_and_then_goes_its_own_way(tmp_path):
+    env = _env2(tmp_path)
+    conf1 = cfg_dir(tmp_path) / "config"
+    _write(conf1 / MD / f"{MD}.opt", 'genesis_plus_gx_ym2612 = "mame (ym2612)"\n')
+    _write(conf1 / MD / "megadrive.opt", 'genesis_plus_gx_bram = "per game"\n')
+    _write(conf1 / MD / "x.opt", 'genesis_plus_gx_bram = "of the game of card 1"\n')
+    _write(conf1 / "remaps" / MD / f"{MD}.rmp", 'input_player1_btn_a = "1"\n')
+    _write(conf1 / "remaps" / MD / "x.rmp", 'input_player1_btn_a = "9"\n')
+    _frontend(tmp_path, "ga36", 'savefile_directory = "/storage/saves"\n', args=GPGX, env_extra=env)
+    one = _card1(tmp_path)
+    card, conf, args = _card2(tmp_path)
+    out, _, _ = _frontend(tmp_path, "ga36", args=args, env_extra=env)
+    assert _card1(tmp_path) == one
+    assert args[-1] in out and "--lume-set" not in out
+    # the core's files and its folder's, never the ones of a game of card 1
+    files = {str(p.relative_to(conf)) for p in conf.rglob("*") if p.is_file()}
+    assert files == {f"{MD}/{MD}.opt", f"{MD}/megadrive.opt", f"remaps/{MD}/{MD}.rmp", ".lume-applied"}
+    for f in files - {".lume-applied"}:
+        assert (conf / f).read_text() == (conf1 / f).read_text(), f
+    # each card its own way, in both directions
+    opt = conf / MD / f"{MD}.opt"
+    opt.write_text(opt.read_text().replace("mame (ym2612)", "of card 2"))
+    (conf / "remaps" / MD / f"{MD}.rmp").write_text('input_player1_btn_a = "2"\n')
+    two = _tree(card)
+    _frontend(tmp_path, "ga36", args=args, env_extra=env)
+    assert (_card1(tmp_path), _tree(card)) == (one, two)
+    _write(conf1 / MD / f"{MD}.opt", GPGX_OPT.replace("nuked", "of card 1"))
+    _frontend(tmp_path, "ga36", args=GPGX, env_extra=env)
+    assert _tree(card) == two
+    # a new factory value counts once on each card
+    _write(tmp_path / f"share/factory/retroarch/config/{MD}/{MD}.opt", GPGX_OPT.replace("nuked", "ymfm"))
+    one = _card1(tmp_path)
+    _frontend(tmp_path, "ga36", args=args, env_extra=env)
+    assert 'genesis_plus_gx_ym2612 = "ymfm (ym2612)"' in opt.read_text() and _card1(tmp_path) == one
+    opt.write_text(opt.read_text().replace("ymfm", "mine"))
+    _frontend(tmp_path, "ga36", args=args, env_extra=env)
+    assert "mine" in opt.read_text()
+
+
+def test_card_2_with_nothing_on_card_1_gets_the_factory_files(tmp_path):
+    env = _env2(tmp_path, {})
+    _, conf, args = _card2(tmp_path, PRBOOM_LUME)
+    _frontend(tmp_path, "ga36", "", args=args, env_extra=env)
+    assert (conf / "PrBoom/PrBoom.opt").read_text() == (FACTORY_OPT_DIR / "PrBoom/PrBoom.opt").read_text()
+    assert (conf / "remaps/PrBoom/PrBoom.rmp").read_text() == FACTORY_REMAP
+    assert not (cfg_dir(tmp_path) / "config").exists()
+    assert not [line for line in _ledger(tmp_path) if line.startswith("opt:")]
+    # a core with no factory options and none on card 1 is marked as started too
+    _, conf, args = _card2(tmp_path, SNES)
+    env = {**env, **_opt_env(tmp_path, {}, {"snes": "Some Core"})}
+    _frontend(tmp_path, "ga36", args=args, env_extra=env)
+    assert (conf / "Some Core").is_dir()
+
+
+def test_a_lume_card_in_slot_2_keeps_its_files(tmp_path):
+    env = _env2(tmp_path)
+    card, conf, args = _card2(tmp_path)
+    own = {"system/lume/factory-applied": "opt:X y=1\n", "system/lume/settings.toml": "advanced_mode = true\n",
+           "system/lume/power.conf": "overclock on\n", "system/lume/runners.d/x.toml": "x\n",
+           "system/retroarch/retroarch.cfg": 'aspect_ratio_index = "7"\n',
+           f"system/retroarch/config/{MD}/{MD}.opt": GPGX_OPT.replace("nuked", "of the card"),
+           f"system/retroarch/config/{MD}/{MD}.cfg": 'aspect_ratio_index = "7"\n',
+           f"system/retroarch/config/remaps/{MD}/{MD}.rmp": 'input_player1_btn_a = "2"\n'}
+    for rel, text in own.items():
+        _write(card / rel, text)
+    _write(cfg_dir(tmp_path) / f"config/remaps/{MD}/{MD}.rmp", 'input_player1_btn_a = "1"\n')
+    _frontend(tmp_path, "ga36", "", args=args, env_extra=env)
+    for rel, text in own.items():
+        assert (card / rel).read_text() == text, rel
+    new = {str(p.relative_to(card)) for p in card.rglob("*") if p.is_file()} - set(own)
+    assert new == {"system/retroarch/config/.lume-applied"}
+
+
+def test_the_config_of_card_1_never_keeps_a_path_of_card_2(tmp_path):
+    env = _env2(tmp_path)
+    user = 'menu_driver = "ozone"\nrgui_config_directory = "~/mine"\n'
+    for d in ("clean", "kill", "lost"):
+        (tmp_path / d).mkdir()
+    _, clean, _ = _frontend(tmp_path / "clean", "ga36", user, args=GPGX, env_extra=env)
+    for d in ("kill", "lost"):
+        t = tmp_path / d
+        card, _, args = _card2(tmp_path)
+        _frontend(t, "ga36", user, args=args, env_extra={**env, "FAKE_DIE": "1"}, check=False)
+        assert str(card) in (cfg_dir(t) / "retroarch.cfg").read_text(), "the run was cut"
+        if d == "lost":
+            (t / "card/restore.cfg").unlink()
+        _, cfg, _ = _frontend(t, "ga36", args=GPGX, env_extra=env)
+        assert str(card) not in cfg
+        assert 'savefile_directory = "/storage/saves"' in cfg.splitlines()
+        if d == "kill":
+            assert 'rgui_config_directory = "~/mine"' in cfg.splitlines()
+            assert sorted(cfg.splitlines()) == sorted(clean.splitlines())
+    # RetroArch saves its whole config on the way out, with a path the script did not give
+    card, _, args = _card2(tmp_path)
+    fake_line = f'video_filter_dir = "{card}/x"\n'
+    t = tmp_path / "clean"
+    with (cfg_dir(t) / "retroarch.cfg").open("a") as f:
+        f.write(fake_line)
+    _, cfg, _ = _frontend(t, "ga36", args=args, env_extra=env)
+    assert str(card) not in cfg
+
+
+@pytest.mark.parametrize("state", ["read-only", "no room", "gone"])
+def test_a_card_2_that_takes_no_files_opens_the_game_and_writes_nowhere_else(tmp_path, state):
+    env = _env2(tmp_path)
+    card, conf, args = _card2(tmp_path)
+    _frontend(tmp_path, "ga36", "", args=GPGX, env_extra=env)
+    one = _card1(tmp_path)
+    if state == "read-only":
+        card.mkdir()
+        card.chmod(0o555)
+    elif state == "gone":
+        card.write_text("")     # no folder can be made under it
+    else:
+        card.mkdir()
+        fake = tmp_path / "bin/cp"
+        fake.write_text('#!/bin/sh\nfor a; do :; done\ncase $a in *storage2*) echo part > "$a"; exit 1 ;; esac\n'
+                        'exec /bin/cp "$@"\n')
+        fake.chmod(0o755)
+    out, _, _ = _frontend(tmp_path, "ga36", args=args, env_extra=env)
+    assert args[-1] in out, "the game opened"
+    assert _card1(tmp_path) == one
+    if card.is_dir():
+        card.chmod(0o755)
+        assert _tree(card) == {}
+        (tmp_path / "bin/cp").unlink(missing_ok=True)
+        # with room again it starts as if it was the first time
+        _frontend(tmp_path, "ga36", args=args, env_extra=env)
+        assert (conf / MD / f"{MD}.opt").read_text() == GPGX_OPT
 
 
 # --- ParaLLEl N64 (psp-n64-portmaster 2.3) ---
