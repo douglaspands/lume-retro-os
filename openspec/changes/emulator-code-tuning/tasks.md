@@ -33,6 +33,12 @@
 | 7.5 | — | CPU, ARCH, R36S, GA36 | PR (sessão SNES) | — | 6 |
 | 7.6 | — | CPU, ARCH, MERGE, R36S, GA36 | PR (coordenadora) | — | 6 |
 | 7.7 | 7.4 | R36S, GA36, USUARIO | PR (sessão SNES) | — | 6 |
+| 8.1 | — | GA36, R36S | PR (sessão FBNeo) | — | 7 |
+| 8.2 | 8.1 | CPU, ARCH, R36S | PR (sessão FBNeo) | — | 7 |
+| 8.3 | 8.1 | CPU, GA36, R36S | PR (sessão FBNeo) | — | 7 |
+| 8.4 | 8.3 | CPU, ARCH, GA36, R36S | PR (sessão FBNeo) | — | 8 |
+| 8.5 | 8.1 | GA36, R36S, USUARIO | PR (sessão FBNeo) | — | 8 |
+| 8.6 | 8.2, 8.4 | MERGE, CPU, ARCH, GA36, R36S | PR (coordenadora) | — | 9 |
 
 Modelos aprovados pelo usuário em 2026-12-28 ("Deixo preaprovado a change e os modelos, pode iniciar o tuning de codigo"), que também pediu os subagentes em paralelo e com o contexto vazio.
 
@@ -46,6 +52,8 @@ Caminho crítico: 1.1 → 2.1 → 3.1 → 3.2 → 3.3
 **Ondas:** 1: 1.1. 2: 2.1, 2.2 e 2.3 em paralelo (compilações leves, com poucos processos cada). 3: 3.1. 4: 3.2. 5: 3.3.
 
 **Onda 6 (grupo 7, pendências puxadas a pedido do usuário em 2026-12-29):** começa no R36S depois da entrega do GA36, às 7h de 2026-12-29; a parte do GA36 espera ele voltar ao cabo. Nenhum nó usa subagente.
+
+**Ondas 7 a 9 (grupo 8, arcade, pedido do usuário em 2026-12-29):** 7: 8.1, depois 8.2 e 8.3. 8: 8.4 e 8.5. 9: 8.6. Nenhum nó usa subagente.
 
 **Janelas de aparelho:** as medições da onda 2 e a 3.2 rodam sem o usuário, com os consoles no cabo. A 3.3 é a única com ele.
 
@@ -109,7 +117,8 @@ As do driver e do sistema (P-89, P-93, P-147 pelo caminho (b), P-159 e a parte d
     - **Formato do estado:** o mesmo; estados antigos abrem.
   - **Prova do patch:** imagem, som e estado iguais **em todos os quadros** (`framelog -h -k 1`), core de hoje contra o novo: no PC com os cartuchos gerados, acrescentando um para cada caso da lista acima; e no console com os jogos do conjunto de teste, comparando só os hashes. Estado salvo num core e aberto no outro, nos dois sentidos. Uma diferença em qualquer quadro reprova o patch.
   - **Provado no PC, 2026-12-29 (patch `0003-lume-run-ahead`, pacote r7):** nos cartuchos do teste e em 300 programas aleatórios, imagem, som e estado iguais ao upstream em todos os quadros, e o estado de um core segue no outro, nos dois sentidos (`tests/stella`). Oito erros propositais no patch: sete pegos. O oitavo, a colisão de um jogador que fica ligada depois dele, não muda o resultado: o último ciclo da linha passa sempre pelo código do upstream e refaz o valor.
-  - **Provado no R36S, 2026-12-29:** seis jogos iguais ao core da imagem em todos os quadros. No RetroArch, em dois jogos, o clock médio caiu de 1284 para 1117 MHz e de 1286 para 1242 MHz, com velocidade cheia e sem falha de som; só o core leva 40% e 28% menos tempo por quadro (`docs/tuning/r36s.md`). Falta o GA36: a tarefa fecha com ele. O PGO não foi feito; decidir depois do GA36 se ainda compensa.
+  - **Provado no R36S, 2026-12-29:** seis jogos iguais ao core da imagem em todos os quadros. No RetroArch, em dois jogos, o clock médio caiu de 1284 para 1117 MHz e de 1286 para 1242 MHz, com velocidade cheia e sem falha de som; só o core leva 40% e 28% menos tempo por quadro (`docs/tuning/r36s.md`). O PGO não foi feito; decidir depois do GA36 se ainda compensa.
+  - **Medido no GA36, 2026-12-29:** cinco jogos iguais ao core da imagem em todos os quadros. No RetroArch, em dois jogos, a CPU somada caiu de 92 para 64% e de 113 para 92%, com velocidade cheia e sem falha de som; só o core leva 33% e 24% menos tempo por quadro (`docs/tuning/ga36.md`). **O clock médio não caiu:** 1200 MHz nas oito rodadas, com os dois cores. Essa parte da verificação não foi cumprida no GA36, e a tarefa fica aberta até a coordenadora explicar o clock.
   - **Roteiro no PC:** (1) `framelog -p` com os cartuchos gerados pelo `tests/stella/stella_test.c`; (2) patch do caminho rápido, se o perfil confirmar; (3) `framelog -h` do core de hoje contra o novo: imagem, som e estado iguais em todos os quadros, e estado antigo abrindo; (4) `tests/stella/run_tests.sh`; (5) PGO treinado sob a QEMU, como no SNES, com os jogos do treino fora da prova.
   - **Roteiro no console (~15 min cada):** `tuning_ab.py stella-now --rebaseline --warmup 20 --measure 40` (clock de hoje e a parte do fósforo, só como diagnóstico); depois `core_bench.py --system atari2600` com o clock fixo, A,B,B,A, e o clock médio dentro do RetroArch com o core novo.
   - **32X no R36S, 2026-12-29:** três jogos em 100,3% a 100,4%, sem falha de som, de 1069 a 1177 MHz; no clock máximo, média de 6,4 a 9,8 ms por quadro e no máximo 1 atrasado em 3600 (`docs/tuning/r36s.md`). A P-118 não pede código no R36S; falta o GA36.
@@ -122,3 +131,14 @@ As do driver e do sistema (P-89, P-93, P-147 pelo caminho (b), P-159 e a parte d
   - **BIOS:** Mega Drive (patch 0001) e Sega CD usam a original; a do Master System e a do Game Gear não existem no `picodrive`. O usuário diz se aceita perdê-las, ou se vale um patch.
   - **Estados salvos:** os de um core **não abrem** no outro. Uma troca deixaria sem uso os estados salvos antigos desses sistemas; antes dela, decidir como avisar ou manter o core antigo para eles.
   - **Imagem:** os mesmos trechos nos dois cores, olhados pelo usuário.
+
+## 8. Arcade no FBNeo (pedido do usuário, 2026-12-29)
+
+O usuário quer boa velocidade nos jogos de arcade que só rodam no `fbneo`. Os jogos aparecem aqui só pela posição na pasta ou pela família de placa. Nenhum core é trocado sem a escolha dele, e cada patch vale para todos os jogos.
+
+- [ ] 8.1 Ponto de partida nos dois consoles: cada jogo da pasta `arcade` do conjunto de teste em cada core de arcade da imagem, mais uma amostra de CPS-1, CPS-2 e Neo Geo. Verificação: tabela por placa com quais cores abrem e a velocidade de cada um, com o core sozinho no clock máximo (`tests/device/core_bench.py`), e a comparação com as medições de novembro e dezembro. O jogo da P-115 fica fora do `fbneo`.
+- [ ] 8.2 PGO do `fbneo` para o R36S, que hoje não tem perfil. Verificação: imagem, som e estado iguais quadro a quadro ao core sem PGO, `lume profile-check` sem função importante perdida, e ganho em jogos fora do treino.
+- [ ] 8.3 Perfil do `fbneo` com símbolos, por família de placa, só nas que dependem dele. Verificação: onde o tempo vai, o teto de cada ideia e a escolhida, aprovados pela coordenadora antes do primeiro patch. Inclui o CPS-3 com e sem PGO, se houver jogo.
+- [ ] 8.4 Patches gerais no `fbneo`, um por vez. Verificação: imagem, som e estado iguais quadro a quadro, e velocidade em placas leves e pesadas nos dois consoles, sem nenhuma pior.
+- [ ] 8.5 Core por placa: tabela com velocidade, imagem, som, botões, saves e states de cada core que abre o jogo. Verificação: a escolha do usuário registrada, com o aviso de que os states de um core não abrem no outro.
+- [ ] 8.6 Merge, build e prova nos dois consoles.
