@@ -268,19 +268,136 @@ fn a_card_that_comes_out_ends_the_game_and_everything_it_started() {
     }
 }
 
-/// lume-card stopped (the console going off): the game is asked to end, and saves on its card.
-#[test]
-fn a_game_without_lume_card_is_asked_to_end_and_saves() {
-    let e = setup("card2-silent", false);
-    let vars = both_cards(&e);
+/// A game that writes its save when `save` is there and takes the file away, and ends with `exit`.
+fn saving_game(e: &Env) -> String {
     let d = e.dir.display();
-    let polite = script(&e, "polite", &format!("#!/bin/sh\ntrap 'echo new > \"{d}/storage2/saves/Game X.srm\"; exit 0' TERM\necho $$ > '{d}/game'\nwhile :; do sleep 0.05; done\n"));
-    e.step(1, 64, &game_x(&e, 2, &polite));
+    script(e, "saving", &format!("#!/bin/sh\necho $$ > '{d}/game'\nwhile [ ! -f '{d}/exit' ]; do\n if [ -f '{d}/save' ]; then echo new > '{d}/storage2/saves/Game X.srm'; rm '{d}/save'; fi\n sleep 0.05\ndone\n"))
+}
+
+const STOPPED: &str = "card FAIL service stopped with a game of card 2 open";
+const MARK: &str = "slot2 ready\nslot2-id 3f9c0a17be52d846 42";
+
+/// The game of card 2 open under a lume-card that then stops, by `stop`; the event of it is there.
+fn silent(e: &Env, stop: impl FnOnce()) -> (std::process::Child, i32, BTreeMap<PathBuf, Option<Vec<u8>>>) {
+    let vars = both_cards(e);
+    slot2(e, MARK);
+    let before = tree(&e.dir.join("storage"));
+    e.step(1, 64, &game_x(e, 2, &saving_game(e)));
     e.step(2, 0, "");
-    let mut run = e.spawn(&vars);
-    read_pid(&e.dir.join("game"), LIMIT);
-    fs::remove_file(e.dir.join("run/card/state")).unwrap();
+    let run = e.spawn(&vars);
+    let game = read_pid(&e.dir.join("game"), LIMIT);
+    stop();
+    (run, game, before)
+}
+
+/// Every end but the player's: killed, told, card 1 as it was.
+fn assert_out(e: &Env, run: &mut std::process::Child, game: i32, before: &BTreeMap<PathBuf, Option<Vec<u8>>>) {
+    assert_eq!(wait(run, LIMIT), 0);
+    assert!(!alive(game));
+    assert_eq!(notice(e).as_deref(), Some("card2_out"));
+    assert!(e.events().contains("exit=sig9 end=card-out"), "{}", e.events());
+    assert!(tree(&e.dir.join("storage")) == *before, "card 1 changed");
+    assert!(exclusive(e).is_some());
+}
+
+#[test]
+fn a_service_that_stops_does_not_end_the_game() {
+    let e = setup("card2-silent", false);
+    let state = e.dir.join("run/card/state");
+    let (mut run, game, before) = silent(&e, || fs::remove_file(&state).unwrap());
+    until("the event of the stop", || e.events().contains(STOPPED));
+    // it stays silent for more than one round of looks, and the game saves
+    let t0 = Instant::now();
+    until("two rounds", || t0.elapsed() > Duration::from_secs(7));
+    assert!(alive(game));
+    fs::write(e.dir.join("save"), "").unwrap();
+    until("the save", || !e.dir.join("save").exists());
+    // back with the same mark, stopped again, back again: the game goes on, with one event in all
+    for _ in 0..2 {
+        slot2(&e, MARK);
+        fs::remove_file(&state).unwrap();
+    }
+    slot2(&e, MARK);
+    assert!(exclusive(&e).is_none(), "the lock is held all along");
+    fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, LIMIT), 0);
+    let ev = e.events();
+    assert!(ev.contains("exit=0 end=normal"), "{ev}");
+    assert_eq!(ev.matches(STOPPED).count(), 1, "{ev}");
+    assert_eq!(notice(&e), None);
     assert_eq!(fs::read_to_string(e.dir.join("storage2/saves/Game X.srm")).unwrap(), "new\n");
-    assert!(e.events().contains("exit=0 end=card-out"), "{}", e.events());
+    assert!(tree(&e.dir.join("storage")) == before, "card 1 changed");
+}
+
+/// A lume-card that is killed leaves its state as it was: no event of the folder tells it.
+#[test]
+fn a_killed_service_is_noticed_and_the_card_followed_without_it() {
+    for gone in ["mount", "device", "other"] {
+        let e = setup(&format!("card2-killed-{gone}"), false);
+        let mut service = std::process::Command::new("sleep").arg("600").spawn().unwrap();
+        // the state of the service that dies, in place before the game opens
+        let vars = both_cards(&e);
+        slot2_of(&e, MARK, service.id());
+        let before = tree(&e.dir.join("storage"));
+        e.step(1, 64, &game_x(&e, 2, &saving_game(&e)));
+        e.step(2, 0, "");
+        let mut run = e.spawn(&vars);
+        let game = read_pid(&e.dir.join("game"), LIMIT);
+        service.kill().unwrap();
+        service.wait().unwrap();
+        until("the event of the stop", || e.events().contains(STOPPED));
+        assert!(alive(game));
+        match gone {
+            "mount" => fs::write(e.dir.join("mountinfo"), "").unwrap(),
+            "device" => fs::remove_dir(e.dir.join("blocks/179:98")).unwrap(),
+            // another card mounted there
+            _ => {
+                let t = fs::read_to_string(e.dir.join("mountinfo")).unwrap();
+                fs::write(e.dir.join("mountinfo"), t.replace("41 1 ", "57 1 ")).unwrap();
+            }
+        }
+        assert_out(&e, &mut run, game, &before);
+    }
+}
+
+#[test]
+fn a_service_back_with_another_card_ends_the_game() {
+    for line in ["slot2 ready\nslot2-id 3f9c0a17be52d846 43", "slot2 absent"] {
+        let e = setup("card2-back", false);
+        let (mut run, game, before) = silent(&e, || fs::remove_file(e.dir.join("run/card/state")).unwrap());
+        until("the event of the stop", || e.events().contains(STOPPED));
+        assert!(alive(game));
+        slot2(&e, line);
+        assert_out(&e, &mut run, game, &before);
+    }
+}
+
+/// The card is mounted and in the kernel, and its read never comes: the file of the game becomes a
+/// FIFO with nobody at the other end, so the open hangs.
+fn stop_and_hang(e: &Env) {
+    let rom = e.dir.join("storage2/roms/snes/Game X.sfc");
+    fs::remove_file(&rom).unwrap();
+    let c = std::ffi::CString::new(rom.to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    fs::remove_file(e.dir.join("run/card/state")).unwrap();
+}
+
+#[test]
+fn a_card_that_does_not_answer_ends_the_game() {
+    let e = setup("card2-hang", false);
+    let (mut run, game, before) = silent(&e, || stop_and_hang(&e));
+    until("the event of the stop", || e.events().contains(STOPPED));
+    assert!(alive(game));
+    assert_out(&e, &mut run, game, &before);
+}
+
+#[test]
+fn a_read_that_hangs_does_not_hold_the_end_of_the_game() {
+    let e = setup("card2-hang-out", false);
+    let (mut run, game, before) = silent(&e, || stop_and_hang(&e));
+    until("the event of the stop", || e.events().contains(STOPPED));
+    let t0 = Instant::now();
+    slot2(&e, "slot2 gone");
+    assert_out(&e, &mut run, game, &before);
+    assert!(t0.elapsed() < Duration::from_secs(9), "it waited for the read: {:?}", t0.elapsed());
 }

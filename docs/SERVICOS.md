@@ -718,7 +718,8 @@ do `lib.sh`. `port-home` e `port-sync` rodam como o usuário `game` e põem o es
 `/run/user/1000/lume/` (variável `PORTHOME_RUN`), porque `/run/lume` é do root; os outros usam `/run/lume/`.
 
 O `savesync` cuida também de `saves/` e `states/` do cartão 2, só com `slot2 ready` no `state` do `lume-card`. Ele vigia
-essa pasta de estado: qualquer outro valor (o `ejecting` primeiro) refaz a lista sem o cartão 2 (0,2 s no teste). Não
+essa pasta de estado: qualquer outro valor (o `ejecting` primeiro) refaz a lista sem o cartão 2 (0,2 s no teste). Com o
+`lume-card` parado, ele segue com o cartão 2 que já usava enquanto a montagem e o aparelho forem os mesmos. Não
 mantém arquivo aberto nem pasta como diretório atual no cartão, e um vigia do inotify não impede o `umount`; só um
 `sync -f` ou um `find` em andamento pode dar `EBUSY` por um instante, e por isso quem desmonta tenta de novo por cerca de
 1 s. Ele nunca cria pasta no cartão 2.

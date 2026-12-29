@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::card2::{self, Refusal, Use};
 use crate::launch::Launch;
-use crate::{log, proc, Run};
+use crate::{env_path, log, proc, Run};
 
 /// How long the lock waits for the `lume-index --touch` of the game that ended.
 const TOUCH_WAIT: Duration = Duration::from_secs(10);
@@ -23,15 +23,25 @@ impl Run {
     /// closed. The game reopening in a match keeps the lock it has.
     pub(crate) fn card2_take(&mut self, l: &Launch) -> Result<(), Refusal> {
         self.card2_settle(true);
-        let held = self.card2.take();
+        let held = self.card2.take().and_then(|mut u| {
+            let ready = u.look(&mut self.helpers) == card2::Look::Ready;
+            u.give_up(&mut self.helpers);
+            ready.then_some(u)
+        });
         if !l.on_card_2() {
             return Ok(());
         }
         let root = l.root();
         card2::check(l, &root)?;
         let used = match held {
-            Some(u) if u.look() == card2::Look::Ready => u,
-            _ => Use::take(&lume_core::cardreq::request_dir())?,
+            Some(u) => u,
+            None =>Use::take(card2::Places {
+                dir: lume_core::cardreq::request_dir(),
+                rom: root.rom(&l.system, &l.path),
+                root: root.dir.clone(),
+                mountinfo: env_path("LUME_MOUNTINFO", "/proc/self/mountinfo"),
+                blocks: env_path("LUME_SYS_DEV_BLOCK", "/sys/dev/block"),
+            })?,
         };
         card2::folders(&root)?;
         self.card2 = Some(used);
@@ -58,6 +68,9 @@ impl Run {
 
     /// Nothing of the game runs any more: the lock goes, after the last write on the card.
     pub(crate) fn card2_release(&mut self) {
+        if let Some(u) = self.card2.as_mut() {
+            u.give_up(&mut self.helpers);
+        }
         match (self.card2.take(), self.card2_touch.take()) {
             (Some(used), Some(touch)) => self.releasing = Some(Releasing { _used: used, touch, until: Instant::now() + TOUCH_WAIT }),
             (_, Some(touch)) => self.helpers.push(touch.pid),

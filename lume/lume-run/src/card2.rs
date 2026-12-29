@@ -5,12 +5,20 @@
 //! comes out waits for no lock: `slot2` stops being `ready`, seen here without polling, and the game
 //! ends.
 //!
+//! lume-card stopped is not the card out: the player keeps the game while the card itself is there.
+//! Then, and only then, it is looked at every [`PACE`]: the same mount (its id and device number in
+//! mountinfo), the block device still in the kernel, and the first block of the game's file read
+//! with O_DIRECT. A folder, or a file read the usual way, comes from the cache long after the card
+//! left; this read has to come from the card, and the file is one the player may read for sure. It
+//! runs in a child (proc.rs), so one that hangs stops neither the game nor its end.
+//!
 //! Above all: no save of card 2 is written on card 1 or on the system, nor the other way around. A
 //! request of a game of card 2 that does not name the folders of card 2 is refused.
 
 use std::fs::File;
-use std::os::fd::{AsRawFd, RawFd};
-use std::path::Path;
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use lume_core::cardmark::Mark;
 use lume_core::cardreq::{self, Slot2};
@@ -19,6 +27,7 @@ use lume_core::paths::Root;
 use lume_core::signals;
 
 use crate::launch::Launch;
+use crate::proc;
 use crate::run::invited::StateWatch;
 
 /// A game that is not opened: the word for the launcher and the line of the log (no game name).
@@ -38,48 +47,179 @@ pub enum Look {
     Ready,
     /// it is not there any more, or it is another card
     Out,
-    /// lume-card says nothing (it stopped): the card may be there still
+    /// lume-card says nothing (it stopped), and the card is there
     Silent,
 }
 
-/// Card 2 in use by the game: the lock, and the watch of the state of lume-card.
+/// How often the card is looked at while lume-card says nothing.
+const PACE: Duration = Duration::from_secs(3);
+/// How long the card may take to answer a read: a slow card under a loading game takes its time.
+const ANSWER: Duration = Duration::from_secs(10);
+/// How often the answer is looked for.
+const ANSWER_LOOK: Duration = Duration::from_millis(200);
+
+/// Where a game of card 2 finds its card (another tree in the tests).
+pub struct Places {
+    /// the folder of lume-card
+    pub dir: PathBuf,
+    /// where the card is mounted
+    pub root: PathBuf,
+    /// the file of the game
+    pub rom: PathBuf,
+    /// `/proc/self/mountinfo` and `/sys/dev/block`
+    pub mountinfo: PathBuf,
+    pub blocks: PathBuf,
+}
+
+/// A mount: its id and its device number (`MAJ:MIN`).
+type Mount = (String, String);
+
+/// The mount on `root` in the text of mountinfo; the last one covers the others.
+fn mount_of(text: &str, root: &Path) -> Option<Mount> {
+    text.lines().rev().find_map(|l| {
+        let f: Vec<&str> = l.split(' ').collect();
+        (f.len() > 4 && Path::new(f[4]) == root).then(|| (f[0].to_string(), f[2].to_string()))
+    })
+}
+
+/// lume-card says nothing: when the card is looked at again, and the read on its way.
+struct Silence {
+    next: Instant,
+    read: Option<(proc::Child, Instant)>,
+}
+
+/// Card 2 in use by the game: the lock, and the watch of lume-card.
 pub struct Use {
     /// closed at `exec` (std opens with O_CLOEXEC): no process of the game holds the lock
     _lock: File,
     watch: StateWatch,
-    dir: std::path::PathBuf,
+    at: Places,
     mark: Option<Mark>,
+    mount: Option<Mount>,
+    /// readable once lume-card is gone: one that is killed leaves its state as it was
+    service: Option<OwnedFd>,
+    silence: Option<Silence>,
+    told: bool,
+}
+
+/// The process of lume-card, from its state.
+fn service_of(dir: &Path) -> Option<OwnedFd> {
+    let state = cardreq::service_in(dir).reader("lume").read().ok()?;
+    proc::pidfd_open(state.get(lume_core::contract::PID_KEY)?.parse().ok()?).ok()
 }
 
 impl Use {
-    /// The lock, then the state (in this order: 9.3). `dir` is the folder of lume-card.
-    pub fn take(dir: &Path) -> Result<Use, Refusal> {
-        let lock = File::open(dir.join("use/game")).map_err(|e| refusal(format!("no lock of card 2 ({e})")))?;
+    /// The lock, then the state (in this order: 9.3).
+    pub fn take(at: Places) -> Result<Use, Refusal> {
+        let lock = File::open(at.dir.join("use/game")).map_err(|e| refusal(format!("no lock of card 2 ({e})")))?;
         if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } != 0 {
             return Err(refusal(format!("card 2 is being released ({})", std::io::Error::last_os_error())));
         }
         // before the state is read: a change after the reading is an event
-        let watch = StateWatch::new(&dir.join("state")).ok_or_else(|| refusal("the state of card 2 cannot be watched"))?;
-        match cardreq::read_card2(dir) {
-            Some(c) if c.slot == Slot2::Ready => Ok(Use { _lock: lock, watch, dir: dir.into(), mark: c.mark }),
+        let watch = StateWatch::new(&at.dir.join("state")).ok_or_else(|| refusal("the state of card 2 cannot be watched"))?;
+        match cardreq::read_card2(&at.dir) {
+            Some(c) if c.slot == Slot2::Ready => {
+                let mut u = Use { _lock: lock, watch, at, mark: c.mark, mount: None, service: None, silence: None, told: false };
+                u.mount = u.mount_now();
+                u.service = service_of(&u.at.dir);
+                if u.service.is_none() {
+                    // gone since: looked at in the first round of the game
+                    u.silence = Some(Silence { next: Instant::now(), read: None });
+                }
+                Ok(u)
+            }
             Some(c) => Err(refusal(format!("slot2 {}", c.slot.render()))),
             None => Err(refusal("lume-card says nothing of card 2")),
         }
     }
 
+    fn mount_now(&self) -> Option<Mount> {
+        mount_of(&std::fs::read_to_string(&self.at.mountinfo).ok()?, &self.at.root)
+    }
+
+    /// The same mount, and its device still in the kernel. Neither touches the card.
+    fn mounted(&self) -> bool {
+        self.mount.as_ref().is_some_and(|m| self.at.blocks.join(&m.1).exists()) && self.mount_now() == self.mount
+    }
+
     /// The card now. The mark counts the times the card was put in use, so one that came out and
-    /// is back is not the one of this game.
-    pub fn look(&self) -> Look {
-        match cardreq::read_card2(&self.dir) {
-            Some(c) if c.slot == Slot2::Ready && c.mark == self.mark => Look::Ready,
-            Some(_) => Look::Out,
-            None => Look::Silent,
+    /// is back is not the one of this game. `helpers` gets a read given up on, to be reaped.
+    pub fn look(&mut self, helpers: &mut Vec<libc::pid_t>) -> Look {
+        match cardreq::read_card2(&self.at.dir) {
+            Some(c) if c.slot == Slot2::Ready && c.mark == self.mark => {
+                self.give_up(helpers);
+                self.silence = None;
+                if self.service.is_none() {
+                    self.service = service_of(&self.at.dir);
+                    if self.service.is_none() {
+                        self.silence = Some(Silence { next: Instant::now() + PACE, read: None });
+                    }
+                }
+                Look::Ready
+            }
+            Some(_) => {
+                self.give_up(helpers);
+                Look::Out
+            }
+            None => self.look_at_the_card(helpers),
         }
     }
 
-    /// Readable when the state changed ([`Use::drain`], then [`Use::look`]).
-    pub fn fd(&self) -> RawFd {
-        self.watch.fd()
+    fn look_at_the_card(&mut self, helpers: &mut Vec<libc::pid_t>) -> Look {
+        // readable for ever from now on; the next lume-card has another one
+        self.service = None;
+        if !self.mounted() {
+            self.give_up(helpers);
+            return Look::Out;
+        }
+        let now = Instant::now();
+        let s = self.silence.get_or_insert(Silence { next: now, read: None });
+        match s.read.take() {
+            Some((c, since)) => {
+                if proc::poll(&[c.pidfd_raw()], Some(Duration::ZERO))[0] {
+                    if proc::reap(c.pid) != proc::Exit::Code(0) {
+                        return Look::Out;
+                    }
+                    s.next = now + PACE;
+                } else {
+                    s.read = Some((c, since));
+                    s.next = now + ANSWER_LOOK;
+                    if since.elapsed() >= ANSWER {
+                        self.give_up(helpers);
+                        return Look::Out;
+                    }
+                }
+            }
+            None if now >= s.next => {
+                s.read = proc::probe_read(&self.at.rom).ok().map(|c| (c, now));
+                s.next = now + if s.read.is_some() { ANSWER_LOOK } else { PACE };
+            }
+            None => {}
+        }
+        Look::Silent
+    }
+
+    /// The read on its way is not waited for any more.
+    pub fn give_up(&mut self, helpers: &mut Vec<libc::pid_t>) {
+        if let Some((c, _)) = self.silence.as_mut().and_then(|s| s.read.take()) {
+            unsafe { libc::kill(c.pid, libc::SIGKILL) };
+            helpers.push(c.pid);
+        }
+    }
+
+    /// True once in a game: lume-card stopped, to be told in the log.
+    pub fn tell(&mut self) -> bool {
+        !std::mem::replace(&mut self.told, true)
+    }
+
+    /// Readable when the state changed or lume-card is gone ([`Use::drain`], then [`Use::look`]).
+    pub fn fds(&self) -> Vec<RawFd> {
+        std::iter::once(self.watch.fd()).chain(self.service.as_ref().map(|s| s.as_raw_fd())).collect()
+    }
+
+    /// When to look with nothing readable: never, unless lume-card says nothing.
+    pub fn wake(&self) -> Option<Instant> {
+        self.silence.as_ref().map(|s| s.next)
     }
 
     pub fn drain(&self) {
@@ -150,6 +290,10 @@ mod tests {
         d
     }
 
+    fn at(d: &Path) -> Places {
+        Places { dir: d.into(), root: d.join("card"), rom: d.join("card/rom"), mountinfo: d.join("mountinfo"), blocks: d.join("blocks") }
+    }
+
     fn flock(f: &File, how: i32) -> bool {
         unsafe { libc::flock(f.as_raw_fd(), how | libc::LOCK_NB) == 0 }
     }
@@ -160,44 +304,52 @@ mod tests {
         let other = File::open(d.join("use/game")).unwrap();
         for lines in ["", "slot2 absent\n", "slot2 ejecting\n", "slot2 safe\n", "slot2 gone\n", "slot2 refused badfs\n", "slot2 newer\n"] {
             state(&d, lines);
-            assert_eq!(Use::take(&d).err().map(|r| r.word), Some("card2_not_ready"), "{lines:?}");
+            assert_eq!(Use::take(at(&d)).err().map(|r| r.word), Some("card2_not_ready"), "{lines:?}");
             assert!(flock(&other, libc::LOCK_EX), "{lines:?}: released");
             flock(&other, libc::LOCK_UN);
         }
         state(&d, "slot2 ready\n");
-        let u = Use::take(&d).ok().unwrap();
+        let u = Use::take(at(&d)).ok().unwrap();
         assert!(!flock(&other, libc::LOCK_EX), "the card cannot be released under the game");
         assert!(flock(&other, libc::LOCK_SH), "another user of the card is fine");
         flock(&other, libc::LOCK_UN);
         drop(u);
         // lume-card releasing the card: refused although the state still says ready
         assert!(flock(&other, libc::LOCK_EX));
-        assert!(Use::take(&d).is_err());
+        assert!(Use::take(at(&d)).is_err());
         flock(&other, libc::LOCK_UN);
         // a lume-card that makes no locks, or none at all
         std::fs::remove_file(d.join("use/game")).unwrap();
-        assert!(Use::take(&d).is_err());
-        assert!(Use::take(&d.join("none")).is_err());
+        assert!(Use::take(at(&d)).is_err());
+        assert!(Use::take(at(&d.join("none"))).is_err());
     }
 
     #[test]
     fn a_card_that_came_out_and_is_back_is_not_the_one_of_the_game() {
         let d = card("mark");
         state(&d, "slot2 ready\nslot2-id 3f9c0a17be52d846 42\n");
-        let u = Use::take(&d).ok().unwrap();
-        assert_eq!(u.look(), Look::Ready);
+        let mut u = Use::take(at(&d)).ok().unwrap();
+        let no = &mut Vec::new();
+        assert_eq!(u.look(no), Look::Ready);
         // another key of the state changed: an event, and the game goes on
         state(&d, "slot2 ready\nslot2-id 3f9c0a17be52d846 42\ntrim running\n");
-        assert!(crate::proc::poll(&[u.fd()], Some(std::time::Duration::from_secs(5)))[0]);
+        assert!(crate::proc::poll(&[u.fds()[0]], Some(std::time::Duration::from_secs(5)))[0]);
         u.drain();
-        assert!(!crate::proc::poll(&[u.fd()], Some(std::time::Duration::ZERO))[0]);
-        assert_eq!(u.look(), Look::Ready);
-        for (lines, want) in [("slot2 ready\nslot2-id 3f9c0a17be52d846 43\n", Look::Out), ("slot2 gone\n", Look::Out), ("", Look::Silent)] {
+        assert!(!crate::proc::poll(&[u.fds()[0]], Some(std::time::Duration::ZERO))[0]);
+        assert_eq!(u.look(no), Look::Ready);
+        for (lines, want) in [("slot2 ready\nslot2-id 3f9c0a17be52d846 43\n", Look::Out), ("slot2 gone\n", Look::Out), ("", Look::Out)] {
             state(&d, lines);
-            assert_eq!(u.look(), want, "{lines:?}");
+            assert_eq!(u.look(no), want, "{lines:?}");
         }
         std::fs::remove_file(d.join("state")).unwrap();
-        assert_eq!(u.look(), Look::Silent);
+        assert_eq!(u.look(no), Look::Out);
+    }
+
+    #[test]
+    fn the_mount_is_the_last_one_on_the_root() {
+        let text = "22 1 179:2 / /storage rw - exfat /dev/a rw\n40 1 0:5 / /storage2 rw - tmpfs t rw\n41 1 179:98 / /storage2 rw - exfat /dev/b rw\n42 1 0:9 / /storage2/x rw - tmpfs t rw\n";
+        assert_eq!(mount_of(text, Path::new("/storage2")), Some(("41".into(), "179:98".into())));
+        assert_eq!(mount_of(text, Path::new("/storage3")), None);
     }
 
     #[test]

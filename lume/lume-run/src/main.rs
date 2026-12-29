@@ -20,12 +20,13 @@
 //! menu or the hint need a tick (1 s).
 //!
 //! A game of card 2 (second-card, card2.rs) opens only with the lock of the card and `slot2
-//! ready`, and ends when the card comes out.
+//! ready`, and ends when the card comes out (not when only lume-card stopped).
 //!
 //! Environment (defaults in parentheses): LUME_UI (/usr/bin/lume-ui), LUME_INDEX
 //! (/usr/bin/lume-index), LUME_CGROUP (/sys/fs/cgroup/lume), LUME_INPUT_SOCK
 //! (/run/lume/input.sock), LUME_RA_PORT (55355), LUME_RUN (/run/lume), LUME_GAME_END
-//! (/usr/libexec/lume/game-end), LUME_SAVE_WAIT_MS (5000: how long a save may take before its
+//! (/usr/libexec/lume/game-end), LUME_MOUNTINFO (/proc/self/mountinfo)
+//! and LUME_SYS_DEV_BLOCK (/sys/dev/block) for card 2, LUME_SAVE_WAIT_MS (5000: how long a save may take before its
 //! failure notice, slots.rs), XDG_RUNTIME_DIR;
 //! for the game's environment (gameenv.rs) LUME_STORAGE (/storage), TIMEZONE_FILE
 //! (/etc/timezone) and ZONEINFO_DIR (/usr/share/zoneinfo).
@@ -705,8 +706,9 @@ impl Run {
             });
             // the state of lume-card, for a game of card 2: an event, never a poll
             let card_idx = self.card2.as_ref().map(|c| {
-                fds.push(c.fd());
-                fds.len() - 1
+                let from = fds.len();
+                fds.extend(c.fds());
+                from..fds.len()
             });
             // the replies of RetroArch while the game starts (loading.rs), always last
             let load_idx = load.as_ref().and_then(|w| w.fd()).map(|fd| {
@@ -732,6 +734,11 @@ impl Run {
             }
             if let Some(q) = quit_pending {
                 wake = Some(wake.map_or(q, |w| w.min(q)));
+            }
+            // card 2 itself, only while lume-card says nothing
+            let card_wake = self.card2.as_ref().and_then(|c| c.wake());
+            if let Some(c) = card_wake {
+                wake = Some(wake.map_or(c, |w| w.min(c)));
             }
             if ov.controls.as_ref().is_some_and(|c| c.reading()) {
                 let k = Instant::now() + run::keys::LOOK_EVERY;
@@ -761,9 +768,10 @@ impl Run {
                 end = End::Session;
                 quit = true;
             }
-            if let (Some(c), true) = (&self.card2, card_idx.is_some_and(|i| r[i])) {
+            let card_look = card_idx.is_some_and(|i| r[i].contains(&true)) || card_wake.is_some_and(|w| Instant::now() >= w);
+            if let (Some(c), true) = (self.card2.as_mut(), card_look) {
                 c.drain();
-                match c.look() {
+                match c.look(&mut self.helpers) {
                     card2::Look::Ready => {}
                     // its files are gone: killed at once, with everything it started
                     card2::Look::Out => {
@@ -783,13 +791,11 @@ impl Run {
                             }
                         };
                     }
-                    // lume-card stopped: nobody would tell the card is out, but it may be there
-                    // still, so the game is asked to end and saves
+                    // lume-card stopped, the card is there: not the player's fault
                     card2::Look::Silent => {
-                        if deadline.is_none() && quit_pending.is_none() && !quit {
-                            log("lume-card says nothing of card 2 any more: the game ends");
-                            end = End::CardOut;
-                            quit = true;
+                        if c.tell() {
+                            log("lume-card says nothing any more, card 2 is there: the game goes on");
+                            self.events.card_silent();
                         }
                     }
                 }
@@ -899,7 +905,7 @@ impl Run {
             }
         };
         // a game that ended because its files went away, before the state said so
-        if !card_out && self.card2.as_ref().is_some_and(|c| c.look() == card2::Look::Out) {
+        if !card_out && self.card2.as_mut().is_some_and(|c| c.look(&mut self.helpers) == card2::Look::Out) {
             card_out = true;
             end = if end == End::Session { end } else { End::CardOut };
         }
