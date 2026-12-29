@@ -1,0 +1,119 @@
+lima: give a texture a new buffer when the old one is busy. On a texture upload the driver sent the
+pending work to the GPU and waited for it without a limit. Now, when the whole texture is replaced
+and its buffer is in use, the texture takes another buffer and the program goes on. Partial uploads,
+mipmaps, multisampling and buffers shared with the screen or another program keep the old path.
+Work that still has to draw into the texture is sent first: its address is only written on submit.
+
+Written by an AI (biblioklept) at the request of the owner of Lume, for Lume only: never send it
+upstream.
+
+Generated-by: LLM
+
+diff --git a/src/gallium/drivers/lima/lima_context.h b/src/gallium/drivers/lima/lima_context.h
+index 4c6164ea..b253f53b 100644
+--- a/src/gallium/drivers/lima/lima_context.h
++++ b/src/gallium/drivers/lima/lima_context.h
+@@ -329,6 +329,7 @@ lima_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags);
+ void lima_flush(struct lima_context *ctx);
+ void lima_flush_job_accessing_bo(
+    struct lima_context *ctx, struct lima_bo *bo, bool write);
++bool lima_has_job_accessing_bo(struct lima_context *ctx, struct lima_bo *bo);
+ void lima_flush_previous_job_writing_resource(
+    struct lima_context *ctx, struct pipe_resource *prsc);
+ 
+diff --git a/src/gallium/drivers/lima/lima_job.c b/src/gallium/drivers/lima/lima_job.c
+index 8e803f7a..0495cfb8 100644
+--- a/src/gallium/drivers/lima/lima_job.c
++++ b/src/gallium/drivers/lima/lima_job.c
+@@ -1055,6 +1055,17 @@ lima_flush_job_accessing_bo(
+    }
+ }
+ 
++bool
++lima_has_job_accessing_bo(struct lima_context *ctx, struct lima_bo *bo)
++{
++   hash_table_foreach(ctx->jobs, entry) {
++      if (lima_job_has_bo(entry->data, bo, true))
++         return true;
++   }
++
++   return false;
++}
++
+ /*
+  * This is for current job flush previous job which write to the resource it wants
+  * to read. Tipical usage is flush the FBO which is used as current task's texture.
+diff --git a/src/gallium/drivers/lima/lima_resource.c b/src/gallium/drivers/lima/lima_resource.c
+index bb1a3142..3819b472 100644
+--- a/src/gallium/drivers/lima/lima_resource.c
++++ b/src/gallium/drivers/lima/lima_resource.c
+@@ -566,6 +566,43 @@ lima_resource_set_damage_region(struct pipe_screen *pscreen,
+    damage->num_region = nrects;
+ }
+ 
++static bool
++lima_replace_busy_bo(struct lima_context *ctx, struct lima_resource *res,
++                     unsigned level, const struct pipe_box *box)
++{
++   struct pipe_resource *pres = &res->base;
++   struct lima_bo *bo = res->bo;
++
++   if (!bo->cacheable || res->scanout ||
++       pres->target == PIPE_BUFFER ||
++       pres->last_level != 0 || pres->nr_samples > 1 ||
++       !util_texrange_covers_whole_level(pres, level, box->x, box->y, box->z,
++                                         box->width, box->height, box->depth))
++      return false;
++
++   lima_flush_job_accessing_bo(ctx, bo, false);
++
++   if (!lima_has_job_accessing_bo(ctx, bo) &&
++       lima_bo_wait(bo, LIMA_GEM_WAIT_WRITE, 0))
++      return true;
++
++   struct lima_bo *new_bo =
++      lima_bo_create(lima_screen(pres->screen), bo->size, bo->flags);
++   if (!new_bo)
++      return false;
++
++   if (!lima_bo_map(new_bo)) {
++      lima_bo_unreference(new_bo);
++      return false;
++   }
++
++   res->bo = new_bo;
++   lima_bo_unreference(bo);
++   ctx->dirty |= LIMA_CONTEXT_DIRTY_TEXTURES;
++
++   return true;
++}
++
+ static void *
+ lima_transfer_map(struct pipe_context *pctx,
+                   struct pipe_resource *pres,
+@@ -605,6 +642,12 @@ lima_transfer_map(struct pipe_context *pctx,
+ 
+       bo = res->bo;
+    }
++   else if ((usage & PIPE_MAP_DISCARD_RANGE) &&
++            (usage & PIPE_MAP_WRITE) &&
++            !(usage & (PIPE_MAP_READ | PIPE_MAP_UNSYNCHRONIZED)) &&
++            lima_replace_busy_bo(ctx, res, level, box)) {
++      bo = res->bo;
++   }
+    else if (!(usage & PIPE_MAP_UNSYNCHRONIZED) &&
+             (usage & PIPE_MAP_READ_WRITE)) {
+       /* use once buffers are made sure to not read/write overlapped
+@@ -892,8 +935,10 @@ lima_texture_subdata(struct pipe_context *pctx,
+       .staging = (void *)data,
+    };
+ 
+-   lima_flush_job_accessing_bo(ctx, res->bo, true);
+-   lima_bo_wait(res->bo, LIMA_GEM_WAIT_WRITE, OS_TIMEOUT_INFINITE);
++   if (!lima_replace_busy_bo(ctx, res, level, box)) {
++      lima_flush_job_accessing_bo(ctx, res->bo, true);
++      lima_bo_wait(res->bo, LIMA_GEM_WAIT_WRITE, OS_TIMEOUT_INFINITE);
++   }
+    if (!lima_bo_map(res->bo))
+       return;
+ 

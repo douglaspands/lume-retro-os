@@ -4,6 +4,7 @@ failure, failure that disappeared, crash/hang), the console side with a fake rem
 vendored crates of deqp-runner."""
 
 import argparse
+import hashlib
 import gzip
 import hashlib
 import io
@@ -174,6 +175,43 @@ def test_run_script():
         gc.run_script(gc.Plan("r36s", ("gles2",)), "Base; rm -rf /")
     with pytest.raises(gc.ConformanceError, match="folder"):
         gc.check_dir("/storage/../etc")
+
+
+def test_a_driver_to_try_comes_from_ram_and_has_to_be_the_one_that_opens():
+    plan = gc.Plan("r36s", ("gles2",))
+    s = gc.run_script(plan, "new", driver="libgallium-26.3.1.so", env=("mesa_glthread=true",))
+    assert "export mesa_glthread=true" in s.splitlines()
+    assert s.index("LD_LIBRARY_PATH=") < s.index("the driver to try is not") < s.index("deqp-runner\" suite")
+    assert "mount" not in s and " /usr/lib/libgallium" not in s
+    assert subprocess.run(["sh", "-n"], input=s, text=True).returncode == 0
+    assert "/proc/$p/maps" in s and "gl-threads=" in s
+    plain = gc.run_script(plan, "base")
+    assert "the driver to try is not" not in plain and "glthread" not in plain
+    # a copy left in RAM by an earlier run would be found first
+    assert "rm -f \"$f\"" in plain
+    for driver, env in (("../x.so", ()), ("libgallium-26.3.1.so", ("a=b;rm",)), ("", ("a",))):
+        with pytest.raises(gc.ConformanceError):
+            gc.run_script(plan, "new", driver=driver, env=env)
+
+
+def test_the_run_ends_on_a_low_battery_or_heat():
+    s = gc.run_script(gc.Plan("r36s", ("gles2",)), "base")
+    assert f"-lt {gc.LOWEST_BATTERY}" in s and f"-gt {gc.HOTTEST * 1000}" in s
+    assert "kill $P" in s and s.index("wait $P") < s.index("echo $? >")
+
+
+def test_start_sends_the_driver_and_records_it(cache, tmp_path):
+    lib = tmp_path / "libgallium-26.3.1.so"
+    lib.write_bytes(b"driver")
+    sha = hashlib.sha256(b"driver").hexdigest()
+    plan = gc.Plan("r36s", ("gles2",))
+    r = FakeRemote("r36s", {"&& echo ok": "ok\n", "sha256sum /run": f"{sha}  x\n"})
+    rec = gc.start(plan, "new", r, results=cache / "var", driver=lib, env=("mesa_glthread=true",))
+    assert rec.driver == sha and rec.env == ["mesa_glthread=true"]
+    assert next(v for c, v in r.stdin.items() if f"cat > {gc.DEQP_LIB_DIR}/{lib.name}" in c) == b"driver"
+    broken = FakeRemote("r36s", {"&& echo ok": "ok\n", "sha256sum /run": "0  x\n"})
+    with pytest.raises(gc.ConformanceError, match="whole"):
+        gc.start(plan, "other", broken, results=cache / "var", driver=lib)
 
 
 def test_vk_runs_in_small_groups_to_bound_the_memory():

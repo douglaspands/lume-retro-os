@@ -169,6 +169,10 @@ Cada serviço mora em `/run/lume/<serviço>/` e tem dois canais: o **`state`**, 
   `list` mostra os sistemas com modo de ligação e se a configuração tem cada um. `run` faz as partidas e imprime a tabela de conferências (partida abre, conexão, dados nos dois sentidos, dessincronia, modo desempenho nos dois, velocidade, corte da ligação com cada jogo seguindo sozinho em velocidade normal), sem nome de jogo, e a guarda em `cache/tmp/link-suite/`; sai com 1 se algum sistema falhar. `record` grava, com uma pessoa no console, os botões até a sala de ligação dos jogos que só usam o cabo ali (GBA, GB/GBC e N64).
 - **A configuração fica fora do git** (em `cache/` ou `var/`), porque diz quais jogos usar: um TOML com o centro, o tempo de partida e, por sistema e console, o texto do nome do jogo. Nada dela entra no repositório. Formato e conferências: `docs/LUME-LINK.md`.
 
+## Drivers de vídeo: o mínimo para um console novo
+
+Para levar o Lume a outro console, o driver de vídeo dele precisa ter pelo menos as mecânicas que já existem no GA36 e no R36S. A página [Drivers de vídeo](pt-Drivers-de-video) traz cada uma, com o que se mediu, como conferir num driver novo, o passo a passo e o que não deu certo.
+
 ## A pasta `tools/`
 
 | Pasta | O que é |

@@ -110,13 +110,13 @@ programa, registrado no patch, e MUST ser devolvida quando fica sem uso.
 - **THEN** o que ele tinha guardado sem uso é devolvido ao sistema
 
 ### Requirement: Patches do driver aprovados e só do Lume
-Cada patch novo de driver MUST ser apresentado ao usuário, com o motivo medido e o plano, e aprovado antes
+Cada patch novo de driver MUST ser apresentado ao usuário, ou à sessão coordenadora em nome dele (autorização do usuário, 2026-12-29), com o motivo medido e o plano, e aprovado antes
 de ser escrito. Um patch feito com IA MUST dizer isso no cabeçalho e MUST NOT ser enviado ao Mesa nem ao
 kernel, cujas regras não o aceitam.
 
 #### Scenario: Demanda nova
 - **WHEN** a investigação mostra que um patch novo resolveria uma demanda
-- **THEN** o usuário recebe o motivo, o plano e o risco, e nenhum código do driver é escrito antes da resposta
+- **THEN** o usuário, ou a coordenadora em nome dele, recebe o motivo, o plano e o risco, e nenhum código do driver é escrito antes da resposta
 
 #### Scenario: Cabeçalho do patch
 - **WHEN** um patch da série feito com IA é aberto

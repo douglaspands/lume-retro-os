@@ -1,0 +1,54 @@
+"""tests/device/driver_ab.py: how the answers of the console are read."""
+import importlib.util
+import sys
+
+import pytest
+
+from lume_tool.paths import REPO_ROOT
+
+
+@pytest.fixture(scope="module")
+def ab():
+    sys.path.insert(0, str(REPO_ROOT / "tests/device"))
+    spec = importlib.util.spec_from_file_location("driver_ab", REPO_ROOT / "tests/device/driver_ab.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_time_stopped_is_a_share_of_the_samples(ab):
+    text = "SAMPLES 200 WALL 1.0\nWAIT 7 44 50 retroarch\nWAIT 7 43 10 retroarch\nWAIT 9 a7 20 video thread\n"
+    assert ab.waits(text) == {("retroarch:7", "wait"): 25.0, ("retroarch:7", "submit"): 5.0,
+                              ("video thread:9", "0xa7"): 10.0}
+
+
+def test_no_samples_is_an_error(ab):
+    with pytest.raises(RuntimeError):
+        ab.waits("ERROR no process")
+
+
+def test_blocks_in_use_and_kept(ab):
+    lines = ["lima_bo_create: 0x10 (size=4096)", "lima_bo_create: 0x20 (size=8192)",
+             "lima_bo_cache_put: put BO: 0x10 (size=4096)", "Total size: 4096",
+             "lima_bo_cache_get: found BO 0x10 but it's busy", "lima_bo_create: 0x30 (size=4096)",
+             "lima_bo_cache_get: got BO: 0x10 (size=4096), requested size 4096", "Total size: 0",
+             "lima_bo_cache_put: put BO: 0x30 (size=4096)", "Total size: 4096",
+             "lima_bo_free: 0x20 (size=8192)"]
+    b = ab.blocks(lines, 4)
+    assert b["count"] == {"busy": 1, "new": 1, "reused": 1, "kept": 1, "freed": 1}
+    assert b["in_use"] == {4096: 1} and b["kept"] == {4096: 1}
+    assert b["most_kept"] == 4096
+
+
+def test_private_memory_by_kind(ab):
+    smaps = ("00400000-00500000 r-xp 00000000 b3:02 12 /usr/bin/retroarch\nPss: 10 kB\nPrivate_Dirty: 1024 kB\n"
+             "00600000-00700000 rw-p 00000000 00:00 0 [heap]\nPrivate_Dirty: 2048 kB\n"
+             "b0000000-b0100000 rw-p 00000000 00:00 0 \nPrivate_Dirty: 512 kB\n"
+             "b1000000-b1100000 rw-s 00000000 00:06 9 /dev/dri/renderD128\nPrivate_Dirty: 0 kB\n")
+    assert ab.dirty_by_kind(smaps) == {"files": 1.0, "heap": 2.0, "anonymous": 0.5, "gpu": 0.0}
+
+
+def test_the_start_script_changes_only_a_copy(ab):
+    text = ab.start_script("B", {"menu_driver": "rgui"}, False)
+    assert f"exec {ab.WORK}/bin-B/retroarch " in text
+    assert all(f"> {ab.WORK}/config.cfg" in line for line in text.splitlines() if ">" in line)

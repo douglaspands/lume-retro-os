@@ -247,8 +247,9 @@ custa uns 20,4 ms de CPU e 23,3 ms de relógio; o alvo é 16,7 ms.
 - **A GPU ficou em 200 MHz em todas as leituras** (uma a cada 12 s; o teto é 520). Não está provado que ela
   seja um limite. Um piso mais alto não foi testado: `gpu_min=480000000` já travou o console duas vezes
   (`r36s.conf`).
-- **`mesa_glthread` não serve aqui:** depende de `map_unsynchronized_thread_safe`, que nenhum driver gallium
-  do Mesa 26.3.1 liga.
+- **`mesa_glthread` não serve no Mesa sem patch:** depende de `map_unsynchronized_thread_safe`, que nenhum
+  driver gallium do Mesa 26.3.1 liga. No GA36 o patch `lume-gpu-0005` liga isso no lima desde 2026-12-29
+  (`docs/tuning/ga36.md`); no R36S (panfrost) continua sem servir.
 
 ### Patches 0015 a 0017: menos trabalho no Glide64 (tarefa 2.9)
 
