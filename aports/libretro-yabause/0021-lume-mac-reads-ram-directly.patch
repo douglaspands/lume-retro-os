@@ -1,0 +1,72 @@
+Lume: MAC.L and MAC.W read the RAM without a call.
+
+The recompiled loads look the page up in memory_map and read the RAM directly; these two, which
+the 3D games use for their matrices, called the memory functions twice for each instruction. In
+a 3D fight on the Cortex-A7 these functions took about a sixth of the emulation's thread.
+Anything that is not RAM or the BIOS still goes through the functions, in the same order.
+
+diff --git a/yabause/src/sh2_dynarec/linkage_arm.s b/yabause/src/sh2_dynarec/linkage_arm.s
+index d934e69..8438de8 100644
+--- a/yabause/src/sh2_dynarec/linkage_arm.s
++++ b/yabause/src/sh2_dynarec/linkage_arm.s
+@@ -93,6 +93,7 @@ restore_candidate = mini_ht_slave + 256
+ 	.type	restore_candidate, %object
+ 	.size	restore_candidate, 512
+ memory_map = restore_candidate + 512
++	.equ	MAP_OFFSET, (64+88+12+88+12+4+256+256+512)/4 /* memory_map - dynarec_local, in words */
+ 	.type	memory_map, %object
+ 	.size	memory_map, 4194304
+ 
+@@ -511,6 +512,25 @@ macl:
+ 	/* r6 = multiplicand address */
+ 	/* r0 = return MACL */
+ 	/* r1 = return MACH */
++	/* RAM: the page of both addresses is in memory_map (bit 31 set: not RAM) */
++	movw	r3, #MAP_OFFSET
++	add	r2, r3, r6, lsr #12
++	add	r3, r3, r5, lsr #12
++	ldr	r2, [fp, r2, lsl #2]
++	ldr	r3, [fp, r3, lsl #2]
++	orrs	r7, r2, r3
++	bmi	macl_slow
++	ldr	r10, [r6, r2, lsl #2]
++	ldr	r12, [r5, r3, lsl #2]
++	add	r6, r6, #4
++	add	r5, r5, #4
++	ror	r10, r10, #16 /* the RAM is kept in swapped halves */
++	ror	r12, r12, #16
++	smlal	r0, r1, r10, r12
++	tst	r4, #2
++	moveq	pc, lr
++	b	macl_saturation
++macl_slow:
+ 	mov	r7, r14
+ 	mov	r8, r0 /* MACL */
+ 	mov	r9, r1 /* MACH */
+@@ -548,6 +568,26 @@ macw:
+ 	/* r6 = multiplicand address */
+ 	/* r0 = return MACL */
+ 	/* r1 = return MACH */
++	/* as in macl */
++	movw	r3, #MAP_OFFSET
++	add	r2, r3, r6, lsr #12
++	add	r3, r3, r5, lsr #12
++	ldr	r2, [fp, r2, lsl #2]
++	ldr	r3, [fp, r3, lsl #2]
++	orrs	r7, r2, r3
++	bmi	macw_slow
++	add	r2, r6, r2, lsl #2
++	add	r3, r5, r3, lsl #2
++	ldrsh	r10, [r2]
++	ldrsh	r12, [r3]
++	mov	r9, r1 /* MACH, for the saturation */
++	add	r6, r6, #2
++	add	r5, r5, #2
++	smlal	r0, r1, r10, r12
++	tst	r4, #2
++	moveq	pc, lr
++	b	macw_saturation
++macw_slow:
+ 	mov	r7, r14
+ 	mov	r8, r0 /* MACL */
+ 	mov	r9, r1 /* MACH */
