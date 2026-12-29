@@ -746,7 +746,7 @@ def test_metrics_command_keeps_only_allowed_columns_of_the_window(fake_root):
 
 def test_sampler_is_valid_sh_and_names_the_process():
     cmd = tuning.sampler_command("retroarch", 120)
-    assert "pidof retroarch" in cmd and "-lt 120" in cmd
+    assert "game_pid retroarch" in cmd and "-lt 120" in cmd
     # the alsathread counter is asked in the background, so the 1 s pace holds, and the
     # jobs end before the sampler does
     assert 'short "$up" &' in cmd and "nc -u -w1 127.0.0.1 55355" in cmd
@@ -754,6 +754,37 @@ def test_sampler_is_valid_sh_and_names_the_process():
     subprocess.run(["sh", "-n", "-c", cmd], check=True)
     with pytest.raises(TuningError):
         tuning.sampler_command("bash", 1)
+
+
+GAME, SHELL = "/usr/bin/retroarch", "/bin/busybox"
+
+
+def run_with_processes(script, processes):
+    """`script` under sh with pidof, readlink and ls standing for these processes, in the order
+    pidof lists them: (number, executable, threads)."""
+    fakes = ("pidof() { echo " + " ".join(str(p) for p, _, _ in processes) + "; }\n"
+             "readlink() { case $1 in " + " ".join(f"/proc/{p}/exe) echo '{x}' ;;" for p, x, _ in processes if x)
+             + " *) return 1 ;; esac; }\n"
+             "ls() { case $1 in " + " ".join(f"/proc/{p}/task) seq {n} ;;" for p, _, n in processes) + " esac; }\n")
+    return subprocess.run(["sh", "-c", fakes + script], capture_output=True, text=True, timeout=30)
+
+
+@pytest.mark.parametrize("processes, pid", [
+    ([(30642, GAME, 9), (30503, SHELL, 1)], "30642"),       # the usual order
+    ([(32760, SHELL, 1), (310, GAME, 9)], "310"),           # the numbers started again in between
+    ([(900, SHELL, 1), (310, GAME, 1)], "310"),             # a game that just opened: one thread too
+    ([(900, GAME, 2), (310, GAME, 9)], "310"),              # two programs: the threads decide
+    ([(310, GAME + " (deleted)", 9)], "310"),               # its file was replaced while it runs
+])
+def test_the_sampler_takes_the_game_and_not_its_shell(processes, pid):
+    r = run_with_processes(tuning.GAME_PID + "game_pid retroarch\n", processes)
+    assert r.stdout == pid + "\n"
+
+
+@pytest.mark.parametrize("processes", [[(900, SHELL, 1)], [(900, "", 0)]])
+def test_the_sampler_fails_with_a_message_when_only_a_shell_is_there(processes):
+    r = run_with_processes(tuning.sampler_command("retroarch", 1), processes)
+    assert r.returncode == 3 and r.stdout == "error no retroarch process that is not a shell\n"
 
 
 # --- core comparison (task 10.2) --------------------------------------------------------

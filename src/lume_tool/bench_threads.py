@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from lume_tool import bench_formats as bf
+from lume_tool.tuning import GAME_PID
 
 GAME_PROCESSES = ("retroarch", "PPSSPPSDL")
 MARK = "@@lume-threads"
@@ -152,7 +153,7 @@ def sample_script(seconds: float, pid: int | None = None) -> str:
     """POSIX shell for the console: two samples of /proc/stat and of every thread of the game
     process, `seconds` apart. Reads only /proc; prints MARK-delimited blocks."""
     find = (f"pid={int(pid)}" if pid is not None else
-            "pid=$(pidof " + " ".join(GAME_PROCESSES) + " | cut -d' ' -f1)")
+            GAME_PID + "pid=$(game_pid " + " ".join(GAME_PROCESSES) + ")")
     s = float(seconds)
     return (
         f"{find}\n"

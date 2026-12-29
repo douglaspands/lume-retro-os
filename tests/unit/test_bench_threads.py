@@ -99,7 +99,7 @@ def test_clean_name_keeps_only_safe_characters():
 def test_console_script_only_reads_proc():
     script = bt.sample_script(5)
     assert "sleep 5" in script
-    assert "pidof retroarch PPSSPPSDL" in script
+    assert "game_pid retroarch PPSSPPSDL" in script
     assert "cmdline" not in script  # the command line carries the ROM path
     for bad in (">", "rm ", "mkdir", "tee", "echo 1"):
         body = script.replace(f'echo "{bt.MARK}', "")

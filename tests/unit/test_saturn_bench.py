@@ -163,7 +163,7 @@ def test_the_sampler_runs_and_its_output_is_read(tmp_path):
     line = "LUME-SATURN-STATS fps=60 std=60 vdp1=30 skip=0"
     writer = (f"(sleep 0.5; echo 'private title {line} under=0' >> {log}; sleep 0.7; "
               f"echo '{line} under=1 /a/path' >> {log}) &\n")
-    r = subprocess.run(["sh", "-c", "pidof() { echo $$; }\n" + writer + script],
+    r = subprocess.run(["sh", "-c", "pidof() { echo $$; }\nreadlink() { echo /usr/bin/yabasanshiro; }\n" + writer + script],
                        capture_output=True, text=True, timeout=30)
     assert "private" not in r.stdout and "/a/path" not in r.stdout
     rows = sb.parse_stats(r.stdout)
