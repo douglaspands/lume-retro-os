@@ -152,6 +152,15 @@ fn fits(cv: &FakeCanvas, what: &str) {
     assert!(cv.texts.iter().all(|(_, r)| r.x >= 0 && r.right() <= 640 && r.y >= 0 && r.bottom() <= 480), "{what}: {:?}", cv.texts);
 }
 
+/// The prototype's ruler: the notice is centered, its foot at y 412.9, and the line of the buttons
+/// (the lowest texts of the frame) is all below it.
+fn above_the_buttons(cv: &FakeCanvas, a: &App<FakeSystem>, what: &str) {
+    let r = cv.fills.iter().find(|(_, col)| *col == a.theme.color("toast_bg")).map(|(r, _)| *r).unwrap_or_else(|| panic!("{what}: no notice"));
+    assert!((r.bottom() as f32 - 412.9).abs() <= 1.0 && (r.x - (640 - r.right())).abs() <= 1, "{what}: {r:?}");
+    let buttons = cv.texts.iter().map(|t| t.1.y).max().unwrap();
+    assert!(buttons > r.bottom(), "{what}: the buttons at {buttons} are under {r:?}");
+}
+
 const READY: &str = "slot2 ready";
 const ABSENT: &str = "slot2 absent";
 
@@ -178,10 +187,16 @@ fn the_notices_of_the_slot_in_the_three_languages() {
             assert!(shown(&mut a, key), "{lang} {states:?}: {}", all(&draw(&mut a)));
             let cv = draw(&mut a);
             fits(&cv, &format!("{lang} {key}"));
-            // the prototype's ruler: centered, its foot at y 412.9, above the hints
-            let r = cv.fills.iter().find(|(_, col)| *col == a.theme.color("toast_bg")).map(|(r, _)| *r).unwrap();
-            assert!((r.bottom() as f32 - 412.9).abs() <= 1.0 && (r.x - (640 - r.right())).abs() <= 1, "{lang} {key}: {r:?}");
+            above_the_buttons(&cv, &a, &format!("{lang} {key}"));
         }
+        // the power button with a job on card 2 (2.15)
+        let mut a = c.after(lang, &[READY]);
+        a.dismiss_notice();
+        a.handle(Ev::Sleep(lume_core::sleep::Notice::Wait(7)));
+        let cv = draw(&mut a);
+        assert!(says(&cv, a.texts.get("s2_sleepWait")), "{lang}: {}", all(&cv));
+        fits(&cv, &format!("{lang} s2_sleepWait"));
+        above_the_buttons(&cv, &a, &format!("{lang} s2_sleepWait"));
     }
 }
 
@@ -518,6 +533,7 @@ fn the_launcher_says_why_a_game_of_card_2_was_closed_or_not_opened() {
             assert!(says(&cv, a.texts.get(key)), "{lang} {word} {slot}: {}", all(&cv));
             assert!(!says(&cv, a.texts.get("s2_out")), "{lang} {word}: one notice, the fuller one");
             fits(&cv, &format!("{lang} {key}"));
+            above_the_buttons(&cv, &a, &format!("{lang} {key}"));
             // the card comes back by itself (a sleep, or one put in again): no longer "came out"
             if key == "s2_outGame" {
                 c.says(&mut a, "slot2 mounting");
@@ -525,6 +541,7 @@ fn the_launcher_says_why_a_game_of_card_2_was_closed_or_not_opened() {
                 let cv = draw(&mut a);
                 assert!(says(&cv, a.texts.get("s2_backGame")) && !says(&cv, a.texts.get("s2_outGame")), "{lang}: {}", all(&cv));
                 fits(&cv, &format!("{lang} s2_backGame"));
+                above_the_buttons(&cv, &a, &format!("{lang} s2_backGame"));
             }
         }
     }
@@ -696,6 +713,11 @@ fn the_pictures_to_look_at() {
             let mut eye = common::Eye::new(&dir);
             eye.shot(&mut a, &format!("{lang}-notice-{name}"));
         }
+        let mut a = c.after(lang, &[READY]);
+        a.dismiss_notice();
+        grid(&mut a);
+        a.handle(Ev::Sleep(lume_core::sleep::Notice::Wait(7)));
+        common::Eye::new(&dir).shot(&mut a, &format!("{lang}-notice-sleep-waits"));
         let failed = format!("{READY}\ncard2 fail game");
         for (keys, name) in PANELS.iter().map(|p| (p.0, p.0.replace("slot2 ", "").replace(' ', "-"))).chain([(ready.as_str(), "repair".to_string()), (refused.as_str(), "repair-refused".to_string()), (failed.as_str(), "install-refused".to_string())]) {
             let mut a = c.panel(lang, keys);

@@ -518,7 +518,7 @@ impl<S: SystemAdapter> App<S> {
                     signals::NOTICE_CARD2_PORT => "s2_port",
                     _ => "s2_notReady",
                 };
-                self.toast = Some((self.tr(key), Instant::now() + super::WARN_TOAST));
+                self.notice(self.tr(key), super::WARN_TOAST);
             }
             other => lume_core::log::line("lume-ui", &format!("the game was not opened: {}", other.escape_default())),
         }

@@ -185,7 +185,8 @@ impl<S: SystemAdapter> App<S> {
         format!("{did} {copy}")
     }
 
-    fn notice(&mut self, text: String, stay: Duration) {
+    /// A notice about card 2: above the hints, which it never covers.
+    pub(super) fn notice(&mut self, text: String, stay: Duration) {
         self.card2_notice = Some(text.clone());
         self.toast = Some((text, Instant::now() + stay));
     }
