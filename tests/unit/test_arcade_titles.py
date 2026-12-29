@@ -36,6 +36,19 @@ def test_versioned_table_is_sorted_and_clean():
     assert names == sorted(set(names)) and len(names) > 5000
 
 
+def test_the_cores_that_list_each_game():
+    # launcher-adjustments 29: a cut title is still a game the core knows
+    assert at.families(FBA, FBNEO, MAME) == {"1941": "an", "longone": "am", "openone": "an", "onlycut": "a", "onlymame": "m"}
+    text = at.CORES.read_text()
+    assert text.startswith(at.CORES_HEADER)
+    rows = [line.split("\t") for line in text[len(at.CORES_HEADER):].splitlines()]
+    assert all(len(r) == 2 and at.SHORT.fullmatch(r[0]) and r[1] in ("a", "m", "n", "am", "an", "mn", "amn") for r in rows)
+    # sorted by bytes: the launcher looks a name up by halves
+    names = [r[0] for r in rows]
+    assert names == sorted(set(names))
+    assert set(names) == {ln.split("\t")[0] for ln in at.TABLE.read_text()[len(at.HEADER):].splitlines()}
+
+
 def test_the_pinned_sources_are_the_cores_of_the_image():
     packages = (at.REPO_ROOT / "rootfs/packages.txt").read_text().split()
     for package in at.LISTS:

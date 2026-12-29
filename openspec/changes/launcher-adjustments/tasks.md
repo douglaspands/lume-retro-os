@@ -118,6 +118,8 @@ menu do sistema da `device-fixes` já mesclado.
 | 26.1 | — | — | PR | — | 3 | |
 | 27.1 | — | CPU | PR | — | 4 | |
 | 27.2 | 27.1 | GA36, R36S | PR | — | 5 | |
+| 29.1 | — | — | PR (sessão SNES) | — | 4 | |
+| 29.2 | 29.1 | GA36, R36S | PR (sessão SNES) | — | 5 | |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.11, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
@@ -509,6 +511,14 @@ O usuário não quer que se use o RetroArch pelo menu dele. Ele aprovou o visual
 - [ ] 28.2 Trocar o disco pelo menu do Lume (item só nos jogos de vários discos), para a exceção do `.m3u` acabar. Depende da aprovação do usuário para o item novo no menu
 - [ ] 28.3 Prova nos dois consoles: Fn+B não faz nada num jogo comum, o item não aparece, e volta com o Menu completo ligado; o PSP e o Saturn do R36S mantêm o menu deles. **Parcial (2026-12-28, imagem `20261228-223325`):** `tests/device/hidden_menu_check.py` passa no R36S (8 de 8): Fn+B não abre nada, um toque no Fn abre o menu do Lume, o cartão em uso recebe o rgui uma vez e os saves voltam. No GA36 falta só repetir a linha do menu do Lume. Faltam também o Menu completo ligado e os menus do PSP e do Saturn
 - [ ] 28.4 Levar a mudança às specs (`frontend-session`: menu padrão Ozone; `game-actions`: menu da aplicação pelo Fn+B)
+
+## 29. O core do jogo de arcade que o padrão não conhece (coordenadora, 2026-12-29; D15)
+
+Um jogo que só o FBNeo conhece abria no core padrão do arcade e não rodava, até o jogador escolher outro core à mão.
+
+- [x] 29.1 Sem escolha do jogador, um jogo que não está na lista do core padrão abre no primeiro core do catálogo que o tem. Tabela `arcade-cores.tsv`, feita das listas dos cores fixados, junto com a dos títulos. Verificação: testes do módulo, do launcher (abertura, menu, escolha do jogador na frente, nada gravado no cartão) e da tabela.
+  - *(2026-12-29: 13.633 nomes na tabela; 7.663 não estão na lista do core padrão. No conjunto de teste, 1 dos 8 jogos da pasta `arcade` muda de core, e nenhum dos 30 de CPS-1, CPS-2 e Neo Geo. O jogo da P-115 está na lista do padrão e não muda.)*
+- [ ] 29.2 Prova nos dois consoles: quantos jogos da pasta mudam de core, só por contagem; uma amostra deles abre; o jogo com core escolhido pelo usuário continua nele; o tempo de boot e o da indexação não mudam.
 
 ## 4. Build e provas nos consoles
 

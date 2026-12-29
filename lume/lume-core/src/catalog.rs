@@ -462,6 +462,18 @@ impl System {
         self.core_by_arch.get(arch).or(self.core.as_ref()).map(String::as_str)
     }
 
+    /// This system with `core` as its default on `arch`; the emulators it offers are the same.
+    pub fn with_core(&self, arch: &str, core: &str) -> System {
+        let mut own = self.clone();
+        // a core of `core_by_arch` that is nowhere else in the lists stays offered
+        if let Some(old) = own.core_by_arch.insert(arch.into(), core.into()) {
+            if own.core.as_ref() != Some(&old) && !own.alt_cores.contains(&old) {
+                own.alt_cores.insert(0, old);
+            }
+        }
+        own
+    }
+
     /// Ordered emulators on `arch`; the first one is the default.
     pub fn emulators(&self, arch: &str) -> Vec<Emulator> {
         let mut out: Vec<Emulator> = Vec::new();
