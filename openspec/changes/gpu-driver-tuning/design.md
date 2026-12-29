@@ -222,3 +222,39 @@ Nenhuma que mude a primeira onda. Os patches de G3 a G9 dependem do que a invest
 - **No emulador** a cor pode ir em cada vértice: os desenhos com a mesma textura e o mesmo estado viram um só, e somem também o trabalho do Mesa, do `glDrawArrays` e do próprio core. Sem patch de driver, a menos que o resultado do n64 mostre outra coisa.
 
 **Quem aprova patch novo de driver (usuário, 2026-12-29, na sessão desta change):** "a coordenadora pode aprovar os patches de driver também". A proposta vai a ela com o plano, o motivo medido, o risco e como desfazer; a decisão fica em `decisions.md` e no resumo ao usuário, que pode mudar qualquer uma. Continua só com o usuário: o que pode impedir o console de ligar, o que diminui uma proteção e qualquer publicação. Os patches seguem só no Lume, marcados como feitos por IA.
+
+## Propostas da 3.1, por ganho esperado (2026-12-29; à espera da coordenadora)
+
+**De onde sai o ganho.** N64 pesado no GA36: 17,9 ms por quadro na thread de emulação, que usa 98% de um núcleo; para 100% bastam uns 16,4. Nela, o driver gasta **3,20 ms** e o kernel **1,74 ms** (`cache/tmp/gpu-driver/groups.py` sobre o perfil C de 2026-12-28). No R36S, 22,2% e 10,2% de 17,8 ms: 3,95 e 1,8 ms.
+
+| Trabalho do driver, GA36 | ms por quadro |
+|---|---|
+| Texturas e filtros (estado do GL) | 0,75 |
+| Desenho e estado do GL | 0,67 |
+| Montar o desenho no lima | 0,67 |
+| Blocos e envios no lima | 0,43 |
+| Vértices | 0,24 |
+| Programas e uniformes | 0,22 |
+| Outros | 0,22 |
+
+Nenhuma função passa de 0,2 ms: **um patch pontual não paga** (0004, 0006 e 0007 já mostraram). Serve o que mexe no conjunto.
+
+| # | Proposta | Teto medido | Esperado (estimativa) | Risco | Desfazer |
+|---|---|---|---|---|---|
+| A | **lima: o driver do N64 em outra thread** (`glthread` do Mesa) | 4,9 ms | 1,5 a 3,5 ms | médio | tirar a variável `mesa_glthread` do emulador |
+| B | O mesmo no panfrost, só se o A ganhar | 5,8 ms | 1,5 a 4 ms | médio | o mesmo |
+| C | **Compilar o driver para o processador do console**: `-mcpu`, LTO e depois PGO | 3,2 ms (GA36), 3,95 (R36S) | 0,2 a 0,6 ms | baixo | voltar o pacote |
+| D | Sem conferência de erros do GL (`MESA_NO_ERROR=1`) | não medido | até 0,2 ms | médio: erro de GL do programa vira falha | tirar a variável |
+
+**A. O driver em outra thread.** O programa só anota as chamadas, e uma segunda thread as executa; há núcleos parados. O Mesa traz isso pronto e o recusa no lima porque o driver não declara `map_unsynchronized_thread_safe`.
+- *Já descartado antes, sem ter sido testado:* o A/B com LÖVE de 2026-11-20 ("sem ganho") e a nota do `codigo-emuladores.md`. A variável não tinha efeito, porque nenhum driver **nosso** declara o recurso (iris, radeonsi, zink e asahi declaram).
+- *Patch:* só na pasta do lima, umas 20 linhas. O bloco pedido pela outra thread não usa a reserva de memória do contexto, a ligação do bloco à memória passa a ser feita uma vez só com duas threads, e o recurso é declarado. A lista de blocos guardados já tem trava.
+- *O que pode comer o ganho:* cada textura enviada, leitura da tela e troca de contexto espera a outra thread. Falta contar isso no Glide64. O 0018 do n64, que junta desenhos, também reduz o que há para tirar.
+- *Onde não ajuda:* PSP (já desenha em thread própria, e quem limita é a outra), sistemas 2D (a imagem já vai pela thread de vídeo) e o Saturn do GA36 (desenho em software).
+- *Prova:* ligado só no emulador testado. N64 pesado e leve, imagem igual, menu do Lume por cima, volta ao launcher, 30 minutos.
+
+**B.** O Mesa pede que o código das pastas do panfrost não seja feito por IA. Como o 0003, ficaria só no Lume, marcado e nunca enviado; o aviso vale de novo aqui.
+
+**C.** O pacote usa as opções genéricas do Alpine, com LTO desligado, e nenhuma outra foi medida. Vale para todo programa que desenha: jogos, launcher e PSP. Um passo por vez: `-mcpu` e LTO, sem mudar código; o PGO treina no console, só se o primeiro ganhar.
+
+**Fora da lista:** o envio à GPU (11 a 13 por imagem no N64 do GA36, 0,8 a 1,6 ms) é trabalho do kernel e entra no A, porque sai junto da thread. Falta saber quem pede tantos.
