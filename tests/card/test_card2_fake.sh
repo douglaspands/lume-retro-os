@@ -81,7 +81,7 @@ rm -f "$W/dev/$l"; ln "$f" "$W/dev/$l"
 for i in 1 2; do
 	s=$(le32 "$f" $((454 + (i - 1) * 16))) n=$(le32 "$f" $((458 + (i - 1) * 16)))
 	[ "$n" != 0 ] || continue
-	mkdir "$d/${l}p$i"; echo $i > "$d/${l}p$i/partition"; echo "$s" > "$d/${l}p$i/start"; echo "259:$i" > "$d/${l}p$i/dev"
+	mkdir "$d/${l}p$i"; echo $i > "$d/${l}p$i/partition"; echo "$s" > "$d/${l}p$i/start"; echo "$n" > "$d/${l}p$i/size"; echo "259:$i" > "$d/${l}p$i/dev"
 	ln -s "$l/${l}p$i" "$W/sys/${l}p$i"
 	busybox dd if="$f" of="$W/dev/${l}p$i" bs=512 skip="$s" count="$n" 2>/dev/null
 done
@@ -157,7 +157,7 @@ disk() {  # <n> <cid>
 	echo SD > "$d/device/type"; echo "$2" > "$d/device/cid"; echo $((90 + $1)) > "$d/diskseq"; echo 0 > "$d/ro"; echo 64000 > "$d/size"
 	cp "$W/img/disk" "$W/dev/mmcblk$1"
 	for i in 1 2; do
-		mkdir "$d/mmcblk$1p$i"; echo $i > "$d/mmcblk$1p$i/partition"; echo "179:$(($1 * 96 + i))" > "$d/mmcblk$1p$i/dev"
+		mkdir "$d/mmcblk$1p$i"; echo $i > "$d/mmcblk$1p$i/partition"; echo 32768 > "$d/mmcblk$1p$i/size"; echo "179:$(($1 * 96 + i))" > "$d/mmcblk$1p$i/dev"
 		ln -s "mmcblk$1/mmcblk$1p$i" "$W/sys/mmcblk$1p$i"; cp "$W/img/exfat" "$W/dev/mmcblk$1p$i"
 	done
 }

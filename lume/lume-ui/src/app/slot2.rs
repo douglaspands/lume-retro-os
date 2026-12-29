@@ -106,6 +106,7 @@ pub(super) fn release_action(s: Option<Slot2>) -> Option<Verb> {
 fn short_key(r: Reason) -> &'static str {
     match r {
         Reason::BadFs => "s2_rFormat",
+        Reason::Size => "s2_rSize",
         Reason::Damaged => "s2_rDamaged",
         Reason::SameCid => "s2_rTwin",
         Reason::ReadOnly => "s2_rReadOnly",
@@ -122,6 +123,7 @@ fn short_key(r: Reason) -> &'static str {
 fn note_key(r: Reason) -> &'static str {
     match r {
         Reason::BadFs => "s2_rFormatNote",
+        Reason::Size => "s2_rSizeNote",
         Reason::Damaged => "s2_rDamagedNote",
         Reason::SameCid => "s2_rTwinNote",
         Reason::ReadOnly => "s2_rReadOnlyNote",

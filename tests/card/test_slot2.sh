@@ -166,6 +166,7 @@ disk() {  # <n> <cid> <disk image> [<partition image>...]: the disk mmcblk<n> ap
 		mkdir "$d/mmcblk${n}p$i"; echo $i > "$d/mmcblk${n}p$i/partition"; echo "179:$((n * 96 + i))" > "$d/mmcblk${n}p$i/dev"
 		ln -s "mmcblk$n/mmcblk${n}p$i" "$W/sys/mmcblk${n}p$i"
 		[ "$1" = - ] || cp "$W/img/$1" "$W/dev/mmcblk${n}p$i"
+		if [ "$1" = - ]; then echo 2048; else echo $(($(wc -c < "$W/img/$1") / 512)); fi > "$d/mmcblk${n}p$i/size"
 		i=$((i + 1)); shift
 	done
 	echo 64000 > "$d/size"
@@ -261,6 +262,31 @@ fresh; card_a; echo 1 > "$W/sys/mmcblk1/ro"; refuse_case "the read-only switch" 
 fresh; card_a; touch "$W/ctl/no-rw"; refuse_case "no mount for writing" readonly
 fresh; card_a; touch "$W/ctl/no-mount"; refuse_case "no mount" damaged
 fresh; disk 1 $CIDA mbr -; refuse_case "a partition that cannot be read" read
+# larger than the card. In every other case here the file system is exactly as large as its partition
+shrink() { echo $(($(cat "$W/sys/mmcblk1/$1/size") - 1)) > "$W/sys/mmcblk1/$1/size"; }   # what the kernel leaves of it
+table() {  # <image> <type in octal> <sectors>: a table with partition 1 at sector 2048
+	cp "$W/img/mbr" "$W/img/$1"
+	{ printf "\\000\\376\\377\\377\\$2\\376\\377\\377\\000\\010\\000\\000"
+		printf "\\$(printf %03o $(($3 & 255)))\\$(printf %03o $(($3 >> 8 & 255)))\\$(printf %03o $(($3 >> 16 & 255)))\\000"
+	} | dd of="$W/img/$1" bs=1 seek=446 conv=notrunc 2>/dev/null
+}
+fresh; card_a; shrink mmcblk1p1; refuse_case "exFAT one sector larger than its place" size
+fresh; disk 1 $CIDA mbr boot fat; shrink mmcblk1p2; refuse_case "FAT32 one sector larger than its place" size
+fresh; disk 1 $CIDA exfat; echo 32767 > "$W/sys/mmcblk1/size"; refuse_case "no table, exFAT larger than the card" size
+fresh; card_a; rm "$W/sys/mmcblk1/mmcblk1p1/size"; refuse_case "a partition of no known size" read
+fresh; card_a; printf '\001' | dd of="$W/dev/mmcblk1p1" bs=1 seek=79 conv=notrunc 2>/dev/null; refuse_case "exFAT of 2^56 sectors" size
+table past 007 61953; table exact 007 61952; table gpt 356 16777215
+fresh; disk 1 $CIDA past exfat; refuse_case "the table ends one sector past the card" size
+fresh; disk 1 $CIDA exact exfat; slot2 look
+check "the table ends with the card: ready" ready
+fresh; disk 1 $CIDA gpt exfat; slot2 look
+check "a GPT: its line in the MBR is not taken for the partition" ready
+fresh; disk 1 $CIDA exfat; echo 32768 > "$W/sys/mmcblk1/size"; slot2 look
+check "no table, exFAT as large as the card: ready" ready
+fresh; card_a; mkdir -p "$W/dev/mmcblk1p1.d"; printf "version 1\nid $I\ncount 41\n" > "$W/dev/mmcblk1p1.d/.lume-card"; shrink mmcblk1p1; slot2 look
+check "a card used before, larger than it is: refused too, its mark as it was" '[ "$(key slot2)" = "refused size" ] && [ -z "$(key slot2-id)" ] && grep -qx "count 41" "$W/dev/mmcblk1p1.d/.lume-card" && [ ! -s "$W/m2" ]'
+slot2 mount-card2
+check "asked for again: refused again" '[ "$(key mount-card2)" = "fail size" ] && [ "$(key slot2)" = "refused size" ]'
 fresh; card_a; touch "$MNT/x"; slot2 look
 check "refused: something in /storage2" '[ "$(key slot2)" = "refused other" ] && [ ! -s "$W/m2" ]'
 fresh; card_a; touch "$W/ctl/no-rw"; slot2 look; rm "$W/ctl/no-rw"; slot2 look

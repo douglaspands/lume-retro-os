@@ -138,7 +138,7 @@ Con una tarjeta exFAT o FAT32 en la **ranura 2**, los juegos de su `roms/<consol
 - **Libre en la tarjeta 2**: su espacio libre.
 - **Retirar la tarjeta 2 con seguridad**: escribe lo pendiente y libera la tarjeta. **Sácala solo cuando aparezca "Ya puedes sacar la tarjeta 2".** Con un juego abierto, una copia o el PC usando la tarjeta, sigue en uso y el aviso dice por qué. Si falló una escritura, el aviso pide **guardar de nuevo** en el juego antes de retirarla. Apagar la consola también la libera.
 - **Usar otra vez la tarjeta 2**: para la que se liberó y no se sacó.
-- Cuando la tarjeta no se puede usar, la línea "Tarjeta 2" dice el motivo ("Formato no admitido", "Dañada", "Identificador repetido", "Solo lectura", "Error de lectura", "Llena"...) y la nota del pie dice qué hacer. No se borra nada sin que lo pidas. En una tarjeta llena, libera al menos 100 MB en un PC.
+- Cuando la tarjeta no se puede usar, la línea "Tarjeta 2" dice el motivo ("Formato no admitido", "Tamaño incorrecto", "Dañada", "Identificador repetido", "Solo lectura", "Error de lectura", "Llena"...) y la nota del pie dice qué hacer. No se borra nada sin que lo pidas. En una tarjeta llena, libera al menos 100 MB en un PC.
 
 **Avisos.** Al poner la tarjeta, la consola dice cuántos juegos entraron en la lista. Una tarjeta sacada sin retirarla se avisa; si había un juego suyo abierto, el juego se cierra y **vale la última partida guardada en la tarjeta**.
 

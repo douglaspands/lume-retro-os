@@ -119,7 +119,7 @@ Um jogo de qualquer dos cartões MUST poder usar as BIOS de `bios/` do cartão 1
 - **THEN** o launcher mostra o aviso de BIOS faltando, com o nome do arquivo
 
 ### Requirement: Cartão 2 nunca formatado sem pedido
-O sistema MUST NOT formatar nem reparticionar o cartão 2 fora de "Formatar cartão 2" e "Instalar no cartão 2", as duas pedidas e confirmadas pelo usuário. Um cartão que não pode ser lido MUST ser deixado como está, com o motivo no painel Cartão.
+O sistema MUST NOT formatar nem reparticionar o cartão 2 fora de "Formatar cartão 2" e "Instalar no cartão 2", as duas pedidas e confirmadas pelo usuário. Um cartão que não pode ser lido MUST ser deixado como está, com o motivo no painel Cartão. Um cartão cujo sistema de arquivos ou partição passa do tamanho real dele MUST ser recusado antes de qualquer gravação, mesmo que já tenha sido usado antes.
 
 #### Scenario: Formato desconhecido
 - **WHEN** o cartão 2 tem um formato que não é exFAT nem FAT32

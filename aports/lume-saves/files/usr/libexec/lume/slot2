@@ -134,6 +134,15 @@ head_of() {
 }
 field() { dd if="$S2_WORK/head" bs=1 skip="$1" count="$2" 2>/dev/null | tr -d '\000'; }
 
+# num <file> <offset> <bytes>: a little-endian number, of 7 bytes at most
+num() {
+	local v=0 m=1 b
+	for b in $(dd if="$1" bs=1 skip="$2" count="$3" 2>/dev/null | hexdump -v -e '/1 "%u "'); do
+		v=$((v + b * m)) m=$((m * 256))
+	done
+	echo $v
+}
+
 # fs_of <device>: its file system in FS, empty for any other; the BOOT of a Lume card is none
 fs_of() {
 	FS=
@@ -153,6 +162,7 @@ pick() {
 	PART=$S2_DEV
 	fs_of "$S2_DEV" || { no read "sector 0 cannot be read, or changes from one read to the next"; return 1; }
 	[ -z "$FS" ] || return 0
+	cp "$S2_WORK/head" "$S2_WORK/table" || { no other "no copy of sector 0"; return 1; }
 	sig=$(dd if="$S2_WORK/head" bs=1 skip=440 count=4 2>/dev/null | hexdump -v -e '/1 "%02x"')
 	while [ $n -le 32 ]; do
 		if [ -d "$S2_SYS/$S2_NAME/${S2_NAME}p$n" ] && { [ "$sig" != 324d554c ] || [ $n = 2 ]; }; then
@@ -163,6 +173,37 @@ pick() {
 		n=$((n + 1))
 	done
 	no badfs "no exFAT or FAT32 partition for games"
+}
+
+# fits: the file system of PART (its first sector is in `head`) and its line of the partition table end
+# inside the card. The kernel cuts a partition that goes past the end, says so in its log only, and
+# mounts it: all works until the data reach the place that is not there, and then they are lost. A card
+# of a false capacity, or one made from the image of a larger card. In sectors of 512 bytes
+fits() {
+	local all=$((S2_BYTES / 512)) room= want i=${PART##*p} at end
+	if [ "$PART" = "$S2_DEV" ]; then
+		room=$all
+	else
+		{ read -r room < "$S2_SYS/${PART##*/}/size"; } 2>/dev/null
+	fi
+	case $room in '' | *[!0-9]*) no read "the size of the partition is not known"; return 1 ;; esac
+	if [ "$FS" = exfat ]; then
+		want=$(num "$S2_WORK/head" 108 1)
+		# another sector size is no exFAT: the mount says so. 2^40 sectors and more fit in no card
+		case $want in 9 | 1[0-2]) want=$(($(num "$S2_WORK/head" 72 5) << (want - 9))) ;; *) want=0 ;; esac
+		[ "$(num "$S2_WORK/head" 77 3)" = 0 ] || want=$((1 << 40))
+	else
+		want=$(($(num "$S2_WORK/head" 32 4) * $(num "$S2_WORK/head" 11 2) / 512))
+	fi
+	[ "$want" -le "$room" ] ||
+		{ no size "the file system ($FS) says $((want / 2048)) MiB, and there are $((room / 2048)) MiB for it"; return 1; }
+	# the four of the MBR; with a GPT the first is of type ee and says nothing of this one
+	[ "$PART" != "$S2_DEV" ] && [ "$i" -le 4 ] || return 0
+	at=$((446 + (i - 1) * 16))
+	[ "$(num "$S2_WORK/table" $((at + 4)) 1)" != 238 ] || return 0
+	end=$(($(num "$S2_WORK/table" $((at + 8)) 4) + $(num "$S2_WORK/table" $((at + 12)) 4)))
+	[ "$end" -le "$all" ] ||
+		{ no size "partition $i ends at $((end / 2048)) MiB, and the card has $((all / 2048)) MiB"; return 1; }
 }
 
 ### mounting
@@ -385,6 +426,7 @@ prepare() {
 	pick || return 1
 	put slot2-fs "$FS"
 	publish
+	fits || return 1
 	! held_elsewhere || { no busy "a port still has a card 2 in its own namespace"; return 1; }
 	[ -d "$S2_MNT" ] && ! s2_mounted && [ -z "$(ls -A "$S2_MNT")" ] ||
 		{ no other "$S2_MNT is not an empty folder"; return 1; }
