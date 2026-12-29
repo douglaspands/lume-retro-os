@@ -35,7 +35,9 @@ fn card(name: &str) -> TestDir {
     let states = d.join("storage/states/snes/Game X");
     fs::create_dir_all(&states).unwrap();
     for dir in [states.clone(), states.parent().unwrap().to_path_buf()] {
-        fs::write(dir.join("Game X.state1"), "s").unwrap();
+        // a fixed time: the list of the save states shows it
+        let state = fs::File::create(dir.join("Game X.state1")).unwrap();
+        state.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_780_000_000)).unwrap();
     }
     let saves = d.join("storage/saves");
     fs::create_dir_all(saves.join("snes")).unwrap();
