@@ -2,7 +2,7 @@
  * the program counter was, on the console itself.
  *
  * (-e -1: with -p, every page fault and not the time)
- *   framecost <pid> <first frame> <last frame> <timeout s> [-l <frame>] [-p <hz>] [-e <raw event>] [-c]
+ *   framecost <pid> <first frame> <last frame> <timeout s> [-l <frame>] [-p <hz>] [-e <raw event>] [-c] [-w]
  *
  * RetroArch says its frame number on UDP 55355 (GET_STATUS ... ,frames=<n>). From the first poll at
  * or after <first> to the first one at or after <last>:
@@ -10,6 +10,11 @@
  *   FRAMES <n1> <n2> WALL <s>
  *   THREAD <tid> <cpu ns> <name>
  *   COUNT <name> <value>            (-c: hardware counters of the main thread)
+ *   WAIT <ms> <times> <syscall> <first argument> <kernel function>  (-w: where the main thread slept;
+ *                                    read every 0.5 ms, so shorter sleeps are only counted in part)
+ *   SCREEN <changes> <longest ms> <over 60 ms>  (-w: changes of the picture on the screen, the longest time
+ *                                    without one and how many times it was over 60 ms)
+ *   SHORT <n>                       (sound periods that came short; aports/retroarch patch 0017)
  *   PC <tid> <u|k> <hex ip> <samples>  (-p)
  *   KERNEL <function> <samples>     (-p; the first thread's, from /proc/kallsyms)
  *   MAP <line of /proc/pid/maps>    (-p; only mappings with x, file names cut to the last part)
@@ -17,8 +22,11 @@
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <drm/drm.h>
+#include <fcntl.h>
 #include <linux/perf_event.h>
 #include <poll.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,6 +49,7 @@ static char names[MAXT][32];
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 
 static int sock;
+static long shorts = -1;
 static long frames(void) {
   char b[2048]; long f = -1;
   struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(55355) };
@@ -52,6 +61,8 @@ static long frames(void) {
   ssize_t n = recv(sock, b, sizeof b - 1, 0);
   if (n <= 0) return -1;
   b[n] = 0;
+  char *s = strstr(b, ",audio_short=");
+  if (s) shorts = atol(s + 13);
   for (char *q = b; (q = strstr(q, ",frames=")); q += 8) f = atol(q + 8);
   return f;
 }
@@ -137,6 +148,65 @@ static void kernel(void) {
   for (int i = 0; i < nks; i++) if (ks[i].n) printf("KERNEL %s %u\n", ks[i].s, ks[i].n);
 }
 
+/* where the main thread sleeps: /proc/<pid>/task/<pid>/syscall says "running" or the call and its arguments */
+static struct { char key[96]; double s; unsigned n; } waits[64];
+static int slurp(const char *path, char *b, int size) {
+  FILE *f = fopen(path, "r"); int n = 0;
+  if (f) { n = fread(b, 1, size - 1, f); fclose(f); }
+  b[n > 0 ? n : 0] = 0; return n;
+}
+static void look(int pid) {
+  static double before; static int was = -1;
+  char p[64], call[256], where[64], key[96], nr[16], arg[32];
+  double t = now(), gone = before ? t - before : 0; int i = -1;
+  before = t;
+  snprintf(p, sizeof p, "/proc/%d/task/%d/syscall", pid, pid);
+  if (slurp(p, call, sizeof call) > 0 && sscanf(call, "%15s %31s", nr, arg) == 2 && nr[0] != 'r' && nr[0] != '-') {
+    snprintf(p, sizeof p, "/proc/%d/task/%d/wchan", pid, pid);
+    if (slurp(p, where, sizeof where) <= 0) strcpy(where, "?");
+    /* a pointer changes in every call: only a small number (a file) is kept */
+    snprintf(key, sizeof key, "%s %s %.48s", nr, strlen(arg) > 6 ? "-" : arg, where);
+    for (i = 0; i < 63 && waits[i].key[0] && strcmp(waits[i].key, key); i++) {}
+    if (!waits[i].key[0]) strcpy(waits[i].key, i < 63 ? key : "other");
+    waits[i].s += gone; if (i != was) waits[i].n++;
+  }
+  was = i;
+}
+
+/* the picture on the screen: the frame buffer of the active CRTC, another one at each change */
+static int card = -1, over; static uint32_t crtc, shown; static long changes; static double since, longest;
+static uint32_t buffer(int fd, uint32_t id) {
+  struct drm_mode_crtc c = { .crtc_id = id };
+  return ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &c) || !c.mode_valid ? 0 : c.fb_id;
+}
+static void screen_open(void) {
+  for (int n = 0; n < 4 && !crtc; n++) {
+    char p[32]; uint32_t ids[16]; struct drm_mode_card_res r = { .crtc_id_ptr = (uintptr_t)ids, .count_crtcs = 16 };
+    snprintf(p, sizeof p, "/dev/dri/card%d", n);
+    if ((card = open(p, O_RDWR | O_CLOEXEC)) < 0) continue;
+    if (!ioctl(card, DRM_IOCTL_MODE_GETRESOURCES, &r))
+      for (unsigned i = 0; i < r.count_crtcs && i < 16 && !crtc; i++) if ((shown = buffer(card, ids[i]))) crtc = ids[i];
+    if (!crtc) { close(card); card = -1; }
+  }
+  since = now();
+}
+static void screen_look(void) {
+  uint32_t b = crtc ? buffer(card, crtc) : 0; double t = now();
+  if (!b || b == shown) return;
+  shown = b; changes++;
+  if (t - since > longest) longest = t - since;
+  if (t - since > 0.06) over++;
+  since = t;
+}
+
+/* in a thread of its own: frames() waits for the answer of RetroArch, which comes only after the sleep to be seen */
+static volatile int looking;
+static void *looker(void *pid) {
+  screen_open();
+  while (looking) { look(*(int *)pid); screen_look(); usleep(500); }
+  return NULL;
+}
+
 static const struct { const char *name; uint32_t type; uint64_t config; } ev[] = {
   { "cycles", PERF_TYPE_HARDWARE, PERF_COUNT_HW_CPU_CYCLES },
   { "instructions", PERF_TYPE_HARDWARE, PERF_COUNT_HW_INSTRUCTIONS },
@@ -147,13 +217,14 @@ static const struct { const char *name; uint32_t type; uint64_t config; } ev[] =
 
 int main(int argc, char **argv) {
   if (argc < 5) return 2;
-  int pid = atoi(argv[1]), hz = 0, count = 0, raw = 0; long f1 = atol(argv[2]), f2 = atol(argv[3]), load = -1;
+  int pid = atoi(argv[1]), hz = 0, count = 0, raw = 0, wait = 0; long f1 = atol(argv[2]), f2 = atol(argv[3]), load = -1;
   double limit = now() + atof(argv[4]);
   for (int i = 5; i < argc; i++) {
     if (!strcmp(argv[i], "-l") && i + 1 < argc) load = atol(argv[++i]);
     else if (!strcmp(argv[i], "-p") && i + 1 < argc) hz = atoi(argv[++i]);
     else if (!strcmp(argv[i], "-e") && i + 1 < argc) raw = strtol(argv[++i], NULL, 0);
     else if (!strcmp(argv[i], "-c")) count = 1;
+    else if (!strcmp(argv[i], "-w")) wait = 1;
   }
   sock = socket(AF_INET, SOCK_DGRAM, 0);
   hist = calloc(HN, sizeof *hist);
@@ -184,7 +255,9 @@ int main(int argc, char **argv) {
     rings[i] = mmap(0, (1 + PAGES) * sysconf(_SC_PAGESIZE), PROT_READ | PROT_WRITE, MAP_SHARED, fds[i], 0);
     if (rings[i] == MAP_FAILED) { perror("mmap"); rings[i] = NULL; }
   }
-  long n2; double last = 0;
+  long n2, shorts1 = shorts; double last = 0;
+  pthread_t th;
+  if (wait) { looking = 1; if (pthread_create(&th, NULL, looker, &pid)) { puts("ERROR no thread"); return 1; } }
   for (;;) {
     if (hz) drain();
     n2 = -1;
@@ -194,9 +267,13 @@ int main(int argc, char **argv) {
     if (now() > limit) { puts("ERROR timeout"); return 1; }
     usleep(5000);
   }
+  if (wait) { looking = 0; pthread_join(th, NULL); }
   double t2 = now();
   for (int i = 0; i < ntid; i++) printf("THREAD %d %llu %s\n", tids[i], (unsigned long long)(cpu_ns(pid, tids[i]) - cpu0[i]), names[i]);
   printf("FRAMES %ld %ld WALL %.3f\n", n1, n2, t2 - t1);
+  if (crtc) printf("SCREEN %ld %.1f %d\n", changes, longest * 1e3, over);
+  if (shorts >= 0 && shorts1 >= 0) printf("SHORT %ld\n", shorts - shorts1);
+  for (int i = 0; i < 64; i++) if (waits[i].n) printf("WAIT %.1f %u %s\n", waits[i].s * 1e3, waits[i].n, waits[i].key);
   for (int i = 0; i < NEV; i++) if (cfd[i] >= 0) {
     uint64_t v[3]; if (read(cfd[i], v, sizeof v) == (ssize_t)sizeof v && v[2])
       printf("COUNT %s %.0f\n", ev[i].name, v[2] ? (double)v[0] * v[1] / v[2] : -1.0);

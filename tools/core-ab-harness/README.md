@@ -95,7 +95,8 @@ gcc -O2 -static -Wall -o cache/tmp/framecost-<arch> tools/core-ab-harness/framec
 ```
 
 Com `-l <quadro>` pede ao RetroArch, nesse quadro, o save state do slot atual, para medir uma cena longe
-do começo do jogo.
+do começo do jogo. Com `-w` diz em que chamadas do sistema a thread principal dormiu, e por quanto tempo
+(lido a cada 0,5 ms; `--waits` no `n64_bench.py`).
 
 Quem abre o jogo, monta o core de teste em RAM e repõe tudo no fim é o `tests/device/n64_bench.py`
 (`--state <arquivo>` põe o save state no console e o tira no fim).

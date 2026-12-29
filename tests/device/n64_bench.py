@@ -49,6 +49,10 @@ def parse(text: str) -> dict:
             out["frames"], out["wall"] = int(part[2]) - int(part[1]), float(part[4])
         elif line.startswith("THREAD"):
             out["threads"][int(part[1])] = (int(part[2]), " ".join(part[3:]))
+        elif line.startswith("SCREEN"):
+            out["screen"] = int(part[1]), float(part[2]), int(part[3])
+        elif line.startswith("SHORT"):
+            out["short"] = int(part[1])
         elif line.startswith("COUNT"):
             out["counters"][part[1]] = float(part[2])
     if not out.get("frames"):
@@ -128,6 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--profile", type=Path, help="sample the program counter and keep the answers here")
     ap.add_argument("--event", help="sample on this raw event (0x17: L2 refill; -1: page faults) and not on the time")
     ap.add_argument("--counters", action="store_true")
+    ap.add_argument("--waits", action="store_true", help="say in which calls the emulation thread sleeps, the pictures shown and the sound failures")
     ap.add_argument("--recover", action="store_true",
                     help="only put back what a run cut short left: the game open, the core, the saves")
     ap.add_argument("--log", help="print the lines of the frontend log with this expression")
@@ -154,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"{args.console}: a game is open: nothing was done")
     if c.sh(f"[ -e {ASIDE} ] && echo yes || true").strip():
         raise SystemExit(f"{args.console}: {ASIDE} was left by another run: put the saves back first")
-    extra = (f"-l {args.load_frame} " if args.state else "") + ("-p 997 " if args.profile else "") + (f"-e {int(args.event, 0)} " if args.event else "") + ("-c" if args.counters else "")
+    extra = (f"-l {args.load_frame} " if args.state else "") + ("-p 997 " if args.profile else "") + (f"-e {int(args.event, 0)} " if args.event else "") + ("-c " if args.counters else "") + ("-w" if args.waits else "")
     placed = None
     c.aside()
     try:
@@ -179,6 +184,14 @@ def main(argv: list[str] | None = None) -> int:
                       f"{s['all_ms']:.3f}, {s['fps']:.1f} fps, speed {s['speed']:.1f}%", flush=True)
                 if args.counters:
                     print("   " + ", ".join(f"{k} {v / r['frames'] / 1000:.1f}k" for k, v in r["counters"].items()))
+                if args.waits:
+                    if "screen" in r:
+                        n, longest, over = r["screen"]
+                        print(f"   screen: {n / r['wall']:.1f} changes/s, longest {longest:.0f} ms, {over} over 60 ms; "
+                              f"sound failures {r.get('short', '?')}")
+                    rows = [line.split(None, 3) for line in text.splitlines() if line.startswith("WAIT ")]
+                    for _, ms, times, where in sorted(rows, key=lambda x: -float(x[1])):
+                        print(f"   asleep {float(ms) / r['frames']:.2f} ms/frame, {int(times) / r['frames']:.2f} times: {where}")
                 if args.log:
                     for line in c.log.log_since_mark(f"grep -E '{re.sub('[^A-Za-z0-9_ .|:-]', '', args.log)}'")[:40]:
                         print("   " + line)
