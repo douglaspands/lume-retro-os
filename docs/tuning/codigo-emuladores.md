@@ -370,7 +370,10 @@ dessa leitura; o resto do core continua protegido. O GA36 usa outro hash e não 
 - **Perfil gravado e funções alteradas:** o GCC 15.2 acha o perfil pelo nome da função e o descarta quando o fluxo dela
   muda; mudar só de linha não perde nada. Com 0001 a 0021, 51 funções perderam o perfil e 48 são novas no aarch64 (48 e
   50 no armv7). No jogo 3 elas pesam cerca de 14,5% da thread de emulação no R36S e 12,5% no GA36. Mover a função para
-  outro arquivo não devolve o perfil. Falta medir no R36S quanto isso custa.
+  outro arquivo não devolve o perfil. Teto medido no R36S, jogo 3, A,B,B,A, só trocando o perfil: 18,32 / 18,41 ms com o
+  atual e 17,91 / 17,78 ms com o novo, 2,8% menos tempo. O perfil novo inteiro não entra, porque muda a imagem.
+- **Jogo 2 no R36S, 0018 a 0021 contra 0017, A,B,B,A:** 17,09 / 17,28 ms sem e 17,17 / 17,34 ms com. Empate: esse jogo não
+  ganhou nada.
 - **Vale procurar em outros emuladores:** no aarch64, uma instrução `brk` perto de um laço quente. Corrigir só o laço, sem
   desligar a proteção do core.
 
