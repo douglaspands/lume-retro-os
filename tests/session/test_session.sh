@@ -158,6 +158,18 @@ check "power off: card 2 unmounted before card 1" \
 	'[ "$(calls)" = "persist flush|sync -f $W/storage|mountpoint -q /storage2|slot2 stop|mountpoint -q $W/storage|rc-service lume-logd stop|sync -f $W/storage|mount -o remount,ro $W/storage|poweroff|" ]'
 run_off unmounted
 check "power off: without a card 2 nothing runs for it" '[ "$(calls)" = "persist flush|sync -f $W/storage|mountpoint -q /storage2|mountpoint -q $W/storage|poweroff|" ]'
+# a card 2 that takes long: the screen says it, then goes on
+printf '#!/bin/sh\nsleep 1\ncp "%s/power" "%s/during"\n' "$W/progress2" "$W" > "$L/slot2"
+mkdir -p "$W/progress2"
+export PROGRESS_DIR="$W/progress2" C2_NOTICE=0.2
+run_off ""
+check "power off, a slow card 2: the screen says that it is being written" 'grep -qx "text=ld_p2" "$W/during" && grep -qx "bar=indet" "$W/during" && grep -qx "title=off1" "$W/during"'
+check "power off, a slow card 2: the last step again, then done" 'grep -qx "text=ld_p3" "$W/progress2/power" && grep -qx "state=done" "$W/progress2/power" && grep -qx "bar=steps" "$W/progress2/power"'
+check "power off, a slow card 2: in both logs" 'grep -q "^card 2 is still being written" "$W/kmsg" && grep -q " shutdown OK waiting for card 2 to be written$" "$LOGS_RAM/events.pending"'
+export C2_NOTICE=30
+T0=$(date +%s); run_off ""
+check "power off, a quick card 2: no notice, and nobody waits for it" 'grep -qx "text=ld_p3" "$W/during" && ! grep -q "being written" "$W/kmsg" && [ $(($(date +%s) - T0)) -le 5 ]'
+unset PROGRESS_DIR C2_NOTICE
 # a card 2 that hangs (mounted or not): card 1 is left clean, and the end syncs nothing more
 printf '#!/bin/sh\necho "slot2 $*" >> "$CALLS"\nexit 124\n' > "$L/slot2"
 HUNG="persist flush|sync -f $W/storage|mountpoint -q /storage2|slot2 stop|mountpoint -q $W/storage|rc-service lume-logd stop|sync -f $W/storage|mount -o remount,ro $W/storage"

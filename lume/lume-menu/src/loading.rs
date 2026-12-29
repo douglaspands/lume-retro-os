@@ -249,6 +249,8 @@ mod tests {
         counted.label = Label::Unit("ld_part".into());
         let mut trim = Progress::steps(0, 0, "ld_wait").with_title("ld_ttrim");
         trim.bar = Bar::Indet;
+        let mut card2 = Progress::steps(0, 0, "ld_p2").with_title("off1");
+        card2.bar = Bar::Indet;
         let mut bytes = Progress::steps(1, 3, "ld_c2").with_title("ld_tcard2");
         bytes.bar = Bar::Bytes;
         bytes.bytes = 216_000_000;
@@ -258,11 +260,25 @@ mod tests {
             (Screen::Game { name: "Sample game".into(), system: "Sample console".into(), mark: None }, Progress::steps(2, 3, "ld_e2"), "exit"),
             (Screen::Power { reboot: false }, Progress::steps(2, 3, "ld_e2").with_title("off1"), "power"),
             (Screen::Power { reboot: true }, Progress::steps(3, 3, "ld_p3").with_title("reboot1"), "power"),
+            (Screen::Power { reboot: false }, card2, "power"),
             (Screen::Task { title: "ld_tcard2".into() }, counted, "card2"),
             (Screen::Task { title: "ld_ttrim".into() }, trim, "trim"),
             (Screen::Task { title: "ld_tcard2".into() }, bytes, "card2"),
             (Screen::Boot, Progress::steps(3, 4, "ld_b3"), "boot"),
         ]
+    }
+
+    /// The two lines of a power off that waits for card 2 fit under the bar in every language.
+    #[test]
+    fn the_wait_for_card_2_fits_under_the_bar() {
+        let Some(f) = fonts() else { return };
+        let l = loading::layout(loading::Kind::Power, 640.0, 480.0);
+        for lang in ["en", "pt", "es"] {
+            for key in ["ld_p2", "ld_nohold"] {
+                let w = draw::text_width(&f.regular, &loading::text(lang, key), l.small_px());
+                assert!(w <= l.bar.w, "{lang} {key}: {w}");
+            }
+        }
     }
 
     /// Every screen with the fake progress of 5.2, at 640x480, against the ruler of 5.1: the

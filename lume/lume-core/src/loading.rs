@@ -40,6 +40,9 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
     ("ld_e2", "Writing to the card", "Gravando no cartão", "Escribiendo en la tarjeta"),
     ("ld_e3", "Back to the launcher", "Voltando ao launcher", "Volviendo al launcher"),
     ("ld_p1", "Closing apps", "Fechando os apps", "Cerrando las apps"),
+    // a card 2 that takes long to write what it has (second-card D21): the line under the bar too
+    ("ld_p2", "Writing to card 2…", "Gravando no cartão 2…", "Escribiendo en la tarjeta 2…"),
+    ("ld_nohold", "Do not hold the power button.", "Não segure o botão de energia.", "No pulses el botón de encendido."),
     ("ld_p3", "Unmounting the card", "Desmontando o cartão", "Desmontando la tarjeta"),
     ("ld_ttrim", "Optimizing the card", "Otimizando o cartão", "Optimizando la tarjeta"),
     ("ld_tindex", "Refreshing the lists", "Atualizando as listas", "Actualizando las listas"),
@@ -111,7 +114,8 @@ pub struct Lines {
     pub text: String,
     /// at the right (fg): `2/3` for a named step, `50%` by bytes, empty otherwise
     pub num: String,
-    /// `270 MB of 540 MB` by bytes, empty otherwise (the line keeps its height)
+    /// `270 MB of 540 MB` by bytes, what not to do while card 2 is written at the power off, empty
+    /// otherwise (the line keeps its height)
     pub bytes: String,
 }
 
@@ -237,7 +241,10 @@ pub fn lines(p: &Progress, lang: &str, task: &str, now_cs: u64) -> Lines {
             let done = if p.state == State::Done { p.bytes_total } else { p.bytes };
             Lines { fill, moving: false, text: label, num: format!("{pct}%"), bytes: format!("{} {} {}", size_text(done, lang), t("ld_of"), size_text(p.bytes_total, lang)) }
         }
-        Bar::Indet => Lines { fill: if p.state == State::Done { Some(1.0) } else { None }, moving: false, text: label, num: String::new(), bytes: String::new() },
+        Bar::Indet => {
+            let bytes = if p.label == Label::Step("ld_p2".into()) { t("ld_nohold") } else { String::new() };
+            Lines { fill: if p.state == State::Done { Some(1.0) } else { None }, moving: false, text: label, num: String::new(), bytes }
+        }
     }
 }
 
@@ -893,6 +900,16 @@ mod tests {
         let (a, b) = indet_segment(bar, 0.99).unwrap();
         assert!(close(b, 512.0) && a < b);
         assert!(close(indet_phase(std::time::Duration::from_millis(2400)), 0.5));
+    }
+
+    #[test]
+    fn a_power_off_that_waits_for_card_2_says_so() {
+        let mut p = Progress::steps(0, 0, "ld_p2").with_title("off1");
+        p.bar = Bar::Indet;
+        let l = lines(&p, "pt", "power", 9_000);
+        assert_eq!((l.fill, l.text.as_str(), l.bytes.as_str()), (None, "Gravando no cartão 2…", "Não segure o botão de energia."));
+        p.label = Label::Step("ld_wait".into());
+        assert_eq!(lines(&p, "pt", "power", 9_000).bytes, "");
     }
 
     #[test]
