@@ -41,6 +41,18 @@ def test_the_wanted_game_of_the_system_is_unpacked(bench, tmp_path, system, memb
     assert run(bench.find_command(3, 0, system)).returncode == 1
 
 
+def test_a_game_outside_a_zip_counts_in_name_order(bench, tmp_path):
+    folder = tmp_path / "roms/atari2600"
+    zipped(folder, "a.zip", "x.a26", b"first")
+    (folder / "b two.a26").write_bytes(b"second")
+    (folder / "c.txt").write_bytes(b"not a game")
+    (folder / "d.bin").write_bytes(b"third")
+    for n, data in ((1, b"first"), (2, b"second"), (3, b"third")):
+        assert run(bench.find_command(n, 0, "atari2600")).stdout.strip() == f"found {n}"
+        assert Path(bench.game_file("atari2600")).read_bytes() == data
+    assert run(bench.find_command(4, 0, "atari2600")).returncode == 1
+
+
 def test_super_fx_games_are_counted_by_the_header(bench, tmp_path):
     rom = bytearray(0x8000)
     zipped(tmp_path / "roms/snes", "a.zip", "x.sfc", bytes(rom))
