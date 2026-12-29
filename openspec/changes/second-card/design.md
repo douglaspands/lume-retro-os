@@ -179,8 +179,10 @@ A divisão é entre o que é **do jogo**, que viaja com o cartão, e o que é **
 ## Onde cada emulador guarda saves e states (tarefa 1.2)
 
 Níveis de prova: **[T]** testado no PC com os binários das duas imagens (qemu-user, armv7 e aarch64); **[C]** lido no
-código; **[?]** em aberto. Nada aqui foi provado num console. O que está em **[C]** ou **[?]** na coluna da cópia numerada
-fica **recusado até ser provado**. As decisões acima não foram mudadas; as diferenças estão no fim da seção.
+código; **[?]** em aberto. Nada aqui foi provado num console. Um sistema cuja cópia renomeada nunca foi aberta no teste
+fica **recusado até ser provado**. Nos permitidos, o que a coluna Prova marca como **[C]** não foi exercitado: os jogos de
+teste não gravavam aquele arquivo, e a 4.2 precisa de um teste para cada um. As decisões acima não foram mudadas; as
+diferenças estão no fim da seção.
 
 ### Regras do RetroArch, para todos os cores
 `<pasta>` é só o nome da pasta **imediata** da ROM, sem o sistema e sem o caminho. `<nome>` é o do arquivo aberto (o do
