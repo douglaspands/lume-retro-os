@@ -42,6 +42,10 @@ Ajustes já recusados, que não se repetem: opções do PPSSPP (sem buffer effec
 
 **Em aberto na D8 (2026-12-28, achado da 2.2):** o core do SNES já rodava o chip Super FX mais rápido que o original, e alguns jogos mostram mais imagens por segundo que no aparelho real. A change não mudou isso. O usuário decide se o chip passa a contar os ciclos, o que é mais fiel e menos fluido; os números estão no `docs/tuning/codigo-emuladores.md`.
 
+**D9. PSP no GA36: duas ideias adiadas, com os números** (coordenadora, 2026-12-29). Base: amostras do processador no GA36 em duas cenas pesadas, no segundo mais lento, em que a emulação gasta 39 ms por quadro e o alvo é 33.
+- *Vértices em outro núcleo:* o decodificador de vértices é 14,5% da thread numa cena (5,7 ms) e 10,7% na outra (cerca de 4 ms), e esse é o teto do ganho. Os lotes têm de 15 a 25 vértices, pequenos demais para acordar uma thread a cada um: seria preciso uma fila, uma cópia dos ossos por lote e uma espera antes do desenho e antes de o jogo mexer na memória. Fica para depois de reaproveitar a matriz dos ossos na própria thread, que tira parte do mesmo custo.
+- *Conta vetorial do jogo em NEON:* o código recompilado é de 38 a 40% da thread, mas espalhado: metade do tempo está em 156 a 218 pedaços de 256 bytes, e o maior tem 0,9%. Não há um bloco ruim para consertar; o ganho viria de uma mudança geral no recompilador do armv7, que faz a conta vetorial em VFP escalar. É obra para change própria. Antes dela, medir quanto desse código é conta vetorial.
+
 ## Risks / Trade-offs
 
 - [O perfil não aponta nada barato de mudar] → a trilha termina com o relatório, sem patch.

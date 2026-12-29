@@ -1,0 +1,38 @@
+Recompiler: a new block is linked to the blocks that wait for it without searching for it
+(emulator-code-tuning 2.7).
+
+Why: when a block of game code is compiled, every block that leaves to it tried all of its exits again, and each
+try is a binary search over all the blocks (about 60 thousand after 25 seconds of play). Games enter new
+code in bursts: thousands of blocks in one second.
+What: the exits that lead to the new block are linked to it directly. The other exits of those blocks were tried
+when they were compiled, and are linked when the block they wait for is compiled.
+Gain (estimated from CPU samples of the GA36, not measured alone): 1 to 2% of the emulation thread while new code
+is compiled, nothing when it is not.
+Picture: six short scenes under emulated ARMv7 with the software renderer: 18 of 18 pictures and every second of
+sound equal with and without the patch (one scene is silent, so its sound proves nothing). Not run on ARM64.
+Origin: written for Lume Retro OS from profiles of the consoles.
+After an upgrade: check that LinkBlock still runs for every finished block and that UnlinkBlock clears linkStatus.
+
+--- a/Core/MIPS/JitCommon/JitBlockCache.cpp
++++ b/Core/MIPS/JitCommon/JitBlockCache.cpp
+@@ -338,9 +338,19 @@
+ 	auto ppp = links_to_.equal_range(b.originalAddress);
+ 	if (ppp.first == ppp.second)
+ 		return;
++	// Lume: these blocks leave to this one, so there is nothing to look up. Their other exits were tried when they
++	// were compiled, and are linked when the block they wait for comes through here.
+ 	for (auto iter = ppp.first; iter != ppp.second; ++iter) {
+ 		// INFO_LOG(Log::JIT, "Linking block %i to block %i", iter->second, i);
+-		LinkBlockExits(iter->second);
++		JitBlock &source = blocks_[iter->second];
++		if (source.invalid)
++			continue;
++		for (int e = 0; e < MAX_JIT_BLOCK_EXITS; e++) {
++			if (source.exitAddress[e] == b.originalAddress && !source.linkStatus[e]) {
++				MIPSComp::jit->LinkBlock(source.exitPtrs[e], b.checkedEntry);
++				source.linkStatus[e] = true;
++			}
++		}
+ 	}
+ }
+ 
