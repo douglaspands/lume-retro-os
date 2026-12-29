@@ -608,6 +608,24 @@ fn proc_state(pid: i32) -> char {
     stat.rsplit(')').next().unwrap().trim_start().chars().next().unwrap()
 }
 
+/// Waits up to 5 s for `fact`: on a loaded PC a fixed time is not enough.
+fn until(fact: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(5);
+    while !fact() {
+        if Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+/// The process gets stopped. SIGSTOP is sent before the menu is drawn, but the kernel shows `T`
+/// only once the process ran to take it.
+fn stops(pid: i32) -> bool {
+    until(|| proc_state(pid) == 'T')
+}
+
 fn spawn_logged(e: &Env, port: u16) -> Child {
     spawn_logged_with(e, port, &[])
 }
@@ -756,9 +774,10 @@ fn silent_retroarch_is_stopped_and_force_closed() {
     let t0 = Instant::now();
     d.send("fn_tap");
     ra.wait_for("LUME_MENU");
-    // the answer is awaited for 1 s at most
-    assert!(t0.elapsed() < Duration::from_millis(1600), "{:?}", t0.elapsed());
-    assert_eq!(proc_state(pid), 'T', "the game is stopped");
+    // the answer is awaited once, for 1 s (the rest of the 3 s is for a loaded PC)
+    assert_eq!(ra.plain(), ["GET_STATUS"]);
+    assert!(t0.elapsed() < Duration::from_secs(3), "{:?}", t0.elapsed());
+    assert!(stops(pid), "the game is stopped");
     assert!(ra.cmds().iter().any(|c| c == "LUME_MENU Fake is not responding|End game|Force close|1"), "{:?}", ra.cmds());
     d.send("nav a");
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
@@ -776,7 +795,7 @@ fn menu_without_a_pause_action_freezes_the_group() {
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     let d = Daemon::accept(&listener);
     d.send("fn_tap");
-    assert_eq!(proc_state(pid), 'T');
+    assert!(stops(pid));
     // only End: no reset declared
     assert!(ra.cmds().iter().any(|c| c == "LUME_MENU Secret Name|End game|0"), "{:?}", ra.cmds());
     d.send("fn_tap");
@@ -801,8 +820,7 @@ fn key_and_signal_actions_and_undeclared_ones() {
     d.send("save_state");
     assert_eq!(d.received(), ["tap KEY_F2"]);
     d.send("load_state");
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(e.dir.join("usr1").exists(), "SIGUSR1 to the game's group");
+    assert!(until(|| e.dir.join("usr1").exists()), "SIGUSR1 to the game's group");
     // not declared: one log line, nothing else; no lume-menu: the menu, the hint, the bar and
     // the picture of Fn+Y (all drawn or taken by the system, any runner) say so
     d.send("app_menu");
@@ -810,6 +828,8 @@ fn key_and_signal_actions_and_undeclared_ones() {
     d.send("fn_hold B=app_menu Start=quit");
     d.send("hud");
     d.send("screenshot");
+    // the last message was read: the game may end now
+    assert!(until(|| stderr(&e).contains("screenshot: no lume-menu")), "{}", stderr(&e));
     assert!(ra.cmds().is_empty(), "{:?}", ra.cmds());
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
@@ -981,7 +1001,7 @@ fn system_drawn_menu_on_a_runner_without_overlay() {
     let d = Daemon::accept(&listener);
     for round in 0..2 {
         d.send("fn_tap");
-        assert_eq!(proc_state(pid), 'T', "the group is stopped while lume-menu draws");
+        assert!(stops(pid), "the group is stopped while lume-menu draws");
         d.send("nav down");
         // B: back to the game, lume-menu gives the screen back, the group continues
         d.send("nav b");
@@ -1022,7 +1042,7 @@ fn a_tap_stops_a_runner_without_pause_before_the_menu_is_asked_for() {
     std::thread::sleep(Duration::from_millis(400));
     let stat = fs::read_to_string(e.dir.join("stat.at.open")).unwrap();
     assert_eq!(stat.rsplit(')').next().unwrap().trim_start().chars().next(), Some('T'), "{stat}");
-    assert_eq!(proc_state(pid), 'T');
+    assert!(stops(pid));
     d.send("nav b");
     std::thread::sleep(Duration::from_millis(100));
     assert_ne!(proc_state(pid), 'T');
@@ -1131,7 +1151,7 @@ fn suspend_of_a_runner_without_pause_uses_sigstop_and_sigcont() {
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     let d = Daemon::accept(&listener);
     d.send("suspend 12");
-    assert_eq!(proc_state(pid), 'T');
+    assert!(stops(pid));
     assert_eq!(d.received(), ["suspend_ok 12"]);
     d.send("resume 12");
     std::thread::sleep(Duration::from_millis(100));
@@ -1479,7 +1499,7 @@ fn save_from_the_menu_closes_it_before_save_state() {
     }
     assert_eq!(menu_lines(&e).last().unwrap(),
                "menu Secret Name|End game|Reset|Save state|Load state|◀ Slot 2 ▶\tEmpty\tChange slot|4");
-    assert_eq!(proc_state(pid), 'T');
+    assert!(stops(pid));
     assert!(!ra.plain().iter().any(|c| c.starts_with("STATE_SLOT")), "{:?}", ra.plain());
     assert!(notes(&e).is_empty(), "no notice over the menu");
     // Save state: the menu closes first, then RetroArch's slot moves and SAVE_STATE goes
@@ -2495,7 +2515,7 @@ fn a_key_is_changed_from_the_menu_and_saved_for_the_game_in_its_zip() {
     }
     wait_menu(&e, |l| l.contains("|Y\tM\tc|"));
     assert_eq!(fs::read_to_string(&user).unwrap(), "y = m\n");
-    assert_eq!(proc_state(pid), 'T');
+    assert!(stops(pid));
     // X takes the change away; the card refuses the next one: told, and nothing changes
     d.send("nav x");
     wait_menu(&e, |l| l.contains("|Y\tN\t|"));
@@ -2728,7 +2748,7 @@ fn an_invitation_comes_over_a_game_of_any_runner_and_a_refusal_changes_nothing()
     let ask = "menu The R36S wants to play with you\t\tIf you accept, this game closes and opens T.|Accept|Decline|1";
     assert_eq!(wait_menu(&e, |l| l.contains("wants to play")), ask);
     std::thread::sleep(Duration::from_millis(150));
-    assert_eq!(proc_state(pid), 'T', "the game waits under the question");
+    assert!(stops(pid), "the game waits under the question");
     // a chord does nothing under it
     d.send("save_state");
     assert_eq!(menu_lines(&e).last().unwrap(), ask);
