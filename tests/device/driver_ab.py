@@ -56,6 +56,7 @@ from picture_check import PictureCheck, untouched, without_names  # noqa: E402
 WORK = "/run/lume-driver-ab"
 RETROARCH = "/usr/bin/retroarch"
 INTERVAL_US = 3000
+PICTURE_AFTER = 240      # frames: reading the memory after the measure takes more than a second
 # the lima calls that can stop a thread; the rest is shown by number
 CALLS = {"41": "create", "42": "info", "43": "submit", "44": "wait"}
 BLOCK = re.compile(r"^(lima_bo_\w+): (?:put BO: |got BO: |found BO )?(0x[0-9a-f]+)(?: \(size=(\d+)\))?")
@@ -315,11 +316,11 @@ class DriverBench(PictureCheck):
                 self.rows.append({"name": name, **s, **seen})
                 self.safe(seen)
         if shot and self.shots:      # stopped at one frame: two runs can be compared point by point
-            print(f"   picture at frame: {self.sh(f'{WORK}/pauseat {f2 + 60} 60 || true').strip()}", flush=True)
+            print(f"   picture at frame: {self.sh(f'{WORK}/pauseat {f2 + PICTURE_AFTER} 60 || true').strip()}", flush=True)
             time.sleep(4)            # the messages of RetroArch leave the screen
             self.shot(shot)
             for k in range(1, self.steps + 1):      # and each next frame, to find the same moment in two runs
-                self.sh(f"{WORK}/pauseat {f2 + 60 + k} 5 || true")
+                self.sh(f"{WORK}/pauseat {f2 + PICTURE_AFTER + k} 5 || true")
                 self.shot(f"{shot}-{k:03d}")
             self.sh(f"{WORK}/pauseat go")
             time.sleep(1)
