@@ -3,7 +3,7 @@
 
     .venv/bin/python tests/device/drm_calls.py --console ga36 --tools DIR --systems psp n64 snes
 
-DIR holds framecost and drmcalls.so (tools/gpu-driver-ab/drmcalls.c) for the console. A start script is
+DIR holds flipcost and drmcalls.so (tools/gpu-driver-ab/drmcalls.c) for the console. A start script is
 mounted over the emulator; it loads the counter and runs a copy of the program with the configuration,
 the saves and the states in RAM: the player's files are not read by the game nor written. Every system
 runs once without the counter and once with it (--runs), so the price of counting is seen.
@@ -11,6 +11,9 @@ runs once without the counter and once with it (--runs), so the price of countin
 For each call: how many per frame, CPU and wall time per frame, without the price of the measurement.
 The time is the caller's; the kernel's own threads and the driver library's work are not in it.
 Games are shown by position only.
+
+--psp-state opens the PSP game at a save state (a copy in RAM). Every window (--windows,
+--window seconds) is shown by itself: a short drop disappears in the mean of all of them.
 """
 from __future__ import annotations
 
@@ -60,10 +63,10 @@ def per_frame(first: bytes, last: bytes, frames: int) -> dict[int, tuple[float, 
     return out
 
 
-def psp_script(counted: bool) -> str:
+def psp_script(counted: bool, state: bool = False) -> str:
     return ("#!/bin/sh\n"
             f"export XDG_CONFIG_HOME={WORK}/psp-config\n" + preload(counted)
-            + f'exec {WORK}/psp/PPSSPPSDL "$@"\n')
+            + f'exec {WORK}/psp/PPSSPPSDL "$@"' + (f" --state={WORK}/state.ppst" if state else "") + "\n")
 
 
 def preload(counted: bool) -> str:
@@ -96,26 +99,33 @@ class Calls(DriverBench):
     def table(self, name: str) -> bytes:
         return base64.b64decode(self.sh(f"base64 {WORK}/{name}"))
 
-    def one(self, system: str, position: int, f1: int, f2: int, timeout: int, counted: bool, names: dict[int, str]) -> None:
+    def one(self, system: str, position: int, delay: float, window: float, counted: bool, names: dict[int, str],
+            windows: int) -> None:
         self.sh(f"rm -f {WORK}/calls ; truncate -s {ROWS * 24} {WORK}/calls ; chmod 666 {WORK}/calls")
         self.driver.open(system, position)
         pid = self.emulator(system)
-        r = parse(self.sh(f"{WORK}/framecost {pid} {f1} {f1 + 1} {timeout} >/dev/null ; cp {WORK}/calls {WORK}/first ; "
-                          f"{WORK}/framecost {pid} {f1} {f2} {timeout} ; cp {WORK}/calls {WORK}/last"))
-        n, wall = r["frames"], r["wall"]
-        cpu = sum(t[0] for t in r["threads"].values())
-        busiest = max(r["threads"].values())
-        print(f"   {n / wall:.1f} pictures/s; CPU per picture {cpu / 1e6 / n:.2f} ms, of one core {cpu / 1e7 / wall:.0f}%; "
-              f"busiest thread {busiest[0] / 1e7 / wall:.0f}%", flush=True)
-        if counted:
-            calls = per_frame(self.table("first"), self.table("last"), n)
-            total = sum(c for _, c, _ in calls.values())
-            print(f"   calls {sum(k for k, _, _ in calls.values()):.1f} per picture, CPU {total / 1e3:.3f} ms per picture, "
-                  f"{total * n / wall / 1e4:.1f}% of one core, {100 * total * 1e3 * n / cpu:.1f}% of the emulator's CPU")
-            for i, (k, c, w) in sorted(calls.items(), key=lambda kv: -kv[1][1]):
-                print(f"      {names.get(i, hex(i)):<18} {k:8.2f} per picture  CPU {c:8.1f} us  wall {w:8.1f} us", flush=True)
+        text = self.sh(f"{WORK}/flipcost {pid} {delay} {windows} {window} {WORK}/calls {WORK}/t")
+        parts = [parse(x) for x in text.split("WINDOW")[:windows]]
+        for i, r in enumerate(parts):
+            self.show(r, f"{i + 1}: " if windows > 1 else "",
+                      per_frame(self.table(f"t{i}"), self.table(f"t{i + 1}"), r["frames"]) if counted else None, names)
         if not self.close():
             raise RuntimeError("the game did not close")
+
+
+    def show(self, r: dict, head: str, calls: dict | None, names: dict[int, str]) -> None:
+        n, wall = r["frames"], r["wall"]
+        cpu = sum(t[0] for t in r["threads"].values())
+        threads = sorted((ns for ns, _ in r["threads"].values()), reverse=True)[:3]
+        print(f"   {head}{n / wall:.1f} pictures/s; CPU per picture {cpu / 1e6 / n:.2f} ms, of one core {cpu / 1e7 / wall:.0f}%; "
+              f"busiest threads {', '.join(f'{ns / 1e7 / wall:.0f}%' for ns in threads)}", flush=True)
+        if calls is None:
+            return
+        total = sum(c for _, c, _ in calls.values())
+        print(f"   calls {sum(k for k, _, _ in calls.values()):.1f} per picture, CPU {total / 1e3:.3f} ms per picture, "
+              f"{total * n / wall / 1e4:.1f}% of one core, {100 * total * 1e3 * n / cpu:.1f}% of the emulator's CPU")
+        for i, (k, c, w) in sorted(calls.items(), key=lambda kv: -kv[1][1])[:8]:
+            print(f"      {names.get(i, hex(i)):<18} {k:8.2f} per picture  CPU {c:8.1f} us  wall {w:8.1f} us", flush=True)
 
 
 def main() -> int:
@@ -124,9 +134,10 @@ def main() -> int:
     ap.add_argument("--tools", type=Path, required=True)
     ap.add_argument("--systems", nargs="+", required=True, metavar="SYSTEM[:POSITION]")
     ap.add_argument("--runs", default="plain,counted")
-    ap.add_argument("--from-frame", type=int, default=1200)
-    ap.add_argument("--to-frame", type=int, default=2400)
-    ap.add_argument("--timeout", type=int, default=180)
+    ap.add_argument("--delay", type=float, default=20.0, help="seconds from the program to the first window")
+    ap.add_argument("--window", type=float, default=10.0)
+    ap.add_argument("--windows", type=int, default=2)
+    ap.add_argument("--psp-state", type=Path)
     ap.add_argument("--cool", type=float, default=58.0)
     args = ap.parse_args()
     wanted = [(s.split(":")[0], int(s.split(":")[1]) if ":" in s else 0) for s in args.systems]
@@ -138,17 +149,19 @@ def main() -> int:
     try:
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states {WORK}/bin-plain {WORK}/bin-counted {WORK}/psp "
              f"{WORK}/psp-config/ppsspp/PSP/SYSTEM ; cp {RETROARCH} {WORK}/bin-plain/ ; cp {RETROARCH} {WORK}/bin-counted/")
-        c.send((args.tools / "framecost").read_bytes(), f"{WORK}/framecost", "755")
+        c.send((args.tools / "flipcost").read_bytes(), f"{WORK}/flipcost", "755")
         c.send((args.tools / "drmcalls.so").read_bytes(), f"{WORK}/drmcalls.so", "755")
         if "psp" in Calls.systems:
             c.sh(f"cp {PPSSPP} {WORK}/psp/ ; ln -s {PPSSPP_DIR}/assets {WORK}/psp/assets ; "
                  f"cp /storage/saves/psp/ppsspp/PSP/SYSTEM/*.ini {WORK}/psp-config/ppsspp/PSP/SYSTEM/")
+        if args.psp_state:
+            c.send(args.psp_state.read_bytes(), f"{WORK}/state.ppst")
         c.sh(f"chmod -R a+rwX {WORK}")
         keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states"}
         for run in ("plain", "counted"):
             text = start_script(run, keys, False)
             c.send(text.replace("\nexec ", "\n" + preload(run == "counted") + "exec ").encode(), f"{WORK}/start-{run}", "755")
-            c.send(psp_script(run == "counted").encode(), f"{WORK}/start-psp-{run}", "755")
+            c.send(psp_script(run == "counted", bool(args.psp_state)).encode(), f"{WORK}/start-psp-{run}", "755")
         for system, position in wanted:
             games = c.games(system)
             if not games:
@@ -161,7 +174,8 @@ def main() -> int:
                 print(f"{system} #{position} {run}", flush=True)
                 c.cool(args.cool)
                 try:
-                    c.one(system, position, args.from_frame, args.to_frame, args.timeout, run == "counted", names)
+                    c.one(system, position, args.delay, args.window, run == "counted", names,
+                          args.windows)
                 except RuntimeError as e:
                     print(f"   FAILED: {e}", flush=True)
                     if c.running():
