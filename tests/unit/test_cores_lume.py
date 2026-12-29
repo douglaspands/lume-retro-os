@@ -223,7 +223,8 @@ def test_lume_patches_go_to_the_lume_builds_only():
         "0017-glide64-a-triangle-that-needs-no-clipping-goes-straight-to-the-batch.patch",
         "0018-glide64-a-picture-drawn-row-by-row-goes-in-one-batch.patch",
         "0019-glide64-texture-loads-in-one-pass.patch",
-        "0020-glide64-the-colour-of-a-vertex-only-where-it-is-read.patch"] for v in n64)
+        "0020-glide64-the-colour-of-a-vertex-only-where-it-is-read.patch",
+        "0021-crc32-read-the-words-without-the-overlap-test-of-a-fortified-memcpy.patch"] for v in n64)
     assert "libretro-parallel-n64-lume" in {v.package for v in n64}
 
     pico = [v for v in cl.VARIANTS if v.upstream == "libretro-picodrive"]
