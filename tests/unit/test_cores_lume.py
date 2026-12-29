@@ -626,6 +626,11 @@ def test_pack_profile_is_reproducible_and_refuses_absolute_names(tmp_path, monke
         cl.pack_profile(up, arch, d)
     with pytest.raises(cl.CoresLumeError):
         cl.pack_profile("libretro-fceumm", arch, d)                  # no training build
+    (d / "#pgo#src#X#c.gcda").unlink()
+    # a package written by hand that takes a profile, on its own architecture only
+    assert cl.pack_profile("libretro-yabause", "armv7", d).name == "libretro-yabause-armv7.tar.xz"
+    with pytest.raises(cl.CoresLumeError):
+        cl.pack_profile("libretro-yabause", "aarch64", d)
 
 
 # --- the recompilers (lume-gpu 5.11) ---

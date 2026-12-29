@@ -178,6 +178,12 @@ PGO_TRAIN = {
     "libretro-picodrive": ("armv7", "aarch64"),
 }
 PGO_CARD_DIR = "/storage/.lume-test/pgo"
+# Packages written by hand, not generated here, that take a profile the same way (`source=`, the
+# flags of PGO_FLAGS and the stop without a profile are in their own APKBUILD)
+PGO_BY_HAND: dict[str, tuple[str, ...]] = {
+    # the Saturn core of the GA36, limited by the CPU (saturn-emulator 5.2)
+    "libretro-yabause": ("armv7",),
+}
 
 
 def pgo_profile_name(upstream: str, arch: str) -> str:
@@ -193,7 +199,7 @@ def pack_profile(upstream: str, arch: str, gcda_dir: Path) -> Path:
     import io
     import tarfile
 
-    if upstream not in PGO_TRAIN or arch not in PGO_TRAIN[upstream]:
+    if arch not in PGO_TRAIN.get(upstream, ()) + PGO_BY_HAND.get(upstream, ()):
         raise CoresLumeError(f"{upstream} has no PGO training build for {arch} (PGO_TRAIN)")
     files = sorted(p for p in Path(gcda_dir).iterdir() if p.suffix == ".gcda")
     if not files:

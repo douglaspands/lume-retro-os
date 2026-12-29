@@ -32,6 +32,7 @@ arch="armv7"
 license="GPL-2.0-or-later AND MIT AND BSD-3-Clause AND LicenseRef-Public-Domain"
 source="$pkgname-$_commit.tar.gz::https://github.com/libretro/yabause/archive/$_commit.tar.gz
 	libchdr-$_libchdr_ver.tar.gz::https://github.com/rtissera/libchdr/archive/refs/tags/v$_libchdr_ver.tar.gz
+	libretro-yabause-armv7.tar.xz
 	0001-lume-sh2-dynarec-arm.patch
 	0002-lume-libchdr.patch
 	0003-lume-video-threads.patch
@@ -64,11 +65,16 @@ prepare() {
 
 # -marm: the recompiled code is ARM code and calls the C functions from it. platform
 # unix-armv (nothing about a board), and the recompiler named: 3 is the 32-bit ARM one.
-# Exact floating point (no fused multiply-add, no fast-math): the VDP1 turns doubles into texture
-# columns, and with approximate sums the way of compiling changed pictures.
+# The build follows the profile of a training on the PC (aports/_pgo, trained again when a
+# patch changes the hot code); the profile flags are PGO_FLAGS of lume_tool/cores_lume.py.
 build() {
-	CFLAGS="$CFLAGS -marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -ffp-contract=off" \
-	CXXFLAGS="$CXXFLAGS -marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -ffp-contract=off" \
+	local _profile="$srcdir/pgo-profile-armv7"
+	# an empty profile would build without it, silently
+	ls "$_profile"/*.gcda >/dev/null 2>&1 || { error "no profile in $_profile"; return 1; }
+	# exact floating point (no fused multiply-add, no fast-math): the VDP1 turns doubles into
+	# texture columns, and with approximate sums the profile changed pictures
+	local _flags="-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -ffp-contract=off -fprofile-use=$_profile -fprofile-prefix-path=$builddir -fprofile-partial-training -fprofile-correction -Wno-missing-profile -Wno-error=coverage-mismatch"
+	CFLAGS="$CFLAGS $_flags" CXXFLAGS="$CXXFLAGS $_flags" \
 	make -C yabause/src/libretro platform=unix-armv DYNAREC=3 FASTMATH=0 HAVE_THREADS=1 \
 		HAVE_MUSASHI=1 GIT_VERSION="${_commit%?????????????????????????????????}"
 }
@@ -83,6 +89,7 @@ package() {
 sha512sums="
 41d9c87609242b9509839d6f31285bcb1de55fd47e5a80a9e13aaaf442b62b0f926ff59b82514b8b7e70051f1a99c299001642d01e909ff66b5efb75b3496d8c  libretro-yabause-80f30ebb54f5799b5eab577cef4fffb94c9f5ece.tar.gz
 db86bd9d604bc8623231cfed7f6eb21b035f70c7a8748a4f80ce7e9a3610f8898f7db5fb75a707a357857970a2104d0e6e71d6953bf359001eb763851e248ac4  libchdr-0.3.0.tar.gz
+1c981155c68c9990b9d2af29fc7b0de0c96260d55242c63f53f595d5da67bde9cdd3b025ae152ebb89f7e080c838a0d991d763029032212c0f5e3e78d10b31a7  libretro-yabause-armv7.tar.xz
 08026e0cf0c5cd24bbb8f62573ea9e7f4b5c4d40f067d2e49e36fbece8696a97864ad0f943823608e7379e66002c097cb6ec8599737e926a9a97a523608c1dca  0001-lume-sh2-dynarec-arm.patch
 9421834b7358e5939fb1ae04730f805e39ffffa1ed0a088cf65be869e0edbd01e7e38f79338f8258fcff76c92ce1e4ca479bb0a12c6a8a0edc6377adfc43c327  0002-lume-libchdr.patch
 32784d1fc85655a7cf6301e7c1abda656df9f8dfd36e7da1338e35fa29ade7fbfd208b55acdb447ac134c7d9421cbd83d28affbda3fc5770562925b577809568  0003-lume-video-threads.patch
