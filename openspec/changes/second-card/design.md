@@ -20,8 +20,8 @@ Motivação e escopo: `proposal.md`. O que o código tem hoje (lido em 2026-12-2
 **Goals:** uma biblioteca só, com cada arquivo no seu cartão; nenhum caminho em que uma cópia, um corte de energia ou a
 retirada do cartão perca o original; nada novo antes da primeira tela.
 
-**Non-Goals:** dar boot pelo slot 2; juntar dois saves num só; sincronizar cartões; BIOS, temas ou configuração no
-cartão 2; pendrive no app; mandar jogos ao cartão 2 pelo `lume push`.
+**Non-Goals:** dar boot pelo slot 2; juntar dois saves num só; sincronizar cartões; temas ou configuração no
+cartão 2; pendrive no app; copiar BIOS pelo app.
 
 ## Decisions
 
@@ -38,7 +38,7 @@ canais (`docs/SERVICOS.md`, seção 19).
 - **Partição:** num cartão do Lume, a 2 (`ROMS`); em outro, a primeira exFAT ou FAT32. A `BOOT` nunca é montada.
 - **Verificação:** exFAT marcado como sujo passa pelo `fsck.exfat -p` antes. FAT32 sujo monta com um aviso no log.
 - **Nunca formata sozinho.** Outro formato: não monta, e o painel Cartão diz por quê e oferece "Formatar cartão 2" (D16).
-- **Pastas:** cria só as que faltam (`roms/`, `saves/`, `states/`); as de sistema nascem quando algo é copiado.
+- **Pastas:** cria só as que faltam (`roms/`, `saves/`, `states/`, `bios/`); as de sistema nascem quando algo é copiado.
 
 ### D3. Identidade do cartão 2
 Um arquivo oculto na raiz, `.lume-card`, guarda um identificador e um contador que sobe a cada montagem. É o único
@@ -130,6 +130,24 @@ recusas do `card2` (sem cartão, não é SD, é o cartão do sistema) e a mesma 
   cima, Cancelar embaixo com o foco.
 - **Conferência:** `fsck.exfat -n` no fim e a montagem como cartão 2. Um corte no meio deixa um cartão que não é lido, e a
   ação continua disponível para repetir.
+
+### D17. BIOS nos dois cartões (usuário, 2026-12-29)
+Um core aceita uma pasta de BIOS só, então a escolha é feita a cada abertura, com a lista de BIOS do catálogo:
+1. a pasta do cartão 1, se ela tem o que o jogo pede;
+2. senão, a do cartão 2, se ela tem;
+3. senão, a do cartão 1, com o aviso de BIOS faltando que já existe.
+
+Vale para jogos dos dois cartões, no RetroArch, no `saturn-run`, no aviso de BIOS e nas partidas entre consoles. O
+catálogo passa a listar também as BIOS opcionais, para o cartão 2 não ser esquecido quando o core abriria com a livre.
+
+**Recusado:** uma pasta na RAM com atalhos para as duas. Ela diferencia maiúsculas e o exFAT não, então uma BIOS que hoje
+é achada deixaria de ser. **Recusado:** copiar a BIOS para o cartão 1, porque o cartão 2 não muda o 1. **Limite aceito:**
+um jogo que precisa de dois arquivos, um em cada cartão, não abre; o aviso diz para pôr os dois juntos.
+
+### D18. A coleção inteira no cartão 2 pelo PC
+O `lume dev roms push` ganha o destino cartão 2 (`/storage2`), com as regras de hoje: só acrescenta, confere cada arquivo
+lido de volta do cartão, junta o `gamelist.xml` e nunca mostra nomes de jogos. As capas já vão dentro de
+`roms/<sistema>/`. É o caminho recomendado para o cartão grande, porque o leitor USB do PC corrompe gravações pequenas.
 
 ## Risks / Trade-offs
 

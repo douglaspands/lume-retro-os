@@ -41,11 +41,26 @@ Cada jogo MUST ler e gravar o save e os states no cartão em que está. Favorito
 - **THEN** só o SD2 aparece em Favoritos
 
 ### Requirement: Dados do sistema só no cartão 1
-BIOS, configurações e logs MUST ficar no cartão 1. No cartão 2, o sistema MUST criar apenas as pastas da biblioteca que faltam e um arquivo oculto de identificação. As pastas `bios/` e `system/` que já existam nele MUST ser ignoradas e preservadas.
+Configurações e logs MUST ficar no cartão 1. No cartão 2, o sistema MUST criar apenas as pastas da biblioteca que faltam e um arquivo oculto de identificação. Uma pasta `system/` que já exista nele MUST ser ignorada e preservada.
 
 #### Scenario: Cartão do Lume no slot 2
 - **WHEN** um cartão do Lume com configurações próprias é posto no slot 2
 - **THEN** os jogos dele aparecem, valem as configurações do cartão 1 e as dele continuam iguais
+
+### Requirement: BIOS nos dois cartões
+Um jogo de qualquer dos cartões MUST poder usar as BIOS de `bios/` do cartão 1 ou do cartão 2. O cartão 1 MUST valer primeiro, e o cartão 2 MUST ser usado quando falta no 1 o que o jogo pede. Nenhuma BIOS MUST ser copiada de um cartão para o outro.
+
+#### Scenario: BIOS só no cartão 2
+- **WHEN** o jogo precisa de uma BIOS que só está em `bios/` do cartão 2
+- **THEN** o jogo abre com ela, esteja ele no cartão 1 ou no 2
+
+#### Scenario: BIOS nos dois
+- **WHEN** a BIOS está nos dois cartões
+- **THEN** o jogo usa a do cartão 1
+
+#### Scenario: BIOS em nenhum
+- **WHEN** nenhum dos cartões tem a BIOS exigida
+- **THEN** o launcher mostra o aviso de BIOS faltando, com o nome do arquivo
 
 ### Requirement: Cartão 2 nunca formatado sem pedido
 O sistema MUST NOT formatar nem reparticionar o cartão 2 fora de "Formatar cartão 2" e "Instalar no cartão 2", as duas pedidas e confirmadas pelo usuário. Um cartão que não pode ser lido MUST ser deixado como está, com o motivo no painel Cartão.
