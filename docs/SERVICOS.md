@@ -677,10 +677,11 @@ O tipo SD é o único teste que o `loop` não faz. O resto da identificação (d
 lugar) vale para ele, e a chave é lida de novo antes de cada passo que grava: se mudou no meio, o trabalho para. Cada mudança
 dela vira um evento `card FAIL card2: test switch: ...` ([`docs/LOGS.md`](LOGS.md)).
 
-**A ferramenta** é o `tests/device/card2_fake.py` (`start`, `card`, `pull`, `back`, `fail`, `arm`, `put`, `dup`, `ask`, `expect`,
+**A ferramenta** é o `tests/device/card2_fake.py` (`start`, `card`, `pull`, `back`, `fail`, `nowrite`, `arm`, `put`, `dup`, `ask`, `expect`,
 `end`; a ajuda está no começo do arquivo). Ela copia os saves e states do cartão 1 para o PC antes de começar e compara o
 sha256 no fim. A imagem fica só na RAM. Se o PC some, o console limpa tudo sozinho depois de 30 minutos sem comando; um
-reinício também acaba com o teste.
+reinício também acaba com o teste. No `nowrite` o que é gravado num lugar novo do cartão se perde e a leitura funciona, até o
+sistema anotar a perda; aí o cartão volta a gravar.
 
 **Como a retirada é imitada:** o arquivo do cartão é cortado a zero, dentro de um `tmpfs` que não aceita mais nada, então
 toda leitura e gravação falha; depois o tamanho do `loop` vai a zero e ele é solto. O que isso **não** prova: a detecção
