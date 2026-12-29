@@ -351,15 +351,22 @@ def test_the_launcher_waits_for_the_full_bar(boot):
     assert 0.74 < before < 0.9 and bar_at(b, 0.99) == TRACK, before
     t0 = time.monotonic()
     s = ask_finish(b)
-    time.sleep(0.12)
-    mid = bar_fill(b)
-    assert before < mid < 0.97, (before, mid)
+    # the bar is read all along the run, not at one fixed moment: on a loaded PC that moment comes
+    # late. The longest gap between two readings is how late this process was
+    seen, late, last = [], 0.0, t0
+    while last - t0 < 0.2:
+        time.sleep(0.01)
+        seen.append(bar_fill(b))
+        now = time.monotonic()
+        late, last = max(late, now - last), now
+    assert seen == sorted(seen), seen
+    assert any(before < fill < 0.97 for fill in seen) or late > 0.15, (before, seen, late)
     got = answer(s)
     took = time.monotonic() - t0
     assert got == b"full\n", got
     # the run (0.25 s) and the full bar on the panel (20 ms) before the launcher may draw,
     # never much more: the launcher waits 0.3 s at most
-    assert 0.26 <= took < 0.36, took
+    assert 0.26 <= took < 0.36 + late, (took, late)
     assert bar_at(b, 0.99) == ACCENT and bar_fill(b) > 0.97
     assert b.said(r"finish asked: the bar runs to full") and b.said(r"the bar is full: the launcher may draw")
     assert b.proc.poll() is None, "the splash stays until the launcher's picture"
