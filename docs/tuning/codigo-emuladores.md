@@ -163,6 +163,20 @@ Esses dois jogos continuam abaixo da velocidade do PSP: o ganho é grande, mas n
 - **Velocidade no R36S:** igual no jogo 1 (A 29,96 e 30,03 quadros/s; B 29,89 e 29,90; nenhum segundo abaixo de 28; até 68 °C). No mundo aberto as rodadas de 40 s passaram de 75 °C, também com a imagem anterior, e não contam; o clock não caiu.
 - **O que não está provado:** nos consoles a queda é rara (uma na madrugada, e nenhuma em 74 aberturas seguidas sem o patch), e nenhuma teve o endereço registrado. Com uma queda a cada 35 a 40 aberturas, 40 boas seguidas aconteceriam cerca de uma vez em três mesmo sem conserto: elas mostram que abrir e fechar não piorou, e a prova forte é a do PC. No Vulkan, o erro foi visto lendo o código, não com o detector.
 
+**Treinar o perfil de novo não ajudou (2026-12-29, GA36).** O perfil do pacote é de antes dos patches 0017 a 0020. Um novo foi gravado com os 20 patches. A é o r15 instalado; B é o mesmo código com o perfil novo. Ordem A, B, B, A, 1200 MHz em todas, até 68 °C.
+
+| Cena | Emulação por quadro, A | Emulação por quadro, B | Segundos abaixo de 28 |
+|---|---|---|---|
+| jogo 1, cena 4 (47 s) | 29,52 e 29,54 ms | 29,72 e 29,52 ms | A 9 e 5; B 7 e 7 |
+| jogo 1, cena 1 (16 s) | 27,85 e 27,94 ms | 27,83 e 28,25 ms | 1 em todas |
+| jogo 2, fora do treino (20 s) | 28,36 e 28,23 ms | 28,18 e 28,26 ms | nenhum |
+
+- **É empate, então o perfil novo ficou fora.** O som falhou uma vez em B, no meio da cena 4, e nenhuma em A. As capturas não foram comparadas.
+- **Limite da medida:** o treino usou só o jogo 1; o jogo 2 é o único de fora.
+- **Quando treinar de novo:** não a cada patch pequeno. O `lume profile-check` mostra quantas funções perderam o perfil.
+- **Cuidado ao gravar um perfil:** a receita já passa `-fprofile-use`. No binário de treino essa opção tem de sair; com as duas juntas, o núcleo grava os contadores na pasta do build, que não existe no console, e eles se perdem com um aviso só no log. O perfil medido aqui veio de um binário com as duas, com a gravação redirecionada por `GCOV_PREFIX`. No build com ele nenhuma função perdeu o perfil.
+- **O ccache não atrapalha:** ele não guarda nada compilado com `-fprofile-use` (testado com dois perfis do mesmo arquivo).
+
 ## PSP: `ppsspp-standalone`, patch 0019 (tarefa 2.10)
 
 2026-12-29, R36S. É o 0017 para o decodificador de 64 bits. A é o pacote com o 0018; B é o mesmo mais o 0019. Rodadas de cerca de 18 s, ordem A, B, B, A, sem passar de 75 °C, clock fixo em 1296 MHz.
