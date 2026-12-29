@@ -19,5 +19,6 @@
 **Para quem desenvolve**
 
 - [Desenvolvimento](pt-Desenvolvimento)
+- [Drivers de vídeo](pt-Drivers-de-video)
 
 [English](en-Home) · [Español](es-Home)

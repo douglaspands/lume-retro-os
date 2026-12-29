@@ -19,5 +19,6 @@
 **For developers**
 
 - [Development](en-Development)
+- [Video drivers](en-Video-drivers)
 
 [Português](pt-Home) · [Español](es-Home)

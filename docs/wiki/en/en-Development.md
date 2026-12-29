@@ -168,6 +168,10 @@ Each service lives in `/run/lume/<service>/` and has two channels: the **`state`
   `list` shows the systems with a link mode and whether the configuration has each one. `run` plays the matches and prints the table of checks (the game opens, connection, data both ways, desync, performance mode on both, speed, the link cut with each game going on alone at normal speed), with no game names, and keeps it in `cache/tmp/link-suite/`; it exits 1 if any system fails. `record` records, with a person at the console, the buttons up to the link room of the games that only use the cable there (GBA, GB/GBC and N64).
 - **The configuration lives outside git** (in `cache/` or `var/`), because it names the games to use: a TOML with the center, the match time and, per system and console, a piece of the game's file name. None of it enters the repository. Format and checks: `docs/LUME-LINK.md`.
 
+## Video drivers: the minimum for a new console
+
+To take Lume to another console, its video driver needs at least the mechanisms the GA36 and the R36S already have. The page [Video drivers](en-Video-drivers) has each one, with what was measured, how to check it on a new driver, the step by step and what did not work.
+
 ## The `tools/` folder
 
 | Folder | What it is |

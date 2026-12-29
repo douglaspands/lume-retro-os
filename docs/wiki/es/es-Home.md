@@ -56,5 +56,6 @@ La **misma tarjeta** arranca en cualquiera de ellas: puedes pasar la tarjeta de 
 ## Para quien desarrolla
 
 15. [Desarrollo](es-Desarrollo): cómo generar la imagen, qué contiene y todos los comandos `lume`.
+16. [Controladores de video](es-Controladores-de-video): lo que necesita el controlador de una consola nueva, y cómo comprobarlo.
 
 Otros idiomas: [Português](pt-Home) · [English](en-Home)

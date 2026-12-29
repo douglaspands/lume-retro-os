@@ -19,5 +19,6 @@
 **Para quien desarrolla**
 
 - [Desarrollo](es-Desarrollo)
+- [Controladores de video](es-Controladores-de-video)
 
 [Português](pt-Home) · [English](en-Home)

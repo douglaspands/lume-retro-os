@@ -2,7 +2,7 @@
 
 Checks that every page exists in the three languages, that pages cite only images that exist
 (in their own language), that the three languages show the same pictures, that wiki links point
-to real pages, that the developer page is the last link of each sidebar, and that the images on
+to real pages, that the developer pages are the last links of each sidebar, and that the images on
 disk are exactly the screens tools/wiki-shots/render.mjs renders.
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ LANGS = MANIFEST["languages"]
 PAGES = MANIFEST["pages"]
 SHARED = MANIFEST["shared"]
 EXTRA = MANIFEST["extra"]
+DEVELOPER = ["dev", "drivers"]
 
 IMAGE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)\)")
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
@@ -92,22 +93,22 @@ def test_wiki_links_point_to_real_pages():
 
 
 @pytest.mark.parametrize("lang", LANGS)
-def test_sidebar_lists_every_page_with_development_last(lang):
+def test_sidebar_lists_every_page_with_the_developer_pages_last(lang):
     text = (WIKI / lang / "_Sidebar.md").read_text(encoding="utf-8")
     own_home = PAGES["home"][lang]
     targets = [r for r in LINK.findall(text) if r in all_page_names() and (not r.endswith("-Home") or r == own_home)]
-    wanted = [PAGES[k][lang] for k in PAGES if k != "dev"] + ["Changelog", PAGES["dev"][lang]]
+    last = [PAGES[k][lang] for k in DEVELOPER]
+    wanted = [PAGES[k][lang] for k in PAGES if k not in DEVELOPER] + ["Changelog", *last]
     for name in wanted:
         assert name in targets, f"{lang} sidebar misses {name}"
-    assert targets[-1] == PAGES["dev"][lang], "the developer page must be the last link"
-    assert targets.index("Changelog") == len(targets) - 2, "Changelog comes right before the developer page"
+    assert targets[-3:] == ["Changelog", *last], "Changelog and then the developer pages are the last links"
 
 
 @pytest.mark.parametrize("lang", LANGS)
-def test_home_links_every_page_with_development_last(lang):
+def test_home_links_every_page_with_the_developer_pages_last(lang):
     text = (WIKI / lang / f"{PAGES['home'][lang]}.md").read_text(encoding="utf-8")
     targets = [r for r in LINK.findall(text) if r in all_page_names() and not r.endswith("-Home")]
-    wanted = [PAGES[k][lang] for k in PAGES if k not in ("home", "dev")] + ["Changelog", PAGES["dev"][lang]]
+    wanted = [PAGES[k][lang] for k in PAGES if k not in ("home", *DEVELOPER)] + ["Changelog"] + [PAGES[k][lang] for k in DEVELOPER]
     assert targets == wanted
 
 

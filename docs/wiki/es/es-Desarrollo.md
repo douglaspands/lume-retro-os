@@ -168,6 +168,10 @@ Cada servicio vive en `/run/lume/<servicio>/` y tiene dos canales: el **`state`*
   `list` muestra los sistemas con modo de conexión y si la configuración tiene cada uno. `run` juega las partidas e imprime la tabla de comprobaciones (el juego abre, conexión, datos en los dos sentidos, desincronización, modo rendimiento en las dos, velocidad, el corte de la conexión con cada juego siguiendo solo a velocidad normal), sin nombres de juegos, y la guarda en `cache/tmp/link-suite/`; sale con 1 si algún sistema falla. `record` graba, con una persona en la consola, los botones hasta la sala de conexión de los juegos que solo usan el cable allí (GBA, GB/GBC y N64).
 - **La configuración queda fuera de git** (en `cache/` o `var/`), porque dice qué juegos usar: un TOML con el centro, el tiempo de partida y, por sistema y consola, un trozo del nombre del archivo del juego. Nada de ella entra en el repositorio. Formato y comprobaciones: `docs/LUME-LINK.md`.
 
+## Controladores de video: lo mínimo para una consola nueva
+
+Para llevar Lume a otra consola, su controlador de video necesita por lo menos las mecánicas que ya existen en la GA36 y la R36S. La página [Controladores de video](es-Controladores-de-video) trae cada una, con lo que se midió, cómo comprobarla en un controlador nuevo, el paso a paso y lo que no funcionó.
+
 ## La carpeta `tools/`
 
 | Carpeta | Qué es |

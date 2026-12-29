@@ -56,5 +56,6 @@ The **same card** boots on any of them: you can move the card from one console t
 ## For developers
 
 15. [Development](en-Development): how to build the image, what it contains and every `lume` command.
+16. [Video drivers](en-Video-drivers): what the driver of a new console needs, and how to check it.
 
 Other languages: [Português](pt-Home) · [Español](es-Home)

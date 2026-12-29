@@ -56,5 +56,6 @@ O **mesmo cartão** liga em qualquer um deles: dá para tirar o cartão de um co
 ## Para quem desenvolve
 
 15. [Desenvolvimento](pt-Desenvolvimento): como gerar a imagem, o que ela contém e todos os comandos `lume`.
+16. [Drivers de vídeo](pt-Drivers-de-video): o que o driver de um console novo precisa ter, e como conferir.
 
 Outros idiomas: [English](en-Home) · [Español](es-Home)
