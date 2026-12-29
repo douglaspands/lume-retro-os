@@ -42,6 +42,7 @@ pytestmark = pytest.mark.skipif(shutil.which("podman") is None, reason="sem podm
     "tests/card/test_card.sh",            # device-fixes 5.3
     "tests/card/test_card2.sh",           # launcher-adjustments 20.2
     "tests/card/test_slot2.sh",           # second-card 2.2
+    "tests/card/test_card2_fake.sh",      # second-card 2.11
     "tests/clock/test_clock.sh",          # device-fixes 9.1
     "tests/clock/test_clock_request.sh",  # launcher-adjustments 3.2
     "tests/sleep/test_sleep.sh",          # device-fixes 8.3
