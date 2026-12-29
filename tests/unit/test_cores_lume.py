@@ -221,7 +221,9 @@ def test_lume_patches_go_to_the_lume_builds_only():
         "0015-glide64-give-gl-the-state-when-something-is-drawn-not-when-it-is-asked-for.patch",
         "0016-glide64-hash-a-texture-or-a-palette-again-only-when-it-was-loaded-again.patch",
         "0017-glide64-a-triangle-that-needs-no-clipping-goes-straight-to-the-batch.patch",
-        "0018-glide64-a-picture-drawn-row-by-row-goes-in-one-batch.patch"] for v in n64)
+        "0018-glide64-a-picture-drawn-row-by-row-goes-in-one-batch.patch",
+        "0019-glide64-texture-loads-in-one-pass.patch",
+        "0020-glide64-the-colour-of-a-vertex-only-where-it-is-read.patch"] for v in n64)
     assert "libretro-parallel-n64-lume" in {v.package for v in n64}
 
     pico = [v for v in cl.VARIANTS if v.upstream == "libretro-picodrive"]

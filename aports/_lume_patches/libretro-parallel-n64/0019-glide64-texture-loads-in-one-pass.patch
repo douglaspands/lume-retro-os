@@ -1,0 +1,115 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Tue, 29 Dec 2026 06:15:32 -0300
+Subject: [PATCH] glide64: texture loads in one pass
+
+LoadBlock and LoadTile copied the words from RDRAM one 32-bit word at a time,
+turning the bytes, and then went over the lines whose words have their halves
+swapped a second time. Most games load a texture before nearly everything they
+draw, so this is work of every picture.
+
+Now it is one pass. The words up to where the line changes go together, 16 bytes
+a step with NEON: turning the bytes and swapping the halves of a word is one
+instruction. A load from an address that is not a multiple of 4 keeps the old
+path, and so does a machine without NEON for the step itself.
+
+A load of 4 KB: from 13.9 to 3.6 us on a Cortex-A7 at 1200 MHz, from 11.4 to
+3.7 us on a Cortex-A35 at 600 MHz.
+
+Origin: written for Lume.
+How to check after an upgrade: the old and the new functions over the same random
+memory, addresses, sizes and steps (400000 cases) leave the same bytes in the
+texture memory; the pictures, sound and memory of ten games are the same.
+---
+ .../src/Glide64/TexLoadBlock.c                | 56 ++++++++++++++++++-
+ 1 file changed, 53 insertions(+), 3 deletions(-)
+
+diff --git a/mupen64plus-video-glide64/src/Glide64/TexLoadBlock.c b/mupen64plus-video-glide64/src/Glide64/TexLoadBlock.c
+index f3f8600..ab5aa3b 100644
+--- a/mupen64plus-video-glide64/src/Glide64/TexLoadBlock.c
++++ b/mupen64plus-video-glide64/src/Glide64/TexLoadBlock.c
+@@ -27,6 +27,11 @@
+ 
+ #include "TexLoadBlock.h"
+ 
++#if defined(__ARM_NEON) && !defined(MSB_FIRST)
++#include <arm_neon.h>
++#define LOAD_NEON 1
++#endif
++
+ static INLINE uint32_t rotl8(uint32_t value)
+ {
+    return (value << 8) | (value >> 24);
+@@ -116,6 +121,27 @@ static INLINE void dxt_swap(uint32_t *line, int width)
+    }
+ }
+ 
++/* @words 64-bit words from an aligned place of RDRAM, byte-swapped, with their
++ * halves swapped too if @swap: all in one pass, where load_block_line() and
++ * dxt_swap() are two */
++static INLINE void load_words(const uint32_t *src, uint32_t *dst, uint32_t words, bool swap)
++{
++#ifdef LOAD_NEON
++   if (swap)
++      for (; words >= 2; words -= 2, src += 4, dst += 4)
++         vst1q_u8((uint8_t*)dst, vrev64q_u8(vld1q_u8((const uint8_t*)src)));
++   else
++      for (; words >= 2; words -= 2, src += 4, dst += 4)
++         vst1q_u8((uint8_t*)dst, vrev32q_u8(vld1q_u8((const uint8_t*)src)));
++#endif
++   for (; words; words--, src += 2, dst += 2)
++   {
++      const uint32_t first = SWAP32(src[0]), second = SWAP32(src[1]);
++      dst[0] = swap ? second : first;
++      dst[1] = swap ? first : second;
++   }
++}
++
+ void loadTile(uint32_t *src, uint32_t *dst,
+       int width, int height, int line, int off, uint32_t *end)
+ {
+@@ -123,10 +149,15 @@ void loadTile(uint32_t *src, uint32_t *dst,
+ 
+    while (height-- && end >= dst)
+    {
+-      load_block_line(src, dst, off, width, false);
++      if (!(off & 3))
++         load_words((const uint32_t*)((const uint8_t*)src + off), dst, width, odd);
++      else
++      {
++         load_block_line(src, dst, off, width, false);
+ 
+-      if (odd)
+-         dxt_swap(dst, width);
++         if (odd)
++            dxt_swap(dst, width);
++      }
+ 
+       dst += width * 2;
+       off += line;
+@@ -142,6 +173,25 @@ void loadBlock(uint32_t *src, uint32_t *dst, uint32_t off, int dxt, int cnt)
+    uint32_t v16 = 0;
+    int32_t length = cnt;
+ 
++   if (!(off & 3))
++   {
++      /* the words up to where the top bit of the step changes go together */
++      const uint32_t *from = (const uint32_t*)((const uint8_t*)src + off);
++      while (length > 0)
++      {
++         const uint32_t left = 0x80000000u - (v16 & 0x7FFFFFFFu);
++         uint32_t run        = dxt ? (left - 1) / (uint32_t)dxt + 1 : (uint32_t)length;
++         if (run > (uint32_t)length)
++            run = length;
++         load_words(from, dst, run, v16 >> 31);
++         from   += run * 2;
++         dst    += run * 2;
++         v16    += run * (uint32_t)dxt;
++         length -= run;
++      }
++      return;
++   }
++
+    load_block_line(src, dst, off, cnt, true);
+ 
+    while (length-- > 0)

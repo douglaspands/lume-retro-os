@@ -296,7 +296,8 @@ Nessa cena, os desenhos caem de 300 para 6 por imagem.
 | R36S | 4 | 18,17 | 13,15 | 77,6% | 97,4% |
 | R36S | 1 | 11,89 | 12,16 | 96,9% | 96,9% |
 
-No R36S o jogo 1 gasta 2% a mais de CPU, sem perder velocidade: a cor vai em todo vértice, mesmo onde não é usada.
+No R36S o jogo 1 gasta 2% a mais de CPU, sem perder velocidade: a cor vai em todo vértice, mesmo onde não é usada. O
+0020 corrige isso.
 
 - **A imagem muda no último bit.** Emulador pausado e avançado quadro a quadro, foto da tela, dos 307.200 pontos: no
   jogo 4, no máximo 2 degraus em 255 e 2164 pontos no GA36, e 1 degrau e 1323 pontos no R36S; no jogo 1, nenhum nos
@@ -316,6 +317,31 @@ No R36S o jogo 1 gasta 2% a mais de CPU, sem perder velocidade: a cor vai em tod
   21,8 / 21,6 / 12,1 / 29,9 ms, com e sem o patch fora do normal. As rodadas seguintes foram todas normais.
 - **Perfil PGO novo, recusado (GA36):** o jogo 3 ganha 0,4 ms por quadro (76,6 para 77,5%), os jogos 1, 2 e 4 ficam
   empatados, e algumas imagens mudam 1 degrau. Fica o perfil anterior.
+
+### Patches 0019 e 0020: carga de textura numa passada e cor só onde é usada (tarefa 2.9)
+
+- **0019:** quase todo desenho vem depois de uma carga de textura. Ela copiava palavra por palavra e depois passava de
+  novo pelas linhas com as metades trocadas. Agora é uma passada só, 16 bytes por vez com NEON. Uma carga de 4 KB cai de
+  13,9 para 3,6 µs no GA36 (1200 MHz) e de 11,4 para 3,7 µs no R36S (600 MHz).
+- **0020:** a cor por vértice do 0018 vai numa lista separada, enviada só nos lotes que a usam.
+
+2026-12-29, R36S, rodadas alternadas (duas de cada core), média, thread de emulação em ms por quadro:
+
+| Jogo | Sem o 0018 | Com o 0018 | Com 0018 a 0020 | Velocidade com o 0018 | Velocidade com 0018 a 0020 |
+|---|---|---|---|---|---|
+| 1 | 12,01 | 12,29 | 12,04 | 96,9% | 96,9% |
+| 3 | não medido | 18,99 | 18,42 | 82,8% | 85,3% |
+| 4 | não medido | 13,09 | 12,67 | 97,6% | 98,5% |
+
+- **Prova:** contra o core com o 0018, imagem, som e memória idênticos nos dez jogos, nas duas arquiteturas, no PC. No
+  R36S, 7 fotos do jogo 4 no mesmo quadro, todas idênticas. A carga nova e a antiga deram os mesmos bytes em 400 mil
+  casos aleatórios em cada arquitetura.
+- **Falta medir no GA36.**
+- **Ideias medidas e descartadas:** guardar o hash da textura por região da TMEM evitaria só mais 0,4 a 33% dos bytes em
+  seis jogos, porque a textura quase sempre é nova; um hash com duas correntes ganha no máximo 13% de um trecho que
+  pesa 2%.
+- **O que sobra no jogo 3 do R36S:** o core e o driver de vídeo pesam 32% e 31% da mesma thread, o código recompilado
+  17% e o kernel 11%.
 
 ## PSP: `ppsspp-standalone`, patches 0004 a 0008 (tarefa 2.1)
 
