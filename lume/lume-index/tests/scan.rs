@@ -244,7 +244,8 @@ fn a_system_not_offered_on_this_console_is_not_indexed() {
     fs::create_dir_all(&saturn).unwrap();
     fs::write(saturn.join("Game.chd"), b"disc").unwrap();
     let mut catalog = Catalog::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
-    catalog.retain_offered("aarch64");
+    // the image has no Saturn emulator for x86_64
+    catalog.retain_offered("x86_64");
     let ctx = Ctx { storage: root, catalog, tile: DEFAULT_TILE };
     let ids: Vec<String> = update_all(&ctx, &[], false, |_, _, _| {}).into_iter().map(|(id, _)| id).collect();
     assert!(ids.contains(&"snes".to_string()) && !ids.contains(&"saturn".to_string()));
