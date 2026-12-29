@@ -250,6 +250,9 @@ class DriverBench(PictureCheck):
             print(f"   picture at frame: {self.sh(f'{WORK}/pauseat {f2 + 60} 60 || true').strip()}", flush=True)
             time.sleep(4)            # the messages of RetroArch leave the screen
             self.shot(shot)
+            for k in range(1, self.steps + 1):      # and each next frame, to find the same moment in two runs
+                self.sh(f"{WORK}/pauseat {f2 + 60 + k} 5 || true")
+                self.shot(f"{shot}-{k:03d}")
             self.sh(f"{WORK}/pauseat go")
             time.sleep(1)
         if delay:
@@ -302,6 +305,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--menu", action="store_true")
     ap.add_argument("--profile", type=Path, metavar="DIR", help="sample where the CPU is (RetroArch only)")
     ap.add_argument("--shots", type=Path)
+    ap.add_argument("--steps", type=int, default=0, metavar="N", help="with --shots: N more pictures, frame by frame")
     ap.add_argument("--set", action="append", default=[], metavar="NAME:KEY=VALUE")
     ap.add_argument("--preload", action="append", default=[], metavar="NAME=FILE", help="a library loaded first")
     ap.add_argument("--env", action="append", default=[], metavar="NAME:KEY=VALUE", help="a variable of the emulator")
@@ -326,6 +330,7 @@ def main(argv: list[str] | None = None) -> int:
         args.profile.mkdir(parents=True, exist_ok=True)
     bins = dict(x.split("=", 1) for x in args.bin)
     c = DriverBench(args.console, HOSTS[args.console], args.shots)
+    c.steps = args.steps
     c.lib = c.sh("ls /usr/lib/libgallium-*.so").strip()
     cores = dict(x.split("=", 1) for x in args.core)
     c.core = args.core_path if cores or args.recover else ""
