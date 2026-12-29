@@ -83,9 +83,12 @@ package() {
 	install -dm755 "$pkgdir"/usr/share/libretro/info
 	sed -e "s/^\(corename *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
 		-e "s/^\(display_name *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
+		-e 's/^display_version *=.*/display_version = "v1.0.0.03-lume1"/' \
 		"$_info" > "$_out"
 	grep -q "^corename *= *\".*(${_lume_label})\"" "$_out" \
 		|| { error "no corename in $_info"; return 1; }
+	grep -q '^display_version = "v1.0.0.03-lume1"$' "$_out" \
+		|| { error "no display_version line in $_info"; return 1; }
 	# armv7: the flags reached the compiler (the FPU default of the distro is vfpv3-d16, no NEON)
 	if [ "$CARCH" = armv7 ]; then
 		_attrs=$(readelf -A "$_so") || return 1

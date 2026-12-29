@@ -7,6 +7,7 @@ import subprocess
 
 import pytest
 
+from lume_tool import cores_lume
 from lume_tool.paths import REPO_ROOT
 
 PATCH = REPO_ROOT / "aports/_lume_patches/libretro-fbneo/0001-lume-deco32-wait-loop.patch"
@@ -60,6 +61,16 @@ def test_the_check_knows_a_wait_loop(tmp_path):
     got = subprocess.run([str(tmp_path / "t")], check=True, capture_output=True, text=True).stdout.split()
     assert dict(zip([*PROGRAMS, "no address", "outside of the program"], got, strict=True)) == {
         **{name: str(want) for name, (_, want) in PROGRAMS.items()}, "no address": "0", "outside of the program": "0"}
+
+
+def test_a_console_without_the_patch_cannot_join_a_match():
+    """lume-link compares display_version, so the patched builds have one of their own."""
+    builds = [v for v in cores_lume.VARIANTS if v.upstream == "libretro-fbneo"]
+    assert builds
+    for v in builds:
+        text = (REPO_ROOT / "aports" / v.package / "APKBUILD").read_text()
+        assert text.count('display_version = "v1.0.0.03-lume1"') == 2, v.package  # written and checked
+    assert "lume1" not in (REPO_ROOT / "aports/libretro-fbneo/APKBUILD").read_text()
 
 
 def test_the_switch_is_on_in_the_five_lists_of_the_board():
