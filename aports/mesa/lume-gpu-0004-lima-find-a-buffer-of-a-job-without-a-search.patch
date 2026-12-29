@@ -1,0 +1,83 @@
+lima: find a buffer of a job without a search. Every draw compared each of its buffers with the whole list
+of the job, and every map compared the buffer with the lists of all the jobs. A buffer now knows in how
+many unsent jobs it is and its place in the last list: most draws find it at once, and a map of a buffer
+that is in no job looks nowhere. The place is only a hint, checked against the list before it is used.
+
+GA36, heavy N64 scene, same frames, alternated: 72.4% -> 76.0% of full speed, 22.3 -> 21.4 ms of the
+emulation thread per frame, same picture point by point (gpu-driver-tuning, patch 0007 there).
+
+Written by an AI (biblioklept) at the request of the owner of Lume, for Lume only: never send it
+upstream.
+
+Generated-by: LLM
+
+diff --git a/src/gallium/drivers/lima/lima_bo.h b/src/gallium/drivers/lima/lima_bo.h
+--- a/src/gallium/drivers/lima/lima_bo.h
++++ b/src/gallium/drivers/lima/lima_bo.h
+@@ -46,6 +46,10 @@
+ 
+    void *map;
+    uint32_t va;
++
++   /* by pipe: in how many unsent jobs, and the place in the last list (a hint) */
++   int in_jobs[2];
++   uint32_t job_index[2];
+ };
+ 
+ bool lima_bo_table_init(struct lima_screen *screen);
+diff --git a/src/gallium/drivers/lima/lima_job.c b/src/gallium/drivers/lima/lima_job.c
+--- a/src/gallium/drivers/lima/lima_job.c
++++ b/src/gallium/drivers/lima/lima_job.c
+@@ -218,13 +218,30 @@
+ bool lima_job_add_bo(struct lima_job *job, int pipe,
+                      struct lima_bo *bo, uint32_t flags)
+ {
+-   util_dynarray_foreach(job->gem_bos + pipe, struct drm_lima_gem_submit_bo, gem_bo) {
+-      if (bo->handle == gem_bo->handle) {
+-         gem_bo->flags |= flags;
++   struct drm_lima_gem_submit_bo *bos = util_dynarray_begin(job->gem_bos + pipe);
++   uint32_t count = util_dynarray_num_elements(job->gem_bos + pipe,
++                                               struct drm_lima_gem_submit_bo);
++
++   if (p_atomic_read(&bo->in_jobs[pipe])) {
++      uint32_t i = p_atomic_read(&bo->job_index[pipe]);
++
++      if (i >= count || bos[i].handle != bo->handle) {
++         for (i = 0; i < count; i++) {
++            if (bos[i].handle == bo->handle)
++               break;
++         }
++      }
++
++      if (i < count) {
++         bos[i].flags |= flags;
++         p_atomic_set(&bo->job_index[pipe], i);
+          return true;
+       }
+    }
+ 
++   p_atomic_set(&bo->job_index[pipe], count);
++   p_atomic_inc(&bo->in_jobs[pipe]);
++
+    struct drm_lima_gem_submit_bo *job_bo =
+       util_dynarray_grow(job->gem_bos + pipe, struct drm_lima_gem_submit_bo, 1);
+    job_bo->handle = bo->handle;
+@@ -267,6 +284,7 @@
+    bool ret = drmIoctl(job->fd, DRM_IOCTL_LIMA_GEM_SUBMIT, &req) == 0;
+ 
+    util_dynarray_foreach(job->bos + pipe, struct lima_bo *, bo) {
++      p_atomic_dec(&(*bo)->in_jobs[pipe]);
+       lima_bo_unreference(*bo);
+    }
+ 
+@@ -1048,6 +1066,10 @@
+ lima_flush_job_accessing_bo(
+    struct lima_context *ctx, struct lima_bo *bo, bool write)
+ {
++   if (!p_atomic_read(&bo->in_jobs[LIMA_PIPE_GP]) &&
++       !p_atomic_read(&bo->in_jobs[LIMA_PIPE_PP]))
++      return;
++
+    hash_table_foreach(ctx->jobs, entry) {
+       struct lima_job *job = entry->data;
+       if (lima_job_has_bo(job, bo, write))
