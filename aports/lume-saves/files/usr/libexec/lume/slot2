@@ -9,6 +9,7 @@
 #   slot2 build-card2  "Install on card 2": releases the card, runs card2, mounts the new ROMS
 #   slot2 stop         the console ends: card 2 unmounted before card 1 (a service that stops alone
 #                      leaves the card as it is)
+#   slot2 sleep | wake <slept|awake>   lume-sleep only, around a suspension (below, "the console sleeps")
 #
 # One job at a time, with the lock $S2_WORK/lock: a look waits for it (one waits, the others end),
 # a request answers `fail busy`. The keys slot2* and the results are parts of the state (state.sh).
@@ -25,12 +26,12 @@
 # it (its key, then its format) until it leaves or is used again. The index is told by index-card2 (task 2.3): scan after each `ready`, stop
 # before each umount; an image without it is no error.
 #
-# While lume-sleep (task 2.5) keeps /storage2 read-only it must hold $S2_WORK/lock: a file system
-# that went read-only in use is a card that fails.
+# While lume-sleep keeps /storage2 read-only it holds $S2_WORK/lock: a file system that went
+# read-only in use is a card that fails.
 #
 # Environment for the tests: that of slot2.sh, CARD_LIBDIR, CARD_PID, CARD2_BIN, CARD2_MOUNT,
-# CARD2_UMOUNT, INDEX_CARD2, FSCK_EXFAT, BLOCKDEV, SYNC, FSYNC, SETTLE, T_SYNC, T_UMOUNT, T_FLUSH,
-# T_GAME, T_COPY, T_COMPARE, DF, CP, LOGS_RAM.
+# CARD2_UMOUNT, INDEX_CARD2, INDEX_CARD2_PID, FSCK_EXFAT, BLOCKDEV, SYNC, FSYNC, CARDID, SETTLE, T_SYNC,
+# T_UMOUNT, T_FLUSH, T_GAME, T_SLEEP, T_COPY, T_COMPARE, DF, CP, LOGS_RAM.
 LIBDIR=${CARD_LIBDIR:-/usr/libexec/lume}
 . "$LIBDIR/lib.sh"
 . "$LIBDIR/logs.sh"
@@ -39,6 +40,8 @@ CARD_PARTS=${CARD_PARTS:-$LUME_RUN/card-work}   # the parts of the state
 . "${0%/*}/slot2.sh"
 CARD2_BIN=${CARD2_BIN:-/usr/libexec/lume/card2}
 INDEX=${INDEX_CARD2:-/usr/libexec/lume/index-card2}
+INDEX_PID=${INDEX_CARD2_PID:-/run/lume-index-card2.pid}   # of the scan, while one runs
+CARDID=${CARDID:-lume-cardid}
 MOUNT=${CARD2_MOUNT:-mount}
 UMOUNT=${CARD2_UMOUNT:-umount}
 FSCK_EXFAT=${FSCK_EXFAT:-fsck.exfat}
@@ -55,6 +58,7 @@ T_COMPARE=${T_COMPARE:-240}  # and to compare them after it
 ROOM=262144                # KiB that stay free on card 1 after that copy
 DF=${DF:-df}
 CP=${CP:-cp}
+T_SLEEP=${T_SLEEP:-10}      # each step around a suspension; the first that hangs ends them
 T_GAME=${T_GAME:-5}         # for the game of a card that left to end
 # As card 1 (initramfs), so ports and LOVE run and the user game owns the files. Both file systems
 # of the kernel take errors=remount-ro. FAT names are UTF-8 here too (its default is iso8859-1).
@@ -358,6 +362,7 @@ folders() {
 prepare() {
 	local ro=0 flags
 	REPAIRED= FS= COPY=
+	fresh_disk || return 1
 	s2_identify || return 1
 	KEY=$S2_KEY
 	put slot2-size "$S2_BYTES"
@@ -542,8 +547,8 @@ release_card() {
 
 # lost <slot2 value> <text>: a card in use that left, or fails. The state first, so nobody writes
 # any more and lume-run ends its game; then a moment for the game; only then the lazy umount
-lost() {
-	local n=0
+lost() { lost_said "$1" "$2"; lost_end; }
+lost_said() {
 	leave "$1"
 	if [ "$1" = gone ]; then
 		drop slot2-fs slot2-size
@@ -551,9 +556,14 @@ lost() {
 		rm -f "$S2_WORK/seen"
 	fi
 	ev FAIL "$2"
+}
+lost_end() {
+	local n=0
 	index stop
 	wait_game
 	exec 5>&-
+	# FAT32 still for writing: its umount writes the boot sector back, so not an old copy of it
+	[ -z "${REREAD:-}" ] || s2_limited $T_FLUSH $BLOCKDEV --flushbufs "$PART"
 	while s2_mounted && [ $n -lt 5 ]; do
 		s2_limited $T_UMOUNT $UMOUNT -l "$S2_MNT"
 		n=$((n + 1))
@@ -621,6 +631,7 @@ do_look() {
 		[ "$SLOT" != "refused busy" ] || SLOT=
 	fi
 	[ -n "$SLOT" ] || s2_mounted || ! still_safe || return 0
+	[ "$SLOT" != safe ] || ! safe_after_sleep || return 0
 	if s2_present; then
 		case $SLOT in
 		'' | gone | absent) ;;
@@ -759,6 +770,182 @@ do_stop() {
 	fi
 }
 
+### the console sleeps (D12)
+# lume-sleep takes $S2_WORK/lock, runs `sleep`, suspends, runs `wake` and lets the lock go; both jobs
+# use its fd 9, so no other job runs in between. With the same card nothing is published: a game of
+# the card goes on. Another card, none, or this one written elsewhere: what is in memory is never
+# written, `gone` is published before `wake` returns, and the rest (the game, the umount, the look at
+# the slot) goes on in the background, with the lock. The console never restarts for card 2.
+#
+# How the kernel sees it (drivers/mmc/core/sd.c, 7.3.9): the card is powered off, and at the first
+# access after the wake it is started again if its CID is the same: the same disk, the same diskseq,
+# with no word of where the card has been. Another CID, or no card: every access fails, and the disk
+# goes away a moment later. So the disk (s2_same) and what is on it (lume-cardid) are both compared.
+
+card_print() {  # the fingerprint of PART in PRINT, read past the caches
+	local rc
+	PRINT=
+	s2_limited $T_SLEEP $CARDID --card2 "$PART"
+	rc=$?
+	[ $rc != 0 ] || read -r PRINT < "$S2_WORK/out"
+	return $rc
+}
+
+writable() { s2_mounted && case ",$M_OPTS," in *,ro,*) return 1 ;; esac; }
+
+# do_sleep: fails when a command on the card hangs; a sync of everything would hang too
+do_sleep() {
+	local ro=0 scan=0 n=0 pid=
+	rm -f "$S2_WORK/asleep"
+	if ! s2_mounted; then
+		! s2_late
+		return
+	fi
+	PART=$S2_DEVDIR/${M_DEV##*/}
+	s2_present
+	if s2_late; then
+		ev FAIL "sleep: a command on the card does not return: it counts as changed at the wake"
+		printf '%s\n' "$S2_KEY" "$PART" "$M_FS 0 0" "" > "$S2_WORK/asleep"
+		return 1
+	fi
+	writable || ro=was
+	{ read -r pid < "$INDEX_PID"; } 2>/dev/null
+	if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+		scan=1
+		index stop
+	fi
+	s2_late || s2_limited $T_SLEEP $SYNC -f "$S2_MNT"
+	while [ $ro = 0 ] && [ $n -lt 5 ] && ! s2_late; do
+		[ $n = 0 ] || sleep 0.1
+		s2_limited $T_SLEEP $MOUNT -o remount,ro "$S2_MNT" && ro=1
+		n=$((n + 1))
+	done
+	if [ $ro = 0 ]; then
+		ev FAIL "sleep: not read-only: checked at the wake all the same"
+		# exFAT clears its dirty flag in any remount, and an umount then has nothing to write
+		[ "$M_FS" != exfat ] || s2_late || s2_limited $T_SLEEP $MOUNT -o remount,rw "$S2_MNT"
+	fi
+	PRINT=
+	# with a file still open for writing, what came since the first sync
+	[ $ro != 0 ] || s2_late || s2_limited $T_SLEEP $SYNC -f "$S2_MNT"
+	s2_late || card_print
+	[ -n "$PRINT" ] || ev FAIL "sleep: no fingerprint: the card counts as changed at the wake"
+	printf '%s\n' "$S2_KEY" "$PART" "$M_FS $ro $scan" "$PRINT" > "$S2_WORK/asleep"
+	! s2_late
+}
+
+# same_card <key> <fingerprint>: what is different in WHAT. The screen waits for it: 3 s of tries
+same_card() {
+	local n=0 end
+	uptime_cs
+	end=$((LUME_UP + 300))
+	while [ $n -lt 5 ] || s2_late; do
+		uptime_cs
+		[ "$LUME_UP" -lt "$end" ] || break
+		s2_present || { WHAT="it left while the console slept"; return 1; }
+		if ! s2_late && card_print; then
+			# the disk last: what was read is of this one
+			s2_same "$1" || { WHAT="another card took its place while the console slept"; return 1; }
+			[ -n "$2" ] || { WHAT="it had no fingerprint before the sleep"; return 1; }
+			[ "$PRINT" != "$2" ] || return 0
+			WHAT="it was changed elsewhere while the console slept"
+			return 1
+		fi
+		sleep 0.2
+		n=$((n + 1))
+	done
+	WHAT="it cannot be read after the sleep"
+	return 1
+}
+
+do_wake() {  # <slept|awake>: awake when the kernel refused, and nothing is compared
+	local key= fs= ro= scan= print= n=0 value=gone
+	slot_now
+	if [ "$SLOT" = safe ] && [ "$1" = slept ]; then
+		uptime_cs
+		echo "$LUME_UP" > "$S2_WORK/woke"
+		: > "$S2_WORK/stale"   # it may have been elsewhere, without a sign of it here
+	fi
+	[ -f "$S2_WORK/asleep" ] || return 0
+	{ read -r key; read -r PART; read -r fs ro scan; read -r print; } < "$S2_WORK/asleep"
+	rm -f "$S2_WORK/asleep"
+	REREAD=
+	if [ "$1" = awake ] || same_card "$key" "$print"; then
+		# by what the mount says: a remount that was given up may have ended since
+		while [ "$ro" != was ] && ! writable && [ $n -lt 5 ] && ! s2_late; do
+			[ $n = 0 ] || sleep 0.1
+			s2_limited $T_SLEEP $MOUNT -o remount,rw "$S2_MNT"
+			n=$((n + 1))
+		done
+		if [ "$ro" = was ] || writable; then
+			[ "$scan" != 1 ] || index scan
+			return 0
+		fi
+		value="refused read" WHAT="not writable again after the sleep"
+	else
+		echo "$key" > "$S2_WORK/stale"
+		if [ "$fs" = exfat ]; then
+			s2_late || s2_limited $T_SLEEP $CARDID --shutdown "$S2_MNT"
+		elif [ "$ro" = 0 ]; then
+			REREAD=1
+		fi
+	fi
+	# without the service (it stopped) there is no state to write: lume-run looks at the mount
+	if [ -e "$CARD_DIR/state" ]; then
+		lost_said "$value" "$WHAT"
+	else
+		ev FAIL "$WHAT"
+	fi
+	(
+		lost_end
+		# the disk of a card that is not there any more goes away a moment after the wake
+		n=0
+		while [ "$value" = gone ] && [ -z "$PRINT" ] && [ $n -lt 15 ] && s2_same "$key"; do
+			sleep 0.2
+			n=$((n + 1))
+		done
+		if [ -e "$CARD_DIR/state" ]; then
+			do_look
+			s2_wake
+		fi
+	) > /dev/null 2>&1 < /dev/null &
+}
+
+# safe_after_sleep: a card that was released before the sleep stays released. The kernel makes a new
+# disk of it when it does not answer at once at the wake, which is no insertion: in the first 10 s the
+# same CID is the same card, once it is firm
+safe_after_sleep() {
+	local at= key= n=0
+	{ read -r at < "$S2_WORK/woke"; } 2>/dev/null
+	uptime_cs
+	[ -n "$at" ] && [ $((LUME_UP - at)) -lt 1000 ] || return 1
+	{ read -r key < "$S2_WORK/seen"; } 2>/dev/null
+	! s2_same "$key" || return 0
+	# between the old disk and the new one there is none
+	while ! s2_present && [ $n -lt 15 ]; do
+		sleep 0.2
+		n=$((n + 1))
+	done
+	settle && [ -n "${S2_KEY% *}" ] && [ "${S2_KEY% *}" = "${key% *}" ] || return 1
+	echo "$S2_KEY" > "$S2_WORK/seen"
+	# the mark of a released card, for a service that starts again
+	[ ! -f "$S2_WORK/safe" ] || { sed "1s/.*/$S2_KEY/" "$S2_WORK/safe" > "$S2_WORK/safe.new" && mv -f "$S2_WORK/safe.new" "$S2_WORK/safe"; }
+}
+
+# fresh_disk: after a card was changed elsewhere, mounting it while something still holds the old mount
+# would give back what the kernel remembers of it. The kernel reads the partition table again only when
+# nobody has the disk or a partition of it, and forgets what it knew
+fresh_disk() {
+	local n=0
+	[ -e "$S2_WORK/stale" ] || return 0
+	while ! s2_limited $T_FLUSH $BLOCKDEV --rereadpt "$S2_DEV"; do
+		n=$((n + 1))
+		[ $n -lt 25 ] && ! s2_late || { no busy "a program still has it as it was before the sleep"; return 1; }
+		sleep 0.2
+	done
+	rm -f "$S2_WORK/stale"
+}
+
 ### one job at a time
 # take <tries of 0.1 s>: the lock of the jobs
 take() {
@@ -788,14 +975,23 @@ CUR=
 CHANGED=
 KEY=
 case $JOB in
-look | eject-card2 | mount-card2 | build-card2 | stop) ;;
-*) echo "usage: $0 look|eject-card2|mount-card2|build-card2|stop" >&2; exit 2 ;;
+look | eject-card2 | mount-card2 | build-card2 | stop | sleep | wake) ;;
+*) echo "usage: $0 look|eject-card2|mount-card2|build-card2|stop|sleep|wake" >&2; exit 2 ;;
 esac
 mkdir -p "$S2_WORK" && chmod 0700 "$S2_WORK" || exit 1
 if [ -z "${CARD_PID:-}" ]; then   # not started by the service: its pid, from its state
 	CARD_PID=$(sed -n 's/^pid //p' "$CARD_DIR/state" 2>/dev/null)
 fi
 export CARD_PID
+case $JOB in
+sleep | wake)
+	# the fd of lume-sleep, which has the lock: taking it again through the same fd is no wait
+	flock -xn 9 2>/dev/null || { echo "$0 $JOB: without the lock of lume-sleep" >&2; exit 2; }
+	echo "$JOB" > "$S2_WORK/job"
+	if [ "$JOB" = sleep ]; then do_sleep; else do_wake "${2:-slept}"; fi
+	exit
+	;;
+esac
 exec 9>> "$S2_WORK/lock"
 case $JOB in
 look)

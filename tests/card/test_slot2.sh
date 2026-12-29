@@ -81,6 +81,7 @@ cat > "$W/bin/blockdev" <<'EOF'
 #!/bin/busybox sh
 echo "blockdev $*" >> "$W/calls"
 [ ! -e "$W/ctl/flush-fails" ] || exit 1
+[ "$1" != --rereadpt ] || [ ! -e "$W/ctl/held" ] || exit 1
 while [ -e "$W/ctl/flush-hangs" ]; do sleep 0.1; done
 EOF
 cat > "$W/bin/sync" <<'EOF'
@@ -159,6 +160,8 @@ fresh() {  # a console that starts with the slot empty
 	pull; : > "$W/m2"; system_on 0; : > "$W/calls"; : > "$W/logs/events.pending"
 }
 card_a() { disk 1 $CIDA mbr exfat; }
+card_b() { disk 1 $CIDB mbr exfat; rm -rf "$W/dev/mmcblk1p1.d"; }
+card_a_later() { SEQ=$((SEQ + 50)); card_a; }   # from a subshell: its SEQ is not kept
 sums() { (cd "$W/dev" && find . -type f | sort | while read -r f; do sha256sum "$f"; done); }
 ready() { [ "$(key slot2)" = ready ]; }
 mounts_n() { grep -c '^mount -t' "$W/calls"; }
@@ -626,6 +629,115 @@ in_use; ( cd "$MNT/saves"; while ready; do sleep 0.05; done; sleep 0.25 ) & LEFT
 sleep 0.2; slot2 eject-card2; wait $LEFT
 check "savesync lets go a moment later: safe" '[ "$(key slot2)" = safe ] && [ "$(key eject-card2)" = ok ]'
 for n in $(cat "$W/scans"); do kill $n 2>/dev/null; done
+
+### 13. the console sleeps (D12, task 2.5): lume-sleep has the lock on fd 9 around both jobs
+cat > "$W/bin/cardid" <<'EOF'
+#!/bin/busybox sh
+# what is on the card, as lume-cardid tells it; none for a card that is not there
+echo "cardid $*" >> "$W/calls"
+[ "$1" != --shutdown ] || exit 0
+while [ -e "$W/ctl/print-hangs" ]; do sleep 0.1; done
+[ -e "$2" ] && [ ! -e "$W/ctl/print-fails" ] || exit 1
+echo "fs=exfat tree=$(find "$2.d" -type f -exec sha256sum {} + | sort | sha256sum | cut -c1-16)"
+EOF
+chmod +x "$W/bin/cardid"
+export CARDID="$W/bin/cardid" INDEX_CARD2_PID="$W/scan.pid" T_SLEEP=1
+lock_free() { flock -xn "$WORK/lock" true; }
+down() { exec 9>> "$WORK/lock"; flock -xn 9; slot2 sleep; RC=$?; }
+up() { slot2 wake "${1:-slept}"; exec 9>&-; }
+nap() { STATE=$(stat -c %i "$S") ID=$(key slot2-id); : > "$W/calls"; down; }
+untouched() { ready && [ "$(stat -c %i "$S")" = "$STATE" ] && [ "$(key slot2-id)" = "$ID" ] && lock_free; }
+is_rw() { grep -q " rw," "$W/m2"; }
+quiet_calls() { grep -vE "^(index|blockdev|state)" "$W/calls" | tr "\n" "|"; }
+
+in_use; slot2 sleep 9>&-
+check "sleep: refused without the lock" '[ $? != 0 ] && [ ! -s "$W/calls" ] && is_rw'
+in_use; hold game; nap
+check "sleep: written, read-only, fingerprint, in this order" '[ $RC = 0 ] && [ "$(quiet_calls)" = "sync -f $MNT|mount -o remount,ro $MNT|cardid --card2 $W/dev/mmcblk1p1|" ] && ! is_rw'
+"$W/bin/slot2" look 9>&- & LOOK=$!   # not the function: this shell would keep a copy of fd 9
+sleep 0.5
+check "sleep: a look of the service waits for the wake" 'kill -0 $LOOK && ready && [ "$(stat -c %i "$S")" = "$STATE" ]'
+up; wait $LOOK
+check "same card: writable again, nothing published, the game goes on" 'untouched && is_rw && kill -0 $HOLDER && [ ! -e "$WORK/asleep" ] && ! grep -q umount "$W/calls"'
+nap; up awake
+check "the kernel refused: undone, nothing compared, nothing published" 'untouched && is_rw && [ "$(grep -c ^cardid "$W/calls")" = 1 ]'
+slot2 eject-card2
+check "same card: a game that holds it still refuses the removal" '[ "$(key eject-card2)" = "fail game" ] && ready'
+kill $HOLDER; wait $HOLDER 2>/dev/null
+nap; up; slot2 eject-card2
+check "same card: safe removal right after the wake" '[ "$(key eject-card2)" = ok ] && [ "$(key slot2)" = safe ]'
+
+in_use; sleep 60 & SCAN=$!; echo $SCAN > "$W/scan.pid"; nap; up
+check "a scan that ran: stopped before the sleep, started again after the wake" 'untouched && [ "$(grep "^index" "$W/calls" | tr "\n" "|")" = "index stop ready|index scan ready|" ]'
+kill $SCAN; wait $SCAN 2>/dev/null; rm "$W/scan.pid"
+
+# the card written by another device: the kernel sees the same disk
+in_use; hold game; nap; echo elsewhere > "$W/dev/mmcblk1p1.d/saves/new"; T0=$(date +%s); up
+check "altered elsewhere: gone before the wake goes on, which does not wait for the game" '[ "$(key slot2)" = gone ] && [ -z "$(key slot2-id)" ] && [ $(($(date +%s) - T0)) -le 1 ]'
+check "altered elsewhere: the lock is held until the end of it" '! lock_free'
+kill $HOLDER; wait $HOLDER 2>/dev/null; wait_for ready; wait_for lock_free
+check "altered elsewhere: shut down, unmounted, the disk read again, mounted anew" '[ "$(grep -E "^(cardid --s|umount|blockdev --r|mount -t)" "$W/calls" | cut -d" " -f1,2 | tr "\n" "|")" = "cardid --shutdown|umount -l|blockdev --rereadpt|mount -t|" ] && ready'
+check "altered elsewhere: never writable between the wake and the umount" '! sed -n "1,/^umount/p" "$W/calls" | grep -q "remount,rw"'
+check "altered elsewhere: another slot2-id, the event" '[ "$(key slot2-id)" != "$ID" ] && event_is FAIL "it was changed elsewhere" && [ ! -e "$WORK/stale" ]'
+in_use; nap; echo elsewhere > "$W/dev/mmcblk1p1.d/saves/new"; touch "$W/ctl/held"; up; wait_for '[ "$(key slot2)" = "refused busy" ]'
+check "altered, the old mount still held: never mounted from what the kernel remembers" '[ "$(key slot2)" = "refused busy" ] && ! grep -q "^mount -t" "$W/calls"'
+wait_for lock_free; rm "$W/ctl/held"; slot2 mount-card2
+check "and used when asked, once it is free" ready
+
+# another card, or none
+in_use; nap; card_b; up; check "swapped: gone, or already the new card" '[ "$(key slot2)" = gone ] || ready'
+wait_for ready; wait_for lock_free
+check "swapped: the new card is in use, never the old mount for writing" 'ready && [ "$(key slot2-id)" != "$ID" ] && ! sed -n "1,/^umount/p" "$W/calls" | grep -q "remount,rw" && event_is FAIL "another card took its place"'
+in_use; nap; pull; up; wait_for lock_free
+check "removed: gone, unmounted, no other state" '[ "$(key slot2)" = gone ] && [ ! -s "$W/m2" ] && event_is FAIL "it left while the console slept"'
+card_a; slot2 look
+check "removed, then put back: in use" ready
+# the kernel takes the disk away only a moment after the wake
+in_use; nap; touch "$W/ctl/print-fails"; ( sleep 1.8; pull ) & up; wait_for lock_free
+check "removed, the disk goes away later: gone, and stays gone" '[ "$(key slot2)" = gone ] && [ ! -s "$W/m2" ] && ! grep -q "^mount -t" "$W/calls"'
+
+# failures: bounded, and never read-only with the same card
+in_use; nap; touch "$W/ctl/no-rw"; up; wait_for lock_free
+check "not writable again: refused read, unmounted" '[ "$(key slot2)" = "refused read" ] && [ ! -s "$W/m2" ]'
+in_use; touch "$W/ctl/no-ro"; nap; rm "$W/ctl/no-ro"; up
+check "a file open for writing: said, compared all the same, the game goes on" 'untouched && is_rw && event_is FAIL "sleep: not read-only" && [ "$(grep -c "^mount -o remount,ro" "$W/calls")" = 5 ]'
+in_use; touch "$W/ctl/sync-hangs"; T0=$(date +%s); nap
+check "a command that hangs: given up in its time, and said" '[ $RC != 0 ] && [ $(($(date +%s) - T0)) -le 3 ]'
+up awake; check "it hangs, the kernel refused: the lock is let go" 'wait_for lock_free'
+rm "$W/ctl/sync-hangs"
+in_use; nap; touch "$W/ctl/print-hangs"; T0=$(date +%s); up
+check "the fingerprint hangs at the wake: gone, in 5 s" '[ "$(key slot2)" = gone ] && [ $(($(date +%s) - T0)) -le 5 ]'
+rm "$W/ctl/print-hangs"; wait_for lock_free
+in_use; touch "$W/ctl/print-fails"; nap; rm "$W/ctl/print-fails"; up; wait_for ready; wait_for lock_free
+check "no fingerprint before the sleep: it counts as changed" 'ready && [ "$(key slot2-id)" != "$ID" ] && event_is FAIL "it had no fingerprint"'
+in_use; sed -i "s/ exfat / vfat /" "$W/m2" "$W/mounts"; touch "$W/ctl/no-ro"; nap; rm "$W/ctl/no-ro"; echo x > "$W/dev/mmcblk1p1.d/saves/new"; up; wait_for lock_free
+check "FAT32 still for writing, altered: its old boot sector is forgotten before the umount" 'grep -B 1 "^umount -l" "$W/calls" | grep -q "^blockdev --flushbufs $W/dev/mmcblk1p1"'
+
+# the service stopped: no state, and none is made
+in_use; mv "$S" "$W/state.off"; exec 9>> "$WORK/lock"; flock -xn 9; slot2 sleep; echo x > "$W/dev/mmcblk1p1.d/saves/new"; up; wait_for lock_free
+check "without the service, altered: unmounted, no state made" '[ ! -e "$S" ] && [ ! -s "$W/m2" ]'
+
+# a card the player was told to take out
+safe_nap() { in_use; slot2 eject-card2; : > "$W/calls"; down; }
+safe_nap; up; slot2 look
+check "safe, then a sleep: safe, never mounted" '[ "$(key slot2)" = safe ] && ! grep -q ^mount "$W/calls"'
+safe_nap; card_a; up; slot2 look; slot2 look
+check "safe, the kernel makes a new disk of it at the wake: still safe" '[ "$(key slot2)" = safe ] && ! grep -q ^mount "$W/calls"'
+rm -rf "$W/run/card-work" "$S"; : > "$W/calls"; slot2 look
+check "safe, a new disk of it at the wake, then a service that starts again: still safe" '[ "$(key slot2)" = safe ] && ! grep -q ^mount "$W/calls"'
+safe_nap; pull; up; ( sleep 0.6; card_a_later ) & slot2 look
+check "safe, the new disk comes a moment after the old one: still safe" '[ "$(key slot2)" = safe ] && ! grep -q ^mount "$W/calls"'
+slot2 mount-card2
+check "safe, then a sleep: used again when asked" ready
+safe_nap; pull; up; slot2 look
+check "safe, taken out asleep: absent" '[ "$(key slot2)" = absent ]'
+safe_nap; card_b; up; slot2 look
+check "safe, another card at the wake: used" ready
+safe_nap; card_a; up awake; slot2 look
+check "safe, put back without a sleep: another insertion, used" ready
+safe_nap; up; echo 1 > "$WORK/woke"; card_a; slot2 look
+check "safe, put back long after the wake: another insertion, used" ready
+in_use; for n in $(cat "$W/scans"); do kill $n 2>/dev/null; done
 
 ### 11. /storage2 without a card, and what the image has
 LINE=$(grep 'R/storage2$' src/lume_tool/rootfs.py)

@@ -138,6 +138,15 @@ O `lume-sleep` põe os dois cartões só leitura e guarda a impressão dos dois.
 e o FAT32. Se só o cartão 2 mudou, o console **não reinicia**: o sistema de arquivos dele é parado sem gravar, o jogo
 dele é encerrado e o cartão é montado de novo. O cartão 1 mantém a regra atual.
 
+- **Impressão (2.5):** `.lume-card`, setor de boot, alocação e as entradas da raiz, de `saves`, `states`, `logs` e `system`. O
+  conteúdo das ROMs não entra. Na dúvida (sem impressão, sem leitura em 3 s), o cartão conta como trocado e o jogo dele termina.
+- **Trava:** o `lume-sleep` segura a trava do `slot2` de antes do pedido aos programas até o fim do `wake`.
+- **Trabalho em andamento** (reparo, montagem, remoção): espera 5 s e o console fica ligado. Se o mesmo trabalho ainda está lá
+  30 min depois, está preso, e o console dorme sem proteger o cartão 2. O reparo mais longo, com a cópia da 2.14, leva até 28.
+- **Depois de uma troca**, o disco é relido antes de montar; se algo ainda segura a montagem antiga, `refused busy`.
+- **Cartão já liberado:** continua liberado, mesmo que o kernel crie outro disco para ele nos 10 s depois de acordar.
+- **Limite:** no FAT32 a impressão lê até 64 MiB da FAT ao dormir e ao acordar; o tempo no console ainda não foi medido.
+
 ### D13. Versão anterior do `gamelist.xml` (P-111)
 Antes de trocar um `gamelist.xml` válido, o `lume-index` guarda o atual como `gamelist.xml.prev`. Um arquivo que não é
 XML é posto de lado e a versão anterior volta, com um evento no log. Vale nos dois cartões. A cópia separada de favoritos
