@@ -155,7 +155,7 @@ Para religar sem a tela: ponha o cartão no PC e apague a linha `usb_ssh = false
 ## Games
 
 - **Atualizar listas**: lê de novo as pastas dos jogos (depois de copiar jogos pelo cabo, por exemplo).
-- **Menu completo**: desligado, o Fn + B abre só o Menu rápido do RetroArch. Ligar pede confirmação e avisa que uma mudança errada no RetroArch afeta todos os jogos; vale a partir do próximo jogo e libera **Abrir o RetroArch** (o menu do RetroArch sem jogo) e os avisos do RetroArch.
+- **Menu completo**: desligado, o menu do RetroArch fica escondido durante o jogo. Ligar pede confirmação e avisa que uma mudança errada no RetroArch afeta todos os jogos; vale a partir do próximo jogo e libera **Abrir o RetroArch** (o menu do RetroArch sem jogo) e os avisos do RetroArch.
 
 ![Games](images/pt/settings-games.png)
 

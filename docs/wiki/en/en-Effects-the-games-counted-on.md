@@ -30,7 +30,7 @@ What an effect does not solve: on the NES, an object that changes its drawing wh
 
 ## Turning an effect off
 
-1. With the game open, press **Fn + B** (RetroArch menu).
+1. Turn on **Settings → Games → Full menu**, open the game and press **Fn + B** (RetroArch menu).
 2. In the Quick Menu, open **Core Options**.
 3. Change the option in the table.
 

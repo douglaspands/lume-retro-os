@@ -62,7 +62,7 @@ Holding Fn shows, over the game, the list of the shortcuts that work in it, with
 
 | Shortcut | What it does |
 |---|---|
-| Fn + B | RetroArch menu (open and close) |
+| Fn + B | RetroArch menu (open and close), with the Full menu on |
 | Fn + R1 | saves the state in the current slot |
 | Fn + L1 | loads the state of the current slot |
 | Fn + ◀ ▶ | changes the current slot |
@@ -103,4 +103,4 @@ Volume + / − and Fn + Volume show the volume line (right) or the brightness li
 
 ## The RetroArch menu (Fn + B)
 
-Fn + B opens RetroArch's own menu, limited to the **Quick Menu**. For RetroArch's full menu, turn on **Settings → Games → Full menu**.
+RetroArch's own menu is hidden. To open it with Fn + B, turn on **Settings → Games → Full menu**. In a game with several discs (`.m3u`), Fn + B opens the **Quick Menu** anyway, to change the disc.

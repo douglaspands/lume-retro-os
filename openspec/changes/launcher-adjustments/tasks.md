@@ -501,6 +501,15 @@ O GA36 ficou com a tela parada depois de um jogo e o usuário precisou reiniciar
 - [ ] 27.1 Teste no PC que reproduz a disputa e falha antes da correção; depois o `lume-ui` só segue como mestre do vídeo, com nova tentativa no lugar do pânico. Sem piora no tempo de boot nem no de abrir e fechar jogo. Verificação: o teste passa, e os das telas de abrir e fechar também.
 - [ ] 27.2 Prova nos dois consoles: fechar pelo atalho, matar o jogo e deixar o jogo cair, 20 vezes cada. Verificação: o launcher sempre volta à tela e nenhum "given up" no log.
 
+## 28. O menu do RetroArch escondido durante o jogo (pedido do usuário, 2026-12-28)
+
+O usuário não quer que se use o RetroArch pelo menu dele. Ele aprovou o visual do `rgui` com as cores do Lume e esconder o menu fora do Menu completo.
+
+- [x] 28.1 O launcher não entrega o `app_menu` do RetroArch sem o Menu completo: somem o item do menu do Lume, a dica e o Fn+B. Uma lista de discos (`.m3u`) o mantém. Textos nas três línguas, guias e wiki. Verificação: teste do arquivo de abertura e testes de tela
+- [ ] 28.2 Trocar o disco pelo menu do Lume (item só nos jogos de vários discos), para a exceção do `.m3u` acabar. Depende da aprovação do usuário para o item novo no menu
+- [ ] 28.3 Prova nos dois consoles: Fn+B não faz nada num jogo comum, o item não aparece, e volta com o Menu completo ligado; o PSP e o Saturn do R36S mantêm o menu deles
+- [ ] 28.4 Levar a mudança às specs (`frontend-session`: menu padrão Ozone; `game-actions`: menu da aplicação pelo Fn+B)
+
 ## 4. Build e provas nos consoles
 
 - [x] 4.1 (**fechada em 2026-12-14:** depois do build parcial de 2026-12-12, os pacotes da change foram construídos e mandados aos dois consoles várias vezes, com `push` terminando em `ok`: GA36 nos builds `20261214-114424` (boot 377) e `20261214-115837` (boot 378); R36S no `20261214-121406` (boot 380), `20261214-144330` (boot 383) e `20261214-154645` (boot 385), com o kernel, o initramfs e o splash da 11.2 e da 16.8) Build dos pacotes mudados (`lume-launcher`, `lume-core`, o `retroarch` da 10.1 e o pacote do tema, se separado) nas duas arquiteturas, um `lume pkg` por vez sob a proteção de calor, e, por causa da 11.2 (initramfs e linha do kernel), o build da imagem de cada console; `lume push` para o cartão. Verificação: os `.apk` novos com o `pkgrel` novo no repositório local, a imagem nova de cada console e o `push` terminando com `ok`. Build feito em 2026-12-12: `20261212-012122` (parcial, os dois consoles: retroarch r123, lume-launcher r51, lume-input, lume-bootsel com o splash, lume-net, lume-core, lume-audio, lume-launcher-data, lume-retroarch-cfg, initramfs e kernel; 13 min 51 s, pico de 72,9 °C no PC). Dois tropeços no caminho, corrigidos: o 0020 não compilava (`configuration_set_int` é uma macro com chaves; 09e076d) e o `pkgdesc` do `lume-net` era longo demais (e60bc0f). Falta o `push`, que o usuário pediu para a sessão da `lume-gpu` fazer no GA36.

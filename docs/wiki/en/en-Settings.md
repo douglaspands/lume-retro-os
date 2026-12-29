@@ -155,7 +155,7 @@ To turn it back on without the screen: put the card in a PC and delete the line 
 ## Games
 
 - **Refresh lists**: reads the game folders again (after copying games over the cable, for example).
-- **Full menu**: off, Fn + B opens only RetroArch's Quick Menu. Turning it on asks for confirmation and warns that a wrong change in RetroArch affects every game; it holds from the next game and unlocks **Open RetroArch** (the RetroArch menu without a game) and RetroArch's notifications.
+- **Full menu**: off, the RetroArch menu is hidden during a game. Turning it on asks for confirmation and warns that a wrong change in RetroArch affects every game; it holds from the next game and unlocks **Open RetroArch** (the RetroArch menu without a game) and RetroArch's notifications.
 
 ![Games](images/en/settings-games.png)
 
