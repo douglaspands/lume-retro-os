@@ -261,7 +261,7 @@ pacote, sem quebra de linha):
 | `suspend_ok <seq>` | cliente → daemon | pronto para suspender, com o mesmo `<seq>` |
 | `resume <seq>` | daemon → clientes | o console voltou: continuar (o jogo continua sozinho; o `lume-ui` redesenha). Sem resposta |
 | `wait <n>` | daemon → clientes | o pedido de dormir espera um trabalho no cartão 2 (`second-card` D12): avisar na tela que o console dorme quando ele terminar. Nada para, e não há resposta; o número só distingue um pedido do outro |
-| `stay <n>` | daemon → clientes | um novo toque no botão cancelou esse pedido: avisar que o console não vai mais dormir. Sem resposta |
+| `stay <n>` | daemon → clientes | um novo toque no botão cancelou esse pedido: avisar que a suspensão foi cancelada. Sem resposta |
 
 `<seq>` é um inteiro decimal positivo, crescente a cada suspensão desde que o `lume-sleep`
 subiu; os lados só comparam igualdade. Uma mensagem com `<seq>` ausente, zero ou com outro

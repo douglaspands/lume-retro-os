@@ -166,11 +166,11 @@ mod tests {
         assert_eq!(notice("pt", 10).line(), "note fail 6000 Bateria fraca 10%|Ligue o carregador|");
         assert_eq!(notice("en", 8).line(), "note fail 6000 Low battery 8%|Connect the charger|");
         assert_eq!(notice("es", 9).title, "Batería baja 9%");
-        assert_eq!(sleep_waits("pt").line(), "note ok 6000 Cartão 2 em uso: dorme ao terminar|Toque no botão de novo para cancelar|");
-        assert_eq!(sleep_cancelled("pt").line(), "note ok 6000 O console não vai mais dormir|Pedido cancelado|");
-        assert_eq!(sleep_waits("en").line(), "note ok 6000 Card 2 in use: sleeps when it ends|Tap the button again to cancel|");
-        assert_eq!(sleep_cancelled("en").line(), "note ok 6000 The console will not sleep any more|Request cancelled|");
-        assert_eq!(sleep_waits("es").line(), "note ok 6000 Tarjeta 2 en uso: se duerme al terminar|Pulsa el botón otra vez para cancelar|");
-        assert_eq!(sleep_cancelled("es").line(), "note ok 6000 La consola ya no se dormirá|Petición cancelada|");
+        assert_eq!(sleep_waits("pt").line(), "note ok 6000 Cartão 2 em uso: vai dormir|Toque de novo para cancelar|");
+        assert_eq!(sleep_cancelled("pt").line(), "note ok 6000 Suspensão cancelada|O console continua ligado|");
+        assert_eq!(sleep_waits("en").line(), "note ok 6000 Card 2 in use: will sleep|Tap again to cancel|");
+        assert_eq!(sleep_cancelled("en").line(), "note ok 6000 Sleep cancelled|The console stays on|");
+        assert_eq!(sleep_waits("es").line(), "note ok 6000 Tarjeta 2 en uso: se dormirá|Pulsa otra vez para cancelar|");
+        assert_eq!(sleep_cancelled("es").line(), "note ok 6000 Suspensión cancelada|La consola sigue encendida|");
     }
 }
