@@ -145,6 +145,8 @@ O usuário quer boa velocidade nos jogos de arcade que só rodam no `fbneo`. Os 
   - **Só uma das cinco listas da placa foi provada. As outras quatro estão SEM PROVA** e contam só com a guarda: a chave age apenas se o código no endereço for um laço de espera.
   - Para desligar sem recompilar: opção `Skip Wait Loop` do core. O nome é novo porque o RetroArch pode ter guardado "Off" no antigo.
   - Netplay não testado; os dois consoles precisam da mesma imagem.
-  - Falta: a guarda no binário da receita, o A,B,B,A no GA36 dentro do RetroArch, com som, e o R36S.
+  - GA36, no RetroArch, com a chave pela opção do core (2026-12-29): de 79% para 98,7% da taxa da tela, CPU de 116% para 77% (`docs/tuning/ga36.md`). O som melhora e ainda falha (de 40 para 33 e 34 segundos em 40). A falha também aparece num jogo de outra placa, sem a chave; a coordenadora decidiu que o patch não espera por ela.
+  - O `.info` do core com patch tem versão própria (`v1.0.0.03-lume1`), para uma partida não juntar imagens diferentes.
+  - Falta: a guarda no binário da receita e o R36S.
 - [ ] 8.5 Core por placa: tabela com velocidade, imagem, som, botões, saves e states de cada core que abre o jogo. Verificação: a escolha do usuário registrada, com o aviso de que os states de um core não abrem no outro.
 - [ ] 8.6 Merge, build e prova nos dois consoles.
