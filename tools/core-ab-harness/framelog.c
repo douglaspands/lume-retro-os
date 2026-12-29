@@ -219,6 +219,17 @@ static double now(void)
    return (double)t.tv_sec * 1e6 + (double)t.tv_nsec / 1e3;
 }
 
+/* The state of a core may grow while the game runs (Stella): the size is asked for again every time */
+static void *room(void *state, size_t *size, size_t wanted)
+{
+   if (wanted != *size) {
+      state = realloc(state, wanted);
+      *size = wanted;
+   }
+   memset(state, 0, wanted);
+   return state;
+}
+
 static int by_value(const void *a, const void *b)
 {
    float x = *(const float *)a, y = *(const float *)b;
@@ -358,7 +369,7 @@ int main(int argc, char **argv)
       ta = mix(ta, &ha, 8);
       if (lf) fprintf(lf, "%ld %016llx %016llx", frame, (unsigned long long)hv, (unsigned long long)ha);
       if (every && frame % every == every - 1) {
-         memset(state, 0, size);
+         state = room(state, &size, p_retro_serialize_size());
          if (!p_retro_serialize(state, size)) { fprintf(stderr, "serialize failed\n"); return 1; }
          uint64_t h = mix(0, state, size);
          ts = mix(ts, &h, 8);
@@ -373,7 +384,7 @@ int main(int argc, char **argv)
    }
    if (lf) fclose(lf);
    if (out) {
-      memset(state, 0, size);
+      state = room(state, &size, p_retro_serialize_size());
       if (!p_retro_serialize(state, size)) { fprintf(stderr, "serialize failed\n"); return 1; }
       FILE *f = fopen(out, "wb");
       if (!f || fwrite(state, 1, size, f) != size) { perror(out); return 1; }

@@ -1,7 +1,9 @@
 /* The phosphor of the Atari 2600 (0001-lume-auto-phosphor.patch): with stella_phosphor at auto, a
  * cartridge marked in the property table has it from the first frame, and any other one has it only
  * while the picture alternates. And 0002-lume-hold-flicker.patch: an object drawn in one of three or
- * four frames is shown in all of them. The cartridges are made here; no real game is used.
+ * four frames is shown in all of them. And 0003-lume-run-ahead.patch: the TIA goes over the clocks in
+ * which nothing happens at once, and picture, sound and state are the ones of upstream in every frame.
+ * The cartridges are made here; no real game is used.
  *
  *   stella_test marked-rom                     writes the cartridge that run_tests.sh puts in the table
  *   stella_test run <upstream core> <core>     the checks
@@ -357,6 +359,94 @@ static void make_marked(void)
 	rom[0xF00] = 1;
 }
 
+/* A program that writes anything to the TIA at any time: sprites, their positions, HMOVE and RSYNC in
+ * the middle of a line, colors, sound, and what the collisions say goes back into the registers. A
+ * seed always gives the same one. */
+static uint32_t random_state;
+
+static unsigned chance(unsigned limit)
+{
+	random_state ^= random_state << 13;
+	random_state ^= random_state >> 17;
+	random_state ^= random_state << 5;
+	return random_state % limit;
+}
+
+static void random_write(void)
+{
+	/* NUSIZ to CXCLR, the ones that make a picture more often than the rest */
+	static const unsigned char often[] = { 0x04, 0x05, 0x0A, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13,
+		0x14, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x2A, 0x2B };
+	unsigned address = chance(3) ? often[chance(sizeof(often))] : 0x04 + chance(0x29);
+
+	switch (chance(6)) {
+	case 0:
+		emit(2, 0xA5, 0x80);			/* LDA frame */
+		break;
+	case 1:
+		emit(1, 0x8A);				/* TXA, the line */
+		break;
+	case 2:
+		emit(4, 0xA5, 0x30 + chance(8), 0x45, 0x80);	/* LDA collision ; EOR frame */
+		break;
+	case 3:
+		break;					/* what is there already */
+	default:
+		emit(2, 0xA9, chance(256));
+	}
+	if (!chance(200))
+		address = 0x03;				/* RSYNC */
+	if (!chance(200))
+		emit(4, 0xA9, chance(2) * 2, 0x85, 0x01);	/* VBLANK in the picture */
+	emit(2, 0x85, address);
+}
+
+static void make_random(unsigned seed)
+{
+	unsigned frame, block, blocks, writes, loop;
+
+	random_state = seed * 2654435761u + 1;
+	memset(rom, 0, sizeof(rom));
+	pc = 0;
+	base_size = 0;
+	emit(13, 0x78, 0xD8, 0xA2, 0xFF, 0x9A, 0xA9, 0x00, 0xAA, 0x95, 0x00, 0xE8, 0xD0, 0xFB);
+	frame = pc;
+	emit(6, 0xA9, 0x02, 0x85, 0x01, 0x85, 0x02);
+	emit(2, 0x85, 0x00);
+	wait_lines(3);
+	emit(4, 0xA9, 0x00, 0x85, 0x00);
+	for (writes = chance(12); writes--; )
+		random_write();
+	wait_lines(34);
+	emit(4, 0xA9, 0x00, 0x85, 0x01);
+	blocks = 4 + chance(12);
+	for (block = 0; block < blocks; block++) {
+		emit(2, 0xA2, 192 / blocks);		/* LDX #lines */
+		loop = pc;
+		if (chance(8))
+			emit(2, 0x85, 0x02);		/* WSYNC, now and then not */
+		for (writes = chance(4) ? chance(8) : 0; writes--; ) {
+			unsigned wait = chance(6);
+
+			while (wait--)
+				emit(1, 0xEA);		/* NOP */
+			random_write();
+		}
+		emit(3, 0xCA, 0xF0, 0x03);		/* DEX ; BEQ over the JMP */
+		emit(3, 0x4C, loop & 0xFF, 0xF0 | loop >> 8);
+	}
+	emit(4, 0xA9, 0x02, 0x85, 0x01);
+	wait_lines(29);
+	emit(2, 0xE6, 0x80);
+	emit(3, 0x4C, frame & 0xFF, 0xF0 | frame >> 8);
+	if (pc > 0xF00) {
+		fprintf(stderr, "a random program is too long\n");
+		exit(2);
+	}
+	for (writes = 0xFFB; writes < 0x1000; writes += 2)
+		rom[writes] = 0xF0;
+}
+
 /* ---- the frontend ------------------------------------------------------------------------ */
 
 static bool environment(unsigned cmd, void *data)
@@ -710,6 +800,37 @@ static void held_checks(const char *core)
 	drop(a);
 }
 
+/* Every frame of the core against the one of upstream, and a state of each one in the other */
+static void random_checks(const char *upstream, const char *core)
+{
+	const char *count = getenv("STELLA_RANDOM");
+	unsigned seed, seeds = count ? atoi(count) : 40, wrong = 0, wrong_states = 0, alike = 0;
+
+	for (seed = 1; seed <= seeds; seed++) {
+		struct record *a, *b, *c, *d;
+
+		make_random(seed);
+		a = RUN(upstream, START("off"));
+		b = RUN(core, START("off"));
+		alike += !different(a, a, 0, 1) && !memcmp(a->picture[60], a->picture[61], sizeof(a->picture[0]));
+		if (different(a, b, 0, FRAMES) || same_game(a, b) != FRAMES) {
+			wrong++;
+			printf("note program %u: %u pictures differ, %u states and sounds of %d are the same\n", seed,
+				different(a, b, 0, FRAMES), same_game(a, b), FRAMES);
+		}
+		c = RUN(upstream, START("off"), { .frame = SAVE_AT, .load = b });
+		d = RUN(core, START("off"), { .frame = SAVE_AT, .load = a });
+		wrong_states += !a->saved_size || different(c, d, 0, FRAMES) || same_game(c, d) != FRAMES;
+		drop(a);
+		drop(b);
+		drop(c);
+		drop(d);
+	}
+	check(!wrong, "%u random programs: picture, sound and state of upstream in every frame", seeds);
+	check(!wrong_states, "and a state of each core goes on in the other one");
+	check(alike < seeds / 2, "most of them move (%u stand still)", alike);
+}
+
 static void checks(const char *upstream, const char *core)
 {
 	static const char *const names[CARTRIDGES] = { "moving", "alternating", "alternating and moving",
@@ -732,6 +853,8 @@ static void checks(const char *upstream, const char *core)
 		drop(plain);
 		drop(off);
 	}
+
+	random_checks(upstream, core);
 
 	puts("a cartridge that does not alternate");
 	make_cartridge(MOVING);
