@@ -1,0 +1,175 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Tue, 29 Dec 2026 06:15:32 -0300
+Subject: [PATCH] glide64: the colour of a vertex only where it is read
+
+The batch of a picture drawn row by row takes the primitive colour with every
+vertex. Every other batch carried it too, as 16 bytes of zeros a vertex that were
+filled, copied to the GPU's memory and read for nothing.
+
+The colours are now an array of their own, filled and given to GL only for a batch
+in which some vertex has one. The others give GL a constant 0 in its place. The
+array is turned on or off only when the next batch is of the other kind.
+
+With the texture loads of the patch before, on a Mali-G31 (Cortex-A35), a 3D game
+takes 12.0 ms a frame in the emulation thread and not 12.3, what it took before
+there were colours in the vertices.
+
+Origin: written for Lume.
+How to check after an upgrade: the pictures, sound and memory of ten games are the
+same with and without this patch.
+---
+ .../src/Glitch64/geometry.c                   | 48 +++++++++++++++----
+ .../src/Glitch64/glide.h                      |  1 -
+ 2 files changed, 38 insertions(+), 11 deletions(-)
+
+diff --git a/mupen64plus-video-glide64/src/Glitch64/geometry.c b/mupen64plus-video-glide64/src/Glitch64/geometry.c
+index ba0477a..034d9b1 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/geometry.c
++++ b/mupen64plus-video-glide64/src/Glitch64/geometry.c
+@@ -35,6 +35,8 @@
+ #define VERTEX_BUFFER_SIZE (3 * 4096)
+ 
+ static GrVertex vbuf_data[VERTEX_BUFFER_SIZE];
++/* the primitive colour of each (glitch64_prim_flat), after them in the VBO */
++static float      vbuf_prims[VERTEX_BUFFER_SIZE][4];
+ static GLenum     vbuf_primitive = GL_TRIANGLES;
+ static unsigned   vbuf_length    = 0;
+ static bool       vbuf_use_vbo   = false;
+@@ -46,6 +48,10 @@ static bool       vbuf_drawing   = false;
+ static unsigned   vbuf_fixed     = 0;
+ /* the primitive colour of the vertices from there on, 0 where it is a uniform */
+ static float      vbuf_prim[4];
++/* has a vertex of the batch a colour that is not 0? Without one the array is not
++ * filled, and GL gets a constant in its place; is the array on in GL? */
++static bool       vbuf_prims_used = false;
++static bool       vbuf_prims_on   = false;
+ unsigned glitch64_batch          = 0;
+ 
+ extern retro_environment_t environ_cb;
+@@ -83,6 +89,7 @@ void vbo_free(void)
+ 
+    vbuf_length  = 0;
+    vbuf_fixed   = 0;
++   vbuf_prims_used = false;
+    vbuf_enabled = false;
+    vbuf_drawing = false;
+ }
+@@ -91,8 +98,14 @@ void vbo_free(void)
+ static void rows_fix(void)
+ {
+    unsigned i;
+-   for (i = vbuf_fixed; i < vbuf_length; i++)
+-      memcpy(vbuf_data[i].prim, vbuf_prim, sizeof(vbuf_prim));
++   if (!vbuf_prims_used && (vbuf_prim[0] || vbuf_prim[1] || vbuf_prim[2] || vbuf_prim[3]))
++   {
++      memset(vbuf_prims, 0, vbuf_fixed * sizeof(vbuf_prims[0]));
++      vbuf_prims_used = vbuf_fixed < vbuf_length;
++   }
++   if (vbuf_prims_used)
++      for (i = vbuf_fixed; i < vbuf_length; i++)
++         memcpy(vbuf_prims[i], vbuf_prim, sizeof(vbuf_prim));
+    if (glitch64_rows_on && vbuf_fixed < vbuf_length)
+       glitch64_rows_fix(&vbuf_data[vbuf_fixed], vbuf_length - vbuf_fixed);
+    vbuf_fixed = vbuf_length;
+@@ -123,6 +136,17 @@ static void vbo_draw(void)
+ 
+    rows_fix();
+    glitch64_batch++;
++   if (vbuf_prims_used != vbuf_prims_on)
++   {
++      if (vbuf_prims_used)
++         glEnableVertexAttribArray(PRIM_ATTR);
++      else
++      {
++         glDisableVertexAttribArray(PRIM_ATTR);
++         glVertexAttrib4f(PRIM_ATTR, 0.0f, 0.0f, 0.0f, 0.0f);
++      }
++      vbuf_prims_on = vbuf_prims_used;
++   }
+ 
+    /* avoid infinite loop in sgl*BindBuffer */
+    vbuf_drawing = true;
+@@ -132,6 +156,8 @@ static void vbo_draw(void)
+       glBindBuffer(GL_ARRAY_BUFFER, vbuf_vbo);
+ 
+       glBufferSubData(GL_ARRAY_BUFFER, 0, vbuf_length * sizeof(GrVertex), vbuf_data);
++      if (vbuf_prims_used)
++         glBufferSubData(GL_ARRAY_BUFFER, sizeof(vbuf_data), vbuf_length * sizeof(vbuf_prims[0]), vbuf_prims);
+ 
+       glDrawArrays(vbuf_primitive, 0, vbuf_length);
+       glBindBuffer(GL_ARRAY_BUFFER, 0);
+@@ -141,6 +167,7 @@ static void vbo_draw(void)
+ 
+    vbuf_length = 0;
+    vbuf_fixed  = 0;
++   vbuf_prims_used = false;
+    vbuf_drawing = false;
+ }
+ 
+@@ -178,9 +205,9 @@ static void vbo_append(GLenum mode, GLsizei count, void *pointers)
+       {
+          a = i; b = i + 1; c = i + 2;
+       }
+-      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(a), offsetof(GrVertex, prim));
+-      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(b), offsetof(GrVertex, prim));
+-      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(c), offsetof(GrVertex, prim));
++      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(a), sizeof(GrVertex));
++      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(b), sizeof(GrVertex));
++      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(c), sizeof(GrVertex));
+    }
+ }
+ 
+@@ -207,14 +234,14 @@ static void vbo_enable(void)
+    if (vbuf_vbo)
+    {
+       glBindBuffer(GL_ARRAY_BUFFER, vbuf_vbo);
+-      if (vbuf_vbo_size < VERTEX_BUFFER_SIZE * sizeof(GrVertex))
+-         vbo_buffer_data(NULL, VERTEX_BUFFER_SIZE * sizeof(GrVertex));
++      if (vbuf_vbo_size < sizeof(vbuf_data) + sizeof(vbuf_prims))
++         vbo_buffer_data(NULL, sizeof(vbuf_data) + sizeof(vbuf_prims));
+ 
+       vp  = (void*)offsetof(GrVertex, x);
+       vc  = (void*)offsetof(GrVertex, b);
+       tc0 = (void*)offsetof(GrVertex, coord[2]);
+       tc1 = (void*)offsetof(GrVertex, coord[0]);
+-      pc  = (void*)offsetof(GrVertex, prim);
++      pc  = (void*)sizeof(vbuf_data);
+    }
+    else
+    {
+@@ -222,7 +249,7 @@ static void vbo_enable(void)
+       vc  = &vbuf_data->b;
+       tc0 = &vbuf_data->coord[2];
+       tc1 = &vbuf_data->coord[0];
+-      pc  = vbuf_data->prim;
++      pc  = vbuf_prims;
+    }
+ 
+    glEnableVertexAttribArray(POSITION_ATTR);
+@@ -230,11 +257,12 @@ static void vbo_enable(void)
+    glEnableVertexAttribArray(TEXCOORD_0_ATTR);
+    glEnableVertexAttribArray(TEXCOORD_1_ATTR);
+    glEnableVertexAttribArray(PRIM_ATTR);
++   vbuf_prims_on = true;
+    glVertexAttribPointer(POSITION_ATTR,   4, GL_FLOAT,         false,  sizeof(GrVertex), (void*)vp);
+    glVertexAttribPointer(COLOUR_ATTR,     4, GL_UNSIGNED_BYTE, true,   sizeof(GrVertex), (void*)vc);
+    glVertexAttribPointer(TEXCOORD_0_ATTR, 2, GL_FLOAT,         false, sizeof(GrVertex), (void*)tc0);
+    glVertexAttribPointer(TEXCOORD_1_ATTR, 2, GL_FLOAT,         false, sizeof(GrVertex), (void*)tc1);
+-   glVertexAttribPointer(PRIM_ATTR,       4, GL_FLOAT,         false, sizeof(GrVertex), (void*)pc);
++   glVertexAttribPointer(PRIM_ATTR,       4, GL_FLOAT,         false, sizeof(vbuf_prims[0]), (void*)pc);
+ 
+    if (vbuf_vbo)
+       glBindBuffer(GL_ARRAY_BUFFER, 0);
+diff --git a/mupen64plus-video-glide64/src/Glitch64/glide.h b/mupen64plus-video-glide64/src/Glitch64/glide.h
+index 70f164f..e9882aa 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/glide.h
++++ b/mupen64plus-video-glide64/src/Glitch64/glide.h
+@@ -260,7 +260,6 @@ typedef struct
+   uint8_t  r;
+   uint8_t  a;
+   float    coord[4];
+-  float    prim[4];  /* Glitch64's to fill (glitch64_prim_flat) */
+ } GrVertex;
+ 
+ /* room in the batch for the three vertices of a triangle drawn with the state

@@ -55,6 +55,8 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/parallel-n64/archi
 	0016-glide64-hash-a-texture-or-a-palette-again-only-when-it-was-loaded-again.patch
 	0017-glide64-a-triangle-that-needs-no-clipping-goes-straight-to-the-batch.patch
 	0018-glide64-a-picture-drawn-row-by-row-goes-in-one-batch.patch
+	0019-glide64-texture-loads-in-one-pass.patch
+	0020-glide64-the-colour-of-a-vertex-only-where-it-is-read.patch
 	"
 builddir="$srcdir/parallel-n64-$_commit"
 options="!check" # no tests for the libretro target
@@ -172,4 +174,6 @@ b7605d5ca3f4c7a90104e1abf4508491b19bdce9a8be0cad8d507d56f30cbb674c91e036db4c1d5d
 c5dca548e233821e3f505605958cb088c3b4252d9ecc33fdd4d24439ca1574523c9bdfc990141ad9073270f6381aece731906437d545707af8a2beaa28086bd7  0016-glide64-hash-a-texture-or-a-palette-again-only-when-it-was-loaded-again.patch
 1001d1d230ce930cf4836de8751a8b52edc0f442e2bbb778a1a930985b5b022753929da5bd88d9e99205e267e96301c37a98acb1ef1335f1e0e93d50d30271ca  0017-glide64-a-triangle-that-needs-no-clipping-goes-straight-to-the-batch.patch
 66a2d936aeaaa4427b1e7bfc893fe05709a441a6aec4d825092faf7337bf677c05a3a728e15a8bc44f65ebf732c24209c573d0e0d7d3b8f7105fdd0fe1dffbde  0018-glide64-a-picture-drawn-row-by-row-goes-in-one-batch.patch
+ea5aca0b926dcf2bec1424a37a2774dc5b481b85491ac9411a1a61884dd57831bf471fb41cb496ea0b17268c9ab7409cf61538be1626c24d93641ca6a20fcb60  0019-glide64-texture-loads-in-one-pass.patch
+57453515cc8c7cc23656d16be9c5153b51c0a652985c5ea93a65af1c72b007493c9d6cfdbda2e8765da6ae29f3610a6ce6155a0b4a2c655f3d068f5b00c1bb1f  0020-glide64-the-colour-of-a-vertex-only-where-it-is-read.patch
 "
