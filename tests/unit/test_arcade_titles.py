@@ -49,6 +49,19 @@ def test_the_cores_that_list_each_game():
     assert set(names) == {ln.split("\t")[0] for ln in at.TABLE.read_text()[len(at.HEADER):].splitlines()}
 
 
+def test_a_core_where_the_game_does_not_work_does_not_count():
+    fba = ("| fine\t|  \t| Fine\t| | | | | |\n| nw\t| NW\t| Not working\t| | | | | |\n"
+           "| debug\t| D NW\t| Debug\t| | | | | |\n| out\t| X\t| Out\t| | | | | |\n")
+
+    def xml(*games):
+        return "".join(f'<game name="{n}" sourcefile="a.c">\n<description>{n}</description>\n<driver status="{s}"/>\n</game>\n'
+                       for n, s in games)
+
+    got = at.families(fba, xml(("nw", "good"), ("debug", "preliminary"), ("both", "good"), ("none", "preliminary")),
+                      xml(("fine", "preliminary"), ("both", "preliminary"), ("none", "preliminary"), ("debug", "good")))
+    assert got == {"fine": "a", "nw": "n", "debug": "m", "out": "a", "both": "n", "none": "mn"}
+
+
 def test_the_pinned_sources_are_the_cores_of_the_image():
     packages = (at.REPO_ROOT / "rootfs/packages.txt").read_text().split()
     for package in at.LISTS:
