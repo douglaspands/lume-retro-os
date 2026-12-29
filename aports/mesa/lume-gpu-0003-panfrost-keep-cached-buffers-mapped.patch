@@ -1,0 +1,136 @@
+panfrost: keep the buffers of the cache mapped. The driver takes a buffer from its cache about a
+thousand times a second in a heavy scene on the R36S, and every time the buffer came back it was
+unmapped, to be mapped again, with new page faults, at the next use. It also sent a debug label to
+the kernel both times. Now a cached buffer stays mapped, up to 32 MB in all, and the label goes to
+the kernel only with PAN_MESA_DEBUG set. A buffer unused for more than two seconds is still freed.
+
+Written by an AI (biblioklept) with the approval of the owner of Lume, for Lume only. The Panfrost
+developers ask for no AI-written patches (docs/drivers/panfrost.rst): never send it upstream.
+
+Generated-by: LLM
+
+--- a/src/gallium/drivers/panfrost/pan_bo.c
++++ b/src/gallium/drivers/panfrost/pan_bo.c
+@@ -120,11 +120,15 @@
+    return NULL;
+ }
+ 
++static void panfrost_bo_munmap(struct panfrost_bo *bo);
++
+ static void
+ panfrost_bo_free(struct panfrost_bo *bo)
+ {
+    PAN_TRACE_FUNC(PAN_TRACE_GL_BO);
+ 
++   panfrost_bo_munmap(bo);
++
+    struct pan_kmod_bo *kmod_bo = bo->kmod_bo;
+    struct pan_kmod_vm *vm = bo->dev->kmod.vm;
+    uint64_t gpu_va = bo->ptr.gpu;
+@@ -177,6 +181,16 @@
+    return &dev->bo_cache.buckets[pan_bucket_index(size)];
+ }
+ 
++static void
++panfrost_bo_cache_del(struct panfrost_device *dev, struct panfrost_bo *bo)
++{
++   list_del(&bo->bucket_link);
++   list_del(&bo->lru_link);
++
++   if (bo->ptr.cpu)
++      dev->bo_cache.mapped -= panfrost_bo_size(bo);
++}
++
+ /* Tries to fetch a BO of sufficient size with the appropriate flags from the
+  * BO cache. If it succeeds, it returns that BO and removes the BO from the
+  * cache. If it fails, it returns NULL signaling the caller to allocate a new
+@@ -201,8 +215,7 @@
+          break;
+ 
+       /* This one works, splice it out of the cache */
+-      list_del(&entry->bucket_link);
+-      list_del(&entry->lru_link);
++      panfrost_bo_cache_del(dev, entry);
+ 
+       if (!pan_kmod_bo_make_unevictable(entry->kmod_bo)) {
+          panfrost_bo_free(entry);
+@@ -236,8 +249,7 @@
+       if (time.tv_sec - entry->last_used <= 2)
+          break;
+ 
+-      list_del(&entry->bucket_link);
+-      list_del(&entry->lru_link);
++      panfrost_bo_cache_del(dev, entry);
+       panfrost_bo_free(entry);
+    }
+ }
+@@ -259,6 +271,13 @@
+    struct list_head *bucket = pan_bucket(dev, MAX2(panfrost_bo_size(bo), 4096));
+    struct timespec time;
+ 
++   if (dev->debug ||
++       dev->bo_cache.mapped + panfrost_bo_size(bo) > MAX_BO_CACHE_MAPPED)
++      panfrost_bo_munmap(bo);
++
++   if (bo->ptr.cpu)
++      dev->bo_cache.mapped += panfrost_bo_size(bo);
++
+    pan_kmod_bo_make_evictable(bo->kmod_bo);
+ 
+    /* Add us to the bucket */
+@@ -275,7 +294,7 @@
+    panfrost_bo_cache_evict_stale_bos(dev);
+ 
+    /* Update the label to help debug BO cache memory usage issues */
+-   panfrost_bo_set_label(bo, "Unused (BO cache)");
++   panfrost_bo_replace_label(bo, "Unused (BO cache)", dev->debug != 0);
+ 
+    /* Must be last */
+    pthread_mutex_unlock(&dev->bo_cache.lock);
+@@ -296,8 +315,7 @@
+       struct list_head *bucket = &dev->bo_cache.buckets[i];
+ 
+       list_for_each_entry_safe(struct panfrost_bo, entry, bucket, bucket_link) {
+-         list_del(&entry->bucket_link);
+-         list_del(&entry->lru_link);
++         panfrost_bo_cache_del(dev, entry);
+          panfrost_bo_free(entry);
+       }
+    }
+@@ -406,7 +424,7 @@
+                                panfrost_bo_size(bo), NULL);
+    }
+ 
+-   panfrost_bo_set_label(bo, label);
++   panfrost_bo_replace_label(bo, label, dev->debug != 0);
+    bo->seqno++;
+ 
+    return bo;
+@@ -445,8 +463,6 @@
+     */
+    if (bo->dev && p_atomic_read(&bo->refcnt) == 0) {
+       /* When the reference count goes to zero, we need to cleanup */
+-      panfrost_bo_munmap(bo);
+-
+       if (dev->debug & (PAN_DBG_TRACE | PAN_DBG_SYNC))
+          pandecode_inject_free(dev->decode_ctx, bo->ptr.gpu,
+                                panfrost_bo_size(bo));
+--- a/src/gallium/drivers/panfrost/pan_device.h
++++ b/src/gallium/drivers/panfrost/pan_device.h
+@@ -54,6 +54,7 @@
+ 
+ #define MIN_BO_CACHE_BUCKET (12) /* 2^12 = 4KB */
+ #define MAX_BO_CACHE_BUCKET (22) /* 2^22 = 4MB */
++#define MAX_BO_CACHE_MAPPED (32 * 1024 * 1024)
+ 
+ /* Fencepost problem, hence the off-by-one */
+ #define NR_BO_CACHE_BUCKETS (MAX_BO_CACHE_BUCKET - MIN_BO_CACHE_BUCKET + 1)
+@@ -131,6 +132,8 @@
+        * Each bucket is a linked list of free panfrost_bo objects. */
+ 
+       struct list_head buckets[NR_BO_CACHE_BUCKETS];
++
++      size_t mapped;
+    } bo_cache;
+ 
+    struct pan_fb_preload_cache fb_preload_cache;

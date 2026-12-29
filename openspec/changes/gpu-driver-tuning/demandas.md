@@ -10,14 +10,15 @@ estado e avisa quem pediu. "Suspeita" é o que ainda não foi medido. Nenhum nom
 | G2 | R36S, GLES | Saturn, N64 | Cada bloco recebe um nome no kernel mesmo sem depuração. Vale menos de 1 ponto no Saturn | vai junto com G1 |
 | G3 | R36S, GLES | Saturn, N64 | Código do driver: 25% da thread de vídeo do Saturn; 22,7% do N64, espalhado, sem um ponto quente. A biblioteca medida não tem nomes de funções | investigar |
 | G4 | R36S, GLES | Saturn, N64 | Envios à GPU: 320 por segundo no Saturn (40 ms), 255 no N64 (38 ms). Cada lote gera até dois (geometria e pintura), então são uns 3 lotes por quadro no N64; suspeita: a imagem do jogo, a passagem para a tela e um não identificado | investigar; talvez seja do emulador |
-| G5 | R36S, Vulkan | PSP | ~80% dos acessos à memória nos shaders de vértice releem constantes (P-147). O passo `pan_nir_opt_push_ubo` existe e o PanVK não o usa. O contorno (0007) rendeu 13,3 → 15,3 quadros/s num jogo e nada no outro | investigar |
-| G6 | R36S, Vulkan | PSP | `panvk_queue_submit_batch`: todo envio espera o anterior, então o vértice de um quadro não roda junto com os pontos do quadro anterior. Limite que resta na cena em que a GPU ainda segura. Suspeita da sessão: é o maior ganho possível, mas exige rastrear as dependências reais | investigar |
-| G7 | R36S, Vulkan | PSP | `CmdDrawIndexed` vira sempre indireto, com trabalhos em série. O contorno (0004) rendeu 5,8 → 13,3 e 3,8 → 7,8 quadros/s: o defeito é caro, e outro programa em Vulkan paga por ele | investigar; para o PSP já está contornado |
+| G5 | R36S, Vulkan | PSP | ~80% dos acessos à memória nos shaders de vértice releem constantes (P-147). O passo `pan_nir_opt_push_ubo` existe e o PanVK não o usa. O contorno (0007) rendeu 13,3 → 15,3 quadros/s num jogo e nada no outro | não fazer no driver (leitura, 2.3): no Vulkan o buffer pode mudar até o envio, e a cópia que o GLES faz não vale; o contorno 0007 do PPSSPP é o caminho certo |
+| G6 | R36S, Vulkan | PSP | `panvk_queue_submit_batch`: todo envio espera o anterior, então o vértice de um quadro não roda junto com os pontos do quadro anterior. Limite que resta na cena em que a GPU ainda segura. Suspeita da sessão: é o maior ganho possível, mas exige rastrear as dependências reais | depende do teto, a medir na 2.2: tirar a espera não basta, porque o kernel põe em fila todo envio que divide um bloco, e todos dividem dois. O GLES do R36S tem a mesma fila. Só ajuda onde a GPU é o limite |
+| G7 | R36S, Vulkan | PSP | `CmdDrawIndexed` vira sempre indireto, com trabalhos em série. O contorno (0004) rendeu 5,8 → 13,3 e 3,8 → 7,8 quadros/s: o defeito é caro, e outro programa em Vulkan paga por ele | não fazer no driver (leitura, 2.3): os índices só são finais no envio; o contorno 0004 resolve no PSP |
 | G8 | GA36, GLES 2 | PSP | `u_vbuf_get_minmax_index` lê os índices de memória sem cache (contorno 0005: 5,2 → 6,0 quadros/s) e `lima_job_add_bo` percorre a lista inteira por bloco (contorno 0006: 6,0 → 7,6, à custa de recargas de cor e profundidade que uma tabela por identificador evitaria) | medir em outro sistema antes |
 | G9 | GA36, GLES 2 | P-89 | Um shader de GBA a 26,7 quadros por segundo, 60 na imagem de fábrica; suspeita no compilador `ppir` | investigar por último |
 | G10 | R36S, GLES | N64 | Espera pela tela na cena pesada: 75,4 e 75,9% com vsync, 90,4% sem (uma rodada, com o G1 imitado) | **não é do driver:** vai para o RetroArch, com a coordenadora |
 | G11 | R36S, Vulkan | P-140 | O desenho do N64 por compute (parallel-RDP) não roda no PanVK da Mali-G31 | recusado antes; fora desta change, a não ser que G5 a G7 mudem isso |
-| G12 | R36S, Vulkan | PSP | `gpu_queue_submit` manda os blocos do command buffer inteiro em cada lote, dois envios por lote (o próprio Mesa tem um FIXME). O contorno (0008) rendeu 8,1 → 10,5 quadros/s num jogo e baixou a thread de desenho de 97 para 44% de um núcleo | investigar; para o PSP já está contornado |
+| G12 | R36S, Vulkan | PSP | `gpu_queue_submit` manda os blocos do command buffer inteiro em cada lote, dois envios por lote (o próprio Mesa tem um FIXME). O contorno (0008) rendeu 8,1 → 10,5 quadros/s num jogo e baixou a thread de desenho de 97 para 44% de um núcleo | patch pequeno, dá para imitar antes. O PSP já o contorna (0008): só vale se outro programa em Vulkan da imagem ganhar |
+| G13 | R36S, GLES | Saturn | Textura que a CPU atualiza em pedaços continua comprimida (AFBC): cada atualização vira uma cópia numa área temporária e um desenho da GPU ("AFBC write staging blit", 2,5 por imagem na cena pesada). A volta para o formato linear só conta reescrita da textura inteira | contado com `PAN_MESA_DEBUG=perf`; ganho máximo a medir com `noafbc`, sem patch até lá |
 
 ## Lima (GA36): o que o código mostra
 
@@ -35,6 +36,18 @@ vêm da leitura do Mesa 26.3.1 e **ainda não foram medidos**; a medida diz quai
 | L7 | segurança | A memória guardada para reuso não tem teto, e fica ligada ao programa: o kernel não pode retomá-la. Só sai depois de 6 s parada | `lima_bo_cache_put` |
 | L8 | segurança | Se o envio à GPU falha, o driver escreve uma linha e segue: a imagem se perde e nem o jogo nem o log do Lume ficam sabendo | `lima_job.c` |
 | L9 | segurança | Não se sabe como o GA36 se recupera de uma GPU travada no meio do jogo | kernel, módulo `lima` |
+| L10 | memória | O RetroArch usa 62 a 63 MB de memória de GPU em sistemas 2D (o launcher usa menos de 5). Descobrir o que são: suspeita de blocos em uso, não guardados | medido no `fdinfo` em dois sistemas; a causa não foi vista |
+
+## Outros cores e ports
+
+Pergunta do usuário (2026-12-28): analisar os outros cores e os ports do PortMaster mostra mais melhorias para o driver?
+Nada abaixo foi medido ainda.
+
+| ID | Console | De quem | O que medir | Por quê |
+|---|---|---|---|---|
+| G14 | os dois | ports | Um port leve e um pesado: motivos de cada envio (`PAN_MESA_DEBUG=perf`), blocos ligados e desligados por segundo, CPU da thread de desenho | Os ports usam OpenGL de formas que nenhum emulador daqui usa (motores prontos, OpenGL antigo traduzido). Eles carregam **outra cópia do driver**, a da base glibc: sem a tarefa 1.5, nenhum patch chega a eles |
+| G15 | R36S, Vulkan | ports | O G12 num port em Vulkan | Já houve um port em Vulkan provado aqui, então o PPSSPP pode não ser o único que ganha com o G12 |
+| G16 | os dois | cores 2D | A chegada da imagem do jogo à GPU: tempo da troca de textura por quadro, nos dois drivers | Os cores que desenham na CPU passam todos por ela, a cada quadro. Um ganho pequeno (L1, L2, G13) valeria para quase todos os sistemas, em bateria mais que em velocidade |
 
 ## Descartadas
 

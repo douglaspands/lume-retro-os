@@ -26,7 +26,7 @@
 # LLVM follows Alpine's choice for this Mesa (llvm23 in v3.25); the consoles install none of it.
 pkgname=mesa
 pkgver=26.3.1
-pkgrel=101
+pkgrel=102
 pkgdesc="Mesa DRI OpenGL library (Lume Retro OS: lima, panfrost and PanVK, virgl on the vm)"
 url="https://www.mesa3d.org"
 arch="x86_64 armv7 aarch64"
@@ -85,6 +85,7 @@ source="https://mesa.freedesktop.org/archive/mesa-${pkgver/_/-}.tar.xz
 	riscv64-tls.patch
 	lume-gpu-0001-panvk-display-device-for-khr-display.patch
 	lume-gpu-0002-wsi-display-keep-the-colours-of-the-screen.patch
+	lume-gpu-0003-panfrost-keep-cached-buffers-mapped.patch
 	"
 builddir="$srcdir/mesa-${pkgver/_/-}"
 options="!check"
@@ -227,4 +228,5 @@ sha512sums="
 ce1887fb7d425b94c375a0547bee40c308809c01f5ce1bcddabcc69a7fcb445efb9d5f5c7bac49b2778ab40687c7bce204d278b0bf028d124c75e59083107fba  riscv64-tls.patch
 a3daa06c8e79d4a0430519294ff7fdcad56b3b8654567dc5214302cfcfc091d7bfe638b31b6d21677415e008e80f279a8ac60c7de949d4cfb57f89f83a5ffd04  lume-gpu-0001-panvk-display-device-for-khr-display.patch
 b9be1282a69ec83e539643b17131aec823e1abf4a3d095013ffa91362ade2a750ddce3cb11d6698e1c7e58dcbc6095c4dfbe23fb8fda26e4f348dbe6bd17e6a5  lume-gpu-0002-wsi-display-keep-the-colours-of-the-screen.patch
+32a909801959679e3aa722af5eda4d92715e7b91557650c57616df6d2427142bed92cd3eb78615743a5a9bb9b2bf24bb4621102da0b6cbb04e9bb03588581973  lume-gpu-0003-panfrost-keep-cached-buffers-mapped.patch
 "
