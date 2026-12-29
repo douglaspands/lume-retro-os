@@ -497,13 +497,18 @@ Esses dois jogos continuam abaixo da velocidade do PSP: o ganho é grande, mas n
 | Cena | Clock | Quadros/s, A | Quadros/s, B | Segundos abaixo de 28, A | B | Emulação por quadro, A | B |
 |---|---|---|---|---|---|---|---|
 | futebol, cena 4 (A, B, B, A) | 1344 MHz | 29,42 e 29,33 | 29,88 e 29,85 | 10 e 10 de 51 | 3 e 3 | 28,31 e 28,97 ms | 27,46 e 27,52 ms |
-| futebol, cena 4 (A, B) | 1200 MHz | 29,24 | 29,64 | 12 de 51 | 7 | 30,07 ms | 29,43 ms |
+| futebol, cena 4 (A, B e mais duas B) | 1200 MHz | 29,24 | 29,64, 29,46 e 29,74 | 12 de 51 | 7, 11 e 4 | 30,07 ms | 29,43, 29,43 e 29,31 ms |
 | mundo aberto, pior caso do teste (A, B, B, A) | 1200 MHz | 7,79 e 7,83 | 8,07 e 8,07 | todos | todos | 46,34 e 45,32 ms | 45,95 e 45,89 ms |
 | jogo leve (A, B, B, A) | 1344 MHz | 30,01 e 29,96 | 29,94 e 29,93 | 0 e 0 de 26 | 0 e 0 | 26,26 e 26,16 ms | 26,35 e 26,35 ms |
 
-- **O pior segundo do futebol** sobe de 24,3 para 26,4 a 26,8 a 1344 MHz, e de 24,1 para 25,2 a 1200 MHz. A última rodada A a 1344 MHz esquentou (75 °C) e perdeu clock; a primeira, limpa, mostra a mesma diferença.
+- **O pior segundo do futebol** sobe de 24,3 para 26,4 a 26,8 a 1344 MHz, e de 24,1 para 25,2 a 26,2 a 1200 MHz, onde só há uma rodada A e o ganho em segundos lentos é incerto. A última rodada A a 1344 MHz esquentou (75 °C) e perdeu clock; a primeira, limpa, mostra a mesma diferença.
 - **O pior caso** tem cerca de 1.455 lotes pequenos por quadro e só 4% dos vértices fora da tela. Mesmo assim ficou 3% mais rápido. O jogo continua lento no GA36 por outros motivos.
+- **Overclock, só com o 0020** (1200, 1344, 1344, 1200 MHz): 11, 4, 8 e 4 segundos lentos, sem falha de som. Não há diferença clara. A 1344 MHz o console chega a 75 °C em um minuto e o clock começa a cair; a 1200 MHz fica em 68 a 69 °C.
+- **O que limita o mundo aberto no GA36:** por imagem, cerca de 98 ms da thread gráfica (driver 53%, kernel 21%, biblioteca C 19%), 68 ms de pixels na GPU e 46 ms de emulação. Com o pulo de quadros de fábrica a cena roda a 87% da velocidade e mostra 8 imagens por segundo. A resolução já é a mínima.
+- **O 0006 fica como está.** Ele divide a passada a cada 256 desenhos porque o lima procurava os buffers em lista, o que o driver r104 melhorou. Contados no PC, nas passadas com mais de 8 desenhos: três cenas do futebol têm metade das passadas até 86, 128 e 141 desenhos, com até 1% acima de 256; o jogo leve tem 72; o mundo aberto pesado, 1.099. Só vale reabrir o A,B,B,A sem o 0006 com um jogo acima de 256 desenhos por passada no cartão do GA36.
+- **Juntar desenhos seguidos de mesmo estado: não vale.** Cerca de 45% da thread gráfica no GA36 é o driver refazendo estado, mas quase todo desenho muda alguma coisa de verdade. Contados no PC, comparando valor com valor, os pares sem mudança são 3% no mundo aberto pesado, menos de 5% na cena 4 do futebol, 5% no outro mundo aberto e 25% no jogo leve, que não precisa. O que mais se repete são uniformes com o mesmo valor (de 63% a 94% deles), e isso não foi medido em tempo.
 - **O jogo leve** paga cerca de 0,14 ms por quadro, perto do ruído, sem segundo lento.
 - **Som:** nenhuma falha nas rodadas com o 0020 a 1344 MHz e no pior caso.
-- **R36S:** esta versão não foi medida em jogo. Duas versões anteriores do mesmo teste deram ganho ou empate em três jogos. O custo por lote que fica, medido no console sem jogo, é de 0,18 a 0,32 µs.
+- **R36S (1296 MHz, A é o r14):** futebol, oito rodadas: emulação por quadro A 24,90, 24,86, 25,46 e 25,47 ms, B 24,24, 24,27, 24,93 e 24,77 ms (cerca de -2,5%), segundos lentos A 1, 1, 0 e 0, B nenhum. Mundo aberto, andando, A, B, B, A: A 28,41 e 27,22 ms, B 26,53 e 26,65 ms, com janelas curtas e a primeira A fora do comum. O pior caso não foi medido no R36S.
+- **Som no R36S:** em mais 12 rodadas do futebol (A, B, B, A três vezes, 16 s cada), contando do 4º segundo em diante, nenhuma falha em A nem em B. Na carga do save state houve uma de cada lado. A emulação ficou em 25,35 ms em A e 24,67 ms em B, na média (-2,7%); segundos lentos, 3 em A e nenhum em B.
 - **A imagem é a mesma** em 1.478 de 1.478 capturas de 12 cenas, no PC. Desenhar só o que seria descartado dá a mesma imagem que não desenhar nada do que é testado (931 de 931). Em 1,16 milhão de desenhos inventados, em cada ARM, nenhum descarte errado.
