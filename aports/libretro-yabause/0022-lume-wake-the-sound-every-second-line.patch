@@ -1,0 +1,25 @@
+Lume: the sound thread is woken every second line.
+
+When the program of the sound processor asks for interrupts, the emulation queues a tick at the
+end of every line and waits for the tick of two lines before, to pass its interrupts. It also
+woke the sound thread at every one: thousands of futex calls a second, on both threads.
+
+The tick it waits for was queued before the last even tick, so waking the thread at the even
+ones is enough, and the wait itself still wakes it if it has to. The commands, their order and
+the line where each interrupt is passed do not change.
+
+diff --git a/yabause/src/scsp.c b/yabause/src/scsp.c
+index b162dd7..820a4db 100644
+--- a/yabause/src/scsp.c
++++ b/yabause/src/scsp.c
+@@ -4782,7 +4782,9 @@ SoundTick (void)
+ 
+   SoundQueue (SOUND_TICK, 0, tick);
+   sound_tick_pos[tick & 3] = sound_queued;
+-  SoundKick ();
++  // The tick waited for below was queued before the last even one
++  if (sound_tick_lines > 1 || !(tick & 1))
++    SoundKick ();
+   if (tick >= 2)
+     {
+       tick = (tick - 2) & 3;

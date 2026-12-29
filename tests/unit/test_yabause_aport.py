@@ -34,7 +34,8 @@ PATCHES = ["0001-lume-sh2-dynarec-arm.patch", "0002-lume-libchdr.patch",
            "0017-lume-late-pictures.patch", "0018-lume-layers-by-cells.patch",
            "0019-lume-free-blocks-after-a-reset.patch",
            "0020-lume-frame-skipping-after-a-fast-forward.patch",
-           "0021-lume-mac-reads-ram-directly.patch"]
+           "0021-lume-mac-reads-ram-directly.patch",
+           "0022-lume-wake-the-sound-every-second-line.patch"]
 TOOLS = REPO_ROOT / "tests/yabause"
 PROFILE = "libretro-yabause-armv7.tar.xz"
 
@@ -69,10 +70,15 @@ def test_the_patches_are_applied_in_order():
     assert sorted(p.name for p in APORT.iterdir()) == [*PATCHES, "APKBUILD", PROFILE]
 
 
-def _build(srcdir):
-    script = ('CFLAGS="-Os"; CXXFLAGS="-Os"; srcdir="$2"\n'
-              'make() { printf "%s\\n" "$CFLAGS" "$CXXFLAGS" "$@"; }\nerror() { echo "$@" >&2; }\n. "$1"\nbuild\n')
-    return subprocess.run(["sh", "-c", script, "sh", str(APORT / "APKBUILD"), str(srcdir)],
+MOVED = "a.c:9:1: warning: source locations for function 'Fine' have changed, the profile data may be out of date [-Wcoverage-mismatch]"
+LOST = ("a.c:9:1: warning: the control flow of function 'Changed' does not match its profile data (counter 'arcs') [-Wcoverage-mismatch]",
+        "a.c:9:1: warning: number of counters in profile data for function 'Changed' does not match its profile data (counter 'arcs', expected 10 and have 9) [-Wcoverage-mismatch]")
+
+
+def _build(srcdir, says="", status=0):
+    script = ('CFLAGS="-Os"; CXXFLAGS="-Os"; srcdir="$2"; SAYS="$3"; STATUS="$4"\n'
+              'make() { printf "%s\\n" "$CFLAGS" "$CXXFLAGS" "$@" "$SAYS"; return "$STATUS"; }\nerror() { echo "$@" >&2; }\n. "$1"\nbuild\n')
+    return subprocess.run(["sh", "-c", script, "sh", str(APORT / "APKBUILD"), str(srcdir), says, str(status)],
                           capture_output=True, text=True)
 
 
@@ -92,6 +98,20 @@ def test_build_stops_without_the_profile(tmp_path):
     (tmp_path / "pgo-profile-armv7").mkdir()
     out = _build(tmp_path)
     assert out.returncode != 0 and "no profile" in out.stderr and not out.stdout
+
+
+def test_build_stops_with_a_profile_older_than_a_function(tmp_path):
+    (tmp_path / "pgo-profile-armv7").mkdir()
+    (tmp_path / "pgo-profile-armv7/a.gcda").write_bytes(b"x")
+    # lines that only moved keep their profile
+    assert _build(tmp_path, MOVED).returncode == 0
+    for lost in LOST:
+        out = _build(tmp_path, lost)
+        assert out.returncode != 0 and "'Changed'" in out.stdout and "tests/yabause/train.sh" in out.stderr
+    assert (TOOLS / "train.sh").is_file()
+    # a failed make is still a failed build, with its output
+    out = _build(tmp_path, "a.c:1: error: broken", 2)
+    assert out.returncode != 0 and "broken" in out.stdout
 
 
 def test_the_profile_is_the_packed_one_and_named_for_any_build_folder():
@@ -137,6 +157,10 @@ def test_the_test_disc_is_the_same_for_the_same_seed(tmp_path):
     one = make("a.iso", "--seed", "3")
     assert one == make("b.iso", "--seed", "3") != make("c.iso", "--seed", "4")
     assert one.startswith(b"SEGA SEGASATURN ")
+    # the disc whose pictures change now and then, for a core that would leave some out
+    changes = make("d.iso", "--seed", "3", "--changes")
+    assert changes == make("e.iso", "--seed", "3", "--changes") != make("f.iso", "--seed", "4", "--changes")
+    assert changes != one
 
 
 def test_frame_skipping_is_on_by_default():

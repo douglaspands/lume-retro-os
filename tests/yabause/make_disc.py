@@ -1,7 +1,7 @@
 """Writes a small Saturn disc image (.iso) to test the core with, made only of code of this file.
 
 usage: make_disc.py FILE.iso [--seed N] [--audio] [--trace]
-                    [--blocks N] [--loops N] [--length N]
+                    [--blocks N] [--loops N] [--length N] [--changes [KIND]]
 
 It needs no BIOS: the core's built-in one starts it (yabause_force_hle_bios=enabled).
 With --audio it writes FILE.cue and FILE.bin instead: the same data track and a CD audio track
@@ -15,6 +15,14 @@ of two runs can be compared frame by frame.
 
 With --trace every block also leaves its results in a list, for runs of a few frames, and
 trace_diff.py names the first block that two runs did differently.
+
+With --changes the disc is another test: every frame changes one random thing that a picture is made
+from, or nothing at all, or writes the value that is already there. The VRAM with its tables, the
+colors, the registers of the VDP2 (in the vertical blank or in the middle of the picture), the size,
+interlace, the display off, the VDP1's list, mode and framebuffer changes. A core that leaves out
+pictures it takes for the same must show what a core that draws all of them shows. Two kinds aim at
+what the others hide: "vdp1" changes only the VDP1 (for a state loaded over another picture), and
+"cells" only the table of the vertical cell scroll, in the middle of the picture that reads it.
 """
 
 import argparse
@@ -159,7 +167,145 @@ def random_block(p, rng, length=48):
     p.flush()
 
 
-def build_program(seed, blocks=40, loops=3, length=48, play=False, trace=False):
+CHANGES = 1500
+SPARE = 0x0607FF00  # RAM that nothing reads
+
+
+def random_change(rng, regs):
+    """(wait in the picture, address, value, size): `regs` remembers the registers."""
+    vram, color, vdp1, vdp2 = 0x25E00000, 0x25F00000, 0x25D00000, 0x25F80000
+    wait = rng.choice((0, 0, rng.randrange(1, 60000)))
+    kind = rng.random()
+
+    def register(offset, value):
+        regs[offset] = value
+        return wait, vdp2 + offset, value, 2
+
+    if kind < 0.40:
+        return 0, SPARE, 0, 2
+    if kind < 0.48:  # the same value again
+        offset = rng.choice(sorted(regs))
+        return wait, vdp2 + offset, regs[offset], 2
+    if kind < 0.60:  # a point of the bitmap, or of the tables at the end of the VRAM
+        return wait, vram + rng.choice((rng.randrange(0, 0x1C000, 4), rng.randrange(0x7C000, 0x7E100, 4))), rng.getrandbits(32) & 0x7FFF7FFF, 4
+    if kind < 0.67:
+        return wait, color + rng.randrange(0, 0x200, 2), rng.getrandbits(15), 2
+    if kind < 0.72:  # size, interlace, display off (soon on again: see `random_changes`)
+        return register(0x00, rng.choice((0x8000, 0x8000, 0x8001, 0x8010, 0x80C0, 0x0000)))
+    if kind < 0.76:  # mode of the colors
+        return register(0x0E, rng.choice((0x0000, 0x1000, 0x2000)))
+    if kind < 0.90:
+        return register(*rng.choice((
+            (0x70, rng.randrange(0, 256)), (0x74, rng.randrange(0, 200)), (0x22, rng.choice((0, 0x3301, 0x7701))),
+            (0x20, rng.choice((0x0001, 0x0000, 0x0101))), (0xF8, rng.randrange(0, 8)), (0xF0, rng.choice((0x0606, 0x0101))),
+            (0x9A, rng.choice((0x0000, 0x0002, 0x0004, 0x0001))),  # line and cell scroll
+            (0xA0, 0x0003), (0xA2, 0xE000), (0x9C, 0x0003), (0x9E, rng.choice((0xE000, 0xE400))),
+            (0xC0, rng.randrange(0, 200)), (0xC2, rng.randrange(0, 100)), (0xC4, rng.randrange(200, 600)), (0xC6, rng.randrange(100, 224)),
+            (0xD0, rng.choice((0x0000, 0x0002, 0x0003))), (0xD8, rng.choice((0x0000, 0x8003))), (0xDA, 0xE800),
+            (0xEC, rng.choice((0x0000, 0x0001))), (0x108, rng.randrange(0, 32)), (0x110, rng.choice((0x0000, 0x0001, 0x0041))),
+            (0x114, rng.randrange(0, 512)), (0x116, rng.randrange(0, 512)), (0xE2, rng.choice((0x0000, 0x0020))))))
+    return 0, *rng.choice((
+        (vdp1 + 2, 0x0003, 2), (vdp1 + 2, 0x0002, 2), (vdp1 + 2, rng.choice((0x0000, 0x0003)), 2),  # change the framebuffers now, by hand, at every field
+        (vdp1 + 4, rng.choice((0x0001, 0x0002)), 2), (vdp1 + 0, rng.choice((0x0000, 0x0000, 0x0002)), 2),
+        (0x25C0004C, rng.randrange(0, 300) << 16 | 40, 4), (0x25C00046, 0x8000 | rng.getrandbits(15), 2),
+        (0x25C80000 + rng.randrange(0, 0x38000, 2), 0x8000 | rng.getrandbits(15), 2)))
+
+
+def aimed_changes(rng, kind):
+    vdp1, vdp2 = 0x25D00000, 0x25F80000
+    if kind == "vdp1":
+        out = [(0, vdp1 + 2, 0x0002, 2)]
+        while len(out) < CHANGES:
+            out += [(0, 0x25C0004C, rng.randrange(0, 280) << 16 | rng.randrange(0, 100), 4), (0, vdp1 + 2, 0x0003, 2)]
+            out += [(0, SPARE, 0, 2)] * rng.randrange(1, 12)
+        return out[:CHANGES]
+    out = [(0, vdp1 + 2, 0x0002, 2), (0, vdp2 + 0x9C, 0x0003, 2), (0, vdp2 + 0x9E, 0xE000, 2), (0, vdp2 + 0x9A, 0x0001, 2)]
+    out += [(0, 0x25E00000 + rng.randrange(0, 0x1C000, 4), rng.getrandbits(32), 4) for _ in range(300)]  # something to scroll
+    while len(out) < CHANGES:
+        out.append((rng.randrange(1, 60000), 0x25E7C000 + 4 * rng.randrange(0, 40), rng.randrange(0, 64) << 16, 4))
+        out += [(0, SPARE, 0, 2)] * rng.randrange(1, 6)
+    return out[:CHANGES]
+
+
+def random_changes(rng, kind="all"):
+    if kind != "all":
+        return aimed_changes(rng, kind)
+    regs, out = {0x00: 0x8000, 0x0E: 0, 0x20: 0x0001, 0x70: 0, 0x74: 0, 0xF0: 0x0606, 0xF8: 3}, []
+    out.append((0, 0x25D00002, 0x0002, 2))
+    while len(out) < CHANGES:
+        change = random_change(rng, regs)
+        out.append(change)
+        if change[1] == 0x25F80000 and change[2] != 0x8000 or change[1] == 0x25D00002 and change[2] == 0:
+            for _ in range(rng.randrange(1, 9)):  # some frames of it, and back
+                out.append(random_change(rng, regs) if rng.random() < 0.5 else (0, SPARE, 0, 2))
+            regs[0x00] = 0x8000
+            out += [(0, 0x25F80000, 0x8000, 2), (0, 0x25D00002, 0x0002, 2)]
+    return out[:CHANGES]
+
+
+def change_frames(p):
+    """Every frame takes the next change of the table."""
+    nop = FIXED["nop"]
+    p.label("frame")
+    p.load(1, 0x25F80000)  # with the display off it always says vertical blank: wait about a frame
+    p.op(0x6011, 0x4011)
+    p.branch(0x8B00, "display on")
+    p.load(2, 120000)
+    p.label("off")
+    p.op(0x4210)
+    p.branch(0x8B00, "off")
+    p.branch(0xA000, "next change")
+    p.op(nop)
+    p.label("display on")
+    p.load(1, 0x25F80004)  # TVSTAT
+    p.label("change out")
+    p.op(0x6011, 0xC808)
+    p.branch(0x8B00, "change out")
+    p.label("change in")
+    p.op(0x6011, 0xC808)
+    p.branch(0x8900, "change in")
+    p.label("next change")
+    p.op(0x7E01)
+    p.load(1, FRAMES)
+    p.op(0x21E2)
+    p.op(nm("mov", 0, 14), 0x7001)  # which change: the frame number, over and over
+    p.load(2, CHANGES)
+    p.label("wrap")
+    p.op(nm("cmphs", 0, 2))
+    p.branch(0x8B00, "wrapped")
+    p.op(nm("sub", 0, 2))
+    p.branch(0xA000, "wrap")
+    p.op(nop)
+    p.label("wrapped")
+    p.op(0x4008, 0x4008)  # 16 bytes each
+    p.load(1, "changes")
+    p.op(nm("add", 1, 0), 0x6216, 0x6316, 0x6416, 0x6516)  # r2 wait, r3 address, r4 value, r5 size
+    p.op(0x2228)
+    p.branch(0x8900, "change")
+    p.load(1, 0x25F80000)
+    p.op(0x6011, 0x4011)
+    p.branch(0x8900, "change")  # the display is off
+    p.load(1, 0x25F80004)
+    p.label("shown")
+    p.op(0x6011, 0xC808)
+    p.branch(0x8B00, "shown")
+    p.label("lines")
+    p.op(0x4210)
+    p.branch(0x8B00, "lines")
+    p.label("change")
+    p.op(nm("mov", 0, 5), 0x8804)
+    p.branch(0x8900, "long")
+    p.op(0x2341)
+    p.branch(0xA000, "frame")
+    p.op(nop)
+    p.label("long")
+    p.op(0x2342)
+    p.branch(0xA000, "frame")
+    p.op(nop)
+    p.flush()
+
+
+def build_program(seed, blocks=40, loops=3, length=48, play=False, trace=False, changes=None):
     rng = random.Random(seed)
     p = Program()
     nop = FIXED["nop"]
@@ -256,7 +402,10 @@ def build_program(seed, blocks=40, loops=3, length=48, play=False, trace=False):
     p.op(nop)
     p.flush()
 
-    p.label("frame")
+    if changes:
+        change_frames(p)
+    frame = "never" if changes else "frame"
+    p.label(frame)
     p.load(1, 0x25F80004)  # TVSTAT
     p.label("out")
     p.op(0x6011, 0xC808)
@@ -288,7 +437,7 @@ def build_program(seed, blocks=40, loops=3, length=48, play=False, trace=False):
     p.label("join")
     p.op(0x6012, nm("cmpeq", 0, 14))
     p.branch(0x8B00, "join")
-    p.branch(0xA000, "frame")
+    p.branch(0xA000, frame)
     p.op(nop)
     p.flush()
 
@@ -367,6 +516,10 @@ def build_program(seed, blocks=40, loops=3, length=48, play=False, trace=False):
     sprite = [0x0002, 0, 0x00E8, 0, 0x2000, 0x0420, 100, 120, 180, 120, 160, 200, 110, 190, 0, 0]
     mesh = [0x0004, 0, 0x01C0, 0xFC1F, 0, 0, 200, 50, 300, 60, 290, 150, 210, 140, 0, 0]
     p.op(*clip, *local, *polygon, *sprite, *mesh, 0x8000, *[0] * 15)
+    if changes:
+        p.flush()  # even
+        p.label("changes")
+        p.table([value for change in random_changes(rng, changes) for value in change])
     return p
 
 
@@ -434,10 +587,11 @@ def main():
     parser.add_argument("--blocks", type=int, default=40, help="blocks of random code")
     parser.add_argument("--loops", type=int, default=3, help="times a frame runs them")
     parser.add_argument("--length", type=int, default=48, help="of a block")
+    parser.add_argument("--changes", nargs="?", const="all", choices=("all", "vdp1", "cells"), help="the test of the pictures left out")
     parser.add_argument("--area", default="JTUBKAEL", help="codes of the areas; E is 50 Hz")
     args = parser.parse_args()
     data = build_disc(build_program(args.seed, args.blocks, args.loops, args.length, args.audio,
-                                    args.trace).bytes(), args.area)
+                                    args.trace, args.changes).bytes(), args.area)
     if not args.audio:
         with open(args.file, "wb") as f:
             f.write(data)
