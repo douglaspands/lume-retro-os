@@ -12,7 +12,7 @@
 # vm image.
 pkgname=ppsspp-standalone
 pkgver=1.20.4
-pkgrel=10
+pkgrel=11
 pkgdesc="Sony PlayStation Portable emulator, SDL2 app (PPSSPP)"
 url="https://www.ppsspp.org/"
 arch="armv7 aarch64 x86_64"
@@ -42,6 +42,7 @@ source="ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/downl
 	0015-arm-link-new-blocks-without-a-search.patch
 	0016-build-flags-of-the-profile.patch
 	ppsspp-standalone-armv7.tar.xz
+	0017-arm-vertices-reuse-the-bone-matrix.patch
 	"
 builddir="$srcdir/ppsspp-$pkgver"
 options="!check"
@@ -184,4 +185,5 @@ bf50e426183fba499cd3744b8a9a47ef5083783ce01dd3423071bae3a0a1e09e95e3d72f04818bb6
 fcfda86c98a33be0d2c0ab092f0193bbc61ccf297d3242bb9d8bf54d48d3d881337e4cf97ebdb8684bf89378aa4c0049d97a8ade3f717bd201e3dfc7aa3956f9  0015-arm-link-new-blocks-without-a-search.patch
 79a5e759fe69c9a815b96836cd8112f522c83ddece87d920fa879a9dee2f1136e3e42e6bafd83470f93c6c0fbf38d9c7190d5f839a46802c057a4ea77e6ab929  0016-build-flags-of-the-profile.patch
 7c230df94fb67f3839602ef0218b7262a227dc8416cf25d22491ed0bd28424d889b7747e0a674109d2b2a8f13c3092a48762fbf58bca62fdc217f576939586fe  ppsspp-standalone-armv7.tar.xz
+2a1c4c0ff670683f1ba216c36940935313d6b7e281edc29be62247a6d6297d878ec570d83075bc63b325074fc96d4b8376e1ba72759b789accefaedd90b3375d  0017-arm-vertices-reuse-the-bone-matrix.patch
 "

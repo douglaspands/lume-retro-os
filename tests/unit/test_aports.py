@@ -244,6 +244,7 @@ PPSSPP_CPU_PATCHES = {
     "0014-prefetch-commands-and-vertices.patch": "PrefetchRange(Memory::base + list.pc + 128, 1);",
     "0015-arm-link-new-blocks-without-a-search.patch": "source.exitAddress[e] == b.originalAddress",
     "0016-build-flags-of-the-profile.patch": "if(LUME_PGO_FLAGS)",
+    "0017-arm-vertices-reuse-the-bone-matrix.patch": "Jit_SkipSameWeights(2)",
 }
 
 
