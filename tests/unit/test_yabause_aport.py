@@ -8,9 +8,11 @@ import hashlib
 import re
 import subprocess
 import sys
+import tarfile
 
 import pytest
 
+from lume_tool import cores_lume as cl
 from lume_tool.packages import aport_arches, local_aports
 from lume_tool.paths import REPO_ROOT
 from lume_tool.targets import get_target
@@ -32,6 +34,7 @@ PATCHES = ["0001-lume-sh2-dynarec-arm.patch", "0002-lume-libchdr.patch",
            "0017-lume-late-pictures.patch", "0018-lume-layers-by-cells.patch",
            "0019-lume-free-blocks-after-a-reset.patch"]
 TOOLS = REPO_ROOT / "tests/yabause"
+PROFILE = "libretro-yabause-armv7.tar.xz"
 
 
 def _added(patch):
@@ -53,25 +56,51 @@ def test_aport_is_pinned_and_only_for_the_32_bit_console():
 def test_sources_are_pinned_by_their_checksum():
     sums = {n: h for h, n in re.findall(r"^([0-9a-f]{128})  (\S+)$", APKBUILD, re.M)}
     assert sorted(sums) == sorted([f"libretro-yabause-{COMMIT}.tar.gz",
-                                   f"libchdr-{LIBCHDR}.tar.gz", *PATCHES])
-    for name in PATCHES:
+                                   f"libchdr-{LIBCHDR}.tar.gz", *PATCHES, PROFILE])
+    for name in [*PATCHES, PROFILE]:
         assert hashlib.sha512((APORT / name).read_bytes()).hexdigest() == sums[name], name
 
 
 def test_the_patches_are_applied_in_order():
     source = re.search(r'^source="([^"]*)"$', APKBUILD, re.M).group(1).split()
     assert [s for s in source if s.endswith(".patch")] == PATCHES
-    assert sorted(p.name for p in APORT.iterdir()) == [*PATCHES, "APKBUILD"]
+    assert sorted(p.name for p in APORT.iterdir()) == [*PATCHES, "APKBUILD", PROFILE]
 
 
-def test_build_asks_for_the_arm_recompiler_threads_and_the_cpu_of_the_console():
-    script = ('CFLAGS="-Os"; CXXFLAGS="-Os"; srcdir=/x\n'
-              'make() { printf "%s\\n" "$CFLAGS" "$CXXFLAGS" "$@"; }\n. "$1"\nbuild\n')
-    out = subprocess.run(["sh", "-c", script, "sh", str(APORT / "APKBUILD")],
-                         capture_output=True, text=True, check=True).stdout.splitlines()
-    flags = "-Os -marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -ffp-contract=off"
+def _build(srcdir):
+    script = ('CFLAGS="-Os"; CXXFLAGS="-Os"; srcdir="$2"\n'
+              'make() { printf "%s\\n" "$CFLAGS" "$CXXFLAGS" "$@"; }\nerror() { echo "$@" >&2; }\n. "$1"\nbuild\n')
+    return subprocess.run(["sh", "-c", script, "sh", str(APORT / "APKBUILD"), str(srcdir)],
+                          capture_output=True, text=True)
+
+
+def test_build_asks_for_the_arm_recompiler_threads_and_the_cpu_of_the_console(tmp_path):
+    (tmp_path / "pgo-profile-armv7").mkdir()
+    (tmp_path / "pgo-profile-armv7/a.gcda").write_bytes(b"x")
+    out = _build(tmp_path).stdout.splitlines()
+    # exact floating point: with fast-math the profile changed pictures
+    flags = ("-Os -marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -ffp-contract=off "
+             f"-fprofile-use={tmp_path}/pgo-profile-armv7 -fprofile-prefix-path={tmp_path}/yabause-{COMMIT} "
+             + cl.PGO_FLAGS)
     assert out[:2] == [flags, flags]
     assert {"platform=unix-armv", "DYNAREC=3", "FASTMATH=0", "HAVE_THREADS=1", f"GIT_VERSION={COMMIT[:7]}"} <= set(out)
+
+
+def test_build_stops_without_the_profile(tmp_path):
+    (tmp_path / "pgo-profile-armv7").mkdir()
+    out = _build(tmp_path)
+    assert out.returncode != 0 and "no profile" in out.stderr and not out.stdout
+
+
+def test_the_profile_is_the_packed_one_and_named_for_any_build_folder():
+    assert cl.PGO_BY_HAND["libretro-yabause"] == ("armv7",)
+    assert (APORT / PROFILE).read_bytes() == (cl.PGO_DIR / PROFILE).read_bytes()
+    with tarfile.open(APORT / PROFILE) as tar:
+        names = tar.getnames()
+    assert names and all(n.startswith("pgo-profile-armv7/") and n.endswith(".gcda") for n in names)
+    # the hot files of the core: the recompiler's helpers, both video chips and the sound
+    for part in ("sh2_dynarec", "vidsoft", "scsp"):
+        assert [n for n in names if part in n], part
 
 
 def test_the_libchdr_of_the_aport_is_the_one_built():
