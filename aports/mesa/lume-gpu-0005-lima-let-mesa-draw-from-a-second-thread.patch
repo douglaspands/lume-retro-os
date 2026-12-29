@@ -14,8 +14,12 @@ that carry vertices and indices, and maps each one once, whole, for writing and 
 - jobs and dirty state of the context: only touched by a map that waits or discards. Mesa asks for
   neither here, and an assert says so.
 - range cache of the indices: these buffers are created as vertex buffers and have none.
-- lume-gpu-0004 (replace a busy texture buffer) and 0005 (cap of the list) are not in the package. 0004
-  only acts on textures, that stay in the driver thread; 0005 works inside bo_cache_lock.
+- lume-gpu-0004 (a buffer knows its place in a job): only the driver thread adds buffers to jobs, and
+  the fields are read and written as atomics.
+
+GA36, heavy N64 scene, same frames, alternated, with lume-gpu-0004: 76.0% -> 98.3% of full speed, 21.4 ->
+15.1 ms of the emulation thread per frame, the new thread takes 35% of another core, same picture point
+by point and no more delay from the request to the picture (gpu-driver-tuning, patch 0008 there).
 
 Written by an AI (biblioklept) at the request of the owner of Lume, for Lume only: never send it
 upstream.

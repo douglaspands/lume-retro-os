@@ -295,6 +295,7 @@ echo "preload=${LD_PRELOAD:-}"
 echo "libpath=${LD_LIBRARY_PATH:-} gbm=${GBM_BACKENDS_PATH:-}"
 echo "panvk=${PAN_I_WANT_A_BROKEN_VULKAN_DRIVER:-} vkver=${MESA_VK_VERSION_OVERRIDE:-}"
 echo "dmabuf=${LUME_FRAME_DMABUF:-} pandebug=${PAN_MESA_DEBUG:-}"
+echo "glthread=${mesa_glthread:-}"
 cfg=$(echo "$@" | sed 's/.*--config \\([^ ]*\\).*/\\1/')
 grep -E '^(aspect_ratio_index|state_slot|video_threaded|content_show_settings|menu_show_load_core|lume_menu_lock|lume_language_from_launcher|notification_show_[a-z_]+) ' "$cfg" | sed 's/^/during: /'
 # what RetroArch does with -e: the slot becomes the current one, saved with the config
@@ -418,6 +419,23 @@ def test_frontend_frame_upload_switches_only_for_the_bench(tmp_path):
     assert "dmabuf=1 pandebug=noafbc\n" in out
     out, _, _ = _frontend(tmp_path, "ga36", env_extra=clean)
     assert "dmabuf= pandebug=\n" in out
+
+
+def test_frontend_draws_n64_from_a_second_thread_on_the_ga36(tmp_path):
+    """gpu-driver-tuning: Mesa's GL thread, only for the N64 of the GA36, and a file turns it off."""
+    off = tmp_path / "no-glthread"
+    clean = {"mesa_glthread": "", "LUME_NO_GLTHREAD": str(off)}
+    for board, core, value in (("ga36", "parallel_n64_lume", "true"), ("r36s", "parallel_n64_lume", ""),
+                               ("ga36", "snes9x2005_plus_lume", "")):
+        args = ("-L", f"/usr/lib/libretro/{core}_libretro.so", "game")
+        out, _, _ = _frontend(tmp_path, board, args=args, env_extra=clean)
+        assert f"glthread={value}\n" in out, (board, core)
+    out, _, _ = _frontend(tmp_path, "ga36", env_extra=clean)  # the menu without a game
+    assert "glthread=\n" in out
+    off.touch()
+    out, _, _ = _frontend(tmp_path, "ga36", args=("-L", "/usr/lib/libretro/parallel_n64_lume_libretro.so", "game"),
+                          env_extra=clean)
+    assert "glthread=\n" in out
 
 
 def test_frontend_points_at_another_mesa_only_for_the_bench(tmp_path):
