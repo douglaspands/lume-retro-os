@@ -52,6 +52,13 @@ Ajustes já recusados, que não se repetem: opções do PPSSPP (sem buffer effec
 - *Só em parte geral:* cada família com desenho próprio é um trabalho separado; a placa deco32 desenha em partes durante o quadro.
 - *Por que adiar:* os jogos 1 e 10 passam de 100% em outro core da imagem. Voltar aqui se um jogo que só abre no FBNeo ficar abaixo de 99%, ou se o usuário recusar o outro core (8.5).
 
+**D11. SNES: acertar a hora da interrupção no core, e não contornar no jogo** (coordenadora, 2026-12-29). O jogo da DSP-4 pede uma segunda interrupção do temporizador dentro da primeira, lê `$4211` e espera com `WAI`. O core atendia a primeira duas instruções depois, a leitura apagava a segunda e o jogo dormia umas 170 linhas; as transferências dele saíam com tamanho zero, que vale 65536 bytes, por cima da imagem.
+- *Geral:* a interrupção no fim da instrução é o que o console faz, e vale para todos os jogos. Nada olha o nome do jogo.
+- *A linha no ciclo 512:* com a interrupção no lugar, uma escrita feita para uma linha caía ora antes, ora depois do começo dela, e a linha piscava. O Snes9x atual desenha nesse ciclo. Não há evento novo nem campo novo no state.
+- *A DSP-4 inteira, e não consertos na antiga:* faltavam comandos. O número do chip no state mudou, para um state antigo não ser lido com o formato novo.
+- *Versão do core `v1.36-lume1`:* a partida entre dois consoles compara a versão, e um core sem os patches não pode entrar.
+- *O que fica:* a faixa de 4 linhas na porta do menu de opções desse jogo. A referência do certo é o Snes9x atual.
+
 ## Risks / Trade-offs
 
 - [O perfil não aponta nada barato de mudar] → a trilha termina com o relatório, sem patch.

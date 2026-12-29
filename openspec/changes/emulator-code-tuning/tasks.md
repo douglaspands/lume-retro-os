@@ -39,6 +39,10 @@
 | 8.4 | 8.3 | CPU, ARCH, GA36, R36S | PR (sessão FBNeo) | — | 8 |
 | 8.5 | 8.1 | GA36, R36S, USUARIO | PR (sessão FBNeo) | — | 8 |
 | 8.6 | 8.2, 8.4 | MERGE, CPU, ARCH, GA36, R36S | PR (coordenadora) | — | 9 |
+| 9.1 | — | CPU | PR (sessão SNES) | — | 7 |
+| 9.2 | 9.1 | CPU | PR (sessão SNES) | — | 7 |
+| 9.3 | 9.2 | CPU, GA36, R36S | PR (sessão SNES) | — | 8 |
+| 9.4 | 9.3 | MERGE, CPU, ARCH, GA36, R36S, USUARIO | PR (coordenadora) | — | 9 |
 
 Modelos aprovados pelo usuário em 2026-12-28 ("Deixo preaprovado a change e os modelos, pode iniciar o tuning de codigo"), que também pediu os subagentes em paralelo e com o contexto vazio.
 
@@ -54,6 +58,8 @@ Caminho crítico: 1.1 → 2.1 → 3.1 → 3.2 → 3.3
 **Onda 6 (grupo 7, pendências puxadas a pedido do usuário em 2026-12-29):** começa no R36S depois da entrega do GA36, às 7h de 2026-12-29; a parte do GA36 espera ele voltar ao cabo. Nenhum nó usa subagente.
 
 **Ondas 7 a 9 (grupo 8, arcade, pedido do usuário em 2026-12-29):** 7: 8.1, depois 8.2 e 8.3. 8: 8.4 e 8.5. 9: 8.6. Nenhum nó usa subagente.
+
+**Grupo 9 (SNES, DSP-4, pedido do usuário em 2026-12-29):** 9.1 e 9.2 na onda 7, 9.3 na 8 e 9.4 na 9. Nenhum nó usa subagente.
 
 **Janelas de aparelho:** as medições da onda 2 e a 3.2 rodam sem o usuário, com os consoles no cabo. A 3.3 é a única com ele.
 
@@ -152,3 +158,16 @@ O usuário quer boa velocidade nos jogos de arcade que só rodam no `fbneo`. Os 
   - Falta: a prova do binário nos dois consoles. O core do R36S (aarch64) está compilado e ainda não rodou.
 - [ ] 8.5 Core por placa: tabela com velocidade, imagem, som, botões, saves e states de cada core que abre o jogo. Verificação: a escolha do usuário registrada, com o aviso de que os states de um core não abrem no outro.
 - [ ] 8.6 Merge, build e prova nos dois consoles.
+
+## 9. SNES: o jogo da DSP-4 e a hora da interrupção (pedido do usuário, 2026-12-29)
+
+O jogo que usa a DSP-4 abria com a imagem quebrada. O maior motivo não era o chip: o core atendia a interrupção tarde, e isso vale para todo jogo. Decisão e medidas na D11 do `design.md`.
+
+- [x] 9.1 Patch 0013: a interrupção no fim da instrução, e os registros de uma linha lidos no ciclo 512 dela. Verificação: regressão no PC contra o core da imagem, com toda diferença explicada.
+  - 35 jogos de 7200 quadros (seis com Super FX, nove que mudam a imagem linha a linha, dois europeus, SA-1, DSP-1, DSP-2 e os outros chips): 18 iguais em todas as medidas. Nos outros 17, as linhas que piscam por um quadro caem ou ficam em 16 e sobem em um (271 para 277; o Snes9x atual tem 335).
+  - Só com a interrupção certa, uma linha de um jogo com SA-1 piscava em 699 quadros. Com a leitura no ciclo 512, em nenhum.
+- [x] 9.2 Patch 0014: a DSP-4 do Snes9x atual, com o crédito dos autores. Verificação: a corrida de demonstração igual à do Snes9x atual no PC, e states que abrem.
+  - Pista, cores, carros e números certos. State antigo do jogo abre, e o chip recomeça do reset: dentro de uma corrida a imagem fica parada até a próxima.
+  - **Limite conhecido:** uma faixa de 4 linhas pisca durante a animação da porta do menu de opções. No core de hoje ela já sai errada; no Snes9x atual, não.
+- [ ] 9.3 Binários da receita nos dois consoles. Verificação: imagem e state iguais entre armv7 e aarch64; o jogo da DSP-4 e os dois jogos pesados em A,B,B,A, nenhum pior que o core da imagem; states antigos abrem.
+- [ ] 9.4 Merge, build e prova nos dois consoles, com o usuário jogando.

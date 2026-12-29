@@ -690,7 +690,8 @@ repositório, com o crédito no lugar:
   `mame2003_plus_pgo_lume`, o mesmo fonte compilado pelo Lume com otimização guiada por perfil.
 - **Os demais emuladores e bibliotecas da imagem**, cada um com a licença do seu projeto: os
   cores libretro do catálogo (FCEUmm, Snes9x 2005 Plus, Genesis Plus GX, PicoDrive, Gambatte,
-  gpSP, Mednafen PCE Fast, Stella, PCSX ReARMed, ParaLLEl N64, PrBoom e o FBNeo), o
+  gpSP, Mednafen PCE Fast, Stella, PCSX ReARMed, ParaLLEl N64, PrBoom e o FBNeo; a DSP-4 do
+  SNES é a do Snes9x atual, de Dreamer Nom, John Weidman, Kris Bleakley, Nach e z80 gaiden), o
   **PPSSPP** (PSP), o **LÖVE**, o **PortMaster** (os ports) e as bibliotecas **Mesa** e
   **SDL**. Os builds `_lume` e os patches ficam em `aports/`, com o `APKBUILD` de cada um.
 
