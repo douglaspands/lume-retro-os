@@ -51,6 +51,8 @@ def parse(text: str) -> dict:
             out["threads"][int(part[1])] = (int(part[2]), " ".join(part[3:]))
         elif line.startswith("SCREEN"):
             out["screen"] = int(part[1]), float(part[2]), int(part[3])
+        elif line.startswith("PACE"):
+            out["pace"] = [int(n) for n in part[1:5]]
         elif line.startswith("SHORT"):
             out["short"] = int(part[1])
         elif line.startswith("COUNT"):
@@ -80,11 +82,18 @@ class Bench(Check):
                 f"cp -a /storage/$d/{SYSTEM} {ASIDE}/$d ; done ; sync")
 
     def back(self) -> None:
-        self.sh(f"for d in saves states ; do [ ! -d {ASIDE}/$d ] || {{ rm -rf /storage/$d/{SYSTEM} && "
-                f"cp -a {ASIDE}/$d /storage/$d/{SYSTEM} ; }} ; done ; rm -rf {ASIDE} ; sync")
+        """The saves of the games as they were. A save state is never touched here: the bench makes none, so one
+        that was not there before was made by the user while a game of the bench was open."""
+        self.sh(f"[ ! -d {ASIDE}/saves ] || {{ rm -rf /storage/saves/{SYSTEM} && "
+                f"cp -a {ASIDE}/saves /storage/saves/{SYSTEM} ; }} ; rm -rf {ASIDE} ; sync")
+
+    def unplace(self, placed: str) -> None:
+        """Takes away the state the bench placed, and puts back the user's of the same name."""
+        mine = shlex.quote(f"{ASIDE}/states/{Path(placed).name}")
+        self.sh(f"rm -f {shlex.quote(placed)} ; [ ! -f {mine} ] || cp -a {mine} {shlex.quote(placed)}")
 
     def state_path(self, position: int) -> str:
-        """The state of slot 0 of a game (the folder is put back by back())."""
+        """The state of slot 0 of a game (taken away by unplace())."""
         return f"/storage/states/{SYSTEM}/{Path(self.games(SYSTEM)[position - 1]).stem}.state"
 
     def umount(self) -> None:
@@ -151,6 +160,9 @@ def main(argv: list[str] | None = None) -> int:
         if c.running():
             c.close()
         c.umount()
+        placed = c.sh(f"cat {ASIDE}/placed 2>/dev/null || true").strip()
+        if placed:
+            c.unplace(placed)
         c.back()
         c.sh(f"rm -rf {WORK} ; lume-index ; sync")
         print(f"{args.console}: put back")
@@ -171,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
                 c.send(Path(path).read_bytes(), f"{WORK}/{name}.so")
         if args.state:
             placed = c.state_path(int(args.games))
+            c.send(placed.encode(), f"{ASIDE}/placed")
             c.send(args.state.read_bytes(), shlex.quote(placed))
         for position in map(int, args.games.split(",")):
             for i, name in enumerate(runs, 1):
@@ -189,6 +202,10 @@ def main(argv: list[str] | None = None) -> int:
                         n, longest, over = r["screen"]
                         print(f"   screen: {n / r['wall']:.1f} changes/s, longest {longest:.0f} ms, {over} over 60 ms; "
                               f"sound failures {r.get('short', '?')}")
+                    if "pace" in r:
+                        total = sum(r["pace"]) or 1
+                        print("   refreshes between pictures: " + ", ".join(
+                            f"{name}: {100 * n / total:.1f}%" for name, n in zip(("1", "2", "3", "4+"), r["pace"])))
                     rows = [line.split(None, 3) for line in text.splitlines() if line.startswith("WAIT ")]
                     for _, ms, times, where in sorted(rows, key=lambda x: -float(x[1])):
                         print(f"   asleep {float(ms) / r['frames']:.2f} ms/frame, {int(times) / r['frames']:.2f} times: {where}")
@@ -204,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
             c.close()
         c.umount()
         if placed:
-            c.sh(f"rm -f {shlex.quote(placed)}")
+            c.unplace(placed)
         c.back()
         c.lists_back()
         c.sh(f"rm -rf {WORK} ; lume-index ; sync")

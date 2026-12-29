@@ -14,6 +14,7 @@
  *                                    read every 0.5 ms, so shorter sleeps are only counted in part)
  *   SCREEN <changes> <longest ms> <over 60 ms>  (-w: changes of the picture on the screen, the longest time
  *                                    without one and how many times it was over 60 ms)
+ *   PACE <1> <2> <3> <4 or more>    (-w: changes that came that many refreshes of the screen after the last)
  *   SHORT <n>                       (sound periods that came short; aports/retroarch patch 0017)
  *   PC <tid> <u|k> <hex ip> <samples>  (-p)
  *   KERNEL <function> <samples>     (-p; the first thread's, from /proc/kallsyms)
@@ -175,6 +176,7 @@ static void look(int pid) {
 
 /* the picture on the screen: the frame buffer of the active CRTC, another one at each change */
 static int card = -1, over; static uint32_t crtc, shown; static long changes; static double since, longest;
+static long pace[4]; static uint64_t refresh;
 static uint32_t buffer(int fd, uint32_t id) {
   struct drm_mode_crtc c = { .crtc_id = id };
   return ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &c) || !c.mode_valid ? 0 : c.fb_id;
@@ -194,6 +196,12 @@ static void screen_look(void) {
   uint32_t b = crtc ? buffer(card, crtc) : 0; double t = now();
   if (!b || b == shown) return;
   shown = b; changes++;
+  struct drm_crtc_get_sequence q = { .crtc_id = crtc };
+  if (!ioctl(card, DRM_IOCTL_CRTC_GET_SEQUENCE, &q)) {
+    uint64_t gap = q.sequence - refresh;
+    if (refresh) pace[gap < 1 ? 0 : gap > 4 ? 3 : gap - 1]++;
+    refresh = q.sequence;
+  }
   if (t - since > longest) longest = t - since;
   if (t - since > 0.06) over++;
   since = t;
@@ -272,6 +280,7 @@ int main(int argc, char **argv) {
   for (int i = 0; i < ntid; i++) printf("THREAD %d %llu %s\n", tids[i], (unsigned long long)(cpu_ns(pid, tids[i]) - cpu0[i]), names[i]);
   printf("FRAMES %ld %ld WALL %.3f\n", n1, n2, t2 - t1);
   if (crtc) printf("SCREEN %ld %.1f %d\n", changes, longest * 1e3, over);
+  if (refresh) printf("PACE %ld %ld %ld %ld\n", pace[0], pace[1], pace[2], pace[3]);
   if (shorts >= 0 && shorts1 >= 0) printf("SHORT %ld\n", shorts - shorts1);
   for (int i = 0; i < 64; i++) if (waits[i].n) printf("WAIT %.1f %u %s\n", waits[i].s * 1e3, waits[i].n, waits[i].key);
   for (int i = 0; i < NEV; i++) if (cfd[i] >= 0) {
