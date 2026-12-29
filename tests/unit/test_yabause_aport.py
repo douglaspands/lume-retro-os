@@ -32,7 +32,9 @@ PATCHES = ["0001-lume-sh2-dynarec-arm.patch", "0002-lume-libchdr.patch",
            "0015-lume-copy-only-written-video-ram.patch",
            "0016-lume-pass-over-waiting-loops.patch",
            "0017-lume-late-pictures.patch", "0018-lume-layers-by-cells.patch",
-           "0019-lume-free-blocks-after-a-reset.patch"]
+           "0019-lume-free-blocks-after-a-reset.patch",
+           "0020-lume-frame-skipping-after-a-fast-forward.patch",
+           "0021-lume-mac-reads-ram-directly.patch"]
 TOOLS = REPO_ROOT / "tests/yabause"
 PROFILE = "libretro-yabause-armv7.tar.xz"
 

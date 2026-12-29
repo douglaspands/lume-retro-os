@@ -1,0 +1,44 @@
+Lume: frame skipping comes back after a fast forward.
+
+A fast forward turns it off, and it stayed off until the game was closed: the test that turns
+it on again was inside the condition that the fast forward is on. A heavy game went on slower.
+The time of the last field is forgotten while it is off, or the first fields after it would
+count the whole fast forward as a delay.
+
+diff --git a/yabause/src/libretro/libretro.c b/yabause/src/libretro/libretro.c
+index a0fb63c..3b2138e 100644
+--- a/yabause/src/libretro/libretro.c
++++ b/yabause/src/libretro/libretro.c
+@@ -1239,6 +1239,7 @@ void retro_reset(void)
+ void retro_run(void)
+ {
+    unsigned i;
++   static bool was_fastforward = false;
+    bool fastforward = false;
+    bool updated     = false;
+    one_frame_rendered = false;
+@@ -1250,8 +1251,11 @@ void retro_run(void)
+       set_descriptors();
+    }
+ 
+-   if (environ_cb(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &fastforward) && fastforward)
++   if (!environ_cb(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &fastforward))
++      fastforward = false;
++   if (fastforward != was_fastforward)
+    {
++      was_fastforward = fastforward;
+       if (frameskip_enable && !fastforward)
+          EnableAutoFrameSkip();
+       else
+diff --git a/yabause/src/vdp2.c b/yabause/src/vdp2.c
+index d778e67..1bb7eb0 100644
+--- a/yabause/src/vdp2.c
++++ b/yabause/src/vdp2.c
+@@ -446,6 +446,7 @@ void Vdp2VBlankOUT(void) {
+    else
+    {
+       late = 0;
++      lastfield = 0;
+       VIDSoftSetBehind(0);
+    }
+    vdp2_skipped = VIDSoftPictureIsLate();

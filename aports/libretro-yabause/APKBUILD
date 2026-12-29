@@ -20,9 +20,11 @@
 #   0017 a late picture is shown late, the emulation does not wait for it
 #   0018 a layer drawn by the 8 points of a cell, and only the used layers joined
 #   0019 resetting the whole CD buffer gives its blocks back
+#   0020 frame skipping comes back after a fast forward
+#   0021 MAC.L and MAC.W read the RAM without a call
 pkgname=libretro-yabause
 pkgver=0_git20261228
-pkgrel=2
+pkgrel=3
 _commit="80f30ebb54f5799b5eab577cef4fffb94c9f5ece"
 _libchdr_ver="0.3.0"
 pkgdesc="Sega Saturn emulator, with a 32-bit ARM recompiler and threads"
@@ -51,6 +53,8 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/yabause/archive/$_
 	0017-lume-late-pictures.patch
 	0018-lume-layers-by-cells.patch
 	0019-lume-free-blocks-after-a-reset.patch
+	0020-lume-frame-skipping-after-a-fast-forward.patch
+	0021-lume-mac-reads-ram-directly.patch
 	"
 builddir="$srcdir/yabause-$_commit"
 options="!check" # tests/yabause in the project
@@ -107,4 +111,6 @@ b2bccaf2819bf0358d18e39414c742fd3a986585dc59d608e62b3b26aaa870c978152436bfa76078
 70060432ca06f43c68b26d9709ef382dc72d2b2c43040a2d88c4cb4c28eef7f345ce62c011947a009c3bdbf95dbf8960465482e1ed0a87e3dd678a135d9138d4  0017-lume-late-pictures.patch
 79a87790d2b0ca3af8c1898dfbc4ddb1874c23f975df4c15404b2630f70ac1371ccc4eeae85f0af9bf78800300875e57ab9e77f0531e9f5b1eadeea48cbf8c68  0018-lume-layers-by-cells.patch
 b94cac163b809ea9264d27f63889aa1483a8ce0975d92ee809a6a7de8c6521084c722fc64c6c0fb4715d01fcf6dc3f2807f29580d9cc81ae0552ed499e1c2144  0019-lume-free-blocks-after-a-reset.patch
+878a11788f57f3c2af2feb2dbde05fa3dc2b399bee9b4c512b48bad61d9b4b79a046c9bfc6d8a4f0b1bce12f2abcf2d1fa2c746a607cde9a5521e2a6d730ac1b  0020-lume-frame-skipping-after-a-fast-forward.patch
+4943957e16d59e731a1342a82fe55534ae6458b0e1b68de2a9f83dc73fe3b380825c5287d9c6675d13d2bc7a036822b920fb8b8b05043d96b69c94b56d68d1af  0021-lume-mac-reads-ram-directly.patch
 "

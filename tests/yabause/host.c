@@ -14,6 +14,8 @@
  *     --wav FILE          the sound
  *     --shot F:FILE       the picture of frame F, as a PNG (may be repeated)
  *     --ram FILE          both work RAMs at the end
+ *     --slow MS           wait after every frame: a console that is too slow
+ *     --fast FROM:TO      the frontend is in fast forward in these frames
  *     --state F           at frame F save a state, run on, load it, and require
  *                         the same state again and the same following frames
  *     --reset F           press the console's reset at frame F
@@ -167,9 +169,14 @@ static void log_message(enum retro_log_level level, const char *format, ...)
 	va_end(ap);
 }
 
+static unsigned fast_from, fast_to;
+
 static bool environment(unsigned command, void *data)
 {
 	switch (command) {
+	case RETRO_ENVIRONMENT_GET_FASTFORWARDING:
+		*(bool *)data = frame >= fast_from && frame < fast_to;
+		return true;
 	case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
 		((struct retro_log_callback *)data)->log = log_message;
 		return true;
@@ -463,7 +470,7 @@ static double now(void)
 
 int main(int argc, char **argv)
 {
-	unsigned frames = 600, watch = 0, reload = 0, state = 0, reset = 0, i;
+	unsigned frames = 600, slow = 0, watch = 0, reload = 0, state = 0, reset = 0, i;
 	const char *ram_file = NULL;
 	bool threads = false;
 	struct sigaction action = { .sa_sigaction = crashed, .sa_flags = SA_SIGINFO };
@@ -481,6 +488,8 @@ int main(int argc, char **argv)
 		else if (!strcmp(o, "--save")) save_dir = v;
 		else if (!strcmp(o, "--frames")) frames = atoi(v);
 		else if (!strcmp(o, "--watch")) watch = atoi(v);
+		else if (!strcmp(o, "--slow")) slow = atoi(v);
+		else if (!strcmp(o, "--fast")) { if (sscanf(v, "%u:%u", &fast_from, &fast_to) != 2) die("--fast FROM:TO"); }
 		else if (!strcmp(o, "--reload")) reload = atoi(v);
 		else if (!strcmp(o, "--state")) state = atoi(v);
 		else if (!strcmp(o, "--reset")) reset = atoi(v);
@@ -525,10 +534,11 @@ int main(int argc, char **argv)
 		if (reset && frame == reset) { core.reset(); reset = 0; }
 		if (state && frame == state) { state = 0; check_state(); }
 		run_frame();
+		if (slow && !(frame >= fast_from && frame < fast_to)) usleep(slow * 1000);
 		if (watch && frame % watch == 0) {
 			double t = now();
-			printf("frame %u: %.1f frames/s, %ld kB resident, %u threads\n", frame,
-			       watch / (t - last), resident_kb(), list_threads(false));
+			printf("frame %u: %.1f frames/s, %ld kB resident, %u threads, %lu pictures\n", frame,
+			       watch / (t - last), resident_kb(), list_threads(false), pictures);
 			last = t;
 		}
 	}
