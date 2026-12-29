@@ -44,7 +44,7 @@ Covers and names come from the EmulationStation lists (`gamelist.xml` and each c
 ![Console options](images/en/console-options.png)
 
 - **Emulator**, **Aspect**, **Smoothing** and **Performance**: ◀ ▶ change the value. They hold for every game of the console that has no choice of its own.
-- **Clear game options**: erases the choices made game by game on this console (the number says how many games have one).
+- **Clear game options**: erases the choices made game by game on this console (the number says how many games have one). It asks first, with the focus on Cancel; with card 2 in use it shows the count of each card and clears both. Saves and states stay.
 
 Who wins is always: **the game**, then **the console**, then **Lume's default**.
 

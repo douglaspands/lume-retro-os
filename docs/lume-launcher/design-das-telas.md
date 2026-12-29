@@ -1639,6 +1639,10 @@ Protótipo: `index.html?res=640x480&tema=lume&idioma=pt-BR&hora=14:35&relogio=b&
 - **Painel:** "Remover cartão 2 com segurança" vem antes de "Instalar no cartão 2", que apaga tudo. Depois de liberado, a linha
   vira "Usar o cartão 2 de novo". "Instalar" continua oferecido para um cartão que não pôde ser lido, menos com o identificador repetido. "Pode tirar" só aparece com a resposta do serviço.
 - **Avisos:** o toast do tema, 4 s. A linha "Cartão 2" do painel guarda o motivo depois que ele some.
+- **Na `lume-ui` (3.2, testes em `lume/lume-ui/tests/card2.rs`):** as linhas seguem o passo do painel (28,3, não 25,8). Um aviso
+  do cartão 2, e qualquer um que quebre em mais linhas, termina em y 413, como no protótipo, acima das dicas (os outros avisos
+  seguem onde estavam); o que não cabe numa linha quebra e cresce para cima; o do reparo dura 10 s. Com as linhas do cartão 2 e o painel cheio, somem a
+  última otimização, as linhas da expansão e o espaço sem uso, nesta ordem.
 
 Medido no Chrome sem janela, 16 estados × 3 idiomas, em 2026-12-29. Nenhuma linha do painel quebra e nada sai dele. Px, origem no canto da tela.
 

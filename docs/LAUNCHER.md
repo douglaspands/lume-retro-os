@@ -530,7 +530,8 @@ As listas dos menus e das Configurações dão a volta: para baixo no último it
 As **opções do console** (Y na grade de um console) definem o padrão de todos os jogos daquele
 console (Emulador, Aspecto, Suavizar, Overclock e Desempenho, com as mesmas regras acima), e
 "Limpar opções dos jogos" (com o número de jogos que têm opção própria; apagada quando são
-zero) apaga as escolhas de cada jogo. A ordem é sempre: jogo, console, catálogo.
+zero) apaga as escolhas de cada jogo, depois de uma confirmação ("Limpar" em cima, Cancelar com o foco). A
+ordem é sempre: jogo, console, catálogo.
 
 ## Configurações
 
@@ -1410,7 +1411,8 @@ por sistema, `retroarch.cfg`, Wi-Fi, logs) fica no cartão 1.
   overclock, ele precisa estar ligado no console ou no sistema. Assim um cartão trazido de outro console não sobe um
   clock que o usuário deste não permitiu. Um `on` que já esteja no arquivo aparece como Padrão e fica lá.
 - **"Limpar opções dos jogos"** vale para a lista que está na tela: com o cartão 2 em uso, conta e limpa os dois; sem
-  ele, só o cartão 1. Overclock e Desempenho não entram, como antes.
+  ele, só o cartão 1. Overclock e Desempenho não entram, como antes. A pergunta mostra a contagem de cada cartão e diz
+  "nos dois cartões"; se o cartão 2 entra ou sai com ela aberta, ela fecha sem limpar. Saves e states não mudam.
 - **Emuladores, cores e `runners.d` do cartão 2 não são lidos.** Uma escolha que cite um emulador que o console não tem
   fica no arquivo, e o jogo abre com o padrão.
 - **Partida entre consoles:** as opções oferecidas e aplicadas são as do cartão do jogo.
@@ -1467,6 +1469,34 @@ jogo saiu, vai para a cópia dele no SD1, senão para o próximo jogo do cartão
 console que só o cartão 2 tinha, volta ao Dock, no console seguinte. Depois de um jogo do cartão 2, o launcher abre com
 as listas do cartão 1 nesse vizinho (`near_system=` e `near_path=` no `state`, só para jogo do cartão 2) e vai ao jogo
 quando o cartão 2 é lido.
+
+**O painel Cartão e os avisos do cartão 2** (change `second-card`, D11, D15; `lume-ui` `src/app/slot2.rs`). Tudo vem do
+`state` do `lume-card`; o launcher não supõe nada.
+
+| `slot2` | Linha do painel | Ação |
+|---|---|---|
+| `ready` | "Livre no cartão 2", pelo `statvfs` de `/storage2` | Remover cartão 2 com segurança |
+| `safe` | Pode tirar | Usar o cartão 2 de novo |
+| `refused <motivo>` | o motivo, em vermelho, com a nota do que fazer | Usar de novo só para `busy`, `mounted`, `read`, `gone`, `write` e `other` |
+| `failed <motivo>` | Incompleto | nenhuma além de instalar |
+| `mounting`, `checking`, `ejecting`, `installing`, `formatting` | o que está fazendo | nenhuma |
+| `absent`, `gone` | sem linha | nenhuma |
+
+- **"Instalar no cartão 2"** aparece com um cartão no slot, menos enquanto ele é trabalhado e com `samecid`, `system` ou `notsd`.
+- **"Já pode tirar o cartão 2"** só com `slot2 safe`. Não há tempo limite nem resposta presumida.
+- **Avisos** (4 s): posto (com quantos jogos; sem jogos, espera até 10 s pela primeira varredura), verificando, não lido,
+  retirado, pode tirar, remoção ou uso recusado, e o do reparo (10 s). No boot, um cartão que já estava no slot não é
+  avisado como posto. O último estado visto fica em `/run/user/1000/lume/card2-seen`, para o que mudou durante um jogo
+  ser avisado na volta.
+- **Reparo** (`slot2-repair`): quantos arquivos sumiram ou mudaram e a pasta `recovery/...` do cartão 1, ou que não há
+  cópia; fica na nota do painel enquanto o serviço o publica.
+- **Jogo fechado ou não aberto** (`link-notice`): `card2_out` (com `refused` no `state`, diz que o cartão falhou na
+  leitura), `card2_port` e `card2_not_ready`.
+- **Cartão que volta sozinho** (`gone`, `mounting`, `ready`, como depois de um sono em que outro aparelho gravou nele):
+  "retirado" não fica na tela depois que ele volta. O aviso dá lugar ao de posto; o do jogo fechado passa a dizer que o
+  slot 2 está em uso de novo e que vale o último save gravado no cartão do jogo. Nenhuma chave diz que houve um sono.
+- **Convite de um jogo que está nos dois cartões:** abre a cópia do SD1, e o convite já mostra o nome deste console com
+  "(SD1)". Só a cópia do SD2 abre quando só ela tem o código do jogo do convite, ou só ela se liga.
 
 ## Pedidos de manutenção do cartão (interface congelada)
 
