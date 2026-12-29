@@ -2,6 +2,28 @@
 
 ## ADDED Requirements
 
+### Requirement: Formatar o cartão 2 para jogos
+Com qualquer cartão SD no slot 2, o painel Cartão MUST oferecer "Formatar cartão 2", que apaga tudo nele e o deixa em exFAT, com o espaço todo para jogos, sem o sistema, e já em uso. O cartão do sistema MUST NOT ser alterado.
+
+#### Scenario: Cartão novo ou ilegível
+- **WHEN** o usuário põe um cartão que o console não lê e confirma "Formatar cartão 2"
+- **THEN** o cartão fica vazio e em uso, com o espaço livre no painel, e o app pode copiar jogos para ele
+
+#### Scenario: Falha ao formatar
+- **WHEN** a gravação falha ou a energia cai no meio
+- **THEN** o painel diz que falhou, ou mostra o cartão como não lido no boot seguinte, e a opção continua disponível
+
+### Requirement: Confirmação antes de formatar o cartão 2
+"Formatar cartão 2" MUST avisar que tudo no cartão será apagado, com o tamanho dele, e começar com o foco em Cancelar. Com um jogo ou uma cópia usando o cartão 2, MUST recusar sem gravar nada.
+
+#### Scenario: Engano
+- **WHEN** a pergunta aparece e o usuário aperta A sem mover o foco
+- **THEN** o cartão 2 não muda
+
+#### Scenario: Cópia em andamento
+- **WHEN** o app está copiando para o cartão 2 e a formatação é pedida
+- **THEN** ela é recusada com o motivo, e a cópia continua
+
 ### Requirement: Instalar o Lume num cartão 2 em uso
 "Instalar no cartão 2" MUST funcionar com o cartão 2 já reconhecido: depois da confirmação de que tudo nele será apagado, o sistema o libera, formata e instala. Com um jogo ou uma cópia usando o cartão 2, MUST recusar sem gravar nada.
 

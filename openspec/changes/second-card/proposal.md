@@ -17,7 +17,9 @@ biblioteca, e não há como copiar, mover ou apagar jogos, saves e states no pr�
 - **App novo no Dock** para copiar, mover e remover jogos, saves e states, nos dois sentidos e no mesmo cartão. Copiar e
   mover um jogo levam tudo; se o destino já o tem, entra uma cópia numerada ("Jogo X 2") e nada é substituído.
 - **Listas de jogos protegidas:** o `gamelist.xml` ganha a versão anterior e volta dela quando está corrompido.
-- **"Instalar no cartão 2"** continua sendo a única ação que formata, e passa a funcionar com o cartão 2 em uso.
+- **"Formatar cartão 2"** (pedido do usuário, 2026-12-29), em Configurações > Cartão: apaga tudo e deixa o cartão vazio,
+  só para jogos, com o espaço todo. "Instalar no cartão 2", que põe o Lume nele, continua à parte. As duas pedem
+  confirmação, são as únicas que formatam e funcionam com o cartão 2 em uso.
 
 ### Pendências que esta change puxa
 
@@ -46,7 +48,7 @@ biblioteca, e não há como copiar, mover ou apagar jogos, saves e states no pr�
 ### Modified Capabilities
 - `game-library`: saves e states no cartão do jogo; versão anterior do `gamelist.xml`.
 - `game-launcher`: o Dock ganha o item do app.
-- `card-maintenance`: "Instalar no cartão 2" com o cartão em uso.
+- `card-maintenance`: "Formatar cartão 2", e "Instalar no cartão 2" com o cartão em uso.
 - `system-sleep`: a proteção da suspensão vale para o cartão 2.
 - `usb-otg`: o cartão 2 aparece para o PC.
 

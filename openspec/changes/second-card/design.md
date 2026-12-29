@@ -37,7 +37,7 @@ canais (`docs/SERVICOS.md`, seção 19).
 
 - **Partição:** num cartão do Lume, a 2 (`ROMS`); em outro, a primeira exFAT ou FAT32. A `BOOT` nunca é montada.
 - **Verificação:** exFAT marcado como sujo passa pelo `fsck.exfat -p` antes. FAT32 sujo monta com um aviso no log.
-- **Nunca formata.** Outro formato: não monta, e o painel Cartão diz por quê.
+- **Nunca formata sozinho.** Outro formato: não monta, e o painel Cartão diz por quê e oferece "Formatar cartão 2" (D16).
 - **Pastas:** cria só as que faltam (`roms/`, `saves/`, `states/`); as de sistema nascem quando algo é copiado.
 
 ### D3. Identidade do cartão 2
@@ -116,6 +116,20 @@ recusa sem gravar. No fim, a `ROMS` nova é montada como cartão 2.
 O protótipo vem antes do código e precisa da aprovação do usuário: o app (lista, seleção, destino, progresso, erros), o
 sufixo na grade, o painel Cartão e os avisos. Toda confirmação tem a ação em cima e Cancelar embaixo, com o foco. O nome
 e o ícone do app também saem do protótipo. Textos em inglês, português e espanhol.
+
+### D16. "Formatar cartão 2" (pedido do usuário, 2026-12-29)
+Uma ação própria no painel Cartão, separada de "Instalar no cartão 2": quem quer só mais espaço não precisa gastar a
+área do sistema nem ter um segundo cartão que dá boot. O pedido novo `format-card2` do `lume-card` usa as mesmas
+recusas do `card2` (sem cartão, não é SD, é o cartão do sistema) e a mesma tela de progresso.
+
+- **Resultado:** uma partição só, exFAT, até o fim do cartão, com as pastas da biblioteca e o `.lume-card`. A assinatura
+  do disco é nova, nunca a do Lume, para o initramfs não o confundir com um cartão de boot.
+- **Formato fixo em exFAT:** aceita arquivos de mais de 4 GB e é o que o sistema sabe verificar.
+- **Aparece sempre que há um cartão no slot 2**, também quando ele não pôde ser lido, que é quando mais faz falta.
+- **Pergunta:** mostra o tamanho do cartão e, quando dá para ler, quantos jogos e saves serão apagados. "Formatar" em
+  cima, Cancelar embaixo com o foco.
+- **Conferência:** `fsck.exfat -n` no fim e a montagem como cartão 2. Um corte no meio deixa um cartão que não é lido, e a
+  ação continua disponível para repetir.
 
 ## Risks / Trade-offs
 

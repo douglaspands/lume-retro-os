@@ -60,13 +60,13 @@ Janelas de aparelho:
 
 ## 1. Telas e estudo
 
-- [ ] 1.1 Protótipo em 640x480, em inglês, português e espanhol: o app (lista, seleção, destino, progresso, perguntas e erros), o nome e o ícone dele, o sufixo SD1/SD2 na grade, o painel Cartão e os avisos (D15). Verificação: o usuário aprova as imagens, e `docs/lume-launcher/design-das-telas.md` tem as medidas.
+- [ ] 1.1 Protótipo em 640x480, em inglês, português e espanhol: o app (lista, seleção, destino, progresso, perguntas e erros), o nome e o ícone dele, o sufixo SD1/SD2 na grade, o painel Cartão com "Formatar cartão 2" e a pergunta dela, e os avisos (D15, D16). Verificação: o usuário aprova as imagens, e `docs/lume-launcher/design-das-telas.md` tem as medidas.
 - [ ] 1.2 Estudo de onde cada emulador guarda saves e states e do que acontece na cópia numerada de arcade, CPS, Neo Geo, PSP, Saturn e ports; se dá para extrair do `backup.bin` do Saturn só os saves de um jogo; se um port abre a partir do cartão 2 (D7, D8). Verificação: uma tabela por sistema no `design.md`, com arquivos, regra e teste feito no PC, sem nomes de jogos.
 
 ## 2. Cartão 2 no sistema
 
 - [ ] 2.1 Congelar os formatos: a referência de jogo com o cartão, as raízes em `lume-core::paths`, o campo do cartão no `launch` e no `state` do launcher, o `.lume-card`, a pasta `system/lume/cards/<id>/` e as chaves e pedidos novos do `lume-card` (D2 a D4). Verificação: testes de leitura e escrita, inclusive de arquivos antigos sem o campo; `docs/SERVICOS.md` e `docs/LAUNCHER.md` atualizados; o teste do inventário passa.
-- [ ] 2.2 `lume-card`: montar em `/storage2` depois da primeira tela e ao pôr o cartão, escolher a partição, verificar só o exFAT sujo, criar as pastas que faltam, remoção segura, retirada sem aviso, desmontar no desligamento e "Instalar no cartão 2" com o cartão em uso (D2, D11, D14). Verificação: testes de shell com cartões em arquivo (Lume, exFAT, FAT32, outro formato, sujo, retirado), o `test_card2.sh` inteiro passando, e os eventos em `docs/LOGS.md`.
+- [ ] 2.2 `lume-card`: montar em `/storage2` depois da primeira tela e ao pôr o cartão, escolher a partição, verificar só o exFAT sujo, criar as pastas que faltam, remoção segura, retirada sem aviso, desmontar no desligamento, "Formatar cartão 2" e "Instalar no cartão 2" com o cartão em uso (D2, D11, D14, D16). Verificação: testes de shell com cartões em arquivo (Lume, exFAT, FAT32, outro formato, sujo, retirado), a formatação de cada um deles, as recusas sem nenhum byte gravado, o cartão do sistema igual no fim, o `test_card2.sh` inteiro passando, e os eventos em `docs/LOGS.md`.
 - [ ] 2.3 `lume-index` com duas raízes: índice e miniaturas por cartão, repetidos marcados, favorito e histórico no cartão do jogo (D1, D3, D6). Verificação: testes com um cartão, dois, repetidos, cartão ausente e de volta; com um cartão só, o índice é igual ao de antes.
 - [ ] 2.4 Abrir um jogo do cartão 2: save e states no cartão dele no RetroArch, no PPSSPP e no Saturn, `savesync` nas duas raízes, cópia do save antes de uma partida, e o encerramento do jogo quando o cartão sai (D5, D11). Verificação: testes dos argumentos e do ambiente nos dois cartões, e um teste em que o save do cartão 1 não muda.
 - [ ] 2.5 Suspensão com dois cartões: só leitura, impressão pelo `.lume-card`, FAT32 no `lume-cardid`, e o cartão 2 trocado sem reiniciar o console (D12). Verificação: `tests/sleep/test_sleep.sh` e `test_cardid.py` com o cartão 2 igual, trocado, retirado e alterado por outro aparelho; a regra do cartão 1 sem mudança.
@@ -75,7 +75,7 @@ Janelas de aparelho:
 ## 3. Cartão 2 no launcher
 
 - [ ] 3.1 Lista única: sufixo nos repetidos, visível com o nome cortado, ordem SD1 e SD2, Favoritos, Recentes, busca, opções por jogo e volta ao mesmo jogo (D4, D6). Verificação: testes do `lume-ui`, inclusive o teste de régua contra o protótipo; wiki atualizada.
-- [ ] 3.2 Painel Cartão com o cartão 2 (espaço, motivo da recusa, remoção segura, instalar) e os avisos de cartão posto e retirado. Verificação: testes do `lume-ui` por estado, com régua, nos três idiomas; página das Configurações na wiki atualizada.
+- [ ] 3.2 Painel Cartão com o cartão 2 (espaço, motivo da recusa, remoção segura, formatar com a pergunta e o progresso, instalar) e os avisos de cartão posto e retirado. Verificação: testes do `lume-ui` por estado, com régua, nos três idiomas; página das Configurações na wiki atualizada.
 
 ## 4. App de arquivos
 
@@ -90,7 +90,7 @@ Janelas de aparelho:
 ## 6. Build e prova
 
 - [ ] 6.1 Merge e build dos dois consoles. Verificação: as suítes de unidade, de shell e em Rust passam inteiras, e o build termina sem erro.
-- [ ] 6.2 Cartão 2 nos dois consoles: exFAT, FAT32 e cartão do Lume no slot 2 com outro no slot 1; pôr, remover com segurança e tirar no launcher e no meio de um jogo; suspender e trocar; instalar no cartão 2 em uso. Verificação: cada cenário da spec `second-card` e da `system-sleep` conferido, os dois cartões limpos no `fsck` no fim, e o tempo da primeira tela igual com e sem o cartão 2.
+- [ ] 6.2 Cartão 2 nos dois consoles: exFAT, FAT32 e cartão do Lume no slot 2 com outro no slot 1; pôr, remover com segurança e tirar no launcher e no meio de um jogo; suspender e trocar; formatar um cartão ilegível e um em uso; instalar no cartão 2 em uso. Verificação: cada cenário das specs `second-card`, `card-maintenance` e `system-sleep` conferido, o cartão formatado legível no PC, os dois cartões limpos no `fsck` no fim, e o tempo da primeira tela igual com e sem o cartão 2.
 - [ ] 6.3 App nos dois consoles: copiar, mover e remover um jogo de cartucho, um de CD, um de PSP e um de arcade, um save e um state, nos dois sentidos; cortar a energia no meio de uma cópia. Verificação: os jogos abrem com o progresso certo, os hashes batem e nenhum save do usuário muda (cópia feita antes e comparada depois).
 - [ ] 6.4 Recuperar as listas danificadas em 2026-11-19 (P-111): ver primeiro se ainda estão ruins nos cartões atuais, guardar cópia no PC e refazer da cópia mais completa. Verificação: os seis sistemas com nomes e capas no launcher, ou o registro de que já estavam bons.
 - [ ] 6.5 Ida e volta (P-47, item 9.2) e conferência do usuário: o cartão 2 sai de um console e entra no outro, com save feito em cada um. Verificação: o save de um aparece no outro nos dois sentidos, e o usuário aprova o uso do cartão 2 e do app.

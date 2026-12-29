@@ -48,11 +48,11 @@ BIOS, configurações e logs MUST ficar no cartão 1. No cartão 2, o sistema MU
 - **THEN** os jogos dele aparecem, valem as configurações do cartão 1 e as dele continuam iguais
 
 ### Requirement: Cartão 2 nunca formatado sem pedido
-O sistema MUST NOT formatar nem reparticionar o cartão 2 fora de "Instalar no cartão 2". Um cartão que não pode ser lido MUST ser deixado como está, com o motivo no painel Cartão.
+O sistema MUST NOT formatar nem reparticionar o cartão 2 fora de "Formatar cartão 2" e "Instalar no cartão 2", as duas pedidas e confirmadas pelo usuário. Um cartão que não pode ser lido MUST ser deixado como está, com o motivo no painel Cartão.
 
 #### Scenario: Formato desconhecido
 - **WHEN** o cartão 2 tem um formato que não é exFAT nem FAT32
-- **THEN** nada é gravado nele e o painel Cartão diz que o formato não é aceito
+- **THEN** nada é gravado nele, e o painel Cartão diz que o formato não é aceito e oferece "Formatar cartão 2"
 
 ### Requirement: Sem custo no boot
 O cartão 2 MUST ser procurado só depois da primeira tela do launcher, e a lista do cartão 1 MUST aparecer sem esperar por ele.
