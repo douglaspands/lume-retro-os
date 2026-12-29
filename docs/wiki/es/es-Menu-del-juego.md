@@ -18,6 +18,8 @@
 
 Cada opción muestra **Predet. (valor)** mientras el juego sigue a la consola, o el valor del juego, resaltado, cuando tiene elección propia. Volver a **Predet.** borra la elección del juego. Aspecto y Suavizado solo existen en los emuladores de RetroArch. Un estado guardado solo funciona en el emulador que lo guardó: cambiar el emulador cambia la lista.
 
+**Con dos tarjetas**, las elecciones de un juego quedan en su tarjeta: el mismo juego en las dos puede tener opciones distintas. En un juego de la segunda tarjeta, Overclock solo tiene **Predet.** y **Desactivado**; para activarlo, usa las opciones de la consola.
+
 **Suavizado es solo aspecto.** Los efectos que usaban los juegos (transparencias, la pantalla lenta de las portátiles) son otra cosa y vienen activados de fábrica: ver [Efectos que usaban los juegos](es-Efectos-que-usaban-los-juegos).
 
 ## Al abrir y al cerrar el juego

@@ -1355,7 +1355,7 @@ arquivo próprio: vêm do `lastplayed` do `gamelist.xml` de cada cartão.
 
 | Programa | Como recebe as pastas do cartão 2 |
 |---|---|
-| RetroArch | `--lume-set savefile_directory=/storage2/saves` e `--lume-set savestate_directory=/storage2/states` |
+| RetroArch | `--lume-set savefile_directory=/storage2/saves` e `--lume-set savestate_directory=/storage2/states`; as configurações, na seção seguinte |
 | PPSSPP e Saturn | `LUME_SAVES=/storage2/saves` |
 | LÖVE | `XDG_DATA_HOME=/storage2/saves/love`: os dados ficam em `/storage2/saves/love/love/<identidade do jogo>` |
 
@@ -1374,6 +1374,38 @@ cartão 1 nada muda, nem um argumento nem uma variável.
 - **Fotos (Fn+Y)** continuam no cartão 1, onde a tela Fotos as lê.
 
 O motivo de uma recusa ou do fim do jogo chega ao launcher pelo `link-notice` ([`SERVICOS.md`](SERVICOS.md), 6).
+
+### Configurações de um jogo do cartão 2 (change `second-card`, D19)
+
+**Abrir ou configurar um jogo de um cartão nunca muda um arquivo do outro.** O que é do console (idioma, tela, opções
+por sistema, `retroarch.cfg`, Wi-Fi, logs) fica no cartão 1.
+
+| O que | Onde fica no cartão 2 | Como chega ao programa |
+|---|---|---|
+| emulador, aspecto e suavização do jogo | `system/lume/games/` | `Options::of_card`, no `lume-ui` |
+| opções do core e mapeamentos | `system/retroarch/config/` e `remaps/` | `--lume-set rgui_config_directory=` e `input_remapping_directory=` |
+| Overclock e Desempenho do jogo | `system/lume/power.conf` | palavras na mensagem `game` ([`LOGS.md`](LOGS.md), "Energia") |
+| teclas do MSX e do ColecoVision | `system/lume/keys/` | `LUME_KEYS_DIR` e `LUME_KEYS_CARD_TABLE` |
+| PPSSPP e Saturn | dentro de `saves/` | `LUME_SAVES` |
+
+- **Primeira vez de um core no cartão 2** (não há pasta dele em `config/`): o script `frontends/retroarch` copia o que
+  vale no cartão 1, as opções e o mapeamento do core e os da pasta do sistema. Os arquivos de um jogo do cartão 1 não
+  são copiados. Depois cada cartão segue o seu caminho, e um arquivo do cartão 2 nunca é trocado por um do cartão 1.
+- **Padrões de fábrica:** valem uma vez por cartão. O registro do cartão 2 é `config/.lume-applied`, ao lado das
+  opções; o `factory-applied` de um cartão Lume no slot 2 não é tocado.
+- **Gravação:** o script prepara tudo em RAM e grava no cartão com arquivo temporário e troca de nome. Com o cartão
+  cheio ou só para leitura, o jogo abre com o que houver, e nada vai para outro lugar.
+- **`retroarch.cfg` nunca guarda um caminho de `/storage2`:** os valores da partida voltam no fim, ou no próximo início
+  se ela foi cortada. Uma linha com esse caminho que tenha sobrado é retirada em todo início.
+- **PPSSPP e Saturn** começam no cartão 2 com as configurações de fábrica, não com as do cartão 1.
+- **Overclock:** o cartão 2 só pode **desligar**. A linha do jogo mostra Padrão e Desligado; para um jogo do cartão 2 ter
+  overclock, ele precisa estar ligado no console ou no sistema. Assim um cartão trazido de outro console não sobe um
+  clock que o usuário deste não permitiu. Um `on` que já esteja no arquivo aparece como Padrão e fica lá.
+- **"Limpar opções dos jogos"** vale para a lista que está na tela: com o cartão 2 em uso, conta e limpa os dois; sem
+  ele, só o cartão 1. Overclock e Desempenho não entram, como antes.
+- **Emuladores, cores e `runners.d` do cartão 2 não são lidos.** Uma escolha que cite um emulador que o console não tem
+  fica no arquivo, e o jogo abre com o padrão.
+- **Partida entre consoles:** as opções oferecidas e aplicadas são as do cartão do jogo.
 
 ### Índice dos dois cartões (change `second-card`, D3)
 

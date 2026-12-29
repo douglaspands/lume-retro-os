@@ -18,6 +18,8 @@
 
 Each option shows **Default (value)** while the game follows the console, or the game's value, highlighted, when it has its own choice. Going back to **Default** erases the game's choice. Aspect and Smoothing only exist for RetroArch emulators. A save state only works in the emulator that saved it: changing the emulator changes the save list.
 
+**With two cards**, the choices of a game stay on its card: the same game on both cards can have different options. For a game of the second card, Overclock only has **Default** and **Off**; to turn it on, use the options of the console.
+
 **Smoothing is only looks.** The effects the games counted on (transparencies, the slow screen of the handhelds) are a different thing and are on by default: see [Effects the games counted on](en-Effects-the-games-counted-on).
 
 ## Opening and closing a game
