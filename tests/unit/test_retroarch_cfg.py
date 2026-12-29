@@ -18,13 +18,44 @@ def _keys(text):
 
 
 def test_default_menu_and_official_assets():
-    # RetroArch default menu (Ozone, official assets); no theme of our own in this change.
-    assert 'menu_driver = "ozone"' in FACTORY
+    # the simple menu (the user, 2026-12-28: RetroArch at its minimum); a card that has "ozone"
+    # recorded gets the new value once, as every changed factory line
+    assert 'menu_driver = "rgui"' in FACTORY
+    assert 'menu_linear_filter = "false"' in FACTORY
     assert 'assets_directory = "/usr/share/libretro/assets"' in CFG
     assert "xmb_" not in CFG + FACTORY
     packages = (REPO_ROOT / "rootfs/packages.txt").read_text().split()
     assert "retroarch-assets" in packages
     assert not [p for p in packages if "theme" in p]
+
+
+def test_the_menu_has_the_colors_of_lume():
+    share = REPO_ROOT / "aports/lume-retroarch-cfg/files/usr/share/lume"
+    assert 'rgui_menu_color_theme = "0"' in FACTORY   # 0: the colors of the file below
+    assert 'rgui_menu_theme_preset = "/usr/share/lume/rgui-lume.cfg"' in FACTORY
+    preset = dict(re.findall(r'^rgui_(\w+)_color = "0xFF([0-9A-F]{6})"$', (share / "rgui-lume.cfg").read_text(), re.M))
+    theme = REPO_ROOT / "aports/lume-launcher-data/files/usr/share/lume/themes/lume/theme.toml"
+    lume = {}
+    for key, value in re.findall(r'^(\w+) = "#([0-9A-Fa-f]{6})"', theme.read_text(), re.M):
+        lume.setdefault(key, value.upper())           # the first is the general one
+    want = {"entry_normal": "fg", "entry_hover": "accent", "title": "accent", "bg_dark": "bg", "bg_light": "bg",
+            "border_dark": "panel_bg", "border_light": "tile_bg_sel"}
+    assert {k: preset[k] for k in want} == {k: lume[v] for k, v in want.items()}
+
+
+def test_a_card_with_the_old_menu_recorded_gets_the_new_one_once(tmp_path):
+    _frontend(tmp_path, "ga36", 'menu_driver = "ozone"\n', applied=False)
+    record = tmp_path / "card/factory-applied"
+    record = record if record.exists() else next(tmp_path.rglob("factory-applied"))
+    record.write_text(record.read_text().replace('menu_driver="rgui"', 'menu_driver="ozone"'))
+    user = cfg_dir(tmp_path) / "retroarch.cfg"
+    assert 'menu_driver = "ozone"' in user.read_text()
+    _, cfg, _ = _frontend(tmp_path, "ga36")
+    assert 'menu_driver = "rgui"' in cfg.splitlines() and 'menu_driver = "ozone"' not in cfg.splitlines()
+    # and a menu chosen after that stays
+    user.write_text(user.read_text().replace('menu_driver = "rgui"', 'menu_driver = "ozone"'))
+    _, cfg, _ = _frontend(tmp_path, "ga36")
+    assert 'menu_driver = "ozone"' in cfg.splitlines()
 
 
 def test_fixed_config_holds_only_what_keeps_the_system_working():
