@@ -29,9 +29,9 @@ os atalhos e **segurar + outro botão** faz o atalho. Um atalho nunca vira toque
 
 | Gesto | O que faz |
 |---|---|
-| Tocar no Fn | abre e fecha o **menu do Lume** sobre o jogo, com o jogo pausado: Voltar ao jogo, Gravar estado, Carregar estado, ◀ Slot N ▶, Encerrar jogo, Reiniciar, Menu do RetroArch (Reiniciar e Encerrar pedem confirmação: Sim em cima, Não embaixo e em foco). No MSX, MSX2 e ColecoVision há também **Controles**, a tecla de cada botão por jogo (fora das partidas e dos jogos em `.7z`). Com o menu aberto, os botões não chegam ao jogo |
+| Tocar no Fn | abre e fecha o **menu do Lume** sobre o jogo, com o jogo pausado: Voltar ao jogo, Gravar estado, Carregar estado, ◀ Slot N ▶, Encerrar jogo, Reiniciar e, com o Menu completo ligado, Menu do RetroArch (Reiniciar e Encerrar pedem confirmação: Sim em cima, Não embaixo e em foco). No MSX, MSX2 e ColecoVision há também **Controles**, a tecla de cada botão por jogo (fora das partidas e dos jogos em `.7z`). Com o menu aberto, os botões não chegam ao jogo |
 | Segurar o Fn (meio segundo) | mostra a lista dos atalhos que valem neste jogo, com o slot atual na linha do Fn+◀▶; soltar a esconde |
-| Fn+B | menu do RetroArch (abre e fecha) |
+| Fn+B | menu do programa do jogo (abre e fecha): o do PSP e o do Saturn no R36S; o do RetroArch, só com o Menu completo ligado ou num jogo de vários discos (`.m3u`) |
 | Fn+R1 / Fn+L1 | grava / carrega o estado no slot atual (o slot com que o jogo abriu, o Slot 1 pela grade, ou o escolhido pelo Fn+◀▶ ou no menu do Lume), com um aviso na tela |
 | Fn+◀ / Fn+▶ | slot anterior / seguinte, com o aviso "◀ Slot N ▶" e a data do slot (ou "Vazio"); Fn+▲ e Fn+▼ ficam livres |
 | Fn+Y | foto do jogo em `ROMS/screenshots/`, com o jogo, a data, a hora e o sistema no nome, sem a barra nem os menus; aparece em [Fotos](#fotos), no Dock |
@@ -578,8 +578,8 @@ ou o que o item faz. Os itens, nesta ordem:
   RetroArch**).
 
 A lista dá a volta no último item. **Desligar** e **Reiniciar** não ficam aqui: moram no
-[menu do sistema](#menu-do-sistema-pelo-fn). Dentro de um jogo, Fn+B abre o menu do RetroArch,
-preso ao Menu rápido enquanto o Menu completo estiver desligado.
+[menu do sistema](#menu-do-sistema-pelo-fn). Dentro de um jogo, o menu do RetroArch fica
+escondido enquanto o Menu completo estiver desligado, menos num jogo de vários discos (`.m3u`).
 
 **Cartão:** espaço livre, a última otimização e "Otimizar agora", "Expandir até o fim do cartão"
 quando sobra espaço depois da partição dos jogos e, com um cartão no slot 2, **Instalar no cartão 2**

@@ -29,6 +29,9 @@ import time
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import kept_saves  # noqa: E402
+
 HOSTS = {"ga36": "10.55.8.213", "r36s": "10.55.237.17"}
 BIOS = "/storage/bios"
 ASIDE = f"{BIOS}/.lume-msx-check"
@@ -83,6 +86,7 @@ def back_command() -> str:
 
 class Check:
     systems = tuple(ORIGINAL)
+    saves_in_ram = False           # True: the test never writes a save on the card
 
     def __init__(self, console: str, host: str, shots: Path | None):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -252,14 +256,22 @@ class Check:
         there = self.until(lambda: len(self.games("msx")) == len(games) + 1, 20)
         self.result("msx: a zip with a text before the game opens", there and self.open("msx", 1) and self.close())
 
+    def keep_new(self) -> None:
+        """The saves that appeared during the run are never deleted: see kept_saves."""
+        new = {f for system, before in self.before.items() for f in self.written(system) - before}
+        if not new:
+            return
+        when = kept_saves.stamp()
+        if not self.saves_in_ram:
+            self.sh(kept_saves.keep_files(sorted(new), when) + " ; sync")
+        kept_saves.report_new(new, "" if self.saves_in_ram else f"{kept_saves.KEPT}/{when}")
+
     def clean(self) -> None:
         if self.running():
             self.close()
         self.sh(back_command())
         self.lists_back()
-        for system, before in self.before.items():
-            for f in sorted(self.written(system) - before):
-                self.sh(f"rm -f {shlex.quote(f)}")
+        self.keep_new()
         self.sh(f"rm -f {shlex.quote('/storage/roms/msx/' + CHECK_ZIP)} && lume-index ; sync")
 
 

@@ -1,0 +1,258 @@
+Lume: the SH-2s read the work RAM without a call (saturn-emulator 5.2).
+
+Every read of the recompiled code called a function that looked for the memory of the address. The
+two work RAMs now also sit in a map of the whole address space, and the recompiled code reads them
+there with one instruction. A read of anything else stops at a page that is not there; that one
+instruction is then put back to the call, for good. The writes are as before. LUME_FASTMEM=0 turns
+it off. 360000 reads at random addresses gave what the call gives. In a heavy 3D scene, from one
+saved state, the thread of the SH-2s went from 82 to 76% of a core at the same speed.
+
+diff --git a/yabause/src/CMakeLists.txt b/yabause/src/CMakeLists.txt
+--- a/yabause/src/CMakeLists.txt
++++ b/yabause/src/CMakeLists.txt
+@@ -183,6 +183,7 @@
+                                 add_definitions(-DAARCH64) 
+ 				set(yabause_SOURCES 
+ 				  ${yabause_SOURCES}
++					sh2_dynarec_devmiyax/fastmem.c
+ 					sh2_dynarec_devmiyax/dynalib_arm64.s)
+ 			endif ()
+ 		endif ()
+diff --git a/yabause/src/sh2_dynarec_devmiyax/DynarecSh2.cpp b/yabause/src/sh2_dynarec_devmiyax/DynarecSh2.cpp
+--- a/yabause/src/sh2_dynarec_devmiyax/DynarecSh2.cpp
++++ b/yabause/src/sh2_dynarec_devmiyax/DynarecSh2.cpp
+@@ -38,6 +38,7 @@
+ #include "scu.h"
+ }
+ 
++#include "fastmem.h"
+ #include "DynarecSh2.h"
+ #include "opcodes.h"
+ #if defined(WEBINTERFACE)
+@@ -1295,6 +1296,7 @@
+   blockCount = 0;
+   LastMakeBlock = 0;
+   g_CompleBlock = dCode;
++  FastmemCode(dCode, sizeof(Block)*NUMOFBLOCKS);
+   for (int i = 0; i < NUMOFBLOCKS; i++ ) {
+     g_CompleBlock[i].id = i;
+   }
+@@ -2018,6 +2020,7 @@
+   }
+ #endif 
+ 
++  if (!debug_mode_) FastmemPatch((uint32_t *)page->code, (uint32_t *)ptr);
+ #if defined(ARCH_IS_LINUX)
+   cacheflush((uintptr_t)page->code,(uintptr_t)ptr,0);
+ #endif
+@@ -2331,7 +2334,7 @@
+   }
+ #else
+   m_pDynaSh2->cur_block = (uintptr_t)pBlock;  /* remember the executing block */
+-  ((dynaFunc)((void*)(pBlock->code)))(m_pDynaSh2);
++  fastmem_enter((void*)pBlock->code, m_pDynaSh2, fastmem_base);
+   pBlock = (Block*)m_pDynaSh2->cur_block;  /* last executed block (blocks may be chained) */
+ #endif
+ 
+diff --git a/yabause/src/sh2_dynarec_devmiyax/dynalib_arm64.s b/yabause/src/sh2_dynarec_devmiyax/dynalib_arm64.s
+--- a/yabause/src/sh2_dynarec_devmiyax/dynalib_arm64.s
++++ b/yabause/src/sh2_dynarec_devmiyax/dynalib_arm64.s
+@@ -2541,3 +2541,22 @@
+   add  sp, sp, #80
+   ret
+ .size chain_stub, .-chain_stub
++
++// fastmem_enter(code, sh2, base): runs a block with the address space of fastmem.c in x27. The blocks do not use
++// x27, and a C function called from one keeps it.
++.section .text
++.align 4
++.global fastmem_enter
++.type fastmem_enter, %function
++fastmem_enter:
++  stp  x29, x30, [sp, #-32]!
++  mov  x29, sp
++  str  x27, [sp, #16]
++  mov  x27, x2
++  mov  x9, x0
++  mov  x0, x1
++  blr  x9
++  ldr  x27, [sp, #16]
++  ldp  x29, x30, [sp], #32
++  ret
++.size fastmem_enter, .-fastmem_enter
+diff --git a/yabause/src/sh2_dynarec_devmiyax/fastmem.c b/yabause/src/sh2_dynarec_devmiyax/fastmem.c
+new file mode 100644
+--- /dev/null
++++ b/yabause/src/sh2_dynarec_devmiyax/fastmem.c
+@@ -0,0 +1,106 @@
++#include "fastmem.h"
++#include <signal.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <ucontext.h>
++
++#define SPACE ((size_t)0x100000000ull + 0x10000)
++
++/* ldr x10, [x19, #getmembyte/word/long] and blr x10 (CALL_GETMEM_* in dynalib_arm64.s) */
++#define CALL_BYTE 0xF940366Au
++#define CALL_WORD 0xF9403A6Au
++#define CALL_LONG 0xF9403E6Au
++#define BLR_X10   0xD63F0140u
++/* the same with the address space in x27; the memory holds 16-bit words in the order of the host */
++#define EOR_1     0x52000000u   /* eor  w0, w0, #1 */
++#define LDRB      0x38604B60u   /* ldrb w0, [x27, w0, uxtw] */
++#define LDRH      0x78604B60u   /* ldrh w0, [x27, w0, uxtw] */
++#define LDR       0xB8604B60u   /* ldr  w0, [x27, w0, uxtw] */
++#define ROR_16    0x13804000u   /* ror  w0, w0, #16 */
++#define NOP       0xD503201Fu
++
++uintptr_t fastmem_base = 0;
++static uint8_t *space;
++static uintptr_t code_begin, code_end;
++static struct sigaction before;
++
++static void put(uint32_t *at, uint32_t a, uint32_t b)
++{
++  at[0] = a;
++  at[1] = b;
++  __builtin___clear_cache((char *)at, (char *)(at + 2));
++}
++
++static void on_fault(int sig, siginfo_t *info, void *context)
++{
++  ucontext_t *uc = (ucontext_t *)context;
++  uintptr_t pc = uc->uc_mcontext.pc, addr = (uintptr_t)info->si_addr;
++
++  if (pc >= code_begin && pc < code_end && addr >= (uintptr_t)space && addr < (uintptr_t)space + SPACE) {
++    uint32_t *at = (uint32_t *)pc;
++    if (at[0] == LDR && at[1] == ROR_16) { put(at, CALL_LONG, BLR_X10); return; }
++    if (at[0] == LDRH && at[1] == NOP) { put(at, CALL_WORD, BLR_X10); return; }
++    if (at[0] == LDRB && at[-1] == EOR_1) {
++      put(at - 1, CALL_BYTE, BLR_X10);
++      uc->uc_mcontext.regs[0] ^= 1;
++      uc->uc_mcontext.pc = pc - 4;
++      return;
++    }
++  }
++  /* not ours: as it was before, and the fault comes again */
++  sigaction(sig, &before, NULL);
++}
++
++static void reserve(void)
++{
++  const char *env = getenv("LUME_FASTMEM");
++  struct sigaction sa;
++  void *p;
++
++  if (space || (env && env[0] == '0')) return;
++  p = mmap(NULL, SPACE, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
++  if (p == MAP_FAILED) return;
++  memset(&sa, 0, sizeof sa);
++  sa.sa_sigaction = on_fault;
++  sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
++  sigemptyset(&sa.sa_mask);
++  if (sigaction(SIGSEGV, &sa, &before)) { munmap(p, SPACE); return; }
++  space = (uint8_t *)p;
++  fastmem_base = (uintptr_t)p;
++}
++
++uint8_t *FastmemWram(uint32_t address, uint32_t size)
++{
++  void *p;
++
++  reserve();
++  if (!space) return (uint8_t *)calloc(size, 1);
++  p = mmap(space + address, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
++  return p == MAP_FAILED ? NULL : (uint8_t *)p;
++}
++
++void FastmemWramFree(uint8_t *mem)
++{
++  if (!space || mem < space || mem >= space + SPACE) free(mem);
++  else mmap(mem, 0x100000, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
++}
++
++void FastmemCode(void *code, uint32_t size)
++{
++  code_begin = (uintptr_t)code;
++  code_end = code_begin + size;
++}
++
++void FastmemPatch(uint32_t *begin, uint32_t *end)
++{
++  uint32_t *p;
++
++  if (!fastmem_base) return;
++  for (p = begin; p + 1 < end; p++) {
++    if (p[1] != BLR_X10) continue;
++    if (p[0] == CALL_LONG) { p[0] = LDR; p[1] = ROR_16; }
++    else if (p[0] == CALL_WORD) { p[0] = LDRH; p[1] = NOP; }
++    else if (p[0] == CALL_BYTE) { p[0] = EOR_1; p[1] = LDRB; }
++  }
++}
+diff --git a/yabause/src/sh2_dynarec_devmiyax/fastmem.h b/yabause/src/sh2_dynarec_devmiyax/fastmem.h
+new file mode 100644
+--- /dev/null
++++ b/yabause/src/sh2_dynarec_devmiyax/fastmem.h
+@@ -0,0 +1,22 @@
++#ifndef LUME_FASTMEM_H
++#define LUME_FASTMEM_H
++/* Work RAM reads of the SH-2 recompiler without a call (aarch64).
++ *
++ * 4 GB of addresses are reserved, one for each SH-2 address, and only the work RAM is really there, at its own
++ * place. A translated read is then one load from base + address, of the same size as the call it replaces. A read
++ * of anything else faults: the handler puts the call back in that place, for good, and the read is done again.
++ * LUME_FASTMEM=0 in the environment turns it off. */
++#include <stdint.h>
++#ifdef __cplusplus
++extern "C" {
++#endif
++extern uintptr_t fastmem_base;                                   /* 0: off */
++uint8_t *FastmemWram(uint32_t address, uint32_t size);           /* NULL: no memory */
++void FastmemWramFree(uint8_t *mem);
++void FastmemCode(void *code, uint32_t size);                     /* where the blocks live */
++void FastmemPatch(uint32_t *begin, uint32_t *end);               /* before the cache flush */
++void fastmem_enter(void *code, void *sh2, uintptr_t base);
++#ifdef __cplusplus
++}
++#endif
++#endif
+diff --git a/yabause/src/yabause.c b/yabause/src/yabause.c
+--- a/yabause/src/yabause.c
++++ b/yabause/src/yabause.c
+@@ -49,6 +49,7 @@
+ #endif
+ #include <string.h>
+ #include <stdlib.h>
++#include "sh2_dynarec_devmiyax/fastmem.h"
+ #include "yabause.h"
+ #include "cheat.h"
+ #include "cs0.h"
+@@ -248,10 +249,10 @@
+    if ((BiosRom = T2MemoryInit(0x80000)) == NULL)
+       return -1;
+ 
+-   if ((HighWram = T2MemoryInit(0x100000)) == NULL)
++   if ((HighWram = FastmemWram(0x06000000, 0x100000)) == NULL)
+       return -1;
+ 
+-   if ((LowWram = T2MemoryInit(0x100000)) == NULL)
++   if ((LowWram = FastmemWram(0x00200000, 0x100000)) == NULL)
+       return -1;
+ 
+    yabsys.extend_backup = init->extend_backup;
+@@ -528,11 +529,11 @@
+    BiosRom = NULL;
+ 
+    if (HighWram)
+-      T2MemoryDeInit(HighWram);
++      FastmemWramFree(HighWram);
+    HighWram = NULL;
+ 
+    if (LowWram)
+-      T2MemoryDeInit(LowWram);
++      FastmemWramFree(LowWram);
+    LowWram = NULL;
+ 
+    if (BupRam)

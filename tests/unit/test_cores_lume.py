@@ -267,7 +267,15 @@ def test_lume_patches_go_to_the_lume_builds_only():
                                       "0005-superfx-threaded-interpreter.patch",
                                       "0006-gfx-whole-groups-of-four-pixels-of-a-tile.patch",
                                       "0007-gfx-lines-of-the-screen-four-pixels-at-a-time.patch",
-                                      "0008-apu-no-work-for-silent-voices.patch"]
+                                      "0008-apu-no-work-for-silent-voices.patch",
+                                      # emulator-code-tuning 6.1
+                                      "0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch",
+                                      # emulator-code-tuning 6.7
+                                      "0010-libretro-the-hdma-in-progress-in-the-save-state.patch",
+                                      # emulator-code-tuning 6.4
+                                      "0011-superfx-the-chip-at-the-pace-of-the-console.patch",
+                                      # emulator-code-tuning 6.8
+                                      "0012-libretro-what-the-chips-keep-in-the-save-state.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
     assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-snes9x2005-plus").read_text()
 
@@ -316,6 +324,86 @@ def test_snes9x2005_speed_patches_text():
     owned = {n: {ln[6:] for ln in t.splitlines() if ln.startswith("+++ b/")} for n, t in text.items() if n > "0002"}
     assert owned["0006"] == {"source/tile.c", "source/tile_four.h"}
     assert owned["0007"] == {"source/gfx.c", "source/gfx_four.h"}
+
+
+def test_snes9x2005_timing_patch_text():
+    # emulator-code-tuning 6.1: the black bars a game draws in the horizontal blank do not blink
+    text = (cl.LUME_PATCH_DIR / "libretro-snes9x2005-plus" /
+            "0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch").read_text()
+    added = [ln[1:] for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    removed = [ln[1:] for ln in text.splitlines() if ln.startswith("-") and not ln.startswith("---")]
+    # the blank starts at dot 274 in both places that set it (the start of the core and of a game)
+    assert "#define SNES_HBLANK_START_DOT   274" in added
+    assert len([ln for ln in added if "Settings.HBlankStart = (SNES_HBLANK_START_DOT *" in ln]) == 2
+    assert len([ln for ln in removed if "Settings.HBlankStart = (256 *" in ln]) == 2
+    # the reads of the HDMA table are charged once: the counter goes back after each of the two reads
+    assert len([ln for ln in added if ln.split() == ["CPU.Cycles", "=", "cycles;"]]) == 2
+    # the next indirect address belongs to the last line of the entry, on both ways out of a line
+    assert len([ln for ln in added if ln.strip() == "lume_hdma_line_done(p);"]) == 2
+    assert len([ln for ln in removed if ln.strip() == "p->LineCount--;"]) == 2
+    assert "   CPU.IRQCycleCount = 2;" in added
+    # general, for every game: no name and no ROM id in the code
+    assert not [ln for ln in added if "match_na" in ln or "match_id" in ln or "ROMName" in ln]
+    head = text.split("\n---\n")[0]
+    assert "Measured" in head and "After an upgrade:" in head
+
+
+def test_snes9x2005_hdma_state_patch_text():
+    # emulator-code-tuning 6.7: a loaded game goes on as the one that kept running
+    text = (cl.LUME_PATCH_DIR / "libretro-snes9x2005-plus" /
+            "0010-libretro-the-hdma-in-progress-in-the-save-state.patch").read_text()
+    added = [ln[1:] for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    removed = [ln for ln in text.splitlines() if ln.startswith("-") and not ln.startswith("---")]
+    assert not removed
+    assert '#define LUME_HDMA_MAGIC     "LUMEHDMA"' in added
+    # in a block that was always zero: the size of the state is the same on every build
+    assert '_Static_assert(sizeof(lume_w_hdma) == 28, "lume_w_hdma layout");' in added
+    assert "   lume_save_hdma(w->Map);" in added
+    assert "   lume_load_hdma(lume_layout ? lume_sa1.Map : NULL);" in added
+    # a state made before the patch still has the channels of the game
+    assert "      IPPU.HDMA = CPU.V_Counter <= PPU.ScreenHeight ? Memory.FillRAM [0x420c] : 0;" in added
+    head = text.split("\n---\n")[0]
+    assert "Measured" in head and "After an upgrade:" in head
+
+
+def test_snes9x2005_superfx_pace_patch_text():
+    # emulator-code-tuning 6.4: the Super FX has the time of the console, the same for every game
+    text = (cl.LUME_PATCH_DIR / "libretro-snes9x2005-plus" /
+            "0011-superfx-the-chip-at-the-pace-of-the-console.patch").read_text()
+    added = [ln[1:] for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    removed = [ln[1:] for ln in text.splitlines() if ln.startswith("-") and not ln.startswith("---")]
+    assert "#define SUPERFX_SPEED 110" in added
+    assert "         FxEmulate(SNES_CYCLES_PER_SCANLINE * SUPERFX_SPEED / 100);" in added
+    # no run without a limit is left, and no speed by the name of a game
+    assert "            FxEmulate(~0);" in removed
+    assert not [ln for ln in added if "~0u)" in ln and "FxEmulate" in ln]
+    assert not [ln for ln in added if "match_na" in ln or "match_id" in ln or "WinterGold" in ln]
+    # the state in the middle of a routine: a mark of its own, in a block that was always zero
+    assert '#define LUME_GSU_MAGIC     "LUMEGSU1"' in added
+    assert "      if (lume_marked && Settings.SuperFX)" in added
+    head = text.split("\n---\n")[0]
+    assert "Measured" in head and "After an upgrade:" in head
+
+
+def test_snes9x2005_chips_state_patch_text():
+    # emulator-code-tuning 6.8: the save state carries what each chip of the cartridge keeps
+    text = (cl.LUME_PATCH_DIR / "libretro-snes9x2005-plus" /
+            "0012-libretro-what-the-chips-keep-in-the-save-state.patch").read_text()
+    added = [ln[1:] for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    removed = [ln for ln in text.split("\n---\n", 1)[1].splitlines() if ln.startswith("-") and not ln.startswith("---")]
+    assert not removed
+    # a mark for each chip: an older state, or one of another chip, leaves it alone
+    for chip in ("LUMEDSP1", "LUMEOBC1", "LUMEST10", "LUMESA1W"):
+        assert [ln for ln in added if ln.startswith("#define") and f'"{chip}"' in ln], chip
+    # the chips are after the 36 bytes of the Super FX and the 28 of the HDMA, and do not meet
+    assert "#define LUME_DSP_AT 128" in added
+    assert "#define LUME_CHIP_AT        2048" in added
+    # the banks of the SA1 are in the map before any program address is made from it
+    assert text.index("+      lume_sa1_rom_map();") < text.index("    S9xFixSA1AfterSnapshotLoad();")
+    # chosen by the chip, never by the name of a game
+    assert not [ln for ln in added if "match_na" in ln or "match_id" in ln or "ROMName" in ln]
+    head = text.split("\n---\n")[0]
+    assert "Measured" in head and "After an upgrade:" in head
 
 
 def test_patch_marker_is_checked_in_the_patched_builds():

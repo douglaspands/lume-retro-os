@@ -2609,7 +2609,10 @@ impl<S: SystemAdapter> App<S> {
             return None;
         };
         let id = self.lib.systems[g.sys].id.clone();
-        let req = launch::game(&self.dirs, &self.catalog, &runner, &id, self.lib.path(g), &eff, slot);
+        let mut req = launch::game(&self.dirs, &self.catalog, &runner, &id, self.lib.path(g), &eff, slot);
+        if !self.settings.advanced_mode {
+            req.hide_retroarch_menu();
+        }
         match req.write(&self.runtime, false) {
             Ok(()) => {
                 self.exit = Some(Exit::Launch);
@@ -2638,6 +2641,9 @@ impl<S: SystemAdapter> App<S> {
         let id = self.lib.systems[g.sys].id.clone();
         let mut req = launch::game(&self.dirs, &self.catalog, &runner, &id, self.lib.path(g), &eff, None);
         req.link = Some(link);
+        if !self.settings.advanced_mode {
+            req.hide_retroarch_menu();
+        }
         match req.write(&self.runtime, false) {
             Ok(()) => {
                 self.link_sheet = None;
@@ -2666,7 +2672,10 @@ impl<S: SystemAdapter> App<S> {
         let smooth = self.catalog.system(system).map_or_else(Default::default, |s| {
             Options::resolve_layers(s, &self.arch, &self.options.system(&s.id), &Layer::default()).smooth
         });
-        let req = launch::no_game(&self.dirs, &self.catalog, &runner, system, core, smooth, link);
+        let mut req = launch::no_game(&self.dirs, &self.catalog, &runner, system, core, smooth, link);
+        if !self.settings.advanced_mode {
+            req.hide_retroarch_menu();
+        }
         match req.write(&self.runtime, false) {
             Ok(()) => {
                 self.link_sheet = None;

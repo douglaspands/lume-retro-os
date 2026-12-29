@@ -1,0 +1,180 @@
+Lume: decode the program of the sound DSP once (saturn-emulator).
+
+The effects processor of the SCSP runs a program of up to 128 steps for every sample, 44100 times a
+second, and each step took its fields apart again. The program changes a few times in a game, so it
+is decoded when it changes, and a step leaves out what nothing reads: the shifter's output when it is
+not stored, the multiplication and the sum when the next step does not use them, the address when
+there is no access to the sound RAM. The result is the same bit by bit, compared with the code before
+over 30000 random programs: registers, memories, outputs and sound RAM.
+
+diff --git a/yabause/src/scspdsp.c b/yabause/src/scspdsp.c
+--- a/yabause/src/scspdsp.c
++++ b/yabause/src/scspdsp.c
+@@ -313,7 +313,143 @@
+ volatile u32 g_dsp_prog_gen = 1;
+ static u32 s_np_gen = 0;
+ static int s_np_n = -1, s_np_cnt = 0;
+-static u8 s_np_idx[128];
++
++/* The program changes a few times in a game and runs 44100 times a second, so its fields are taken
++   apart once, when it changes. What a step leaves for the next one is known then too:
++   - the shifter's output is only made when the step stores it somewhere;
++   - the multiplication and the sum are left out when the next step does not read them;
++   - the address of the sound RAM is only made when there is an access.
++   dsp_step does the same work, one step at a time, for the debugger. */
++enum {
++  DOP_TWT = 1 << 0, DOP_EWT = 1 << 1, DOP_FRCL = 1 << 2, DOP_ADRL = 1 << 3, DOP_SH3 = 1 << 4, DOP_SAT = 1 << 5,
++  DOP_XSEL = 1 << 6, DOP_BSEL = 1 << 7, DOP_ZERO = 1 << 8, DOP_NEGB = 1 << 9, DOP_YRL = 1 << 10, DOP_IWT = 1 << 11,
++  DOP_MRD = 1 << 12, DOP_MWT = 1 << 13, DOP_NOFL = 1 << 14, DOP_TABLE = 1 << 15, DOP_ADREB = 1 << 16,
++  DOP_SHIFTER = 1 << 17, DOP_SUM = 1 << 18
++};
++enum { DIN_MEMS, DIN_MIXS, DIN_EXTS, DIN_KEEP };
++struct dsp_op {
++  u32 flags;
++  u8 tra, twa, in, in_reg, ysel, coef, sh, ewa, iwa, masa, nxadr;
++};
++static struct dsp_op s_ops[128];
++
++static void dsp_decode(struct dsp_op* op, u64 instr)
++{
++  union ScspDspInstruction inst;
++  u32 f = 0;
++  inst.all = instr;
++  op->tra = inst.part.tra; op->twa = inst.part.twa;
++  op->ysel = inst.part.ysel; op->coef = inst.part.coef;
++  op->ewa = inst.part.ewa; op->iwa = inst.part.iwa;
++  op->masa = inst.part.masa; op->nxadr = inst.part.nxadr;
++  op->sh = inst.part.shift0 ^ inst.part.shift1;
++  if (!(inst.part.ira & 0x20))      { op->in = DIN_MEMS; op->in_reg = inst.part.ira & 0x1F; }
++  else if (!(inst.part.ira & 0x10)) { op->in = DIN_MIXS; op->in_reg = inst.part.ira & 0xF; }
++  else if (!(inst.part.ira & 0xE))  { op->in = DIN_EXTS; op->in_reg = inst.part.ira & 0x1; }
++  else                              { op->in = DIN_KEEP; op->in_reg = 0; }
++  if (inst.part.twt) f |= DOP_TWT;
++  if (inst.part.ewt) f |= DOP_EWT;
++  if (inst.part.frcl) f |= DOP_FRCL;
++  if (inst.part.adrl) f |= DOP_ADRL;
++  if (inst.part.shift0 & inst.part.shift1) f |= DOP_SH3;
++  if (!inst.part.shift1) f |= DOP_SAT;
++  if (inst.part.xsel) f |= DOP_XSEL;
++  if (inst.part.bsel) f |= DOP_BSEL;
++  if (inst.part.zero) f |= DOP_ZERO;
++  if (inst.part.negb) f |= DOP_NEGB;
++  if (inst.part.yrl) f |= DOP_YRL;
++  if (inst.part.iwt) f |= DOP_IWT;
++  if (inst.part.mrd) f |= DOP_MRD;
++  if (inst.part.mwt) f |= DOP_MWT;
++  if (inst.part.nofl) f |= DOP_NOFL;
++  if (inst.part.table) f |= DOP_TABLE;
++  if (inst.part.adreb) f |= DOP_ADREB;
++  if ((f & (DOP_TWT | DOP_EWT | DOP_FRCL | DOP_MWT)) || ((f & DOP_ADRL) && (f & DOP_SH3))) f |= DOP_SHIFTER;
++  op->flags = f;
++}
++
++static inline __attribute__((always_inline)) void dsp_run_op(ScspDsp* dsp, struct dsp_reg* r, const struct dsp_op* op,
++                                                             u16* ram16, u32 mdec_ct, u32 ring_mask, u32 rbp12)
++{
++  const u32 f = op->flags;
++  const u32 shift_in = r->shift_reg;
++  s32 out = 0;
++
++  switch (op->in) {
++    case DIN_MEMS: r->inputs = dsp->mems[op->in_reg]; break;
++    case DIN_MIXS: r->inputs = dsp->mixs[op->in_reg] << 4; break;
++    case DIN_EXTS: r->inputs = dsp->exts[op->in_reg] << 8; break;
++    default: break;
++  }
++
++  if (f & DOP_SUM) {   /* reads TEMP, Y and FRC as they were before this step */
++    s32 temp = 0, x;
++    u32 b = 0;
++    u16 y;
++    if (!(f & DOP_XSEL) || !(f & (DOP_ZERO | DOP_BSEL)))
++      temp = sign_x_to_s32(24, dsp->temp[(op->tra + mdec_ct) & 0x7F]);
++    x = (f & DOP_XSEL) ? sign_x_to_s32(24, r->inputs) : temp;
++    switch (op->ysel) {
++      case 0:  y = r->frc_reg; break;
++      case 1:  y = dsp->coef[op->coef]; break;
++      case 2:  y = (u16)((r->y_reg >> 11) & 0x1FFF); break;
++      default: y = (u16)((r->y_reg >> 4) & 0x0FFF); break;
++    }
++    if (!(f & DOP_ZERO)) {
++      b = (f & DOP_BSEL) ? shift_in : (u32)temp;
++      if (f & DOP_NEGB) b = -b;
++    }
++    r->product = ((s64)sign_x_to_s32(13, y) * x) >> 12;
++    r->shift_reg = (r->product + b) & 0x3FFFFFF;
++  }
++
++  if (f & DOP_YRL)
++    r->y_reg = r->inputs & 0xFFFFFF;
++
++  if (f & DOP_SHIFTER) {
++    out = (u32)sign_x_to_s32(26, shift_in) << op->sh;
++    if (f & DOP_SAT) {
++      if (out > 0x7FFFFF) out = 0x7FFFFF;
++      else if (out < -0x800000) out = 0x800000;
++    }
++    out &= 0xFFFFFF;
++    if (f & DOP_EWT) dsp->efreg[op->ewa] = (out >> 8);
++    if (f & DOP_TWT) dsp->temp[(op->twa + mdec_ct) & 0x7F] = out;
++    if (f & DOP_FRCL) r->frc_reg = (f & DOP_SH3) ? (out & 0xFFF) : (out >> 11);
++  }
++
++  if (f & DOP_IWT)
++    dsp->mems[op->iwa] = r->read_value;
++
++  if (r->read_pending) {
++    u16 v = ram16[r->io_addr];
++    r->read_value = (r->read_pending == 2) ? (v << 8) : float_to_int(v);
++    r->read_pending = 0;
++  }
++  else if (r->write_pending) {
++    if (!(r->io_addr & 0x40000))
++      ram16[r->io_addr] = r->write_value;
++    r->write_pending = 0;
++  }
++
++  if ((f & (DOP_MRD | DOP_MWT)) || r->write_pending) {   /* a step with both leaves the write for the address after it */
++    u16 addr = dsp->madrs[op->masa] + op->nxadr;
++    if (f & DOP_ADREB) addr += sign_x_to_s32(12, r->adrs_reg);
++    if (!(f & DOP_TABLE)) {
++      addr += mdec_ct;
++      addr &= ring_mask;
++    }
++    r->io_addr = (addr + rbp12) & 0x3FFFF;
++    if (f & DOP_MRD)
++      r->read_pending = (f & DOP_NOFL) ? 2 : 1;
++    if (f & DOP_MWT) {
++      r->write_pending = 1;
++      r->write_value = (f & DOP_NOFL) ? (u32)(out >> 8) : int_to_float(out);
++    }
++  }
++  if (f & DOP_ADRL)
++    r->adrs_reg = (f & DOP_SH3) ? (u16)(out >> 12) : (u16)((sign_x_to_s32(24, r->inputs) >> 16) & 0xFFF);
++}
+ 
+ /* Runs all n steps of one sample in a single loop (no call per step). */
+ void ScspDspRunSample(ScspDsp* dsp, int n, u8 * sound_ram)
+@@ -329,14 +465,20 @@
+     int c = 0;
+     for (i = 0; i < n; i++)
+       if (!(i > 1 && dsp->mpro[i] == 0 && dsp->mpro[i - 1] == 0 && dsp->mpro[i - 2] == 0))
+-        s_np_idx[c++] = (u8)i;
++        dsp_decode(&s_ops[c++], dsp->mpro[i]);
++    /* backwards: is the sum of each step read by the next one? The last one goes to the next sample */
++    for (i = c - 1; i >= 0; i--) {
++      const u32 next = (i == c - 1) ? DOP_SHIFTER : s_ops[i + 1].flags;
++      if ((next & DOP_SHIFTER) || ((next & DOP_SUM) && (next & DOP_BSEL) && !(next & DOP_ZERO)))
++        s_ops[i].flags |= DOP_SUM;
++    }
+     s_np_cnt = c; s_np_n = n; s_np_gen = gen;
+   }
+   {
+     struct dsp_reg r;   /* load once, store once */
+     dsp_reg_load(&r, dsp);
+     for (k = 0; k < s_np_cnt; k++)
+-      dsp_step(dsp, &r, dsp->mpro[s_np_idx[k]], ram16, mdec_ct, ring_mask, rbp12);
++      dsp_run_op(dsp, &r, &s_ops[k], ram16, mdec_ct, ring_mask, rbp12);
+     dsp_reg_sichern(dsp, &r);
+   }
+ }

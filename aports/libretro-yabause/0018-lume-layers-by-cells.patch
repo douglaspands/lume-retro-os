@@ -1,0 +1,382 @@
+Lume: the VDP2's layers drawn by cells (saturn-emulator 5.2).
+
+A scroll layer worked out for every point the plane, the page, the cell, the window and the color.
+A line with no zoom and no mosaic now does it once for the 8 points of a cell, a cell with no point
+to show is passed over at once, the color RAM is made into colors once for a picture, and no window
+is looked at when there is none. Joining the layers looks only at the ones the picture has, and
+takes the two highest points in one pass. The result is the same dot by dot.
+
+diff --git a/yabause/src/titan/titan.c b/yabause/src/titan/titan.c
+--- a/yabause/src/titan/titan.c
++++ b/yabause/src/titan/titan.c
+@@ -28,15 +28,6 @@
+ typedef int FASTCALL (*TitanTransFunc)(u32 pixel);
+ extern int vdp2_interlace;
+ 
+-struct PixelData
+-{
+-   u32 pixel;
+-   u8 priority;
+-   u8 linescreen;
+-   u8 shadow_type;
+-   u8 shadow_enabled;
+-};
+-
+ static struct TitanContext {
+    int inited;
+    struct PixelData * vdp2framebuffer[6];
+@@ -117,7 +108,7 @@
+    {
+       for (layer = TITAN_RBG0; layer >= 0; layer--)
+       {
+-         if (tt_context.layer_priority[layer] > 0 && tt_context.layer_priority[layer] == i)
++         if (tt_context.layer_used[layer] && tt_context.layer_priority[layer] > 0 && tt_context.layer_priority[layer] == i)
+             sorted_layers[num_layers++] = layer;
+       }
+    }
+@@ -247,35 +238,54 @@
+    return pixel & 0x80000000;
+ }
+ 
+-static u32 TitanDigPixel(int pos, int y)
++/* The layers the picture has, in the order that decides between equal priorities. */
++static int TitanUsedLayers(const struct PixelData **layers)
+ {
+-   struct PixelData pixel_stack[2] = { 0 };
++   int layer, n = 0;
+ 
+-   int pixel_stack_pos = 0;
++   for (layer = TITAN_SPRITE; layer >= 0; layer--)
++      if (tt_context.layer_used[layer])
++         layers[n++] = tt_context.vdp2framebuffer[layer];
++   return n;
++}
+ 
+-   int priority;
++static INLINE u32 TitanDigPixel(const struct PixelData **layers, int num_layers, int pos, int y)
++{
++   struct PixelData pixel_stack[2];
++   const struct PixelData *top = NULL, *second = NULL;
++   int top_priority = 0, second_priority = 0, i;
+ 
+-   //sort the pixels from highest to lowest priority
+-   for (priority = 7; priority > 0; priority--)
++   // the two points of the highest priorities; 0 is transparent
++   for (i = 0; i < num_layers; i++)
+    {
+-      int which_layer;
++      const struct PixelData *p = layers[i] + pos;
+ 
+-      for (which_layer = TITAN_SPRITE; which_layer >= 0; which_layer--)
++      if (p->priority > top_priority)
+       {
+-         if (tt_context.vdp2framebuffer[which_layer][pos].priority == priority)
+-         {
+-            pixel_stack[pixel_stack_pos] = tt_context.vdp2framebuffer[which_layer][pos];
+-            pixel_stack_pos++;
+-
+-            if (pixel_stack_pos == 2)
+-               goto finished;//backscreen is unnecessary in this case
+-         }
++         second = top;
++         second_priority = top_priority;
++         top = p;
++         top_priority = p->priority;
++      }
++      else if (p->priority > second_priority)
++      {
++         second = p;
++         second_priority = p->priority;
+       }
+    }
+ 
+-   pixel_stack[pixel_stack_pos].pixel = tt_context.backscreen[y];
++   if (top && !top->linescreen && !top->shadow_type && !tt_context.trans(top->pixel))
++      return top->pixel;
+ 
+-finished:
++   memset(pixel_stack, 0, sizeof(pixel_stack));
++   if (top)
++      pixel_stack[0] = *top;
++   else
++      pixel_stack[0].pixel = tt_context.backscreen[y];
++   if (second)
++      pixel_stack[1] = *second;
++   else if (top)
++      pixel_stack[1].pixel = tt_context.backscreen[y];
+ 
+    if (pixel_stack[0].linescreen)
+    {
+@@ -366,6 +376,11 @@
+ }
+ 
+ /* Clears a layer; the next pixels go to it if `use` is not 0. */
++struct PixelData * TitanLayerLine(int layer, int y)
++{
++   return tt_context.vdp2framebuffer[layer] + y * tt_context.vdp2width;
++}
++
+ void TitanEraseLayer(int layer, int use)
+ {
+    int height = tt_context.vdp2height;
+@@ -476,6 +491,8 @@
+    int x, y, layer_y;
+    u32 dot;
+    int line_increment, interlace_line;
++   const struct PixelData *layers[6];
++   const int num_layers = TitanUsedLayers(layers);
+ 
+    if (!tt_context.inited || (!tt_context.trans))
+    {
+@@ -495,7 +512,7 @@
+ 
+          dispbuffer[i] = 0;
+ 
+-         dot = TitanDigPixel(layer_pos, y);
++         dot = TitanDigPixel(layers, num_layers, layer_pos, y);
+ 
+          if (dot)
+          {
+diff --git a/yabause/src/titan/titan.h b/yabause/src/titan/titan.h
+--- a/yabause/src/titan/titan.h
++++ b/yabause/src/titan/titan.h
+@@ -38,7 +38,18 @@
+ #define TITAN_NORMAL_SHADOW 1
+ #define TITAN_MSB_SHADOW 2
+ 
++struct PixelData
++{
++   u32 pixel;
++   u8 priority;
++   u8 linescreen;
++   u8 shadow_type;
++   u8 shadow_enabled;
++};
++
+ int TitanInit();
++/* The points of a line of a layer */
++struct PixelData * TitanLayerLine(int layer, int y);
+ int TitanDeInit();
+ void TitanEraseLayer(int layer, int use);
+ 
+diff --git a/yabause/src/vidsoft.c b/yabause/src/vidsoft.c
+--- a/yabause/src/vidsoft.c
++++ b/yabause/src/vidsoft.c
+@@ -222,6 +222,8 @@
+    int draw[6];
+    int odd;                // the field of an interlaced picture
+    int alone;              // the field before has no picture: its lines are of another time
++   u32 palette[2048];      // the color RAM as colors, by index
++   u32 palette_mask;
+ } frame;
+ 
+ static u32 fields, picture_field;
+@@ -572,9 +574,7 @@
+ 
+ static INLINE int TestBothWindow(int wctl, clipping_struct *clip, int x, int y)
+ {
+-    int w0 = TestWindow(wctl, 0x2, 0x1, &clip[0], x, y);
+-    int w1 = TestWindow(wctl, 0x8, 0x4, &clip[1], x, y);
+-    int spr = TestSpriteWindow(wctl, x,y);
++    int w0, w1, spr;
+ 
+     //all windows disabled
+     if ((wctl & 0x2a) == 0)
+@@ -585,6 +585,10 @@
+           return 1;
+     }
+ 
++    w0 = TestWindow(wctl, 0x2, 0x1, &clip[0], x, y);
++    w1 = TestWindow(wctl, 0x8, 0x4, &clip[1], x, y);
++    spr = TestSpriteWindow(wctl, x,y);
++
+     //if only window 0 is enabled
+     if ((w1 & 2) && (spr & 2)) return w0 & 1;
+     //if only window 1 is enabled
+@@ -891,6 +895,158 @@
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
++/* A line of a scroll layer with no zoom and no mosaic, by the 8 points of a cell: what does not change
++ * inside a cell is worked out once for it. */
++static void Vdp2DrawScrollLine(vdp2draw_struct *info, screeninfo_struct *sinfo, Vdp2 *regs, u8 *ram,
++                               clipping_struct *clip, clipping_struct *colorcalcwindow, int linescrollx, int Y, int line, int output_y)
++{
++   struct PixelData *out = TitanLayerLine(info->titan_which_layer, output_y);
++   const int calcwctl = regs->WCTLD >> 8;
++   const int windows = info->wctl & 0x2a, calcwindows = calcwctl & 0x2a;
++   const int offset = info->PostPixelFetchCalc == &DoColorOffset;
++   const int alphabydot = info->specialcolormode >= 2;
++   int i, n;
++
++   if (!TestBothWindow(info->wctl & ~0x2a, clip, 0, line) && !windows)
++      return;
++
++   for (i = 0; i < vdp2width; i += n)
++   {
++      struct PixelData point;
++      u32 dots[8];
++      u32 base, colorbase;
++      int x, y = Y, k, step = 1, alpha;
++
++      x = (info->x + i) & sinfo->xmask;
++      if (linescrollx)
++         x = (x + linescrollx) & 0x3FF;
++      n = 8 - (x & 7);
++      if (n > vdp2width - i)
++         n = vdp2width - i;
++      if (!info->isbitmap)
++      {
++         Vdp2MapCalcXY(info, &x, &y, sinfo, regs, ram, 0);
++         if (info->flipfunction & 1)
++            step = -1;
++      }
++      if (info->priority == 0 && info->specialprimode != 2)
++         continue;
++
++      // the 8 dots of the cell's line
++      k = x & 7;
++      base = y * info->cellw + (x & ~7);
++      switch (info->colornumber)
++      {
++         case 0:
++         {
++            const u8 *p = ram + ((info->charaddr + base / 2) & 0x7FFFF);
++            int j;
++
++            if (info->transparencyenable && !(p[0] | p[1] | p[2] | p[3]))
++               continue;
++            for (j = 0; j < 4; j++)
++            {
++               dots[j * 2] = p[j] >> 4;
++               dots[j * 2 + 1] = p[j];
++            }
++            break;
++         }
++         case 1:
++         {
++            const u8 *p = ram + ((info->charaddr + base) & 0x7FFFF);
++            int j;
++
++            for (j = 0; j < 8; j++)
++               dots[j] = p[j];
++            break;
++         }
++         case 2:
++         case 3:
++         {
++            u32 addr = (info->charaddr + base * 2) & 0x7FFFF;
++            int j;
++
++            for (j = 0; j < 8; j++)
++               dots[j] = T1ReadWord(ram, addr + j * 2);
++            break;
++         }
++         case 4:
++         {
++            u32 addr = (info->charaddr + base * 4) & 0x7FFFF;
++            int j;
++
++            for (j = 0; j < 8; j++)
++               dots[j] = T1ReadLong(ram, addr + j * 4);
++            break;
++         }
++         default:
++            continue;
++      }
++
++      point.priority = info->priority;
++      point.linescreen = info->linescreen;
++      point.shadow_type = info->titan_shadow_type;
++      point.shadow_enabled = info->titan_shadow_enabled;
++      alpha = GetAlpha(info, 0, 0);
++      if (!calcwindows && !TestBothWindow(calcwctl, colorcalcwindow, i, line))
++         alpha = 0x3F;
++      colorbase = info->coloroffset;
++      {
++         int j;
++
++         for (j = 0; j < n; j++, k += step)
++         {
++            const u32 dot = dots[k];
++            u32 color;
++            int a = alpha;
++
++            switch (info->colornumber)
++            {
++               case 0:
++                  if (!(dot & 0xF) && info->transparencyenable) continue;
++                  color = frame.palette[(colorbase + (info->paladdr | (dot & 0xF))) & frame.palette_mask];
++                  break;
++               case 1:
++                  if (!dot && info->transparencyenable) continue;
++                  color = frame.palette[(colorbase + (info->paladdr | dot)) & frame.palette_mask];
++                  break;
++               case 2:
++                  if (!dot && info->transparencyenable) continue;
++                  color = frame.palette[(colorbase + dot) & frame.palette_mask];
++                  break;
++               case 3:
++                  if (!(dot & 0x8000) && info->transparencyenable) continue;
++                  color = COLSAT2YAB16(0, dot);
++                  break;
++               default:
++                  if (!(dot & 0x80000000) && info->transparencyenable) continue;
++                  color = COLSAT2YAB32(0, dot);
++                  break;
++            }
++            if (windows && !TestBothWindow(info->wctl, clip, i + j, line))
++               continue;
++            if (info->specialprimode == 2)
++            {
++               int priority = info->priority & 0xE;
++
++               if ((info->specialfunction & 1) && PixelIsSpecialPriority(info->specialcode, dot))
++                  priority |= 1;
++               if (priority == 0)
++                  continue;
++               point.priority = priority;
++            }
++            if (calcwindows ? !TestBothWindow(calcwctl, colorcalcwindow, i + j, line) : 0)
++               a = 0x3F;
++            else if (alphabydot && (calcwindows || TestBothWindow(calcwctl, colorcalcwindow, i + j, line)))
++               a = GetAlpha(info, color, dot);
++            color = COLSAT2YAB32(a, color);
++            point.pixel = offset ? DoColorOffset(info, color) : color;
++            out[i + j] = point;
++         }
++      }
++   }
++}
++
+ static void FASTCALL Vdp2DrawScroll(vdp2draw_struct *info, Vdp2* lines, Vdp2* regs, u8* ram, u8* color_ram, struct CellScrollData * cell_data)
+ {
+    int i, j;
+@@ -1067,6 +1223,13 @@
+       if (!info->enable)
+          continue;
+ 
++      if (info->coordincx == 1.0f && info->mosaicxmask == 1 && !bad_cycle)
++      {
++         Vdp2DrawScrollLine(info, &sinfo, regs, ram, clip, colorcalcwindow, linescrollx, Y, j, output_y);
++         output_y++;
++         continue;
++      }
++
+       for (i = 0; i < vdp2width; i++)
+       {
+          u32 color, dot;
+@@ -4481,6 +4644,13 @@
+       frame.cell_data = cell_scroll_data;
+    }
+    frame.color_mode = Vdp2Internal.ColorMode;
++   {
++      int i;
++
++      frame.palette_mask = frame.color_mode == 2 ? 0x3FF : 0x7FF;
++      for (i = 0; i <= (int)frame.palette_mask; i++)
++         frame.palette[i] = Vdp2ColorRamGetColor(i, frame.color_ram);
++   }
+    frame.vdp1_regs = *Vdp1Regs;
+    frame.vdp1_front = vdp1frontframebuffer;
+    frame.odd = vdp2_is_odd_frame;

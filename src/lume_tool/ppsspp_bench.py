@@ -243,9 +243,18 @@ def _write_remote(host: str, path: str, text: str) -> None:
 
 
 def _close_app(host: str) -> None:
-    # SIGTERM: PPSSPP saves its settings and ends; wait for it before touching the file
-    run_capture(host, "killall PPSSPPSDL 2>/dev/null ; for i in $(seq 1 20) ; do "
-                      "pidof PPSSPPSDL >/dev/null || exit 0 ; sleep 0.5 ; done ; exit 0")
+    """Fn+Start, as the player does, and the wait until PPSSPP saved its settings and ended. Never a
+    kill: the exit screen and the launcher then fight for the display (GA36, 2026-12-28)."""
+    from lume_tool.dev import GAP_MS, HOLD_MS, cmd_keys
+
+    for _ in range(3):
+        if not run_capture(host, "pidof PPSSPPSDL; true").strip():
+            return
+        cmd_keys(host, "fn+start", HOLD_MS, GAP_MS)
+        run_capture(host, "for i in $(seq 1 20) ; do pidof PPSSPPSDL >/dev/null || exit 0 ; sleep 0.5 ; done ; exit 0")
+    if run_capture(host, "pidof PPSSPPSDL; true").strip():
+        raise DevError(f"PPSSPP did not close with Fn+Start; close it by hand, then put {BACKUP} back over {INI}")
+    time.sleep(3)      # the exit screen and the launcher
 
 
 def press_times(press_for: float, every: float) -> int:

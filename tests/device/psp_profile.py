@@ -212,6 +212,7 @@ def replay_command(tag: str) -> str:
 
 
 PERF_LOG = "/run/lume-psp-perf.log"     # written by a test build with the counters patch
+UNDERRUNS = "grep -c 'underrun occurred' /var/log/frontend.log; true"   # the sound card ran dry (alsa-lib)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -292,10 +293,12 @@ def main(argv: list[str] | None = None) -> int:
             events = [e for e in run_capture(host, f"ls {TRACE}/events/gpu_scheduler 2>/dev/null; true").split()
                       if e in ("drm_sched_job_run", "drm_sched_job_done", "drm_run_job", "drm_sched_process_job")]
             run_capture(host, f": > {PERF_LOG}; chmod 666 {PERF_LOG}; true")
+            late = int(run_capture(host, UNDERRUNS))
             a = pb.parse_sample(run_capture(host, pb.SAMPLE_COMMAND))
             time.sleep(args.window)
             b = pb.parse_sample(run_capture(host, pb.SAMPLE_COMMAND))
             r = pb.measure(a, b)
+            r["underruns"] = int(run_capture(host, UNDERRUNS)) - late
             r["threads"] = threads_between(a, b) if b.get("alive") else {}
             r["perf"] = run_capture(host, f"tail -n 40 {PERF_LOG} 2>/dev/null; true").splitlines()
             if events:
@@ -311,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.record and i == 0:
                 print("recorded bytes:", record(host, args.record).strip(), flush=True)
             results.append({"build": build, "result": r})
-            print(f"{build}: {r['fps']} fps, cpu {r['cpu_khz']}, gpu {r['gpu_hz']}, threads {r['threads']}, "
+            print(f"{build}: {r['fps']} fps, {r['underruns']} underruns, cpu {r['cpu_khz']}, gpu {r['gpu_hz']}, threads {r['threads']}, "
                   f"slots {r.get('slots')}", flush=True)
             if not args.free_clocks and (f"max={r['cpu_khz']} " not in CLOCKS[args.console]
                                          or not CLOCKS[args.console].endswith(f"={r['gpu_hz']}")):

@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 15:15:00 -0300
+Subject: [PATCH] libretro: the HDMA in progress in the save state
+
+A frame of the core ends when the picture is complete, and also when the game blanks the screen in the
+middle of it. The channels of HDMA that are on at that moment (IPPU.HDMA) were not in the save state, and
+S9xReset clears them on load: the rest of that picture had no HDMA and the time of the CPU was another, so
+the loaded game went another way than the one that kept running. It matters in a match between two
+consoles, where one loads the state of the other.
+
+The state now carries the channels, and for each one the bytes it took from the start of its block. They go
+in the block map of the SA1, always zero until now, with a mark of their own: the size does not change. A
+state without the mark loads with the channels the game has on ($420C) while the picture is drawn, which is
+exact except for a channel that was over or changed in that picture.
+
+Measured on the PC, loads that differ in picture or state within 40 frames, before and now: 69 and 0 of 318
+in six Super FX games; none before or now in fifteen other games. Two games with a DSP chip still differ
+(15 of 106, as before): the state does not carry that chip. In all 23 games, a game that never loads has
+the same picture and sound; 18 states each, made before the patch, all load.
+
+After an upgrade: save and load in the middle of a game that blanks part of the picture (most Super FX
+games) and compare the next frames and the next state with those of the game that did not load. Drop the
+patch if upstream saves IPPU.HDMA.
+---
+--- a/libretro.c
++++ b/libretro.c
+@@ -1137,6 +1137,70 @@
+ 
+ static lume_w_sa1 lume_sa1;
+ 
++/* Lume: the HDMA in progress. A frame may end in the middle of the picture (the game blanks the screen:
++   finishedFrame), and a load that starts with no channel on goes on another way. It goes in the block
++   map of the SA1, zero in a state of this layout; its first 64 bytes are kept for the Super FX */
++#define LUME_HDMA_AT        64
++#define LUME_HDMA_MAGIC     "LUMEHDMA"
++#define LUME_HDMA_MAGIC_LEN 8
++
++typedef struct
++{
++   char     Magic[LUME_HDMA_MAGIC_LEN];
++   uint8_t  Channels;          /* IPPU.HDMA */
++   uint8_t  Open;              /* the channels with a memory pointer... */
++   uint16_t Done[8];           /* ...and the bytes each one took from its start */
++   uint8_t  Unused[2];
++} lume_w_hdma;
++
++_Static_assert(sizeof(lume_w_hdma) == 28, "lume_w_hdma layout");
++
++extern uint8_t* HDMAMemPointers [8];
++extern uint8_t* HDMABasePointers [8];
++
++static void lume_save_hdma(lume_u64* map)
++{
++   lume_w_hdma w;
++   int d;
++   memset(&w, 0, sizeof(w));
++   memcpy(w.Magic, LUME_HDMA_MAGIC, LUME_HDMA_MAGIC_LEN);
++   w.Channels = IPPU.HDMA;
++   for (d = 0; d < 8; d++)
++   {
++      if (!(IPPU.HDMA & (1 << d)) || !HDMAMemPointers [d])
++         continue;
++      w.Open |= 1 << d;
++      w.Done [d] = (uint16_t) (HDMAMemPointers [d] - HDMABasePointers [d]);
++   }
++   memcpy((uint8_t*) map + LUME_HDMA_AT, &w, sizeof(w));
++}
++
++/* at the end of a load, with the memory map in place */
++static void lume_load_hdma(const lume_u64* map)
++{
++   lume_w_hdma w;
++   int d;
++   memset(&w, 0, sizeof(w));
++   if (map)
++      memcpy(&w, (const uint8_t*) map + LUME_HDMA_AT, sizeof(w));
++   memset(HDMAMemPointers, 0, sizeof(HDMAMemPointers));
++   memset(HDMABasePointers, 0, sizeof(HDMABasePointers));
++   if (memcmp(w.Magic, LUME_HDMA_MAGIC, LUME_HDMA_MAGIC_LEN))
++   {
++      /* an older state: the channels the game has on. One that was over reads the end of its table again */
++      IPPU.HDMA = CPU.V_Counter <= PPU.ScreenHeight ? Memory.FillRAM [0x420c] : 0;
++      return;
++   }
++   IPPU.HDMA = w.Channels;
++   for (d = 0; d < 8; d++)
++   {
++      if (!(w.Open & (1 << d)))
++         continue;
++      HDMAMemPointers [d] = S9xGetMemPointer((DMA [d].IndirectBank << 16) + DMA [d].IndirectAddress);
++      HDMABasePointers [d] = HDMAMemPointers [d] ? HDMAMemPointers [d] - w.Done [d] : NULL;
++   }
++}
++
+ /* only the fields retro_unserialize takes from the SA1 of the state: the others are made
+    again on load or kept from the process, and would only make two equal games differ */
+ static void lume_save_sa1(uint8_t* buffer)
+@@ -1153,6 +1217,7 @@
+    LUME_CP(*w, SA1, sum);
+    LUME_CP(*w, SA1, overflow);
+    LUME_CP(*w, SA1, Registers);
++   lume_save_hdma(w->Map);
+    memcpy(buffer, w, sizeof(*w));
+ }
+ 
+@@ -1366,6 +1431,7 @@
+       a loaded game would drift from the one that kept running (netplay) */
+    if (!lume_marked)
+       S9xReschedule();
++   lume_load_hdma(lume_layout ? lume_sa1.Map : NULL);
+    return true;
+ }
+ 

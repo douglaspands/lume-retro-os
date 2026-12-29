@@ -113,8 +113,11 @@ menu do sistema da `device-fixes` já mesclado.
 | 25.1 | — | — | PR | — | 3 | |
 | 25.2 | 25.1 | — | PR | — | 4 | |
 | 25.3 | 25.1 | CPU | PR | — | 4 | |
-| 25.4 | 25.2, 25.3 | GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
+| 25.5 | 25.3 | — | PR | — | 4 | |
+| 25.4 | 25.2, 25.3, 25.5 | GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
 | 26.1 | — | — | PR | — | 3 | |
+| 27.1 | — | CPU | PR | — | 4 | |
+| 27.2 | 27.1 | GA36, R36S | PR | — | 5 | |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.11, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
@@ -482,6 +485,7 @@ O usuário: "eu quero que construa bordas para todos os portateis emulados no co
 - [x] 25.1 (feita em 2026-12-28; medida na 25.2 e na 25.3) Desenhos próprios (`docs/lume-launcher/prototipo/borders/`), sem marca nem logotipo, feitos para os 640x480 da tela: Game Boy, Game Boy Color, GBA, Neo Geo Pocket e Color, WonderSwan (deitado e em pé), Tamagotchi e PSP (o Game Gear já enche a tela em 4:3). Verificação: a imagem do jogo tem o mesmo tamanho e lugar de hoje, e nenhum ponto preto sobra fora dela.
 - [x] 25.2 (feita em 2026-12-28: patch 0034 do RetroArch e campo `border` do catálogo; no PC, com GLES 2 a 640x480 e um core de teste, cada ponto fora do jogo é igual ao desenho, e o jogo fica no mesmo lugar com e sem a borda) As bordas nos sistemas do RetroArch, desenhadas só sobre as faixas. Com outra proporção escolhida pelo usuário, a borda não aparece. Verificação: testes do launcher e das medidas; captura no PC.
 - [x] 25.3 (feita em 2026-12-28: patch 0003 do PPSSPP, ligado pelo `ppsspp-run`; no PC, com GLES 2 a 640x480, as linhas 0 a 57 e 421 a 479 são iguais ao desenho em todos os pontos, o jogo fica nas mesmas linhas com e sem a borda, e sem o arquivo nada muda; o Vulkan do R36S fica para a 25.4) A borda no PSP, que roda fora do RetroArch. Verificação: captura no PC.
+- [x] 25.5 (pedido do usuário, 2026-12-28) A borda do PSP sem botões nem gatilhos: quase preta, só o nome entre duas linhas finas, em letra comum. O `ppsspp-run` usa antes a arte do cartão (`ROMS/system/lume/borders/psp.png`), se houver. Verificação: teste do `ppsspp-run`; a imagem no console fica para a 25.4.
 - [ ] 25.4 Prova nos dois consoles, com o usuário: cada portátil com a borda, velocidade igual com e sem ela, o menu do Fn, as fotos e o save state como antes. Verificação: anotada no `docs/BRINGUP-*.md`, sem nome de jogo.
 
 ## 26. A linha Shader sai das opções (pedido do usuário, 2026-12-28)
@@ -489,6 +493,22 @@ O usuário: "eu quero que construa bordas para todos os portateis emulados no co
 O usuário: "remova a opção de escolher shader nas configurações do console e do jogo, como não tem nenhum, vamos deixar para uma change só dele". A change futura é a P-68.
 
 - [x] 26.1 Sem a linha Shader nas opções do console e do jogo, no `lume-ui`, no protótipo, nos textos e no manual. Verificação: testes de tela das duas folhas.
+
+## 27. Tela parada depois de um jogo (relato do usuário, 2026-12-28)
+
+O GA36 ficou com a tela parada depois de um jogo e o usuário precisou reiniciar; o sistema estava vivo. Pelos logs, sem reproduzir: a tela de saída (`lume-menu`) e o `lume-ui` abrem o cartão DRM ao mesmo tempo, o `lume-ui` não recebe o papel de mestre e os quadros dele não chegam ao painel. O R36S tem os mesmos sinais em dois boots. A correção fica no nosso código, nunca no SDL.
+
+- [ ] 27.1 Teste no PC que reproduz a disputa e falha antes da correção; depois o `lume-ui` só segue como mestre do vídeo, com nova tentativa no lugar do pânico. Sem piora no tempo de boot nem no de abrir e fechar jogo. Verificação: o teste passa, e os das telas de abrir e fechar também.
+- [ ] 27.2 Prova nos dois consoles: fechar pelo atalho, matar o jogo e deixar o jogo cair, 20 vezes cada. Verificação: o launcher sempre volta à tela e nenhum "given up" no log.
+
+## 28. O menu do RetroArch escondido durante o jogo (pedido do usuário, 2026-12-28)
+
+O usuário não quer que se use o RetroArch pelo menu dele. Ele aprovou o visual do `rgui` com as cores do Lume e esconder o menu fora do Menu completo.
+
+- [x] 28.1 O launcher não entrega o `app_menu` do RetroArch sem o Menu completo: somem o item do menu do Lume, a dica e o Fn+B. Uma lista de discos (`.m3u`) o mantém. Textos nas três línguas, guias e wiki. Verificação: teste do arquivo de abertura e testes de tela
+- [ ] 28.2 Trocar o disco pelo menu do Lume (item só nos jogos de vários discos), para a exceção do `.m3u` acabar. Depende da aprovação do usuário para o item novo no menu
+- [ ] 28.3 Prova nos dois consoles: Fn+B não faz nada num jogo comum, o item não aparece, e volta com o Menu completo ligado; o PSP e o Saturn do R36S mantêm o menu deles. **Parcial (2026-12-28, imagem `20261228-223325`):** `tests/device/hidden_menu_check.py` passa no R36S (8 de 8): Fn+B não abre nada, um toque no Fn abre o menu do Lume, o cartão em uso recebe o rgui uma vez e os saves voltam. No GA36 falta só repetir a linha do menu do Lume. Faltam também o Menu completo ligado e os menus do PSP e do Saturn
+- [ ] 28.4 Levar a mudança às specs (`frontend-session`: menu padrão Ozone; `game-actions`: menu da aplicação pelo Fn+B)
 
 ## 4. Build e provas nos consoles
 

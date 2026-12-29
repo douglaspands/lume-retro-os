@@ -17,7 +17,6 @@ check changes on the card (states, saves, game lists) it puts back in the end.
 from __future__ import annotations
 
 import argparse
-import shlex
 import sys
 import tempfile
 import time
@@ -87,9 +86,7 @@ class NgpCheck(Check):
         if self.running():
             self.close()
         self.lists_back()
-        for system, before in self.before.items():
-            for f in sorted(self.written(system) - before):
-                self.sh(f"rm -f {shlex.quote(f)}")
+        self.keep_new()
         self.sh("lume-index ; sync")
 
 

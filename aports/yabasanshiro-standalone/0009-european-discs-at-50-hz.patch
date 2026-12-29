@@ -1,0 +1,63 @@
+Run a European disc at 50 Hz, the speed of the machine it was made for.
+
+The program ran every disc at 60 Hz unless the settings of the game said "force 50hz", so a
+European game played 20% too fast. The region is already read from the disc for the SMPC: codes
+over 6 (Asia PAL, Europe, Latin America PAL) are the 50 Hz ones, the same rule as the libretro
+core of Yabause, which the other console runs. "force 50hz" still turns a 60 Hz disc into 50.
+
+A saved state carries the video format. One made at 60 Hz by the program before this patch goes
+on at 50 when the disc is European.
+
+diff --git a/yabause/src/memory.c b/yabause/src/memory.c
+--- a/yabause/src/memory.c
++++ b/yabause/src/memory.c
+@@ -1813,7 +1813,17 @@
+    yread(&check, (void *)&temp, sizeof(int), 1, fp);
+    yread(&check, (void *)&temp32, sizeof(u32), 1, fp);
+    yread(&check, (void *)&yabsys.CurSH2FreqType, sizeof(int), 1, fp);
+-   yread(&check, (void *)&yabsys.IsPal, sizeof(int), 1, fp);
++   {
++      /* a state saved at 60 Hz, before European discs ran at 50, goes on at 50 */
++      const int pal = yabsys.IsPal;
++      yread(&check, (void *)&yabsys.IsPal, sizeof(int), 1, fp);
++      if (pal && !yabsys.IsPal)
++      {
++         yabsys.IsPal = pal;
++         yabsys.MaxLineCount = 313;
++         Vdp2Regs->TVSTAT |= 0x1;
++      }
++   }
+    YabauseChangeTiming(yabsys.CurSH2FreqType);
+    yabsys.UsecFrac = (temp32 << YABSYS_TIMING_BITS) * temp / 10;
+ 
+diff --git a/yabause/src/retro_arena/main.cpp b/yabause/src/retro_arena/main.cpp
+--- a/yabause/src/retro_arena/main.cpp
++++ b/yabause/src/retro_arena/main.cpp
+@@ -65,6 +65,7 @@
+ #include "sh2int.h"
+ #include "cdbase.h"
+ #include "cs2.h"
++#include "smpc.h"
+ #include "cheat.h"
+ #include "debug.h"
+ #include "sndal.h"
+@@ -332,7 +333,8 @@
+   yinit.buppath = buppath;
+   yinit.mpegpath = mpegpath;
+   yinit.cartpath = cartpath;
+-  /* NTSC/60 for all games unless the game config sets "force 50hz". */
++  /* NTSC/60 until the region of the disc is known, after YabauseInit(), unless the game
++     config sets "force 50hz". */
+   yinit.videoformattype = pre.getBool("force 50hz", false)
+                             ? VIDEOFORMATTYPE_PAL : VIDEOFORMATTYPE_NTSC;
+   /* The "frame skip" config key applies only when -nf was not given. */
+@@ -395,6 +397,9 @@
+   }
+ 
+   res = YabauseInit(&yinit);
++  /* A European disc runs at 50 Hz (region codes of the SMPC over 6 are the PAL ones). */
++  if (res == 0 && SmpcInternalVars->regionid > 6)
++    YabauseSetVideoFormat(VIDEOFORMATTYPE_PAL);
+   { /* Cheats for the game from ~/.yabasanshiro/cheats/*.cht (libretro format, Action Replay codes).
+        Names are compared without bracket tags and punctuation ("Burning Rangers (Europe).chd" ~
+        "Burning Rangers (USA).cht"); the same region is preferred, files in the RetroArch save format

@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kept_saves import KEPT, stamp  # noqa: E402
 from msx_check import HOSTS, Check  # noqa: E402
 
 SYSTEM = "n64"
@@ -82,15 +83,15 @@ class Bench(Check):
                 f"cp -a /storage/$d/{SYSTEM} {ASIDE}/$d ; done ; sync")
 
     def back(self) -> None:
-        """The saves of the games as they were. A save state is never touched here: the bench makes none, so one
-        that was not there before was made by the user while a game of the bench was open."""
-        self.sh(f"[ ! -d {ASIDE}/saves ] || {{ rm -rf /storage/saves/{SYSTEM} && "
-                f"cp -a {ASIDE}/saves /storage/saves/{SYSTEM} ; }} ; rm -rf {ASIDE} ; sync")
+        """The saves of the games as they were; what the run left goes to KEPT (the user may have saved)."""
+        when = stamp()
+        self.sh(f"for d in saves states ; do [ ! -d {ASIDE}/$d ] || {{ mkdir -p {KEPT}/{when}/$d && "
+                f"{{ [ ! -d /storage/$d/{SYSTEM} ] || mv /storage/$d/{SYSTEM} {KEPT}/{when}/$d/ ; }} && "
+                f"mv {ASIDE}/$d /storage/$d/{SYSTEM} ; }} ; done ; rmdir {ASIDE} ; sync")
 
     def unplace(self, placed: str) -> None:
-        """Takes away the state the bench placed, and puts back the user's of the same name."""
-        mine = shlex.quote(f"{ASIDE}/states/{Path(placed).name}")
-        self.sh(f"rm -f {shlex.quote(placed)} ; [ ! -f {mine} ] || cp -a {mine} {shlex.quote(placed)}")
+        """Takes away the state the bench placed, unless the user saved over it: then back() keeps it."""
+        self.sh(f"if cmp -s {shlex.quote(placed)} {WORK}/placed.state ; then rm -f {shlex.quote(placed)} ; fi")
 
     def state_path(self, position: int) -> str:
         """The state of slot 0 of a game (taken away by unplace())."""
@@ -160,9 +161,6 @@ def main(argv: list[str] | None = None) -> int:
         if c.running():
             c.close()
         c.umount()
-        placed = c.sh(f"cat {ASIDE}/placed 2>/dev/null || true").strip()
-        if placed:
-            c.unplace(placed)
         c.back()
         c.sh(f"rm -rf {WORK} ; lume-index ; sync")
         print(f"{args.console}: put back")
@@ -183,8 +181,8 @@ def main(argv: list[str] | None = None) -> int:
                 c.send(Path(path).read_bytes(), f"{WORK}/{name}.so")
         if args.state:
             placed = c.state_path(int(args.games))
-            c.send(placed.encode(), f"{ASIDE}/placed")
-            c.send(args.state.read_bytes(), shlex.quote(placed))
+            c.send(args.state.read_bytes(), f"{WORK}/placed.state")
+            c.sh(f"cp {WORK}/placed.state {shlex.quote(placed)}")
         for position in map(int, args.games.split(",")):
             for i, name in enumerate(runs, 1):
                 c.umount()

@@ -1,0 +1,115 @@
+From: Lume Retro OS
+Subject: [PATCH] gfx: a late game does not wait for the screen
+
+RetroArch draws and shows the last picture again when the core sends none, and
+each time it waits for the change of picture before it. A game below its speed
+loses that time: a heavy scene of a core that draws on the GPU went from 75% to
+90% of its speed on the R36S without the wait (2026-12-28).
+
+A clock measures how late the game is. While it is more than half a frame
+late, a frame without a new picture is not shown again and a new picture does
+not wait. A game on time waits as before, which gives the even pace. Only for
+the cores that draw on the GPU: the others already have the video in a thread.
+
+--- a/gfx/video_driver.c
++++ b/gfx/video_driver.c
+@@ -3851,6 +3851,45 @@
+    return true;
+ }
+ 
++/* Lume: a game that is late does not wait for the screen (see video_driver_frame). Read and
++ * written by the context driver that shows the picture. */
++bool lume_video_late;       /* the game is behind its own clock: show without waiting */
++bool lume_video_dropped;    /* the last picture did not reach the screen */
++
++static bool lume_video_is_late(retro_time_t now, bool on, double fps)
++{
++   static retro_time_t last;
++   static double debt;            /* microseconds behind */
++   settings_t *settings = config_get_ptr();
++   double refresh       = settings->floats.video_refresh_rate;
++   double period, limit;
++
++   if (!on || fps < 1.0 || refresh < 1.0)
++   {
++      last = 0;
++      debt = 0.0;
++      return false;
++   }
++
++   /* a game close to the rate of the screen is paced by the screen, any other by its own rate */
++   if (fabs(1.0 - fps / refresh) <= settings->floats.audio_max_timing_skew)
++      period = 1000000.0 / refresh;
++   else
++      period = 1000000.0 / fps;
++   limit = period * 2.0;
++
++   if (last)
++   {
++      debt += (double)(now - last) - period;
++      if (debt < 0.0)
++         debt = 0.0;
++      else if (debt > limit)
++         debt = limit;
++   }
++   last = now;
++   return debt > period * 0.5;
++}
++
+ void video_driver_frame(const void *data, unsigned width,
+       unsigned height, size_t pitch)
+ {
+@@ -3997,6 +4036,30 @@
+    {
+       nonblock_active        = 0;
+       frame_time_accumulator = 0;
++   }
++
++   /* Lume: when a game drawn by the GPU is late, a frame without a new picture is not drawn
++    * and shown again, and a new one does not wait for the screen: that time goes to the game.
++    * On time, nothing changes. The last picture is drawn again if the screen did not get it,
++    * and one frame in four always is, for the messages. */
++   {
++      static unsigned skipped;
++
++      lume_video_late = lume_video_is_late(new_time,
++               video_driver_is_hw_context()
++            && !menu_is_alive
++            && !runloop_idle
++            && !(runloop_st->flags & (RUNLOOP_FLAG_PAUSED | RUNLOOP_FLAG_SLOWMOTION | RUNLOOP_FLAG_FASTMOTION))
++            && !video_info.black_frame_insertion,
++            video_st->av_info.timing.fps);
++
++      if (lume_video_late && !data && !lume_video_dropped && skipped < 3)
++      {
++         render_frame = false;
++         skipped++;
++      }
++      else
++         skipped = 0;
+    }
+ 
+    last_time        = new_time;
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -582,6 +582,10 @@
+    return false;
+ }
+ 
++/* Lume: gfx/video_driver.c */
++extern bool lume_video_late;
++extern bool lume_video_dropped;
++
+ static void gfx_ctx_drm_swap_buffers(void *data)
+ {
+    gfx_ctx_drm_data_t        *drm = (gfx_ctx_drm_data_t*)data;
+@@ -627,7 +631,8 @@
+     *
+     * If true, we are still waiting for a flip
+     * (nonblocking mode, so just drop the frame). */
+-   if (gfx_ctx_drm_wait_flip(drm, drm->interval))
++   lume_video_dropped = gfx_ctx_drm_wait_flip(drm, drm->interval && !lume_video_late);
++   if (lume_video_dropped)
+       return;
+ 
+    drm->waiting_for_flip = gfx_ctx_drm_queue_flip(drm);

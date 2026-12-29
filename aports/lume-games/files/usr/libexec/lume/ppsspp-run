@@ -21,7 +21,7 @@
 # usage: ppsspp-run GAME
 # LUME_PPSSPP_DIR (the app's folder), LUME_PPSSPP_FACTORY (the factory ini), LUME_SAVES
 # (/storage/saves), LUME_BENCH_PRELOAD_FILE, LUME_MIMALLOC_LIB, LUME_PERSONA (lume-persona), LUME_BOARD_FILE (/etc/lume/board),
-# LUME_BORDERS (/usr/share/lume/borders), LUME_RUN (/run/lume), LUME_LOGS_DIR (/storage/logs) change for the tests.
+# LUME_BORDERS (/usr/share/lume/borders), LUME_CARD_BORDERS (/storage/system/lume/borders), LUME_RUN (/run/lume), LUME_LOGS_DIR (/storage/logs) change for the tests.
 set -u
 
 rom="${1:-}"
@@ -68,6 +68,15 @@ else
 fi
 if [ -f "$system/ppsspp.ini" ]; then
 	sed -i "s/^GraphicsBackend = .*/GraphicsBackend = $backend/" "$system/ppsspp.ini"
+	# The sound buffer (2026-12-28): with PPSSPP's own default of 256 samples the sound card ran dry 5
+	# to 9 times a minute in one football scene, on both consoles. 512 makes that rarer, it does not end
+	# it: 0 in that scene, 0 or 1 in each run of 20 to 35 s from the game's start on the GA36. PPSSPP
+	# saves the default in the file, so an older file is changed once; after that the size chosen in its
+	# menu stays.
+	if [ ! -f "$system/lume-sound-buffer" ]; then
+		sed -i 's/^AudioBufferSize = 256$/AudioBufferSize = 512/' "$system/ppsspp.ini"
+		: > "$system/lume-sound-buffer"
+	fi
 fi
 # PPSSPP writes the backend it is about to try in FailedGraphicsBackends.txt and deletes the file
 # after 10 drawn frames, so a game closed while it still opens leaves the mark and the next one
@@ -130,11 +139,15 @@ if [ "$want" = mimalloc ] && [ -f "$MIMALLOC" ]; then
 fi
 
 # The border of the console on the black bars (launcher-adjustments 25.3, the user, 2026-12-28):
-# PPSSPP (patch 0003) draws it around the picture, which keeps its size
-border="${LUME_BORDERS:-/usr/share/lume/borders}/psp.png"
-if [ -f "$border" ]; then
-	export LUME_BORDER="$border"
-fi
+# PPSSPP (patch 0003) draws it around the picture, which keeps its size. An art of the user on the
+# card wins over the one of the image
+for border in "${LUME_CARD_BORDERS:-/storage/system/lume/borders}/psp.png" \
+	"${LUME_BORDERS:-/usr/share/lume/borders}/psp.png"; do
+	if [ -f "$border" ]; then
+		export LUME_BORDER="$border"
+		break
+	fi
+done
 
 cd "$APP" || exit 1
 set -- ./PPSSPPSDL --fullscreen "$rom"

@@ -9,7 +9,7 @@
 # Nothing is downloaded by CMake; RetroAchievements (network, libcurl) is left out.
 pkgname=yabasanshiro-standalone
 pkgver=1.6.4
-pkgrel=1
+pkgrel=2
 _commit=381d4ad9e7118c928231513413318fe18fae138b
 _chdrver=0.3.0
 pkgdesc="Sega Saturn emulator, SDL2 app (Yaba Sanshiro)"
@@ -32,6 +32,11 @@ source="yabasanshiro-pirry-$_commit.tar.gz::https://github.com/pirrypirrypirry/y
 	0006-framebuffer-fetch-of-mesa.patch
 	0007-lume-state-slots.patch
 	0008-lume-output-level.patch
+	0009-european-discs-at-50-hz.patch
+	0010-lume-dsp-program-decoded-once.patch
+	0011-lume-textures-from-common-memory.patch
+	0012-lume-smooth-picture.patch
+	0013-lume-work-ram-read-without-a-call.patch
 	"
 builddir="$srcdir/yabasanshiro-pirry-$_commit"
 options="!check"
@@ -88,4 +93,9 @@ e373945026903941a17606cbae8764621f03cfa60abcba66e0ad83db7aaa470622859f29f3cb0bbc
 d4043ecc4864bd71fc1017b9a622c5ad82a851b5654b3785de0a41338febd49519e0eb84abe0fb2577acf7e9560368765ec56f96f8a2015a98b21dd30df571f5  0006-framebuffer-fetch-of-mesa.patch
 5378f02d5b2f2298ca8cb49873fc07a09be8a2a05d105b71787b0a8006775c1c7a3389b2c968896b679e5a59410f6ef7814121bb0a74c54405b90670d678f347  0007-lume-state-slots.patch
 ed729a90918674feb3bfdf9d242c1e71a3296008c61d2447e6fb6c851e595ba44c174f09223a8b2f3c68ee2706ba7671e8fff2369adecce316336d569fdd6fb3  0008-lume-output-level.patch
+82133c6d01fc5feab5de542fd8600862b3352342a29d1a89b6041bd3be6bc9824e5b0cabfe0d3e4e5731ae47106e33986086574f250590d0e5ed2ec12f2245dc  0009-european-discs-at-50-hz.patch
+d31da347501f691153f0dc10f02e390f1c71051659772d5d523353835659e5e5833b567bc3937cebca960f79d19cfd4eadd3b8a7f5178dc9aecfe4d4118af31a  0010-lume-dsp-program-decoded-once.patch
+a1c85cc21d794327b327465ff4fa53b542e22f7c3d740507a3b457e3b1766210a8051691e9d8ff983496107a148aaf21f04628da3891b5edc81c719be03b33c8  0011-lume-textures-from-common-memory.patch
+4c1a0dfd49038edc6f9f51b8241b517480d972524296f2ebefaf815d5e3735ec056d458075b5a48f4d9e1af43a13c7b409b820c3daa87a7971b1f6913cc13115  0012-lume-smooth-picture.patch
+8fe40c8097d17ae00355cd3fab4ac6fa42820be2d329e66de922657345d9c61202497c67f3c8eafacb08e4e017f1aa5f4986a335c4deb032a4d8eefac16d4526  0013-lume-work-ram-read-without-a-call.patch
 "

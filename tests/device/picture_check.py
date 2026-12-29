@@ -20,13 +20,13 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import shlex
 import sys
 import tempfile
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kept_saves import keep_folder, stamp  # noqa: E402
 from msx_check import HOSTS, RUN_S, Check, speed_ok  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -80,9 +80,10 @@ def aside_command(system: str) -> str:
 
 
 def back_command(system: str) -> str:
-    """Puts them back in the place of what the check wrote."""
+    """Puts them back; what is there now, of the check or of the user, moves to kept_saves.KEPT."""
+    when = stamp()
     return " ; ".join(
-        f"[ ! -d {ASIDE}/{d}-{system} ] || {{ rm -rf /storage/{d}/{system} ; mv {ASIDE}/{d}-{system} /storage/{d}/{system} ; }}"
+        f"[ ! -d {ASIDE}/{d}-{system} ] || {{ {keep_folder(f'/storage/{d}/{system}', when)} ; mv {ASIDE}/{d}-{system} /storage/{d}/{system} ; }}"
         for d in FOLDERS) + f" ; rmdir {ASIDE} 2>/dev/null ; sync"
 
 
@@ -184,9 +185,7 @@ class PictureCheck(Check):
         if self.running():
             self.close()
         self.lists_back()
-        for system, before in self.before.items():
-            for f in sorted(self.written(system) - before):
-                self.sh(f"rm -f {shlex.quote(f)}")
+        self.keep_new()
         self.sh("lume-index ; sync")
 
 

@@ -1,0 +1,225 @@
+Lume: copy only the written pages of the video RAM (saturn-emulator 5.2).
+
+The drawing threads work on a copy of the VDP1's and of the VDP2's RAM. Each list and each picture
+copied the whole 512 KB in the emulation's thread, the busiest one. The writes now mark their 4 KB
+page and the copy takes the marked ones. All writes go through the write functions, the DMA of the
+SCU (which marks its range) or a loaded state (which marks everything).
+
+diff --git a/yabause/src/scu.c b/yabause/src/scu.c
+--- a/yabause/src/scu.c
++++ b/yabause/src/scu.c
+@@ -196,6 +196,22 @@
+ 
+ #endif  // OPTIMIZED_DMA
+ 
++#ifdef OPTIMIZED_DMA
++/* The copies below write to the video RAM without its write functions. */
++static void DMAMarkVideoRam(u32 address, u32 size) {
++   u32 page = (address & 0x1FF80000) >> 19;
++   u8 *dirty = page == 0x05C00000>>19 ? Vdp1RamDirty
++             : page == 0x05E00000>>19 || page == 0x05E80000>>19 ? Vdp2RamDirty : NULL;
++   u32 i, last;
++
++   if (dirty == NULL || size == 0)
++      return;
++   last = ((address & 0x7FFFF) + size - 1) >> 12;
++   for (i = (address & 0x7FFFF) >> 12; i <= last && i < 0x80; i++)
++      dirty[i] = 1;
++}
++#endif
++
+ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
+                   u32 WriteAddress, unsigned int WriteAdd,
+                   u32 TransferSize)
+@@ -300,6 +316,7 @@
+          // if possible.
+          const u8 *source_ptr = DMAMemoryPointer(ReadAddress);
+          u8 *dest_ptr = DMAMemoryPointer(WriteAddress);
++         DMAMarkVideoRam(WriteAddress, TransferSize);
+ # ifdef WORDS_BIGENDIAN
+          if ((source_type & 0x30) && (dest_type & 0x30)) {
+             // Source and destination are both directly accessible.
+diff --git a/yabause/src/vdp1.c b/yabause/src/vdp1.c
+--- a/yabause/src/vdp1.c
++++ b/yabause/src/vdp1.c
+@@ -25,6 +25,7 @@
+ 
+ 
+ #include <stdlib.h>
++#include <string.h>
+ #include "vdp1.h"
+ #include "debug.h"
+ #include "scu.h"
+@@ -34,6 +35,7 @@
+ #include "sh2core.h"
+ 
+ u8 * Vdp1Ram;
++u8 Vdp1RamDirty[0x80];
+ u8 * Vdp1FrameBuffer;
+ 
+ VideoInterface_struct *VIDCore=NULL;
+@@ -66,6 +68,7 @@
+ void FASTCALL Vdp1RamWriteByte(u32 addr, u8 val) {
+    addr &= 0x7FFFF;
+    T1WriteByte(Vdp1Ram, addr, val);
++   Vdp1RamDirty[addr >> 12] = 1;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -73,6 +76,7 @@
+ void FASTCALL Vdp1RamWriteWord(u32 addr, u16 val) {
+    addr &= 0x7FFFF;
+    T1WriteWord(Vdp1Ram, addr, val);
++   Vdp1RamDirty[addr >> 12] = 1;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -80,6 +84,7 @@
+ void FASTCALL Vdp1RamWriteLong(u32 addr, u32 val) {
+    addr &= 0x7FFFF;
+    T1WriteLong(Vdp1Ram, addr, val);
++   Vdp1RamDirty[addr >> 12] = 1;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -245,6 +250,7 @@
+ 
+    if ((Vdp1Ram = T1MemoryInit(0x80000)) == NULL)
+       return -1;
++   memset(Vdp1RamDirty, 1, sizeof(Vdp1RamDirty));
+ 
+    // Allocate enough memory for two frames
+    if ((Vdp1FrameBuffer = T1MemoryInit(0x80000)) == NULL)
+@@ -716,6 +722,7 @@
+ 
+    // Read VDP1 ram
+    MemStateRead((void *)Vdp1Ram, 0x80000, 1, stream);
++   memset(Vdp1RamDirty, 1, sizeof(Vdp1RamDirty));
+ 
+ #if defined(IMPROVED_SAVESTATES) && !defined(__LIBRETRO__) // see VIDSoftSaveState
+    MemStateRead((void *)back_framebuffer, 0x40000, 1, stream);
+diff --git a/yabause/src/vdp1.h b/yabause/src/vdp1.h
+--- a/yabause/src/vdp1.h
++++ b/yabause/src/vdp1.h
+@@ -93,6 +93,8 @@
+ extern VideoInterface_struct VIDDummy;
+ 
+ extern u8 * Vdp1Ram;
++/* 4 KB pages written since the last copy for the drawing threads */
++extern u8 Vdp1RamDirty[0x80];
+ 
+ u8 FASTCALL	Vdp1RamReadByte(u32);
+ u16 FASTCALL	Vdp1RamReadWord(u32);
+diff --git a/yabause/src/vdp2.c b/yabause/src/vdp2.c
+--- a/yabause/src/vdp2.c
++++ b/yabause/src/vdp2.c
+@@ -23,6 +23,7 @@
+ */
+ 
+ #include <stdlib.h>
++#include <string.h>
+ #include "vdp2.h"
+ #include "debug.h"
+ #include "peripheral.h"
+@@ -35,6 +36,7 @@
+ #include "osdcore.h"
+ 
+ u8 * Vdp2Ram;
++u8 Vdp2RamDirty[0x80];
+ u8 * Vdp2ColorRam;
+ Vdp2 * Vdp2Regs;
+ Vdp2Internal_struct Vdp2Internal;
+@@ -76,6 +78,7 @@
+ void FASTCALL Vdp2RamWriteByte(u32 addr, u8 val) {
+    addr &= 0x7FFFF;
+    T1WriteByte(Vdp2Ram, addr, val);
++   Vdp2RamDirty[addr >> 12] = 1;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -83,6 +86,7 @@
+ void FASTCALL Vdp2RamWriteWord(u32 addr, u16 val) {
+    addr &= 0x7FFFF;
+    T1WriteWord(Vdp2Ram, addr, val);
++   Vdp2RamDirty[addr >> 12] = 1;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -90,6 +94,7 @@
+ void FASTCALL Vdp2RamWriteLong(u32 addr, u32 val) {
+    addr &= 0x7FFFF;
+    T1WriteLong(Vdp2Ram, addr, val);
++   Vdp2RamDirty[addr >> 12] = 1;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -216,6 +221,7 @@
+ 
+    if ((Vdp2Ram = T1MemoryInit(0x80000)) == NULL)
+       return -1;
++   memset(Vdp2RamDirty, 1, sizeof(Vdp2RamDirty));
+ 
+    if ((Vdp2ColorRam = T2MemoryInit(0x1000)) == NULL)
+       return -1;
+@@ -1134,6 +1140,7 @@
+ 
+    // Read VDP2 ram
+    MemStateRead((void *)Vdp2Ram, 0x80000, 1, stream);
++   memset(Vdp2RamDirty, 1, sizeof(Vdp2RamDirty));
+ 
+    // Read CRAM
+    MemStateRead((void *)Vdp2ColorRam, 0x1000, 1, stream);
+diff --git a/yabause/src/vdp2.h b/yabause/src/vdp2.h
+--- a/yabause/src/vdp2.h
++++ b/yabause/src/vdp2.h
+@@ -26,6 +26,8 @@
+ #include "osdcore.h"
+ 
+ extern u8 * Vdp2Ram;
++/* 4 KB pages written since the last copy for the drawing threads */
++extern u8 Vdp2RamDirty[0x80];
+ extern u8 * Vdp2ColorRam;
+ 
+ u8 FASTCALL     Vdp2RamReadByte(u32);
+diff --git a/yabause/src/vidsoft.c b/yabause/src/vidsoft.c
+--- a/yabause/src/vidsoft.c
++++ b/yabause/src/vidsoft.c
+@@ -207,6 +207,20 @@
+    struct CellScrollData cell_scroll_data[270];
+ } vdp2_copy;
+ 
++/* The copy is whole after this: the pages without a mark did not change since the last one. */
++static void CopyWrittenPages(u8 *copy, const u8 *ram, u8 *dirty)
++{
++   int i;
++
++   for (i = 0; i < 0x80; i++)
++   {
++      if (!dirty[i])
++         continue;
++      dirty[i] = 0;
++      memcpy(copy + (i << 12), ram + (i << 12), 0x1000);
++   }
++}
++
+ typedef struct { s16 x; s16 y; } vdp1vertex;
+ 
+ typedef struct
+@@ -2440,7 +2454,7 @@
+    if (vdp1_worker)
+    {
+       //take a snapshot of the vdp1 state, to be used by the thread
+-      memcpy(vdp1_copy.ram, Vdp1Ram, 0x80000);
++      CopyWrittenPages(vdp1_copy.ram, Vdp1Ram, Vdp1RamDirty);
+       memcpy(&vdp1_copy.regs, Vdp1Regs, sizeof(Vdp1));
+       vdp1_copy.erase = erase;
+       WorkersAdd(vdp1_worker, VidsoftVdp1Job, 0);
+@@ -4235,7 +4249,7 @@
+    {
+       memcpy(vdp2_copy.lines, Vdp2Lines, sizeof(Vdp2) * 270);
+       memcpy(&vdp2_copy.regs, Vdp2Regs, sizeof(Vdp2));
+-      memcpy(vdp2_copy.ram, Vdp2Ram, 0x80000);
++      CopyWrittenPages(vdp2_copy.ram, Vdp2Ram, Vdp2RamDirty);
+       memcpy(vdp2_copy.color_ram, Vdp2ColorRam, 0x1000);
+       memcpy(vdp2_copy.cell_scroll_data, cell_scroll_data, sizeof(struct CellScrollData) * 270);
+       frame.lines = vdp2_copy.lines;

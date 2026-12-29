@@ -1,6 +1,6 @@
 # Otimização no código dos emuladores
 
-Change `emulator-code-tuning`. Os jogos são números; o mapa fica fora do git. Todas as medições são A, B, A, na mesma cena, com o clock fixo. O alvo é a velocidade do console original (D8): nenhuma opção de fábrica, resolução ou contagem de ciclos mudou.
+Change `emulator-code-tuning`. Os jogos são números; o mapa fica fora do git. Todas as medições são A, B, A, na mesma cena, com o clock fixo. O alvo é a velocidade do console original (D8): nenhuma opção de fábrica, resolução ou contagem de ciclos mudou, com uma exceção: o patch 0009 do SNES, que corrige tempos errados do core.
 
 ## SNES com Super FX: `snes9x2005_plus_lume`, patches 0003 a 0008 (tarefa 2.2)
 
@@ -44,6 +44,103 @@ O chip era 48% do tempo no GA36 e 44% no R36S.
 - **O perfil PGO** foi treinado no PC, na QEMU, a partir de estados salvos: os contadores não dependem da máquina.
 
 **Decisão em aberto, do usuário (D8):** este core roda o chip Super FX mais rápido que o original, desde antes desta change. Num protótipo no PC que conta os ciclos do chip, um jogo cai de cerca de 20 imagens novas por segundo para 11 (o aparelho real fazia de 9 a 12, segundo uma fonte publicada) e outro de 20 para 7. Limitar o chip seria o mais fiel e deixaria esses jogos menos fluidos. Pede o estado interno do chip no save state e mais referências do aparelho real.
+
+### Barra preta que piscava: patch 0009 (tarefa 6.1)
+
+2026-12-28, só no PC; falta medir nos consoles (6.2). Relato do usuário num jogo Super FX: piscadas na beira da faixa preta e som ruim em alguns pontos.
+
+O jogo desliga e liga a tela dentro do retraço horizontal para desenhar a faixa. O core tinha quatro tempos errados, e em parte dos quadros a escrita caía na linha seguinte. Nenhum deles é próprio desse jogo:
+
+| Tempo | Antes | Agora |
+|---|---|---|
+| Começo do retraço horizontal | ponto 256 | ponto 274, como no console |
+| Endereço da próxima entrada de uma tabela indireta de HDMA | cobrado no começo da linha seguinte, 4 bytes | no fim da última linha da entrada, 2 bytes |
+| Leitura da tabela de HDMA | cobrada duas vezes | uma vez |
+| Espera da interrupção do temporizador | 3 instruções | 2 |
+
+Numa linha com três canais, o HDMA custava 170 ciclos; agora são 98, como no Snes9x atual.
+
+Vezes em que a linha da borda mudou por um quadro só, no jogo relatado, em 7200 quadros:
+
+| Core | Borda de cima | Borda de baixo |
+|---|---|---|
+| Antes | 676 | 956 |
+| Sem a correção da leitura dupla | 219 | 0 |
+| Com ela, espera de 3 instruções | 51 | 0 |
+| **Patch 0009 (espera de 2)** | **1** | **0** |
+| Snes9x atual | 2 | 0 |
+
+- Com outro roteiro de botões e 14400 quadros: 0 e 0, contra 1646 e 2357 antes. O caso que resta no primeiro roteiro é um quadro isolado, que o Snes9x atual também tem.
+- **Outros 14 jogos** (5 com Super FX, 9 comuns), 7200 quadros cada: nenhuma linha passou a piscar, e o som tem o mesmo nível e o mesmo espectro. Os quadros não são iguais um a um, porque o tempo do jogo anda um pouco diferente.
+- **Velocidade no PC:** igual, dentro do ruído, nos 15 jogos.
+- **Estados salvos antes abrem** nos 15 jogos. Imagem, som e estado iguais em armv7, aarch64 e x86_64 (3 jogos, 3600 quadros).
+- **Som do relato:** no PC, o core e o Snes9x atual têm o mesmo nível e o mesmo espectro no jogo relatado, e nada satura. A causa não foi encontrada; falta medir no console.
+- **Perfil PGO:** treinado sem este patch. A função do HDMA perde o perfil; a parte dela no tempo do quadro é pequena.
+
+### Save state no meio da imagem: patch 0010 (tarefa 6.7)
+
+2026-12-28, no PC. O quadro do core termina quando a imagem acaba, e também quando o jogo apaga a tela no meio dela, o que vários jogos Super FX fazem. O save state não levava os canais de HDMA ligados nesse momento, e a carga os zerava: o resto da imagem saía sem HDMA, a CPU gastava outro tempo, e o jogo carregado seguia outro caminho. Isso importa numa partida entre dois consoles, em que um carrega o estado do outro.
+
+Cargas com imagem ou estado diferente do jogo que não carregou, em 40 quadros:
+
+| Jogos | Antes | Patch 0010 |
+|---|---|---|
+| Super FX 1 a 6 | 0, 30, 2, 13, 0 e 24 de 53 | 0 em todos |
+| 15 jogos (comuns, DSP-4, Cx4, S-DD1, OBC1, ST010 e SA-1) | 0 | 0 |
+| DSP-1 e DSP-2 | 4 e 11 de 53 | 4 e 11: outra causa, patch 0012 |
+
+Aqui a carga foi feita no mesmo processo que salvou. Num jogo recém-aberto, outros chips também falhavam: patch 0012, abaixo.
+
+- **Jogo sem carga nenhuma:** imagem e som iguais nos 23 jogos, 3000 quadros.
+- **Tamanho do estado:** o mesmo, 564544 bytes. O dado novo fica num bloco que era sempre zero.
+- **Estados de antes:** todos abrem (18 por jogo). Neles, os canais vêm do registrador do jogo: certo na maioria dos casos, aproximado se um canal já tinha acabado naquela imagem.
+- **Arquiteturas:** os estados de x86_64, aarch64 e armv7 saem iguais, byte a byte (3 jogos).
+- **Aberto:** o som dos quadros seguintes a uma carga difere em quase todas as cargas, com e sem o patch. O estado do jogo não muda por isso.
+
+### Velocidade do Super FX: patch 0011 (tarefa 6.4)
+
+2026-12-28. O core fazia cada rotina do Super FX inteira no momento em que o jogo a pedia, como se não levasse tempo. Agora o chip recebe, a cada linha da tela, o tempo de uma linha, e continua na seguinte. Cada busca, acesso à memória, ponto e multiplicação custa os ciclos que o Snes9x atual cobra. O tempo é **110% do chip do console, igual para todos os jogos**; o limite que o core tinha para dois jogos, pelo nome, saiu.
+
+Imagens novas por segundo no PC, média de 7200 quadros:
+
+| Jogo | Antes | Patch 0011 | Snes9x atual (100%) |
+|---|---|---|---|
+| Super FX 1 | 43,9 | 39,6 | 43,2 |
+| Super FX 2 | 18,3 | 12,2 | 12,0 |
+| Super FX 3 | 44,5 | 38,2 | 39,3 |
+| Super FX 4 | 47,6 | 44,4 | 43,7 |
+| Super FX 5 | 16,9 | 7,2 | 6,8 |
+| Super FX 6 | 18,8 | 14,1 | 12,2 |
+
+- No Super FX 1, o personagem perdeu uma vida nessa rodada e a partida seguiu outro caminho. Na mesma cena, a partir de um save state: 59,3 antes e 59,2 agora.
+- **Custo nos consoles:** no R36S a 1200 MHz, só o core, o quadro do Super FX 1 leva 8,5% mais tempo (8,57 → 9,30 ms) e o do Super FX 2 leva 6% menos (6,94 → 6,50 ms; o pior, de 22,9 para 12,2 ms). No GA36, dentro do RetroArch, os mesmos quadros mostrados e o mesmo clock (`ga36.md`). O usuário aceitou o custo, com a condição de não perder quadros no GA36.
+- **Os outros chips já andavam no ritmo do Snes9x atual e não mudam:** SA-1 (3 jogos), DSP-1 (2), DSP-2, DSP-4, Cx4 (2), S-DD1 (2), OBC1 e ST010. A média difere até 2%; onde o roteiro de botões levou a partidas diferentes, a comparação é a demonstração sem botões. Não medidos, por falta de jogo: DSP-3, SPC7110, ST011, ST018 e S-RTC. O core não emula o DSP-3 e emula só em parte o ST018.
+- **Jogos sem o Super FX:** 17 jogos, 3000 quadros, imagem e som iguais.
+- **Save state:** o tamanho não muda, os estados de antes abrem (18 por jogo, 23 jogos) e nenhuma de 318 cargas segue outro caminho nos seis jogos, nem com o chip no meio de uma rotina.
+- **Não testados:** os dois jogos que tinham o limite pelo nome.
+
+### Save state completo nos chips do cartucho: patch 0012 (tarefa 6.8)
+
+2026-12-28, no PC. O save state levava a memória do console, mas não o que alguns chips do cartucho guardam só para si. Um estado salvo na hora errada saía com a imagem errada, ou seguia outro caminho, principalmente num jogo recém-aberto, onde não sobra nada da partida anterior.
+
+Cargas diferentes do jogo que não carregou, em 40 quadros, cada uma num processo que acabou de abrir o jogo (53 por jogo):
+
+| Jogo | O que faltava no estado | Antes | Patch 0012 |
+|---|---|---|---|
+| DSP-1 | comando em andamento, projeção e matrizes | 5 (3 com imagem errada) | 0 |
+| DSP-2 | comando em andamento e tamanhos | 11 (11) | 0 |
+| OBC1 | endereço, base e deslocamento da tabela de sprites | 11 (11) | 0 |
+| ST010 | registradores | 45 (10) | 0 |
+| SA-1, três jogos | laço de espera, leitura de tamanho variável e bancos da ROM | 24, 33 e 34 (0) | 0 |
+| DSP-4, Cx4, S-DD1, seis Super FX e sete comuns | nada nestas cenas; o DSP-4 também passa a ser salvo | 0 | 0 |
+
+- **Total:** 163 de 1219 cargas antes, 0 agora. O tamanho do estado não muda (564544 bytes).
+- **Bancos da ROM no SA-1:** os registradores já iam no estado, mas o mapa de memória não era refeito a partir deles. Nenhum jogo do conjunto troca os bancos. A prova foi escrever os registradores e comparar os mapas depois da carga: de 512 a 3856 bytes diferentes antes, 0 agora.
+- **Jogo sem carga nenhuma:** imagem e som iguais nos 23 jogos, 3000 quadros.
+- **Estados de antes:** todos abrem (18 por jogo) e, nos cores de aarch64 e armv7, dão a mesma imagem que no core anterior (10 jogos). O que faltava neles continua faltando: é preciso salvar de novo.
+- **Arquiteturas:** estados feitos no x86_64 seguem iguais, em imagem e estado, no aarch64 e no armv7 (10 jogos).
+- **Velocidade:** o código que emula o console, o vídeo, o som e os chips é o mesmo de antes, byte a byte (32 dos 34 arquivos compilados, em aarch64 e armv7, com o mesmo perfil PGO). Nos outros dois mudam só salvar, carregar e funções curtas da interface com o RetroArch, entre elas a que chama cada quadro. No GA36, medido na 6.5: a mesma velocidade, os mesmos quadros e o mesmo clock do pacote anterior. No R36S, velocidade cheia e clock na faixa de antes (6.9).
+- **Sem correção, por falta de jogo para testar:** ST011, ST018 e S-RTC.
 
 ## N64: `parallel_n64_lume`, patches 0006 a 0012 (tarefa 2.3)
 
@@ -89,7 +186,7 @@ O ponto mais caro era do próprio core: as instruções que ligam e desligam as 
 - **Para vigiar:** uma medição no GA36 parou antes do primeiro quadro, numa versão intermediária. Não se repetiu, e a causa não foi encontrada.
 - **O que resta** é quase todo do Mesa e do kernel, fora do alcance desta change (D4).
 
-## N64: `parallel_n64_lume`, patches 0013 e 0014 (tarefa 2.4)
+## N64: `parallel_n64_lume`, patches 0013 e 0014 (tarefa 2.8)
 
 Relato do usuário: num jogo só aparecia o quarto superior esquerdo da tela, e ele andava muito devagar.
 O defeito é do core original: o primeiro pacote, sem patch nosso, mostra o mesmo. São duas causas.

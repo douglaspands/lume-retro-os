@@ -221,6 +221,17 @@ pub fn retroarch_menu(runner: &Runner) -> Request {
 }
 
 impl Request {
+    /// RetroArch's own menu is not offered during a game (the user, 2026-12-28: the console is
+    /// used through Lume). Without the action, the item of the Lume menu, the hint and Fn+B go
+    /// together. A list of discs keeps it: the disc is changed only there. The other programs
+    /// (PSP, Saturn) keep theirs.
+    pub fn hide_retroarch_menu(&mut self) {
+        let discs = self.path.rsplit('.').next().is_some_and(|e| e.eq_ignore_ascii_case("m3u"));
+        if self.runner.id == lume_core::catalog::LIBRETRO_RUNNER && !discs {
+            self.runner.actions.remove("app_menu");
+        }
+    }
+
     /// The launch file in the format of lume-run (launch.rs there).
     pub fn file(&self, menu: bool) -> String {
         let mut s = format!(
@@ -421,6 +432,24 @@ mod tests {
                            path: "x.sh".into(), states: String::new(), argv: vec!["/bin/sh".into()], link: None };
         assert!(!sh.file(false).contains("action=") && !sh.file(false).contains("overlay="));
         assert!(!sh.file(false).contains("env="));
+    }
+
+    #[test]
+    fn the_retroarch_menu_is_hidden_but_for_a_list_of_discs() {
+        let (d, cat, ra) = setup();
+        let open = |system: &str, rom: &str| {
+            let mut r = game(&d, &cat, &ra, system, rom, &eff("fceumm", None, None), None);
+            r.hide_retroarch_menu();
+            r.file(false)
+        };
+        let nes = open("nes", "a.nes");
+        assert!(!nes.contains("app_menu") && nes.contains("action=reset ") && nes.contains("action=save_state "));
+        assert!(open("psx", "a.M3U").contains("action=app_menu "));
+        // a program with a menu of its own keeps it
+        let mut other = game(&d, &cat, &ra, "nes", "a.nes", &eff("fceumm", None, None), None);
+        other.runner.id = "ppsspp".into();
+        other.hide_retroarch_menu();
+        assert!(other.file(false).contains("action=app_menu "));
     }
 
     #[test]

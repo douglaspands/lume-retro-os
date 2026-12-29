@@ -1,0 +1,731 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 28 Dec 2026 16:30:00 -0300
+Subject: [PATCH] superfx: the chip at the pace of the console
+
+The Super FX ran every routine until its end the moment a game started it, as if it took no time: some
+games showed two or three times the pictures of the console. Now the chip has the time of one line of
+the screen for each line, and goes on in the next one:
+
+- the interpreter of fxthread.c takes from that time what each fetch (cache, ROM or RAM), memory access,
+  pixel and multiplication costs in the chip, at the two clocks it has. The costs are those of the
+  current Snes9x. Straight code whose fetches all cost the same is paid for at once;
+- SUPERFX_SPEED is 110: ten percent over the chip of the console, the same for every game;
+- a game that starts the chip in the middle of a line uses the time of that line;
+- the limit of instructions by game name (WinterGold) is gone: the time does its work for all;
+- the save state carries what the chip keeps outside its registers, because it may now be saved in the
+  middle of a routine. It goes in the block map of the SA1, always zero until now, with a mark of its
+  own: the size does not change, and an older state loads with the chip stopped, as it was saved.
+
+Measured on the PC, new pictures a second in six games over 7200 frames, before / now / current Snes9x:
+43.9/39.6/43.2, 18.3/12.2/12.0, 44.5/38.2/39.3, 47.6/44.4/43.7, 16.9/7.2/6.8, 18.8/14.1/12.2 (the first
+one lost a life in this run; in the same scene, from one save state, 59.3 before and 59.2 now). Seventeen
+games without the chip give the same picture and sound; no load of 318 goes another way.
+Measured on the R36S at 1200 MHz, the core alone: a frame of game 1 takes 8.5% more (8.57 -> 9.30 ms), of
+game 2 6% less (6.94 -> 6.50 ms, the worst one 22.9 -> 12.2 ms). Inside RetroArch on the GA36 both games
+show the same pictures a second as before, at the same clock.
+
+After an upgrade: compare the new pictures a second of a few Super FX games with the current Snes9x
+(option snes9x_overclock_superfx=100), load a state made before the patch, and save and load in a game
+that draws all the time. Drop the patch if upstream counts the time of the chip.
+---
+--- a/libretro.c
++++ b/libretro.c
+@@ -11,6 +11,8 @@
+ #include "spc7110.h"
+ #include "srtc.h"
+ #include "sa1.h"
++#include "fxemu.h"
++#include "fxinst.h"
+ 
+ #ifdef PSP
+ #include <pspkernel.h>
+@@ -1137,6 +1139,69 @@
+ 
+ static lume_w_sa1 lume_sa1;
+ 
++/* Lume: what the Super FX keeps outside its registers, for a state made in the middle of a routine.
++   It goes in the block map of the SA1, zero in a state of this layout; a state without the mark has
++   the chip stopped */
++#define LUME_GSU_MAGIC     "LUMEGSU1"
++#define LUME_GSU_MAGIC_LEN 8
++
++typedef struct
++{
++   char     Magic[LUME_GSU_MAGIC_LEN];
++   uint32_t ColorReg;
++   uint32_t PlotOptionReg;
++   uint32_t LastRamAdr;
++   uint32_t CacheMask;
++   uint32_t CacheMaskBase;
++   uint8_t  Sreg;              /* number of the source register */
++   uint8_t  Dreg;
++   uint8_t  Pipe;
++   uint8_t  CacheActive;
++   uint8_t  LineDone;
++   uint8_t  Unused[3];
++} lume_w_gsu;
++
++_Static_assert(sizeof(lume_w_gsu) == 36, "lume_w_gsu layout");
++
++extern FxRegs_s GSU;
++
++static void lume_save_gsu(lume_u64* map)
++{
++   lume_w_gsu w;
++   memset(&w, 0, sizeof(w));
++   memcpy(w.Magic, LUME_GSU_MAGIC, LUME_GSU_MAGIC_LEN);
++   w.ColorReg = GSU.vColorReg;
++   w.PlotOptionReg = GSU.vPlotOptionReg;
++   w.LastRamAdr = GSU.vLastRamAdr;
++   w.CacheMask = GSU.vCacheMask;
++   w.CacheMaskBase = GSU.vCacheMaskBase;
++   w.Sreg = (uint8_t) (GSU.pvSreg - GSU.avReg);
++   w.Dreg = (uint8_t) (GSU.pvDreg - GSU.avReg);
++   w.Pipe = GSU.vPipe;
++   w.CacheActive = GSU.bCacheActive;
++   w.LineDone = GSU.bLineDone;
++   memcpy(map, &w, sizeof(w));
++}
++
++/* after S9xReset, which stops the chip and clears it */
++static void lume_load_gsu(const lume_u64* map)
++{
++   lume_w_gsu w;
++   memcpy(&w, map, sizeof(w));
++   if (memcmp(w.Magic, LUME_GSU_MAGIC, LUME_GSU_MAGIC_LEN))
++      return;
++   GSU.vColorReg = w.ColorReg;
++   GSU.vPlotOptionReg = w.PlotOptionReg;
++   GSU.vLastRamAdr = w.LastRamAdr;
++   GSU.vCacheMask = w.CacheMask;
++   GSU.vCacheMaskBase = w.CacheMaskBase;
++   GSU.pvSreg = &GSU.avReg[w.Sreg & 15];
++   GSU.pvDreg = &GSU.avReg[w.Dreg & 15];
++   GSU.vPipe = w.Pipe;
++   GSU.bCacheActive = w.CacheActive != 0;
++   GSU.bLineDone = w.LineDone != 0;
++}
++
+ /* Lume: the HDMA in progress. A frame may end in the middle of the picture (the game blanks the screen:
+    finishedFrame), and a load that starts with no channel on goes on another way. It goes in the block
+    map of the SA1, zero in a state of this layout; its first 64 bytes are kept for the Super FX */
+@@ -1218,6 +1283,8 @@
+    LUME_CP(*w, SA1, overflow);
+    LUME_CP(*w, SA1, Registers);
+    lume_save_hdma(w->Map);
++   if (Settings.SuperFX)
++      lume_save_gsu(w->Map);
+    memcpy(buffer, w, sizeof(*w));
+ }
+ 
+@@ -1383,6 +1450,8 @@
+    if (lume_layout)
+    {
+       lume_load_sa1(buffer, &sa1_state);
++      if (lume_marked && Settings.SuperFX)
++         lume_load_gsu(lume_sa1.Map);
+       buffer += sizeof(lume_w_sa1);
+    }
+    else
+--- a/source/cpuexec.c
++++ b/source/cpuexec.c
+@@ -430,7 +430,7 @@
+          IPPU.HDMA = S9xDoHDMA(IPPU.HDMA);
+       break;
+    case HBLANK_END_EVENT:
+-      S9xSuperFXExec();
++      S9xSuperFXEndLine();
+ #ifndef USE_BLARGG_APU
+       CPU.Cycles -= Settings.H_Max;
+       if (IAPU.APUExecuting)
+--- a/source/fxinst.c
++++ b/source/fxinst.c
+@@ -3349,14 +3349,14 @@
+ uint32_t fx_run(uint32_t nInstructions)
+ {
+ #ifdef FX_THREADED
+-   if (nInstructions == ~0u) /* Lume: until STOP, see fxthread.c */
+-      return fx_run_threaded();
+-#endif
++   return fx_run_threaded((int32_t) nInstructions); /* Lume: master cycles, see fxthread.c */
++#else
+    GSU.vCounter = nInstructions;
+    READR14;
+    while (TF(G) && (GSU.vCounter-- > 0))
+       FX_STEP;
+    return nInstructions - GSU.vInstCount;
++#endif
+ }
+ 
+ /*** Special table for the different plot configurations ***/
+--- a/source/fxinst.h
++++ b/source/fxinst.h
+@@ -172,6 +172,18 @@
+    uint8_t     bCacheActive;
+    uint32_t    vCounter;
+    uint32_t    vInstCount;
++   /* Lume: the time of the chip, in master cycles (S9xSuperFXExec) */
++   int32_t     vCostCache;               /* a byte of the program from the cache */
++   int32_t     vCostMem;                 /* a byte of the ROM or of the RAM */
++   int32_t     vCostFmult;               /* what FMULT and LMULT take more than another instruction */
++   int32_t     vCostMult;                /* the same for the 8-bit multiplications */
++   uint32_t    vCacheMask;               /* lines of the cache already loaded... */
++   uint32_t    vCacheMaskBase;           /* ...for this base address */
++   uint32_t    vKnown;                   /* a stretch of the program whose bytes cost the same... */
++   uint32_t    vKnownSize;
++   uint32_t    vKnownKey;                /* the cache and the costs it was made for */
++   int32_t     vKnownCost;               /* ...and what each one costs (fxthread.c) */
++   bool        bLineDone;                /* the game started the chip in this line: its time is used */
+    uint32_t    vSCBRDirty;               /* if SCBR is written, our cached screen pointers need updating */
+ } FxRegs_s;
+ 
+--- a/source/fxthread.c
++++ b/source/fxthread.c
+@@ -12,7 +12,9 @@
+  *   function of fxinst.c runs, and the locals are read again. So does the code at the end of a
+  *   bank, where the program counter wraps.
+  *
+- * fx_run_threaded() runs until STOP. A run with an instruction limit stays in fx_run().
++ * fx_run_threaded() runs until STOP or until its time ends: every fetch, memory access, pixel and
++ * multiplication takes the master cycles it takes in the chip (the costs are set in
++ * S9xSuperFXExec), and the next line of the screen goes on from there.
+  */
+ #include "../copyright"
+ 
+@@ -30,12 +32,75 @@
+    straight code between two branches */
+ #define BANK_EDGE 0xf000
+ 
+-/* taken branches of one run before it is given up as an endless loop: fx_run stops after 2^32
+-   instructions */
+-#define MAX_BRANCHES 0x20000000u
+-
+ #define LIKELY(x)   __builtin_expect(!!(x), 1)
+ #define UNLIKELY(x) __builtin_expect(!!(x), 0)
++
++#define U16(x)  ((uint32_t) (uint16_t) (x))
++#define CYC(n) (left -= (int32_t) (n))
++
++/* A byte of the program costs the same in a whole stretch of it: the lines of the cache already loaded
++   around it, or all that is outside the cache. The stretch is in GSU.vKnown (address), vKnownSize and
++   vKnownCost, and the interpreter has it in locals. This makes it for a byte outside the last one,
++   and gives what that byte costs more than vKnownCost: the first byte of a line of the cache loads
++   its 16 bytes. */
++static __attribute__((noinline)) int32_t new_stretch(uint32_t address)
++{
++   uint32_t base = GSU.vCacheBaseReg;
++   uint32_t f = (address - base) & 0xffff;
++   int32_t extra = 0;
++   if (GSU.bCacheActive && f < 512)
++   {
++      uint32_t first = f >> 4, last = f >> 4;
++      if (!(GSU.vCacheMask >> first & 1))
++      {
++         GSU.vCacheMask |= 1u << first;
++         extra = GSU.vCostMem << 4;
++      }
++      /* not across the end of the bank */
++      while (first > 0 && (GSU.vCacheMask >> (first - 1) & 1) && U16(base + (first << 4)) != 0)
++         first--;
++      while (last < 31 && (GSU.vCacheMask >> (last + 1) & 1) && U16(base + ((last + 1) << 4)) != 0)
++         last++;
++      GSU.vKnown = U16(base + (first << 4));
++      GSU.vKnownSize = (last - first + 1) << 4;
++      GSU.vKnownCost = GSU.vCostCache;
++      return extra;
++   }
++   GSU.vKnown = 0;
++   GSU.vKnownSize = 0x10000;
++   GSU.vKnownCost = GSU.vCostMem;
++   if (GSU.bCacheActive)
++   {
++      if (address < base)
++      {
++         GSU.vKnown = base + 512 > 0x10000 ? U16(base + 512) : 0;
++         GSU.vKnownSize = base - GSU.vKnown;
++      }
++      else
++      {
++         GSU.vKnown = base + 512;
++         GSU.vKnownSize = 0x10000 - GSU.vKnown;
++      }
++   }
++   return 0;
++}
++
++#define FETCH_TIME() \
++   do { \
++      if (UNLIKELY((uintptr_t) (p - known) >= known_size)) \
++      { \
++         CYC(new_stretch((uint32_t) (p - prg))); \
++         known = prg + GSU.vKnown; \
++         known_size = GSU.vKnownSize; \
++         known_cost = GSU.vKnownCost; \
++      } \
++      CYC(known_cost); \
++   } while (0)
++#define FETCH() (__extension__ ({ FETCH_TIME(); *p++; }))
++#define PEEK()  (__extension__ ({ FETCH_TIME(); *p; }))
++#define OUT_OF_TIME \
++   if (UNLIKELY(left <= 0)) \
++      goto edge
+ 
+ /* two bits of a colour as the bytes of two planes, 00 or ff each */
+ #ifdef MSB_FIRST
+@@ -53,8 +118,9 @@
+ 
+ #define NEXT_IN(table) \
+    do { \
++      OUT_OF_TIME; \
+       op = pipe; \
+-      pipe = *p++; \
++      pipe = FETCH(); \
+       goto *(table)[op]; \
+    } while (0)
+ 
+@@ -70,7 +136,6 @@
+    } while (0)
+ 
+ #define RN      r[op & 15]
+-#define U16(x)  ((uint32_t) (uint16_t) (x))
+ #define S16(x)  ((int32_t) (int16_t) (x))
+ #define U8(x)   ((uint32_t) (uint8_t) (x))
+ #define S8(x)   ((int32_t) (int8_t) (x))
+@@ -124,7 +189,7 @@
+ #define BRANCH(cond) \
+    do { \
+       int32_t offset = S8(pipe); \
+-      pipe = *p; \
++      pipe = PEEK(); \
+       if (cond) \
+       { \
+          p += offset; \
+@@ -206,7 +271,7 @@
+    op_lmult, op_lms, op_lms14, op_slow, op_xori, op_xori, op_romb, op_getbs, op_lm, op_lm14, op_slow
+ #define TABLE_OF(...) TABLE(__VA_ARGS__)
+ 
+-uint32_t fx_run_threaded(void)
++uint32_t fx_run_threaded(int32_t left)
+ {
+    /* prefix state: ALT1 is bit 0, ALT2 bit 1, B bit 2 */
+    static const void* const tables[8][256] = {
+@@ -229,7 +294,9 @@
+    uint32_t* dst;
+    uint32_t op, pipe, sign, zero, carry, rombuf;
+    int32_t overflow;
+-   uint32_t branches = MAX_BRANCHES;
++   const uint8_t* known;         /* new_stretch */
++   uint32_t known_size;
++   int32_t known_cost;
+ 
+    GSU.vCounter = ~0u;
+    GSU.vRomBuffer = GSU.pvRomBank[U16(r[14])];
+@@ -241,13 +308,31 @@
+ load:
+    while (GSU.pvSreg == &r[15] || GSU.pvDreg == &r[15] || U16(r[15]) >= BANK_EDGE)
+    {
++      if (left <= 0)
++         return ~0u;
++      CYC(GSU.bCacheActive ? GSU.vCostCache : GSU.vCostMem);
+       FX_STEP;
+       if (!TF(G))
+          return ~0u;
+-      if (UNLIKELY(--branches == 0))
+-         return ~0u;
++   }
++   if (left <= 0)
++      return ~0u;
++   if (!GSU.bCacheActive || GSU.vCacheBaseReg != GSU.vCacheMaskBase)
++      GSU.vCacheMask = 0;
++   GSU.vCacheMaskBase = GSU.vCacheBaseReg;
++   {
++      /* the stretch of the last run still holds while the cache and the costs are the same */
++      uint32_t key = GSU.vCacheBaseReg | (GSU.bCacheActive ? 0x10000 : 0) | (uint32_t) GSU.vCostMem << 20;
++      if (key != GSU.vKnownKey)
++      {
++         GSU.vKnownKey = key;
++         GSU.vKnownSize = 0;
++      }
+    }
+    prg = GSU.pvPrgBank;
++   known = prg + GSU.vKnown;
++   known_size = GSU.vKnownSize;
++   known_cost = GSU.vKnownCost;
+    ram = GSU.pvRamBank;
+    rom = GSU.pvRomBank;
+    p = prg + U16(r[15]);
+@@ -287,11 +372,9 @@
+ branched:
+    if (UNLIKELY((uintptr_t) (p - prg) >= BANK_EDGE))    /* also below the start of the bank */
+       goto edge;
+-   if (UNLIKELY(--branches == 0))
+-      goto edge;
+    NEXT_KEEP;
+ 
+-   /* between two instructions, back to the state of fxinst.c */
++   /* between two instructions, back to the state of fxinst.c: the end of the bank or of the time */
+ edge:
+    {
+       uint32_t state = (uint32_t) ((tab - tables[0]) >> 8);
+@@ -307,8 +390,6 @@
+    GSU.vCarry = carry;
+    GSU.vOverflow = overflow;
+    GSU.vRomBuffer = (uint8_t) rombuf;
+-   if (branches == 0)
+-      return ~0u;
+    goto load;
+ 
+    /* prefixes */
+@@ -412,6 +493,7 @@
+ 
+    /* memory */
+ op_stw:
++   CYC(GSU.vCostMem << 1);
+    {
+       uint32_t a = RN, v = *src;
+       GSU.vLastRamAdr = a;
+@@ -420,6 +502,7 @@
+       NEXT;
+    }
+ op_stb:
++   CYC(GSU.vCostMem);
+    {
+       uint32_t a = RN;
+       GSU.vLastRamAdr = a;
+@@ -427,6 +510,7 @@
+       NEXT;
+    }
+ op_sbk:
++   CYC(GSU.vCostMem << 1);
+    {
+       uint32_t a = GSU.vLastRamAdr, v = *src;
+       MEM(a) = (uint8_t) v;
+@@ -434,6 +518,7 @@
+       NEXT;
+    }
+ op_ldw:
++   CYC(GSU.vCostMem << 1);
+    {
+       uint32_t a = RN, v;
+       GSU.vLastRamAdr = a;
+@@ -443,6 +528,7 @@
+       NEXT;
+    }
+ op_ldb:
++   CYC(GSU.vCostMem);
+    {
+       uint32_t a = RN, v;
+       GSU.vLastRamAdr = a;
+@@ -451,55 +537,61 @@
+       NEXT;
+    }
+ op_lms:
++   CYC(GSU.vCostMem << 1);
+    {
+       uint32_t a = pipe << 1;
+-      pipe = *p++;
++      pipe = FETCH();
+       GSU.vLastRamAdr = a;
+       RN = ram[a] | (uint32_t) ram[a + 1] << 8;
+       NEXT;
+    }
+ op_lms14:
++   CYC(GSU.vCostMem << 1);
+    {
+       uint32_t a = pipe << 1;
+-      pipe = *p++;
++      pipe = FETCH();
+       GSU.vLastRamAdr = a;
+       r[14] = ram[a] | (uint32_t) ram[a + 1] << 8;
+       LOAD_ROM_BUFFER();
+       NEXT;
+    }
+ op_sms:
++   CYC(GSU.vCostMem << 1);
+    {
+       uint32_t a = pipe << 1, v = RN;
+-      pipe = *p++;
++      pipe = FETCH();
+       GSU.vLastRamAdr = a;
+       ram[a] = (uint8_t) v;
+       ram[a + 1] = (uint8_t) (v >> 8);
+       NEXT;
+    }
+ op_lm:
++   CYC(GSU.vCostMem << 1);
+    {
+       uint32_t a = pipe;
+-      a |= (uint32_t) *p++ << 8;
+-      pipe = *p++;
++      a |= (uint32_t) FETCH() << 8;
++      pipe = FETCH();
+       GSU.vLastRamAdr = a;
+       RN = ram[a] | (uint32_t) ram[a ^ 1] << 8;
+       NEXT;
+    }
+ op_lm14:
++   CYC(GSU.vCostMem << 1);
+    {
+       uint32_t a = pipe;
+-      a |= (uint32_t) *p++ << 8;
+-      pipe = *p++;
++      a |= (uint32_t) FETCH() << 8;
++      pipe = FETCH();
+       GSU.vLastRamAdr = a;
+       r[14] = ram[a] | (uint32_t) ram[a ^ 1] << 8;
+       LOAD_ROM_BUFFER();
+       NEXT;
+    }
+ op_sm:
++   CYC(GSU.vCostMem << 1);
+    {
+       uint32_t a = pipe, v = RN;
+-      a |= (uint32_t) *p++ << 8;
+-      pipe = *p++;
++      a |= (uint32_t) FETCH() << 8;
++      pipe = FETCH();
+       GSU.vLastRamAdr = a;
+       ram[a] = (uint8_t) v;
+       ram[a ^ 1] = (uint8_t) (v >> 8);
+@@ -507,17 +599,17 @@
+    }
+ op_ibt:
+    RN = (uint32_t) S8(pipe);
+-   pipe = *p++;
++   pipe = FETCH();
+    NEXT;
+ op_ibt14:
+    r[14] = (uint32_t) S8(pipe);
+-   pipe = *p++;
++   pipe = FETCH();
+    LOAD_ROM_BUFFER();
+    NEXT;
+ op_ibt15:
+    {
+       uint32_t v = (uint32_t) S8(pipe);
+-      pipe = *p;
++      pipe = PEEK();
+       JUMP(v);
+       src = dst = r;
+       tab = tables[0];
+@@ -526,16 +618,16 @@
+ op_iwt:
+    {
+       uint32_t v = pipe;
+-      v |= (uint32_t) *p++ << 8;
+-      pipe = *p++;
++      v |= (uint32_t) FETCH() << 8;
++      pipe = FETCH();
+       RN = v;
+       NEXT;
+    }
+ op_iwt14:
+    {
+       uint32_t v = pipe;
+-      v |= (uint32_t) *p++ << 8;
+-      pipe = *p++;
++      v |= (uint32_t) FETCH() << 8;
++      pipe = FETCH();
+       r[14] = v;
+       LOAD_ROM_BUFFER();
+       NEXT;
+@@ -543,23 +635,27 @@
+ op_iwt15:
+    {
+       uint32_t v = pipe;
+-      v |= (uint32_t) *p++ << 8;
+-      pipe = *p;
++      v |= (uint32_t) FETCH() << 8;
++      pipe = PEEK();
+       JUMP(v);
+       src = dst = r;
+       tab = tables[0];
+       goto branched;
+    }
+ op_getb:
++   CYC(GSU.vCostMem);
+    STORE(rombuf);
+    NEXT;
+ op_getbh:
++   CYC(GSU.vCostMem);
+    STORE(U8(*src) | (rombuf << 8));
+    NEXT;
+ op_getbl:
++   CYC(GSU.vCostMem);
+    STORE((*src & 0xff00) | rombuf);
+    NEXT;
+ op_getbs:
++   CYC(GSU.vCostMem);
+    STORE((uint32_t) S8(rombuf));
+    NEXT;
+ op_ramb:
+@@ -587,6 +683,7 @@
+       NEXT;
+    }
+ op_plot:
++   CYC((GSU.vMode == 3 ? GSU.vCostMem : GSU.vMode ? GSU.vCostMem >> 1 : GSU.vCostMem >> 2) + 1);
+    {
+       PLOT_START;
+       if (GSU.vMode == 3)
+@@ -608,6 +705,7 @@
+       NEXT;
+    }
+ op_rpix:
++   CYC(GSU.vMode == 3 ? GSU.vCostMem << 3 : GSU.vMode ? GSU.vCostMem << 2 : GSU.vCostMem << 1);
+    {
+       uint32_t x = U8(r[1]);
+       uint32_t y = U8(r[2]);
+@@ -667,20 +765,26 @@
+ op_not:
+    RESULT(~*src);
+ op_mult:
++   CYC(GSU.vCostMult);
+    RESULT(S8(*src) * S8(RN));
+ op_umult:
++   CYC(GSU.vCostMult);
+    RESULT(U8(*src) * U8(RN));
+ op_multi:
++   CYC(GSU.vCostMult);
+    RESULT(S8(*src) * (int32_t) (op & 15));
+ op_umulti:
++   CYC(GSU.vCostMult);
+    RESULT(U8(*src) * (op & 15));
+ op_fmult:
++   CYC(GSU.vCostFmult);
+    {
+       uint32_t c = (uint32_t) (S16(*src) * S16(r[6]));
+       carry = (c >> 15) & 1;
+       RESULT(c >> 16);
+    }
+ op_lmult:
++   CYC(GSU.vCostFmult);
+    {
+       uint32_t c = (uint32_t) (S16(*src) * S16(r[6]));
+       r[4] = c;
+--- a/source/fxthread.h
++++ b/source/fxthread.h
+@@ -7,8 +7,8 @@
+ #ifdef __GNUC__ /* labels as values */
+ #define FX_THREADED 1
+ 
+-/* fx_run without an instruction limit: runs until STOP */
+-uint32_t fx_run_threaded(void);
++/* runs `left` master cycles, or until STOP */
++uint32_t fx_run_threaded(int32_t left);
+ #endif
+ 
+ #endif
+--- a/source/memmap.c
++++ b/source/memmap.c
+@@ -2691,7 +2691,6 @@
+ 
+    /* Specific game fixes */
+    Settings.StarfoxHack = match_na("STAR FOX") || match_na("STAR WING");
+-   Settings.WinterGold = match_na("FX SKIING NINTENDO 96") || match_na("DIRT RACER") || Settings.StarfoxHack;
+    Settings.HBlankStart = (SNES_HBLANK_START_DOT * Settings.H_Max) / SNES_HCOUNTER_MAX;
+ 
+    /* CPU timing hacks */
+--- a/source/ppu.c
++++ b/source/ppu.c
+@@ -15,6 +15,7 @@
+ #include "fxinst.h"
+ 
+ extern FxInit_s SuperFX;
++extern FxRegs_s GSU;
+ extern uint8_t mul_brightness [16][32];
+ 
+ uint32_t justifiers = 0xffff00aa;
+@@ -99,6 +100,8 @@
+    }
+ }
+ 
++static void S9xSuperFXGo(void);
++
+ static void S9xSetSuperFX(uint8_t Byte, uint16_t Address)
+ {
+    uint8_t old_fill_ram;
+@@ -115,7 +118,7 @@
+          {
+             Memory.FillRAM [Address] = Byte;
+             if (Byte & FLG_G) /* Go flag has been changed */
+-               S9xSuperFXExec();
++               S9xSuperFXGo();
+             else
+                FxFlushCache();
+          }
+@@ -132,7 +135,7 @@
+          break;
+       case 0x301f:
+          Memory.FillRAM [0x3000 + GSU_SFR] |= FLG_G;
+-         S9xSuperFXExec();
++         S9xSuperFXGo();
+          break;
+       default:
+          break;
+@@ -2121,6 +2124,25 @@
+    }
+ }
+ 
++/* Lume: the speed of the Super FX, in percent of the chip of the console: the same for every game */
++#define SUPERFX_SPEED 110
++
++/* the end of a line: the chip runs for one line, unless the game started it in this one */
++void S9xSuperFXEndLine(void)
++{
++   if (!GSU.bLineDone)
++      S9xSuperFXExec();
++   GSU.bLineDone = false;
++}
++
++/* the game starts the chip */
++static void S9xSuperFXGo(void)
++{
++   if (!GSU.bLineDone)
++      S9xSuperFXExec();
++   GSU.bLineDone = true;
++}
++
+ void S9xSuperFXExec()
+ {
+    if (Settings.SuperFX)
+@@ -2129,10 +2151,15 @@
+       {
+          int32_t GSUStatus;
+ 
+-         if (!Settings.WinterGold || Settings.StarfoxHack)
+-            FxEmulate(~0);
+-         else
+-            FxEmulate((Memory.FillRAM [0x3000 + GSU_CLSR] & 1) ? 700 : 350);
++         /* the clock of the chip is the master clock, or half of it */
++         bool fast = Memory.FillRAM [0x3000 + GSU_CLSR] & 1;
++         bool fast_mult = Memory.FillRAM [0x3000 + GSU_CFGR] & 0x20;
++
++         GSU.vCostCache = fast ? 1 : 2;
++         GSU.vCostMem = fast ? 5 : 6;
++         GSU.vCostFmult = (fast_mult ? 3 : 7) * (fast ? 1 : 2);
++         GSU.vCostMult = fast_mult ? 1 : 2;
++         FxEmulate(SNES_CYCLES_PER_SCANLINE * SUPERFX_SPEED / 100);
+          GSUStatus = Memory.FillRAM [0x3000 + GSU_SFR] | (Memory.FillRAM [0x3000 + GSU_SFR + 1] << 8);
+          if ((GSUStatus & (FLG_G | FLG_IRQ)) == FLG_IRQ)
+             S9xSetIRQ(GSU_IRQ_SOURCE); /* Trigger a GSU IRQ. */
+--- a/source/ppu.h
++++ b/source/ppu.h
+@@ -209,6 +209,7 @@
+ void S9xUpdateJoypads(void);
+ void S9xProcessMouse(int32_t which1);
+ void S9xSuperFXExec(void);
++void S9xSuperFXEndLine(void);
+ 
+ void S9xSetPPU(uint8_t Byte, uint16_t Address);
+ uint8_t S9xGetPPU(uint16_t Address);
+--- a/source/snes9x.h
++++ b/source/snes9x.h
+@@ -209,7 +209,6 @@
+ 
+    /* Fixes for individual games */
+    bool     StarfoxHack;
+-   bool     WinterGold;
+    bool     BS; /* Japanese Satellite System games. */
+    bool     JustifierMaster;
+    bool     Justifier;

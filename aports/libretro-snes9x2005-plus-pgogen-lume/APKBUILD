@@ -32,6 +32,10 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/snes9x2005/archive
 	0006-gfx-whole-groups-of-four-pixels-of-a-tile.patch
 	0007-gfx-lines-of-the-screen-four-pixels-at-a-time.patch
 	0008-apu-no-work-for-silent-voices.patch
+	0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch
+	0010-libretro-the-hdma-in-progress-in-the-save-state.patch
+	0011-superfx-the-chip-at-the-pace-of-the-console.patch
+	0012-libretro-what-the-chips-keep-in-the-save-state.patch
 	"
 builddir="$srcdir/snes9x2005-$_commit"
 options="!check" # No tests
@@ -116,4 +120,8 @@ d9305454e7ef6398048f2b4c2da27be88066d3c8c2e585f54176e6e8f3aae0363654627136df97c9
 55e253727318f042ae87d0527f75fc281e9bd5c62320127fa3b7f1a0bb6563fb9c2458c0be2e3c04d8c70cc516b9657a326af4105b299b5f04ff49e86eea8852  0006-gfx-whole-groups-of-four-pixels-of-a-tile.patch
 6d105b3de168b5dbf01e85cb380257cd46716a55ae4023688a57d58bb498202b4a5bf5fea1e600ac240eaf44d7e0a9b053569715e7efa8cfa4ce3ea6acdaea77  0007-gfx-lines-of-the-screen-four-pixels-at-a-time.patch
 4bbff5e34ab985ff1599c88b069468dca6722bae6df5ee4d82adadfd4ef71c11abf6053b5927ebd4c863f810e56ab5214ef70eacfb563a331bf97dd52aec372e  0008-apu-no-work-for-silent-voices.patch
+51ac7a6e01d42c3e9e69f8c84fea345743bc4642b6196e3422bc7111990109bdab5c1b5a60cad3bc836dca41993d31a73949cb8bec6b012f2bb3a2997445bafb  0009-timing-horizontal-blank-and-hdma-where-the-console-has-them.patch
+32c9b6f12b2986742f1c774e69d04a5efd6178bb53a802031eb9f4a003f273c3e7b3cc49188588035877422e6dbe4ac0d7b2f21cf8c2e0e356b79a04ed467c46  0010-libretro-the-hdma-in-progress-in-the-save-state.patch
+1794ae98d92181c4f87bb6497cb6192d47769891ab235f784b7e7765ae07f51168d934f2bf0033616444f3ff8ac1742ab5750273a7c9442d855450b569b9e1cf  0011-superfx-the-chip-at-the-pace-of-the-console.patch
+884bf9bf2ecc6a200ed8b460e24744d335c6df939cd988424c9144a06668e48cd37dc0cb7f0261753c80a99cd4d30b0f87d4d25134331e59fe238ec383b467ac  0012-libretro-what-the-chips-keep-in-the-save-state.patch
 "

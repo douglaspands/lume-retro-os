@@ -1,0 +1,419 @@
+Lume: the texture atlas is made in common memory (saturn-emulator 5.2).
+
+The atlas was written in a mapped pixel buffer. On the R36S that memory is not cached, and the
+driver of the GPU fills a texture from a buffer with the CPU: it read all of it back, slowly, and
+copied the whole buffer when the GPU still used it. Half of the time of the video thread went there
+in 3D games. The atlas is now in common memory and only the rows that changed are sent, to the next
+one of three textures, which the GPU is not reading. A 3D game went from 56 to 60% of the speed in the
+same scene, from one saved state; four other games keep their speed and the pictures are the same.
+
+diff --git a/yabause/src/ygl.h b/yabause/src/ygl.h
+--- a/yabause/src/ygl.h
++++ b/yabause/src/ygl.h
+@@ -289,6 +289,14 @@
+ 	u8  no_alpha0; // opaque fast path, see YglCache.no_alpha0
+ } YglCacheHash;
+ 
++#define NUM_TEXTURE_BUFFER 3
++
++typedef struct {
++  int n;
++  int y0[8];
++  int y1[8];
++} YglAtlasRows;
++
+ typedef struct {
+ 	unsigned int currentX;
+ 	unsigned int currentY;
+@@ -304,9 +312,10 @@
+ 	//GLuint pixelBufferID;
+ 
+   int current;
+-  GLuint textureID_in[2];
+-  GLuint pixelBufferID_in[2];
+-  unsigned int * texture_in[2];
++  GLuint textureID_in[NUM_TEXTURE_BUFFER];
++  YglAtlasRows pending[NUM_TEXTURE_BUFFER];   /* rows each texture has not received yet */
++  unsigned int * memory;                      /* the atlas; `texture` is NULL between a push and a pull */
++  unsigned int * old_memory;
+ 
+   int dirty_ymin;
+   int dirty_ymax;
+diff --git a/yabause/src/ygles.c b/yabause/src/ygles.c
+--- a/yabause/src/ygles.c
++++ b/yabause/src/ygles.c
+@@ -28,7 +28,6 @@
+ /* The render thread reads the line registers through this pointer: live or from the snapshot (see vdp2.cpp). */
+ extern Vdp2 * Vdp2LinesRender;
+ 
+-#define NUM_TEXTURE_BUFFER 1
+ 
+ #define YGLDEBUG
+ //#define YGLDEBUG printf
+@@ -500,10 +499,25 @@
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
++static GLuint AtlasTexture(unsigned int w, unsigned int h)
++{
++  GLuint id;
++
++  glGenTextures(1, &id);
++  glBindTexture(GL_TEXTURE_2D, id);
++  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
++  if (glGetError() != GL_NO_ERROR)
++    abort();
++  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++  return id;
++}
++
+ YglTextureManager *YglTMInit(unsigned int w, unsigned int h)
+ {
+ 
+-  GLuint error;
+   YglTextureManager *tm;
+   tm = (YglTextureManager *)malloc(sizeof(YglTextureManager));
+   memset(tm, 0, sizeof(YglTextureManager));
+@@ -513,37 +527,15 @@
+ 
+   YglTMReset(tm);
+ 
+-  for (int i = 0; i < NUM_TEXTURE_BUFFER; i++)
+-  {
+-
+-    glGenBuffers(1, &tm->pixelBufferID_in[i]);
+-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, tm->pixelBufferID_in[i]);
+-    glBufferData(GL_PIXEL_UNPACK_BUFFER, tm->width * tm->height * 4, NULL, GL_DYNAMIC_DRAW);
+-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+-
+-    glGetError();
+-    glGenTextures(1, &tm->textureID_in[i]);
+-    glBindTexture(GL_TEXTURE_2D, tm->textureID_in[i]);
+-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, tm->width, tm->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+-    if ((error = glGetError()) != GL_NO_ERROR)
+-    {
+-      abort();
+-    }
+-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+-
+-    glBindTexture(GL_TEXTURE_2D, tm->textureID_in[i]);
+-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, tm->pixelBufferID_in[i]);
+-    tm->texture_in[i] = (unsigned int *)glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, 0, tm->width * tm->height * 4, GL_MAP_WRITE_BIT);
+-    if ((error = glGetError()) != GL_NO_ERROR)
+-    {
+-      abort();
+-    }
+-  }
+-  tm->texture = tm->texture_in[tm->current];
++  /* The atlas is made in common memory: the CPU reads and writes a mapped buffer slowly, and the
++     driver has to read it all back to fill the texture. */
++  tm->memory = (unsigned int *)calloc(tm->width * tm->height, 4);
++  if (tm->memory == NULL) abort();
++  tm->texture = tm->memory;
+   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
++  glGetError();
++  for (int i = 0; i < NUM_TEXTURE_BUFFER; i++)
++    tm->textureID_in[i] = AtlasTexture(tm->width, tm->height);
+   YglGetColorRamPointer();
+ 
+   return tm;
+@@ -563,10 +555,10 @@
+ 
+     glDeleteTextures(1, &tm->textureID_in[i]);
+     tm->textureID_in[i] = 0;
+-    glDeleteBuffers(1, &tm->pixelBufferID_in[i]);
+-    tm->pixelBufferID_in[i] = 0;
+   }
+ 
++  free(tm->memory);
++  free(tm->old_memory);
+   free(tm);
+ }
+ 
+@@ -660,202 +652,118 @@
+ }
+ #endif
+ 
+-/* Without an explicit fence, glMapBufferRange on the atlas buffer waits for all GL commands queued so far
+-   (including the drawing of the frame). Waiting on a fence placed right after the upload only waits for
+-   the upload itself. */
+-static GLsync s_upload_fence = 0;
++/* Rows y0 to y1 are new: every texture has to receive them before it is used. */
++static void AtlasPending(YglTextureManager *tm, int y0, int y1)
++{
++  int i;
++
++  for (i = 0; i < NUM_TEXTURE_BUFFER; i++) {
++    YglAtlasRows *p = &tm->pending[i];
++    int k, best = 0, grow = 0x7FFFFFFF;
++
++    for (k = 0; k < p->n; k++) {
++      const int a = p->y0[k] < y0 ? p->y0[k] : y0, b = p->y1[k] > y1 ? p->y1[k] : y1;
++      const int more = (b - a) - (p->y1[k] - p->y0[k]);
++      if (more < grow) { grow = more; best = k; }
++    }
++    if (p->n == 8 || (p->n && grow <= y1 - y0)) {
++      if (y0 < p->y0[best]) p->y0[best] = y0;
++      if (y1 > p->y1[best]) p->y1[best] = y1;
++    } else {
++      p->y0[p->n] = y0;
++      p->y1[p->n++] = y1;
++    }
++  }
++}
+ 
++/* Sends what changed in the atlas. The driver copies a whole texture that the GPU still reads to
++   change a part of it, so the next one of a few textures is used each time; each receives all
++   the rows that changed since its own last turn. */
+ void YglTmPush(YglTextureManager *tm)
+ {
++  YglAtlasRows *p;
++  int i;
++
++  if (tm->texture == NULL)
++  {
++    glActiveTexture(GL_TEXTURE0);
++    glBindTexture(GL_TEXTURE_2D, tm->textureID_in[tm->current]);
++    return;
++  }
++  if (g_texcache_persist) {
++    for (i = 0; i < tm->band_n; i++)
++      AtlasPending(tm, tm->band_y0[i], tm->band_y1[i]);
++    for (i = 0; i < tm->rect_n; i++)
++      AtlasPending(tm, tm->rect_y[i], tm->rect_y[i] + tm->rect_h[i]);
++  } else if (tm->yMax > 0)
++    AtlasPending(tm, 0, tm->yMax);
++  tm->band_n = 0;
++  tm->rect_n = 0;
++  tm->dirty_ymin = 0x7FFFFFFF;
++  tm->dirty_ymax = 0;
++
++  p = &tm->pending[tm->current];
+   glActiveTexture(GL_TEXTURE0);
++  if (p->n) {
++    tm->current = (tm->current + 1) % NUM_TEXTURE_BUFFER;
++    p = &tm->pending[tm->current];
++  }
+   glBindTexture(GL_TEXTURE_2D, tm->textureID_in[tm->current]);
+-  if (tm->texture != NULL)
+-  {
+-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, tm->pixelBufferID_in[tm->current]);
+-    glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER);
+-    if (g_texcache_persist) {
+-      int i;
+-      for (i = 0; i < tm->band_n; i++) {
+-        int y0 = tm->band_y0[i], y1 = tm->band_y1[i];
+-        if (y0 < 0) y0 = 0;
+-        if (y1 > (int)tm->height) y1 = tm->height;
+-        if (y0 < y1) {
+-          glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y0, tm->width, y1 - y0,
+-                          GL_RGBA, GL_UNSIGNED_BYTE,
+-                          (const GLvoid *)(size_t)((size_t)y0 * tm->width * 4));
+-        }
+-      }
+-      if (tm->rect_n > 0) {   /* exact rectangles, unless already covered by a band */
+-        int k;
+-        glPixelStorei(GL_UNPACK_ROW_LENGTH, tm->width);
+-        for (k = 0; k < tm->rect_n; k++) {
+-          int y0 = tm->rect_y[k], y1 = tm->rect_y[k] + tm->rect_h[k], x0 = tm->rect_x[k], w = tm->rect_w[k], j, drin = 0;
+-          if (y0 < 0) y0 = 0;
+-          if (y1 > (int)tm->height) y1 = tm->height;
+-          if (x0 < 0) x0 = 0;
+-          if (x0 + w > (int)tm->width) w = tm->width - x0;
+-          for (j = 0; j < tm->band_n; j++) if (tm->band_y0[j] <= y0 && y1 <= tm->band_y1[j]) { drin = 1; break; }
+-          if (drin || y0 >= y1 || w <= 0) continue;
+-          glTexSubImage2D(GL_TEXTURE_2D, 0, x0, y0, w, y1 - y0, GL_RGBA, GL_UNSIGNED_BYTE,
+-                          (const GLvoid *)(size_t)(((size_t)y0 * tm->width + x0) * 4));
+-        }
+-        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);   /* required: the CRAM upload (client pointer) expects 0 */
+-        tm->rect_n = 0;
+-      }
+-      tm->band_n = 0;
+-      tm->dirty_ymin = 0x7FFFFFFF;
+-      tm->dirty_ymax = 0;
+-    } else if (g_texcache_persist) {
+-      int y0 = tm->dirty_ymin, y1 = tm->dirty_ymax;
+-      if (y1 > (int)tm->height) y1 = tm->height;
+-      if (y0 < y1) {
+-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y0, tm->width, y1 - y0,
+-                        GL_RGBA, GL_UNSIGNED_BYTE,
+-                        (const GLvoid *)(size_t)((size_t)y0 * tm->width * 4));
+-      }
+-      tm->dirty_ymin = 0x7FFFFFFF;
+-      tm->dirty_ymax = 0;
+-    } else {
+-      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tm->width, tm->yMax, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+-    }
+-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+-    tm->texture = NULL;
+-    /* Fence right after the atlas upload; YglTmPull waits for it before mapping again. */
+-    if (s_upload_fence) glDeleteSync(s_upload_fence);
+-    s_upload_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
++  glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
++  for (i = 0; i < p->n; i++) {
++    int y0 = p->y0[i], y1 = p->y1[i];
++
++    if (y0 < 0) y0 = 0;
++    if (y1 > (int)tm->height) y1 = tm->height;
++    if (y0 < y1)
++      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y0, tm->width, y1 - y0, GL_RGBA, GL_UNSIGNED_BYTE, tm->memory + (size_t)y0 * tm->width);
+   }
++  p->n = 0;
++  tm->texture = NULL;
+ }
+ 
+ void YglTmPull(YglTextureManager *tm, u32 flg)
+ {
+   if (tm->texture == NULL)
+   {
+-
+     glActiveTexture(GL_TEXTURE0);
+     glBindTexture(GL_TEXTURE_2D, tm->textureID_in[tm->current]);
+-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, tm->pixelBufferID_in[tm->current]);
+-
+-    if (s_upload_fence) {
+-      glClientWaitSync(s_upload_fence, GL_SYNC_FLUSH_COMMANDS_BIT, 100000000ULL);   /* at most 100 ms */
+-      glDeleteSync(s_upload_fence);
+-      s_upload_fence = 0;
+-    }
+-    {
+-      GLbitfield mf;
+-      /* Mapping the whole atlas is costly; INVALIDATE must not be used on the
+-         persistent path because the old content has to survive. */
+-      if (flg) {
+-        mf = GL_MAP_WRITE_BIT;
+-      } else {
+-        mf = GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT;
+-      }
+-      tm->texture_in[tm->current] = (int *)glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, 0,
+-                                        tm->width * tm->height * 4, mf);
+-    }
+-    if (tm->texture_in[tm->current] == NULL)
+-    {
+-      abort();
+-    }
+-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+-    /*
+-        if (flg == 0) {
+-          if (tm->current == 0) {
+-            tm->current = 1;
+-          }
+-          else {
+-            tm->current = 0;
+-          }
+-        }
+-    */
+-    tm->texture = tm->texture_in[tm->current];
++    tm->texture = tm->memory;
+   }
+ }
+ 
+ void YglTMRealloc(YglTextureManager *tm, unsigned int width, unsigned int height)
+ {
+-  g_slot_atlas_gen++;
++  unsigned int *memory;
++  unsigned int rows = tm->height < height ? tm->height : height;
+ 
+-  GLuint new_textureID[2];
+-  GLuint new_pixelBufferID[2];
+-  unsigned int *new_texture[2];
+-  GLuint error;
++  g_slot_atlas_gen++;
+ 
+   Vdp2RgbTextureSync();
+ 
+-  if (tm->texture_in[tm->current] != NULL)
+-  {
+-    glActiveTexture(GL_TEXTURE0);
+-    glBindTexture(GL_TEXTURE_2D, tm->textureID_in[tm->current]);
+-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, tm->pixelBufferID_in[tm->current]);
+-    glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER);
+-    tm->texture_in[tm->current] = NULL;
+-  }
++  memory = (unsigned int *)calloc(width * height, 4);
++  if (memory == NULL) abort();
++  memcpy(memory, tm->memory, (size_t)tm->width * rows * 4);
++  /* A texture being made may still go to the memory of before. */
++  free(tm->old_memory);
++  tm->old_memory = tm->memory;
++  tm->memory = memory;
+ 
+   glGetError();
+-
+-  for (int i = 0; i < NUM_TEXTURE_BUFFER; i++)
+-  {
+-    glGenTextures(1, &new_textureID[i]);
+-    glBindTexture(GL_TEXTURE_2D, new_textureID[i]);
+-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+-    if ((error = glGetError()) != GL_NO_ERROR)
+-    {
+-      abort();
+-    }
+-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+-
+-    glGenBuffers(1, &new_pixelBufferID[i]);
+-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, new_pixelBufferID[i]);
+-    glBufferData(GL_PIXEL_UNPACK_BUFFER, width * height * 4, NULL, GL_DYNAMIC_DRAW);
+-
+-    int dh = tm->height;
+-    if (dh > height)
+-      dh = height;
+-
+-    glBindBuffer(GL_COPY_READ_BUFFER, tm->pixelBufferID_in[tm->current]);
+-    glBindBuffer(GL_COPY_WRITE_BUFFER, new_pixelBufferID[i]);
+-    glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, 0, 0, tm->width * dh * 4);
+-    if ((error = glGetError()) != GL_NO_ERROR)
+-    {
+-      abort();
+-    }
+-  }
+-
+-  glBindBuffer(GL_COPY_READ_BUFFER, 0);
+-  glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+-
++  glActiveTexture(GL_TEXTURE0);
++  glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+   for (int i = 0; i < NUM_TEXTURE_BUFFER; i++)
+   {
+-
+-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, new_pixelBufferID[i]);
+-    new_texture[i] = (unsigned int *)glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, 0, width * height * 4, GL_MAP_WRITE_BIT);
+-    if ((error = glGetError()) != GL_NO_ERROR)
+-    {
+-      abort();
+-    }
+-
+-    // Free textures
+     glDeleteTextures(1, &tm->textureID_in[i]);
+-    glDeleteBuffers(1, &tm->pixelBufferID_in[i]);
+-
+-    tm->texture_in[i] = new_texture[i];
+-    tm->textureID_in[i] = new_textureID[i];
+-    tm->pixelBufferID_in[i] = new_pixelBufferID[i];
++    tm->textureID_in[i] = AtlasTexture(width, height);
++    tm->pending[i].n = 0;
+   }
+ 
+   // user new texture
+   tm->width = width;
+   tm->height = height;
+-  tm->texture = tm->texture_in[tm->current];
++  tm->texture = tm->memory;
+   YglTMDirtyRect(tm, 0, tm->yMax);
+-  // tm->textureID = new_textureID;
+-  // tm->pixelBufferID = new_pixelBufferID;
+-
+-  return;
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////

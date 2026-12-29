@@ -4774,13 +4774,13 @@ fn settings_file(c: &Card) -> String {
 /// The texts of the confirmation of turning it on, in each language: the title, the three items
 /// of the warning, "Also unlocks:" and the two approved extras, the action.
 const ADV_CONFIRM: [(&str, [&str; 8]); 3] = [
-    ("en", ["Turn on the full RetroArch menu?", "Full RetroArch menu during a game, not only the Quick Menu.",
+    ("en", ["Turn on the full RetroArch menu?", "Full RetroArch menu during a game, by Fn+B.",
             "A wrong change in RetroArch affects every game.", "Takes effect from the next game.",
             "Also unlocks:", "\"Open RetroArch\" in Games", "RetroArch notifications", "Turn on"]),
-    ("pt", ["Ligar o menu completo do RetroArch?", "Menu completo do RetroArch durante o jogo, não só o Menu rápido.",
+    ("pt", ["Ligar o menu completo do RetroArch?", "Menu completo do RetroArch durante o jogo, pelo Fn+B.",
             "Uma mudança errada no RetroArch afeta todos os jogos.", "Vale a partir do próximo jogo.",
             "Também libera:", "\"Abrir o RetroArch\" em Games", "Avisos do RetroArch", "Ligar"]),
-    ("es", ["¿Activar el menú completo de RetroArch?", "Menú completo de RetroArch durante el juego, no solo el Menú rápido.",
+    ("es", ["¿Activar el menú completo de RetroArch?", "Menú completo de RetroArch durante el juego, con Fn+B.",
             "Un cambio erróneo en RetroArch afecta a todos los juegos.", "Se aplica desde el próximo juego.",
             "También libera:", "\"Abrir RetroArch\" en Juegos", "Avisos de RetroArch", "Activar"]),
 ];
@@ -4794,9 +4794,9 @@ fn joined(cv: &FakeCanvas) -> String {
 fn full_menu_line_is_off_from_the_factory_and_fits_in_every_language() {
     let c = card("adv-panel", 3, false);
     for (lang, label, off, note) in [
-        ("en", "Full menu", "Off", "During a game, the RetroArch menu stays on the Quick Menu. Takes effect from the next game."),
-        ("pt", "Menu completo", "Desligado", "Durante o jogo, o menu do RetroArch fica no Menu rápido. Vale a partir do próximo jogo."),
-        ("es", "Menú completo", "Desactivado", "Durante el juego, el menú de RetroArch se queda en el Menú rápido. Se aplica desde el próximo juego."),
+        ("en", "Full menu", "Off", "During a game, the RetroArch menu is hidden. Takes effect from the next game."),
+        ("pt", "Menu completo", "Desligado", "Durante o jogo, o menu do RetroArch fica escondido. Vale a partir do próximo jogo."),
+        ("es", "Menú completo", "Desactivado", "Durante el juego, el menú de RetroArch queda oculto. Se aplica desde el próximo juego."),
     ] {
         let mut a = open_full_menu(&c, lang);
         assert!(!a.settings.advanced_mode, "off from the factory");
@@ -4866,7 +4866,7 @@ fn turning_the_full_menu_off_needs_no_confirmation() {
         assert!(!a.settings.advanced_mode, "{key:?}");
         assert!(settings_file(&c).lines().any(|l| l == "advanced_mode = false"));
         let cv = draw_texts(&mut a);
-        assert!(cv.has_text("RetroArch menu: quick") && !cv.has_text("Cancel") && !cv.has_text("Open RetroArch"));
+        assert!(cv.has_text("RetroArch menu: hidden") && !cv.has_text("Cancel") && !cv.has_text("Open RetroArch"));
         assert_eq!((a.panel_focus, a.set_rows()[a.settings_focus]), (Some(1), SetRow::Games), "the focus stays");
     }
     assert!(!app(&c, FakeSystem::default()).settings.advanced_mode);
@@ -4875,8 +4875,8 @@ fn turning_the_full_menu_off_needs_no_confirmation() {
 #[test]
 fn full_menu_toasts_are_one_short_line_in_every_language() {
     let c = card("adv-toast", 3, false);
-    for (lang, on, off) in [("en", "RetroArch menu: full", "RetroArch menu: quick"), ("pt", "Menu do RetroArch: completo", "Menu do RetroArch: rápido"),
-                            ("es", "Menú de RetroArch: completo", "Menú de RetroArch: rápido")] {
+    for (lang, on, off) in [("en", "RetroArch menu: full", "RetroArch menu: hidden"), ("pt", "Menu do RetroArch: completo", "Menu do RetroArch: escondido"),
+                            ("es", "Menú de RetroArch: completo", "Menú de RetroArch: oculto")] {
         let mut a = open_full_menu(&c, lang);
         a.settings.advanced_mode = false;
         press(&mut a, Action::Right);

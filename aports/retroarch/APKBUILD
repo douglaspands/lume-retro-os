@@ -11,7 +11,7 @@
 # High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=137
+pkgrel=139
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -65,6 +65,9 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0032-kms-wait-for-the-screen.patch
 	0033-lume-turbo-on-x-and-y.patch
 	0034-lume-border-on-the-black-bars.patch
+	0035-lume-fps-counts-new-pictures.patch
+	0036-lume-a-late-game-does-not-wait-for-the-screen.patch
+	0037-lume-rgui-title-as-written.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -175,6 +178,10 @@ options="!check" # No tests
 # the front ("turbo_xy" in the catalog, sent by the launcher; the user, 2026-12-27).
 # 0034: lume_border: the art of the handheld on the black bars around its picture ("border" in
 # the catalog, sent by the launcher; the user, 2026-12-28).
+# 0035: the FPS on the screen counts the pictures the core drew, not the repeated ones (the user, 2026-12-28).
+# 0036: a game below its speed does not wait for the screen: +15 points in a heavy scene drawn by the
+# GPU on the R36S. On time, the pace is the same as before (the user, 2026-12-28).
+# 0037: the title of the simple menu keeps its accents (no upper case one byte at a time).
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
@@ -251,4 +258,7 @@ e1ac2c8dda4f392e2064b9f3394bd9d4adf2d434ff99560bb0be9f17c401d84d96a9340083877bcf
 af240b7d6f5de24ad2c4577eee01d1164ed2883f3c5a214e9865d0c9ede4495a16db495214fbaa1d4e8e427e5010dad5b79df02818a1587189ad563346c9a566  0032-kms-wait-for-the-screen.patch
 63e794101c9eedef336df87952c245b784c748a6e30a8f1d404c8109a185bc818a854bd7e271468e262272fe04c491e2c222dc404aef9d4c2602eee7f1e4b9b9  0033-lume-turbo-on-x-and-y.patch
 16f929d6aae5ac26b8b20b360be98ae5ba3fbbdd9f22a3231052dd49e4689e06e33304f23683cff4e840fee961fe676c1a8f7b73b7b47bb64fe3f945d34d743a  0034-lume-border-on-the-black-bars.patch
+506c3430a9c55607847524e905e4c1f0eacca292f0b3e7cb75fcf83fb9f4ec7fa716ed1e6fd932fd064ec30fbfa0991545046eafdfbac114cb67c17d9e39cecc  0035-lume-fps-counts-new-pictures.patch
+8adc5ffd6558b77c4bef754cece089cb3a21e7c175f03e9030d1af7010e4a37069d21a3af99718079d12509b878ee645163e5b3de532a503677494c09d522e7f  0036-lume-a-late-game-does-not-wait-for-the-screen.patch
+ae3177bbfd69eb4bea8c50c81aad91f43765c38b9214230ae0c5a277a5dcffae614b0a54ef4bbcf0a39a12b60e9d997c88f4e07641496e447e93977cace73ff8  0037-lume-rgui-title-as-written.patch
 "

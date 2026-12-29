@@ -1,0 +1,234 @@
+Render managers: the command lists of a frame reuse the memory of the last ones
+(emulator-code-tuning 2.1).
+
+Why: the list of each render pass is built from nothing in every frame, grows by doubling, is copied at
+each step, and is thrown away. musl gives every block from 128 KiB on its own mapping, so each of them
+costs an mmap, the page faults and an munmap, every frame.
+What: blocks from 32 KiB on, rounded to a power of two, go to a free list (16 MiB at most) in place of
+the system. A pass starts with room for what the pass at its place had in the last frame.
+Gain (PC, x86_64 with musl, OpenGL ES 2, time of the emulation thread per frame): 8 to 30% less in four
+games, 3 to 8% less in four crowded scenes of a fifth, a light sixth one equal. On the consoles it was
+not measured alone.
+Picture: 23 captures of these runs with and without the patch, no dot differs.
+Origin: written for Lume Retro OS from profiles of the consoles.
+After an upgrade: FastVec must be the only owner of its data (every malloc and free of it goes through
+RecycledMemory). A capacity must map back to the block it was made from (BlockSize).
+
+--- a/Common/Data/Collections/FastVec.h
++++ b/Common/Data/Collections/FastVec.h
+@@ -10,17 +10,19 @@
+ #include <cstdint>
+ 
+ #include "Common/Log.h"
++#include "Common/Data/Collections/RecycledMemory.h"
+ 
+ template<class T>
+ class FastVec {
+ public:
+ 	FastVec() {}
+ 	FastVec(size_t initialCapacity) {
+-		capacity_ = initialCapacity;
+-		data_ = (T *)malloc(initialCapacity * sizeof(T));
++		const size_t bytes = RecycledMemory::BlockSize(initialCapacity * sizeof(T));
++		capacity_ = bytes / sizeof(T);
++		data_ = (T *)RecycledMemory::Allocate(bytes);
+ 		_assert_(data_ != nullptr);
+ 	}
+-	~FastVec() { free(data_); }
++	~FastVec() { FreeData(); }
+ 
+ 	T &push_uninitialized() {
+ 		if (size_ < capacity_) {
+@@ -49,7 +51,7 @@ public:
+ 
+ 	FastVec &operator=(FastVec &&other) noexcept {
+ 		if (this != &other) {
+-			free(data_);
++			FreeData();
+ 			data_ = other.data_;
+ 			size_ = other.size_;
+ 			capacity_ = other.capacity_;
+@@ -150,20 +152,26 @@ public:
+ 	}
+ 
+ private:
++	void FreeData() {
++		// The capacity fills its block up to less than one item, so it gives the same block size.
++		RecycledMemory::Free(data_, RecycledMemory::BlockSize(capacity_ * sizeof(T)));
++	}
++
+ 	void IncreaseCapacityTo(size_t newCapacity) {
+ #ifdef _DEBUG
+ 		_dbg_assert_(!capacityLocked_);
+ #endif
+ 		if (newCapacity <= capacity_)
+ 			return;
+-		T *oldData = data_;
+-		data_ = (T *)malloc(sizeof(T) * newCapacity);
+-		_assert_msg_(data_ != nullptr, "%d", (int)newCapacity);
+-		if (capacity_ != 0 && oldData != nullptr) {
+-			memcpy(data_, oldData, sizeof(T) * size_);
+-			free(oldData);
++		const size_t bytes = RecycledMemory::BlockSize(sizeof(T) * newCapacity);
++		T *newData = (T *)RecycledMemory::Allocate(bytes);
++		_assert_msg_(newData != nullptr, "%d", (int)newCapacity);
++		if (data_ != nullptr) {
++			memcpy(newData, data_, sizeof(T) * size_);
++			FreeData();
+ 		}
+-		capacity_ = newCapacity;
++		data_ = newData;
++		capacity_ = bytes / sizeof(T);
+ 	}
+ 
+ 	void ExtendByOne() {
+--- /dev/null
++++ b/Common/Data/Collections/RecycledMemory.h
+@@ -0,0 +1,79 @@
++// Lume Retro OS: memory for the big, short lived arrays of the graphics queues (emulator-code-tuning).
++//
++// The command lists are built and thrown away every frame, by two threads. A C library that gives
++// each big block its own mapping (musl does from 128 KiB) then asks the kernel for the pages, faults
++// them in one by one and gives them back, every frame. Here the big blocks are kept for the next list.
++
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <cstdlib>
++#include <mutex>
++
++namespace RecycledMemory {
++
++constexpr size_t MIN_BLOCK = 32 * 1024;             // smaller ones are cheap in any malloc
++constexpr size_t MAX_KEPT = 16 * 1024 * 1024;       // free blocks beyond this go back to the system
++constexpr int NUM_CLASSES = 32;                     // one per power of two
++
++struct FreeBlock {
++	FreeBlock *next;
++};
++
++struct FreeList {
++	std::mutex lock;
++	FreeBlock *blocks[NUM_CLASSES]{};
++	size_t kept = 0;
++};
++
++inline FreeList g_freeList;
++
++inline int SizeClass(size_t bytes) {
++	int c = 0;
++	while (((size_t)1 << c) < bytes)
++		c++;
++	return c;
++}
++
++// The size a block of at least this many bytes really has. Allocate and Free must get the same one.
++inline size_t BlockSize(size_t bytes) {
++	if (bytes < MIN_BLOCK || bytes > ((size_t)1 << (NUM_CLASSES - 2)))
++		return bytes;
++	return (size_t)1 << SizeClass(bytes);
++}
++
++inline bool IsRecycled(size_t blockSize) {
++	return blockSize >= MIN_BLOCK && blockSize <= ((size_t)1 << (NUM_CLASSES - 2));
++}
++
++inline void *Allocate(size_t blockSize) {
++	if (IsRecycled(blockSize)) {
++		std::lock_guard<std::mutex> guard(g_freeList.lock);
++		FreeBlock *&head = g_freeList.blocks[SizeClass(blockSize)];
++		if (head) {
++			FreeBlock *block = head;
++			head = block->next;
++			g_freeList.kept -= blockSize;
++			return block;
++		}
++	}
++	return malloc(blockSize);
++}
++
++inline void Free(void *data, size_t blockSize) {
++	if (data && IsRecycled(blockSize)) {
++		std::lock_guard<std::mutex> guard(g_freeList.lock);
++		if (g_freeList.kept + blockSize <= MAX_KEPT) {
++			FreeBlock *&head = g_freeList.blocks[SizeClass(blockSize)];
++			FreeBlock *block = (FreeBlock *)data;
++			block->next = head;
++			head = block;
++			g_freeList.kept += blockSize;
++			return;
++		}
++	}
++	free(data);
++}
++
++}  // namespace RecycledMemory
+--- a/Common/GPU/OpenGL/GLRenderManager.cpp
++++ b/Common/GPU/OpenGL/GLRenderManager.cpp
+@@ -205,6 +205,8 @@ void GLRenderManager::BindFramebufferAsRenderTarget(GLRFramebuffer *fb, GLRRende
+ 	}
+ 
+ 	GLRStep *step = new GLRStep{ GLRStepType::RENDER };
++	if (steps_.size() < stepSizes_.size() && stepSizes_[steps_.size()] > 16)
++		step->commands.reserve(stepSizes_[steps_.size()] * 5 / 4);
+ 	// This is what queues up new passes, and can end previous ones.
+ 	step->render.framebuffer = fb;
+ 	step->render.color = color;
+@@ -373,6 +375,10 @@ void GLRenderManager::BeginFrame(bool enableProfiling) {
+ void GLRenderManager::Finish() {
+ 	curRenderStep_ = nullptr;  // EndCurRenderStep is this simple here.
+ 
++	stepSizes_.clear();
++	for (const auto &step : steps_)
++		stepSizes_.push_back((uint32_t)step->commands.size());
++
+ 	int curFrame = curFrame_;
+ 	GLFrameData &frameData = frameData_[curFrame];
+ 
+--- a/Common/GPU/OpenGL/GLRenderManager.h
++++ b/Common/GPU/OpenGL/GLRenderManager.h
+@@ -864,6 +864,9 @@ private:
+ 
+ 	GLRStep *curRenderStep_ = nullptr;
+ 	std::vector<GLRStep *> steps_;
++	// The commands each step had in the last frame, by its place in the frame: the list of a step
++	// starts with that room, so it does not grow (and get copied) again and again.
++	std::vector<uint32_t> stepSizes_;
+ 	FastVec<GLRInitStep> initSteps_;
+ 
+ 	// Execution time state
+--- a/Common/GPU/Vulkan/VulkanRenderManager.cpp
++++ b/Common/GPU/Vulkan/VulkanRenderManager.cpp
+@@ -1094,6 +1094,8 @@ void VulkanRenderManager::BindFramebufferAsRenderTarget(VKRFramebuffer *fb, VKRR
+ 	}
+ 
+ 	VKRStep *step = new VKRStep{ VKRStepType::RENDER };
++	if (steps_.size() < stepSizes_.size() && stepSizes_[steps_.size()] > 16)
++		step->commands.reserve(stepSizes_[steps_.size()] * 5 / 4);
+ 	step->render.framebuffer = fb;
+ 	step->render.colorLoad = colorLoad;
+ 	step->render.depthLoad = depthLoad;
+@@ -1536,6 +1538,10 @@ VkImageView VulkanRenderManager::BindFramebufferAsTexture(VKRFramebuffer *fb, in
+ void VulkanRenderManager::Finish() {
+ 	EndCurRenderStep();
+ 
++	stepSizes_.clear();
++	for (const auto &step : steps_)
++		stepSizes_.push_back((uint32_t)step->commands.size());
++
+ 	// Let's do just a bit of cleanup on render commands now.
+ 	// TODO: Should look into removing this.
+ 	for (auto &step : steps_) {
+--- a/Common/GPU/Vulkan/VulkanRenderManager.h
++++ b/Common/GPU/Vulkan/VulkanRenderManager.h
+@@ -600,6 +600,9 @@ private:
+ 	BoundingRect curRenderArea_;
+ 
+ 	std::vector<VKRStep *> steps_;
++	// The commands each step had in the last frame, by its place in the frame: the list of a step
++	// starts with that room, so it does not grow (and get copied) again and again.
++	std::vector<uint32_t> stepSizes_;
+ 
+ 	// Execution time state
+ 	VulkanContext *vulkan_;

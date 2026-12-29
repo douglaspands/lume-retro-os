@@ -19,6 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from kept_saves import KEPT, stamp  # noqa: E402
 from msx_check import HOSTS, SAVES, STATES, Check, speed_ok  # noqa: E402
 
 SYSTEM = "tamagotchi"
@@ -135,8 +136,10 @@ class Tama(Check):
     def back(self) -> None:
         if self.running():
             self.close()
-        self.sh(f"rm -f {LOST} {SAVES}/{SYSTEM}/* ; for d in {SAVES} {STATES} ; do "
-                f"[ ! -d {ASIDE}/$(basename $d) ] || cp -a {ASIDE}/$(basename $d)/. $d/{SYSTEM}/ ; done ; rm -rf {ASIDE} ; sync")
+        kept = f"{KEPT}/{stamp()}"
+        self.sh(f"rm -f {LOST} ; mkdir -p {kept}/saves {kept}/states ; for d in saves states ; do "
+                f"[ ! -d {ASIDE}/$d ] || {{ {{ [ ! -d /storage/$d/{SYSTEM} ] || mv /storage/$d/{SYSTEM} {kept}/$d/ ; }} && "
+                f"mv {ASIDE}/$d /storage/$d/{SYSTEM} ; }} ; done ; rmdir {ASIDE} ; sync")
         self.right_time()
         self.lists_back()
 

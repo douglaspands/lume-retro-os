@@ -1,0 +1,68 @@
+Lume: a skipped frame loses only the VDP2's picture (saturn-emulator 5.2).
+
+To skip a frame the core changed the whole video interface for an empty one, so the VDP1 lists the
+game drew in that frame were lost and the framebuffers did not change. The next change brought an
+older picture to the screen, and what the game read back from the VDP1 was wrong too: with 40% of
+the frames skipped, three of five programs had other contents in the work RAM. The VDP1 now goes
+on in a skipped frame; only the composition and the picture sent to the frontend are left out.
+
+diff --git a/yabause/src/vdp2.c b/yabause/src/vdp2.c
+--- a/yabause/src/vdp2.c
++++ b/yabause/src/vdp2.c
+@@ -45,6 +45,7 @@
+ 
+ static int autoframeskipenab=0;
+ static int throttlespeed=0;
++static int vdp2_skipped=0;
+ u64 lastticks=0;
+ static int fps;
+ int vdp2_is_odd_frame = 0;
+@@ -328,7 +329,8 @@
+ //////////////////////////////////////////////////////////////////////////////
+ 
+ void Vdp2VBlankIN(void) {
+-   VIDCore->Vdp2DrawEnd();
++   if (!vdp2_skipped)
++      VIDCore->Vdp2DrawEnd();
+    /* this should be done after a frame change or a plot trigger */
+    Vdp1Regs->COPR = 0;
+ 
+@@ -418,7 +420,6 @@
+    static u64 diffticks = 0;
+    static u32 framecount = 0;
+    static u64 onesecondticks = 0;
+-   static VideoInterface_struct * saved = NULL;
+    int change;
+ 
+    if (vdp2_is_odd_frame)
+@@ -428,16 +429,9 @@
+ 
+    Vdp2Regs->TVSTAT = ((Vdp2Regs->TVSTAT & ~0x0008) & ~0x0002) | (vdp2_is_odd_frame << 1);
+ 
+-   if (skipnextframe && (! saved))
+-   {
+-      saved = VIDCore;
+-      VIDCore = &VIDDummy;
+-   }
+-   else if (saved && (! skipnextframe))
+-   {
+-      VIDCore = saved;
+-      saved = NULL;
+-   }
++   /* A skipped frame is not composed nor shown, but the VDP1 goes on: a list it did not draw
++      left an older picture in the framebuffer that the next change brings to the screen. */
++   vdp2_skipped = skipnextframe;
+ 
+    /* The framebuffers change here, at the start of the field (Vdp2DrawStart does it), and
+       with PTMR 2 the VDP1 draws its list then, once, not at every field. */
+@@ -445,7 +439,9 @@
+ 
+    VIDCore->Vdp2DrawStart();
+ 
+-   if (Vdp2Regs->TVMD & 0x8000)
++   if (vdp2_skipped)
++      ;
++   else if (Vdp2Regs->TVMD & 0x8000)
+       VIDCore->Vdp2DrawScreens();
+    else
+       VIDCore->Vdp2DispOff();

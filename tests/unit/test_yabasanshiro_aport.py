@@ -15,7 +15,7 @@ from lume_tool.targets import get_target
 APORT = REPO_ROOT / "aports/yabasanshiro-standalone"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "381d4ad9e7118c928231513413318fe18fae138b"
-OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL = PATCHES = [
+OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP, ATLAS, SMOOTH, READS = PATCHES = [
     "0001-build-offline-with-system-libraries.patch",
     "0002-leave-retroachievements-out.patch",
     "0003-musl-mesa-and-help.patch",
@@ -24,6 +24,11 @@ OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL = PATCHES = [
     "0006-framebuffer-fetch-of-mesa.patch",
     "0007-lume-state-slots.patch",
     "0008-lume-output-level.patch",
+    "0009-european-discs-at-50-hz.patch",
+    "0010-lume-dsp-program-decoded-once.patch",
+    "0011-lume-textures-from-common-memory.patch",
+    "0012-lume-smooth-picture.patch",
+    "0013-lume-work-ram-read-without-a-call.patch",
 ]
 
 
@@ -186,3 +191,51 @@ def test_the_output_level_keeps_the_balance_and_never_clips(tmp_path):
     assert out[:2] == [1600, -800]
     assert -30001 <= out[2] <= -29998 and 14998 <= out[3] <= 15001   # both sides by the same gain
     assert 390 <= out[4] <= 400   # back a second later
+
+
+def test_a_european_disc_runs_at_50_hz():
+    # the region is known only after YabauseInit; "force 50hz" keeps its place before it
+    added = "\n".join(_lines(PAL, "+"))
+    assert "if (res == 0 && SmpcInternalVars->regionid > 6)\n    YabauseSetVideoFormat(VIDEOFORMATTYPE_PAL);" in added
+    assert _patch(PAL).index(" res = YabauseInit(&yinit);") < _patch(PAL).index("+  if (res == 0 && Smpc")
+    # a state made at 60 Hz does not bring the 60 Hz back
+    assert "if (pal && !yabsys.IsPal)" in added and "yabsys.MaxLineCount = 313;" in added
+
+
+def test_the_dsp_program_is_decoded_only_when_it_changes():
+    added, removed = "\n".join(_lines(DSP, "+")), "\n".join(_lines(DSP, "-"))
+    assert "dsp_decode(&s_ops[c++], dsp->mpro[i]);" in added
+    assert "dsp_run_op(dsp, &r, &s_ops[k], ram16, mdec_ct, ring_mask, rbp12);" in added
+    assert "dsp_step(dsp, &r, dsp->mpro[s_np_idx[k]]" in removed
+    # the sum of the last step goes to the next sample, whose program is not known yet
+    assert "(i == c - 1) ? DOP_SHIFTER : s_ops[i + 1].flags;" in added
+
+
+def test_the_atlas_is_common_memory_sent_to_a_texture_the_gpu_does_not_read():
+    added, removed = "\n".join(_lines(ATLAS, "+")), "\n".join(_lines(ATLAS, "-"))
+    assert "#define NUM_TEXTURE_BUFFER 3" in added
+    assert "tm->memory + (size_t)y0 * tm->width" in added
+    assert "glMapBufferRange" in removed and "glMapBufferRange" not in added
+
+
+def test_the_picture_is_smoothed_only_on_the_way_to_the_screen():
+    added = "\n".join(_lines(SMOOTH, "+"))
+    assert "_Ygl->aamode == AA_BILNEAR_FILTER && targetFbo == _Ygl->default_fbo" in added
+    assert 'yinit.video_filter_type = pre.getInt("filter", 3);' in added
+
+
+def test_the_work_ram_is_read_without_a_call_and_the_rest_goes_back_to_it():
+    added = "\n".join(_lines(READS, "+"))
+    code = {n: int(v, 16) for n, v in re.findall(r"^#define (\w+)\s+(0x[0-9A-F]{8})u", added, re.M)}
+    # ldr x10, [x19, #104 / #112 / #120]: the three functions the recompiled code calls
+    for n, name in enumerate(("CALL_BYTE", "CALL_WORD", "CALL_LONG")):
+        assert code[name] == 0xF9400000 | (104 + 8 * n) // 8 << 10 | 19 << 5 | 10, name
+    assert code["BLR_X10"] == 0xD63F0000 | 10 << 5
+    # a read of w0 = [x27 + w0] in one, two and four bytes
+    for n, name in enumerate(("LDRB", "LDRH", "LDR")):
+        assert code[name] == n << 30 | 0x38604800 | 27 << 5, name
+    # every read that is replaced can be put back
+    for size, call in (("LDR", "CALL_LONG"), ("LDRH", "CALL_WORD"), ("LDRB", "CALL_BYTE")):
+        assert re.search(rf"at\[0\] == {size} .*\n?.*\n?.*put\(at(?: - 1)?, {call}, BLR_X10\)", added), size
+    assert 'getenv("LUME_FASTMEM")' in added
+    assert added.count("FastmemWram(0x") == 2 and added.count("      FastmemWramFree(") == 2

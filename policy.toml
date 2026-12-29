@@ -475,7 +475,7 @@ steps = [".venv/bin/python scripts/dev/vm_qmp.py holdshot {nome} {tecla}"]
 
 # Modo ausente (pedido do usuário, 2026-12-27): com o arquivo `cache/guardrail-away` na pasta principal ou
 # na worktree, tudo que perguntaria ao usuário é recusado na hora, para uma pergunta não parar a fila
-# inteira. Nunca libera nada. O agente cria o arquivo quando o usuário avisa que vai sair ou dormir e o apaga
-# quando ele volta; esquecido, vale por max_hours.
+# inteira. Nunca libera nada. Ligado sempre desde 2026-12-28, a pedido do usuário: o arquivo fica criado e o prazo
+# é de 10 anos. O agente só o tira para uma ação que o usuário pediu na conversa, e o põe de volta em seguida.
 [away]
-max_hours = 14
+max_hours = 87600
