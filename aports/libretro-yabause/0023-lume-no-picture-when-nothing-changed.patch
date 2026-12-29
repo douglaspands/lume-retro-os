@@ -61,7 +61,7 @@ index 1bb7eb0..7ce3148 100644
        VIDCore->Vdp2DispOff();
  
 diff --git a/yabause/src/vidsoft.c b/yabause/src/vidsoft.c
-index b6c13a7..d040b1e 100644
+index b6c13a7..6aca7fb 100644
 --- a/yabause/src/vidsoft.c
 +++ b/yabause/src/vidsoft.c
 @@ -44,6 +44,7 @@
@@ -87,14 +87,17 @@ index b6c13a7..d040b1e 100644
  /* TVMD of the last field with the display on: a blank picture has its size. */
  static u16 display_mode;
  
-@@ -240,6 +249,28 @@ static struct
+@@ -240,6 +249,31 @@ static struct
     struct CellScrollData cell_scroll_data[270];
  } vdp2_copy;
  
-+/* memcmp of musl goes byte by byte. The sizes are of whole words. */
++/* memcmp of musl goes byte by byte. The sizes are of whole words; this file also writes the same
++   memory as halfwords, so these words may alias it. */
++typedef u32 __attribute__((may_alias)) any_u32;
++
 +static int VidsoftDiffers(const void *a, const void *b, size_t size)
 +{
-+   const u32 *x = (const u32 *)a, *y = (const u32 *)b, *end = x + size / 4;
++   const any_u32 *x = (const any_u32 *)a, *y = (const any_u32 *)b, *end = x + size / 4;
 +
 +   for (; end - x >= 8; x += 8, y += 8)
 +      if ((x[0] ^ y[0]) | (x[1] ^ y[1]) | (x[2] ^ y[2]) | (x[3] ^ y[3]) |
@@ -116,7 +119,7 @@ index b6c13a7..d040b1e 100644
  /* The copy is whole after this: the pages without a mark did not change since the last one. */
  static void CopyWrittenPages(u8 *copy, const u8 *ram, u8 *dirty, u8 mark)
  {
-@@ -2315,6 +2346,7 @@ void VIDSoftSetNumLayerThreads(int num)
+@@ -2315,6 +2349,7 @@ void VIDSoftSetNumLayerThreads(int num)
     VidsoftNeedFrameBuffers();
     VidsoftWaitForPicture();
     frame_open = 0;
@@ -124,7 +127,7 @@ index b6c13a7..d040b1e 100644
     WorkersFree(vdp2_workers);
     vdp2_workers = WorkersNew(num, "sat-vdp2");
  }
-@@ -2452,6 +2484,7 @@ static void VidsoftStripJob(int start)
+@@ -2452,6 +2487,7 @@ static void VidsoftStripJob(int start)
  
  int VIDSoftInit(void)
  {
@@ -132,7 +135,7 @@ index b6c13a7..d040b1e 100644
  #ifdef HAVE_THREADS
     if (vdp1_drawing == NULL && (vdp1_drawing = slock_new()) == NULL)
        return -1;
-@@ -4123,6 +4156,7 @@ void VIDSoftVdp1WriteFrameBuffer(u32 type, u32 addr, u32 val)
+@@ -4123,6 +4159,7 @@ void VIDSoftVdp1WriteFrameBuffer(u32 type, u32 addr, u32 val)
  
  int VIDSoftVdp2Reset(void)
  {
@@ -140,7 +143,7 @@ index b6c13a7..d040b1e 100644
     return 0;
  }
  
-@@ -4618,10 +4652,52 @@ static void VidsoftLinesFollowVBlank(void)
+@@ -4618,10 +4655,52 @@ static void VidsoftLinesFollowVBlank(void)
              ((u16 *)(Vdp2Lines + line))[i] = now[i];
  }
  
@@ -194,7 +197,7 @@ index b6c13a7..d040b1e 100644
     if (vdp2_workers)
     {
        memcpy(vdp2_copy.lines, Vdp2Lines, sizeof(Vdp2) * 270);
-@@ -4710,7 +4786,19 @@ static void VidsoftStartFrame(void)
+@@ -4710,7 +4789,19 @@ static void VidsoftStartFrame(void)
  void VIDSoftVdp2DrawScreens(void)
  {
     VIDSoftVdp2SetResolution(Vdp2Regs->TVMD);
@@ -214,7 +217,7 @@ index b6c13a7..d040b1e 100644
  
     //a layer of priority 0 shows only if the special priority raises it
     frame.draw[TITAN_NBG0] = (Vdp2Regs->PRINA & 0x7) || ((Vdp2Regs->SFPRMD >> 0) & 0x3);
-@@ -4746,6 +4834,7 @@ void VIDSoftLoadState(const void * stream)
+@@ -4746,6 +4837,7 @@ void VIDSoftLoadState(const void * stream)
     VidsoftWaitForVdp1Thread();
     VidsoftWaitForPicture();
     VidsoftListsEnded(LIST_WAITS);
@@ -222,7 +225,7 @@ index b6c13a7..d040b1e 100644
     MemStateRead(vdp1frontframebuffer, 0x40000, 1, stream);
     MemStateRead(vdp1backframebuffer, 0x40000, 1, stream);
     MemStateRead(&vdp1width, sizeof(vdp1width), 1, stream);
-@@ -4878,6 +4967,7 @@ void VIDSoftVdp1SwapFrameBuffer(void)
+@@ -4878,6 +4970,7 @@ void VIDSoftVdp1SwapFrameBuffer(void)
        temp = vdp1frontframebuffer;
        vdp1frontframebuffer = vdp1backframebuffer;
        vdp1backframebuffer = temp;
@@ -230,7 +233,7 @@ index b6c13a7..d040b1e 100644
        Vdp1External.manualchange = 0;
     }
  }
-@@ -4953,6 +5043,7 @@ void VIDSoftGetNativeResolution(int *width, int *height, int* interlace)
+@@ -4953,6 +5046,7 @@ void VIDSoftGetNativeResolution(int *width, int *height, int* interlace)
  void VIDSoftVdp2DispOff(void)
  {
     VIDSoftVdp2SetResolution(display_mode);
