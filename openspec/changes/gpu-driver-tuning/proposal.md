@@ -11,6 +11,7 @@ O perfil dos emuladores pesados mostra o driver de vídeo entre os maiores custo
 - **R36S, Panfrost e PanVK:** investigação, com funções nomeadas, do custo de cada desenho e de cada envio à GPU; no Vulkan, as constantes que os shaders releem da memória (P-147) e o vértice que espera os pontos do quadro anterior.
 - **GA36, lima, com trilha própria (pedido do usuário, 2026-12-28):** eficiência (envio de texturas, lista de blocos, índices, reuso de memória) e segurança (teto de memória, falha de envio registrada, recuperação de uma GPU travada).
 - **Mapa GPU contra CPU, medido e documentado (pedido do usuário, 2026-12-28):** para cada operação e tamanho, nos dois consoles, qual lado é mais rápido e quanta CPU cada um gasta. Ele diz que chamadas do driver um programa pode usar com a certeza medida de ganhar da CPU, e é refeito a cada troca de driver.
+- **O sistema inteiro, não só o driver (pedido do usuário, 2026-12-28):** patches no kernel, nas bibliotecas e nos serviços que deixem mais CPU para os emuladores, medidos do mesmo jeito.
 - Cada patch novo é apresentado ao usuário, com motivo e plano, antes de ser escrito.
 - O portão dos patches passa a servir também para os que não mexem no compilador de shaders, e passa a exigir imagem igual, memória com teto e estabilidade.
 - **Fora:** o driver fechado da ARM (P-143), o clock da GPU e troca de versão do Mesa.

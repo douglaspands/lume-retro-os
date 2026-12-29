@@ -38,6 +38,16 @@ As demandas dos emuladores estão em `demandas.md`, com um ID (G1, G2...) que o 
 
 **D12. Patch pronto e não provado fica em `patches/` desta change, não na série.** O usuário pediu em 2026-12-28 que os patches fossem criados, e isso autorizou escrever o código antes da medida. O portão da spec continua: o patch só vai para `aports/mesa` depois da conformidade, do ganho no console e da mesma imagem. O número segue a série; se um não passar, os seguintes são renumerados.
 
+**D13. O sistema inteiro entra (usuário, 2026-12-28).** "Quero que crie patch para o sistema como um todo, para ajudar os
+emuladores a extrair o máximo de performance." Leitura desta sessão, a corrigir se o usuário disser outra coisa:
+- Entram o kernel, a musl, o Mesa, o SDL, o ALSA e os serviços do Lume. O código dos emuladores e dos cores continua com a
+  sessão de cada um; o achado que for deles vai por mensagem.
+- O pedido autoriza escrever e testar os patches. Instalar continua pedindo o OK dele, e pergunto antes de escrever o que
+  pode deixar o console sem ligar ou diminuir a segurança do sistema.
+- Vale o portão de sempre: motivo medido, A/B em jogos diferentes, sem ganho não entra. Nada que gaste mais bateria sem
+  ganho de velocidade medido.
+- O GA36 vem primeiro quando a ordem estiver livre; todos os sistemas entram, o PSP sempre.
+
 ## Risks / Trade-offs
 
 - [Um erro no driver quebra a imagem de tudo, ou trava a GPU] → conformidade, comparação de imagem, 30 minutos de jogo, e a imagem anterior guardada para voltar.
@@ -168,6 +178,20 @@ com a imitação antes. Um patch por vez, cada um com o seu A/B, e sem ganho med
 - **Ler a cor e a profundidade da tela no shader (`framebuffer fetch`).** O panfrost já oferece a cor. No lima, a instrução
   aparece no desmontador (`fb_color`, `fb_depth`), mas o compilador não a gera. O GLideN64 tem um caminho para ela em
   OpenGL ES 2. O PPSSPP só a usa em OpenGL ES 3 e precisaria de um patch próprio. Ganho a medir.
+
+## O sistema como um todo: candidatos (leitura do GA36, 2026-12-28)
+
+Lido no console, imagem `20261228-200946`, kernel 7.3.9. Nenhum foi medido; a ordem é um palpite, e o perfil da 8.1 decide.
+
+| Id | O que se viu | O que tentar | Risco |
+|---|---|---|---|
+| S1 | Todas as interrupções de aparelho (GPU, tela, DMA do som, cartão, USB) são atendidas no núcleo 0 | Levá-las para um núcleo que não seja o da thread de emulação; dá para testar sem patch | baixo |
+| S2 | 1,5 a 1,8 milhão de avisos entre núcleos ("function call") por núcleo em 2 h 09 min, contando o menu | Descobrir quem os manda durante um jogo; pode ser só thread acordando thread | só medir |
+| S3 | A cópia de memória da musl não usa NEON no armv7, e o preenchimento é código C comum (a confirmar na versão da imagem) | Versões NEON de `memcpy`, `memset` e `memmove`; no N64 do R36S a musl é 3,6% | médio |
+| S4 | No N64 do R36S o kernel é 20,5% da CPU do emulador | Separar faltas de página, chamadas do driver e som; no GA36 não há medida | só medir |
+| S5 | O kernel limpa toda variável local e vigia a pilha em cada função (`INIT_STACK_ALL_ZERO`, `STACKPROTECTOR_STRONG`), e troca domínios a cada acesso à memória do programa (`CPU_SW_DOMAIN_PAN`) | Medir o custo; tirar diminui a proteção do sistema, então a escolha é do usuário | segurança |
+
+Páginas grandes (2 MB) não são opção no GA36 de hoje: o kernel usa a tabela de páginas curta (sem `ARM_LPAE`).
 
 ## Open Questions
 

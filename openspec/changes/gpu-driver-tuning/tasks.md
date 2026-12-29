@@ -26,6 +26,10 @@
 | 6.4 | 5.2, 6.3 | CPU, ARCH:armv7, GA36 | PR (driver) | — | 3 |
 | 7.1 | 2.1, 5.2 | GA36, R36S | PR (driver) | — | 3 |
 | 7.2 | 7.1 | — | PR (driver) | — | 4 |
+| 8.1 | — | GA36, R36S | PR (driver) | — | 3 |
+| 8.2 | 8.1 | GA36, R36S | PR (driver) | — | 3 |
+| 8.3 | 8.1 | CPU, ARCH, GA36, R36S | PR (driver) | — | 4 |
+| 8.4 | 8.2, 8.3 | MERGE, CPU, ARCH, GA36, R36S, USUARIO | PR (coordenadora) | — | 6 |
 | 3.1 | 2.2, 2.3, 2.4, 5.3, 6.1, 6.2, 6.4, 7.2 | USUARIO | PR (driver) | — | 4 |
 | 3.2 | 3.1 | CPU, ARCH, R36S, GA36 | PR (driver) | — | 5 |
 | 3.3 | 3.2 | MERGE, CPU, ARCH, GA36, R36S, USUARIO | PR (coordenadora) | — | 6 |
@@ -44,6 +48,8 @@ Modelos: nenhum nó usa subagente. Se um passar a usar, o modelo é proposto aqu
 5.1 ─ 6.2 lima: GPU travada ───────────────────────────┤
 6.3 patches do lima ─ 6.4 prova no GA36 (após 5.2) ────┤
 2.1, 5.2 ─ 7.1 chamadas ao kernel ─ 7.2 plano ─────────┘
+8.1 perfil do sistema ─┬─ 8.2 ajustes sem patch ─┬─ 8.4 entrega
+                       └─ 8.3 patches ───────────┘
 Caminho crítico: 5.1 → 5.2 → 6.1 → 3.1 → 3.2 → 3.3 → 4.1
 ```
 
@@ -93,3 +99,10 @@ Caminho crítico: 5.1 → 5.2 → 6.1 → 3.1 → 3.2 → 3.3 → 4.1
 
 - [ ] 7.1 Contar as chamadas ao kernel por quadro e o tempo delas, no lima (GA36) e no panfrost (R36S), num sistema 2D, no N64 e no PSP, com e sem os patches 0003 e 0004. Verificação: tabela por tipo de chamada em `docs/tuning/ga36.md` e `docs/tuning/r36s.md`, sem nome de jogo, com o ganho máximo possível de cada caminho do `design.md`.
 - [ ] 7.2 Plano dos caminhos que valem: só no Mesa, ou no kernel e no Mesa, com tamanho, risco e o efeito na base glibc. Verificação: os candidatos entram na proposta da 3.1.
+
+## 8. O sistema inteiro a favor dos emuladores (D13)
+
+- [ ] 8.1 Perfil do sistema durante um jogo, no GA36 e depois no R36S: N64 e PSP nas cenas pesadas e um sistema 2D. Quanto de cada núcleo vai para emulador, driver, musl, kernel (por função), interrupções e outros programas. Verificação: tabela em `docs/tuning/ga36.md` e `docs/tuning/r36s.md`, sem nome de jogo, e os candidatos S1 a S5 do `design.md` em ordem de ganho máximo possível; os sem ganho saem com o motivo.
+- [ ] 8.2 Os que se testam sem patch (S1 e o que a 8.1 mostrar): A/B alternado, ajuste desfeito no fim. Verificação: velocidade, CPU por imagem e falhas de som com e sem, em N64, PSP e um 2D; nenhum pior.
+- [ ] 8.3 Patches do sistema (S3 e o que a 8.1 mostrar), um por vez, cada um com o seu A/B. O que pode impedir o console de ligar ou diminuir a segurança é perguntado ao usuário antes. Verificação: registro de cada um em `docs/tuning/`; o primeiro aceito fora do Mesa leva junto o requisito dele na spec.
+- [ ] 8.4 Merge, imagens e instalação dos aceitos, com o OK do usuário. Verificação: a mesma da 1.4.
