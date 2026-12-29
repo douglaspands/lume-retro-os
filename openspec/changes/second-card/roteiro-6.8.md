@@ -26,7 +26,7 @@ Os tempos são estimativas, ainda sem medida no console. Total: cerca de 1 hora,
 | 1 | Imagem nova, sem cartão falso. `card2_fake.py state`, os eventos `FAIL` do boot, foto do launcher. Guardar o sha256 dos `gamelist.xml` do cartão 1 | `slot2 absent`, nenhum erro novo, lista igual à de antes, sem `SD1` nem `SD2` | 3 min |
 | 2 | `card2_fake.py start` | saves e states copiados para o PC, com o sha256 | 3 min |
 | 3 | `card exfat`; `put` de dois jogos livres com save, de um sistema que já existe no cartão 1; `dup` de um jogo do cartão 1 | `slot2 ready`; o aviso de cartão posto; os jogos na grade; `SD1` e `SD2` só no repetido | 6 min |
-| 4 | Abrir um jogo livre **do cartão 2**, gravar save e state, fechar, abrir de novo | o `state` conta os arquivos novos no cartão 2; o jogo volta de onde parou | 6 min |
+| 4 | Abrir um jogo livre **do cartão 2**, gravar save e state, fechar, abrir de novo | o `state` conta os arquivos novos no cartão 2; o jogo volta de onde parou. Depois da segunda vez, nenhum arquivo novo nem mudado em `saves/` e `states/` do cartão 1 (`kept_saves.card_sums` contra a cópia do passo 2) | 7 min |
 | 5 | `put` em `ports` de um script de teste que só termina, e abrir | recusa `card2_port`, com o texto na tela; o script não roda | 3 min |
 | 6 | Com o jogo do passo 4 aberto: `ask eject-card2`. Fechar o jogo e pedir de novo | primeiro `fail game`, e o jogo segue; depois `ok` e `slot2 safe` | 4 min |
 | 7 | Em `safe`: `ask mount-card2`; remover de novo; `pull`; `back` | volta a `ready`; depois `absent`; com o cartão de volta, os saves dele estão lá | 4 min |
