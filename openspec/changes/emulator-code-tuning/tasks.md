@@ -24,6 +24,12 @@
 | 6.7 | 6.1 | — | PR (sessão SNES) | — | 3 |
 | 6.8 | 6.7 | — | PR (sessão SNES) | — | 4 |
 | 6.9 | 6.8 | MERGE, CPU, ARCH, R36S | PR (coordenadora) | — | 5 |
+| 7.1 | 2.9 | R36S, GA36 | PR (sessão N64) | — | 6 |
+| 7.2 | 2.9 | R36S | PR (sessão N64) | — | 6 |
+| 7.3 | 2.4, 2.5, 2.7 | R36S, GA36 | PR (sessão PSP) | — | 6 |
+| 7.4 | — | CPU, R36S, GA36 | PR (sessão SNES) | — | 6 |
+| 7.5 | — | CPU, ARCH, R36S, GA36 | PR (sessão SNES) | — | 6 |
+| 7.6 | — | CPU, ARCH, MERGE, R36S, GA36 | PR (coordenadora) | — | 6 |
 
 Modelos aprovados pelo usuário em 2026-12-28 ("Deixo preaprovado a change e os modelos, pode iniciar o tuning de codigo"), que também pediu os subagentes em paralelo e com o contexto vazio.
 
@@ -35,6 +41,8 @@ Caminho crítico: 1.1 → 2.1 → 3.1 → 3.2 → 3.3
 ```
 
 **Ondas:** 1: 1.1. 2: 2.1, 2.2 e 2.3 em paralelo (compilações leves, com poucos processos cada). 3: 3.1. 4: 3.2. 5: 3.3.
+
+**Onda 6 (grupo 7, pendências puxadas a pedido do usuário em 2026-12-29):** começa no R36S depois da entrega do GA36, às 7h de 2026-12-29; a parte do GA36 espera ele voltar ao cabo. Nenhum nó usa subagente.
 
 **Janelas de aparelho:** as medições da onda 2 e a 3.2 rodam sem o usuário, com os consoles no cabo. A 3.3 é a única com ele.
 
@@ -71,3 +79,14 @@ Caminho crítico: 1.1 → 2.1 → 3.1 → 3.2 → 3.3
 - [x] 6.7 Save state que carrega e segue outro caminho nos jogos Super FX. Verificação, no PC: imagem e estado iguais aos do jogo que não carregou, por 40 quadros; jogo sem carga igual em imagem e som; tamanho do estado igual; estados de antes abrindo; mesmo estado nas arquiteturas dos consoles. *(2026-12-28: patch 0010. O estado não levava os canais de HDMA ligados, e o quadro pode terminar no meio da imagem. Cargas diferentes em seis jogos: 69 de 318 antes, 0 agora. Tabela no `docs/tuning/codigo-emuladores.md`.)*
 - [x] 6.8 O mesmo problema em jogos com chip DSP: o estado não leva o que o chip guarda. Medido no PC, em 53 cargas cada: 4 diferentes num jogo DSP-1 e 11 num DSP-2; 0 no DSP-4. Verificação: a da 6.7. *(2026-12-28: patch 0012. Com a carga num jogo recém-aberto, a falha aparecia também no OBC1, no ST010 e no SA-1, e o patch cobre todos. Cargas diferentes em 23 jogos: 163 de 1219 antes, 0 agora. Estados de antes abrem e dão a mesma imagem nos cores dos dois consoles. Tabela no `docs/tuning/codigo-emuladores.md`. Sem jogo para testar: ST011, ST018 e S-RTC.)*
 - [x] 6.9 R36S com a imagem que leva o patch 0012: conferir que o core instalado é o do pacote, uma rodada curta num Super FX e num SA-1, e um save state de antes abrindo. Verificação: velocidade cheia, 0 falhas de som e a cena certa na tela. *(No GA36 isso foi conferido na 6.5. R36S, 2026-12-28, imagem `20261228-223325`: core do pacote, Super FX e SA-1 a 100,3%, 0 falhas de som, 59,1 e 59,0 quadros mostrados por segundo, save state antigo na cena certa.)*
+
+## 7. Pendências que ganham com esta change (pedido do usuário, 2026-12-29)
+
+As do driver e do sistema (P-89, P-93, P-147 pelo caminho (b), P-159 e a parte de desempenho da P-137) ficam na `gpu-driver-tuning`.
+
+- [ ] 7.1 P-146: jogo que morre sozinho com `sig9`, visto no N64. Registrar quem manda o sinal durante muitas aberturas seguidas e corrigir. Verificação: 50 aberturas seguidas sem `sig9`, em cada console.
+- [ ] 7.2 P-140: repetir o parallel-RDP no PanVK com o Mesa 26.3.1 da imagem. Verificação: 60 s sem `js fault` no kernel; só então o A/B contra o Glide64, com imagem e temperatura. Se falhar igual, o item volta a esperar outro Mesa.
+- [ ] 7.3 P-145, só o PPSSPP: o antes e o depois da troca de distro, com os números de antes que já existem e o emulador de hoje. Verificação: tabela por console no `docs/tuning/`, dizendo o que é da distro e o que é dos patches, ou que não dá para separar.
+- [ ] 7.4 P-118 e P-149, juntos porque os dois são o `picodrive`: velocidade do 32X nos dois consoles, com o recompilador, as flags do processador e o perfil PGO; e o protocolo do item 8 de `docs/tuning/picodrive-ab.md` contra o `genesis_plus_gx`. Verificação: tabela por console; a troca de core e o destino do 32X no GA36 são perguntados ao usuário.
+- [ ] 7.5 P-114, só o Stella: perfil, opções que custam CPU sem mudar a imagem e PGO. Verificação: clock médio menor nos dois consoles, com imagem e som iguais no PC.
+- [ ] 7.6 P-68 e P-155: RetroArch sem o que nenhum caminho usa, e os cerca de 3 s antes de ele carregar o core separados em etapas. Verificação: memória do RetroArch e tempo até o primeiro quadro, antes e depois, com `tests/device/splash_time.py`, sem perder netplay, modo avançado nem o menu do Lume.
