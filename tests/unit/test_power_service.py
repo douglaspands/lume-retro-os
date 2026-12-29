@@ -1411,8 +1411,9 @@ def test_ga36_conf_initial_values():
         ["profile", "boot", "governor=performance"],   # fast-boot, the user, 2026-12-24
         ["profile", "menu", "governor=schedutil", "rate_limit_us=100000"],
         ["profile", "idle", "governor=schedutil", "rate_limit_us=200000"],
-        # the overclock mode: the factory 520 MHz GPU ceiling in games only
-        ["profile", "game", "gpu_max_oc=520000000"],
+        # 10 ms between clock changes (P-159, 2026-12-29); the overclock mode: the factory 520 MHz
+        # GPU ceiling in games only
+        ["profile", "game", "governor=schedutil", "rate_limit_us=10000", "gpu_max_oc=520000000"],
         ["profile", "heavy", "governor=performance", "gpu_max_oc=520000000"],
         ["class", "psp", "heavy"],
         ["class", "n64", "heavy"],
@@ -1435,7 +1436,7 @@ def test_ga36_conf_initial_values():
         ["overclock", "off"], ["overclock_system", "n64", "on"], ["overclock_system", "psp", "on"]]
 
 
-def test_r36s_conf_slows_the_launcher_rate_and_leaves_games_on_the_kernel(tmp_path, services):
+def test_r36s_conf_slows_the_clock_changes_of_the_launcher_and_of_the_games(tmp_path, services):
     s = services(tmp_path, conf=BATTERY_CONF, board="r36s")
     oc_tables(s, "r36s")                     # the R36S DTS with the factory 520 MHz GPU point
     su = s.sys / "devices/system/cpu/cpufreq/schedutil"
@@ -1449,9 +1450,8 @@ def test_r36s_conf_slows_the_launcher_rate_and_leaves_games_on_the_kernel(tmp_pa
     s.wait_event("profile: idle -> idle")
     assert s.sysfs("devices/system/cpu/cpufreq/schedutil/rate_limit_us") == "200000"
     s.send("game nes fceumm")
-    # the `game` profile only carries gpu_max_oc: with the mode off, the kernel default
     s.wait_event("profile: game -> game")
-    assert s.sysfs("devices/system/cpu/cpufreq/schedutil/rate_limit_us") == "500"
+    assert s.sysfs("devices/system/cpu/cpufreq/schedutil/rate_limit_us") == "10000"
     assert s.sysfs(f"{CF}/scaling_governor") == "schedutil"
     assert s.sysfs(f"{R36S_GPU}/max_freq") == "480000000"
     # no cut event (the profile event of a game names the overclock origin, D7: not a cut)
