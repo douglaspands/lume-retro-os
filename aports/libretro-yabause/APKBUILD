@@ -62,10 +62,12 @@ prepare() {
 
 # -marm: the recompiled code is ARM code and calls the C functions from it. platform
 # unix-armv (nothing about a board), and the recompiler named: 3 is the 32-bit ARM one.
+# Exact floating point (no fused multiply-add, no fast-math): the VDP1 turns doubles into texture
+# columns, and with approximate sums the way of compiling changed pictures.
 build() {
-	CFLAGS="$CFLAGS -marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard" \
-	CXXFLAGS="$CXXFLAGS -marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard" \
-	make -C yabause/src/libretro platform=unix-armv DYNAREC=3 HAVE_THREADS=1 \
+	CFLAGS="$CFLAGS -marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -ffp-contract=off" \
+	CXXFLAGS="$CXXFLAGS -marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -ffp-contract=off" \
+	make -C yabause/src/libretro platform=unix-armv DYNAREC=3 FASTMATH=0 HAVE_THREADS=1 \
 		HAVE_MUSASHI=1 GIT_VERSION="${_commit%?????????????????????????????????}"
 }
 

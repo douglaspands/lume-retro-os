@@ -69,9 +69,9 @@ def test_build_asks_for_the_arm_recompiler_threads_and_the_cpu_of_the_console():
               'make() { printf "%s\\n" "$CFLAGS" "$CXXFLAGS" "$@"; }\n. "$1"\nbuild\n')
     out = subprocess.run(["sh", "-c", script, "sh", str(APORT / "APKBUILD")],
                          capture_output=True, text=True, check=True).stdout.splitlines()
-    flags = "-Os -marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"
+    flags = "-Os -marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -ffp-contract=off"
     assert out[:2] == [flags, flags]
-    assert {"platform=unix-armv", "DYNAREC=3", "HAVE_THREADS=1", f"GIT_VERSION={COMMIT[:7]}"} <= set(out)
+    assert {"platform=unix-armv", "DYNAREC=3", "FASTMATH=0", "HAVE_THREADS=1", f"GIT_VERSION={COMMIT[:7]}"} <= set(out)
 
 
 def test_the_libchdr_of_the_aport_is_the_one_built():
