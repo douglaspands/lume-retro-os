@@ -25,7 +25,8 @@ from msx_check import HOSTS
 from n64_bench import parse
 from picture_check import untouched
 
-RATE = "/sys/devices/system/cpu/cpufreq/policy0/schedutil/rate_limit_us"
+RATE = "/sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us"
+TIMES = "/sys/devices/system/cpu/cpufreq/policy0/stats/time_in_state"
 SAMPLE = ("cut -d' ' -f1 /proc/uptime ; cat /sys/devices/system/cpu/cpufreq/policy0/stats/total_trans ; "
           "for p in /proc/[0-9]*/comm ; do read n < $p ; case $n in sugov*) cat ${p%comm}stat ;; esac ; done")
 
@@ -43,6 +44,13 @@ def between(a: str, b: str) -> tuple[float, float]:
     return (c1 - c0) / (t1 - t0), (k1 - k0) / (t1 - t0)      # 100 ticks per second: ticks/s is %
 
 
+def mean_mhz(a: str, b: str) -> float:
+    """The mean clock between two readings of time_in_state (kHz and time in each)."""
+    before = dict(map(int, x.split()) for x in a.splitlines())
+    spent = {k: v - before.get(k, 0) for k, v in (map(int, x.split()) for x in b.splitlines())}
+    return sum(k * v for k, v in spent.items()) / (sum(spent.values()) or 1) / 1000
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--console", choices=tuple(HOSTS), required=True)
@@ -50,9 +58,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--systems", nargs="+", required=True, metavar="SYSTEM[:POSITION]")
     ap.add_argument("--rates", default="image,2000,2000,image")
     ap.add_argument("--frames", type=int, default=1200)
+    ap.add_argument("--delay", type=int, default=0, metavar="N", help="time N openings of RetroArch's menu")
     ap.add_argument("--cool", type=float, default=60.0)
     args = ap.parse_args(argv)
-    positions = dict((x.split(":") + ["0"])[:2] for x in args.systems)
+    games_asked = [(x.split(":") + ["0"])[:2] for x in args.systems]
+    positions = {s for s, _ in games_asked}
     DriverBench.systems = tuple(positions)
     c = DriverBench(args.console, HOSTS[args.console], None)
     if c.running():
@@ -66,11 +76,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states {WORK}/bin-image ; chmod 777 {WORK} {WORK}/saves {WORK}/states")
         c.send((args.tools / "framecost").read_bytes(), f"{WORK}/framecost", "755")
+        if args.delay:
+            c.send((args.tools / "screendelay").read_bytes(), f"{WORK}/screendelay", "755")
         c.sh(f"cp {RETROARCH} {WORK}/bin-image/retroarch")
         keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states"}
         c.send(start_script("image", keys, False).encode(), f"{WORK}/start", "755")
         c.mount(f"{WORK}/start", RETROARCH)
-        for system, wanted in positions.items():
+        for system, wanted in games_asked:
             games = c.games(system)
             if not games:
                 print(f"SKIP {system}: no game", flush=True)
@@ -92,15 +104,21 @@ def main(argv: list[str] | None = None) -> int:
                     c.sh(f"echo {first if rate == 'image' else int(rate)} > {RATE}")
                     time.sleep(2)
                     now = int(re.search(r"^FRAMES (\d+)", c.sh(f"{WORK}/framecost {pid} 0 1 10"), re.M)[1])
-                    a = c.sh(SAMPLE)
+                    a, spent = c.sh(SAMPLE), c.sh(f"cat {TIMES}")
                     r = parse(c.sh(f"{WORK}/framecost {pid} {now} {now + args.frames} 60 -w"))
                     changes, cpu = between(a, c.sh(SAMPLE))
+                    mhz = mean_mhz(spent, c.sh(f"cat {TIMES}"))
                     total = sum(r.get("pace", [])) or 1
                     print(f"{system} #{position} rate_limit_us {c.sh(f'cat {RATE}').strip()}: {changes:.0f} clock changes/s, "
-                          f"sugov {cpu:.1f}%, emulator {sum(t[0] for t in r['threads'].values()) / 1e7 / r['wall']:.1f}% of a core, "
+                          f"sugov {cpu:.1f}%, mean {mhz:.0f} MHz, emulator {sum(t[0] for t in r['threads'].values()) / 1e7 / r['wall']:.1f}% of a core, "
                           f"{r['frames'] / r['wall']:.2f} fps, pictures by refreshes "
-                          f"{'/'.join(f'{100 * n / total:.1f}' for n in r.get('pace', []))}%, sound failures {r.get('short', '?')}, "
+                          f"{'/'.join(f'{100 * n / total:.1f}' for n in r.get('pace', []))}%, longest {r.get('screen', (0, 0))[1]:.0f} ms, sound failures {r.get('short', '?')}, "
                           f"{int(c.sh('cat /sys/class/thermal/thermal_zone0/temp')) / 1000:.0f} C", flush=True)
+                    if args.delay:
+                        text = c.sh(f"{WORK}/screendelay {args.delay}")
+                        print("   request to picture: " + (", ".join(
+                            f"{k.lower()} {m} ms" for k, m in re.findall(r"^MEAN (\w+) ([\d.-]+)", text, re.M))
+                            or text.strip()), flush=True)
             finally:
                 c.sh(f"echo {first} > {RATE} 2>/dev/null || true")
             if not c.close():

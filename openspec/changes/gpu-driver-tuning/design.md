@@ -282,3 +282,19 @@ Nenhuma função passa de 0,2 ms: **um patch pontual não paga** (0004, 0006 e 0
 3. `lima_gp_task_run` liga a GPU com `writel`, que no ARM executa `dsb st` antes de cada escrita (`io.h:176` e `301`, `barrier.h:66`), depois de `lima_sched_run_job` esvaziar o cache L2 da GPU.
 
 Pela leitura não falta barreira. É análise de código, não prova: no GA36 o `glthread_race` faz, em metade das imagens, 5 desenhos pequenos por célula com a cor certa só no último, e na outra metade manda também texturas pequenas; uma escrita atrasada deixa a cor velha. Com esses casos, o ThreadSanitizer repetido no PC segue com 0 conflitos no lima (57 na GPU simulada, 4 no mesmo `assert`).
+
+### 0007 reaberto, sozinho (2026-12-29)
+
+**Motivo medido:** num jogo de N64 do GA36 (perfil da sessão `n64`, quadros 1500 a 2100), 7,1% das amostras da thread de emulação caem no laço de `lima_job_add_bo` que procura o buffer na lista do envio: cerca de 1,6 ms por quadro. O endereço foi conferido no driver instalado. Na cena da primeira medida eram 0,8%, e por isso a recusa de 2026-12-28 não valia para todos os jogos.
+
+- O patch não depende mais do 0006. A coordenadora aprovou medir de novo; entra sozinho se ganhar acima do ruído e der as mesmas fotos e velocidade no launcher, N64, SNES, PSP e Saturn, porque não tem variável que o desligue.
+- A posição guardada é só uma dica: ela é comparada com o tamanho da lista antes da leitura, e o item lido tem de ser o próprio buffer. Se não for, vale a busca completa.
+- **Prova no PC,** `tools/gpu-driver-ab/glshare_race.c`: duas threads, cada uma com o seu contexto e duas imagens abertas, desenham com os mesmos 64 buffers em ordens diferentes, mais buffers recém-criados. Numa versão de teste, cada resposta da dica é comparada com a busca completa.
+
+| Versão | Resultado |
+|---|---|
+| Com o 0007 e o 0008, segunda thread desligada e ligada | 800 imagens em cada caso; nenhuma comparação falhou e nenhum aviso cita o lima |
+| Estragada de propósito, sem conferir o buffer | barrada pela comparação |
+
+- Os 22 avisos fora da GPU simulada são do código comum do Mesa, com os dois contextos; o driver sem o 0007 dá os mesmos tipos.
+- **Não alcança:** a GPU de verdade e as cores. No GA36, o mesmo teste roda com `CHECK=1`.

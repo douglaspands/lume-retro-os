@@ -11,11 +11,12 @@ Generated-by: LLM
 diff --git a/src/gallium/drivers/lima/lima_bo.h b/src/gallium/drivers/lima/lima_bo.h
 --- a/src/gallium/drivers/lima/lima_bo.h
 +++ b/src/gallium/drivers/lima/lima_bo.h
-@@ -50,6 +50,9 @@
-    uint32_t sent;
-    uint32_t idle;
-    uint32_t written;
+@@ -46,6 +46,10 @@
+ 
+    void *map;
+    uint32_t va;
 +
++   /* by pipe: in how many unsent jobs, and the place in the last list (a hint) */
 +   int in_jobs[2];
 +   uint32_t job_index[2];
  };
@@ -24,7 +25,7 @@ diff --git a/src/gallium/drivers/lima/lima_bo.h b/src/gallium/drivers/lima/lima_
 diff --git a/src/gallium/drivers/lima/lima_job.c b/src/gallium/drivers/lima/lima_job.c
 --- a/src/gallium/drivers/lima/lima_job.c
 +++ b/src/gallium/drivers/lima/lima_job.c
-@@ -218,12 +218,29 @@
+@@ -218,13 +218,30 @@
  bool lima_job_add_bo(struct lima_job *job, int pipe,
                       struct lima_bo *bo, uint32_t flags)
  {
@@ -51,21 +52,22 @@ diff --git a/src/gallium/drivers/lima/lima_job.c b/src/gallium/drivers/lima/lima
           return true;
        }
     }
-+
+ 
 +   p_atomic_set(&bo->job_index[pipe], count);
 +   p_atomic_inc(&bo->in_jobs[pipe]);
- 
++
     struct drm_lima_gem_submit_bo *job_bo =
        util_dynarray_grow(job->gem_bos + pipe, struct drm_lima_gem_submit_bo, 1);
-@@ -268,6 +285,7 @@
+    job_bo->handle = bo->handle;
+@@ -267,6 +284,7 @@
+    bool ret = drmIoctl(job->fd, DRM_IOCTL_LIMA_GEM_SUBMIT, &req) == 0;
  
     util_dynarray_foreach(job->bos + pipe, struct lima_bo *, bo) {
-       p_atomic_inc(&(*bo)->sent);
 +      p_atomic_dec(&(*bo)->in_jobs[pipe]);
        lima_bo_unreference(*bo);
     }
  
-@@ -1049,6 +1067,10 @@
+@@ -1048,6 +1066,10 @@
  lima_flush_job_accessing_bo(
     struct lima_context *ctx, struct lima_bo *bo, bool write)
  {
