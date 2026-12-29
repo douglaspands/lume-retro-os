@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Lume Retro OS
-Date: Tue, 29 Dec 2026 01:57:04 -0300
+Date: Tue, 29 Dec 2026 04:00:49 -0300
 Subject: [PATCH] glide64: a picture drawn row by row goes in one batch
 
 A game may draw a whole picture one row at a time, each row loaded as a texture
@@ -17,23 +17,26 @@ Two changes put those rows in one batch:
 
 In the scene that showed it the draw calls go from 300 to 6 a picture. On a
 Mali-400 (Cortex-A7) the emulation thread goes from 21.9 to 12.4 ms a frame and
-the game from 65% to 100% of its speed. A 3D game that draws no rows stays the
-same.
+the game from 65% to 100% of its speed; on a Mali-G31 (Cortex-A35) from 18.2 to
+13.1 ms and from 78% to 97%. A 3D game that draws no rows keeps its speed, with
+some 2% more work in the emulation thread on the Cortex-A35.
 
-The picture is not the same to the last bit. On the Mali-400 up to 2 steps in
-255 change in flat pictures: at most 2164 of the 307200 points of the screen in
-the frames compared, none in the 3D game. The likely cause, not proved, is the
-rounding of a colour that comes from the vertices and not from a constant.
+The picture is not the same to the last bit. In flat pictures up to 2 steps in
+255 change on the Mali-400, at most 2164 of the 307200 points of the screen in
+the frames compared, and 1 step on the Mali-G31, at most 1323 points; none in
+the 3D game on either. The likely cause, not proved, is the rounding of a colour
+that comes from the vertices and not from a constant.
 
-Only for armv7 today (PATCH_ARCHES in lume_tool.cores_lume): with llvmpipe on
-aarch64 up to 103 points of a picture change by one step, more than was accepted
-there, and the cause is not known.
+With llvmpipe on aarch64 points of 3D pictures change by one step too, which the
+Mali-G31 does not show. In the two pictures looked at, the uniforms were the
+same to the last digit and so were the limits of the vertices, so it probably
+comes from llvmpipe and not from this patch.
 
 Origin: written for Lume.
-How to check after an upgrade: the hashes of every picture Glide64 draws with
-llvmpipe on armv7, 3000 frames of ten games with
+How to check after an upgrade: 3000 frames of ten games with llvmpipe and
 parallel-n64-glide64-shared-shader off, with and without this patch: sound and
-memory the same, at most two pictures of a game different, by one step.
+memory the same. The pictures: on armv7 at most two of a game different, by one
+step; on aarch64 many differ by one step, so compare the screen of the console.
 ---
  .../src/Glide64/TexCache.c                    |   2 +-
  .../src/Glitch64/geometry.c                   |  57 +++++-

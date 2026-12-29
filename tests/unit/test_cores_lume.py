@@ -110,8 +110,6 @@ def test_nothing_but_the_lume_changes_is_in_the_generated_aport(v):
         body = re.sub(r'^replaces="[^"]*"$', up_replaces.group(0), body, count=1, flags=re.M)
     body = body.replace(" libretro-core-info binutils\"", "\"", 1)
     body = body.replace('\nmakedepends="libretro-core-info binutils"', "", 1)
-    # the prepare() that leaves a patch out of some architectures (PATCH_ARCHES)
-    body = body.replace(cl._arch_prepare(v, upstream), "", 1)
     body = body.replace("_upstream_build() {", "build() {", 1)
     body = body.replace("_upstream_package() {", "package() {", 1)
     body = body.replace(f"  {v.package}-", f"  {v.upstream}-")
@@ -179,25 +177,6 @@ def test_local_sources_are_copied_unchanged(v):
     files = sorted(p.name for p in cl.target_path(v).parent.iterdir())
     assert files == sorted(["APKBUILD", *cl.local_sources(v), *_pgo_files(v),
                             *cl.lume_patches(v)])
-
-
-@pytest.mark.parametrize("arch, applied", [("armv7", True), ("aarch64", False), ("x86_64", False)])
-def test_a_patch_of_one_architecture_stays_out_of_the_others(arch, applied):
-    # emulator-code-tuning 2.9: the pictures of patch 0018 are proved on armv7 only
-    name = "0018-glide64-a-picture-drawn-row-by-row-goes-in-one-batch.patch"
-    builds = [v for v in cl.VARIANTS if v.upstream == "libretro-parallel-n64"]
-    assert builds
-    for v in builds:
-        text = cl.target_path(v).read_text()
-        prepare = re.search(r"^prepare\(\) \{\n.*?^\}\n", text, re.M | re.S).group(0)
-        source = re.search(r'^source="[^"]*"$', text, re.M).group(0)
-        script = f'CARCH={arch}\n{source}\ndefault_prepare() {{ echo "$source"; }}\n{prepare}prepare\n'
-        left = subprocess.run(["sh", "-c", script], check=True, capture_output=True, text=True).stdout.split()
-        patches = [n for n in left if n.endswith(".patch")]
-        assert (name in patches) is applied
-        assert [n for n in patches if n != name] == cl.lume_patches(v)[:-1]
-    others = [v for v in cl.VARIANTS if v.upstream not in cl.PATCH_ARCHES]
-    assert not any("only: the others build without them" in cl.target_path(v).read_text() for v in others)
 
 
 def test_lume_patches_go_to_the_lume_builds_only():
