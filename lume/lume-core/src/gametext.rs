@@ -99,6 +99,9 @@ pub enum Text {
     /// words of the launcher's warning and of lume-power's message
     LowBattery,
     ConnectCharger,
+    /// the sleep that waits for a job on card 2 (second-card D12), and the line under it
+    Card2Busy,
+    SleepsAfter,
     /// the Controls screens (msx-core 5.3, the prototype's `ks_*`): the line of the menu and the
     /// title, the scope at its right, the title of the choice (the button in `app`), a way of the
     /// right stick, a joystick button and an arrow key (`app`), and the names of the keys
@@ -212,6 +215,8 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             TheConsole => "console",
             LowBattery => return format!("Bateria fraca {app}%"),
             ConnectCharger => "Ligue o carregador",
+            Card2Busy => "Cartão 2 em uso",
+            SleepsAfter => "O console dorme quando terminar",
             KeysTitle => "Controles",
             KeysScope => "Só neste jogo",
             KeysFor => return format!("Tecla do {app}"),
@@ -302,6 +307,8 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             TheConsole => "consola",
             LowBattery => return format!("Batería baja {app}%"),
             ConnectCharger => "Conecte el cargador",
+            Card2Busy => "Tarjeta 2 en uso",
+            SleepsAfter => "La consola se duerme al terminar",
             KeysTitle => "Controles",
             KeysScope => "Solo en este juego",
             KeysFor => return format!("Tecla de {app}"),
@@ -392,6 +399,8 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             TheConsole => "console",
             LowBattery => return format!("Low battery {app}%"),
             ConnectCharger => "Connect the charger",
+            Card2Busy => "Card 2 in use",
+            SleepsAfter => "The console sleeps when it ends",
             KeysTitle => "Controls",
             KeysScope => "This game only",
             KeysFor => return format!("Key for {app}"),
@@ -435,7 +444,7 @@ mod tests {
                    CallOther, FindOther, Cancel, Ok, CallAgain, CallWaitT, CallWaitX, CallRefusedT, CallRefusedX,
                    CallBusyT, CallBusyX, CallNoModeT, CallNoModeX, CallBiosT, CallBiosX, CallOptionsT, CallOptionsX, CardFullT, CardFullX, CopyFailT, CopyFailX,
                    CallLostX, SearchT, SearchX, SearchNoPowerX, NotFoundT, NotFoundX, InvitedT, InvitedX, Accept, Decline, PlayingTogether,
-                   LowBattery, ConnectCharger, KeysTitle, KeysScope, KeysFor, KeysStick, KeysButton, KeysBoth, KeysNone, KeysSpace,
+                   LowBattery, ConnectCharger, Card2Busy, SleepsAfter, KeysTitle, KeysScope, KeysFor, KeysStick, KeysButton, KeysBoth, KeysNone, KeysSpace,
                    KeysArrow, KeysDefault, KeysReset, KeysAskT, KeysAskX, KeysMove, KeysChange, KeysFullX, KeysFailX, KeysGameT, KeysGameX];
         for lang in crate::settings::LANGUAGES {
             for t in all {

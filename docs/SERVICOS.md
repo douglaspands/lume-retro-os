@@ -593,7 +593,7 @@ abrir ao fim do jogo), `copy` (o app de arquivos, tarefa 4.1) e `pc` (o MTP, tar
 | `/run/lume/card-work/{trim,plan,card2}` | arquivos (rename), uma linha | `card-event` (`trim`: o trabalhador do `trim`; `plan`; `card2` = `running` ao aceitar o pedido), `card2` (o fim) | `state_publish` | `ok 1288490188`, `part 3758096384`, `running`, `fail write`... (o texto cortado ao ASCII imprimível, sem espaço nas pontas) | não tem | da primeira vez que a chave é posta até o serviço parar ou recomeçar |
 | `/run/lume/card-work/{slot2,slot2-fs,slot2-size,slot2-id,eject-card2,mount-card2,format-card2}` | arquivos (rename), uma linha | `slot2` (`format-card2`: `card-event`) | `state_publish`, `lume-card` (`slot2`) | os valores da 9.1 | não tem | como na 9.1 |
 | `/run/lume/card/use/{game,copy,pc}` | arquivos vazios `root:game` `0660`, para `flock` | ninguém (só a trava) | `slot2`, e quem usa o cartão 2 (9.3) | vazio | não tem | do start do serviço; não saem quando ele para |
-| `/run/lume/card-slot2/` | pasta de trabalho (root, `0700`) | `slot2` | `slot2`, `lume-card` (`late`), `lume-sleep` (`lock`, que ele segura durante a suspensão; `job`, `asleep`) | `lock` (um trabalho por vez), `waiting`, `job`, `seen` (`<CID> <diskseq>` do cartão olhado por último), `id` (o `slot2-id` do cartão montado), `safe` (o `<CID> <diskseq>` e o formato do cartão liberado: um serviço que recomeça não o monta; sai na retirada e no uso de novo), `late` (um comando que não voltou no limite), `asleep` (a impressão, durante a suspensão), `stale` (o cartão mudou durante o sono: o disco é relido antes de montar), `woke` (a hora em que o console acordou com o cartão em `safe`) e temporários | não tem | do primeiro trabalho até desligar |
+| `/run/lume/card-slot2/` | pasta de trabalho (root, `0700`) | `slot2` | `slot2`, `lume-card` (`late`), `lume-sleep` (`lock`, que ele segura durante a suspensão; `job`, `asleep`) | `lock` (um trabalho por vez), `waiting`, `job`, `seen` (`<CID> <diskseq>` do cartão olhado por último), `id` (o `slot2-id` do cartão montado), `safe` (o `<CID> <diskseq>` e o formato do cartão liberado: um serviço que recomeça não o monta; sai na retirada e no uso de novo), `late` (um comando que não voltou no limite), `asleep` (a impressão, durante a suspensão), `stale` (o cartão mudou durante o sono: o disco é relido antes de montar), `unprotected` (o console dormiu sem proteger o cartão), `woke` (a hora em que o console acordou com o cartão em `safe`) e temporários | não tem | do primeiro trabalho até desligar |
 | `/run/lume/card-trim.pid`, `/run/lume/card2.pid`, `/run/lume/card2/` | arquivos e pasta de trabalho | `card-event` (pids dos trabalhadores), `card2` (a pasta) | `card-event` (evita dois trabalhos ao mesmo tempo), `lume-sleep` (não suspende com o `card2.pid` vivo) | pid; a pasta guarda os arquivos temporários do `card2` | não tem | enquanto o trabalhador roda |
 
 ### 9.5 A suspensão com o cartão 2 (`second-card` D12)
@@ -605,7 +605,7 @@ O `lume-sleep` chama o `slot2`, que faz tudo o que toca no cartão. Os dois trab
 | Trabalho | O que faz |
 |---|---|
 | `slot2 sleep` | para o scan da lista, `sync` do cartão, remonta **só leitura** (5 tentativas) e guarda a impressão em `asleep`. Sai com erro se um comando no cartão não volta: o `lume-sleep` então só sincroniza o cartão 1 e desliga o `sync` do kernel (`/sys/power/sync_on_suspend`) naquela suspensão |
-| `slot2 wake slept` | compara o disco (`<CID> <diskseq>`) e a impressão, por 3 s no máximo. Igual: gravável de novo, sem publicar nada |
+| `slot2 wake slept` | compara o disco (`<CID> <diskseq>`) e a impressão. Outro cartão, ou nenhum, é sabido na hora; um que não responde é tentado por 10 s, com o jogo parado. Igual: gravável de novo, sem publicar nada |
 | `slot2 wake awake` | o kernel recusou a suspensão: só desfaz |
 
 **A impressão** é a linha do `lume-cardid --card2 <partição>`, lida sem o cache do kernel: o par do `.lume-card`, o setor de
@@ -626,8 +626,9 @@ O `gone` sai antes de o console continuar a acordar; o fim do jogo, o `umount` e
 trava. Se um programa ainda segura a montagem antiga, o cartão fica em `refused busy`: montar de novo devolveria o que o kernel
 lembra dele. **O console nunca reinicia por causa do cartão 2.**
 
-**Um trabalho em andamento** (montar, reparar, liberar, instalar): o `lume-sleep` espera 5 s e, se ele não acaba, descarta o
-pedido e o console fica ligado. Se for o mesmo trabalho 30 min depois (o reparo mais longo, com a cópia dos saves, leva até 28), está preso: o console dorme sem essa proteção. Sem
+**Um trabalho em andamento** (montar, reparar, liberar, instalar): o `lume-sleep` espera 5 s e, se ele não acaba, guarda o
+pedido (`/run/lume/sleep.card2-wait`): a tela diz que o cartão 2 está em uso, o console fica ligado e dorme sozinho quando
+o trabalho termina. O desligamento, pelo botão ou por bateria fraca, não espera por ele (o `slot2 stop` desiste em 10 s). Se for o mesmo trabalho 30 min depois (o reparo mais longo, com a cópia dos saves, leva até 28), está preso: o console dorme sem essa proteção, e na volta o cartão conta como trocado (`card-slot2/unprotected`). Sem
 cartão 2, nada disto roda.
 
 ## 10. Relógio: `lume-clock` (pedido de acerto)

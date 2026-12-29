@@ -19,3 +19,7 @@ Se o cartão 2 mudou ou saiu durante a suspensão, o sistema MUST NOT gravar nel
 #### Scenario: Cartão retirado
 - **WHEN** o console acorda sem o cartão 2
 - **THEN** os jogos dele saem da lista, e o launcher avisa
+
+#### Scenario: Botão de dormir com um trabalho no cartão 2
+- **WHEN** o usuário toca o botão de ligar enquanto o cartão 2 está sendo reparado
+- **THEN** a tela diz que o cartão 2 está em uso e que o console dorme quando terminar, e ele dorme sozinho no fim do reparo

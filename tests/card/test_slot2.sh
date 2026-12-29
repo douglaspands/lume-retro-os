@@ -641,7 +641,7 @@ while [ -e "$W/ctl/print-hangs" ]; do sleep 0.1; done
 echo "fs=exfat tree=$(find "$2.d" -type f -exec sha256sum {} + | sort | sha256sum | cut -c1-16)"
 EOF
 chmod +x "$W/bin/cardid"
-export CARDID="$W/bin/cardid" INDEX_CARD2_PID="$W/scan.pid" T_SLEEP=1
+export CARDID="$W/bin/cardid" INDEX_CARD2_PID="$W/scan.pid" T_SLEEP=1 T_WAKE=3
 lock_free() { flock -xn "$WORK/lock" true; }
 down() { exec 9>> "$WORK/lock"; flock -xn 9; slot2 sleep; RC=$?; }
 up() { slot2 wake "${1:-slept}"; exec 9>&-; }
@@ -695,6 +695,22 @@ check "removed, then put back: in use" ready
 # the kernel takes the disk away only a moment after the wake
 in_use; nap; touch "$W/ctl/print-fails"; ( sleep 1.8; pull ) & up; wait_for lock_free
 check "removed, the disk goes away later: gone, and stays gone" '[ "$(key slot2)" = gone ] && [ ! -s "$W/m2" ] && ! grep -q "^mount -t" "$W/calls"'
+
+# a slow card: no answer in the first 2 s, then the same one
+in_use; hold game; nap; touch "$W/ctl/print-fails"; ( sleep 2; rm "$W/ctl/print-fails" ) & up
+check "a slow card: waited for, the game goes on" 'untouched && is_rw && kill -0 $HOLDER'
+kill $HOLDER; wait $HOLDER 2>/dev/null
+in_use; nap; touch "$W/ctl/print-fails"; T0=$(date +%s); up; TOOK=$(($(date +%s) - T0)); wait_for lock_free
+check "a card that never answers: gone, in its time" 'event_is FAIL "it cannot be read after the sleep" && [ $TOOK -ge 2 ] && [ $TOOK -le 5 ]'
+in_use; nap; card_b; T0=$(date +%s); up; TOOK=$(($(date +%s) - T0)); wait_for lock_free
+check "another card: known at once" '[ $TOOK -le 1 ]'
+# the console slept without protecting it
+in_use; : > "$WORK/unprotected"; : > "$W/calls"; ID=$(key slot2-id); slot2 look
+check "not protected: as another card: ended, read again, mounted anew" 'ready && [ "$(key slot2-id)" != "$ID" ] && event_is FAIL "the console slept without protecting it" && [ ! -e "$WORK/unprotected" ] && [ "$(grep -E "^(cardid --s|umount|blockdev --r|mount -t)" "$W/calls" | cut -d" " -f1,2 | tr "\n" "|")" = "cardid --shutdown|umount -l|blockdev --rereadpt|mount -t|" ]'
+# the console ends with a job that does not: the power (a low battery) does not wait for it
+in_use; ( exec 9>> "$WORK/lock"; flock -xn 9; exec sleep 60 ) & JOBP=$!; sleep 0.2; T0=$(date +%s); slot2 stop
+check "stop with a job that goes on: 12 s at most" '[ $(($(date +%s) - T0)) -le 12 ]'
+kill $JOBP; wait $JOBP 2>/dev/null
 
 # failures: bounded, and never read-only with the same card
 in_use; nap; touch "$W/ctl/no-rw"; up; wait_for lock_free

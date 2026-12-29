@@ -1175,6 +1175,10 @@ impl Run {
                 }
                 ov.invite_look = true;
             }
+            Message::Sleep(lume_core::sleep::Notice::Wait(_)) => {
+                let n = lowbat::sleep_waits(&ov.lang);
+                self.notice(ov, pid, &n);
+            }
             Message::Sleep(_) => {}
         }
         self.pending_end.take()

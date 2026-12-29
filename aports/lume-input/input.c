@@ -2196,6 +2196,12 @@ static void read_phase(const struct profile *p, struct chord *c, int out)
 		sleep_begin(seq, c);
 	} else if (seq && !strcmp(word, "resume")) {
 		sleep_end(seq, p, c, out);
+	} else if (seq && !strcmp(word, "wait")) {
+		/* the sleep comes when card 2 is free: the clients say so, nothing else changes */
+		char msg[32];
+
+		snprintf(msg, sizeof(msg), "wait %u", seq);
+		send_all(msg, 1);
 	} else {
 		char shown[32];
 
