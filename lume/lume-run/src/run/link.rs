@@ -430,6 +430,7 @@ impl Run {
             Some(false) => {
                 let r = ov.relink.take().expect("relink");
                 linkrun::restore_slot(&r.state, &r.picture);
+                self.card2_check();
                 log(&format!("link: automatic match {}: the state was not saved: the game goes on alone", r.invite));
                 let end = lume_core::link::Request::End { invite: r.invite, reason: lume_core::link::Reason::StartFailed };
                 lume_core::link::send(&end);

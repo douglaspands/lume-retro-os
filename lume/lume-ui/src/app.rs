@@ -728,6 +728,10 @@ pub struct App<S: SystemAdapter> {
     arrival: Option<slot2::Arrival>,
     card2_asked: Option<slot2::Asked>,
     card2_closed_game: bool,
+    /// a game of card 2 just closed: until when a card that fails may have lost its last save
+    card2_after_game: Option<Instant>,
+    /// when the Card panel last asked for a check of card 2
+    card2_checked: Option<Instant>,
     /// the console whose games' options the open question clears
     clear_for: Option<String>,
     /// the volume bar outside the Settings: level and when it goes away
@@ -993,6 +997,8 @@ impl<S: SystemAdapter> App<S> {
             arrival: None,
             card2_asked: None,
             card2_closed_game: false,
+            card2_after_game: None,
+            card2_checked: None,
             clear_for: None,
             volume_bar: None,
             brightness_bar: None,
@@ -1859,6 +1865,8 @@ impl<S: SystemAdapter> App<S> {
     /// Reads what the Card panel shows: free space, the last runs and their result, and the
     /// unused space after ROMS.
     fn read_card(&mut self) {
+        let slot2 = lume_core::cardreq::read_card2_seen(&self.card_run);
+        self.check_card2(slot2.as_ref());
         let c = CardPanel {
             free: self.sys.card_free(),
             last_trim: self.read_marker("last-trim"),
@@ -1871,8 +1879,8 @@ impl<S: SystemAdapter> App<S> {
             expanded: lume_core::cardreq::read_expand_result(&self.card_markers()),
             card2: self.sys.card2(),
             card2_done: self.read_card2_done(),
-            slot2: lume_core::cardreq::read_card2_seen(&self.card_run),
-            card2_free: self.sys.card2_free(),
+            card2_free: slot2.as_ref().filter(|s| s.answers()).and_then(|_| self.sys.card2_free()),
+            slot2,
             release_held: false,
         };
         // only root reads the raw partition: the service says how much it can grow
@@ -2471,7 +2479,7 @@ impl<S: SystemAdapter> App<S> {
         let why = launch::refused(self.card_of(g), runner, &self.lib.systems[g.sys].id, self.lib.path(g));
         match why {
             None => return false,
-            Some(launch::Refused::Port) => self.toast_key("s2_port"),
+            Some(launch::Refused::Port) => self.notice(self.tr("s2_port"), WARN_TOAST),
             Some(launch::Refused::Path) => {}
         }
         lume_core::log::line("lume-ui", &format!("game of card 2 not opened: {why:?}"));

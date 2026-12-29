@@ -89,6 +89,7 @@ impl Run {
                 s.notice_saved(&ov.lang, slot)
             } else {
                 log(&format!("save: the file of slot {} did not change", slot + 1));
+                self.card2_check();
                 s.notice_not_saved(&ov.lang, slot)
             };
             self.notice(ov, pid, &n);

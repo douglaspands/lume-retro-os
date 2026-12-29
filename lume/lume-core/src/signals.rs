@@ -67,6 +67,11 @@ pub const NOTICE_CARD2_OUT: &str = "card2_out";
 pub const NOTICE_CARD2_NOT_READY: &str = "card2_not_ready";
 /// The game was not opened: a port opens from card 1 only.
 pub const NOTICE_CARD2_PORT: &str = "card2_port";
+/// A game of card 2 closed, and what was pending could not be written: its last save may be lost.
+pub const NOTICE_CARD2_NOT_SAVED: &str = "card2_not_saved";
+/// A game of card 2 closed. Nothing to show: only if the check that follows it finds a card that
+/// fails does the launcher say that the last save may be lost.
+pub const NOTICE_CARD2_CLOSED: &str = "card2_closed";
 
 /// The file lume-run leaves for the launcher when the player accepted an invitation over an
 /// open game (its number and an end of line): the launcher, which comes back as that game

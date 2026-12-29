@@ -1120,7 +1120,7 @@ fn the_launcher_shows_why_lume_run_did_not_open_the_game_less_start() {
 /// second-card 2.4: lume-run closed a game because card 2 came out, or opened none.
 #[test]
 fn the_launcher_says_what_happened_to_a_game_of_card_2() {
-    for (word, key) in [("card2_out", Some("s2_outGame")), ("card2_port", Some("s2_port")), ("card2_not_ready", Some("s2_notReady")), ("newer", None)] {
+    for (word, key) in [("card2_out", Some("s2_outGame")), ("card2_port", Some("s2_port")), ("card2_not_ready", Some("s2_notReady")), ("card2_not_saved", Some("s2_lostSave")), ("card2_closed", None), ("newer", None)] {
         let c = card(&format!("card2-{word}"), 1);
         fs::create_dir_all(c.root.join("run")).unwrap();
         fs::write(c.root.join("run/link-notice"), format!("{word}\n")).unwrap();
@@ -1131,7 +1131,7 @@ fn the_launcher_says_what_happened_to_a_game_of_card_2() {
         let cv = draw(&mut a);
         // (a long notice takes more than one line)
         let all = cv.texts.iter().map(|t| t.0.as_str()).collect::<Vec<_>>().join(" ");
-        for k in ["s2_outGame", "s2_port", "s2_notReady"] {
+        for k in ["s2_outGame", "s2_port", "s2_notReady", "s2_lostSave"] {
             assert_eq!(all.contains(a.texts.get(k)), key == Some(k), "{word} {k}: {:?}", cv.texts);
         }
         assert!(cv.clipped.is_empty(), "{:?}", cv.clipped);

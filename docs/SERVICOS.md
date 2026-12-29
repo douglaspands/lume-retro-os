@@ -446,6 +446,15 @@ continua `1`: são chaves novas, que o leitor antigo ignora, e as antigas não m
 - **Índice:** depois de cada `ready` roda `/usr/libexec/lume/index-card2 scan`; antes de cada `umount`, `index-card2 stop`.
   Sem o programa, nada disso roda. Uma varredura que não para não é falha: quem decide é o `umount` (`busy`).
 - **Cópia antes do reparo (`second-card`, 2.14):** se o `fsck.exfat -n` acha erro (não só a marca de sujo), `saves/` e `states/` do cartão 2 vão antes para `/storage/recovery/card2-<identidade>-<data>-<n>/`, inteiros ou nada, com até 2 min e só se sobrarem 256 MiB no cartão 1. Depois do reparo, e antes de qualquer gravação, cada arquivo é comparado com a cópia pelo conteúdo. Nada mudou: a cópia sai. Mudou, ou o cartão não pôde ser reparado: ela fica, e só o usuário a apaga. Um cartão sem reparo, posto de novo com o mesmo conteúdo, não deixa outra: vale a primeira. Sem cópia, a comparação é só por nome e tamanho.
+- **Exame do cartão em uso (`check-card2`):** um cartão que falha não avisa ninguém, e o que está na memória ainda abre e
+  lista. O `lume-run` pede o exame depois de cada jogo do cartão 2 e quando um state não é gravado; o painel Cartão, ao
+  abrir, no máximo uma vez por minuto. Grava 4 KiB em `system/lume/card-check.tmp`, lê de volta sem passar pela memória e
+  apaga. Um arquivo com esse nome que não seja do Lume não é tocado. Com menos de 1 MiB livre, o cartão só é lido: cheio
+  não é ruim. Limite de 8 s, e mais enquanto o cartão move dados (uma cópia grande). Falhou: `check-card2 fail read` no `state`, e outro
+  exame 2 s depois. Falhou de novo: `slot2 refused read`, o jogo aberto termina e o cartão é desmontado. Um cartão bom não
+  muda o `state`. Uma remoção pedida no meio espera o exame; a remoção e o desligamento não esperam um que travou, e não
+  há um segundo com o primeiro travado. **O que ele não vê:** o cartão que falhou por um instante enquanto o jogo gravava,
+  voltou e não deu erro na gravação final.
 - **Limites de tempo:** `sync`, `umount`, descarga e leituras têm limite, então a remoção sempre responde (no pior caso em
   cerca de 3 minutos). Um `umount` que desmontou mas não voltou do kernel responde `fail write` e deixa `slot2 ejecting`:
   o cartão ainda não pode sair. Enquanto ele não volta, os outros pedidos respondem `busy`.
@@ -471,6 +480,8 @@ pid 812
 | `slot2-id` | `<id> <contador>` do `.lume-card` (9.2) | só com `slot2 ready` |
 | `slot2-repair` | `<sumidos> <mudados> [<pasta>]`: arquivos de `saves/` e `states/` que o reparo do exFAT tirou ou mudou; `unknown [<pasta>]`: não deu para comparar. A pasta, em `/storage/recovery/`, tem a cópia de antes do reparo; sem ela, não há cópia | com `slot2 ready`, se o reparo desta montagem mexeu neles, e com `slot2 refused` se ficou uma cópia; o launcher avisa e repete na nota do painel Cartão (`cardreq::read_card2_seen`). Some quando o serviço recomeça |
 | `eject-card2`, `mount-card2`, `format-card2` | resultado do último pedido com esse nome: `running`, `ok` ou `fail <motivo>` (`format-card2 ok <bytes>`: o cartão formatado) | do pedido até o próximo igual, ou até entrar outro cartão |
+
+A chave `check-card2 fail read` só existe entre um exame que falhou e o segundo; com ela, o espaço livre não é mostrado.
 
 O espaço livre **não** está no `state`, porque muda a cada gravação: quem o mostra pergunta ao sistema de arquivos de
 `/storage2` com o cartão em `ready`.
@@ -500,6 +511,7 @@ O espaço livre **não** está no `state`, porque muda a cada gravação: quem o
 | `eject-card2` | grava o pendente e desmonta: `ejecting`, depois `safe` | `ready` (em `safe` responde `ok`) |
 | `mount-card2` | volta a usar o cartão sem tirá-lo: `mounting`, depois `ready` ou `refused` | `safe`, `refused`, `failed` (em `ready` responde `ok`) |
 | `format-card2` (tarefa 2.10) | desmonta, formata em exFAT só para jogos e monta: `formatting`, depois `ready` ou `failed` | qualquer um com cartão, menos durante outro trabalho nele |
+| `check-card2` | examina o cartão em uso; dois exames com falha: `refused read` | `ready` (nos outros, nada) |
 | `build-card2` | instala o Lume nele, com o resultado em `card2`. Com o cartão em uso, desmonta-o antes: `installing`, depois `ready` ou `failed` | idem |
 
 Nenhum leva argumento. Um pedido igual ao que está rodando é descartado com um evento; outro pedido durante um
@@ -592,7 +604,7 @@ abrir ao fim do jogo), `copy` (o app de arquivos, tarefa 4.1) e `pc` (o MTP, tar
 | `/run/lume/card/cmd` | FIFO `root:game` `0620` | `lume-ui` (`app.rs`: `plan-expand` ao abrir o painel com espaço sobrando, `build-card2` ao confirmar; `app/slot2.rs`: `eject-card2` e `mount-card2`), `lume-ctl card <pedido>` | `lume-card` (`card`, `read` bloqueado; um tratador `card-event request <verbo>` por linha) | uma linha: `trim`, `plan-expand`, `build-card2`, `eject-card2` ou `mount-card2`; outro verbo, ou um verbo com argumento, é recusado com o evento `card FAIL refused request: <nome>`. Uma linha vazia (udev, `slot2`) manda olhar o slot 2 | não tem (os verbos são os de `cardreq::Verb`; o `format-card2` é recusado até a tarefa 2.10) | do start do serviço até parar; sem resposta no canal (o resultado é o `state`) |
 | `/run/lume/card-work/` | pasta (root, `0700`) | `lume-card` (cria e limpa no start) | `state_publish` | as partes do `state`, mais a pasta `.lock` enquanto um escritor publica | não tem | do start do serviço |
 | `/run/lume/card-work/{trim,plan,card2}` | arquivos (rename), uma linha | `card-event` (`trim`: o trabalhador do `trim`; `plan`; `card2` = `running` ao aceitar o pedido), `card2` (o fim) | `state_publish` | `ok 1288490188`, `part 3758096384`, `running`, `fail write`... (o texto cortado ao ASCII imprimível, sem espaço nas pontas) | não tem | da primeira vez que a chave é posta até o serviço parar ou recomeçar |
-| `/run/lume/card-work/{slot2,slot2-fs,slot2-size,slot2-id,eject-card2,mount-card2,format-card2}` | arquivos (rename), uma linha | `slot2` (`format-card2`: `card-event`) | `state_publish`, `lume-card` (`slot2`) | os valores da 9.1 | não tem | como na 9.1 |
+| `/run/lume/card-work/{slot2,slot2-fs,slot2-size,slot2-id,check-card2,eject-card2,mount-card2,format-card2}` | arquivos (rename), uma linha | `slot2` (`format-card2`: `card-event`) | `state_publish`, `lume-card` (`slot2`) | os valores da 9.1 | não tem | como na 9.1 |
 | `/run/lume/card/use/{game,copy,pc}` | arquivos vazios `root:game` `0660`, para `flock` | ninguém (só a trava) | `slot2`, e quem usa o cartão 2 (9.3) | vazio | não tem | do start do serviço; não saem quando ele para |
 | `/run/lume/card-slot2/` | pasta de trabalho (root, `0700`) | `slot2` | `slot2`, `lume-card` (`late`), `lume-sleep` (`lock`, que ele segura durante a suspensão; `job`, `asleep`) | `lock` (um trabalho por vez), `waiting`, `job`, `seen` (`<CID> <diskseq>` do cartão olhado por último), `id` (o `slot2-id` do cartão montado), `safe` (o `<CID> <diskseq>` e o formato do cartão liberado: um serviço que recomeça não o monta; sai na retirada e no uso de novo), `late` (um comando que não voltou no limite), `asleep` (a impressão, durante a suspensão), `stale` (o cartão mudou durante o sono: o disco é relido antes de montar), `unprotected` (o console dormiu sem proteger o cartão), `woke` (a hora em que o console acordou com o cartão em `safe`) e temporários | não tem | do primeiro trabalho até desligar |
 | `/run/lume/card-trim.pid`, `/run/lume/card2.pid`, `/run/lume/card2/` | arquivos e pasta de trabalho | `card-event` (pids dos trabalhadores), `card2` (a pasta) | `card-event` (evita dois trabalhos ao mesmo tempo), `lume-sleep` (não suspende com o `card2.pid` vivo) | pid; a pasta guarda os arquivos temporários do `card2` | não tem | enquanto o trabalhador roda |

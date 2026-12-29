@@ -798,14 +798,7 @@ impl Run {
                             actions::to_daemon(input.as_ref().map(|i| i.as_raw_fd()), lume_core::input::CAPTURE_OFF);
                         }
                         self.force_kill(cg.as_ref(), child.pid);
-                        break match proc::reap_within(&child, KILL_GRACE) {
-                            Some(e) => e,
-                            None => {
-                                log("the killed game is still there: left in the background");
-                                self.helpers.push(child.pid);
-                                Exit::Signal(libc::SIGKILL)
-                            }
-                        };
+                        break self.reap_killed(&child);
                     }
                     // lume-card stopped, the card is there: not the player's fault
                     card2::Look::Silent => {
@@ -840,7 +833,7 @@ impl Run {
                                     log("force close: the application did not answer");
                                     end = End::ForceClose;
                                     self.force_kill(cg.as_ref(), child.pid);
-                                    break proc::reap(child.pid);
+                                    break self.reap_killed(&child);
                                 }
                                 _ => {}
                             }
@@ -906,7 +899,7 @@ impl Run {
                 // a reopen (5.5) goes on: its state is saved already
                 end = if matches!(end, End::Session | End::Relink | End::CardOut) { end } else { End::Killed };
                 self.force_kill(cg.as_ref(), child.pid);
-                break proc::reap(child.pid);
+                break self.reap_killed(&child);
             }
             if Instant::now() >= next_tick {
                 self.tick(&mut ov, child.pid, input.as_ref().map(|i| i.as_raw_fd()));
@@ -1028,16 +1021,15 @@ impl Run {
             }
         }
         sync_storage(&lume_core::paths::storage());
-        if self.card2.is_some() && !card_out {
-            sync_storage(&l.root().dir);
-        }
+        // whether card 2 may be read from here on: one that hangs would hold the launcher too
+        let answers = card_out || self.card2.is_none() || self.card2_written(&l.root().dir);
         if end == End::CardOut {
             self.notice_word(lume_core::signals::NOTICE_CARD2_OUT);
         }
         let secs = started.elapsed().as_secs();
         let ok = matches!(exit, Exit::Code(0)) || matches!(end, End::QuitCombo | End::MenuQuit | End::Relink | End::Invited);
         self.events.game(ok, l, end.as_str(), &exit.describe(), secs);
-        if !l.menu && !l.path.is_empty() && !card_out {
+        if !l.menu && !l.path.is_empty() && !card_out && answers {
             self.touch(l, &states::changed(&l.states, &before));
         }
         // the interface comes next; it ends this task at its first frame (5.3)

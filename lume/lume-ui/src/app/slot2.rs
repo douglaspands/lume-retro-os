@@ -21,6 +21,10 @@ const REPAIR_NOTICE: Duration = Duration::from_secs(10);
 /// to have none, and how long a later list still corrects the count.
 pub(super) const SCAN_WAIT: Duration = Duration::from_secs(10);
 const SCAN_WINDOW: Duration = Duration::from_secs(60);
+/// The check that follows a game of card 2, with its second try, ends well within it.
+pub(super) const AFTER_GAME: Duration = Duration::from_secs(60);
+/// The Card panel asks for a check of card 2 once in this time.
+const CHECK_EVERY: Duration = Duration::from_secs(60);
 
 /// What was last seen of the slot.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -247,7 +251,10 @@ impl<S: SystemAdapter> App<S> {
         }
         let out_game = self.toast_is("s2_outGame");
         let back_game = out_game && slot == Slot2::Ready;
-        if (closed || out_game) && matches!(slot, Slot2::Refused(_)) {
+        let lost_save = matches!(slot, Slot2::Refused(Reason::Read)) && self.card2_after_game.take().is_some_and(|t| Instant::now() < t);
+        if lost_save {
+            self.notice(self.tr("s2_lostSave"), super::WARN_TOAST);
+        } else if (closed || out_game) && matches!(slot, Slot2::Refused(_)) {
             self.notice(self.tr("s2_errGame"), super::WARN_TOAST);
         } else if let Some(r) = s.repair.as_ref().filter(|_| repair != old.repair) {
             let mut text = self.repair_text(r, slot);
@@ -293,6 +300,18 @@ impl<S: SystemAdapter> App<S> {
         true
     }
 
+    /// The Card panel opens: a card that died with no game open is still `ready`, so it is checked.
+    /// The answer comes as any other change of the state.
+    pub(super) fn check_card2(&mut self, seen: Option<&Card2Seen>) {
+        if !seen.is_some_and(|s| s.card.slot == Slot2::Ready) || self.card2_checked.is_some_and(|t| t.elapsed() < CHECK_EVERY) {
+            return;
+        }
+        match cardreq::request_in(&self.card_run, Verb::CheckCard2) {
+            Ok(()) => self.card2_checked = Some(Instant::now()),
+            Err(e) => lume_core::log::line("lume-ui", &format!("check-card2 request not written: {e}")),
+        }
+    }
+
     fn seen_file(&self) -> PathBuf {
         lume_core::paths::CARD2_SEEN.under(&self.runtime)
     }
@@ -335,7 +354,7 @@ impl<S: SystemAdapter> App<S> {
             return;
         }
         let card2 = self.sys.card2();
-        let free = seen.as_ref().filter(|s| s.card.slot == Slot2::Ready).and_then(|_| self.sys.card2_free());
+        let free = seen.as_ref().filter(|s| s.answers()).and_then(|_| self.sys.card2_free());
         let done = self.read_card2_done();
         let Some(ci) = &mut self.card_info else { return };
         let held = self.panel_focus.and_then(|f| ci.actions().get(f).copied());

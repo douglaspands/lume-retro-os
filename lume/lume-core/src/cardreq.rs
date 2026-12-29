@@ -82,10 +82,13 @@ pub enum Verb {
     MountCard2,
     /// Formats the card of slot 2 for games only (one exFAT partition) and mounts it.
     FormatCard2,
+    /// Whether the card in use still takes data and gives them back; one that does not leaves `ready`.
+    /// Nothing answers for a good card: the key is there only while a check failed once.
+    CheckCard2,
 }
 
 impl Verb {
-    pub const ALL: [Verb; 6] = [Verb::Trim, Verb::PlanExpand, Verb::BuildCard2, Verb::EjectCard2, Verb::MountCard2, Verb::FormatCard2];
+    pub const ALL: [Verb; 7] = [Verb::Trim, Verb::PlanExpand, Verb::BuildCard2, Verb::EjectCard2, Verb::MountCard2, Verb::FormatCard2, Verb::CheckCard2];
 
     /// The word of the request.
     pub fn name(self) -> &'static str {
@@ -96,6 +99,7 @@ impl Verb {
             Verb::EjectCard2 => "eject-card2",
             Verb::MountCard2 => "mount-card2",
             Verb::FormatCard2 => "format-card2",
+            Verb::CheckCard2 => "check-card2",
         }
     }
 
@@ -432,9 +436,19 @@ pub struct Card2Seen {
     /// the results of the last `eject-card2` and `mount-card2`
     pub eject: Option<Status>,
     pub mount: Option<Status>,
+    /// `fail`: the card in use did not answer a check, and is being tried once more
+    pub check: Option<Status>,
     /// which writing of the state it was (inode, time): an answer equal to the one before it
     /// is told apart from the old one
     pub stamp: (u64, i64, i64),
+}
+
+impl Card2Seen {
+    /// The card is in use and nothing says that it stopped answering: its free space may be shown
+    /// (the kernel gives it from memory, also for a card that is dead).
+    pub fn answers(&self) -> bool {
+        self.card.slot == Slot2::Ready && !matches!(self.check, Some(Status::Fail(_)))
+    }
 }
 
 /// [`Card2Seen`] of the service in `dir`; None as [`read_card2`].
@@ -449,6 +463,7 @@ pub fn read_card2_seen(dir: &Path) -> Option<Card2Seen> {
         repair: state.get(KEY_SLOT2_REPAIR).and_then(Repair::parse),
         eject: status(Verb::EjectCard2),
         mount: status(Verb::MountCard2),
+        check: status(Verb::CheckCard2),
         stamp: (m.ino(), m.mtime(), m.mtime_nsec()),
     })
 }
@@ -708,8 +723,8 @@ mod tests {
         assert_eq!(Verb::parse("trim"), Some(Verb::Trim));
         assert_eq!(Verb::parse("plan-expand"), Some(Verb::PlanExpand));
         assert_eq!(Verb::parse("build-card2"), Some(Verb::BuildCard2));
-        assert_eq!(Verb::ALL.map(Verb::name), ["trim", "plan-expand", "build-card2", "eject-card2", "mount-card2", "format-card2"]);
-        assert_eq!(Verb::ALL.map(Verb::key), ["trim", "plan", "card2", "eject-card2", "mount-card2", "format-card2"]);
+        assert_eq!(Verb::ALL.map(Verb::name), ["trim", "plan-expand", "build-card2", "eject-card2", "mount-card2", "format-card2", "check-card2"]);
+        assert_eq!(Verb::ALL.map(Verb::key), ["trim", "plan", "card2", "eject-card2", "mount-card2", "format-card2", "check-card2"]);
         // the check at the next boot is a marker on the card, no request of the service
         assert_eq!(Verb::parse("check-next-boot"), None);
         assert_eq!(Verb::parse("status"), None);

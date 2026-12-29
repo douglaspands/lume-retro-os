@@ -197,6 +197,22 @@ pub fn probe_read(path: &Path) -> io::Result<Child> {
     }
 }
 
+/// Writes what is pending on the file system of `dir`, in a child of its own: on a card that hangs only
+/// the child does. Its exit code is 0 when all was written, also what failed since the last time.
+pub fn sync_fs(dir: &Path) -> io::Result<Child> {
+    let dir = cstring(dir.as_os_str().as_bytes().to_vec())?;
+    match unsafe { libc::fork() } {
+        -1 => Err(io::Error::last_os_error()),
+        0 => unsafe {
+            // as in read_child: this child may stay stuck, and keeps no lock
+            libc::syscall(436, 3 as libc::c_long, u32::MAX as libc::c_long, 0 as libc::c_long);
+            let fd = libc::open(dir.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY);
+            libc::_exit((fd < 0 || libc::syncfs(fd) != 0) as i32)
+        },
+        pid => Ok(Child { pid, pidfd: pidfd_open(pid)? }),
+    }
+}
+
 /// A descriptor readable once the process `pid` (not a child, perhaps root's) is gone.
 pub fn pidfd_open(pid: libc::pid_t) -> io::Result<OwnedFd> {
     let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };

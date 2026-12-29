@@ -506,6 +506,13 @@ impl<S: SystemAdapter> App<S> {
                 lume_core::log::line("lume-ui", "link: the game-less start did not open: the GBA BIOS is missing");
                 self.sheet(LinkStep::NoBios, String::new(), String::new(), None);
             }
+            // second-card: a game of card 2 closed; the card may still turn out to fail (on_slot2)
+            w @ (signals::NOTICE_CARD2_CLOSED | signals::NOTICE_CARD2_NOT_SAVED) => {
+                self.card2_after_game = Some(Instant::now() + super::slot2::AFTER_GAME);
+                if w == signals::NOTICE_CARD2_NOT_SAVED {
+                    self.notice(self.tr("s2_lostSave"), super::WARN_TOAST);
+                }
+            }
             // second-card: a game of card 2 closed or not opened. Longer than a plain toast: it
             // counts from before the first frame
             w @ (signals::NOTICE_CARD2_OUT | signals::NOTICE_CARD2_PORT | signals::NOTICE_CARD2_NOT_READY) => {

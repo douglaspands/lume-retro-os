@@ -192,6 +192,21 @@ Se o cartão 2 sair sem a remoção segura, o sistema MUST continuar funcionando
 - **WHEN** o mesmo cartão é posto de novo
 - **THEN** os jogos voltam com as capas, os favoritos, as opções, os saves e os states que tinham
 
+### Requirement: Cartão 2 que falha no slot
+Um cartão 2 que deixa de gravar ou de ler, sem sair do slot, MUST deixar de ser mostrado como em uso, sem espaço livre. Se isso acontece ao fechar um jogo dele, o aviso MUST dizer que o último save pode não ter sido gravado. Um jogo que termina mal com o cartão bom MUST NOT dar esse aviso. O exame do cartão MUST ter limite de tempo e MUST NOT atrasar o launcher nem a partida.
+
+#### Scenario: Falha durante um jogo
+- **WHEN** o cartão 2 para de responder com um jogo dele aberto e o jogo é fechado
+- **THEN** o launcher volta, diz que o último save pode não ter sido gravado, e o painel mostra o erro
+
+#### Scenario: Falha de um instante
+- **WHEN** um exame falha e o seguinte passa
+- **THEN** o cartão continua em uso, e o jogo aberto continua
+
+#### Scenario: Cartão cheio
+- **WHEN** o cartão 2 não tem espaço e pode ser lido
+- **THEN** ele continua em uso
+
 ### Requirement: Cartão 2 sujo é verificado
 Um cartão 2 em exFAT marcado como não desmontado direito MUST ser verificado e reparado antes de receber gravações. Um cartão limpo MUST NOT passar pela verificação.
 

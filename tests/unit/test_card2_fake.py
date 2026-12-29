@@ -177,6 +177,38 @@ def test_a_save_that_changed_is_told_without_its_name_and_not_put_right(fake, te
     assert not save.exists() if what == "gone" else save.exists()
 
 
+@pytest.mark.parametrize("what,logged,boot,code", [
+    ("changed", True, "boot-1", 0),
+    ("changed", False, "boot-1", 1),      # nothing says that the launcher did it
+    ("changed", True, "boot-2", 0),
+    ("gone", True, "boot-1", 1),
+    ("new", True, "boot-1", 1),
+    ("other", True, "boot-1", 1),         # the pet, and a save besides
+])
+def test_only_the_pet_kept_on_time_may_change(fake, test, tmp_path, monkeypatch, what, logged, boot, code):
+    log = tmp_path / "frontend.log"
+    line = "[pet-live] a pet is on time in 12 ms, 300 s left\n"
+    log.write_text(line)
+    monkeypatch.setattr(fake, "PET_TOLD", fake.PET_TOLD.replace("/var/log/frontend.log", str(log)))
+    pet = test.console.root / "saves/tamagotchi/pet.sav"
+    pet.parent.mkdir()
+    pet.write_text("before")
+    do(fake, test, "start")
+    if logged:
+        log.write_text(line if boot == "boot-2" else line * 2)
+    test.console.boot = boot
+    if what == "gone":
+        pet.unlink()
+    else:
+        pet.write_text("after")
+    if what == "new":
+        pet.with_name("b.sav").write_text("x")
+    if what == "other":
+        (test.console.root / "saves/nes/A game's (1).srm").write_text("other")
+    assert do(fake, test, "end") == code
+    assert test.said[-1].startswith("PASS" if code == 0 else "FAIL") and "pet.sav" not in " ".join(test.said)
+
+
 def test_a_copy_that_a_repair_left_on_card_1_is_told(fake, test):
     recovery = test.console.root / "recovery"
     (recovery / "card2-old").mkdir(parents=True)

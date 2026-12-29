@@ -133,6 +133,16 @@ Desligar e reiniciar desmontam o cartão 2 antes do cartão 1.
 direto: a montagem, o dispositivo dela no kernel e uma leitura da raiz, com tempo limite. Com o cartão no lugar o jogo segue, com
 um evento no log, e a conferência se repete de tempos em tempos até o serviço voltar. Sem ele, vale a retirada sem aviso.
 
+**O cartão que falha sem sair do slot** (6.8, passo 12; coordenadora, 2026-12-29). O kernel não avisa: o `slot2` seguia
+`ready`, o painel mostrava o espaço livre e o launcher não dizia nada do save perdido. Agora o `lume-card` examina o cartão
+depois de cada jogo dele, quando um state falha e quando o painel Cartão abre (uma vez por minuto): grava, lê de volta e
+apaga um arquivo pequeno do Lume. Nada roda no boot, na partida nem com o slot vazio.
+- **Só a segunda falha vale**, com 2 s entre as duas: encerrar um jogo por uma falha de um instante perderia mais.
+- **Aviso do último save** só com falha de verdade: erro na gravação final, ou o exame de depois do jogo reprovado.
+- **Cartão travado:** o `lume-run` espera no máximo 10 s pela gravação final e 2 s pelo jogo morto, e volta ao launcher.
+- **Limite:** se o cartão falha só por um instante enquanto o jogo grava, volta a responder e a gravação final não dá erro,
+  o console não tem como saber.
+
 ### D12. Suspensão
 O `lume-sleep` põe os dois cartões só leitura e guarda a impressão dos dois. O `lume-cardid` aprende a usar o `.lume-card`
 e o FAT32. Se só o cartão 2 mudou, o console **não reinicia**: o sistema de arquivos dele é parado sem gravar, o jogo

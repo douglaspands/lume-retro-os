@@ -2,14 +2,18 @@
 //! when nothing of it uses the card (card2.rs has the lock and the checks).
 
 use std::os::fd::RawFd;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::card2::{self, Refusal, Use};
 use crate::launch::Launch;
-use crate::{env_path, log, proc, Run};
+use crate::{env_path, log, proc, Run, KILL_GRACE};
 
 /// How long the lock waits for the `lume-index --touch` of the game that ended.
 const TOUCH_WAIT: Duration = Duration::from_secs(10);
+
+/// How long what a game left pending may take to reach card 2 before the launcher comes back.
+const WRITE_WAIT: Duration = Duration::from_secs(10);
 
 /// The lock of a game that ended, held while lume-index writes on the card.
 pub(crate) struct Releasing {
@@ -64,6 +68,61 @@ impl Run {
         if let Err(e) = lume_core::signals::write_notice(&self.runtime, word) {
             log(&format!("the notice for the launcher was not written: {e}"));
         }
+    }
+
+    /// Asks lume-card whether the card of the game still works. Nobody waits for the answer: a card
+    /// that fails stops being `ready`.
+    pub(crate) fn card2_check(&self) {
+        if self.card2.is_none() {
+            return;
+        }
+        if let Err(e) = lume_core::cardreq::request(lume_core::cardreq::Verb::CheckCard2) {
+            log(&format!("card 2: not checked: {e}"));
+        }
+    }
+
+    /// The end of a game of card 2: what is pending goes to the card, in a time, and lume-card
+    /// checks it. The launcher is told when it was not written. False: the card does not answer.
+    pub(crate) fn card2_written(&mut self, root: &Path) -> bool {
+        let done = proc::sync_fs(root).map(|c| {
+            let end = proc::reap_within(&c, WRITE_WAIT);
+            if end.is_none() {
+                self.helpers.push(c.pid);
+            }
+            end
+        });
+        let word = match &done {
+            Ok(Some(proc::Exit::Code(0))) => lume_core::signals::NOTICE_CARD2_CLOSED,
+            // slow, or dead: the check says which
+            Ok(None) => {
+                log("card 2: what the game left is still being written");
+                lume_core::signals::NOTICE_CARD2_CLOSED
+            }
+            Ok(Some(_)) => {
+                log("card 2: what the game left could not be written");
+                lume_core::signals::NOTICE_CARD2_NOT_SAVED
+            }
+            Err(e) => {
+                log(&format!("card 2 not synced: {e}"));
+                lume_core::signals::NOTICE_CARD2_CLOSED
+            }
+        };
+        self.notice_word(word);
+        self.card2_check();
+        !matches!(done, Ok(None))
+    }
+
+    /// The end of a game that was killed. One of card 2 may be stuck in the kernel, on a card that
+    /// left or that hangs: it stays in the background, and the launcher comes back.
+    pub(crate) fn reap_killed(&mut self, game: &proc::Child) -> proc::Exit {
+        if self.card2.is_none() {
+            return proc::reap(game.pid);
+        }
+        proc::reap_within(game, KILL_GRACE).unwrap_or_else(|| {
+            log("the killed game is still there: left in the background");
+            self.helpers.push(game.pid);
+            proc::Exit::Signal(libc::SIGKILL)
+        })
     }
 
     /// Nothing of the game runs any more: the lock goes, after the last write on the card.

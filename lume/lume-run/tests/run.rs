@@ -1406,6 +1406,64 @@ fn is_slot_time(sub: &str, slot: &str) -> bool {
     sub.strip_prefix(&format!("{slot} · ")).is_some_and(|t| t.len() == 5 && t.as_bytes()[2] == b':')
 }
 
+/// A game of card 2: a state that is not written is told to the player with this line, and the card is
+/// checked (second-card, step 12 of 6.8).
+#[test]
+fn a_state_that_fails_on_card_2_is_told_and_has_the_card_checked() {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let e = setup("slots-card2", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let vars = card2(&e);
+    let two = e.dir.join("storage2");
+    fs::create_dir_all(two.join("roms/snes")).unwrap();
+    fs::write(two.join("roms/snes/G.sfc"), "rom").unwrap();
+    let program = e.dir.join("fe");
+    fs::write(&program, "#!/bin/sh\necho $$ > \"$FAKE/game\"\nwhile [ ! -f \"$FAKE/exit\" ]; do sleep 0.02; done\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let fe = program.display();
+    let root = two.display();
+    let set = |k: &str, v: &str| format!("arg=--lume-set\narg={k}={root}/{v}\n");
+    let text = format!(
+        "kind=game\nsystem=snes\nrunner=retroarch\ncore=c\nquit=retroarch-cmd\ntimeout=1\npath=G.sfc\nstates={root}/states/G\ncard=2\n{RA_ACTIONS}arg={fe}\n\
+         arg=--lume-set\narg=state_slot=0\n{}{}{}{}arg={root}/roms/snes/G.sfc\n",
+        set("savefile_directory", "saves"),
+        set("savestate_directory", "states"),
+        set("rgui_config_directory", "system/retroarch/config"),
+        set("input_remapping_directory", "system/retroarch/config/remaps"),
+    );
+    e.step(1, 64, &text);
+    e.step(2, 0, "");
+    let cmd = e.dir.join("run/card/cmd");
+    let c = std::ffi::CString::new(cmd.to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o620) }, 0);
+    let mut asks = fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(cmd).unwrap();
+    let mut asked = || {
+        let mut s = String::new();
+        let _ = asks.read_to_string(&mut s);
+        s
+    };
+    fake_lume_menu(&e, "ok");
+    let extra: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (*k, v.as_str())).chain([("LUME_SAVE_WAIT_MS", "600")]).collect();
+    let mut run = spawn_logged_with(&e, ra.port, &extra);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    d.send("save_state");
+    ra.wait_for("SAVE_STATE");
+    assert_eq!(asked(), "", "nothing while the state may still come");
+    assert_eq!(wait_notes(&e, 1), ["note fail 3000 Could not save|Slot 1 · card error|"]);
+    let end = Instant::now() + Duration::from_secs(5);
+    let mut got = asked();
+    while got.is_empty() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+        got = asked();
+    }
+    assert_eq!(got, "check-card2\n");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
 #[test]
 fn a_save_shows_its_notice_and_a_write_error_its_failure() {
     let e = setup("slots-save", false);

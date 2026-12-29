@@ -1487,7 +1487,7 @@ quando o cartão 2 é lido.
 
 | `slot2` | Linha do painel | Ação |
 |---|---|---|
-| `ready` | "Livre no cartão 2", pelo `statvfs` de `/storage2` | Remover cartão 2 com segurança |
+| `ready` | "Livre no cartão 2", pelo `statvfs` de `/storage2`; "—" com `check-card2 fail` | Remover cartão 2 com segurança |
 | `safe` | Pode tirar | Usar o cartão 2 de novo |
 | `refused <motivo>` | o motivo, em vermelho, com a nota do que fazer | Usar de novo só para `busy`, `mounted`, `read`, `gone`, `write` e `other` |
 | `failed <motivo>` | Incompleto | nenhuma além de instalar |
@@ -1504,6 +1504,11 @@ quando o cartão 2 é lido.
   cópia; fica na nota do painel enquanto o serviço o publica.
 - **Jogo fechado ou não aberto** (`link-notice`): `card2_out` (com `refused` no `state`, diz que o cartão falhou na
   leitura), `card2_port` e `card2_not_ready`.
+- **Último save em risco:** `card2_not_saved` (a gravação final deu erro) avisa na hora que o último save pode não ter sido
+  gravado. `card2_closed`, deixado por todo jogo do cartão 2 que fecha, não mostra nada: só se o cartão virar `refused read`
+  no minuto seguinte sai o mesmo aviso. Um jogo que caiu com o cartão bom não avisa.
+- **Exame:** abrir o item Cartão com `slot2 ready` pede `check-card2`, no máximo uma vez por minuto
+  ([`SERVICOS.md`](SERVICOS.md), 9.1).
 - **Cartão que volta sozinho** (`gone`, `mounting`, `ready`, como depois de um sono em que outro aparelho gravou nele):
   "retirado" não fica na tela depois que ele volta. O aviso dá lugar ao de posto; o do jogo fechado passa a dizer que o
   slot 2 está em uso de novo e que vale o último save gravado no cartão do jogo. Nenhuma chave diz que houve um sono.

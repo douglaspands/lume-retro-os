@@ -15,6 +15,9 @@
 #                    dropped, with an event.
 #   eject-card2, mount-card2   safe removal of card 2, and its use again (second-card D11): the
 #                    worker slot2, detached; the answer is the key of the same name
+#   check-card2      does card 2 still take data and give them back? The worker slot2, detached; a card that
+#                    does not leaves `ready`. The key check-card2 is there only between a check that
+#                    failed and the second one
 #   format-card2     refused, "fail other": task 2.10 of second-card
 # Any other verb, or one with arguments, is refused and logged. "card-event publish" writes the
 # state from its parts (the service does it once at its start); "card-event run-trim" is the
@@ -198,7 +201,7 @@ case "$verb" in
 trim) request_trim ;;
 plan-expand) request_plan ;;
 build-card2) request_card2 ;;
-eject-card2 | mount-card2) run_slot2 "$verb" ;;
+check-card2 | eject-card2 | mount-card2) run_slot2 "$verb" ;;
 format-card2)
 	set_part format-card2 "fail other"
 	event card FAIL "refused request: format-card2 (not in this version)"

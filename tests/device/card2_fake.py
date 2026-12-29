@@ -49,6 +49,9 @@ UPLOAD = "/run/lume/card2-fake/upload"
 BOOT_ID = "cat /proc/sys/kernel/random/boot_id"
 # the copies of saves that a repair of card 2 left on card 1: no game name in these
 COPIES = "ls /storage/recovery 2>/dev/null | grep ^card2- || true"
+# the launcher keeps the pet of card 1 on time by itself, and says so in this log each time
+PETS = "saves/tamagotchi/"
+PET_TOLD = "grep -c '\\[pet-live\\] a pet is on time' /var/log/frontend.log 2>/dev/null || true"
 KINDS = {  # what the system must make of each
     "exfat": "ready", "fat32": "ready", "lume": "ready", "dirty": "ready",
     "other": "refused badfs", "unreadable": "refused read", "readonly": "refused readonly",
@@ -137,13 +140,26 @@ class Session:
             raise Refused(f"no copy of the saves, so no test: {e}") from None
         self.say(f"{len(sums)} saves and states of card 1 copied to {copy}")
         record = {"copy": str(copy), "sums": sums, "boot": self.console.text(BOOT_ID), "lease": lease,
-                  "copies": self.console.text(COPIES).split()}
+                  "copies": self.console.text(COPIES).split(), "pet": self.pet_told()}
         self.write(record)
         try:
             self.say(self.console.script("open", str(lease)))
         except Refused:
             self.file.unlink()
             raise
+
+    def pet_told(self) -> int:
+        return int(self.console.text(PET_TOLD) or 0)
+
+    def only_the_pet(self, record: dict, after: dict[str, str]) -> bool:
+        """The only difference is the pet's own file, changed by the launcher, which its log says."""
+        before = record["sums"]
+        differ = [k for k in before.keys() | after.keys() if before.get(k) != after.get(k)]
+        if not all(k.startswith(PETS) and k in before and k in after for k in differ):
+            return False
+        # the log is in RAM: that of another boot has none of the lines of the start
+        same_boot = self.console.text(BOOT_ID) == record.get("boot")
+        return self.pet_told() > (record.get("pet", 0) if same_boot else 0)
 
     def write(self, record: dict) -> None:
         tmp = self.file.with_suffix(".new")
@@ -175,6 +191,10 @@ class Session:
             self.say(f"NOTE a repair of the fake card left on card 1, for the user to remove: {', '.join(f'recovery/{n}' for n in left)}")
         found = kept_saves.changes(before, after)
         self.file.replace(self.file.with_name("last.json"))
+        if any(found.values()) and self.only_the_pet(record, after):
+            self.say(f"PASS the saves and states of card 1 have the same sha256, but for {found['changed']} of the pet, "
+                     "which the launcher keeps on time (its log says so)")
+            return True
         if any(found.values()):
             self.say("FAIL the saves and states of card 1 changed: " +
                      ", ".join(f"{n} {k}" for k, n in found.items()) + f". The copy of before: {record['copy']}")

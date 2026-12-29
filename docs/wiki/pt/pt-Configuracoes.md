@@ -142,6 +142,8 @@ Com um cartão exFAT ou FAT32 no **slot 2**, os jogos de `roms/<console>/` dele 
 
 **Avisos.** Ao pôr o cartão, o console diz quantos jogos entraram na lista. Um cartão tirado sem remover é avisado; se havia um jogo dele aberto, o jogo fecha e **vale o último save gravado no cartão**.
 
+**Cartão com defeito.** Depois de cada jogo do cartão 2, o console confere se o cartão ainda grava e lê. Se não, os jogos dele saem da lista e o aviso diz que o **último save pode não ter sido gravado**. Se o cartão falhar só por um instante e voltar sozinho, o console pode não perceber: com um cartão que já deu esse aviso, copie os saves para outro lugar e troque o cartão.
+
 **Reparo.** Um cartão tirado sem remover é verificado na volta. Se o reparo tirar ou mudar arquivos de saves ou states, o aviso diz quantos e onde está a cópia feita antes, na pasta `recovery/` do cartão 1, ou que não há cópia. A cópia só é apagada por você.
 
 ### Instalar no cartão 2

@@ -525,6 +525,9 @@ fn the_launcher_says_why_a_game_of_card_2_was_closed_or_not_opened() {
             ("card2_out", "s2_backGame", READY),
             ("card2_port", "s2_port", READY),
             ("card2_not_ready", "s2_notReady", "slot2 ejecting"),
+            ("card2_not_saved", "s2_lostSave", READY),
+            // the check after the game was faster than the launcher
+            ("card2_closed", "s2_lostSave", "slot2 refused read"),
         ] {
             // the notice is read as the launcher starts, in the language of its settings
             let before = c.after(lang, &["slot2 mounting", READY]);
@@ -550,6 +553,72 @@ fn the_launcher_says_why_a_game_of_card_2_was_closed_or_not_opened() {
             }
         }
     }
+}
+
+/// A launcher that opens after a game of card 2, with what lume-run left for it.
+fn after_a_game(c: &Cards, word: &str) -> App<FakeSystem> {
+    drop(c.after("en", &["slot2 mounting", READY]));
+    fs::write(c.dir.join("run/link-notice"), format!("{word}\n")).unwrap();
+    let mut a = c.app("en");
+    c.says(&mut a, READY);
+    a
+}
+
+/// Step 12 of 6.8: only a card that failed takes the last save with it.
+#[test]
+fn the_last_save_is_said_to_be_lost_only_when_the_card_failed() {
+    let c = Cards::new("lost-save");
+    // a game that closed, well or badly, and a card that works
+    let mut a = after_a_game(&c, "card2_closed");
+    assert!(!any_notice(&mut a), "{}", all(&draw(&mut a)));
+    // the first failure of the check is not the answer yet
+    c.says(&mut a, &format!("{READY}\ncheck-card2 fail read"));
+    assert!(!any_notice(&mut a));
+    c.says(&mut a, "slot2 refused read");
+    assert!(shown(&mut a, "s2_lostSave") && !shown(&mut a, "s2_bad"), "{}", all(&draw(&mut a)));
+    // taken out by the player: nothing was lost
+    let mut a = after_a_game(&c, "card2_closed");
+    c.says(&mut a, "slot2 gone");
+    assert!(shown(&mut a, "s2_out") && !shown(&mut a, "s2_lostSave"));
+    // no game before it: a card that failed, and no save to speak of
+    let mut a = c.after("en", &["slot2 mounting", READY, "slot2 refused read"]);
+    assert!(shown(&mut a, "s2_bad") && !shown(&mut a, "s2_lostSave"));
+    // what was pending could not be written: said at once, and again with the card refused
+    let mut a = after_a_game(&c, "card2_not_saved");
+    assert!(shown(&mut a, "s2_lostSave"));
+    c.says(&mut a, "slot2 refused read");
+    assert!(shown(&mut a, "s2_lostSave") && !shown(&mut a, "s2_bad"));
+}
+
+#[test]
+fn the_panel_has_the_card_checked_and_shows_no_space_of_one_that_fails() {
+    let c = Cards::new("panel-check");
+    c.requests();
+    let mut a = c.panel("en", READY);
+    let free = "21.4 GB";
+    assert!(says(&draw(&mut a), free), "{}", all(&draw(&mut a)));
+    assert_eq!(c.requests().matches("check-card2").count(), 1);
+    // out of the item and back, several times: one a minute
+    for _ in 0..3 {
+        press(&mut a, Action::Up);
+        press(&mut a, Action::Down);
+    }
+    assert_eq!(c.requests().matches("check-card2").count(), 0);
+    c.says(&mut a, &format!("{READY}\ncheck-card2 fail read"));
+    a.dismiss_notice();
+    assert!(!says(&draw(&mut a), free), "{}", all(&draw(&mut a)));
+    c.says(&mut a, READY);
+    assert!(says(&draw(&mut a), free), "it answered the second time");
+    c.says(&mut a, "slot2 refused read");
+    assert!(!says(&draw(&mut a), free) && shown(&mut a, "s2_rRead"));
+    // an empty slot, or a card that is not in use: nothing is asked
+    for slot in [ABSENT, "slot2 safe", "slot2 refused badfs"] {
+        c.panel("en", slot);
+        assert!(!c.requests().contains("check-card2"), "{slot}");
+    }
+    // opened with the first failure already there
+    let mut a = c.panel("en", &format!("{READY}\ncheck-card2 fail read"));
+    assert!(!says(&draw(&mut a), free));
 }
 
 #[test]
@@ -706,7 +775,7 @@ fn the_pictures_to_look_at() {
             let mut eye = common::Eye::new(&dir);
             eye.shot(&mut a, &format!("{lang}-{name}"));
         }
-        for (word, slot, name) in [("card2_out", READY, "back-game"), ("card2_out", "slot2 gone", "out-game"), ("card2_out", "slot2 refused read", "error-game"), ("card2_port", READY, "port"), ("card2_not_ready", "slot2 ejecting", "not-ready")] {
+        for (word, slot, name) in [("card2_not_saved", READY, "lost-save"), ("card2_out", READY, "back-game"), ("card2_out", "slot2 gone", "out-game"), ("card2_out", "slot2 refused read", "error-game"), ("card2_port", READY, "port"), ("card2_not_ready", "slot2 ejecting", "not-ready")] {
             let before = c.after(lang, &[READY]);
             before.settings.save(&c.dir.join("storage/system/lume/settings.toml")).unwrap();
             drop(before);

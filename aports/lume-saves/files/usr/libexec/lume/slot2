@@ -6,6 +6,8 @@
 #                      a card in use): a card that came is mounted, one that left is let go
 #   slot2 eject-card2  safe removal: `safe` only after an umount that worked and a flushed device
 #   slot2 mount-card2  uses again the card that is in the slot
+#   slot2 check-card2  does the card in use still take data and give them back? (after each game of it, after
+#                      a state that failed, when the Card panel opens)
 #   slot2 build-card2  "Install on card 2": releases the card, runs card2, mounts the new ROMS
 #   slot2 stop         the console ends: card 2 unmounted before card 1 (a service that stops alone
 #                      leaves the card as it is)
@@ -31,7 +33,7 @@
 #
 # Environment for the tests: that of slot2.sh, CARD_LIBDIR, CARD_PID, CARD2_BIN, CARD2_MOUNT,
 # CARD2_UMOUNT, INDEX_CARD2, INDEX_CARD2_PID, FSCK_EXFAT, BLOCKDEV, SYNC, FSYNC, CARDID, SETTLE, T_SYNC,
-# T_UMOUNT, T_FLUSH, T_GAME, T_SLEEP, T_WAKE, T_COPY, T_COMPARE, DF, CP, LOGS_RAM.
+# T_UMOUNT, T_FLUSH, T_GAME, T_SLEEP, T_WAKE, T_COPY, T_COMPARE, T_CHECK, T_AGAIN, DF, CP, DD, LOGS_RAM.
 LIBDIR=${CARD_LIBDIR:-/usr/libexec/lume}
 . "$LIBDIR/lib.sh"
 . "$LIBDIR/logs.sh"
@@ -60,9 +62,12 @@ T_COMPARE=${T_COMPARE:-240}  # and to compare them after it
 ROOM=262144                # KiB that stay free on card 1 after that copy
 DF=${DF:-df}
 CP=${CP:-cp}
+DD=${DD:-dd}
 T_SLEEP=${T_SLEEP:-10}      # each step around a suspension; the first that hangs ends them
 T_WAKE=${T_WAKE:-10}        # for a card in use to answer after it
 T_GAME=${T_GAME:-5}         # for the game of a card that left to end
+T_CHECK=${T_CHECK:-8}       # for the check of a card in use, and more while the card moves data
+T_AGAIN=${T_AGAIN:-2}       # between a check that failed and the second one
 # As card 1 (initramfs), so ports and LOVE run and the user game owns the files. Both file systems
 # of the kernel take errors=remount-ro. FAT names are UTF-8 here too (its default is iso8859-1).
 OPTS=uid=1000,gid=1000,fmask=0022,dmask=0022,noatime,errors=remount-ro
@@ -413,7 +418,7 @@ _mark() { mark && echo "$MARK" > "$S2_WORK/mark"; }
 # use_card: the card in the slot, from `mounting` to `ready` or `refused`
 use_card() {
 	slot mounting
-	drop slot2-id slot2-fs slot2-size slot2-repair
+	drop slot2-id slot2-fs slot2-size slot2-repair check-card2
 	rm -f "$S2_WORK/id" "$S2_WORK/safe"
 	S2_WHY= S2_TEXT= KEY=
 	if prepare; then
@@ -592,6 +597,111 @@ wait_game() {
 		sleep 0.2
 		n=$((n - 1))
 	done
+}
+
+### the check of a card in use
+# A card that fails tells nobody: the mount stays, and what is in memory still opens and lists. So it is
+# asked to take 4 KiB and give them back, past the caches, in a file of our own. Nothing is published
+# while the card is good: a request made meanwhile would take the new state for its answer.
+PROBE_TEXT="lume card check"
+
+# ours <file>: a check that was cut left it: our text, or what a cut leaves of it (empty, or zeros).
+# 1: not ours, 3: it cannot be read
+ours() {
+	[ -f "$1" ] && [ ! -L "$1" ] || return 1
+	[ -s "$1" ] || return 0
+	[ "$(wc -c < "$1")" = 4096 ] || return 1
+	$DD if="$1" of="$S2_WORK/probe.old" bs=4096 count=1 || return 3
+	[ "$(dd if="$S2_WORK/probe.old" bs=${#PROBE_TEXT} count=1 2>/dev/null | tr -d '\000')" != "$PROBE_TEXT" ] || return 0
+	[ "$(tr -d '\000' < "$S2_WORK/probe.old" | wc -c)" = 0 ]
+}
+
+# _exam: 0, or 2 not written, 3 not read, 4 read back different. Without room, or with the name taken by
+# something that is not ours, the card is only read: neither is a card that fails
+_exam() {
+	local dir=$S2_MNT/system/lume f d rc=0 free=
+	f=$dir/card-check.tmp
+	$DD if="$PART" of=/dev/null iflag=direct bs=4096 count=1 || return 3
+	free=$($DF -Pk "$S2_MNT" | awk 'END { print $4 }')
+	[ "${free:-0}" -ge 1024 ] || return 0
+	for d in "$S2_MNT/system" "$dir"; do
+		[ -d "$d" ] || [ ! -e "$d" ] || return 0
+	done
+	[ -d "$dir" ] || mkdir -p "$dir" || return 2
+	if [ -e "$f" ] || [ -L "$f" ]; then
+		ours "$f"
+		case $? in
+		0) rm -f "$f" || return 2 ;;
+		3) return 3 ;;
+		*) return 0 ;;
+		esac
+	fi
+	uptime_cs
+	echo "$PROBE_TEXT $$ $LUME_UP" | dd of="$S2_WORK/probe" bs=4096 conv=sync 2>/dev/null
+	if ! $DD if="$S2_WORK/probe" of="$f" bs=4096 conv=fsync 2> "$S2_WORK/probe.err"; then
+		cat "$S2_WORK/probe.err"
+		# filled up meanwhile
+		grep -q "No space left" "$S2_WORK/probe.err" || rc=2
+	elif ! $DD if="$f" of="$S2_WORK/probe.back" iflag=direct bs=4096; then
+		rc=3
+	elif ! cmp -s "$S2_WORK/probe" "$S2_WORK/probe.back"; then
+		rc=4
+	fi
+	rm -f "$f" || [ $rc != 0 ] || rc=2
+	return $rc
+}
+
+# exam: one check, in its time; why it failed in S2_TEXT. Never a second one while one hangs
+exam() {
+	local rc
+	! s2_late || { S2_TEXT="a command on it does not return"; return 1; }
+	S2_STILL=$T_AGAIN   # slow under a big copy is no failure
+	s2_limited $T_CHECK _exam
+	rc=$?
+	S2_STILL=
+	case $rc in
+	0) writable && return 0; S2_TEXT="the file system went read-only" ;;
+	3) S2_TEXT="it cannot be read" ;;
+	4) S2_TEXT="it gives back other data than it took" ;;
+	124) S2_TEXT="it does not answer" ;;
+	*) S2_TEXT="it cannot be written (code $rc)" ;;
+	esac
+	return 1
+}
+
+# do_check: a card that fails twice is let go as one that fails in use. Only the second counts: a game
+# may be open, and ending it for a failure of a moment would lose more than the failure
+do_check() {
+	local key= n
+	do_look
+	slot_now
+	[ "$SLOT" = ready ] && s2_mounted || return 0
+	{ read -r key < "$S2_WORK/seen"; } 2>/dev/null
+	PART=$S2_DEVDIR/${M_DEV##*/}
+	if exam; then
+		[ ! -e "$CARD_PARTS/check-card2" ] || { drop check-card2; publish; }
+		return 0
+	fi
+	if s2_same "$key"; then
+		result check-card2 "fail read"   # the panel stops showing the free space
+		ev FAIL "check: $S2_TEXT: tried once more"
+		n=$((T_AGAIN * 5))
+		while [ $n -gt 0 ] && s2_same "$key"; do sleep 0.2; n=$((n - 1)); done
+		n=$((T_CHECK * 5))
+		while [ $n -gt 0 ] && s2_same "$key" && s2_late; do sleep 0.2; n=$((n - 1)); done
+		if s2_same "$key" && exam; then
+			drop check-card2
+			publish
+			ev OK "check: the card answers again"
+			return 0
+		fi
+	fi
+	drop check-card2
+	if s2_same "$key"; then
+		lost "refused read" "check: $S2_TEXT, twice"
+	else
+		lost gone "it left while in use"
+	fi
 }
 
 ### the jobs
@@ -982,10 +1092,15 @@ fresh_disk() {
 ### one job at a time
 # take <tries of 0.1 s>: the lock of the jobs
 take() {
-	local n=$1
+	local n=$1 more=150
 	while ! flock -xn 9; do
-		[ "$n" -gt 0 ] || return 1
-		n=$((n - 1))
+		if [ "$n" -gt 0 ]; then
+			n=$((n - 1))
+		else
+			# nobody asked for a check: it is waited for, but not one that hangs
+			[ "$CUR" = check-card2 ] && [ "$JOB" != stop ] && [ $more -gt 0 ] && ! s2_hung || return 1
+			more=$((more - 1))
+		fi
 		{ read -r CUR < "$S2_WORK/job"; } 2>/dev/null
 		# the same request twice is one; but who ends the console waits for the end of the other stop
 		[ "$CUR" != "$JOB" ] || [ "$JOB" = stop ] || return 1
@@ -1009,8 +1124,8 @@ CUR=
 CHANGED=
 KEY=
 case $JOB in
-look | eject-card2 | mount-card2 | build-card2 | stop | sleep | wake) ;;
-*) echo "usage: $0 look|eject-card2|mount-card2|build-card2|stop|sleep|wake" >&2; exit 2 ;;
+look | check-card2 | eject-card2 | mount-card2 | build-card2 | stop | sleep | wake) ;;
+*) echo "usage: $0 look|check-card2|eject-card2|mount-card2|build-card2|stop|sleep|wake" >&2; exit 2 ;;
 esac
 mkdir -p "$S2_WORK" && chmod 0700 "$S2_WORK" || exit 1
 if [ -z "${CARD_PID:-}" ]; then   # not started by the service: its pid, from its state
@@ -1044,6 +1159,12 @@ stop)
 	take 100 && do_stop && rc=0 || rc=75
 	! s2_hung || rc=124
 	exit $rc
+	;;
+check-card2)
+	# another job looks at the card too, and one check is enough
+	take 50 || exit 0
+	not_protected
+	do_check
 	;;
 build-card2)
 	take 10 || busy card2

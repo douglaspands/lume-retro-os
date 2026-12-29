@@ -142,6 +142,8 @@ Con una tarjeta exFAT o FAT32 en la **ranura 2**, los juegos de su `roms/<consol
 
 **Avisos.** Al poner la tarjeta, la consola dice cuántos juegos entraron en la lista. Una tarjeta sacada sin retirarla se avisa; si había un juego suyo abierto, el juego se cierra y **vale la última partida guardada en la tarjeta**.
 
+**Tarjeta con defecto.** Después de cada juego de la tarjeta 2, la consola comprueba que la tarjeta todavía graba y lee. Si no, sus juegos salen de la lista y el aviso dice que la **última partida guardada puede no haberse grabado**. Si la tarjeta falla solo un instante y vuelve sola, la consola puede no notarlo: con una tarjeta que ya dio este aviso, copia las partidas a otro lugar y cambia la tarjeta.
+
 **Reparación.** Una tarjeta sacada sin retirarla se comprueba al volver. Si la reparación quita o cambia archivos de partidas o estados, el aviso dice cuántos y dónde está la copia hecha antes, en la carpeta `recovery/` de la tarjeta 1, o que no hay copia. Esa copia solo la borras tú.
 
 ### Instalar en la tarjeta 2

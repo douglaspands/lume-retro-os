@@ -536,6 +536,90 @@ check "a job that outlives its service publishes the pid of the new one" '[ "$(k
 fresh; slot2 stop
 check "stop without a card 2: nothing" '[ ! -s "$W/calls" ] && [ ! -e "$S" ]'
 
+### 9b. the check of a card in use: one that fails tells nobody by itself (step 12 of task 6.8)
+cat > "$W/bin/dd" <<'EOF'
+#!/bin/busybox sh
+# ctl/dd: what the card does to the check; `once` is a failure of a moment
+echo "dd $*" >> "$W/calls"
+how=$(cat "$W/ctl/dd" 2>/dev/null)
+case "$how $*" in
+once*) rm "$W/ctl/dd"; echo "dd: I/O error" >&2; exit 1 ;;
+read*iflag=direct*) echo "dd: I/O error" >&2; exit 1 ;;
+write*conv=fsync*) echo "dd: I/O error" >&2; exit 1 ;;
+full*conv=fsync*) echo "dd: error writing: No space left on device" >&2; exit 1 ;;
+hang*) while [ -e "$W/ctl/dd" ]; do sleep 0.05; done ;;
+other*conv=fsync*) busybox dd "$@"; exec busybox dd if=/dev/zero of="${2#of=}" bs=4096 count=1 ;;
+esac
+exec busybox dd "$@"
+EOF
+chmod +x "$W/bin/dd"; export DD="$W/bin/dd" T_CHECK=2 T_AGAIN=1
+PROBE=$MNT/system/lume/card-check.tmp
+dds() { grep -c '^dd ' "$W/calls"; }
+let_go() { [ "$(key slot2)" = "refused read" ] && [ ! -s "$W/m2" ] && [ -z "$(key check-card2)" ] && free_locks; }
+in_use; echo save > "$MNT/saves/a"; I0=$(stat -c %i "$S"); slot2 check-card2
+check "check: a good card: written and read back past the caches, nothing left" 'kept && [ "$(dds)" = 3 ] && grep -q "^dd .*conv=fsync" "$W/calls" && [ ! -e "$PROBE" ] && [ "$(cat "$MNT/saves/a")" = save ]'
+check "check: a good card: the state is not written, so nobody takes it for an answer" '[ "$(stat -c %i "$S")" = "$I0" ]'
+for how in read write other; do
+	in_use; echo $how > "$W/ctl/dd"; slot2 check-card2
+	check "check: the card fails ($how) twice: refused read, let go" 'let_go && event_is FAIL "check: .*, twice$"'
+done
+fresh; slot2 look; slot2 check-card2
+check "check: an empty slot: nothing" '[ "$(key slot2)" = absent ] && [ ! -s "$W/calls" ]'
+fresh; disk 1 $CIDA other; slot2 look; B=$(sums); : > "$W/calls"; slot2 check-card2
+check "check: a refused card is not touched" '[ "$(sums)" = "$B" ] && [ ! -s "$W/calls" ]'
+# with a game open
+in_use; hold game; echo once > "$W/ctl/dd"; slot2 check-card2
+check "check: a failure of a moment with a game open: the card stays, the game too" 'kept && [ -z "$(key check-card2)" ] && event_is OK "check: the card answers again"'
+echo read > "$W/ctl/dd"; "$W/bin/slot2" check-card2 & JOB=$!
+wait_for '[ "$(key check-card2)" = "fail read" ]'
+check "check: after the first failure: still ready, and the panel is told" ready
+wait $JOB; kill $HOLDER; wait $HOLDER 2>/dev/null
+check "check: the second failure lets it go" let_go
+# full, or with something of somebody else in the way: no failure
+in_use; echo full > "$W/ctl/dd"; slot2 check-card2
+check "check: a card that fills up meanwhile is not a bad one" 'kept && [ ! -e "$PROBE" ]'
+in_use; echo 100 > "$W/ctl/free"; slot2 check-card2
+check "check: a full card is only read" 'kept && [ "$(dds)" = 1 ] && [ ! -e "$MNT/system" ]'
+in_use; echo 100 > "$W/ctl/free"; echo read > "$W/ctl/dd"; slot2 check-card2
+check "check: a full card that cannot be read is a bad one" let_go
+in_use; mkdir -p "${PROBE%/*}"; echo "of the player" > "$PROBE"; slot2 check-card2
+check "check: a file that is not ours is never written over nor removed" 'kept && [ "$(cat "$PROBE")" = "of the player" ]'
+in_use; mkdir -p "$PROBE/x"; slot2 check-card2
+check "check: nor a folder" 'kept && [ -d "$PROBE/x" ]'
+in_use; echo x > "$MNT/system"; slot2 check-card2
+check "check: a file in the place of the folder is no failure" 'kept && [ "$(cat "$MNT/system")" = x ]'
+for cut in 'printf "lume card check 1 2\n" | busybox dd bs=4096 conv=sync' 'busybox dd if=/dev/zero bs=4096 count=1' ':'; do
+	in_use; mkdir -p "${PROBE%/*}"; eval "$cut" > "$PROBE" 2>/dev/null; slot2 check-card2
+	check "check: what a cut one left is removed ($(echo "$cut" | cut -c1-24))" 'kept && [ "$(dds)" -ge 3 ] && [ ! -e "$PROBE" ]'
+done
+# a card that hangs
+in_use; echo hang > "$W/ctl/dd"; bounded check-card2
+check "check: a card that hangs: let go in its time" '[ $TOOK -le 14 ] && let_go'
+N=$(dds); slot2 check-card2
+check "check: never a second one while one hangs" '[ "$(dds)" = "$N" ]'
+bounded eject-card2
+check "check: a removal does not wait for one that hangs" '[ $TOOK -le 2 ] && [ -n "$(key eject-card2)" ] && [ "$(key eject-card2)" != running ]'
+( exec 9>> "$WORK/lock"; flock -x 9; exec "$W/bin/slot2" sleep ); RC=$?
+check "check: one that hangs: the sleep is told not to sync everything" '[ $RC = 1 ]'
+bounded stop; slot2 stop; RC=$?
+check "check: the end of the console does not wait for one that hangs" '[ $TOOK -le 2 ] && [ $RC = 124 ]'
+rm "$W/ctl/dd"; sleep 0.4
+# a big copy: slow, and no failure
+in_use; echo hang > "$W/ctl/dd"; ( moving 20; rm "$W/ctl/dd" ) & MOVER=$!
+slot2 check-card2; wait $MOVER
+check "check: slow while the card moves data: not a failure" 'kept && ! event_is FAIL "check"'
+# at the same time as something else
+in_use; echo hang > "$W/ctl/dd"; "$W/bin/slot2" check-card2 & JOB=$!
+wait_for '[ "$(dds)" = 1 ]'
+check "check: a game may open meanwhile" 'ready && flock -sn "$W/run/card/use/game" true'
+check "check: the console waits for it before it sleeps" '! flock -n "$WORK/lock" true'
+"$W/bin/slot2" eject-card2 & EJ=$!
+sleep 0.5; rm "$W/ctl/dd"; wait $JOB; wait $EJ
+check "check: a removal asked meanwhile is done after it" '[ "$(key eject-card2)" = ok ] && [ "$(key slot2)" = safe ]'
+in_use; echo hang > "$W/ctl/dd"; "$W/bin/slot2" check-card2 & JOB=$!
+wait_for '[ "$(dds)" = 1 ]'; pull; rm "$W/ctl/dd"; wait $JOB
+check "check: taken out meanwhile: gone, not a card that failed" '[ "$(key slot2)" = gone ] && [ ! -s "$W/m2" ] && event_is FAIL "it left while in use"'
+
 ### 10. the service, with the real handler
 fresh
 cat > "$W/bin/card-event" <<EOF
@@ -565,6 +649,9 @@ wait_for '[ "$(key slot2)" = "refused read" ]'
 check "service: read-only by an error, seen without an event" '[ "$(key slot2)" = "refused read" ]'
 echo mount-card2 > "$W/run/card/cmd"; wait_for '[ "$(key mount-card2)" = ok ]'
 check "service: mount-card2 by the FIFO" ready
+echo read > "$W/ctl/dd"; echo check-card2 > "$W/run/card/cmd"; wait_for '[ "$(key slot2)" = "refused read" ]'
+check "service: check-card2 by the FIFO: a card that fails leaves ready" '[ "$(key slot2)" = "refused read" ]'
+rm "$W/ctl/dd"; echo mount-card2 > "$W/run/card/cmd"; wait_for ready
 echo hang > "$W/ctl/umount"; echo eject-card2 > "$W/run/card/cmd"; wait_for '[ "$(key eject-card2)" = "fail write" ]'
 check "service: the state while an umount hangs" '[ "$(key slot2)" = ejecting ]'
 rm "$W/ctl/umount"; wait_for ready

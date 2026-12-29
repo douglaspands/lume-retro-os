@@ -112,7 +112,7 @@ fn the_save_stays_on_the_card_of_the_game() {
     assert_eq!(fs::read_to_string(two.join("saves/Game X.srm")).unwrap(), "new\n", "a card with no saves folder yet");
     assert_eq!(fs::read_to_string(two.join("states/Game X.state")).unwrap(), "new\n");
     assert!(tree(&one) == before, "card 1 changed");
-    assert_eq!(notice(&e), None);
+    assert_eq!(notice(&e).as_deref(), Some("card2_closed"));
     assert!(exclusive(&e).is_some(), "the lock ended with the game");
     // and the same game of card 1, from a request without the field, leaves card 2 as it is
     let before = tree(&two);
@@ -220,8 +220,68 @@ fn the_lock_is_not_inherited_and_lasts_until_nothing_of_the_game_runs() {
         assert!(run.try_wait().unwrap().is_none());
         fs::write(e.dir.join("ui-go"), "").unwrap();
         assert_eq!(wait(&mut run, LIMIT), 0);
-        assert_eq!(notice(&e), None);
+        assert_eq!(notice(&e).as_deref(), Some("card2_closed"));
     }
+}
+
+/// The FIFO of lume-card, open for reading (the test is the service).
+fn requests_of(e: &Env) -> fs::File {
+    use std::os::unix::fs::OpenOptionsExt;
+    let cmd = e.dir.join("run/card/cmd");
+    let c = std::ffi::CString::new(cmd.to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o620) }, 0);
+    fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(cmd).unwrap()
+}
+
+fn asked(f: &mut fs::File) -> String {
+    use std::io::Read;
+    let mut s = String::new();
+    let _ = f.read_to_string(&mut s);
+    s
+}
+
+/// Step 12 of 6.8: a card that fails tells nobody, so it is checked after each game of it. A game that
+/// ends badly on a good card is no reason for a notice: the check decides.
+#[test]
+fn a_game_of_card_2_that_ends_has_the_card_checked() {
+    let e = setup("card2-check", false);
+    let vars = both_cards(&e);
+    let mut asks = requests_of(&e);
+    let run = |request: &str| {
+        let _ = fs::remove_file(e.dir.join("n"));
+        let _ = fs::remove_file(e.dir.join("xdg/lume/link-notice"));
+        e.step(1, 64, request);
+        e.step(2, 0, "");
+        assert_eq!(wait(&mut e.spawn(&vars), LIMIT), 0);
+    };
+    for (name, end) in [("well", "exit 0"), ("badly", "kill -9 $$")] {
+        let game = script(&e, name, &format!("#!/bin/sh\n{end}\n"));
+        run(&game_x(&e, 2, &game));
+        assert_eq!(asked(&mut asks), "check-card2\n", "{name}: once, after the game");
+        assert_eq!(notice(&e).as_deref(), Some("card2_closed"), "{name}");
+        run(&game_x(&e, 1, &game));
+        assert_eq!((asked(&mut asks).as_str(), notice(&e)), ("", None), "{name}: card 1 has no check");
+    }
+}
+
+#[test]
+fn what_a_game_left_that_cannot_be_written_is_told() {
+    let e = setup("card2-unwritten", false);
+    let vars = both_cards(&e);
+    let mut asks = requests_of(&e);
+    let two = e.dir.join("storage2");
+    let game = script(&e, "closing", &format!("#!/bin/sh\nchmod 0 '{}'\n", two.display()));
+    e.step(1, 64, &game_x(&e, 2, &game));
+    e.step(2, 0, "");
+    let code = wait(&mut e.spawn(&vars), LIMIT);
+    let as_root = fs::read_dir(&two).is_ok();
+    fs::set_permissions(&two, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(code, 0);
+    if as_root {
+        return;   // nothing is closed to root
+    }
+    assert_eq!(notice(&e).as_deref(), Some("card2_not_saved"));
+    assert_eq!(asked(&mut asks), "check-card2\n");
 }
 
 /// The known limit without a cgroup (never on a console): a process in a session of its own is not
@@ -326,7 +386,7 @@ fn a_service_that_stops_does_not_end_the_game() {
     let ev = e.events();
     assert!(ev.contains("exit=0 end=normal"), "{ev}");
     assert_eq!(ev.matches(STOPPED).count(), 1, "{ev}");
-    assert_eq!(notice(&e), None);
+    assert_eq!(notice(&e).as_deref(), Some("card2_closed"));
     assert_eq!(fs::read_to_string(e.dir.join("storage2/saves/Game X.srm")).unwrap(), "new\n");
     assert!(tree(&e.dir.join("storage")) == before, "card 1 changed");
 }
