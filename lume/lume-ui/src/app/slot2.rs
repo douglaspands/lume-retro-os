@@ -256,6 +256,8 @@ impl<S: SystemAdapter> App<S> {
         let unsaved = s.card.unsaved.as_ref().filter(|u| u.take(&self.runtime));
         if let Some(u) = unsaved {
             self.notice(self.tr(if u.full { "s2_fullSave" } else { "s2_doubtSave" }), super::WARN_TOAST);
+            // said once only: the answer of a removal refused for this same loss does not cover it
+            self.card2_asked = None;
         } else if lost_save {
             self.notice(self.tr("s2_lostSave"), super::WARN_TOAST);
         } else if (closed || out_game) && matches!(slot, Slot2::Refused(_)) {

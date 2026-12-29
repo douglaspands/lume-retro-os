@@ -90,6 +90,25 @@ echo "sync $*" >> "$W/calls"
 while [ -e "$W/ctl/sync-hangs" ]; do sleep 0.1; done
 exec busybox sync "$@"
 EOF
+# lume-cardid --sync, for card 2: as the kernel, a write that was lost (ctl/lost: the error) is told once
+cat > "$W/bin/sync2" <<'EOF'
+#!/bin/busybox sh
+echo "sync $*" >> "$W/calls"
+while [ -e "$W/ctl/sync-hangs" ]; do sleep 0.1; done
+[ ! -e "$W/ctl/lost" ] || { echo "lume-cardid: sync of $1: $(cat "$W/ctl/lost")" >&2; rm "$W/ctl/lost"; exit 1; }
+exec busybox sync -f "$@"
+EOF
+# ctl/dev-lost: the device lost a write, told once, at the <n>th fsync of it
+cat > "$W/bin/fsync" <<'EOF'
+#!/bin/busybox sh
+case "$1" in "$W/dev/"*)
+	if [ -e "$W/ctl/dev-lost" ]; then
+		read -r n < "$W/ctl/dev-lost"
+		if [ "$n" -gt 1 ]; then echo $((n - 1)) > "$W/ctl/dev-lost"; else rm "$W/ctl/dev-lost"; echo "fsync: $1: I/O error" >&2; exit 1; fi
+	fi ;;
+esac
+exec busybox fsync "$@"
+EOF
 cat > "$W/bin/fsck" <<'EOF'
 #!/bin/busybox sh
 # the real one; ctl/fsck is a script run with the repair (-p), its exit code the answer
@@ -107,8 +126,8 @@ export W
 export CARD_LIBDIR="$REPO/aports/lume-core/files/usr/libexec/lume" LUME_RUN="$W/run" CARD_DIR="$W/run/card" \
 	CARD_PARTS="$W/run/card-work" CARD_PID=1 LOGS_RAM="$W/logs" CARD_DEV="$W/dev" CARD2_SYS="$W/sys" \
 	CARD2_BOOT="$W/boot" CARD_MOUNTS="$W/mounts" CARD_STORAGE="$W/storage" CARD_STORAGE2="$MNT" \
-	CARD2_MOUNT="$W/bin/mount" CARD2_UMOUNT="$W/bin/umount" BLOCKDEV="$W/bin/blockdev" SYNC="$W/bin/sync" \
-	FSCK_EXFAT="$W/bin/fsck" FSYNC="busybox fsync" SETTLE=0.02 T_SYNC=2 T_UMOUNT=2 T_FLUSH=2 T_GAME=1 \
+	CARD2_MOUNT="$W/bin/mount" CARD2_UMOUNT="$W/bin/umount" BLOCKDEV="$W/bin/blockdev" SYNC="$W/bin/sync" SYNC2="$W/bin/sync2" \
+	FSCK_EXFAT="$W/bin/fsck" FSYNC="$W/bin/fsync" SETTLE=0.02 T_SYNC=2 T_UMOUNT=2 T_FLUSH=2 T_GAME=1 \
 	CARD2_BIN="$W/bin/card2" SLOT2_BIN="$W/bin/slot2" CARD2_PID="$W/run/card2.pid" \
 	INDEX_CARD2="$W/bin/index"   # made in part 12 only: before it, an image without it
 printf '#!/bin/busybox sh\nexec busybox sh "%s" "$@"\n' "$LIBEXEC/slot2" > "$W/bin/slot2"
@@ -180,7 +199,7 @@ echo data > "$MNT/saves/a"
 check "a look with nothing new does nothing" 'ready && [ ! -s "$W/calls" ] && [ "$(key slot2-id)" = "$ID" ]'
 slot2 eject-card2
 check "removal: safe and ok" '[ "$(key slot2)" = safe ] && [ "$(key eject-card2)" = ok ] && [ -z "$(key slot2-id)" ] && [ ! -s "$W/m2" ]'
-check "removal: sync, umount while ejecting, then the device flushed" '[ "$(grep -v "^blockdev.*p1$" "$W/calls" | tr "\n" "|")" = "sync -f $MNT|umount $MNT|state ejecting|blockdev --flushbufs $W/dev/mmcblk1|" ]'
+check "removal: sync, umount while ejecting, then the device flushed" '[ "$(grep -v "^blockdev.*p1$" "$W/calls" | tr "\n" "|")" = "sync $MNT|umount $MNT|state ejecting|blockdev --flushbufs $W/dev/mmcblk1|" ]'
 check "removal: never a lazy umount" '! grep -q "umount -l" "$W/calls"'
 slot2 look
 check "ejected: not mounted again by itself" '[ "$(key slot2)" = safe ]'
@@ -544,6 +563,7 @@ echo "dd $*" >> "$W/calls"
 how=$(cat "$W/ctl/dd" 2>/dev/null)
 case "$how $*" in
 once*) rm "$W/ctl/dd"; echo "dd: I/O error" >&2; exit 1 ;;
+wonce*conv=fsync*) rm "$W/ctl/dd"; echo "dd: I/O error" >&2; exit 1 ;;
 read*iflag=direct*) echo "dd: I/O error" >&2; exit 1 ;;
 write*conv=fsync*) echo "dd: I/O error" >&2; exit 1 ;;
 full*conv=fsync*) echo "dd: error writing: No space left on device" >&2; exit 1 ;;
@@ -576,18 +596,64 @@ check "check: after the first failure: still ready, and the panel is told" ready
 wait $JOB; kill $HOLDER; wait $HOLDER 2>/dev/null
 check "check: the second failure lets it go" let_go
 # a sync of savesync failed (its word in `unsaved`)
+lose() { echo "$1 $(cat "$WORK/id")" > "$WORK/unsaved"; }
 unsaved() { key slot2-unsaved | grep -qE "^[0-9]+ $1$" && [ ! -e "$WORK/unsaved" ]; }
-in_use; hold game; echo io > "$WORK/unsaved"; slot2 check-card2; U=$(key slot2-unsaved)
+in_use; hold game; lose io; slot2 check-card2; U=$(key slot2-unsaved)
 check "check: a save was lost on a card that answers: told, and the game stays" 'kept && unsaved io && event_is FAIL "a save or a state did not reach the card .io., and the card answers$"'
 slot2 check-card2
 check "check: told once: the next check says nothing new" 'kept && [ "$(key slot2-unsaved)" = "$U" ]'
-sleep 0.1; echo full > "$WORK/unsaved"; echo once > "$W/ctl/dd"; slot2 check-card2
+sleep 0.1; lose full; echo once > "$W/ctl/dd"; slot2 check-card2
 check "check: another failure, and a check that passes the second time: told again" 'kept && unsaved full && [ "$(key slot2-unsaved)" != "$U" ]'
 kill $HOLDER; wait $HOLDER 2>/dev/null
-echo io > "$WORK/unsaved"; echo read > "$W/ctl/dd"; slot2 check-card2
+lose io; echo read > "$W/ctl/dd"; slot2 check-card2
 check "check: a save was lost and the card fails: the card is what is told" 'let_go && [ -z "$(key slot2-unsaved)" ]'
 in_use
 check "check: nothing of it is left for the next card" '[ -z "$(key slot2-unsaved)" ] && [ ! -e "$WORK/unsaved" ]'
+echo "io 0123456789abcdef 7" > "$WORK/unsaved"; slot2 check-card2
+check "check: a save of another card, told too late: nothing" 'kept && [ -z "$(key slot2-unsaved)" ]'
+slot2 eject-card2
+check "removal: a save of another card does not hold this one" '[ "$(key slot2)" = safe ]'
+in_use; echo wonce > "$W/ctl/dd"; slot2 check-card2
+check "check: a write that fails once may have been one of a save: told" 'kept && unsaved io && event_is OK "check: the card answers again"'
+# never `safe` with a lost write the player does not know of
+in_use; echo "I/O error" > "$W/ctl/lost"; slot2 eject-card2
+check "removal: the last write is lost: fail write, in use, told to save again" '[ "$(key eject-card2)" = "fail write" ] && kept && unsaved io && ! grep -q "^umount" "$W/calls"'
+slot2 eject-card2
+check "removal: asked again, once told: safe" '[ "$(key eject-card2)" = ok ] && [ "$(key slot2)" = safe ]'
+in_use; lose full; slot2 eject-card2
+check "removal: a loss that savesync found and nobody told: fail write, told" '[ "$(key eject-card2)" = "fail write" ] && kept && unsaved full'
+in_use; echo "I/O error" > "$W/ctl/lost"; echo read > "$W/ctl/dd"; slot2 eject-card2
+check "removal: a write is lost and the card fails: refused read, never safe" '[ "$(key eject-card2)" = "fail write" ] && let_go'
+in_use; exec 6> "$W/run/savesync.card2-$(tr " " - < "$WORK/id")"; flock -xn 6; "$W/bin/slot2" eject-card2 6>&- & JOB=$!
+wait_for 'grep -q ^sync "$W/calls"'; sleep 0.3; lose io; exec 6>&-; wait $JOB
+check "removal: savesync has the answer and keeps it a moment later: waited for" '[ "$(key eject-card2)" = "fail write" ] && kept && unsaved io'
+in_use; echo "I/O error" > "$W/ctl/lost"; touch "$W/ctl/sync-hangs"; slot2 eject-card2
+rm "$W/ctl/sync-hangs"; wait_for '[ -e "$WORK/unsaved" ]'; sleep 0.3
+check "removal: the sync fails after its time: the answer is kept" '[ "$(key eject-card2)" = "fail write" ] && kept && [ "$(cat "$WORK/unsaved")" = "io $(cat "$WORK/id")" ]'
+slot2 eject-card2
+check "removal: asked again before anybody was told: fail write, told" '[ "$(key eject-card2)" = "fail write" ] && kept && unsaved io'
+slot2 eject-card2
+check "removal: and then safe" '[ "$(key slot2)" = safe ]'
+in_use; lose io; slot2 look
+check "a look with a loss that nobody told: told" 'kept && unsaved io'
+in_use; echo 1 > "$W/ctl/dev-lost"; slot2 eject-card2
+check "removal: the device lost a write: fail write, told" '[ "$(key eject-card2)" = "fail write" ] && kept && unsaved io && ! grep -q "^umount" "$W/calls"'
+slot2 eject-card2
+check "removal: the device tells it once: safe the second time" '[ "$(key slot2)" = safe ]'
+in_use; ID=$(key slot2-id); echo 2 > "$W/ctl/dev-lost"; slot2 eject-card2
+check "removal: the umount loses a write: fail write, mounted again, told" '[ "$(key eject-card2)" = "fail write" ] && ready && [ "$(key slot2-id)" = "${ID% *} $((${ID#* } + 1))" ] && unsaved io'
+slot2 eject-card2
+check "removal: once told: safe" '[ "$(key slot2)" = safe ]'
+in_use; lose io; echo "I/O error" > "$W/ctl/lost"; echo 1 > "$W/ctl/dev-lost"; slot2 check-card2; U=$(key slot2-unsaved)
+check "check: one loss that the kernel tells in three places: told once" 'kept && unsaved io'
+slot2 eject-card2
+check "removal: and nothing of it is left to refuse it" '[ "$(key slot2)" = safe ]'
+in_use; echo 2 > "$W/ctl/dev-lost"; slot2 stop; RC=$?
+check "stop: the umount loses a write: said, and no failure to unmount" '[ $RC = 0 ] && [ "$(key slot2)" = safe ] && event_is FAIL "a save or a state did not reach the card (io)$" && ! event_is FAIL "not unmounted"'
+in_use; echo "I/O error" > "$W/ctl/lost"; slot2 build-card2
+check "install: a write was lost: fail write, nothing installed, told" '[ "$(key card2)" = "fail write" ] && kept && unsaved io && ! grep -q "^build" "$W/calls"'
+in_use; echo "I/O error" > "$W/ctl/lost"; slot2 stop; RC=$?
+check "stop: a write was lost: said, and unmounted all the same" '[ $RC = 0 ] && [ "$(key slot2)" = safe ] && event_is FAIL "a save or a state did not reach the card (io)$" && [ ! -e "$WORK/unsaved" ]'
 # full, or with something of somebody else in the way: no failure
 in_use; echo full > "$W/ctl/dd"; slot2 check-card2
 check "check: a card that fills up meanwhile is not a bad one" 'kept && [ ! -e "$PROBE" ]'
@@ -686,7 +752,8 @@ ID=$(key slot2-id); : > "$W/calls"; hold game
 rm -rf "$W/run/card-work" "$S"; slot2 look
 check "a start with the card in use: adopted, the same slot2-id, never unmounted" 'ready && [ "$(key slot2-id)" = "$ID" ] && [ "$(key slot2-fs)" = exfat ] && [ "$(key slot2-size)" = $((64000 * 512)) ] && [ ! -s "$W/calls" ] && grep -qx "count ${ID#* }" "$MNT/.lume-card"'
 slot2 stop
-check "stop with a game that does not end: slot2 stays ready, nothing unmounted, written" '[ "$(cat "$W/calls")" = "sync -f $MNT" ] && ready && event_is FAIL "not unmounted at the end: a game"'
+check "stop with a game that does not end: slot2 stays ready, nothing unmounted, written" '[ "$(cat "$W/calls")" = "sync $MNT" ] && ready && event_is FAIL "not unmounted at the end: a game"'
+check "stop with a game and nothing lost: no word of a lost save" '! event_is FAIL "a save or a state" && [ ! -e "$WORK/unsaved" ]'
 kill $HOLDER; wait $HOLDER 2>/dev/null
 sed -i 's/ rw,/ ro,/' "$W/m2" "$W/mounts"; rm -rf "$W/run/card-work" "$S"; slot2 look
 check "a start with the card read-only: not adopted, mounted anew" 'ready && [ "$(key slot2-id)" != "$ID" ]'
@@ -756,13 +823,13 @@ check "index: a scan once the card is ready" '[ "$(tail -n 1 "$W/calls")" = "ind
 check "index: the scan left running holds no lock" 'kill -0 $(tail -n 1 "$W/scans") && free_locks'
 steps() { grep -E "^(index|sync|umount|build)" "$W/calls" | tr "\n" "|"; }
 : > "$W/calls"; slot2 eject-card2
-check "index: removal: ejecting, the scan stopped, sync, umount" '[ "$(steps)" = "index stop ejecting|sync -f $MNT|umount $MNT|" ] && [ "$(key slot2)" = safe ]'
+check "index: removal: ejecting, the scan stopped, sync, umount" '[ "$(steps)" = "index stop ejecting|sync $MNT|umount $MNT|" ] && [ "$(key slot2)" = safe ]'
 in_use; pull; slot2 look
 check "index: taken out: gone first, then the scan stopped" '[ "$(steps)" = "index stop gone|umount -l $MNT|" ]'
 in_use; slot2 build-card2
-check "index: install: stopped before the umount, a scan of the new ROMS" '[ "$(steps)" = "index stop installing|sync -f $MNT|umount $MNT|build $CIDA $SEQ|sync -f $MNT/.lume-card|index scan ready|" ]'
+check "index: install: stopped before the umount, a scan of the new ROMS" '[ "$(steps)" = "index stop installing|sync $MNT|umount $MNT|build $CIDA $SEQ|sync $MNT|index scan ready|" ]'
 in_use; slot2 stop
-check "index: the console ends: stopped before the umount" '[ "$(steps)" = "index stop ejecting|sync -f $MNT|umount $MNT|" ]'
+check "index: the console ends: stopped before the umount" '[ "$(steps)" = "index stop ejecting|sync $MNT|umount $MNT|" ]'
 in_use; touch "$W/ctl/scan-stays"; echo busy > "$W/ctl/umount"; slot2 eject-card2
 check "index: a scan that stays: the umount decides, fail busy, ready, scanned again" '[ "$(key eject-card2)" = "fail busy" ] && kept && [ "$(tail -n 1 "$W/calls")" = "index scan ready" ]'
 in_use; hold game; slot2 eject-card2
@@ -796,8 +863,14 @@ quiet_calls() { grep -vE "^(index|blockdev|state)" "$W/calls" | tr "\n" "|"; }
 
 in_use; slot2 sleep 9>&-
 check "sleep: refused without the lock" '[ $? != 0 ] && [ ! -s "$W/calls" ] && is_rw'
+in_use; echo "I/O error" > "$W/ctl/lost"; mkfifo "$W/run/card/cmd"; exec 7<> "$W/run/card/cmd"; nap; up
+ASKED=; read -r -t 2 ASKED <&7; exec 7>&-; rm "$W/run/card/cmd"
+check "sleep: a write is lost as it goes to sleep: kept, and the check is asked for at the wake" '[ $RC = 0 ] && untouched && [ "$ASKED" = check-card2 ] && [ "$(cat "$WORK/unsaved")" = "io $ID" ]'
+in_use; echo "I/O error" > "$W/ctl/lost"; touch "$W/ctl/sync-hangs"; nap; rm "$W/ctl/sync-hangs"; wait_for '[ -e "$WORK/unsaved" ]'; up
+wait_for ready; wait_for lock_free
+check "sleep: the sync fails after its time: told once the card is back" 'ready && unsaved io'
 in_use; hold game; nap
-check "sleep: written, read-only, fingerprint, in this order" '[ $RC = 0 ] && [ "$(quiet_calls)" = "sync -f $MNT|mount -o remount,ro $MNT|cardid --card2 $W/dev/mmcblk1p1|" ] && ! is_rw'
+check "sleep: written, read-only, fingerprint, in this order" '[ $RC = 0 ] && [ "$(quiet_calls)" = "sync $MNT|mount -o remount,ro $MNT|cardid --card2 $W/dev/mmcblk1p1|" ] && ! is_rw'
 "$W/bin/slot2" look 9>&- & LOOK=$!   # not the function: this shell would keep a copy of fd 9
 sleep 0.5
 check "sleep: a look of the service waits for the wake" 'kill -0 $LOOK && ready && [ "$(stat -c %i "$S")" = "$STATE" ]'

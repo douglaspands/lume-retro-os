@@ -4,9 +4,10 @@
 # another line, and the console restarts without writing to it. --shutdown makes the exFAT of
 # a folder refuse every write (EXFAT_IOC_SHUTDOWN, no sync) on that path. --card2 is the
 # fingerprint of card 2, exFAT or FAT32 (second-card D12), taken by slot2 at the same moments.
+# --sync writes what is pending on card 2 and tells of a write that was lost (second-card D11).
 pkgname=lume-cardid
 pkgver=1.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Fingerprint of the ROMS card read past the kernel caches (Lume Retro OS)"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"
@@ -24,5 +25,5 @@ package() {
 }
 
 sha512sums="
-1fb93ff56cb33a6d184ca7d4178fdfbf4ab62a538b6d0ae8f44cf3b11c8ba166cbb3ea609c9cb3048b86ca9139ca6d049360779d0aa77bd4cf7830736d511e65  cardid.c
+4f37f9220fce14034fd559441cd3552e4a21d8ec0ee6a5e95c7134a3def01a05c818eb6b8048a1dfa4543989498e3422a6a023920170efdc08dce58a864b82cd  cardid.c
 "

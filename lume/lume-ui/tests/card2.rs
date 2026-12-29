@@ -587,6 +587,20 @@ fn a_save_that_did_not_reach_the_card_is_said_once() {
     assert!(shown(&mut a, "s2_doubtSave"));
 }
 
+/// "Remove" pressed again while the card is checked: the refusal of the first is still in the state.
+#[test]
+fn a_lost_save_is_not_covered_by_the_answer_of_a_removal() {
+    let c = Cards::new("doubt-eject");
+    let refused = format!("{READY}\neject-card2 fail write");
+    let mut a = c.panel("en", &refused);
+    a.dismiss_notice();
+    press(&mut a, Action::A);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    c.says(&mut a, &format!("{refused}\nslot2-unsaved 100 io"));
+    assert!(shown(&mut a, "s2_doubtSave"), "{}", all(&draw(&mut a)));
+}
+
 /// Step 12 of 6.8: only a card that failed takes the last save with it.
 #[test]
 fn the_last_save_is_said_to_be_lost_only_when_the_card_failed() {

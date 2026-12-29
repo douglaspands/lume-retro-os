@@ -32,7 +32,7 @@
 # read-only in use is a card that fails.
 #
 # Environment for the tests: that of slot2.sh, CARD_LIBDIR, CARD_PID, CARD2_BIN, CARD2_MOUNT,
-# CARD2_UMOUNT, INDEX_CARD2, INDEX_CARD2_PID, FSCK_EXFAT, BLOCKDEV, SYNC, FSYNC, CARDID, SETTLE, T_SYNC,
+# CARD2_UMOUNT, INDEX_CARD2, INDEX_CARD2_PID, FSCK_EXFAT, BLOCKDEV, SYNC, SYNC2, FSYNC, CARDID, SETTLE, T_SYNC,
 # T_UMOUNT, T_FLUSH, T_GAME, T_SLEEP, T_WAKE, T_COPY, T_COMPARE, T_CHECK, T_AGAIN, DF, CP, DD, LOGS_RAM.
 LIBDIR=${CARD_LIBDIR:-/usr/libexec/lume}
 . "$LIBDIR/lib.sh"
@@ -48,7 +48,8 @@ MOUNT=${CARD2_MOUNT:-mount}
 UMOUNT=${CARD2_UMOUNT:-umount}
 FSCK_EXFAT=${FSCK_EXFAT:-fsck.exfat}
 BLOCKDEV=${BLOCKDEV:-blockdev}
-SYNC=${SYNC:-sync}
+SYNC=${SYNC:-sync}         # card 1
+SYNC2=${SYNC2:-lume-cardid --sync}   # card 2: `sync -f` of busybox says nothing of a lost write
 FSYNC=${FSYNC:-fsync}
 SETTLE=${SETTLE:-0.25}      # between two looks at a card that comes in; four equal ones are firm
 T_SYNC=${T_SYNC:-60}        # seconds
@@ -360,7 +361,7 @@ mark() {
 	MARK="$id $((n + 1))"
 	[ ! -d "$f" ] || rmdir "$f" || return 1
 	printf 'version 1\nid %s\ncount %s\n' "$id" $((n + 1)) > "$f.tmp" &&
-		$FSYNC "$f.tmp" && mv -f "$f.tmp" "$f" && $SYNC -f "$f" && return 0
+		$FSYNC "$f.tmp" && mv -f "$f.tmp" "$f" && $SYNC2 "$S2_MNT" && return 0
 	rm -f "$f.tmp"
 	return 1
 }
@@ -419,7 +420,7 @@ _mark() { mark && echo "$MARK" > "$S2_WORK/mark"; }
 use_card() {
 	slot mounting
 	drop slot2-id slot2-fs slot2-size slot2-repair slot2-unsaved check-card2
-	rm -f "$S2_WORK/id" "$S2_WORK/safe" "$S2_WORK/unsaved"
+	rm -f "$S2_WORK/id" "$S2_WORK/safe"
 	S2_WHY= S2_TEXT= KEY=
 	if prepare; then
 		echo "$KEY" > "$S2_WORK/seen"
@@ -510,6 +511,61 @@ held_elsewhere() {
 	return 1
 }
 
+# written <seconds>: what is pending goes to card 2. Fails too when a write was lost and the player was not
+# told yet, also one that savesync found: the kernel tells of it once, so the answer stays in `unsaved`
+written() {
+	local rc
+	PART=$S2_DEVDIR/${M_DEV##*/}
+	s2_limited $1 _written
+	rc=$?
+	[ $rc != 0 ] || ! unsaved || rc=1
+	return $rc
+}
+# in the background of s2_limited, which may give up on it: it keeps the answer itself, however late
+_written() {
+	local rc id= said more
+	{ read -r id < "$S2_WORK/id"; } 2>/dev/null
+	said=$($SYNC2 "$S2_MNT" 2>&1)
+	rc=$?
+	# The device counts its own (the FAT, the folders): the check may have taken that answer from syncfs,
+	# and it would be told a second time by the flush after the umount
+	# (no device: the card was pulled, and nothing is known)
+	[ ! -e "$PART" ] || more=$($FSYNC "$PART" 2>&1) || [ $rc = 1 ] || { rc=1 said=$more; }
+	[ $rc != 1 ] || note_unsaved "$said" "$id"
+	echo "$said"
+	[ $rc = 0 ] || return $rc
+	# savesync may have the answer and not have kept it yet: it has this lock until then
+	[ -z "$id" ] || flock -x "$LUME_RUN/savesync.card2-${id% *}-${id#* }" true
+}
+_flushed() {
+	local id= said
+	{ read -r id < "$S2_WORK/id"; } 2>/dev/null
+	said=$($FSYNC "$PART" 2>&1) && return 0
+	[ ! -e "$PART" ] || note_unsaved "$said" "$id"
+	return 1
+}
+
+# note_unsaved <what sync said> <slot2-id>: as not_saved of savesync-event
+note_unsaved() {
+	local why=io id=
+	case "$1" in *"No space left"*) why=full ;; esac
+	{ read -r id < "$S2_WORK/id"; } 2>/dev/null
+	[ -z "$id" ] || [ "${id% *}" = "${2% *}" ] || return 0   # another card is in use by now
+	[ "$why" = full ] && unsaved ||
+		{ echo "$why $2" > "$S2_WORK/unsaved.$S2_N" && mv -f "$S2_WORK/unsaved.$S2_N" "$S2_WORK/unsaved"; }
+}
+
+# unsaved: a write of the card in use was lost, in this mount or in one before, and the player does not
+# know yet; why, in WHY. One of another card stays for when that card is back
+unsaved() {
+	local why= of= id=
+	WHY=
+	{ read -r why of < "$S2_WORK/unsaved"; } 2>/dev/null || return 1
+	{ read -r id < "$S2_WORK/id"; } 2>/dev/null
+	[ -n "$id" ] && [ "${of% *}" = "${id% *}" ] || return 1
+	case "$why" in io | full) WHY=$why ;; *) return 1 ;; esac
+}
+
 # release: what is pending to the card, unmounted (never lazily here) and flushed
 release() {
 	local n=0 rc
@@ -518,7 +574,7 @@ release() {
 	index stop
 	held_elsewhere && { no busy "a port has it in its own namespace"; return 1; }
 	! s2_late || { no write "a command on the card does not return"; return 1; }
-	s2_limited $T_SYNC $SYNC -f "$S2_MNT" || { no write "what is pending could not be written (code $?)"; return 1; }
+	written $T_SYNC || { no write "what is pending could not be written, or a write was lost (code $?)"; return 1; }
 	while :; do
 		s2_limited $T_UMOUNT $UMOUNT "$S2_MNT"
 		rc=$?
@@ -530,7 +586,7 @@ release() {
 		sleep 0.2
 	done
 	! s2_mounted && ! held_elsewhere || { no busy "it is still mounted after the umount"; return 1; }
-	s2_limited $T_FLUSH $FSYNC "$PART" && s2_limited $T_FLUSH $BLOCKDEV --flushbufs "$S2_DEV" ||
+	s2_limited $T_FLUSH _flushed && s2_limited $T_FLUSH $BLOCKDEV --flushbufs "$S2_DEV" ||
 		{ no write "the card did not take the last writes"; return 1; }
 	# the kernel clears this flag in a complete umount only
 	fs_of "$PART" || { no write "it cannot be read after the umount"; return 1; }
@@ -658,6 +714,7 @@ exam() {
 	S2_STILL=$T_AGAIN   # slow under a big copy is no failure
 	s2_limited $T_CHECK _exam
 	rc=$?
+	S2_EXAM=$rc
 	S2_STILL=
 	case $rc in
 	0) writable && return 0; S2_TEXT="the file system went read-only" ;;
@@ -672,19 +729,27 @@ exam() {
 # tell_unsaved: the card answers, but a save or a state did not reach it (savesync-event): the player is
 # told to save again. The time makes each failure a value of its own, told once (cardreq.rs)
 tell_unsaved() {
-	local why=
-	{ read -r why < "$S2_WORK/unsaved"; } 2>/dev/null
+	unsaved || return 0
+	# the kernel counts one loss in more than one place: all are asked now, and told by one word
+	S2_STILL=$T_AGAIN
+	written $T_CHECK
+	S2_STILL=
+	unsaved || return 0
 	rm -f "$S2_WORK/unsaved"
-	case "$why" in io | full) ;; *) return 0 ;; esac
 	uptime_cs
-	ev FAIL "a save or a state did not reach the card ($why), and the card answers"
-	result slot2-unsaved "$LUME_UP $why"
+	ev FAIL "a save or a state did not reach the card ($WHY), and the card answers"
+	result slot2-unsaved "$LUME_UP $WHY"
 }
+
+# tell_rest: a lost write that nobody told yet (a removal refused for it, a sync that ended late, the
+# mount before): the card is checked, and one that answers has the player told to save again. Only then
+# can the removal be asked for again and end in `safe`
+tell_rest() { ! unsaved || do_check; }
 
 # do_check: a card that fails twice is let go as one that fails in use. Only the second counts: a game
 # may be open, and ending it for a failure of a moment would lose more than the failure
 do_check() {
-	local key= n
+	local key= n first
 	do_look
 	slot_now
 	[ "$SLOT" = ready ] && s2_mounted || return 0
@@ -695,6 +760,7 @@ do_check() {
 		tell_unsaved
 		return 0
 	fi
+	first=$S2_EXAM
 	if s2_same "$key"; then
 		result check-card2 "fail read"   # the panel stops showing the free space
 		ev FAIL "check: $S2_TEXT: tried once more"
@@ -706,6 +772,8 @@ do_check() {
 			drop check-card2
 			publish
 			ev OK "check: the card answers again"
+			# the write that failed may have been a pending one of a save, and not of the check
+			[ "$first" != 2 ] || unsaved || { read -r key < "$S2_WORK/id" && note_unsaved "" "$key"; }
 			tell_unsaved
 			return 0
 		fi
@@ -892,16 +960,27 @@ do_build() {
 # that cannot be unmounted is left read-only, which is clean too. The first command that hangs ends it:
 # lume-sleep gives the session 30 s for the whole power off. A card that still writes does not hang.
 do_stop() {
+	local rc
 	T_SYNC=$T_END T_UMOUNT=10 S2_STILL=$T_STILL
 	! s2_late || { ev FAIL "not unmounted at the end: a command on the card does not return"; return 0; }
 	s2_mounted || return 0
 	if ! wait_game; then
-		s2_limited $T_SYNC $SYNC -f "$S2_MNT"
+		written $T_SYNC
 		ev FAIL "not unmounted at the end: a game still has it"
+		! unsaved || ev FAIL "a save or a state did not reach the card ($WHY)"
 		return 0
 	fi
 	leave ejecting
-	if release; then
+	release
+	rc=$?
+	if [ $rc != 0 ] && unsaved; then
+		# nobody can save again now: it is said here, and does not keep the card mounted
+		ev FAIL "a save or a state did not reach the card ($WHY)"
+		rm -f "$S2_WORK/unsaved"
+		release
+		rc=$?
+	fi
+	if [ $rc = 0 ]; then
 		slot safe
 		ev OK "unmounted: the console ends"
 	elif s2_mounted && ! s2_late && s2_limited $T_UMOUNT $MOUNT -o remount,ro "$S2_MNT"; then
@@ -958,7 +1037,7 @@ do_sleep() {
 		scan=1
 		index stop
 	fi
-	s2_late || s2_limited $T_SLEEP $SYNC -f "$S2_MNT"
+	s2_late || written $T_SLEEP
 	while [ $ro = 0 ] && [ $n -lt 5 ] && ! s2_late; do
 		[ $n = 0 ] || sleep 0.1
 		s2_limited $T_SLEEP $MOUNT -o remount,ro "$S2_MNT" && ro=1
@@ -971,7 +1050,7 @@ do_sleep() {
 	fi
 	PRINT=
 	# with a file still open for writing, what came since the first sync
-	[ $ro != 0 ] || s2_late || s2_limited $T_SLEEP $SYNC -f "$S2_MNT"
+	[ $ro != 0 ] || s2_late || written $T_SLEEP
 	s2_late || card_print
 	[ -n "$PRINT" ] || ev FAIL "sleep: no fingerprint: the card counts as changed at the wake"
 	printf '%s\n' "$S2_KEY" "$PART" "$M_FS $ro $scan" "$PRINT" > "$S2_WORK/asleep"
@@ -1024,6 +1103,8 @@ do_wake() {  # <slept|awake>: awake when the kernel refused, and nothing is comp
 		done
 		if [ "$ro" = was ] || writable; then
 			[ "$scan" != 1 ] || index scan
+			# a write that was lost as it went to sleep: lume-card has the card checked, and it is told
+			! unsaved || [ ! -p "$CARD_DIR/cmd" ] || { echo check-card2 >&4; } 4<> "$CARD_DIR/cmd"
 			return 0
 		fi
 		value="refused read" WHAT="not writable again after the sleep"
@@ -1051,6 +1132,7 @@ do_wake() {  # <slept|awake>: awake when the kernel refused, and nothing is comp
 		done
 		if [ -e "$CARD_DIR/state" ]; then
 			do_look
+			tell_rest
 			s2_wake
 		fi
 	) > /dev/null 2>&1 < /dev/null &
@@ -1198,6 +1280,7 @@ build-card2)
 	fi
 	;;
 esac
+tell_rest
 # the service checks a card in use from now on, or stops checking
 [ -z "$CHANGED" ] || s2_wake
 exit 0

@@ -143,7 +143,13 @@ apaga um arquivo pequeno do Lume. Nada roda no boot, na partida nem com o slot v
 - **Falha de um instante numa gravação** (coordenadora, 2026-12-29): o arquivo aparece na memória e o jogo o dá por salvo; quem
   vê o erro é o `sync` do `savesync`. O cartão é examinado e, se responde, o jogo continua e um aviso curto diz que o save
   pode não ter sido gravado, uma vez por falha. O aviso de state gravado não espera o `sync`. Cartão cheio diz "cheio".
-- **Limite:** um `sync` que o kernel dá por bom com o dado perdido não tem como ser visto.
+- **O `sync -f` do busybox não serve** (R36S, 2026-12-29): com a gravação perdida ele sai com 0, porque não olha a resposta do
+  `syncfs`. O cartão 2 usa o `lume-cardid --sync`, que olha. O kernel conta cada perda uma vez só, então quem recebe a
+  resposta a guarda, com a identidade do cartão, até o jogador ser avisado.
+- **"Pode tirar" nunca com uma perda que o jogador não sabe:** a remoção é recusada, o cartão é examinado e o aviso manda
+  gravar de novo; pedida outra vez, ela segue. A marca não dura até o cartão sair: quem gravasse de novo nunca mais poderia
+  remover. O desligamento só registra a perda e desmonta.
+- **Limite:** uma gravação que o próprio cartão dá por boa, e perde, não tem como ser vista.
 
 ### D12. Suspensão
 O `lume-sleep` põe os dois cartões só leitura e guarda a impressão dos dois. O `lume-cardid` aprende a usar o `.lume-card`
