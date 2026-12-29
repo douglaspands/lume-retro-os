@@ -152,3 +152,18 @@ Esses dois jogos continuam abaixo da velocidade do PSP: o ganho é grande, mas n
 - **Tempo até a primeira imagem:** igual nos dois consoles, cerca de 3 s.
 - **Velocidade no R36S:** igual no jogo 1 (A 29,96 e 30,03 quadros/s; B 29,89 e 29,90; nenhum segundo abaixo de 28; até 68 °C). No mundo aberto as rodadas de 40 s passaram de 75 °C, também com a imagem anterior, e não contam; o clock não caiu.
 - **O que não está provado:** nos consoles a queda é rara (uma na madrugada, e nenhuma em 74 aberturas seguidas sem o patch), e nenhuma teve o endereço registrado. Com uma queda a cada 35 a 40 aberturas, 40 boas seguidas aconteceriam cerca de uma vez em três mesmo sem conserto: elas mostram que abrir e fechar não piorou, e a prova forte é a do PC. No Vulkan, o erro foi visto lendo o código, não com o detector.
+
+## PSP: `ppsspp-standalone`, patch 0019 (tarefa 2.10)
+
+2026-12-29, R36S. É o 0017 para o decodificador de 64 bits. A é o pacote com o 0018; B é o mesmo mais o 0019. Rodadas de cerca de 18 s, ordem A, B, B, A, sem passar de 75 °C, clock fixo em 1296 MHz.
+
+| Jogo | Emulação por quadro, A | Emulação por quadro, B | Quadros/s |
+|---|---|---|---|
+| 1 (muitos personagens) | 24,64 e 24,62 ms | 24,01 e 24,15 ms (-2,2%) | 29,9 nos dois |
+| mundo aberto | 27,20 e 27,03 ms | 26,77 e 26,72 ms (-1,4%) | 30,0 nos dois |
+| 2 | 23,06 e 23,54 ms | 23,16 e 23,35 ms (igual) | 30,0 nos dois |
+
+- **No jogo 1, o B também levava uma memória de resultados do seno.** Sozinha, ela não deu ganho (24,68 e 24,76 ms). Contra ela, o 0019 tirou 2,6%. Nos outros dois jogos o B é só o 0019.
+- **Nenhum segundo abaixo de 28 quadros/s** nas 14 rodadas. O ganho aqui é folga e menos trabalho do processador, não mais quadros.
+- **Por vértice, sem jogo:** cerca de -12%, -29% e -45% com 2, 4 e 8 pesos como os jogos usam; +12 a +17% no pior caso inventado. O clock variou entre as rodadas, então são valores aproximados.
+- **A imagem e o som são os mesmos** em seis cenas, em aarch64 emulado no PC, e cada vértice é igual bit a bit. Em 3.456 casos inventados só muda o sinal de alguns zeros.

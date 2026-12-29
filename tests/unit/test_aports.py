@@ -245,6 +245,7 @@ PPSSPP_CPU_PATCHES = {
     "0016-build-flags-of-the-profile.patch": "if(LUME_PGO_FLAGS)",
     "0017-arm-vertices-reuse-the-bone-matrix.patch": "Jit_SkipSameWeights(2)",
     "0018-gpu-made-on-the-emulator-thread.patch": "std::lock_guard<std::mutex> lock(pushBufferMutex_);",
+    "0019-arm64-vertices-reuse-the-bone-matrix.patch": "Arm64Gen::FixupBranch Jit_SkipSameWeights(int weightSize);",
 }
 
 
