@@ -138,7 +138,7 @@ export PATH="$W/bin:$PATH"
 export CARD_LIBDIR="$REPO/aports/lume-core/files/usr/libexec/lume" LUME_RUN="$W/run" CARD_DIR="$W/run/card" \
 	CARD_PARTS="$W/run/card-work" CARD_PID=1 LOGS_RAM="$W/logs" CARD_DEV="$W/dev" CARD2_SYS="$W/sys" \
 	CARD2_BOOT="$W/boot" CARD_MOUNTS="$W/mounts" CARD_STORAGE="$W/storage" CARD_STORAGE2="$MNT" \
-	CARD2_MOUNT="$W/bin/mount" CARD2_UMOUNT="$W/bin/umount" BLOCKDEV="$W/bin/blockdev" SYNC="busybox sync" \
+	CARD2_MOUNT="$W/bin/mount" CARD2_UMOUNT="$W/bin/umount" BLOCKDEV="$W/bin/blockdev" SYNC="busybox sync" SYNC2="busybox sync -f" \
 	FSCK_EXFAT="$W/bin/fsck" FSYNC="busybox fsync" SETTLE=0.02 T_SYNC=5 T_UMOUNT=5 T_FLUSH=5 T_GAME=1 \
 	CARD2_BIN="$W/bin/card2" SLOT2_BIN="$W/bin/slot2" CARD2_PID="$W/run/card2.pid" INDEX_CARD2="$W/none" \
 	PROGRESS_DIR="$W/none"
@@ -280,7 +280,7 @@ nothing_left() {
 }
 _nothing_left() {
 	[ ! -e "$FAKE" ] && [ ! -L "$FAKE" ] && [ ! -s "$W/m2" ] && [ ! -s "$W/m3" ] && ! ls -d "$W"/sys/loop* > /dev/null 2>&1 &&
-		[ "$(ls -A "$W/run" | tr '\n' ' ')" = "card card-slot2 card-work " ] && [ "$(tree)" = "$CARD1" ]
+		[ "$(ls -A "$W/run" | grep -v '^savesync\.card2-' | tr '\n' ' ')" = "card card-slot2 card-work " ] && [ "$(tree)" = "$CARD1" ]
 }
 service() {
 	CARD_GROUP=root CARD_HANDLER="$W/bin/card-event" TICK=1 busybox sh "$LIBEXEC/card" > /dev/null 2>&1 & SVC=$!

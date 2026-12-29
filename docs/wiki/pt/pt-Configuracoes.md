@@ -136,7 +136,7 @@ O sistema, a versão (o build), o modelo, o kernel, as versões das bibliotecas 
 Com um cartão exFAT ou FAT32 no **slot 2**, os jogos de `roms/<console>/` dele entram na mesma lista, e o painel mostra o cartão 2:
 
 - **Livre no cartão 2**: o espaço livre dele.
-- **Remover cartão 2 com segurança**: grava o que falta e libera o cartão. **Só tire quando aparecer "Já pode tirar o cartão 2".** Com um jogo aberto, uma cópia ou o PC usando o cartão, ele continua em uso e o aviso diz o motivo. Desligar o console também libera o cartão.
+- **Remover cartão 2 com segurança**: grava o que falta e libera o cartão. **Só tire quando aparecer "Já pode tirar o cartão 2".** Com um jogo aberto, uma cópia ou o PC usando o cartão, ele continua em uso e o aviso diz o motivo. Se uma gravação falhou, o aviso pede para **gravar de novo** no jogo antes de remover. Desligar o console também libera o cartão.
 - **Usar o cartão 2 de novo**: para quem liberou e não tirou.
 - Quando o cartão não pode ser usado, a linha "Cartão 2" diz o motivo ("Formato não aceito", "Com defeito", "Identificador repetido", "Só leitura", "Erro de leitura", "Cheio"...) e a nota do pé diz o que fazer. Nada é apagado sem você pedir. Num cartão cheio, libere pelo menos 100 MB num PC.
 

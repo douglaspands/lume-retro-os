@@ -401,7 +401,7 @@ def test_card2_a_chain_that_loops_or_points_nowhere_ends(cardid, tmp_path):
     assert _fields(cardid, img)["id"] == "-"
 
 
-@pytest.mark.parametrize("args", [[], ["-x"], ["a", "b", "c"], ["--shutdown"], ["--card2"]])
+@pytest.mark.parametrize("args", [[], ["-x"], ["a", "b", "c"], ["--shutdown"], ["--card2"], ["--sync"]])
 def test_bad_arguments_are_status_2(cardid, args):
     r = _run(cardid, *args)
     assert r.returncode == 2 and "usage" in r.stderr
@@ -410,6 +410,24 @@ def test_bad_arguments_are_status_2(cardid, args):
 def test_shutdown_outside_exfat_fails_cleanly(cardid, tmp_path):
     r = _run(cardid, "--shutdown", str(tmp_path))
     assert r.returncode == 1 and "shutdown of" in r.stderr
+
+
+def test_sync_of_a_folder(cardid, tmp_path):
+    assert _run(cardid, "--sync", str(tmp_path)).returncode == 0
+    r = _run(cardid, "--sync", str(tmp_path / "none"))
+    assert r.returncode == 3 and "none" in r.stderr
+
+
+@pytest.mark.parametrize("err, text", [("EIO", "error"), ("ENOSPC", "No space left")])
+def test_sync_tells_of_a_lost_write(cardid, tmp_path, err, text):
+    """syncfs of the libc replaced by one that fails: the answer busybox `sync -f` drops."""
+    src = tmp_path / "fail.c"
+    src.write_text(f"#include <errno.h>\nint syncfs(int fd) {{ (void)fd; errno = {err}; return -1; }}\n")
+    lib = tmp_path / "fail.so"
+    subprocess.run([CC, "-shared", "-fPIC", "-o", str(lib), str(src)], check=True)
+    r = subprocess.run([str(cardid), "--sync", str(tmp_path)], capture_output=True, text=True,
+                       env={"LD_PRELOAD": str(lib), "LC_ALL": "C"})
+    assert r.returncode == 1 and "sync of" in r.stderr and text in r.stderr
 
 
 def test_reads_bypass_the_page_cache():

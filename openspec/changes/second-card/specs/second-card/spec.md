@@ -173,6 +173,10 @@ O painel Cartão MUST oferecer a remoção segura do cartão 2, que grava o pend
 - **WHEN** o usuário pede a remoção e o cartão 2 não pode ser liberado
 - **THEN** a tela diz que ele continua em uso, e nunca que já pode ser tirado
 
+#### Scenario: Gravação perdida antes da remoção
+- **WHEN** o usuário pede a remoção e uma gravação no cartão 2 se perdeu sem que ele tenha sido avisado
+- **THEN** a tela não diz que o cartão pode ser tirado, e avisa que o último save pode não ter sido gravado
+
 #### Scenario: Mudou de ideia
 - **WHEN** o cartão foi liberado, não saiu do slot, e o usuário escolhe usá-lo de novo
 - **THEN** os jogos dele voltam à lista

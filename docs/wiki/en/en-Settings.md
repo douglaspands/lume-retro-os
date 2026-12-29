@@ -136,7 +136,7 @@ The system, the version (the build), the model, the kernel, the versions of the 
 With an exFAT or FAT32 card in **slot 2**, the games in its `roms/<console>/` join the same list, and the panel shows card 2:
 
 - **Free on card 2**: its free space.
-- **Remove card 2 safely**: writes what is left and releases the card. **Take it out only when "You can take card 2 out" shows.** With a game open, a copy running or the PC using the card, it stays in use and the notice says why. Turning the console off releases it too.
+- **Remove card 2 safely**: writes what is left and releases the card. **Take it out only when "You can take card 2 out" shows.** With a game open, a copy running or the PC using the card, it stays in use and the notice says why. If a write failed, the notice asks you to **save again** in the game before removing it. Turning the console off releases it too.
 - **Use card 2 again**: for a card released and not taken out.
 - When the card cannot be used, the "Card 2" line says why ("Format not supported", "Damaged", "Repeated identifier", "Read only", "Read error", "Full"...) and the note at the foot says what to do. Nothing is erased unless you ask. On a full card, free at least 100 MB on a PC.
 

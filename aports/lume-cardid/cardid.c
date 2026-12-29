@@ -7,6 +7,8 @@
  *   lume-cardid --card2 <device>    one line for card 2, exFAT or FAT32 (below)
  *   lume-cardid --shutdown <dir>    the exFAT of <dir> refuses every write from now on
  *                                   (EXFAT_IOC_SHUTDOWN, no sync)
+ *   lume-cardid --sync <dir>        writes what is pending on the file system of <dir>, and fails
+ *                                   when a write was lost, now or before (below)
  *
  * Why: one card serves two consoles. A console that sleeps keeps the exFAT allocation state
  * of the card in RAM; when the card boots on the other console meanwhile and comes back, the
@@ -33,8 +35,13 @@
  *                  under saves, states, logs and system: a save written over by one of the same
  *                  size may change nothing else. TREE_DIRS folders at most.
  *
+ * --sync (openspec second-card D11): `sync -f` of busybox answers 0 on a card that lost the write
+ * (seen on the R36S, 2026-12-29), and syncfs(2) does tell. The kernel tells of each failure once, to
+ * the first who asks, also of one from before this open: who asks has to keep the answer.
+ *
  * Exit status: 0 the line was printed (boot=- when <path> is missing), 1 the device could
- * not be read or has another file system (the reason on stderr), 2 usage.
+ * not be read or has another file system, or a write was lost (the reason on stderr), 2 usage,
+ * 3 (--sync) <dir> could not be opened, and nothing is known.
  */
 #define _GNU_SOURCE
 #include <ctype.h>
@@ -635,14 +642,32 @@ static int shutdown_fs(const char *dir)
 	return 0;
 }
 
+static int sync_dir(const char *dir)
+{
+	int d = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (d < 0) {
+		int e = errno;
+		fprintf(stderr, "lume-cardid: %s: %s\n", dir, strerror(e));
+		return e == EIO ? 1 : 3;
+	}
+	if (syncfs(d)) {
+		fprintf(stderr, "lume-cardid: sync of %s: %s\n", dir, strerror(errno));
+		return 1;
+	}
+	close(d);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
+	if (argc == 3 && !strcmp(argv[1], "--sync"))
+		return sync_dir(argv[2]);
 	if (argc == 3 && !strcmp(argv[1], "--shutdown"))
 		return shutdown_fs(argv[2]);
 	if (argc == 3 && !strcmp(argv[1], "--card2"))
 		return card2(argv[2]);
 	if ((argc == 2 || argc == 3) && argv[1][0] != '-')
 		return fingerprint(argv[1], argc == 3 ? argv[2] : "logs/.boot");
-	fprintf(stderr, "usage: lume-cardid <device> [<path>] | --card2 <device> | --shutdown <dir>\n");
+	fprintf(stderr, "usage: lume-cardid <device> [<path>] | --card2 <device> | --shutdown <dir> | --sync <dir>\n");
 	return 2;
 }

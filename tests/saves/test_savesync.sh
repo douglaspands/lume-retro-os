@@ -22,15 +22,21 @@ export SAVESYNC_LIBSH="$PWD/aports/lume-core/files/usr/libexec/lume/lib.sh" \
 	SAVESYNC_LIBEXEC="$LIBEXEC" SAVESYNC_STORAGE="$W/storage" SAVESYNC_MOUNT=/proc \
 	SAVESYNC_STORAGE2="$W/storage2" SAVESYNC_MOUNTINFO="$W/mountinfo" SAVESYNC_BLOCKS="$W/blocks" \
 	LUME_RUN="$W/run" WATCH_IDLE=0.2
-# sync, which hangs on card 2 while $W/hang is there
+# as sync of busybox: 0 also when the write was lost
 cat > "$W/sync" <<EOF
 #!/bin/busybox sh
-case \$2 in "$W/storage2") echo x >> "$W/hangs.all"; [ ! -e "$W/hang" ] && [ ! -e "$W/hangs" ] || echo x >> "$W/hangs" ;; esac
-while [ "\$2" = "$W/storage2" ] && [ -e "$W/hang" ]; do sleep 0.1; done
-[ ! -e "$W/fails" ] || { cat "$W/fails" >&2; exit 1; }
-exec busybox sync "\$@"
+busybox sync "\$@"
+exit 0
 EOF
-chmod +x "$W/sync"; export SAVESYNC_SYNC="$W/sync"
+# lume-cardid --sync, for card 2: hangs while $W/hang is there, and tells of a lost write
+cat > "$W/sync2" <<EOF
+#!/bin/busybox sh
+case \$1 in "$W/storage2") echo x >> "$W/hangs.all"; [ ! -e "$W/hang" ] && [ ! -e "$W/hangs" ] || echo x >> "$W/hangs" ;; esac
+while [ "\$1" = "$W/storage2" ] && [ -e "$W/hang" ]; do sleep 0.1; done
+[ ! -e "$W/fails" ] || { cat "$W/fails" >&2; exit 1; }
+exec busybox sync -f "\$@"
+EOF
+chmod +x "$W/sync" "$W/sync2"; export SAVESYNC_SYNC="$W/sync" SAVESYNC_SYNC2="$W/sync2"
 # card 2 in the kernel: its mount ($1 the id) and its block device
 mounted() {
 	mkdir -p "$W/blocks/179:98"
@@ -96,18 +102,24 @@ until_cs 300 'synced "$W/storage2/states/good.state"'
 asked=; read -r -t 1 asked <&7
 check "card 2: a sync that works asks for nothing" '[ -z "$asked" ] && [ ! -e "$W/run/card-slot2/unsaved" ]'
 mkdir -p "$W/run/card-slot2"; UNSAVED=$W/run/card-slot2/unsaved
+echo "0123456789abcdef 4" > "$W/run/card-slot2/id"
 echo "sync: I/O error" > "$W/fails"
 echo state > "$W/storage2/states/lost.state"
 asked=; read -r -t 5 asked <&7
-check "card 2: a sync that fails has the card checked" '[ "$asked" = check-card2 ] && [ "$(cat "$UNSAVED")" = io ]'
+check "card 2: a sync that fails has the card checked" '[ "$asked" = check-card2 ] && [ "$(cat "$UNSAVED")" = "io 0123456789abcdef 4" ]'
 echo "sync: No space left on device" > "$W/fails"
 echo state > "$W/storage2/states/full.state"
 asked=; read -r -t 5 asked <&7
-check "card 2: full after a failure: the failure is what is told" '[ "$asked" = check-card2 ] && [ "$(cat "$UNSAVED")" = io ]'
+check "card 2: full after a failure: the failure is what is told" '[ "$asked" = check-card2 ] && [ "$(cat "$UNSAVED")" = "io 0123456789abcdef 4" ]'
 rm "$UNSAVED"
 echo state > "$W/storage2/states/full2.state"
 asked=; read -r -t 5 asked <&7
-check "card 2: full: told as full" '[ "$asked" = check-card2 ] && [ "$(cat "$UNSAVED")" = full ]'
+check "card 2: full: told as full" '[ "$asked" = check-card2 ] && [ "$(cat "$UNSAVED")" = "full 0123456789abcdef 4" ]'
+# what is left of another card is no word about this one
+echo "io 00000000000000aa 4" > "$UNSAVED"
+echo state > "$W/storage2/states/full3.state"
+asked=; read -r -t 5 asked <&7
+check "card 2: full, with a failure of another card left: told as full" '[ "$asked" = check-card2 ] && [ "$(cat "$UNSAVED")" = "full 0123456789abcdef 4" ]'
 rm "$UNSAVED"
 echo sram > "$W/storage/saves/one-card.srm"
 until_cs 300 'synced "$W/storage/saves/one-card.srm"'
@@ -128,6 +140,19 @@ rm "$W/hang"
 until_cs 300 '[ "$(wc -l < "$W/hangs")" = 2 ]'
 sleep 0.3
 check "card 2 answers again: two syncs of the whole card for four saves" '[ "$(wc -l < "$W/hangs")" = 2 ] && synced "$W/storage2/saves/hung1.srm"'
+# the card is changed while one waits: the answer of the new card is not for it
+rm -f "$W/hangs" "$UNSAVED"; : > "$W/hang"
+echo sram > "$W/storage2/saves/old1.srm"
+until_cs 300 '[ -e "$W/hangs" ]'
+echo sram > "$W/storage2/saves/old2.srm"
+sleep 0.5
+echo "fedcba9876543210 1" > "$W/run/card-slot2/id"
+echo "io fedcba9876543210 1" > "$UNSAVED"
+echo "sync: I/O error" > "$W/fails"
+rm "$W/hang"
+sleep 0.8
+check "card 2 changed meanwhile: one sync, and the word kept of the new card stays" '[ "$(wc -l < "$W/hangs")" = 1 ] && [ "$(cat "$UNSAVED")" = "io fedcba9876543210 1" ]'
+rm "$W/fails" "$UNSAVED"
 # lume-card stops with the card there (its state gone, or left by a dead one): a game goes on
 : & dead=$!
 wait $dead

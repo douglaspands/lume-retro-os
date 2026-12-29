@@ -3,6 +3,8 @@
 . "${SAVESYNC_LIBSH:-/usr/libexec/lume/lib.sh}"
 STORAGE2=${SAVESYNC_STORAGE2:-/storage2}
 SYNC=${SAVESYNC_SYNC:-sync}
+# `sync -f` of busybox answers 0 when the write was lost: this one tells (lume-cardid --sync <dir>)
+SYNC2=${SAVESYNC_SYNC2:-lume-cardid --sync}
 # lume-card changed its state: savesync looks at card 2 again
 if [ "$2" = "$LUME_RUN/card" ]; then
 	[ "$3" = state ] && watch_wake card2
@@ -10,12 +12,18 @@ if [ "$2" = "$LUME_RUN/card" ]; then
 fi
 
 # not_saved <what sync said>: a write of card 2 was lost. The game saw its file in memory and takes it
-# for saved, so this is the first to know. slot2 looks at the card, and tells the player when the card
-# is good after all: `unsaved` says why, a card that fails above one that is full.
+# for saved, so this is the first to know, and the kernel tells nobody else. slot2 looks at the card,
+# and tells the player when the card is good after all; a safe removal waits for that. `unsaved` says why
+# (a card that fails above one that is full) and of which card (slot2-id).
 not_saved() {
-	local why=io dir=$LUME_RUN/card-slot2
+	local why=io dir=$LUME_RUN/card-slot2 was= of= now=
 	case "$1" in *"No space left"*) why=full ;; esac
-	[ "$why" = full ] && [ -e "$dir/unsaved" ] || echo "$why" > "$dir/unsaved"
+	# another card is in use by now: what is kept of it stays
+	{ read -r now < "$dir/id"; } 2>/dev/null
+	[ -z "$now" ] || [ "${now% *}" = "${card% *}" ] || return 0
+	{ read -r was of < "$dir/unsaved"; } 2>/dev/null
+	[ "$why" = full ] && [ -n "$was" ] && [ "${of% *}" = "${card% *}" ] ||
+		{ echo "$why $card" > "$dir/unsaved.$$" && mv -f "$dir/unsaved.$$" "$dir/unsaved"; }
 	[ -p "$LUME_RUN/card/cmd" ] && { echo check-card2 >&4; } 4<> "$LUME_RUN/card/cmd"
 }
 
@@ -25,17 +33,21 @@ not_saved() {
 sync_card2() {
 	(
 		# the locks are of this card: one that never answers holds none of the next
-		id=
-		while read -r k v; do
-			[ "$k" != slot2-id ] || id=-${v% *}-${v#* }
-		done < "$LUME_RUN/card/state"
+		card=
+		{ read -r card < "$LUME_RUN/card-slot2/id"; } 2>/dev/null
+		id=${card:+-${card% *}-${card#* }}
 		exec 8>>"$LUME_RUN/savesync.card2-next$id"
 		flock -xn 8 || exit 0
 		exec 9>>"$LUME_RUN/savesync.card2$id"
 		flock -x 9
 		exec 8>&-
+		# after the wait: the answer of another card is for its own handlers
+		now=
+		{ read -r now < "$LUME_RUN/card-slot2/id"; } 2>/dev/null
+		[ "$now" = "$card" ] || exit 0
 		# the file itself may be gone by now
-		said=$("$SYNC" -f "$STORAGE2" 2>&1) || not_saved "$said"
+		said=$($SYNC2 "$STORAGE2" 2>&1)
+		[ $? != 1 ] || not_saved "$said"   # slot2 waits for the lock: the answer is kept before it goes
 		echo "$(date +%s) $1" >> "$LUME_RUN/savesync.log"
 	) < /dev/null > /dev/null 2>&1 &
 }
