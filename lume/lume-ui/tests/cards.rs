@@ -472,6 +472,14 @@ fn a_card_that_does_not_answer_never_holds_the_launcher() {
     common::draw(&mut a);
     assert!(a.thumb_bytes() > 0);
     assert!(late.try_recv().is_err());
+    // what the same frames take on this machine, as busy as it is now
+    let t = Instant::now();
+    for _ in 0..20 {
+        common::draw(&mut a);
+        press(&mut a, Action::Right);
+        press(&mut a, Action::Left);
+    }
+    let answering = t.elapsed();
 
     // the covers stop answering
     let thumbs = cache.join("thumbs/snes.bin");
@@ -487,10 +495,12 @@ fn a_card_that_does_not_answer_never_holds_the_launcher() {
         press(&mut a, Action::Right);
         press(&mut a, Action::Left);
     }
-    assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    let hung = t.elapsed();
+    assert!(hung < answering * 2 + Duration::from_secs(2), "{hung:?}, and {answering:?} with a card that answers");
     assert_eq!(a.thumb_bytes(), 0);
     // it answers at last: the launcher is told to draw
-    fs::write(&thumbs, kept).unwrap();
+    // (the reader may leave the FIFO before the write: to have been opened is the answer)
+    let _ = fs::write(&thumbs, kept);
     late.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(a.handle(Ev::Cover));
 
