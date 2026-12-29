@@ -7,7 +7,7 @@
 #
 # Environment for the tests (root's only: the service is started by OpenRC, never by the user):
 # CARD_DIR, CARD_PARTS, CARD_DEV, CARD2_SYS, CARD2_BOOT, CARD_MOUNTS, CARD_STORAGE, CARD_STORAGE2,
-# SLOT2_WORK, SLOT2_PROC.
+# SLOT2_WORK, SLOT2_PROC, SLOT2_FAKE, SLOT2_STAT.
 
 CARD_DIR=${CARD_DIR:-$LUME_RUN/card}
 CARD_PARTS=${CARD_PARTS:-$LUME_RUN/card-work}
@@ -23,6 +23,54 @@ S2_WORK=${SLOT2_WORK:-$LUME_RUN/card-slot2}
 # The name only says where to look (mmc1 of both device trees, SLOT2_DISK of cardreq.rs); that the
 # disk there is not the system card is decided by s2_identify, never by the name.
 S2_NAME=mmcblk1
+S2_REAL=$S2_NAME
+
+# The test switch (D22; docs/SERVICOS.md 9.6): the folder $S2_FAKE, in RAM and never in the image. It
+# can only take the slot away: while it is there, in whatever form, the disk of slot 2 is not looked at
+# at all, and card 2 is the loop device its file `switch` names, or nothing. That loop must be backed
+# by a file of the folder's own img/, whose name gives it a CID that no card has.
+S2_FAKE=${SLOT2_FAKE:-$LUME_RUN/card2-fake}
+S2_STAT=${SLOT2_STAT:-stat}
+
+_s2_is() { [ "$($S2_STAT -c "$1" "$2" 2>/dev/null)" = "$3" ]; }   # <format> <path> <text>; no link is followed
+
+# s2_slot: the disk to look at in S2_SLOT. S2_TEST is empty without the switch, else what it says
+s2_slot() {
+	S2_SLOT=$S2_REAL S2_TEST= S2_CID=
+	[ -e "$S2_FAKE" ] || [ -L "$S2_FAKE" ] || return 0
+	S2_SLOT=none
+	_s2_switch || return 0
+	S2_SLOT=$S2_TEST
+}
+_s2_switch() {
+	local n= back= dev= id f="$S2_FAKE/switch"
+	S2_TEST="no card: the folder is not root's alone"
+	_s2_is '%F %u:%g %a' "$S2_FAKE" "directory 0:0 700" || return 1
+	S2_TEST="no card"
+	[ -e "$f" ] || [ -L "$f" ] || return 1
+	S2_TEST="no card: not one exact /dev/loopN, or not root's alone"
+	{ IFS= read -r n < "$f"; } 2>/dev/null
+	_s2_is '%F %u:%g %a %h %s' "$f" "regular file 0:0 600 1 $((${#n} + 1))" || return 1
+	case $n in /dev/loop[0-9]*) n=${n#/dev/loop} ;; *) return 1 ;; esac
+	case $n in *[!0-9]* | 0?* | ???????*) return 1 ;; esac
+	S2_TEST="no card: loop$n is no loop device of the kernel"
+	{ read -r dev < "$S2_SYS/loop$n/dev"; } 2>/dev/null
+	[ "$dev" = "7:$n" ] && _s2_is '%F %t:%T' "$S2_DEVDIR/loop$n" "block special file 7:$(printf %x "$n")" || return 1
+	S2_TEST="no card: loop$n is not backed by a card of the test"
+	{ IFS= read -r back < "$S2_SYS/loop$n/loop/backing_file"; } 2>/dev/null
+	id=${back#"$S2_FAKE/img/card-"}
+	id=${id%.img}
+	[ "$back" = "$S2_FAKE/img/card-$id.img" ] && [ ${#id} = 16 ] || return 1
+	case $id in *[!0-9a-f]*) return 1 ;; esac
+	_s2_is '%F %u:%g %a' "$S2_FAKE/img" "directory 0:0 700" || return 1
+	_s2_is '%F %u:%g %a %h' "$back" "regular file 0:0 600 1" ||
+		_s2_is '%F %u:%g %a %h' "$back" "regular empty file 0:0 600 1" || return 1
+	S2_CID=4c554d4546414b45$id   # "LUMEFAKE"
+	S2_TEST=loop$n
+}
+
+s2_slot
+[ -z "$S2_TEST" ] || S2_NAME=$S2_SLOT
 S2_DEV=$S2_DEVDIR/$S2_NAME
 
 byte_at() { dd if="$1" bs=1 skip="$2" count=1 2>/dev/null | hexdump -v -e '/1 "%u"'; }
@@ -43,7 +91,11 @@ disk_of() {
 # cid_of <disk>: its factory identifier in CID; fails when it cannot be read or is none
 cid_of() {
 	CID=
-	{ read -r CID < "$S2_SYS/$1/device/cid"; } 2>/dev/null
+	if [ -n "$S2_CID" ] && [ "$1" = "$S2_SLOT" ]; then
+		CID=$S2_CID   # the loop of the test switch
+	else
+		{ read -r CID < "$S2_SYS/$1/device/cid"; } 2>/dev/null
+	fi
 	[ ${#CID} = 32 ] || return 1
 	case $CID in *[!0-9a-f]*) return 1 ;; *[!0]*) return 0 ;; esac
 	return 1
@@ -54,6 +106,9 @@ cid_of() {
 s2_present() {
 	local n= seq=
 	S2_BYTES= S2_KEY=
+	# the switch as it was when this job began, or there is no card: S2_NAME never changes in a job
+	s2_slot
+	[ "$S2_SLOT" = "$S2_NAME" ] && [ "$S2_SLOT" != none ] || return 1
 	{ read -r n < "$S2_SYS/$S2_NAME/size"; } 2>/dev/null
 	case $n in '' | *[!0-9]* | 0) return 1 ;; esac
 	{ read -r seq < "$S2_SYS/$S2_NAME/diskseq"; } 2>/dev/null
@@ -93,6 +148,7 @@ s2_identify() {
 		{ _s2_no other "the system card was not found ($S2_STORAGE and $S2_BOOT)"; return 1; }
 	[ -z "$other" ] || { _s2_no mounted "card 2 is mounted at $other"; return 1; }
 	{ read -r type < "$S2_SYS/$S2_NAME/device/type"; } 2>/dev/null
+	[ -z "$S2_CID" ] || type=SD   # the loop of the test switch
 	[ "$type" = SD ] || { _s2_no notsd "slot 2 holds no SD card (${type:-type unknown})"; return 1; }
 	for d in $disks; do
 		cid_of "$d" || { _s2_no other "the CID of the system card cannot be read"; return 1; }

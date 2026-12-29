@@ -259,13 +259,13 @@ primeira gravação, com o CID visto quando o usuário confirmou: um cartão tro
 Durante um jogo do cartão 1, o cartão 2 entra sem interromper: a lista muda na volta ao launcher.
 
 ### D22. Cartão 2 falso, para provar sem um cartão
-Um arquivo de imagem ligado por `loop` faz o papel do cartão. A chave de teste é um arquivo em `/run`, que só o root
-escreve, some ao reiniciar e não existe na imagem. **Ela só aceita `/dev/loopN`**, e um `loop` cujo arquivo tem CID de teste:
-com a chave ligada, nenhum cartão real pode ser montado nem formatado por engano.
+Um arquivo de imagem ligado por `loop` faz o papel do cartão. A chave de teste é a pasta `/run/lume/card2-fake/`, que só o
+root escreve, some ao reiniciar e não existe na imagem; o arquivo `switch` dela diz qual `loop` é o cartão. **Ela só aceita `/dev/loopN`**, e um `loop` cujo arquivo tem CID de teste:
+enquanto a pasta existir, mesmo com defeito, o slot 2 real não é olhado, e nenhum cartão real pode ser montado nem formatado por engano.
 - **Suspensão:** a imagem fica na RAM (`/run`), pequena. Em `/storage`, o `loop` manteria um arquivo aberto para gravação, e
   o `lume-sleep` não conseguiria deixar o cartão 1 só leitura.
-- **Retirada de surpresa:** o aparelho passa a dar erro (alvo `error` do `dm`, com o módulo e o `dmsetup` só do teste) e
-  depois some.
+- **Retirada de surpresa:** o arquivo da imagem é cortado a zero num tmpfs cheio, então toda leitura e gravação dá erro, e
+  depois o `loop` é solto. Não precisa de módulo nem de programa a mais na imagem.
 - **O que ele não prova:** a detecção elétrica, o contato, a troca física, a velocidade e o gasto da consulta do slot no
   GA36, o boot com um cartão no slot 2, e o GA36 inteiro. Isso continua na 6.2.
 

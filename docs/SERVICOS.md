@@ -595,6 +595,7 @@ abrir ao fim do jogo), `copy` (o app de arquivos, tarefa 4.1) e `pc` (o MTP, tar
 | `/run/lume/card/use/{game,copy,pc}` | arquivos vazios `root:game` `0660`, para `flock` | ninguém (só a trava) | `slot2`, e quem usa o cartão 2 (9.3) | vazio | não tem | do start do serviço; não saem quando ele para |
 | `/run/lume/card-slot2/` | pasta de trabalho (root, `0700`) | `slot2` | `slot2`, `lume-card` (`late`), `lume-sleep` (`lock`, que ele segura durante a suspensão; `job`, `asleep`) | `lock` (um trabalho por vez), `waiting`, `job`, `seen` (`<CID> <diskseq>` do cartão olhado por último), `id` (o `slot2-id` do cartão montado), `safe` (o `<CID> <diskseq>` e o formato do cartão liberado: um serviço que recomeça não o monta; sai na retirada e no uso de novo), `late` (um comando que não voltou no limite), `asleep` (a impressão, durante a suspensão), `stale` (o cartão mudou durante o sono: o disco é relido antes de montar), `woke` (a hora em que o console acordou com o cartão em `safe`) e temporários | não tem | do primeiro trabalho até desligar |
 | `/run/lume/card-trim.pid`, `/run/lume/card2.pid`, `/run/lume/card2/` | arquivos e pasta de trabalho | `card-event` (pids dos trabalhadores), `card2` (a pasta) | `card-event` (evita dois trabalhos ao mesmo tempo), `lume-sleep` (não suspende com o `card2.pid` vivo) | pid; a pasta guarda os arquivos temporários do `card2` | não tem | enquanto o trabalhador roda |
+| `/run/lume/card2-fake/` | pasta de teste (`root:root` `0700`), com o arquivo `switch` (`0600`) e a pasta `img/` (`0700`) | só `tests/device/card2_fake.py`, do PC | `slot2.sh` (`slot2`, `card2`, `lume-card`, `card-event`) | `switch`: uma linha, `/dev/loop5` (9.6) | não tem | só durante um teste; nenhuma imagem a cria |
 
 ### 9.5 A suspensão com o cartão 2 (`second-card` D12)
 
@@ -629,6 +630,36 @@ lembra dele. **O console nunca reinicia por causa do cartão 2.**
 **Um trabalho em andamento** (montar, reparar, liberar, instalar): o `lume-sleep` espera 5 s e, se ele não acaba, descarta o
 pedido e o console fica ligado. Se for o mesmo trabalho 30 min depois (o reparo mais longo, com a cópia dos saves, leva até 28), está preso: o console dorme sem essa proteção. Sem
 cartão 2, nada disto roda.
+
+### 9.6 Cartão 2 falso: a chave de teste (second-card D22)
+
+Para testar o cartão 2 sem pôr um cartão no console, o `slot2.sh` aceita no lugar dele um dispositivo `loop`. **A chave só tira
+o slot real de uso, nunca afrouxa a verificação de um cartão de verdade:** com a pasta `/run/lume/card2-fake/` presente,
+mesmo vazia ou errada, o `mmcblk1` não é lido, montado, reparado, formatado nem usado para instalar. O cartão 2 passa a ser o
+`loop` da chave, ou nenhum (`absent`, e os pedidos respondem `fail nocard`). Sem a pasta, nada muda.
+
+A chave só vale com tudo isto junto; qualquer outra coisa é "sem cartão":
+
+- a pasta, a `img/` e os arquivos são de `root:root`, com os modos da tabela acima, e nenhum é um link;
+- `switch` é um arquivo comum, com um só nome, e o conteúdo é exatamente `/dev/loopN` e o fim de linha (N sem zero à
+  esquerda, até 6 dígitos);
+- `/dev/loopN` é um dispositivo de bloco `7:N`, o mesmo número que o kernel dá em `/sys/class/block/loopN/dev`;
+- o arquivo por trás dele é `/run/lume/card2-fake/img/card-<16 dígitos hexadecimais>.img`: comum, `0600`, de `root:root` e
+  com um só nome. Os 16 dígitos, depois de `4c554d4546414b45` ("LUMEFAKE"), são o CID do cartão falso.
+
+O tipo SD é o único teste que o `loop` não faz. O resto da identificação (disco do sistema, CID igual, montado em outro
+lugar) vale para ele, e a chave é lida de novo antes de cada passo que grava: se mudou no meio, o trabalho para. Cada mudança
+dela vira um evento `card FAIL card2: test switch: ...` ([`docs/LOGS.md`](LOGS.md)).
+
+**A ferramenta** é o `tests/device/card2_fake.py` (`start`, `card`, `pull`, `back`, `fail`, `arm`, `put`, `dup`, `ask`, `expect`,
+`end`; a ajuda está no começo do arquivo). Ela copia os saves e states do cartão 1 para o PC antes de começar e compara o
+sha256 no fim. A imagem fica só na RAM. Se o PC some, o console limpa tudo sozinho depois de 30 minutos sem comando; um
+reinício também acaba com o teste.
+
+**Como a retirada é imitada:** o arquivo do cartão é cortado a zero, dentro de um `tmpfs` que não aceita mais nada, então
+toda leitura e gravação falha; depois o tamanho do `loop` vai a zero e ele é solto. O que isso **não** prova: a detecção
+elétrica e o contato, o evento do udev de um cartão real, o dispositivo sumindo do `/sys` com o cartão montado, a leitura do CID
+e do tipo SD de verdade, a velocidade, e o boot com um cartão no slot 2.
 
 ## 10. Relógio: `lume-clock` (pedido de acerto)
 

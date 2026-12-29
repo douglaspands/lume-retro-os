@@ -238,6 +238,46 @@ newcard 300
 run MOUNT_TAMPER=1
 check "a BOOT file read back different: fail verify, signature 0" '[ "$(status)" = "fail verify" ] && [ "$(bytes "$D" 440 4)" = 00000000 ] && untouched && events | grep -q "card FAIL card2: BOOT files differ"'
 
+### 4b. the test switch (second-card 2.11, slot2.sh): with a real card in slot 2, Lume goes only to the
+### loop device. The container has none: stat says the image of loop7 is one
+cat > "$W/bin/stat" <<EOF
+#!/bin/busybox sh
+case "\$2 \$3" in *%t*" $W/dev/loop7") echo "block special file 7:7"; exit 0 ;; esac
+exec busybox stat "\$@"
+EOF
+F=$W/fake L=$W/dev/loop7
+for i in 1 2; do
+	mkdir -p "$W/sys/loop7/loop7p$i"; ln -s "loop7/loop7p$i" "$W/sys/loop7p$i"; echo $i > "$W/sys/loop7p$i/partition"
+done
+mkdir "$W/sys/loop7/loop"
+echo 7:7 > "$W/sys/loop7/dev"; echo 50 > "$W/sys/loop7/diskseq"; echo $((300 * 2048)) > "$W/sys/loop7/size"
+echo "$F/img/card-0123456789abcdef.img" > "$W/sys/loop7/loop/backing_file"
+switch_on() {
+	mkdir -p "$F/img"; chmod 700 "$F" "$F/img"
+	: > "$F/img/card-0123456789abcdef.img"; echo /dev/loop7 > "$F/switch"
+	chmod 600 "$F/img/card-0123456789abcdef.img" "$F/switch"
+}
+printf '#!/bin/sh\nrm -r "%s"\n' "$F" > "$W/bin/switch-off"
+printf '#!/bin/sh\nmkdir -m 700 "%s"\n' "$F" > "$W/bin/switch-on"
+printf '#!/bin/sh\necho /dev/mmcblk1 > "%s/switch"\n' "$F" > "$W/bin/switch-real"
+chmod +x "$W/bin/stat" "$W/bin/switch-off" "$W/bin/switch-on" "$W/bin/switch-real"
+newcard 300; SUM=$(sum "$D"); truncate -s 300M "$L"; LSUM=$(sum "$L")
+real_untouched() { [ "$(sum "$D")" = "$SUM" ] && untouched; }
+fake_run() { forget_status; run SLOT2_FAKE="$F" SLOT2_STAT="$W/bin/stat" "$@"; }
+for how in switch-off switch-real; do
+	switch_on; fake_run CARD2_BEFORE_WRITE="$W/bin/$how"
+	check "test switch, $how right before the first write: nothing written to either card" '[ "$(status)" = "fail nocard" ] && real_untouched && [ "$(sum "$L")" = "$LSUM" ]'
+done
+rm -rf "$F"; fake_run CARD2_BEFORE_WRITE="$W/bin/switch-on"
+check "test switch, put on right before the first write to a real card: nothing written to it" '[ "$(status)" = "fail nocard" ] && real_untouched'
+fake_run
+check "test switch without a card: refused, the real card untouched" '[ "$(status)" = "fail nocard" ] && real_untouched'
+switch_on; fake_run CARD2_STOP_AFTER=1
+check "test switch, stopped in the middle: only the loop device was written" '[ "$(status)" = "fail write" ] && real_untouched && [ "$(sum "$L")" != "$LSUM" ]'
+fake_run
+check "test switch: Lume built on the loop device, the real card untouched" '[ "$(status | cut -d" " -f1)" = ok ] && [ "$(bytes "$L" 440 4)" = 324d554c ] && real_untouched'
+rm -rf "$F" "$L" "$W/sys"/loop7*
+
 ### 5. the request of the launcher through card-event
 newcard 300
 # slot2, which releases the card and mounts the new ROMS around card2, has its own suite
