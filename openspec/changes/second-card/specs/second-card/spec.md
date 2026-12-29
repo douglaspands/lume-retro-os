@@ -40,12 +40,27 @@ Cada jogo MUST ler e gravar o save e os states no cartão em que está. Favorito
 - **WHEN** o usuário marca o SD2 como favorito
 - **THEN** só o SD2 aparece em Favoritos
 
-### Requirement: Dados do sistema só no cartão 1
-Configurações e logs MUST ficar no cartão 1. No cartão 2, o sistema MUST criar apenas as pastas da biblioteca que faltam e um arquivo oculto de identificação. Uma pasta `system/` que já exista nele MUST ser ignorada e preservada.
+### Requirement: Configurações do aparelho só no cartão 1
+Idioma, tema, brilho, volume, redes, opções de cada sistema e logs MUST vir do cartão 1 e MUST NOT ser gravados no cartão 2. Os que já existam no cartão 2 MUST ser ignorados e preservados.
 
 #### Scenario: Cartão do Lume no slot 2
-- **WHEN** um cartão do Lume com configurações próprias é posto no slot 2
-- **THEN** os jogos dele aparecem, valem as configurações do cartão 1 e as dele continuam iguais
+- **WHEN** um cartão do Lume com outro idioma e outro tema é posto no slot 2
+- **THEN** os jogos dele aparecem, o idioma e o tema continuam os do cartão 1, e os dele não mudam
+
+### Requirement: Configurações dos jogos no cartão deles
+As opções próprias de um jogo do cartão 2, as opções do core e o mapeamento dos botões usados por ele MUST ficar no cartão 2 e valer em qualquer console. Sem opções de um core no cartão 2, MUST valer uma cópia das do cartão 1.
+
+#### Scenario: Mapeamento viaja com o cartão
+- **WHEN** o usuário muda os botões de um jogo do cartão 2 no GA36 e leva o cartão ao R36S
+- **THEN** o jogo abre no R36S com os botões mudados
+
+#### Scenario: Cartão 1 não muda
+- **WHEN** o usuário muda o shader e os botões de um jogo do cartão 2
+- **THEN** o mesmo jogo no cartão 1 continua com o shader e os botões que tinha
+
+#### Scenario: Primeira vez
+- **WHEN** um jogo do cartão 2 abre num core cujas opções só existem no cartão 1
+- **THEN** ele começa com as opções e os botões do cartão 1
 
 ### Requirement: BIOS nos dois cartões
 Um jogo de qualquer dos cartões MUST poder usar as BIOS de `bios/` do cartão 1 ou do cartão 2. O cartão 1 MUST valer primeiro, e o cartão 2 MUST ser usado quando falta no 1 o que o jogo pede. Nenhuma BIOS MUST ser copiada de um cartão para o outro.

@@ -19,7 +19,7 @@ O launcher MUST ter um app, usado só com o gamepad, que lista jogos, saves e st
 - **THEN** o app continua disponível, e o único destino é o cartão 1
 
 ### Requirement: Copiar um jogo leva tudo
-Copiar um jogo MUST levar todos os arquivos dele, a capa, o save e os states, do SD1 ou do SD2 para qualquer um dos dois. Depois da cópia, os dois jogos MUST ter progresso separado.
+Copiar um jogo MUST levar todos os arquivos dele, a capa, o save, os states e as opções e o mapeamento próprios dele, do SD1 ou do SD2 para qualquer um dos dois. Depois da cópia, os dois jogos MUST ter progresso separado.
 
 #### Scenario: Do SD1 para o SD2
 - **WHEN** o usuário copia um jogo com save e 2 states para o cartão 2, que não o tem

@@ -9,7 +9,9 @@ biblioteca, e não há como copiar, mover ou apagar jogos, saves e states no pr�
 ## What Changes
 
 - **Cartão 2 somado ao cartão 1:** com o mesmo padrão de pastas (`roms/`, capas, `saves/`, `states/`), os jogos dele
-  entram na mesma lista. Configurações e logs continuam só no cartão 1.
+  entram na mesma lista. As configurações do aparelho e os logs continuam só no cartão 1.
+- **Configurações e mapeamentos dos jogos no cartão 2** (usuário, 2026-12-29): opções de cada jogo, opções dos cores e
+  botões mapeados viajam com ele, junto das miniaturas.
 - **BIOS também no cartão 2** (usuário, 2026-12-29, no lugar da decisão de 2026-11-22): o que falta em `bios/` do cartão 1
   pode vir do cartão 2, para um cartão levar a coleção inteira. O cartão 1 vale primeiro.
 - **Cópia da coleção pelo PC:** o `lume dev roms push`, que já copia jogos, capas e BIOS com conferência, aceita o cartão 2.

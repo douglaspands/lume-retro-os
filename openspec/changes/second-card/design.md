@@ -20,8 +20,8 @@ Motivação e escopo: `proposal.md`. O que o código tem hoje (lido em 2026-12-2
 **Goals:** uma biblioteca só, com cada arquivo no seu cartão; nenhum caminho em que uma cópia, um corte de energia ou a
 retirada do cartão perca o original; nada novo antes da primeira tela.
 
-**Non-Goals:** dar boot pelo slot 2; juntar dois saves num só; sincronizar cartões; temas ou configuração no
-cartão 2; pendrive no app; copiar BIOS pelo app.
+**Non-Goals:** dar boot pelo slot 2; juntar dois saves num só; sincronizar cartões; temas ou configuração
+do aparelho no cartão 2; pendrive no app; copiar BIOS pelo app.
 
 ## Decisions
 
@@ -41,10 +41,9 @@ canais (`docs/SERVICOS.md`, seção 19).
 - **Pastas:** cria só as que faltam (`roms/`, `saves/`, `states/`, `bios/`); as de sistema nascem quando algo é copiado.
 
 ### D3. Identidade do cartão 2
-Um arquivo oculto na raiz, `.lume-card`, guarda um identificador e um contador que sobe a cada montagem. É o único
-arquivo do Lume no cartão 2 além da biblioteca. As opções por jogo, o registro do core de cada state e o cache ficam no
-cartão 1, em `system/lume/cards/<id>/`. O cartão 2 continua sem `system/`, como decidido em 2026-11-22. Favorito,
-vezes jogadas e última vez vão no `gamelist.xml` do próprio cartão 2 e viajam com ele.
+Um arquivo oculto na raiz, `.lume-card`, guarda um identificador e um contador que sobe a cada montagem. Favorito,
+vezes jogadas e última vez vão no `gamelist.xml` do próprio cartão 2. O que é do jogo e não cabe nele fica em `system/` do
+cartão 2, nos mesmos caminhos do cartão 1 (D19). Assim o cartão 2 leva tudo consigo para o outro console.
 
 ### D4. Uma referência de jogo com o cartão
 Um tipo único (cartão, sistema, caminho) substitui o caminho relativo solto no índice, em Recentes, na volta ao
@@ -53,7 +52,7 @@ formato é congelado primeiro (tarefa 2.1), porque os demais nós dependem dele.
 
 ### D5. Saves e states no cartão do jogo
 O launcher passa `savefile_directory` e `savestate_directory` pelo `--lume-set`, e `LUME_SAVES` ao `ppsspp-run` e ao
-`saturn-run`. As configurações do PPSSPP continuam as do cartão 1. O `savesync` vigia as duas raízes. A cópia do save
+`saturn-run`. O PPSSPP e o Saturn guardam as configurações junto dos saves, então elas também vão para o cartão 2. O `savesync` vigia as duas raízes. A cópia do save
 antes de uma partida entre consoles usa a raiz do jogo.
 
 ### D6. Repetidos e sufixo
@@ -72,7 +71,8 @@ fica visível mesmo com o nome cortado. SD1 vem antes do SD2. As cópias numerad
 
 ### D8. O que acompanha um jogo
 Uma função única responde quais arquivos são de um jogo: a ROM e os arquivos que ela cita, a capa e a entrada do
-`gamelist.xml`, o save (com as extensões de cada core), os states e as fotos deles. O PSP entra pelo código do jogo.
+`gamelist.xml`, o save (com as extensões de cada core), os states e as fotos deles, e as opções e o mapeamento próprios
+do jogo (D19). O PSP entra pelo código do jogo.
 
 **Saturn no R36S:** o `backup.bin` é de todos os jogos. Se o destino não tem um, ele vai inteiro; se tem, o save não
 pode ser levado sem apagar o de outro jogo, e o app avisa **antes** de copiar. A 1.2 verifica se dá para extrair só os
@@ -147,7 +147,30 @@ um jogo que precisa de dois arquivos, um em cada cartão, não abre; o aviso diz
 ### D18. A coleção inteira no cartão 2 pelo PC
 O `lume dev roms push` ganha o destino cartão 2 (`/storage2`), com as regras de hoje: só acrescenta, confere cada arquivo
 lido de volta do cartão, junta o `gamelist.xml` e nunca mostra nomes de jogos. As capas já vão dentro de
-`roms/<sistema>/`. É o caminho recomendado para o cartão grande, porque o leitor USB do PC corrompe gravações pequenas.
+`roms/<sistema>/`. Ele passa a levar também `saves/`, `states/` e o `system/` da D19, quando a pasta de origem os tem, e
+nunca por cima de um que já exista. É o caminho recomendado para o cartão grande, porque o leitor USB do PC corrompe gravações pequenas.
+
+### D19. Configurações e mapeamentos dos jogos no cartão 2 (usuário, 2026-12-29)
+A divisão é entre o que é **do jogo**, que viaja com o cartão, e o que é **do aparelho**, que fica no cartão 1.
+
+| No cartão 2 | Só no cartão 1 |
+|---|---|
+| emulador, aspecto, shader e suavização de cada jogo (`system/lume/games/`) | idioma, tema, brilho, volume, relógio |
+| overclock e desempenho de cada jogo | opções de cada sistema (tecla Y na grade) |
+| opções dos cores e mapeamento dos botões (`system/retroarch/config/`, com `remaps/`) | `retroarch.cfg` e reconhecimento de controles externos |
+| configurações e controles do PPSSPP e do Saturn (dentro de `saves/`) | Wi-Fi, Bluetooth e senhas |
+| core de cada state (`system/lume/states/`), índice e miniaturas (`system/lume/cache/`) | logs |
+
+- **Abrir um jogo do cartão 2:** o launcher aponta as pastas de opções e de mapeamentos do RetroArch para o cartão 2, com
+  o `--lume-set`. O `lume-persist` continua cuidando só do cartão 1.
+- **Primeira vez de um core no cartão 2:** sem arquivo dele lá, começa com uma cópia do que vale no cartão 1. Depois, cada
+  cartão segue com o seu.
+- **Ordem das opções:** a do jogo (do cartão dele), a do sistema (do cartão 1), a do catálogo.
+- **Overclock e desempenho por jogo** ficam hoje no `power.conf`. A 2.9 decide como separar as linhas do cartão 2, sem
+  mudar as do cartão 1 e com os limites do console valendo sempre.
+- **Cartão do Lume no slot 2:** as opções e os mapeamentos que ele já tem valem para os jogos dele. O resto do `system/`
+  dele é ignorado e preservado.
+- **Recusado:** guardar isso no cartão 1 com o identificador do cartão 2, porque ao trocar de console tudo se perderia.
 
 ## Risks / Trade-offs
 
