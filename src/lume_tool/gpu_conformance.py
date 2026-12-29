@@ -14,6 +14,9 @@ an image, sent to the card only for the proof.
   plan: the suites, a fraction (1 = the whole suite; N = every Nth test of its fixed shuffle,
   the per-patch fraction) and the groups the patch touches (regexes, run whole, as tests with
   the `group-` prefix). It waits for the end and fetches the results (or `fetch` later).
+  `--driver` tries a libgallium that is not the installed one: it goes to a folder in RAM that
+  dEQP looks in first, nothing is mounted or replaced. `--env` sets a variable of the driver.
+  The run ends by itself below LOWEST_BATTERY or above HOTTEST.
 - `compare BASE RUN`: two runs of the same plan on the same console. A test that passed and now
   fails, a new crash or timeout (hang), a pass that became a skip, a test missing from the run,
   or a failing test without a baseline fail the gate (exit 1); fixed tests and flakes are
@@ -26,6 +29,7 @@ versions, the console's Mesa).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import re
@@ -41,6 +45,8 @@ DEVICE_DIR = "/storage/.lume-gpu/conformance"
 GROUP_PREFIX = "group-"
 DEFAULT_JOBS = 2       # the R36S has 1 GiB: a dEQP-VK process each per core is too much
 DEQP_LIB_DIR = "/run/lume-deqp/lib"  # tmpfs: the unversioned library links dEQP opens
+LOWEST_BATTERY = 35    # percent
+HOTTEST = 80           # degrees C
 DEFAULT_TIMEOUT = 60.0  # per test, seconds (deqp-runner's default, Mesa CI's)
 
 # the arguments of Mesa CI's GLES suites (deqp-panfrost-g52.toml, deqp-lima-mali450-deqp.toml)
@@ -116,6 +122,8 @@ BOARDS = {
 
 _LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _DIR_RE = re.compile(r"^/[A-Za-z0-9/_.-]+$")
+_ENV_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_.,:/-]*$")
+_DRIVER_RE = re.compile(r"^libgallium-[0-9.]+\.so$")
 
 
 class ConformanceError(ValueError):
@@ -263,7 +271,8 @@ def list_files(board: str) -> dict[str, list[str]]:
 
 
 def run_script(plan: Plan, label: str, base: str = DEVICE_DIR, jobs: int = DEFAULT_JOBS,
-               timeout: float = DEFAULT_TIMEOUT, lists: dict[str, list[str]] | None = None) -> str:
+               timeout: float = DEFAULT_TIMEOUT, lists: dict[str, list[str]] | None = None,
+               driver: str = "", env: tuple[str, ...] = ()) -> str:
     """The script the console runs, detached: deqp-runner over `runs/<label>.toml`, its
     output in `runs/<label>/out`, its log, and the exit code in `runs/<label>/exit` at the end.
 
@@ -274,6 +283,11 @@ def run_script(plan: Plan, label: str, base: str = DEVICE_DIR, jobs: int = DEFAU
     b = shlex.quote(check_dir(base))
     if jobs < 1:
         raise ConformanceError("jobs >= 1")
+    if driver and not _DRIVER_RE.match(driver):
+        raise ConformanceError(f"{driver!r}: a libgallium-<version>.so expected")
+    for e in env:
+        if not _ENV_RE.match(e):
+            raise ConformanceError(f"{e!r}: KEY=VALUE with plain characters expected")
     lists = list_files(plan.board) if lists is None else lists
     extra = "".join(f" --skips \"$B/lists/{f}\"" for f in lists.get("skips", ())
                     ) + "".join(f" --flakes \"$B/lists/{f}\"" for f in lists.get("flakes", ()))
@@ -294,14 +308,35 @@ def run_script(plan: Plan, label: str, base: str = DEVICE_DIR, jobs: int = DEFAU
         # image leaves out; links to the image's libraries in tmpfs (the card is exFAT)
         f"L={shlex.quote(DEQP_LIB_DIR)}",
         "mkdir -p \"$L\"",
+        # a driver of an earlier run must not be found by this one
+        f"for f in \"$L\"/libgallium-*.so; do [ \"$f\" = \"$L/{driver}\" ] || rm -f \"$f\"; done",
         "for n in libEGL.so.1 libGLESv2.so.2 libGLESv1_CM.so.1 libvulkan.so.1; do",
         "  [ -e \"/usr/lib/$n\" ] && ln -sf \"/usr/lib/$n\" \"$L/${n%.*}\"",
         "done",
         "export LD_LIBRARY_PATH=\"$L${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"",
+        *(f"export {e}" for e in env),
+        # which driver the programs of this run open
+        "D=$(ldd /usr/lib/libEGL.so.1 2>/dev/null | sed -n 's/.*=> \\(.*libgallium[^ ]*\\).*/\\1/p' | head -n 1)",
+        "sha256sum \"$D\" > \"$OUT/driver\" 2>&1",
+        *([f"[ \"$D\" = \"$L/{driver}\" ] || {{ echo 'the driver to try is not the one that opens' "
+           "> \"$OUT/runner.log\"; echo 3 > \"$OUT/exit\"; exit 3; }"] if driver else []),
         f"\"$B/root/usr/bin/deqp-runner\" suite --suite \"$B/runs/{label}.toml\" "
         f"--output \"$OUT/out\" --jobs {jobs} --timeout {timeout:g}{extra} "
-        "> \"$OUT/runner.log\" 2>&1",
+        "> \"$OUT/runner.log\" 2>&1 &",
+        "P=$!",
+        "while kill -0 $P 2>/dev/null; do",
+        "  sleep 10",
+        "  C=$(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -n 1)",
+        "  T=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)",
+        f"  if [ \"${{C:-100}}\" -lt {LOWEST_BATTERY} ] || [ \"${{T:-0}}\" -gt {HOTTEST * 1000} ]; then",
+        "    echo \"stopped: battery ${C:-?}%, ${T:-?} mC\" > \"$OUT/stopped\"",
+        "    kill $P",
+        "    break",
+        "  fi",
+        "done",
+        "wait $P",
         "echo $? > \"$OUT/exit.tmp\"",
+        *([f"rm -f \"$L/{driver}\""] if driver else []),
         "mv -f \"$OUT/exit.tmp\" \"$OUT/exit\"",
         "",
     ])
@@ -525,6 +560,8 @@ class RunRecord:
     packages: dict[str, str] = field(default_factory=dict)
     mesa: str = ""
     started: str = ""
+    driver: str = ""        # sha256 of the driver tried, when it is not the installed one
+    env: list[str] = field(default_factory=list)
 
 
 def load_run(path: Path) -> tuple[dict[str, str], RunRecord | None]:
@@ -631,7 +668,8 @@ _MESA_ON_CONSOLE = ("awk '/^P:/{p=substr($0,3)} /^V:/{if(p==\"mesa\")print subst
 
 def start(plan: Plan, label: str, remote, base: str = DEVICE_DIR, jobs: int = DEFAULT_JOBS,
           timeout: float = DEFAULT_TIMEOUT, results: Path | None = None,
-          force: bool = False, find=None) -> RunRecord:
+          force: bool = False, find=None, driver: Path | None = None,
+          env: tuple[str, ...] = ()) -> RunRecord:
     """Writes the suite and the script on the card and starts them detached; the record."""
     plan.check()
     base = check_dir(base)
@@ -651,7 +689,16 @@ def start(plan: Plan, label: str, remote, base: str = DEVICE_DIR, jobs: int = DE
         f"cat {q(base + '/root/VERSIONS')} 2>/dev/null || true").splitlines() if " " in ln)
     record = RunRecord(plan=plan.as_dict(), label=label, packages=versions,
                        mesa=remote.run(_MESA_ON_CONSOLE).strip(),
-                       started=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                       started=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                       driver=hashlib.sha256(driver.read_bytes()).hexdigest() if driver else "",
+                       env=list(env))
+    script = run_script(plan, label, base, jobs, timeout, driver=driver.name if driver else "",
+                        env=env)
+    if driver:
+        to = f"{DEQP_LIB_DIR}/{driver.name}"
+        remote.run(f"mkdir -p {DEQP_LIB_DIR} && cat > {to}", stdin=driver)
+        if record.driver not in remote.run(f"sha256sum {to}"):
+            raise ConformanceError("the driver did not arrive whole")
     thinned = {}
     if plan.fraction > 1:
         # the thinned caselists come from the packages on the PC (out/repo), the same build as
@@ -669,7 +716,7 @@ def start(plan: Plan, label: str, remote, base: str = DEVICE_DIR, jobs: int = DE
             thinned[s] = f"{base}/runs/{label}.{s}.txt"
             _send_text(remote, thinned[s], thinned_caselist(suite, plan.fraction, pkg.members))
     _send_text(remote, f"{base}/runs/{label}.toml", suite_toml(plan, f"{base}/root", thinned))
-    _send_text(remote, f"{base}/runs/{label}.sh", run_script(plan, label, base, jobs, timeout))
+    _send_text(remote, f"{base}/runs/{label}.sh", script)
     dest.mkdir(parents=True, exist_ok=True)
     for old in ("results.csv", "failures.csv", "runner.log"):
         (dest / old).unlink(missing_ok=True)
@@ -746,6 +793,10 @@ def add_parser(gs: argparse._SubParsersAction) -> None:
                    help="a group the patch touches, run whole (repeatable)")
     r.add_argument("--jobs", type=int, default=DEFAULT_JOBS)
     r.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="per test, seconds")
+    r.add_argument("--driver", type=Path, metavar="LIBGALLIUM",
+                   help="a driver to try from a folder in RAM (default: the installed one)")
+    r.add_argument("--env", action="append", default=[], metavar="KEY=VALUE",
+                   help="a variable for the driver, e.g. mesa_glthread=true (repeatable)")
     r.add_argument("--no-wait", action="store_true", help="start it and return (`fetch` later)")
     r.add_argument("--force", action="store_true", help="replace the results of the label")
     f = cs.add_parser("fetch", help="fetch the results of a finished run")
@@ -790,7 +841,7 @@ def main_conformance(args: argparse.Namespace, sleep=time.sleep, poll: float = 3
         if cmd == "run":
             plan = _plan_from_args(args)
             start(plan, args.label, remote, args.dir, args.jobs, args.timeout,
-                  force=args.force)
+                  force=args.force, driver=args.driver, env=tuple(args.env))
             print(f"started: {args.label} ({', '.join(plan.suites)}, fraction {plan.fraction}"
                   f"{', groups ' + ' '.join(plan.includes) if plan.includes else ''})")
             if args.no_wait:
