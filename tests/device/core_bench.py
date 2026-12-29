@@ -7,6 +7,11 @@ in every build, at a fixed CPU clock (emulator-code-tuning D6).
         --tool framelog-armv7 --superfx 1 [--state X.state --first N] [--script play.txt] \\
         [--frames 1800] [--profile DIR] [--system snes]
 
+With --compare it proves instead that the builds are the same emulator: every build starts from one
+state (--state, or one the first build makes) with the same buttons (--script or --seed), and the
+picture, the sound and the save state of every frame must be the ones of the first build. Only the
+result leaves the console.
+
 The tool is tools/core-ab-harness/framelog.c built for the console. Everything goes to a folder in
 RAM and is removed at the end. The game is one of the card (--position N of the folder of --system
 in name order, or --superfx N, the N-th SNES one whose header names the Super FX chip); it is
@@ -58,6 +63,15 @@ def find_command(position: int, superfx: int, system: str = "snes") -> str:
             f"[ $n = {want} ] && echo found $n || {{ echo only $n; exit 1; }}")
 
 
+def compare_command(first: str, other: str) -> str:
+    """Says whether two logs of framelog are the same, or the first frame that is not; and in how
+    many ways the picture was drawn, so a still screen does not pass for a proof."""
+    a, b = f"{RAM}/{first}.log", f"{RAM}/{other}.log"
+    return (f"n=$(wc -l < {a}); if [ $n -gt 0 ] && cmp -s {a} {b}; then echo same; else echo DIFFERENT "
+            f"from line $(LC_ALL=C cmp {a} {b} 2>&1 | sed 's/.*line //'); fi; "
+            f"echo $n frames, $(cut -d' ' -f2 {a} | sort -u | wc -l) pictures")
+
+
 class Bench:
     def __init__(self, console: str):
         self.host = push.cable_host(console)
@@ -84,6 +98,25 @@ class Bench:
         return int(left != old)
 
 
+def compare(b: Bench, args: argparse.Namespace, names: list[str], opts: str) -> int:
+    game, wrong = game_file(args.system), 0
+    if not args.state:
+        # some cores start with random memory: one start for all
+        b.sh(f"{RAM}/framelog {RAM}/{names[0]}.so {game} 1 -T -w {RAM}/in.state >/dev/null 2>&1")
+        opts += f" -l {RAM}/in.state"
+    opts = opts.replace(" -T", "")
+    for name in names:
+        out = b.sh(f"{RAM}/framelog {RAM}/{name}.so {game} {args.frames}{opts} -k 1 -h {RAM}/{name}.log 2>&1")
+        if not RESULT.search(out):
+            print(f"{name}: {out.strip()}")
+            return 1
+    for name in names[1:]:
+        out = b.sh(compare_command(names[0], name)).split("\n")
+        print(f"{name} against {names[0]}:", ", ".join(line for line in out if line), flush=True)
+        wrong |= out[0] != "same"
+    return wrong
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--console", required=True, choices=("ga36", "r36s"))
@@ -100,6 +133,9 @@ def main() -> int:
     ap.add_argument("--frames", type=int, default=1800)
     ap.add_argument("--profile", type=Path, help="folder for the profile of each run")
     ap.add_argument("--hash", action="store_true", help="hash the frames too (the time is higher)")
+    ap.add_argument("--compare", action="store_true",
+                    help="no times: picture, sound and state of every frame against the first build")
+    ap.add_argument("--seed", type=int, default=0, help="random buttons, the same in every run")
     ap.add_argument("--restore", help="only put these clock limits back: MIN,MAX,GOVERNOR (kHz)")
     args = ap.parse_args()
     if args.restore:
@@ -132,10 +168,14 @@ def main() -> int:
         if args.script:
             b.put(args.script, "play.txt")
             opts += f" -I {RAM}/play.txt"
+        if args.seed:
+            opts += f" -R {args.seed}"
         print(b.sh(find_command(args.position, args.superfx, args.system)).strip())
         if args.clock:
             b.sh(f"echo {args.clock} > {POLICY}/scaling_max_freq; echo {args.clock} > {POLICY}/scaling_min_freq; "
                  f"echo {args.clock} > {POLICY}/scaling_max_freq")
+        if args.compare:
+            return compare(b, args, names, opts)
         for i, name in enumerate(order):
             prof = f" -p {RAM}/prof.txt" if args.profile else ""
             out = b.sh(f"{RAM}/framelog {RAM}/{name}.so {game_file(args.system)} {args.frames}{opts}{prof} 2>&1; "
