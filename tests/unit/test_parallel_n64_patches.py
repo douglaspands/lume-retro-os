@@ -141,3 +141,14 @@ def test_a_texture_load_swaps_the_words_of_every_other_line(tmp_path):
     (tmp_path / "t.c").write_text(LOADS % (words, runs))
     subprocess.run(["cc", "-Wall", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
     assert subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout == "0\n"
+
+
+def test_the_crc_reads_its_words_without_the_fortified_memcpy():
+    """Patch 0021: only the 8 byte reads of the CRC go round the C library's checks; nothing turns them off elsewhere."""
+    added = _added("0021-*.patch")
+    assert added.count("__builtin_memcpy(") == 1
+    assert "__builtin_memcpy(&v, p, sizeof(v));" in added
+    assert added.count("__crc32d(") == 4
+    assert len(re.findall(r"__crc32d\(\w+, crc32_arm_load\(", added)) == 4
+    for patch in PATCHES.glob("*.patch"):
+        assert not re.search(r"^\+.*_FORTIFY_SOURCE", patch.read_text(), re.M), patch.name
