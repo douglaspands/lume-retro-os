@@ -1257,6 +1257,11 @@ impl<S: SystemAdapter> App<S> {
                 }
                 was
             }
+            // the button did work: the sleep comes when the job on card 2 ends (second-card D12)
+            Notice::Wait(_) => {
+                self.toast = Some((self.tr("s2_sleepWait"), now + WARN_TOAST));
+                true
+            }
             Notice::PowerTap | Notice::PowerHold => false,
         }
     }

@@ -260,6 +260,7 @@ pacote, sem quebra de linha):
 | `suspend <seq>` | daemon → clientes | pausar o jogo (`lume-run`, pelo caminho de pausa da `lume-hud-actions`) ou parar de desenhar (`lume-ui`) e então responder |
 | `suspend_ok <seq>` | cliente → daemon | pronto para suspender, com o mesmo `<seq>` |
 | `resume <seq>` | daemon → clientes | o console voltou: continuar (o jogo continua sozinho; o `lume-ui` redesenha). Sem resposta |
+| `wait <n>` | daemon → clientes | o pedido de dormir espera um trabalho no cartão 2 (`second-card` D12): avisar na tela que o console dorme quando ele terminar. Nada para, e não há resposta; o número só distingue um pedido do outro |
 
 `<seq>` é um inteiro decimal positivo, crescente a cada suspensão desde que o `lume-sleep`
 subiu; os lados só comparam igualdade. Uma mensagem com `<seq>` ausente, zero ou com outro
@@ -286,7 +287,7 @@ sem ela não há serviço, e o toque só deixa uma linha no log do `lume-input`)
 |---|---|---|
 | `suspend` | `lume-input` (toque), `lume-ui` (launcher sem uso) | vazio: o pedido. Criado com `O_EXCL`: se já existe, o pedido está pendente e nada novo é feito |
 | `poweroff` | `lume-input` (segurado 2 s) | vazio: o pedido |
-| `phase` | `lume-sleep` (root, por `rename`) | `suspend <seq>` ou `resume <seq>`: o aviso ao `lume-input`, que observa a pasta |
+| `phase` | `lume-sleep` (root, por `rename`) | `suspend <seq>`, `resume <seq>` ou `wait <n>`: o aviso ao `lume-input`, que observa a pasta |
 | `clients` | `lume-input` (root, por `rename`) | `suspend <seq> ok <n>/<n>` ou `suspend <seq> timeout <a>/<n>` |
 | `state` | `lume-sleep` (root, por `rename`) | o `state` do contrato dos canais (`lume-integration` 3.2, [`SERVICOS.md`](SERVICOS.md) seção 2): `version 1`, `phase awake\|suspending\|suspended\|resuming\|poweroff`, `seq <seq>` durante uma sequência, `mode <modo>` em `suspended` e `pid` do serviço. Lido pelo `usb-gadget` e pelo PC |
 

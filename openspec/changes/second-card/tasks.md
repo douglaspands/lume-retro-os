@@ -28,9 +28,10 @@ Outras changes ativas no branch, que dividem esses recursos: `saturn-emulator`, 
 | 2.11 | 2.2 | — | AG | opus | 3 | 1ª |
 | 2.13 | 2.4 | — | PR | — | 3 | 1ª |
 | 2.14 | 2.2 | — | PR | — | 3 | 1ª |
+| 2.15 | 2.5 | — | PR | — | 3 | 1ª |
 | 3.1 | 1.1, 2.2, 2.3 | — | AG | opus | 3 | 1ª |
 | 3.2 | 1.1, 2.2, 3.1 | — | AG | sonnet | 4 | 1ª |
-| 6.6 | 2.2 a 2.5, 2.9, 2.11, 2.13, 2.14, 3.1, 3.2 | — | AG | opus | 5 | 1ª |
+| 6.6 | 2.2 a 2.5, 2.9, 2.11, 2.13, 2.14, 2.15, 3.1, 3.2 | — | AG | opus | 5 | 1ª |
 | 6.7 | 6.6 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR (coordenadora) | — | 6 | 1ª |
 | 6.8 | 6.7 | R36S | PR | — | 7 | 1ª |
 | 6.2 | 6.8 | GA36, R36S, USUARIO | PR | — | 8 | 1ª |
@@ -64,7 +65,7 @@ quando um deles terminar.
          |        +-> 3.1 -> 3.2 ---------+-> 6.6 (revisao) -> 6.7 (build) -> 6.8 (falso) -> 6.2 (usuario)
          +-> 2.3 ---> 3.1                 |
          +-> 2.4 ---> 2.9, 2.13 ----------+
-1ª: 2.2 -> 2.14 -> 6.6
+1ª: 2.2 -> 2.14 -> 6.6 ; 2.5 -> 2.15 -> 6.6
 2ª: 1.2 -> 4.1 -> 4.2 -> 4.3 --+
     1.3 -> 3.3, 4.3            +-> 6.9 -> 6.1 -> 6.10 -> 6.3, 6.4 -> 6.5
     2.6, 2.7, 2.8, 2.10, 5.1 --+
@@ -109,6 +110,7 @@ Janelas de aparelho:
 - [ ] 2.12 Ports do PortMaster a partir do cartão 2 (D19): `control.txt`, `port-run`, `pm_launch.txt`, `port-home` e `lume-glibc` pela raiz do jogo. Verificação: o mesmo port nos dois cartões abre cada um da sua pasta, e o outro cartão fica igual byte a byte.
 - [x] 2.13 Dois testes do `lume-run` que falharam com o PC carregado (2026-12-29) e passaram ao repetir: `silent_retroarch_is_stopped_and_force_closed` e `key_and_signal_actions_and_undeclared_ones`. Achar se a corrida é do teste ou do programa, porque é ele que encerra o jogo quando o cartão sai. Verificação: a causa escrita aqui; a correção no programa, se for dele, ou o teste esperando pelo fato e não por um tempo fixo; os dois passam 50 vezes seguidas com o PC carregado. **Causa:** os testes, não o programa. O `SIGSTOP` sai antes do menu, mas o kernel só mostra o processo parado depois que ele roda; e o outro teste encerrava o jogo antes de o `lume-run` ler a última mensagem. Agora esperam pelo fato: 50 rodadas seguidas, carga de 22 a 25.
 - [x] 2.14 Cópia dos saves e states do cartão 2 no cartão 1 antes de um reparo que tem erro a corrigir (pedido da coordenadora, 2026-12-29): em `recovery/`, inteira ou nada, só com espaço, comparada pelo conteúdo antes de qualquer gravação, e apagada só se nada mudou. O cartão 1 não muda: igualar os dois mexe no initramfs e fica como pendência, com o usuário. Verificação: `test_slot2.sh` com save corrompido do mesmo tamanho, arquivo sumido, sem espaço, leitura que falha ou trava, comparação que não termina e cartão sem reparo; a pasta de outra execução nunca apagada. Um cartão que não tem reparo, posto de novo com o mesmo conteúdo, fica só com a primeira cópia (coordenadora, 2026-12-29); com conteúdo diferente, ou sem identidade, fica mais uma.
+- [x] 2.15 O botão de dormir com um trabalho no cartão 2 (coordenadora, 2026-12-29): o pedido fica guardado e a tela diz por quê, no launcher e no jogo; o desligamento não espera; o cartão que dormiu sem proteção conta como trocado; um cartão lento ao acordar tem 10 s antes de o jogo terminar. Verificação: `test_sleep.sh`, `test_slot2.sh`, `test_lume_input.py` e os testes do `lume-run` e do `lume-ui` nos três idiomas. O desligamento automático por bateria está desligado na imagem (P-127): o provado é que nada do cartão 2 o segura.
 
 ## 3. Cartão 2 no launcher
 

@@ -1611,6 +1611,9 @@ def test_the_sleep_folder_may_appear_after_the_daemon(daemon_exe, tmp_path):
         assert c.recv(32) == b"resume 1"
         # the same phase seen twice is acted on once; a broken one is only logged
         d.phase("resume 1")
+        # a sleep that waits for card 2: told, and the input goes on
+        d.phase("wait 77")
+        assert c.recv(32) == b"wait 77"
         d.phase("suspend 0")
         d.phase("hibernate 2")
         assert _recv_all(c) == []

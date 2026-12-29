@@ -31,7 +31,7 @@
 #
 # Environment for the tests: that of slot2.sh, CARD_LIBDIR, CARD_PID, CARD2_BIN, CARD2_MOUNT,
 # CARD2_UMOUNT, INDEX_CARD2, INDEX_CARD2_PID, FSCK_EXFAT, BLOCKDEV, SYNC, FSYNC, CARDID, SETTLE, T_SYNC,
-# T_UMOUNT, T_FLUSH, T_GAME, T_SLEEP, T_COPY, T_COMPARE, DF, CP, LOGS_RAM.
+# T_UMOUNT, T_FLUSH, T_GAME, T_SLEEP, T_WAKE, T_COPY, T_COMPARE, DF, CP, LOGS_RAM.
 LIBDIR=${CARD_LIBDIR:-/usr/libexec/lume}
 . "$LIBDIR/lib.sh"
 . "$LIBDIR/logs.sh"
@@ -59,6 +59,7 @@ ROOM=262144                # KiB that stay free on card 1 after that copy
 DF=${DF:-df}
 CP=${CP:-cp}
 T_SLEEP=${T_SLEEP:-10}      # each step around a suspension; the first that hangs ends them
+T_WAKE=${T_WAKE:-10}        # for a card in use to answer after it
 T_GAME=${T_GAME:-5}         # for the game of a card that left to end
 # As card 1 (initramfs), so ports and LOVE run and the user game owns the files. Both file systems
 # of the kernel take errors=remount-ro. FAT names are UTF-8 here too (its default is iso8859-1).
@@ -840,12 +841,14 @@ do_sleep() {
 	! s2_late
 }
 
-# same_card <key> <fingerprint>: what is different in WHAT. The screen waits for it: 3 s of tries
+# same_card <key> <fingerprint>: what is different in WHAT. Another card, or none, is known at once. One
+# that does not answer is tried for T_WAKE, with the game still stopped: a slow card just powered on is no
+# reason to end it
 same_card() {
-	local n=0 end
+	local end
 	uptime_cs
-	end=$((LUME_UP + 300))
-	while [ $n -lt 5 ] || s2_late; do
+	end=$((LUME_UP + T_WAKE * 100))
+	while :; do
 		uptime_cs
 		[ "$LUME_UP" -lt "$end" ] || break
 		s2_present || { WHAT="it left while the console slept"; return 1; }
@@ -858,7 +861,6 @@ same_card() {
 			return 1
 		fi
 		sleep 0.2
-		n=$((n + 1))
 	done
 	WHAT="it cannot be read after the sleep"
 	return 1
@@ -915,6 +917,18 @@ do_wake() {  # <slept|awake>: awake when the kernel refused, and nothing is comp
 			s2_wake
 		fi
 	) > /dev/null 2>&1 < /dev/null &
+}
+
+# not_protected: the console slept with a job on card 2, or with one that came in too late (lume-sleep left
+# the mark). Nothing was compared, so what is mounted counts as another card's
+not_protected() {
+	[ -e "$S2_WORK/unprotected" ] || return 0
+	rm -f "$S2_WORK/unprotected"
+	: > "$S2_WORK/stale"
+	s2_mounted || return 0
+	PART=$S2_DEVDIR/${M_DEV##*/} REREAD=
+	[ "$M_FS" != exfat ] || s2_late || s2_limited $T_SLEEP $CARDID --shutdown "$S2_MNT"
+	lost gone "the console slept without protecting it: it counts as another card"
 }
 
 # safe_after_sleep: a card that was released before the sleep stays released. The kernel makes a new
@@ -1007,6 +1021,7 @@ look)
 	flock -x 9
 	exec 8>&-
 	echo look > "$S2_WORK/job"
+	not_protected
 	do_look
 	;;
 stop)
@@ -1015,10 +1030,12 @@ stop)
 	;;
 build-card2)
 	take 10 || busy card2
+	not_protected
 	if s2_late; then result card2 "fail busy"; else do_build; fi
 	;;
 *)
 	take 10 || busy "$JOB"
+	not_protected
 	result "$JOB" running
 	if s2_late; then
 		result "$JOB" "fail busy"

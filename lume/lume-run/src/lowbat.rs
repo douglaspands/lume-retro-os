@@ -75,6 +75,18 @@ impl LowBattery {
     }
 }
 
+/// The notice of a sleep that waits for a job on card 2 (second-card D12): the button did work.
+pub fn sleep_waits(lang: &str) -> crate::slots::Notice {
+    use lume_core::gametext::{text, Text};
+    crate::slots::Notice {
+        kind: crate::slots::Kind::Ok,
+        ms: NOTICE_MS,
+        title: text(lang, Text::Card2Busy, ""),
+        sub: text(lang, Text::SleepsAfter, ""),
+        pic: None,
+    }
+}
+
 /// The notice for `pct` in `lang`.
 pub fn notice(lang: &str, pct: u32) -> crate::slots::Notice {
     use lume_core::gametext::{text, Text};
@@ -149,5 +161,8 @@ mod tests {
         assert_eq!(notice("pt", 10).line(), "note fail 6000 Bateria fraca 10%|Ligue o carregador|");
         assert_eq!(notice("en", 8).line(), "note fail 6000 Low battery 8%|Connect the charger|");
         assert_eq!(notice("es", 9).title, "Batería baja 9%");
+        assert_eq!(sleep_waits("pt").line(), "note ok 6000 Cartão 2 em uso|O console dorme quando terminar|");
+        assert_eq!(sleep_waits("en").line(), "note ok 6000 Card 2 in use|The console sleeps when it ends|");
+        assert_eq!(sleep_waits("es").line(), "note ok 6000 Tarjeta 2 en uso|La consola se duerme al terminar|");
     }
 }

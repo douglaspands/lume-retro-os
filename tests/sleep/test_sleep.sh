@@ -746,9 +746,16 @@ JOB=$!
 sleep 0.2
 t0=$(date +%s)
 card2_request
-check "a job on card 2: the request is dropped in a bounded time, the console stays on" \
-	'grep -q "suspend request dropped: a job on card 2 is running" "$W/kmsg" && [ ! -s "$T" ] && [ -z "$(c2_calls)" ] && [ $(($(date +%s) - t0)) -le 3 ] && [ "$(cat "$W/run/sleep.status")" = awake ]'
+check "a job on card 2: the request is kept, in a bounded time, the console stays on" \
+	'grep -q "suspend request kept: a job on card 2 is running" "$W/kmsg" && [ "$(cut -d" " -f1,2 "$T")" = "phase wait" ] && [ -z "$(c2_calls)" ] && [ $(($(date +%s) - t0)) -le 3 ] && [ "$(cat "$W/run/sleep.status")" = awake ]'
+check "a job on card 2: the clients are told, with a number" 'grep -qE "^wait [1-9][0-9]*$" "$DIR/phase"'
+WAITER=$(cat "$W/run/sleep.card2-wait")
+card2_request
+check "a second press: told again, still one that waits" '[ "$(grep -c "^phase wait" "$T")" = 2 ] && [ "$(cat "$W/run/sleep.card2-wait")" = "$WAITER" ]'
 SL_CARD2_JOB=0 card2_request
+check "asleep without protection: slot2 is told to take it for another card" '[ -e "$C2/unprotected" ]'
+sleep 1.5
+check "the request served: who waited does not ask again after the wake" '! kill -0 "$WAITER" 2>/dev/null && [ ! -e "$DIR/suspend" ] && [ ! -e "$W/run/sleep.card2-wait" ]'
 check "a job that never ends: asleep all the same, said, no sync that would hang" \
 	'has_event "FAIL card2: a job on it does not end; not protected during the sleep" && has_event "OK suspend freeze" && [ -z "$(c2_calls)" ] && ! grep -qx "run $W/bin/sync" "$T" && [ "$(cat "$SYS/power/sync_on_suspend")" = 1 ]'
 kill "$JOB"; wait "$JOB" 2>/dev/null
@@ -759,6 +766,34 @@ sleep 0.2
 TRIES=30 card2_request
 wait "$JOB"
 check "a job that ends in time: waited for, then the sleep" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake slept|" ] && has_event "OK suspend freeze"'
+
+# the job ends: the request comes back by itself
+card2_fresh ready
+( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 2 ) &
+JOB=$!
+sleep 0.2
+card2_request
+check "a job that goes on: nothing asked yet" '[ ! -e "$DIR/suspend" ] && [ "$(cat "$W/run/sleep.status")" = awake ]'
+wait "$JOB"
+n=0
+while [ $n -lt 40 ] && [ ! -e "$DIR/suspend" ]; do sleep 0.1; n=$((n + 1)); done
+check "the job ends: the suspension is asked for again" '[ -e "$DIR/suspend" ]'
+card2_request
+check "and the console sleeps, with card 2 protected" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake slept|" ] && has_event "OK suspend freeze" && [ ! -e "$C2/unprotected" ]'
+
+# the power goes first: a job on card 2 holds back no power off
+card2_fresh ready
+( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 60 ) &
+JOB=$!
+sleep 0.2
+card2_request
+rm -f "$W/run/frontend.pid"
+t0=$(date +%s)
+request poweroff
+check "a power off with a job on card 2 and a sleep that waits: at once" 'grep -qx poweroff "$CALLS" && [ $(($(date +%s) - t0)) -le 2 ]'
+kill "$JOB"; wait "$JOB" 2>/dev/null
+sleep 1.5
+rm -f "$DIR/suspend"
 
 # a service that died in the middle
 card2_fresh ready
