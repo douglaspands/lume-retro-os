@@ -16,16 +16,16 @@ new one, and the game slept for some 170 lines. Its transfers then ran with a si
   for that line came some frames before and some frames after that cycle, and the line blinked. It takes
   them 512 cycles into the line now, where the current Snes9x draws it (SNES_RENDER_START_HC). There is no
   new event: the line is due from its start, and is taken by the first write to the picture after that
-  cycle, or at the start of the horizontal blank.
+  cycle, by a read of the sprite flags ($213E), or at the start of the horizontal blank.
 
-Measured on the PC against the core without this patch, 35 games of 7200 frames each (six with the
+Measured on the PC against the core without this patch, 33 games of 7200 frames each (six with the
 Super FX, nine that change the picture line by line, two with the European region, the other chips):
-18 are equal in every figure (rows that blink for one frame, number of pictures, sound level, spectrum
-and silence). In the other 17 the time of the game moves a little; the sound level stays within 5% and the spectrum
+17 are equal in every figure (rows that blink for one frame, number of pictures, sound level, spectrum
+and silence). In the other 16 the time of the game moves a little; the sound level stays within 5% and the spectrum
 within 1 dB;
-the rows that blink go down or stay in 16 (1426 to 1179, 6745 to 6352, 830 to 678, 3148 to 3043) and in
+the rows that blink go down or stay in 15 (1426 to 1179, 6745 to 6352, 830 to 678, 3148 to 3043) and in
 one go from 271 to 277, where the current Snes9x has 335.
-The game of the DSP-4 is not one of the 35: see patch 0014.
+The game of the DSP-4 is not one of the 33: see patch 0014.
 With the first change alone a game with the SA-1 had one line that blinked in 699 frames; with both, none.
 The layout of the save state does not change: no line is due between two frames.
 
@@ -124,7 +124,7 @@ the rows that change for one frame only in games that split the picture. Drop th
  void RenderLine(uint8_t C)
 --- a/source/ppu.c
 +++ b/source/ppu.c
-@@ -36,17 +36,23 @@
+@@ -36,17 +36,24 @@
  
  void S9xUpdateJustifiers();
  
@@ -135,8 +135,10 @@ the rows that change for one frame only in games that split the picture. Drop th
  {
     if (PPU.HTimerEnabled)
     {
-       PPU.HTimerPosition = PPU.IRQHBeamPos * Settings.H_Max / SNES_HCOUNTER_MAX;
-+      PPU.HTimerPosition += LUME_IRQ_RISE;
+-      PPU.HTimerPosition = PPU.IRQHBeamPos * Settings.H_Max / SNES_HCOUNTER_MAX;
++      int32_t dot = PPU.IRQHBeamPos * Settings.H_Max / SNES_HCOUNTER_MAX;
++
++      PPU.HTimerPosition = dot + LUME_IRQ_RISE;
 +      if (PPU.HTimerPosition > Settings.H_Max)
 +         PPU.HTimerPosition = Settings.H_Max;
        if (PPU.HTimerPosition == Settings.H_Max || PPU.HTimerPosition == Settings.HBlankStart)
@@ -145,11 +147,11 @@ the rows that change for one frame only in games that split the picture. Drop th
        if (!PPU.VTimerEnabled || CPU.V_Counter == PPU.IRQVBeamPos)
        {
 -         if (PPU.HTimerPosition < CPU.Cycles)
-+         if (PPU.HTimerPosition - LUME_IRQ_RISE < CPU.Cycles)
++         if (dot < CPU.Cycles)
           {
              /* Missed the IRQ on this line already */
              if (CPU.WhichEvent == HBLANK_END_EVENT || CPU.WhichEvent == HTIMER_AFTER_EVENT)
-@@ -150,6 +156,7 @@
+@@ -150,6 +157,7 @@
  {
     if (Address <= 0x2183)
     {
@@ -157,6 +159,14 @@ the rows that change for one frame only in games that split the picture. Drop th
        switch (Address)
        {
        case 0x2100: /* Brightness and screen blank bit */
+@@ -819,6 +827,7 @@
+          PPU.VBeamFlip ^= 1;
+          return (PPU.OpenBus2 = byte);
+       case 0x213E: /* PPU time and range over flags */
++         LUME_TAKE_LINE(); /* the flags of its sprites */
+          FLUSH_REDRAW();
+          byte = (PPU.OpenBus1 & 0x10) | PPU.RangeTimeOver | Model->_5C77;
+          return (PPU.OpenBus1 = byte);
 --- a/source/ppu.h
 +++ b/source/ppu.h
 @@ -247,6 +247,16 @@

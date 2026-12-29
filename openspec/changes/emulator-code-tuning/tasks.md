@@ -164,7 +164,7 @@ O usuário quer boa velocidade nos jogos de arcade que só rodam no `fbneo`. Os 
 O jogo que usa a DSP-4 abria com a imagem quebrada. O maior motivo não era o chip: o core atendia a interrupção tarde, e isso vale para todo jogo. Decisão e medidas na D11 do `design.md`.
 
 - [x] 9.1 Patch 0013: a interrupção no fim da instrução, e os registros de uma linha lidos no ciclo 512 dela. Verificação: regressão no PC contra o core da imagem, com toda diferença explicada.
-  - 35 jogos de 7200 quadros (seis com Super FX, nove que mudam a imagem linha a linha, dois europeus, SA-1, DSP-1, DSP-2 e os outros chips): 18 iguais em todas as medidas. Nos outros 17, as linhas que piscam por um quadro caem ou ficam em 16 e sobem em um (271 para 277; o Snes9x atual tem 335).
+  - 33 jogos de 7200 quadros (seis com Super FX, nove que mudam a imagem linha a linha, dois europeus, SA-1, DSP-1, DSP-2 e os outros chips): 17 iguais em todas as medidas. Nos outros 16, as linhas que piscam por um quadro caem ou ficam em 15 e sobem em um, no jogo relatado do grupo 6 (271 para 277; o Snes9x atual tem 335). São de 1 a 20 pontos por linha nos objetos 3D; a faixa preta dele segue firme, com 0.
   - Só com a interrupção certa, uma linha de um jogo com SA-1 piscava em 699 quadros. Com a leitura no ciclo 512, em nenhum.
 - [x] 9.2 Patch 0014: a DSP-4 do Snes9x atual, com o crédito dos autores. Verificação: a corrida de demonstração igual à do Snes9x atual no PC, e states que abrem.
   - Pista, cores, carros e números certos. State antigo do jogo abre, e o chip recomeça do reset: dentro de uma corrida a imagem fica parada até a próxima.

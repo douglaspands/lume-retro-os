@@ -425,13 +425,15 @@ def test_snes9x2005_interrupt_patch_text():
     assert "   CPU.IRQCycleCount = CheckFlag(IRQ) || CPU.Cycles < CPU.NextEvent ? 1 : 0;" in added
     # the line goes up 14 cycles after the dot; a timer set too late is still a missed one
     assert "#define LUME_IRQ_RISE 14" in added
-    assert "         if (PPU.HTimerPosition - LUME_IRQ_RISE < CPU.Cycles)" in added
+    assert "         if (dot < CPU.Cycles)" in added
     # the registers of a line are taken where the current Snes9x draws it, with no event of its own
     assert "#define LUME_LINE_TAKEN 512" in added
     assert added.count("         lume_line_due = true;") == 2
     assert len([ln for ln in removed if ln == "         RenderLine(CPU.V_Counter - FIRST_VISIBLE_LINE);"]) == 2
     assert added.count("      if (lume_line_due)") == 2
     assert len([ln for ln in added if ln.strip() == "LUME_TAKE_LINE();"]) == 2
+    # the flags of the sprites of a line are there when the game reads them
+    assert "         LUME_TAKE_LINE(); /* the flags of its sprites */" in added
     # general, for every game
     assert not [ln for ln in added if "match_na" in ln or "match_id" in ln or "ROMName" in ln]
     head = text.split("\n---\n")[0]
