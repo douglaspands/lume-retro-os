@@ -53,7 +53,7 @@ static uint8_t *low_ram, *high_ram;
 static uint16_t picture[1024 * 1024];
 static unsigned width, height;
 static uint32_t picture_hash, sound_hash;
-static unsigned long pictures, samples;
+static unsigned long pictures, samples, fields;
 static double frame_rate, frame_samples; /* as the core announces them */
 static FILE *wav, *logfile;
 static bool quiet;
@@ -324,6 +324,7 @@ static void run_frame(void)
 	sound_hash = 2166136261u;
 	core.run();
 	frame++;
+	fields++;
 	if (logfile)
 		fprintf(logfile, "%u %ux%u picture=%08x sound=%08x ram=%08x\n", frame, width,
 			height, picture_hash, sound_hash, ram_hash());
@@ -546,8 +547,8 @@ int main(int argc, char **argv)
 	       pictures, samples);
 	/* a frontend plays the game too slow or too fast when these two disagree */
 	printf("rate: %.2f frames/s announced, %.1f samples a frame, %s\n", frame_rate,
-	       samples / (double)pictures,
-	       fabs(samples / (double)pictures - frame_samples) < 2 ? "right" : "WRONG");
+	       samples / (double)fields,
+	       fabs(samples / (double)fields - frame_samples) < 2 ? "right" : "WRONG");
 	if (ram_file) {
 		FILE *f = fopen(ram_file, "wb");
 		if (!f) die("cannot write %s", ram_file);

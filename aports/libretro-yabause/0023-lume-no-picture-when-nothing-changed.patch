@@ -1,0 +1,253 @@
+Lume: a field with nothing changed keeps the picture of the one before.
+
+Many games change their picture every second or third field, and the VDP2 was composed again at
+every one, with the same result. On a console that does not keep up, the picture that did change
+was then late because of the one that did not.
+
+What a picture is made from was copied already: the lines, the registers, the VRAM, the colors
+and the cell scroll. A field is left out when all of it is the same, the VDP1 did not change its
+framebuffers and nothing else the drawing reads is different. The frontend is told to repeat the
+picture. Anything hard to follow is drawn: interlaced pictures, a blank screen, the first field
+after a state, a reset or a fast forward, and one field in sixty.
+
+A field left out this way does not count as a picture for the rule that spaces them when the
+emulation is behind.
+
+diff --git a/yabause/src/libretro/libretro.c b/yabause/src/libretro/libretro.c
+index 3b2138e..b01b382 100644
+--- a/yabause/src/libretro/libretro.c
++++ b/yabause/src/libretro/libretro.c
+@@ -1253,6 +1253,9 @@ void retro_run(void)
+ 
+    if (!environ_cb(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &fastforward))
+       fastforward = false;
++   /* The frontend throws pictures away in a fast forward, and could repeat an old one after it */
++   if (fastforward || was_fastforward)
++      VIDSoftNeedPicture();
+    if (fastforward != was_fastforward)
+    {
+       was_fastforward = fastforward;
+diff --git a/yabause/src/vdp2.c b/yabause/src/vdp2.c
+index 1bb7eb0..7ce3148 100644
+--- a/yabause/src/vdp2.c
++++ b/yabause/src/vdp2.c
+@@ -419,7 +419,7 @@ void Vdp2VBlankOUT(void) {
+    static u64 lastfield = 0;
+    static s64 late = 0;
+    static int since = 0;
+-   int change;
++   int change, spaced;
+ 
+    if (vdp2_is_odd_frame)
+       vdp2_is_odd_frame = 0;
+@@ -454,6 +454,7 @@ void Vdp2VBlankOUT(void) {
+    since++;
+    if (!vdp2_skipped && since <= late / (s64)yabsys.OneFrameTime)
+       vdp2_skipped = 1;
++   spaced = since;
+    if (!vdp2_skipped)
+       since = 0;
+ 
+@@ -467,7 +468,11 @@ void Vdp2VBlankOUT(void) {
+    if (vdp2_skipped)
+       ;
+    else if (Vdp2Regs->TVMD & 0x8000)
++   {
+       VIDCore->Vdp2DrawScreens();
++      if (!VIDSoftHasPicture())
++         since = spaced;      // nothing had changed: it took no time
++   }
+    else
+       VIDCore->Vdp2DispOff();
+ 
+diff --git a/yabause/src/vidsoft.c b/yabause/src/vidsoft.c
+index b6c13a7..d040b1e 100644
+--- a/yabause/src/vidsoft.c
++++ b/yabause/src/vidsoft.c
+@@ -44,6 +44,7 @@
+ 
+ #include <stdlib.h>
+ #include <limits.h>
++#include <stddef.h>
+ 
+ #if defined WORDS_BIGENDIAN
+ static INLINE u32 COLSAT2YAB16(int priority,u32 temp)            { return (priority | (temp & 0x7C00) << 1 | (temp & 0x3E0) << 14 | (temp & 0x1F) << 27); }
+@@ -227,6 +228,14 @@ static struct
+ } frame;
+ 
+ static u32 fields, picture_field;
++/* The picture shown last was made from vdp2_copy and nothing else touched it since. */
++static int picture_known;
++/* Fields that kept it, and the most of them in a row. */
++static int still_fields;
++#define STILL_FIELDS 59
++/* Changes of the VDP1's framebuffers: the same one may come back with another picture. */
++static u32 vdp1_swaps, picture_swaps;
++static int picture_toggles[2];
+ /* TVMD of the last field with the display on: a blank picture has its size. */
+ static u16 display_mode;
+ 
+@@ -240,6 +249,28 @@ static struct
+    struct CellScrollData cell_scroll_data[270];
+ } vdp2_copy;
+ 
++/* memcmp of musl goes byte by byte. The sizes are of whole words. */
++static int VidsoftDiffers(const void *a, const void *b, size_t size)
++{
++   const u32 *x = (const u32 *)a, *y = (const u32 *)b, *end = x + size / 4;
++
++   for (; end - x >= 8; x += 8, y += 8)
++      if ((x[0] ^ y[0]) | (x[1] ^ y[1]) | (x[2] ^ y[2]) | (x[3] ^ y[3]) |
++          (x[4] ^ y[4]) | (x[5] ^ y[5]) | (x[6] ^ y[6]) | (x[7] ^ y[7]))
++         return 1;
++   for (; x < end; x++, y++)
++      if (*x != *y)
++         return 1;
++   return 0;
++}
++
++/* All but TVSTAT, HCNT and VCNT, which change by themselves and are not drawn. */
++static int VidsoftRegsDiffer(const Vdp2 *a, const Vdp2 *b)
++{
++   return a->TVMD != b->TVMD || a->EXTEN != b->EXTEN || a->VRSIZE != b->VRSIZE ||
++          VidsoftDiffers(&a->RAMCTL, &b->RAMCTL, sizeof(Vdp2) - offsetof(Vdp2, RAMCTL));
++}
++
+ /* The copy is whole after this: the pages without a mark did not change since the last one. */
+ static void CopyWrittenPages(u8 *copy, const u8 *ram, u8 *dirty, u8 mark)
+ {
+@@ -2315,6 +2346,7 @@ void VIDSoftSetNumLayerThreads(int num)
+    VidsoftNeedFrameBuffers();
+    VidsoftWaitForPicture();
+    frame_open = 0;
++   picture_known = 0;
+    WorkersFree(vdp2_workers);
+    vdp2_workers = WorkersNew(num, "sat-vdp2");
+ }
+@@ -2452,6 +2484,7 @@ static void VidsoftStripJob(int start)
+ 
+ int VIDSoftInit(void)
+ {
++   picture_known = 0;
+ #ifdef HAVE_THREADS
+    if (vdp1_drawing == NULL && (vdp1_drawing = slock_new()) == NULL)
+       return -1;
+@@ -4123,6 +4156,7 @@ void VIDSoftVdp1WriteFrameBuffer(u32 type, u32 addr, u32 val)
+ 
+ int VIDSoftVdp2Reset(void)
+ {
++   picture_known = 0;
+    return 0;
+ }
+ 
+@@ -4618,10 +4652,52 @@ static void VidsoftLinesFollowVBlank(void)
+             ((u16 *)(Vdp2Lines + line))[i] = now[i];
+ }
+ 
++/* The picture would be the one that is shown. It only looks where it may be cheap to find a
++   change first, and any doubt is a change. */
++static int VidsoftNothingChanged(void)
++{
++   const int height = vdp2height < 270 ? vdp2height : 270;
++   int i;
++
++   if (!vdp2_workers || !picture_known || vdp2_interlace || still_fields >= STILL_FIELDS)
++      return 0;
++   if (vdp1_swaps != picture_swaps || frame.vdp1_regs.TVMR != Vdp1Regs->TVMR ||
++       frame.vdp1width != vdp1width || frame.vdp1height != vdp1height || frame.vdp1pixelsize != vdp1pixelsize ||
++       frame.color_mode != Vdp2Internal.ColorMode ||
++       picture_toggles[0] != Vdp1External.disptoggle || picture_toggles[1] != Vdp2External.disptoggle)
++      return 0;
++   if (VidsoftRegsDiffer(&vdp2_copy.regs, Vdp2Regs) || VidsoftDiffers(vdp2_copy.color_ram, Vdp2ColorRam, 0x1000))
++      return 0;
++   for (i = 0; i < 0x80; i++)
++   {
++      if (!(Vdp2RamDirty[i] & 1))
++         continue;
++      if (VidsoftDiffers(vdp2_copy.ram + (i << 12), Vdp2Ram + (i << 12), 0x1000))
++         return 0;
++      Vdp2RamDirty[i] &= ~1;      // written with what it had: the copy is good
++   }
++   for (i = 0; i < height; i++)
++      if (VidsoftRegsDiffer(vdp2_copy.lines + i, Vdp2Lines + i))
++         return 0;
++   return !VidsoftDiffers(vdp2_copy.cell_scroll_data, cell_scroll_data, sizeof(struct CellScrollData) * height);
++}
++
++/* The next field is drawn, changed or not. */
++void VIDSoftNeedPicture(void)
++{
++   picture_known = 0;
++}
++
++/* The field has a picture of its own being made. */
++int VIDSoftHasPicture(void)
++{
++   return frame_open;
++}
++
+ //everything the jobs read, as it is now
+ static void VidsoftTakeFrame(void)
+ {
+-   VidsoftLinesFollowVBlank();
++   picture_known = 0;
+    if (vdp2_workers)
+    {
+       memcpy(vdp2_copy.lines, Vdp2Lines, sizeof(Vdp2) * 270);
+@@ -4710,7 +4786,19 @@ static void VidsoftStartFrame(void)
+ void VIDSoftVdp2DrawScreens(void)
+ {
+    VIDSoftVdp2SetResolution(Vdp2Regs->TVMD);
++   VidsoftLinesFollowVBlank();
++   if (VidsoftNothingChanged())
++   {
++      still_fields++;
++      picture_field = fields;
++      return;
++   }
+    VidsoftTakeFrame();
++   picture_known = 1;
++   still_fields = 0;
++   picture_swaps = vdp1_swaps;
++   picture_toggles[0] = Vdp1External.disptoggle;
++   picture_toggles[1] = Vdp2External.disptoggle;
+ 
+    //a layer of priority 0 shows only if the special priority raises it
+    frame.draw[TITAN_NBG0] = (Vdp2Regs->PRINA & 0x7) || ((Vdp2Regs->SFPRMD >> 0) & 0x3);
+@@ -4746,6 +4834,7 @@ void VIDSoftLoadState(const void * stream)
+    VidsoftWaitForVdp1Thread();
+    VidsoftWaitForPicture();
+    VidsoftListsEnded(LIST_WAITS);
++   picture_known = 0;
+    MemStateRead(vdp1frontframebuffer, 0x40000, 1, stream);
+    MemStateRead(vdp1backframebuffer, 0x40000, 1, stream);
+    MemStateRead(&vdp1width, sizeof(vdp1width), 1, stream);
+@@ -4878,6 +4967,7 @@ void VIDSoftVdp1SwapFrameBuffer(void)
+       temp = vdp1frontframebuffer;
+       vdp1frontframebuffer = vdp1backframebuffer;
+       vdp1backframebuffer = temp;
++      vdp1_swaps++;
+       Vdp1External.manualchange = 0;
+    }
+ }
+@@ -4953,6 +5043,7 @@ void VIDSoftGetNativeResolution(int *width, int *height, int* interlace)
+ void VIDSoftVdp2DispOff(void)
+ {
+    VIDSoftVdp2SetResolution(display_mode);
++   VidsoftLinesFollowVBlank();
+    VidsoftTakeFrame();
+    memset(frame.draw, 0, sizeof(frame.draw));
+    VidsoftStartFrame();
+diff --git a/yabause/src/vidsoft.h b/yabause/src/vidsoft.h
+index fd16dd5..f30a382 100644
+--- a/yabause/src/vidsoft.h
++++ b/yabause/src/vidsoft.h
+@@ -39,6 +39,8 @@ void VIDSoftSetNumLayerThreads(int num);
+ void VIDSoftSetVdp1ThreadEnable(int b);
+ void VIDSoftSetBehind(int b);
+ int VIDSoftPictureIsLate(void);
++void VIDSoftNeedPicture(void);
++int VIDSoftHasPicture(void);
+ 
+ void VIDSoftSaveState(void ** stream);
+ 
