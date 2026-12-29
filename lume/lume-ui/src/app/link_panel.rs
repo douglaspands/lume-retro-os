@@ -417,7 +417,9 @@ impl<S: SystemAdapter> App<S> {
             info: self.info_dir.clone(),
             bios: self.dirs.storage.join("bios"),
             config: self.ra_cfg.parent().map(std::path::Path::to_path_buf).unwrap_or_default(),
-        };
+            start: None,
+        }
+        .of(&self.root_of(g));
         lume_core::linkmatch::offer_of(&self.catalog, id, &core, &rom, &dirs, self.lib.name(g), |_| true)
     }
 

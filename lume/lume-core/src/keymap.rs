@@ -255,9 +255,23 @@ pub struct Files {
 }
 
 impl Files {
-    pub fn console() -> Files {
-        Files { dir: crate::paths::card().join("keys"), table: crate::paths::share().join("bluemsx-keys.txt") }
+    /// For a game of the card of `root`. The core is told the same folder ([`core_env`]).
+    pub fn of(root: &crate::paths::Root) -> Files {
+        Files { dir: root.keys(), table: crate::paths::share().join("bluemsx-keys.txt") }
     }
+}
+
+/// The player's files and the table of a card, inside [`crate::paths::Root::keys`].
+const CARD_TABLE: &str = "table.txt";
+
+/// What tells the core that the files are not in its own folder, card 1's: for a game of card 2
+/// (openspec second-card D19). Nothing for card 1.
+pub fn core_env(root: &crate::paths::Root) -> Vec<(String, String)> {
+    if root.card == crate::gameid::Card::One {
+        return Vec::new();
+    }
+    let text = |p: PathBuf| p.to_string_lossy().into_owned();
+    vec![("LUME_KEYS_DIR".into(), text(root.keys())), ("LUME_KEYS_CARD_TABLE".into(), text(root.keys().join(CARD_TABLE)))]
 }
 
 /// The map of an open game: the key of each button without the player, and the player's changes.
@@ -274,7 +288,7 @@ impl Map {
     /// of the player, which wins over the profile of a table.
     pub fn load(kind: KeyMap, game: &Game, player: Profile, files: &Files) -> Map {
         let table = |p: &Path| read(kind, &std::fs::read(p).unwrap_or_default(), Some(game));
-        let (card, image) = (table(&files.dir.join("table.txt")), table(&files.table));
+        let (card, image) = (table(&files.dir.join(CARD_TABLE)), table(&files.table));
         let profile = match player {
             Profile::Both => card.profile.or(image.profile).unwrap_or_default(),
             p => p,

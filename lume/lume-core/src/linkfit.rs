@@ -16,8 +16,12 @@ pub struct Dirs {
     pub info: PathBuf,
     /// the BIOS folder of the card
     pub bios: PathBuf,
-    /// RetroArch's config folder (`$HOME/.config/retroarch`)
+    /// RetroArch's config folder (`$HOME/.config/retroarch`; for a game of card 2, that card's
+    /// `system/retroarch`)
     pub config: PathBuf,
+    /// For a game of card 2, the console's config folder: a core with no folder on the card yet
+    /// starts there ([`user_options`])
+    pub start: Option<PathBuf>,
 }
 
 impl Dirs {
@@ -27,7 +31,17 @@ impl Dirs {
             info: crate::paths::info_dir(),
             bios: crate::paths::storage().join("bios"),
             config: crate::paths::retroarch_cfg().parent().map(Path::to_path_buf).unwrap_or_default(),
+            start: None,
         }
+    }
+
+    /// The same folders for a game of the card of `root` (second-card D19): its core options are
+    /// the ones of its card. The BIOS is the console's.
+    pub fn of(self, root: &crate::paths::Root) -> Dirs {
+        if root.card == crate::gameid::Card::One {
+            return self;
+        }
+        Dirs { config: root.retroarch(), start: Some(self.config), ..self }
     }
 }
 
@@ -145,7 +159,7 @@ pub fn bios_print(files: &[String], dirs: &[PathBuf]) -> String {
 /// The options `same` of the core for this game, as RetroArch would open it; one the user's file
 /// does not have counts as its value in `same`. None when the core has no .info.
 pub fn options_print(same: &BTreeMap<String, String>, dirs: &Dirs, core: &str, content: &Path) -> Option<String> {
-    let user = user_options(&dirs.config, &options_folder(&dirs.info, core)?, content);
+    let user = user_options(&dirs.config, dirs.start.as_deref(), &options_folder(&dirs.info, core)?, content);
     let set: BTreeMap<&str, &str> = user.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.trim(), v.trim().trim_matches('"'))).collect();
     Some(print_of(&same.iter().map(|(k, v)| format!("{k}={}\n", set.get(k.as_str()).unwrap_or(&v.as_str()))).collect::<String>()))
 }
@@ -167,12 +181,18 @@ pub fn options_folder(info_dir: &Path, core: &str) -> Option<String> {
 }
 
 /// The user's options of the core for this content, as RetroArch would pick them: the game's
-/// file, else the content folder's, else the core's; empty when there is none.
-pub fn user_options(config: &Path, folder: &str, content: &Path) -> String {
-    let base = config.join("config").join(folder);
+/// file, else the content folder's, else the core's; empty when there is none. With `start` (a game
+/// of card 2) and no folder of the core in `config` yet, the files the frontend script is about to
+/// copy from there: never the file of a game, which is of the game of the same name on card 1.
+pub fn user_options(config: &Path, start: Option<&Path>, folder: &str, content: &Path) -> String {
+    let own = config.join("config").join(folder);
+    let (base, first) = match start {
+        Some(s) if !own.is_dir() => (s.join("config").join(folder), 1),
+        _ => (own, 0),
+    };
     let stem = content.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let dir = content.parent().and_then(|p| p.file_name()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    [format!("{stem}.opt"), format!("{dir}.opt"), format!("{folder}.opt")]
+    [format!("{stem}.opt"), format!("{dir}.opt"), format!("{folder}.opt")][first..]
         .iter()
         .filter(|n| n.len() > 4)
         .find_map(|n| std::fs::read_to_string(base.join(n)).ok())
@@ -252,7 +272,7 @@ mod tests {
     #[test]
     fn an_option_counts_as_the_core_would_open_it() {
         let d = TestDir::create("lume-linkfit-options");
-        let dirs = Dirs { info: d.join("info"), bios: d.join("bios"), config: d.join("ra") };
+        let dirs = Dirs { info: d.join("info"), bios: d.join("bios"), config: d.join("ra"), start: None };
         let same: BTreeMap<String, String> = [("msxtype", "Auto"), ("ym2413", "enabled")].map(|(k, v)| (k.to_string(), v.to_string())).into();
         let rom = Path::new("/storage/roms/msx/Game.rom");
         let print = || options_print(&same, &dirs, "c_lume", rom);
@@ -270,5 +290,35 @@ mod tests {
         // the file of the game wins over the core's
         std::fs::write(opts.join("Game.opt"), "ym2413 = \"enabled\"\n").unwrap();
         assert_eq!(print().unwrap(), factory);
+    }
+
+    /// second-card D19: the options of a game of card 2 are the ones of its card.
+    #[test]
+    fn the_options_of_a_game_follow_its_card() {
+        use crate::gameid::Card;
+        use crate::paths::Root;
+        let d = TestDir::create("lume-linkfit-card2");
+        let console = || Dirs { info: d.join("info"), bios: d.join("storage/bios"), config: d.join("ra"), start: None };
+        assert_eq!(console().of(&Root::at(Card::One, d.join("storage"))), console());
+        let two = console().of(&Root::at(Card::Two, d.join("storage2")));
+        assert_eq!((&two.bios, &two.config), (&d.join("storage/bios"), &d.join("storage2/system/retroarch")));
+        let put = |p: PathBuf, text: &str| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        let rom = d.join("storage2/roms/msx/Game X.rom");
+        let read = || user_options(&two.config, two.start.as_deref(), "Core", &rom);
+        assert_eq!(read(), "");
+        // nothing of the core there yet: what card 1 has in force, but for the game's own file
+        put(d.join("ra/config/Core/Core.opt"), "a = \"one\"\n");
+        put(d.join("ra/config/Core/Game X.opt"), "a = \"game of card 1\"\n");
+        assert_eq!(read(), "a = \"one\"\n");
+        put(d.join("ra/config/Core/msx.opt"), "a = \"folder\"\n");
+        assert_eq!(read(), "a = \"folder\"\n");
+        // from its first file on, only the card
+        put(two.config.join("config/Core/Core.opt"), "a = \"two\"\n");
+        assert_eq!(read(), "a = \"two\"\n");
+        put(two.config.join("config/Core/Game X.opt"), "a = \"game of card 2\"\n");
+        assert_eq!(read(), "a = \"game of card 2\"\n");
     }
 }

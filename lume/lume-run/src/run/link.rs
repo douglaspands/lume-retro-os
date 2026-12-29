@@ -2,7 +2,7 @@
 //! 5.8, 8.3): the methods of [`Run`] that open a game as a match, tell `lume-link` about it and
 //! follow it every second (linkrun.rs has the pure part).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Instant;
 
 use crate::launch::Launch;
@@ -48,12 +48,8 @@ impl Run {
             None => None,
         };
         let content = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
-        let ra_cfg = lume_core::paths::retroarch_cfg();
-        let dirs = linkrun::OptionsDirs {
-            config: ra_cfg.parent().map(Path::to_path_buf).unwrap_or_default(),
-            info: lume_core::paths::info_dir(),
-            runtime: self.runtime.clone(),
-        };
+        let fit = lume_core::linkfit::Dirs::console().of(&l.root());
+        let dirs = linkrun::OptionsDirs { config: fit.config, start: fit.start, info: fit.info, runtime: self.runtime.clone() };
         let mut plan = match linkrun::prepare(&m, &catalog, &content, &dirs) {
             Ok(p) => p,
             Err(e) => return alone(&e),
@@ -185,7 +181,7 @@ impl Run {
         }
         let catalog = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok()?;
         let rom = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
-        linkrun::auto_offer(&catalog, &l.system, &l.core, &rom, &lume_core::linkfit::Dirs::console(), &game_title(l))
+        linkrun::auto_offer(&catalog, &l.system, &l.core, &rom, &lume_core::linkfit::Dirs::console().of(&l.root()), &game_title(l))
     }
 
     /// How the game of [`Self::auto_offer_of`] starts its automatic match (8.3).

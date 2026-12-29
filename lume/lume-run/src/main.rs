@@ -386,10 +386,16 @@ fn power_game(l: &Launch) {
         return;
     }
     let core = if l.core.is_empty() { l.runner.clone() } else { l.core.clone() };
-    let key = if l.path.is_empty() { String::new() } else { lume_core::power::game_key_of(&l.system, &l.path) };
+    let game = if l.on_card_2() {
+        // its choices are on its card (second-card D19)
+        lume_core::power::Message::card2_game(&l.root().power_conf(), &l.system, &core, &l.path)
+    } else {
+        let key = if l.path.is_empty() { String::new() } else { lume_core::power::game_key_of(&l.system, &l.path) };
+        lume_core::power::Message::Game { system: l.system.clone(), core, key }
+    };
     // the loading screen is up: the top clock until the game's first frame (fast-boot D12)
     lume_core::power::notify(&lume_core::power::Message::Loading(true));
-    lume_core::power::notify(&lume_core::power::Message::Game { system: l.system.clone(), core, key });
+    lume_core::power::notify(&game);
 }
 
 /// `end` to the power FIFO, once the game's cgroup is empty.

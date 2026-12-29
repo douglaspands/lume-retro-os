@@ -492,7 +492,7 @@ mod tests {
 
     fn none() -> Dirs {
         let p = PathBuf::from("/none");
-        Dirs { info: p.clone(), bios: p.clone(), config: p }
+        Dirs { info: p.clone(), bios: p.clone(), config: p, start: None }
     }
 
     #[test]

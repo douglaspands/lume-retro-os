@@ -360,7 +360,7 @@ mod tests {
     }
 
     fn at(d: &Path) -> Dirs {
-        Dirs { info: d.into(), bios: d.join("bios"), config: d.join("retroarch") }
+        Dirs { info: d.into(), bios: d.join("bios"), config: d.join("retroarch"), start: None }
     }
 
     #[test]

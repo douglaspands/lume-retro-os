@@ -170,6 +170,11 @@ impl Card2Lists {
     pub fn root(&self) -> &Path {
         &self.root
     }
+
+    /// The card of these lists is still in use, in the same mount.
+    pub fn still_there(&self, service: &Path) -> bool {
+        cardreq::read_card2(service).is_some_and(|c| c.slot == Slot2::Ready && c.mark == self.key.mark)
+    }
 }
 
 pub struct SysList {

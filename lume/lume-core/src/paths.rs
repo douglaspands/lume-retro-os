@@ -336,9 +336,25 @@ impl Root {
         self.lume().join("work-journal")
     }
 
+    /// What RetroArch keeps on the card. On card 2 only its `config/`.
+    pub fn retroarch(&self) -> PathBuf {
+        self.dir.join("system/retroarch")
+    }
+
     /// RetroArch's core options. The ones of card 1 are used from RAM (`lume-persist`).
     pub fn retroarch_config(&self) -> PathBuf {
-        self.dir.join("system/retroarch/config")
+        self.retroarch().join("config")
+    }
+
+    /// The key of each button of a computer's games, a file per game ([`crate::keymap`]).
+    pub fn keys(&self) -> PathBuf {
+        self.lume().join("keys")
+    }
+
+    /// The overclock and performance choices of each game ([`crate::powerconf`]). On card 2 only
+    /// those lines count ([`crate::power::Message::card2_game`]).
+    pub fn power_conf(&self) -> PathBuf {
+        self.lume().join("power.conf")
     }
 
     /// RetroArch's button mappings.
@@ -371,7 +387,7 @@ mod tests {
     #[test]
     fn both_cards_have_the_same_folders() {
         let rel = |r: Root| {
-            let all = [r.roms(), r.rom("snes", "sub/Game X é.sfc"), r.saves(), r.states(), r.bios(), r.lume(), r.game_options(), r.state_cores(), r.cache(), r.journal(), r.retroarch_config(), r.retroarch_remaps(), r.mark()];
+            let all = [r.roms(), r.rom("snes", "sub/Game X é.sfc"), r.saves(), r.states(), r.bios(), r.lume(), r.game_options(), r.state_cores(), r.cache(), r.journal(), r.retroarch_config(), r.retroarch_remaps(), r.mark(), r.retroarch(), r.keys(), r.power_conf()];
             all.map(|p| p.strip_prefix(&r.dir).unwrap().to_str().unwrap().to_string())
         };
         let two = rel(Root::at(Card::Two, "/storage2"));
@@ -379,6 +395,7 @@ mod tests {
         assert_eq!(two, [
             "roms", "roms/snes/sub/Game X é.sfc", "saves", "states", "bios", "system/lume", "system/lume/games", "system/lume/states",
             "system/lume/cache", "system/lume/work-journal", "system/retroarch/config", "system/retroarch/config/remaps", ".lume-card",
+            "system/retroarch", "system/lume/keys", "system/lume/power.conf",
         ]);
     }
 

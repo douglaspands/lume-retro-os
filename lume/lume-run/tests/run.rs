@@ -296,6 +296,36 @@ fn power_fifo_gets_game_before_the_game_runs_and_end_after_it_exits() {
     assert_eq!(got, format!("loading on\n{line}loading off\nend\n"));
 }
 
+/// second-card D19: the overclock and performance choices of a card 2 game are the ones of its
+/// card, which may only lower; the line of the same game on card 1 is not its own.
+#[test]
+fn power_gets_the_choices_of_a_card_2_game_and_never_its_overclock_on() {
+    let e = setup("power2", false);
+    let (_p, mut r) = power_fifo(&e);
+    let extra = card2(&e);
+    let conf =e.dir.join("storage2/system/lume/power.conf");
+    fs::create_dir_all(conf.parent().unwrap()).unwrap();
+    let key = lume_core::power::game_key_of("snes", "Secret Name.bin");
+    let two = e.dir.join("storage2").display().to_string();
+    let game = format!("{}card=2\nenv=LUME_SAVES={two}/saves\nenv=XDG_DATA_HOME={two}/saves/fake\n", launch("snes", "sigterm", 2, &["/bin/true", &format!("{two}/roms/snes/Secret Name.bin")]));
+    let mut run = |text: &str| {
+        fs::write(&conf, text).unwrap();
+        let _ = fs::remove_file(e.dir.join("n"));
+        e.step(1, 64, &game);
+        e.step(2, 0, "");
+        assert_eq!(wait(&mut e.spawn(&extra), Duration::from_secs(5)), 0);
+        let mut got = String::new();
+        drain(&mut r, &mut got);
+        assert_eq!(fs::read_to_string(&conf).unwrap(), text);
+        scenarios(&got)
+    };
+    let both = run(&format!("overclock on\noverclock_game {key} off\nperformance_game {key} on\n"));
+    assert_eq!(both, "game snes fakecore overclock=off performance=on\nend\n");
+    // a card brought from a console that allowed it all
+    let foreign = run(&format!("overclock on\noverclock_system snes on\nperformance on\noverclock_game {key} on\n"));
+    assert_eq!(foreign, "game snes fakecore\nend\n");
+}
+
 #[test]
 fn power_end_comes_after_a_forced_kill() {
     let e = setup("powerkill", false);

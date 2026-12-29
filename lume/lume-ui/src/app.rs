@@ -1589,13 +1589,26 @@ impl<S: SystemAdapter> App<S> {
     /// card's `power.conf` (atomic, the rest of the file kept) and `reload` to lume-power,
     /// which applies it at once. False (a log line and a toast) when it was not written.
     fn energy_set(&mut self, setting: &lume_core::powerconf::Setting) -> bool {
-        let path = self.card.join("power.conf");
+        self.power_set(None, setting)
+    }
+
+    /// [`Self::energy_set`] for a sheet: the lines of a game of card 2 go to that card, which
+    /// lume-power never reads (lume-run tells it the choices when the game opens): no `reload`.
+    fn power_set(&mut self, game: Option<GameRef>, setting: &lume_core::powerconf::Setting) -> bool {
+        let path = self.power_conf_of(game);
+        let two = game.is_some_and(|g| self.card_of(g) == Card::Two);
         let state = lume_core::powerstate::PowerState::read(&self.power_state);
-        let res = lume_core::powerconf::PowerConf::load(&path)
-            .map_err(|e| e.to_string())
+        let res = (if self.card_there(game) { Ok(()) } else { Err("card 2 is not there".to_string()) })
+            // a new card has no folder for it yet
+            .and_then(|_| if two { path.parent().map_or(Ok(()), std::fs::create_dir_all).map_err(|e| e.to_string()) } else { Ok(()) })
+            .and_then(|_| lume_core::powerconf::PowerConf::load(&path).map_err(|e| e.to_string()))
             .and_then(|mut c| c.set(setting, state.as_ref()).map_err(|e| format!("{e:?}")).map(|_| c))
             .and_then(|c| c.save(&path).map_err(|e| e.to_string()));
         match res {
+            Ok(()) if two => {
+                lume_core::log::line("lume-ui", &format!("energy: {setting:?} saved on card 2"));
+                true
+            }
             Ok(()) => {
                 lume_core::log::line("lume-ui", &format!("energy: {setting:?} saved"));
                 let _ = lume_core::power::send_to(&self.power_fifo, &lume_core::power::Message::Reload);
@@ -2251,17 +2264,25 @@ impl<S: SystemAdapter> App<S> {
         let factory = image.unwrap_or(self.energy.overclock);
         let system = conf.system_overclock(id);
         match game {
-            Some(g) => (conf.game_overclock(&self.game_power_key(g)), system.unwrap_or(factory)),
+            Some(g) => {
+                // a card 2 asks for no overclock (power::Message::Card2Game): an "on" there, of
+                // another console or written by hand, is no choice here and stays in the file
+                let two = self.card_of(g) == Card::Two;
+                let conf = if two { PowerConf::load(&self.power_conf_of(game)).unwrap_or_default() } else { conf };
+                (conf.game_overclock(&self.game_power_key(g)).filter(|on| !two || !*on), system.unwrap_or(factory))
+            }
             None => (system, factory),
         }
     }
 
     /// A or ◀▶ on the Overclock row: Default -> On -> Off -> Default. Default removes the line
     /// of the game or of the console (the wider choice applies again); the others write it.
-    /// Written and `reload`ed like the Energy panel, with no confirmation.
+    /// Written and `reload`ed like the Energy panel, with no confirmation. A game of card 2 has no
+    /// On: its card may only turn the overclock off ([`Self::overclock_choice`]).
     fn cycle_overclock(&mut self, sys: usize, game: Option<GameRef>, dir: i32) {
         use lume_core::powerconf::Setting;
-        let order = [None, Some(true), Some(false)];
+        let two = game.is_some_and(|g| self.card_of(g) == Card::Two);
+        let order: &[Option<bool>] = if two { &[None, Some(false)] } else { &[None, Some(true), Some(false)] };
         let cur = self.overclock_choice(sys, game).0;
         let i = order.iter().position(|v| *v == cur).unwrap_or(0) as i32;
         let on = order[(i + dir).rem_euclid(order.len() as i32) as usize];
@@ -2269,20 +2290,22 @@ impl<S: SystemAdapter> App<S> {
             Some(g) => Setting::GameOverclock { key: self.game_power_key(g), on },
             None => Setting::SystemOverclock { system: self.lib.systems[sys].id.clone(), on },
         };
-        self.energy_set(&setting);
+        self.power_set(game, &setting);
     }
 
     /// The performance choice of the sheet (the game's, or the console's without a game) and
     /// the value its "Default" gives: the level above, the order lume-power resolves (game,
     /// system, then the Energy panel's line).
     fn performance_choice(&self, sys: usize, game: Option<GameRef>) -> (Option<bool>, bool) {
+        use lume_core::powerconf::PowerConf;
         let global = self.energy.performance;
-        let Ok(conf) = lume_core::powerconf::PowerConf::load(&self.card.join("power.conf")) else {
-            return (None, global);
-        };
+        let conf = PowerConf::load(&self.card.join("power.conf")).unwrap_or_default();
         let system = conf.system_performance(&self.lib.systems[sys].id);
         match game {
-            Some(g) => (conf.game_performance(&self.game_power_key(g)), system.unwrap_or(global)),
+            Some(g) => {
+                let conf = if self.card_of(g) == Card::Two { PowerConf::load(&self.power_conf_of(game)).unwrap_or_default() } else { conf };
+                (conf.game_performance(&self.game_power_key(g)), system.unwrap_or(global))
+            }
             None => (system, global),
         }
     }
@@ -2299,7 +2322,7 @@ impl<S: SystemAdapter> App<S> {
             Some(g) => Setting::GamePerformance { key: self.game_power_key(g), on },
             None => Setting::SystemPerformance { system: self.lib.systems[sys].id.clone(), on },
         };
-        self.energy_set(&setting);
+        self.power_set(game, &setting);
     }
 
     /// Save state slots of a game split by the effective core (D7, the lume registry).
@@ -2455,6 +2478,7 @@ impl<S: SystemAdapter> App<S> {
             _ => return,
         }
         let r = match game {
+            Some(_) if !self.card_there(game) => Err(std::io::Error::other("card 2 is not there")),
             Some(g) => {
                 let path = self.lib.path(g).to_string();
                 let options = self.options_of(g);
@@ -2540,7 +2564,7 @@ impl<S: SystemAdapter> App<S> {
                         }
                         Row::ClearGames => {
                             let id = self.lib.systems[sys].id.clone();
-                            if self.options.clear_games(&id).is_ok() {
+                            if self.clear_games(&id) {
                                 self.toast_key("cleared");
                             }
                             return None;
@@ -4475,7 +4499,7 @@ impl<S: SystemAdapter> App<S> {
                         }
                         Row::ClearGames => {
                             // how many games of the console have options of their own
-                            let n = self.options.games(&self.lib.systems[*sys].id).len();
+                            let n = self.games_with_options(&self.lib.systems[*sys].id);
                             SheetRow { label: self.tr("clear_games"), value: SheetValue::Text(n.to_string()), enabled: n > 0, cycle: false }
                         }
                     });
