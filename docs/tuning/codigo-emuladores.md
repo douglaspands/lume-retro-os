@@ -214,3 +214,42 @@ Esses dois jogos continuam abaixo da velocidade do PSP: o ganho é grande, mas n
 - **R36S (1296 MHz, A é o r14):** futebol, oito rodadas: emulação por quadro A 24,90, 24,86, 25,46 e 25,47 ms, B 24,24, 24,27, 24,93 e 24,77 ms (cerca de -2,5%), segundos lentos A 1, 1, 0 e 0, B nenhum. Mundo aberto, andando, A, B, B, A: A 28,41 e 27,22 ms, B 26,53 e 26,65 ms, com janelas curtas e a primeira A fora do comum. O pior caso não foi medido no R36S.
 - **Som no R36S:** em mais 12 rodadas do futebol (A, B, B, A três vezes, 16 s cada), contando do 4º segundo em diante, nenhuma falha em A nem em B. Na carga do save state houve uma de cada lado. A emulação ficou em 25,35 ms em A e 24,67 ms em B, na média (-2,7%); segundos lentos, 3 em A e nenhum em B.
 - **A imagem é a mesma** em 1.478 de 1.478 capturas de 12 cenas, no PC. Desenhar só o que seria descartado dá a mesma imagem que não desenhar nada do que é testado (931 de 931). Em 1,16 milhão de desenhos inventados, em cada ARM, nenhum descarte errado.
+
+## PSP no GA36: o que cada thread faz nos segundos lentos
+
+2026-12-29. Futebol, cena 4, uma rodada de 104 s a 1200 MHz, até 69 °C, com o código do r15. O processador foi amostrado em janelas de 2 s: 7 lentas (abaixo de 27,5 quadros/s) e 27 boas (acima de 29). Para 30 quadros/s, cada thread tem 33,3 ms por quadro.
+
+| Thread | Lento | Bom | Diferença |
+|---|---|---|---|
+| emulação | 36,4 ms | 27,6 ms | +8,8 |
+| desenho (OpenGL e driver) | 20,1 ms | 12,8 ms | +7,3 |
+| saída de som | 1,5 ms | 1,2 ms | +0,3 |
+| som do jogo (SAS) | 0,4 ms | 0,3 ms | +0,1 |
+
+**Só a emulação passa do limite.** Os quatro núcleos juntos ficam com cerca de 40% de uso no momento lento.
+
+| Dentro da emulação | Lento | Bom | Diferença |
+|---|---|---|---|
+| código do jogo, recompilado | 13,4 ms | 11,9 ms | +1,5 |
+| comandos de desenho, shaders e estado | 6,4 ms | 4,4 ms | +1,9 |
+| **vértices** | **5,1 ms** | **2,4 ms** | **+2,7** |
+| índices e teste de fora da tela | 2,1 ms | 1,3 ms | +0,8 |
+| texturas (procura, hash, paleta) | 1,6 ms | 1,0 ms | +0,6 |
+| biblioteca C, na maior parte cópias | 1,7 ms | 1,3 ms | +0,4 |
+| decodificador de áudio do jogo | 1,1 ms | 0,9 ms | +0,2 |
+| conta vetorial em C++, kernel e o resto | 5,2 ms | 4,5 ms | +0,7 |
+
+A queda vem de mais coisa na tela: o desenho responde por cerca de 6 dos 8,8 ms a mais. O jogo em si quase não muda.
+
+**O que já está fora da thread de emulação:** o OpenGL com o driver (`MultiThreading`) e o som do jogo (`SeparateSASThread`), os dois ligados. As outras tarefas em paralelo do PPSSPP só servem para ampliar ou trocar texturas e para save state. A versão 1.20.4 não tem opção de separar a CPU do PSP do processador de listas.
+
+| Ideia | Teto no segundo lento | Risco |
+|---|---|---|
+| 1. Vértices num ajudante, com espera no fim da lista de desenho | 5,1 ms; o real é menor, pelo custo de passar cada lote | médio |
+| 2. Decodificador de áudio (ATRAC) num ajudante | 1,1 ms | médio |
+| 3. Lista de desenho inteira em outra thread | cerca de 15 ms | alto |
+
+- **1, vértices.** O PPSSPP executa a lista inteira antes de devolver o controle ao jogo, então basta esperar uma vez, no fim dela. Três obstáculos: o jogo troca os ossos no meio da lista, e cada lote precisa de uma cópia; o decodificador escreve em variáveis globais; e ele diz se as cores são opacas, o que escolhe o shader do próprio lote, que então teria de esperar. O 0020 lê os vértices prontos dos personagens: o teste iria junto para o ajudante.
+- **2, áudio.** O PSP já dá 2,3 ms do tempo dele para essa conta, e a espera cabe ali. Não é a causa da queda: o ganho vale o tempo todo, mas é pequeno.
+- **3, lista inteira.** O tempo da lista entra na conta do relógio do PSP, e o jogo pode ler a imagem ou mudar a memória logo depois. Um erro aparece como travamento raro.
+- **Limites:** uma rodada, um jogo. As amostras têm um pequeno custo próprio.
