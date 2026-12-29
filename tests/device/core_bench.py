@@ -44,6 +44,8 @@ SYSTEMS = {"snes": ("*.[sS]*", "sfc"), "atari2600": ("*.[aAbB]*", "a26"),
 ARCADE = ("arcade", "cps1", "cps2", "cps3", "neogeo")
 ARCADE_BIOS = "neogeo.*|pgm.*|qsound*|decocass.*|isgsm.*|midssio.*|nmk004.*|skns.*|cchip.*"
 BIOS = "/storage/bios"
+# such a core also writes in its system folder: it gets one in RAM, with links to the sets of the card
+ARCADE_DIRS = f" -S {RAM}/bios -D {RAM}/saves"
 RESULT = re.compile(r"^FRAMELOG .*$", re.M)
 
 
@@ -60,7 +62,9 @@ def find_command(position: int, superfx: int, system: str = "snes") -> str:
     if superfx and system != "snes":
         raise ValueError("--superfx is for the snes")
     if system in ARCADE:
-        return (f"n=0; for f in {GAMES}/{system}/*; do case \"${{f##*/}}\" in {ARCADE_BIOS}) continue ;; "
+        return (f"mkdir -p {RAM}/bios {RAM}/saves; for f in {BIOS}/*.zip; do [ ! -f \"$f\" ] || "
+                f"ln -sf \"$f\" {RAM}/bios/; done; "
+                f"n=0; for f in {GAMES}/{system}/*; do case \"${{f##*/}}\" in {ARCADE_BIOS}) continue ;; "
                 f"*.zip|*.7z) ;; *) continue ;; esac; n=$((n + 1)); [ $n = {position} ] && break; done; "
                 f"[ $n = {position} ] && printf %s \"$f\" > {RAM}/path && echo found $n || {{ echo only $n; exit 1; }}")
     game, member = game_file(system), SYSTEMS[system][0]
@@ -115,7 +119,7 @@ def compare(b: Bench, args: argparse.Namespace, names: list[str], opts: str) -> 
     game, wrong = game_file(args.system), 0
     if not args.state:
         # some cores start with random memory: one start for all
-        bios = f" -S {BIOS}" if args.system in ARCADE else ""
+        bios = ARCADE_DIRS if args.system in ARCADE else ""
         b.sh(f"{RAM}/framelog {RAM}/{names[0]}.so {game} 1 -T{bios} -w {RAM}/in.state >/dev/null 2>&1")
         opts += f" -l {RAM}/in.state"
     opts = opts.replace(" -T", "")
@@ -177,7 +181,7 @@ def main() -> int:
             b.put(Path(path), f"{name}.so")
         opts = "" if args.hash else " -T"
         if args.system in ARCADE:
-            opts += f" -S {BIOS}"
+            opts += ARCADE_DIRS
         if args.state:
             b.put(args.state, "in.state")
             opts += f" -l {RAM}/in.state -l0 {args.first}"
