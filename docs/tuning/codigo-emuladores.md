@@ -121,3 +121,34 @@ Esses dois jogos continuam abaixo da velocidade do PSP: o ganho é grande, mas n
 - **Para vigiar:** o PPSSPP de antes fechou sozinho duas vezes no R36S durante as medições, com a causa desconhecida. O novo não fechou em nenhuma, mas foram poucas.
 - **Limites da prova:** dois jogos, uma cena cada. O jogo 2 não foi medido no GA36.
 - **O que resta** está no Mesa: o vértice de um quadro não roda junto com os pontos do quadro anterior.
+
+## PSP: `ppsspp-standalone`, patches 0016 a 0018 (tarefas 2.6 e 2.10)
+
+2026-12-29. A é o PPSSPP da imagem anterior. Cada rodada parte de 58 °C ou menos, com todos os quadros desenhados, na ordem A, B, B, A.
+
+| Patch | O que faz | Medido no GA36 |
+|---|---|---|
+| 0016 | perfil de uso (PGO), treinado no GA36 e só no armv7 | emulação por quadro: jogo 1, 28,4 para 27,1 ms (-4,6%); jogo 2, fora do treino, 26,4 para 25,9 ms (-1,7%) |
+| 0017 | o decodificador de vértices reusa a matriz dos ossos quando os pesos se repetem (só no armv7) | por vértice, sem jogo: -16%, -38% e -53% com 2, 4 e 8 pesos; pior caso inventado, +5 a +8%. Jogo 1: mais -2,7%; jogo 2: igual |
+| 0018 | os objetos da GPU são criados na thread do emulador | sem ganho de velocidade: corrige a provável causa do fechamento ao abrir |
+
+**Duas cenas pesadas do jogo 1, com os três patches, 18 s por rodada:**
+
+| Cena | Segundos abaixo de 28 quadros/s | Pior segundo | Emulação por quadro |
+|---|---|---|---|
+| 3 | A 4 e 4; B 3 e 3 | A 25,9 e 25,4; B 25,1 e 26,2 | 28,2 para 25,4 ms (-10%) |
+| 4 | A 4 e 4; B 2 e 2 | A 24,3 e 24,2; B 26,6 e 27,3 | 30,5 para 27,7 ms (-9%) |
+
+- **A velocidade oscila menos, mas ainda oscila.** Numa cena mais leve não houve diferença clara nos segundos lentos. Numa cena de 45 s, só com o PGO, eles também não diminuíram.
+- **Limite da medida:** em 7 das 8 rodadas das cenas pesadas o clock caiu de 1344 para 1200 MHz, com 74 ou 75 °C, nos dois lados. Os pares concordam, mas os números não são exatos.
+- **Calor:** com cerca de 40 s de cena pesada o clock já cai. Numa partida longa, parte da oscilação pode vir daí. Falta medir.
+- **A imagem e o som são os mesmos** em seis cenas, em ARMv7 emulado no PC.
+- **Fora da imagem:** a ligação direta dos blocos recompilados (0015) saiu. O ganho dela não foi medido.
+
+**O fechamento ao abrir (0018).** Enquanto o jogo carregava, uma thread desenhava a tela de carga e outra criava os objetos da GPU com o mesmo contexto, sem trava.
+
+- **No PC**, OpenGL ES, com o ThreadSanitizer: 13 de 24 aberturas morreram sem o patch (10 por `SIGSEGV`, 7 antes de o jogo carregar) e nenhuma de 24 com ele.
+- **Nos consoles**, com o patch, nenhuma falha: GA36, 9 aberturas, 3 delas saindo durante a carga; R36S, 40, com 16.
+- **Tempo até a primeira imagem:** igual nos dois consoles, cerca de 3 s.
+- **Velocidade no R36S:** igual no jogo 1 (A 29,96 e 30,03 quadros/s; B 29,89 e 29,90; nenhum segundo abaixo de 28; até 68 °C). No mundo aberto as rodadas de 40 s passaram de 75 °C, também com a imagem anterior, e não contam; o clock não caiu.
+- **O que não está provado:** nos consoles a queda é rara (uma na madrugada, e nenhuma em 74 aberturas seguidas sem o patch), e nenhuma teve o endereço registrado. Com uma queda a cada 35 a 40 aberturas, 40 boas seguidas aconteceriam cerca de uma vez em três mesmo sem conserto: elas mostram que abrir e fechar não piorou, e a prova forte é a do PC. No Vulkan, o erro foi visto lendo o código, não com o detector.
