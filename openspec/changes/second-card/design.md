@@ -231,6 +231,129 @@ com a chave ligada, nenhum cartão real pode ser montado nem formatado por engan
 - **O que ele não prova:** a detecção elétrica, o contato, a troca física, a velocidade e o gasto da consulta do slot no
   GA36, o boot com um cartão no slot 2, e o GA36 inteiro. Isso continua na 6.2.
 
+## Onde cada emulador guarda saves e states (tarefa 1.2)
+
+Níveis de prova: **[T]** testado no PC com os binários das duas imagens (qemu-user, armv7 e aarch64); **[C]** lido no
+código; **[?]** em aberto. Nada aqui foi provado num console. Um sistema cuja cópia renomeada nunca foi aberta no teste
+fica **recusado até ser provado**. Nos permitidos, o que a coluna Prova marca como **[C]** não foi exercitado: os jogos de
+teste não gravavam aquele arquivo, e a 4.2 precisa de um teste para cada um. As decisões acima não foram mudadas; as
+diferenças estão no fim da seção.
+
+### Regras do RetroArch, para todos os cores
+`<pasta>` é só o nome da pasta **imediata** da ROM, sem o sistema e sem o caminho. `<nome>` é o do arquivo aberto (o do
+`.zip`, não o de dentro) até o último ponto.
+
+- **[T]** Save em `saves/<pasta>/<nome>.srm`, state em `states/<pasta>/<nome>.state.auto`, foto com `.png` a mais. Direto em
+  `roms/gba/`, `<pasta>` é `gba`; em `roms/gba/Box 2/`, é `Box 2`.
+- **[C]** Os outros states são `.state` (posição 0) e `.stateN`. O que o core grava sozinho vai para a mesma `saves/<pasta>/`.
+- **[T]** Arquivo único renomeado junto com save, state e foto: abre, usa os seus e não toca nos do original.
+- **[T]** Conjunto `m3u` copiado inteiro para uma subpasta, sem renomear: abre, tem save e state próprios.
+- **[T]** **Colisão:** duas subpastas de mesmo nome em sistemas diferentes dividem saves e states. O segundo jogo leu o save
+  do primeiro.
+- **[C]** O core de cada state fica em `system/lume/states/<sistema>.toml`, com o caminho relativo da ROM como chave. A cópia
+  numerada precisa de uma chave nova, e a cópia entre cartões leva a linha.
+- **[C]** O `<nome>.ldci` (último disco de um `m3u`, ao lado do save) guarda o caminho **absoluto** do disco. **Não copiar**:
+  noutro cartão ou pasta ele só causa um aviso de erro. Sem ele, o jogo começa no disco 1.
+
+### Tabela por sistema
+"Padrão" quer dizer: `.srm`, states e fotos pelas regras acima. Entre cartões, `<pasta>` e `<nome>` nunca mudam. Um save ou
+state avulso vai para a mesma `<pasta>` com o mesmo `<nome>`, e nunca por cima de um que já exista sem perguntar.
+
+| Sistema | Arquivos além do padrão | Entre cartões | Cópia numerada no mesmo cartão | Save ou state avulso | Prova |
+|---|---|---|---|---|---|
+| NES, Mega Drive, GBA, PC Engine | nenhum | padrão | **permitir**, renomeando | padrão | [T] |
+| SNES, GB, GBC | `.rtc` (relógio) | levar o `.rtc` | **permitir**, renomeando | `.srm` e `.rtc` juntos | [T]; `.rtc` [C] |
+| Master System, Game Gear, SG-1000 | nenhum | padrão | **permitir**, renomeando | padrão | states [T]; `.srm` [C], mesmo core do Mega Drive |
+| WonderSwan | `.rtc` | levar o `.rtc` | **permitir**, renomeando | `.srm` e `.rtc` juntos | states [T]; `.srm` e `.rtc` [C] |
+| Neo Geo Pocket, Color | `<nome>.flash` no lugar do `.srm` | levar o `.flash` | **permitir**, renomeando | `.flash` | states e nome do `.flash` [T]; gravação [C] |
+| Atari 2600 | só states | padrão | **permitir**, renomeando | só state | [T] |
+| Tamagotchi | `<nome>.` + `tama`, `pdzsav`, `tgo`, `cnv`, `colsav`, `mtsav` ou `smsav`; reservas `.before`, `.damaged1` a `9` | levar o save e o `<rom>.key` | **permitir**, renomeando; o `.key` também | o save, sem as reservas | `.tama` e state [T]; resto [C] |
+| Doom | pasta `saves/<pasta>/<nome>/` (`prboom.cfg`, `*.dsg`) | a pasta inteira | **permitir**, renomeando a pasta | a pasta inteira | pasta e state [T]; `.dsg` [C] |
+| PlayStation | `pcsx-card2.mcd`: memory card 2, **de todos os jogos da pasta**; `.ldci` | padrão; o card 2 só se o destino não tem | **permitir**: arquivo único renomeado, conjunto em subpasta | `.srm`; nunca o card 2 | [T] |
+| MSX, MSX2, ROM solta | `<nome>.sram`; `.cmos`, `S1985.SRAM` e outros **da máquina, de todos** | `.sram`; os da máquina só se o destino não tem | **permitir**, renomeando | `.sram` | `.sram`, `.cmos` e state [T]; outros [C] |
+| MSX, MSX2, ROM em `.zip` | `.sram` com o nome do arquivo **de dentro** do zip | `.sram` pelo nome de dentro | **recusar**: o zip renomeado divide o `.sram` | `.sram` pelo nome de dentro | [T] |
+| MSX, MSX2, disquete | `<disco com extensão>.sav` (o que o jogo gravou no disco) | levar o `.sav` | **recusar** até provar | `.sav` | [C] |
+| ColecoVision | `.sram`, `SaveRam` (de todos) | como o MSX | **recusar** até provar | como o MSX | [C] |
+| Mega 32X | nenhum | padrão | **recusar** até provar; deve servir renomear | padrão | [C] |
+| Nintendo 64 | tudo num `.srm`; `<rom GB>.portN.sav` (Transfer Pak) | padrão | **recusar** até provar; deve servir renomear | padrão | [C]; o teste travou no qemu |
+| PC Engine CD | `.ldci` | padrão | **recusar** até provar; deve servir a regra do PlayStation | `.srm` | [C] |
+| Sega CD | `scd_U.brm`, `scd_E.brm`, `scd_J.brm` e `<N>bit_cart.brm`, **de todos os jogos da pasta** | `.brm` só se o destino não tem; senão, avisar | **recusar**: renomear divide a memória; a subpasta separa, mas falta provar | só states; nunca o `.brm` | [C] |
+| Arcade, CPS1, CPS2, CPS3, Neo Geo | ver abaixo | com os zips pai e de BIOS | **recusar** | por romset | [T] e [C] |
+| Saturn, GA36 | `<nome>.srm` de 64 KiB, um por jogo | padrão, **só entre GA36** | **recusar** até provar; deve servir renomear | `.srm` | [C] |
+| Saturn, R36S | `backup.bin` de todos; states por código do disco | ver Saturn | **recusar** | ver Saturn | [C] |
+| PSP | por código do jogo | ver PSP | **recusar** | ver PSP | [C] |
+| Ports, LÖVE | do próprio programa | ver Ports | **recusar** | não oferecer | [C]; LÖVE [T] |
+
+### Arcade, CPS e Neo Geo
+O nome do zip é o do romset, e o save usa o nome do romset **[C]**:
+
+- **FBAlpha 2012:** `saves/<pasta>/<romset>.fs` e `.nv`.
+- **FBNeo:** `saves/<pasta>/fbneo/<romset>` com `.fs`, `.nv`, `.hi`, `.memcard`, e o `shared.memcard`, de todos.
+- **MAME 2003-Plus:** `saves/<pasta>/mame2003-plus/` com `nvram/`, `hi/`, `cfg/`, `memcard/`, `diff/`. O `cfg/default.cfg` é de
+  todos.
+
+**[T]** O zip renomeado não abre em nenhum dos três. Numa subpasta, com o nome original, abre e tem arquivos próprios, mas
+o Neo Geo só abre com o `neogeo.zip` junto (e um clone precisa do zip pai **[C]**). **Recusar mesmo assim:** os zips
+auxiliares apareceriam como jogos, o app não tem a tabela de pais, e o FBAlpha corta o caminho do `.fs` em 127
+caracteres, o que grava com o nome errado **[T]**. Entre cartões vale o mesmo cuidado: sem o zip pai ou o de BIOS no
+destino, o jogo não abre, e o app deve avisar.
+
+### Saturn
+- **Onde:** no R36S, `saves/saturn/.yabasanshiro/backup.bin` (8 MiB, todos os jogos) e, na mesma pasta, os states
+  `<código>_<n>.yss` com `.png`. No GA36, `saves/<pasta>/<nome>.srm` (64 KiB, um por jogo).
+- **Formato: o mesmo nos dois, muda o tamanho.** Só os bytes ímpares valem. Blocos de 64 bytes; o 0 tem o texto "BackUpRam
+  Format" e o 1 não é usado. O primeiro bloco de um save tem o bit 7 ligado, o nome (11 letras), o idioma, o comentário
+  (10), a data, o tamanho e a lista dos blocos dele. Não há índice, mapa de livres nem soma de verificação.
+- **Dá para levar um save sem tocar nos outros? Sim, tecnicamente [T].** Um protótipo moveu 373 saves entre imagens feitas
+  por nós, nos dois tamanhos e nos dois sentidos, e o código do próprio emulador leu todos. Regras: gravar num arquivo
+  novo, reler e trocar no fim; usar **blocos seguidos**; recusar se faltar espaço ou se o nome já existir.
+- **De qual jogo é cada save? Não dá para saber com certeza.** O save não tem o código do jogo. O nome é livre, um jogo pode
+  ter vários, e discos e regiões podem usar o mesmo. Adivinhar pelo nome pode levar o save errado ou deixar um para trás.
+- **Recomendação para a 4.2:** não extrair sozinho. Manter a D8 (inteiro se o destino não tem; senão, avisar antes). Se
+  valer a pena, há dois caminhos gerais: o `saturn-run` anotar quais saves mudaram em cada sessão (não cobre os antigos),
+  ou um `backup.bin` por jogo, como no GA36 (perde a leitura do save de outro jogo da série).
+- **Nunca trocar o arquivo entre os consoles.** O core do GA36 recusa um maior que 64 KiB, formata e **grava por cima** [C].
+- **Defeito nos dois emuladores:** com a memória fragmentada, um save de mais de uns 15 blocos pode ser gravado sobre outro,
+  porque a continuação da lista é lida no bloco vizinho [C], confirmado com o código deles no PC [T]. A correção seria geral.
+
+### PSP
+Tudo em `saves/psp/ppsspp/PSP/`, lido no código **[C]**:
+
+- **States:** `PPSSPP_STATE/<DISC_ID>_<DISC_VERSION>_<n>.ppst`, com a foto `.jpg`; `.undo.ppst` e `.undo.jpg` não precisam ir. O
+  `load_undo.ppst` é de todos: não copiar.
+- **Saves:** pastas `SAVEDATA/<nome do jogo><nome do save>`. O primeiro nome costuma ser o `DISC_ID`, e pode haver várias. Mas
+  quem escolhe é o jogo: um pode usar outro prefixo ou ler o de outro título. Levar todas as que começam pelo código
+  e, se não houver nenhuma, dizer que o save não foi achado.
+- **Código:** `DISC_ID` do `PARAM.SFO`: em ISO, CSO e CHD, `PSP_GAME/PARAM.SFO` dentro do disco; em PBP, o SFO do arquivo. Um
+  homebrew sem código válido recebe um inventado a partir do nome do arquivo ou da pasta.
+- **Cópia numerada: recusar.** O código é o mesmo, então a cópia divide saves e states. No homebrew, renomear muda o código
+  dos states, mas não a pasta do save.
+
+### Ports e LÖVE
+- **Um port do PortMaster não abre do cartão 2 hoje [C].** O `control.txt` fixa `/storage/roms`: o script procura a pasta dele no
+  cartão 1, e não a acha ou, pior, abre e **grava** na cópia do cartão 1. Os ports glibc são recusados fora de
+  `/storage/roms/ports` pelo `lume-glibc`. Também fixam o cartão 1 o `port-run`, o `pm_launch.txt` e o `port-home`.
+- Só abre um programa que use a própria pasta. O cartão 2 precisa das opções de montagem do 1 (execução permitida).
+  exFAT e FAT32 não têm links; os que o PortMaster cria ficam na RAM e apontam para o cartão, o que funciona.
+- **Saves:** na pasta do port (vão com ela) ou em `~/.local/share` e `~/.config`, que o `port-home` guarda em
+  `/storage/system/home`, no cartão 1, sem dizer de qual port são. Esses não podem acompanhar o jogo.
+- **LÖVE:** abre de qualquer pasta. O save fica em `~/.local/share/love/<identidade>`; a cópia de um jogo que declara a
+  identidade **divide** o save **[T]**. Pelo código, só o `port-run` liga a guarda do `~`, então o save do LÖVE pode se perder ao
+  desligar se nenhum port foi aberto antes **[?]**: provar no console.
+- **Cópia numerada: recusar.** Script, pasta e `port.json` citam o nome.
+
+### Onde isto contradiz as decisões
+- **D7, número livre:** não basta olhar o sistema. Para uma subpasta, o nome não pode existir em `saves/` nem em `states/`, em
+  nenhuma pasta de ROM de **outro sistema**, nem ser igual ao id de um sistema.
+- **D7, arquivo único:** renomear não separa o save no Sega CD nem no MSX em `.zip`. No PlayStation, o memory card 2 continua
+  de todos os jogos da pasta.
+- **D7, entre cartões:** "a cópia vale" depende dos zips auxiliares no arcade e não vale para ports.
+- **D8:** o `backup.bin` não é o único arquivo de todos. O Sega CD, o memory card 2 e as máquinas do MSX precisam da mesma
+  regra. Faltam também a pasta do Doom, o `.flash`, o `.sav` de disquete e a chave do core do state.
+- **D5:** as pastas de saves por cartão não alcançam os saves de ports e LÖVE que ficam no `~`.
+- **D9:** o `.srm` e os arquivos ao lado dele são um conjunto; trocar os nomes de todos antes de pôr a ROM.
+- **D19:** "ports continuam abrindo" é falso hoje para os do PortMaster e os glibc.
+
 ## Risks / Trade-offs
 
 - [O cartão 2 sai no meio de uma gravação e o save daquele instante se perde] → "Remover com segurança" e o `savesync`
