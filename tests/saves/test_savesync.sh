@@ -20,7 +20,15 @@ until_cs() {
 mkdir -p "$W/storage" "$W/run"
 export SAVESYNC_LIBSH="$PWD/aports/lume-core/files/usr/libexec/lume/lib.sh" \
 	SAVESYNC_LIBEXEC="$LIBEXEC" SAVESYNC_STORAGE="$W/storage" SAVESYNC_MOUNT=/proc \
-	LUME_RUN="$W/run" WATCH_IDLE=0.2
+	SAVESYNC_STORAGE2="$W/storage2" LUME_RUN="$W/run" WATCH_IDLE=0.2
+# lume-card: $1 is the value of slot2, this shell the service that lives
+slot2() {
+	printf 'version 1\nslot2 %s\npid %s\n' "$1" $$ > "$W/run/card/state.tmp"
+	mv "$W/run/card/state.tmp" "$W/run/card/state"
+}
+# is $1 in the list of the inotifyd that runs? (inotifyd cuts its arguments at the ":")
+watched() { tr '\0' '\n' < "/proc/$(pgrep -P $RUN -f inotifyd | head -n 1)/cmdline" 2>/dev/null | grep -q "^$1\(:.*\)\{0,1\}$"; }
+synced() { grep -q " $1$" "$SYNCED" 2>/dev/null; }
 SYNCED="$W/run/savesync.log"
 
 busybox sh "$LIBEXEC/savesync" > "$W/watch.out" 2>&1 &
@@ -28,6 +36,10 @@ RUN=$!
 until_cs 300 '[ -p "$W/run/watch.savesync" ]'
 check "watch: makes saves/ and states/ and waits on its FIFO" '[ -d "$W/storage/saves" ] && [ -d "$W/storage/states" ] && [ -p "$W/run/watch.savesync" ]'
 
+# the FIFO comes before inotifyd: a save written in between would not be seen
+until_cs 300 'watched "$W/storage/saves"'
+check "watch: inotifyd has saves/" 'watched "$W/storage/saves"'
+sleep 0.2
 echo sram > "$W/storage/saves/game.srm"
 until_cs 200 'grep -q " $W/storage/saves/game.srm$" "$SYNCED" 2>/dev/null'
 check "save: synced once written" 'grep -q " $W/storage/saves/game.srm$" "$SYNCED" 2>/dev/null'
@@ -43,6 +55,36 @@ sleep 0.5
 echo sram > "$W/storage/saves/snes/other.srm"
 until_cs 300 'grep -q " $W/storage/saves/snes/other.srm$" "$SYNCED" 2>/dev/null'
 check "new directory: its saves are synced too" 'grep -q " $W/storage/saves/snes/other.srm$" "$SYNCED" 2>/dev/null'
+
+# second-card 2.4: card 2, only while lume-card says it is in use
+check "card 2: no folder of an absent card" '[ ! -e "$W/storage2" ] && [ -d "$W/run/card" ]'
+mkdir -p "$W/storage2/saves"
+slot2 checking
+until_cs 100 'watched "$W/storage2/saves"'
+check "card 2: not watched before it is ready" '! watched "$W/storage2/saves"'
+slot2 ready
+until_cs 300 'watched "$W/storage2/saves"'
+echo sram > "$W/storage2/saves/two.srm"
+until_cs 300 'synced "$W/storage2/saves/two.srm"'
+check "card 2: its save is synced once ready" 'synced "$W/storage2/saves/two.srm"'
+check "card 2: savesync makes no folder on it" '[ ! -e "$W/storage2/states" ]'
+mkdir "$W/storage2/states"
+until_cs 300 'watched "$W/storage2/states"'
+echo state > "$W/storage2/states/two.state"
+until_cs 300 'synced "$W/storage2/states/two.state"'
+check "card 2: a states/ made later is synced too" 'synced "$W/storage2/states/two.state"'
+echo sram > "$W/storage/saves/one.srm"
+until_cs 300 'synced "$W/storage/saves/one.srm"'
+check "card 2: card 1 goes on being synced" 'synced "$W/storage/saves/one.srm"'
+slot2 ejecting
+t0=$(now_cs)
+until_cs 300 '! watched "$W/storage2/saves" && watched "$W/storage/saves"'
+check "card 2: let go on ejecting (took $(($(now_cs) - t0)) cs)" '! watched "$W/storage2" && ! watched "$W/storage2/saves" && ! watched "$W/storage2/states" && watched "$W/storage/saves"'
+rm -r "$W/storage2"
+slot2 gone
+echo sram > "$W/storage/saves/last.srm"
+until_cs 300 'synced "$W/storage/saves/last.srm"'
+check "card 2: out, and nothing made in its place" 'synced "$W/storage/saves/last.srm" && [ ! -e "$W/storage2" ]'
 
 if [ -f /run/.containerenv ] || [ -f /.dockerenv ]; then
 	sleep 0.5
