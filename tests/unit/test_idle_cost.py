@@ -29,3 +29,9 @@ def test_a_window_across_two_profiles_is_told_apart():
     assert lines[0].startswith("change: 10 s, 1.0 clock changes/s")
     assert any(x.startswith("idle 200 ms: 10 s, 2.0 clock changes/s") for x in lines)
     assert "   windows without the turn of the minute: 1, lume-ui 10 ms" in lines
+
+
+def test_a_kworker_that_changed_its_name_is_the_same_thread():
+    a = idle_cost.sample(block(10, 0.0, "menu", 100000, 0, 0, 0, 0, [(5, "kworker/0:1-events", 2, 5000)]))
+    b = idle_cost.sample(block(20, 10.0, "menu", 100000, 0, 0, 0, 0, [(5, "kworker/0:1", 2, 5003)]))
+    assert idle_cost.window(a, b, 0)["cpu"] == {"kworker": 30}

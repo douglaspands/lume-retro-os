@@ -57,7 +57,9 @@ def window(a: dict, b: dict, me: int) -> dict:
     cpu, own = collections.Counter(), 0
     for pid, (name, _, ticks) in b["procs"].items():
         before = a["procs"].get(pid)
-        spent = (ticks - (before[2] if before and before[0] == name else 0)) * 10
+        # a kworker changes its name with the work it does: it is still the same thread
+        same = before and before[0].split("/")[0] == name.split("/")[0]
+        spent = (ticks - (before[2] if same else 0)) * 10
         if pid in mine:
             own += spent
         elif spent > 0:
