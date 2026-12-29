@@ -4,14 +4,16 @@
 # Waits on inotifyd with no process while nothing changes (watch_tree, game-governor D20).
 #
 # Card 2 (second-card): saves/ and states/ of /storage2 too, only while lume-card says `slot2
-# ready`. When it says anything else (`ejecting` first of all) the list is made again without
-# them. Nothing is ever made on card 2 here: lume-run makes the folders, with the card in use.
+# ready`, or stopped with the card still there. When it says anything else (`ejecting` first of
+# all) the list is made again without them. Nothing is ever made on card 2 here: lume-run makes the folders, with the card in use.
 #
-# SAVESYNC_LIBEXEC, SAVESYNC_STORAGE, SAVESYNC_STORAGE2 and SAVESYNC_MOUNT only change for the
-# tests.
+# SAVESYNC_LIBEXEC, SAVESYNC_STORAGE, SAVESYNC_STORAGE2, SAVESYNC_MOUNT, SAVESYNC_MOUNTINFO and
+# SAVESYNC_BLOCKS only change for the tests.
 LIBEXEC=${SAVESYNC_LIBEXEC:-/usr/libexec/lume}
 STORAGE=${SAVESYNC_STORAGE:-/storage}
 STORAGE2=${SAVESYNC_STORAGE2:-/storage2}
+MOUNTINFO=${SAVESYNC_MOUNTINFO:-/proc/self/mountinfo}
+BLOCKS=${SAVESYNC_BLOCKS:-/sys/dev/block}
 . "${SAVESYNC_LIBSH:-$LIBEXEC/lib.sh}"
 mountpoint -q "${SAVESYNC_MOUNT:-$STORAGE}" || exit 0
 mkdir -p "$STORAGE/saves" "$STORAGE/states"
@@ -19,27 +21,56 @@ mkdir -p "$STORAGE/saves" "$STORAGE/states"
 CARD_DIR=$LUME_RUN/card
 mkdir -p "$CARD_DIR"
 CARD2=0
+# its mount when it was found ready: "<id> <MAJ:MIN>"
+CARD2_MOUNT=""
+
+# The mount on card 2 now, in `mount` ("" for none); the last one covers the others.
+card2_mount() {
+	local id parent dev root point rest
+	mount=""
+	while read -r id parent dev root point rest; do
+		[ "$point" = "$STORAGE2" ] && mount="$id $dev"
+	done 2>/dev/null < "$MOUNTINFO"
+}
 
 # Is card 2 in use? Read by the shell itself: it is asked every WATCH_IDLE, with no process.
+# What lume-card says is what counts, a word of a dead one other than `ready` too. When it says
+# nothing (stopped, or starting again) a game may go on: the card stays, if it was in use, while
+# the same mount and its device are there (lume-run looks at the same, card2.rs).
 card2_ready() {
-	local k v slot2="" pid=""
-	[ -r "$CARD_DIR/state" ] || return 1
-	while read -r k v; do
-		case "$k" in
-		slot2) slot2=$v ;;
-		pid) pid=$v ;;
-		esac
-	done 2>/dev/null < "$CARD_DIR/state"
-	[ "$slot2" = ready ] && [ -n "$pid" ] && [ -d "/proc/$pid" ]
+	local k v slot2="" pid="" mount=""
+	if [ -r "$CARD_DIR/state" ]; then
+		while read -r k v; do
+			case "$k" in
+			slot2) slot2=$v ;;
+			pid) pid=$v ;;
+			esac
+		done 2>/dev/null < "$CARD_DIR/state"
+	fi
+	case "$slot2" in
+	ready) [ -n "$pid" ] && [ -d "/proc/$pid" ] && return 0 ;;
+	?*) return 1 ;;
+	esac
+	[ "$CARD2" = 1 ] && [ -n "$CARD2_MOUNT" ] && [ -e "$BLOCKS/${CARD2_MOUNT#* }" ] || return 1
+	card2_mount
+	[ "$mount" = "$CARD2_MOUNT" ]
 }
 
 # The lines of card 2 in the list of watch_tree (its `args`, `events` and `nl`).
 card2_list() {
-	local d
+	local d mount=""
 	args="$args$CARD_DIR:yd$nl"
-	CARD2=0
-	card2_ready || return 0
+	if ! card2_ready; then
+		CARD2=0
+		return 0
+	fi
+	# the mount stays the one of the first time while lume-card is silent
+	[ "$CARD2" = 1 ] || CARD2_MOUNT=""
 	CARD2=1
+	if [ -z "$CARD2_MOUNT" ]; then
+		card2_mount
+		CARD2_MOUNT=$mount
+	fi
 	# saves/ or states/ made later
 	[ -d "$STORAGE2" ] && args="$args$STORAGE2:n$nl"
 	for d in "$STORAGE2/saves" "$STORAGE2/states"; do

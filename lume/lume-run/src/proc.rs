@@ -154,7 +154,51 @@ fn exec_child(e: &Exec, new_session: bool, cgroup_procs: Option<RawFd>) -> ! {
     }
 }
 
-fn pidfd_open(pid: libc::pid_t) -> io::Result<OwnedFd> {
+#[repr(align(4096))]
+struct Block([u8; 4096]);
+
+/// In the child of [`probe_read`]: 0 when the first block of the file came, 1 when it did not.
+/// Only async-signal-safe calls, nothing allocated.
+fn read_child(path: &CString, block: &mut Block) -> ! {
+    unsafe {
+        // every descriptor of lume-run, the lock of card 2 among them: this child may stay stuck
+        // (close_range, the same number in every architecture)
+        libc::syscall(436, 3 as libc::c_long, u32::MAX as libc::c_long, 0 as libc::c_long);
+        for flags in [libc::O_DIRECT, 0] {
+            let fd = libc::open(path.as_ptr(), libc::O_RDONLY | flags);
+            if fd >= 0 {
+                if flags == 0 {
+                    libc::posix_fadvise(fd, 0, 0, libc::POSIX_FADV_DONTNEED);
+                }
+                if libc::pread(fd, block.0.as_mut_ptr().cast(), block.0.len(), 0) >= 0 {
+                    libc::_exit(0);
+                }
+            }
+            match io::Error::last_os_error().raw_os_error() {
+                Some(libc::EISDIR) => libc::_exit(0),
+                // a file system without O_DIRECT: the cache dropped instead
+                Some(libc::EINVAL) => {}
+                _ => libc::_exit(1),
+            }
+        }
+        libc::_exit(1);
+    }
+}
+
+/// Reads the first block of a file from its device, not from the cache, in a child of its own: a
+/// read that hangs hangs only it. Its exit code is 0 when the device answered.
+pub fn probe_read(path: &Path) -> io::Result<Child> {
+    let path = cstring(path.as_os_str().as_bytes().to_vec())?;
+    let mut block = Block([0; 4096]);
+    match unsafe { libc::fork() } {
+        -1 => Err(io::Error::last_os_error()),
+        0 => read_child(&path, &mut block),
+        pid => Ok(Child { pid, pidfd: pidfd_open(pid)? }),
+    }
+}
+
+/// A descriptor readable once the process `pid` (not a child, perhaps root's) is gone.
+pub fn pidfd_open(pid: libc::pid_t) -> io::Result<OwnedFd> {
     let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
     if fd < 0 {
         return Err(io::Error::last_os_error());

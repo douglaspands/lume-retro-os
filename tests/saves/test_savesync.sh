@@ -20,10 +20,16 @@ until_cs() {
 mkdir -p "$W/storage" "$W/run"
 export SAVESYNC_LIBSH="$PWD/aports/lume-core/files/usr/libexec/lume/lib.sh" \
 	SAVESYNC_LIBEXEC="$LIBEXEC" SAVESYNC_STORAGE="$W/storage" SAVESYNC_MOUNT=/proc \
-	SAVESYNC_STORAGE2="$W/storage2" LUME_RUN="$W/run" WATCH_IDLE=0.2
-# lume-card: $1 is the value of slot2, this shell the service that lives
+	SAVESYNC_STORAGE2="$W/storage2" SAVESYNC_MOUNTINFO="$W/mountinfo" SAVESYNC_BLOCKS="$W/blocks" \
+	LUME_RUN="$W/run" WATCH_IDLE=0.2
+# card 2 in the kernel: its mount ($1 the id) and its block device
+mounted() {
+	mkdir -p "$W/blocks/179:98"
+	printf '22 1 179:2 / %s rw - exfat /dev/a rw\n%s 1 179:98 / %s rw - exfat /dev/b rw\n' "$W/storage" "$1" "$W/storage2" > "$W/mountinfo"
+}
+# lume-card: $1 is the value of slot2, $2 its pid (this shell, the service that lives)
 slot2() {
-	printf 'version 1\nslot2 %s\npid %s\n' "$1" $$ > "$W/run/card/state.tmp"
+	printf 'version 1\nslot2 %s\npid %s\n' "$1" "${2:-$$}" > "$W/run/card/state.tmp"
 	mv "$W/run/card/state.tmp" "$W/run/card/state"
 }
 # is $1 in the list of the inotifyd that runs? (inotifyd cuts its arguments at the ":")
@@ -59,6 +65,7 @@ check "new directory: its saves are synced too" 'grep -q " $W/storage/saves/snes
 # second-card 2.4: card 2, only while lume-card says it is in use
 check "card 2: no folder of an absent card" '[ ! -e "$W/storage2" ] && [ -d "$W/run/card" ]'
 mkdir -p "$W/storage2/saves"
+mounted 41
 slot2 checking
 until_cs 100 'watched "$W/storage2/saves"'
 check "card 2: not watched before it is ready" '! watched "$W/storage2/saves"'
@@ -76,6 +83,38 @@ check "card 2: a states/ made later is synced too" 'synced "$W/storage2/states/t
 echo sram > "$W/storage/saves/one.srm"
 until_cs 300 'synced "$W/storage/saves/one.srm"'
 check "card 2: card 1 goes on being synced" 'synced "$W/storage/saves/one.srm"'
+# lume-card stops with the card there (its state gone, or left by a dead one): a game goes on
+: & dead=$!
+wait $dead
+for how in stopped killed; do
+	if [ $how = stopped ]; then rm "$W/run/card/state"; else slot2 ready $dead; fi
+	sleep 1   # 5 rounds of WATCH_IDLE: time to let the card go, if it would
+	# a new folder makes the list again, still with card 2
+	mkdir "$W/storage/saves/$how"
+	until_cs 300 'watched "$W/storage/saves/$how"'
+	echo sram > "$W/storage2/saves/$how.srm"
+	until_cs 300 'synced "$W/storage2/saves/$how.srm"'
+	check "card 2: lume-card $how, the card there: still synced" 'synced "$W/storage2/saves/$how.srm" && watched "$W/storage2/saves"'
+done
+slot2 ejecting $dead
+until_cs 300 '! watched "$W/storage2/saves" && watched "$W/storage/saves"'
+check "card 2: let go on the last word of a dead lume-card" '! watched "$W/storage2/saves" && watched "$W/storage/saves"'
+rm "$W/run/card/state"
+sleep 1
+check "card 2: not taken back while lume-card says nothing" '! watched "$W/storage2/saves"'
+for how in mount device; do
+	mounted 41
+	slot2 ready
+	until_cs 300 'watched "$W/storage2/saves"'
+	check "card 2: back with lume-card ($how)" 'watched "$W/storage2/saves"'
+	rm "$W/run/card/state"
+	if [ $how = mount ]; then mounted 57; else rmdir "$W/blocks/179:98"; fi
+	until_cs 300 '! watched "$W/storage2/saves" && watched "$W/storage/saves"'
+	check "card 2: lume-card stopped and the $how another or gone: let go" '! watched "$W/storage2/saves" && watched "$W/storage/saves"'
+done
+mounted 41
+slot2 ready
+until_cs 300 'watched "$W/storage2/saves"'
 slot2 ejecting
 t0=$(now_cs)
 until_cs 300 '! watched "$W/storage2/saves" && watched "$W/storage/saves"'
@@ -93,6 +132,17 @@ if [ -f /run/.containerenv ] || [ -f /.dockerenv ]; then
 	: & p1=$!
 	n=$((p1 - p0 - 2))
 	check "still: no process started in 10 rounds (saw $n)" '[ $n = 0 ]'
+	mkdir -p "$W/storage2/saves"
+	mounted 41
+	slot2 ready
+	until_cs 300 'watched "$W/storage2/saves"'
+	rm "$W/run/card/state"
+	sleep 1
+	: & p0=$!
+	sleep 2.2
+	: & p1=$!
+	n=$((p1 - p0 - 2))
+	check "still: nor with lume-card stopped and card 2 there (saw $n)" '[ $n = 0 ] && watched "$W/storage2/saves"'
 else
 	echo "SKIP still: needs the PID namespace of the builder container"
 fi

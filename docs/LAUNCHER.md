@@ -1368,7 +1368,13 @@ cartão 1 nada muda, nem um argumento nem uma variável.
 - **A trava vale até nada do jogo usar o cartão:** os processos que ele deixou são encerrados, o cartão é
   sincronizado e o `lume-index --touch` acaba (até 10 s). Nenhum processo do jogo herda a trava.
 - **O cartão saiu com o jogo aberto:** o jogo e tudo o que ele abriu são encerrados na hora, e nada é gravado em outro
-  lugar. Se foi o `lume-card` que parou, o cartão pode estar lá: o jogo é encerrado como pelo Fn+Start e salva nele.
+  lugar.
+- **O `lume-card` parou ou reiniciou com o jogo aberto:** o jogo segue, com um evento no log, e o `lume-run` passa a
+  olhar o cartão a cada 3 s, só enquanto o serviço não responde. O cartão está lá se a montagem é a mesma (id e número
+  do aparelho no `mountinfo`), o aparelho existe em `/sys/dev/block` e o primeiro bloco do arquivo do jogo é lido com
+  `O_DIRECT`. Ler uma pasta provaria pouco: ela sai da memória muito depois de o cartão sair. A leitura roda num
+  processo à parte e tem 10 s para responder. Sem um desses, vale o mesmo que o cartão ter saído. O serviço de volta
+  com o mesmo `slot2-id` e `ready` encerra essa vigia; qualquer outra resposta encerra o jogo.
 - **Ports só abrem do cartão 1** (sistema `ports`, runners `port` e `sh`): recusados no `lume-ui`, no `lume-run` e no
   `port-run` (saída 3), antes de criar qualquer coisa. Aviso: "Ports abrem do cartão 1. Copie este para lá".
 - **Fotos (Fn+Y)** continuam no cartão 1, onde a tela Fotos as lê.
