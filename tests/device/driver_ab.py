@@ -23,6 +23,10 @@ screen stands still (menuflip), the memory with the menu open and closed, and a 
 --delay N asks for the menu 2 x N times after the measured frames: ms until the picture changes, to
 see whether a driver keeps one more picture in line (screendelay).
 
+--watch does not look at the DRM calls (that slows the emulator); it shows the mean clock, the use of each core, the temperature and the battery of the measured
+frames, stops the bench above --hottest degrees or under --battery percent, and in the end compares each
+name with the first one against --limits (tools/gpu-driver-ab/fakeload.c: what a second thread costs).
+
 The driver under test is mounted over the image's (in RAM: gone at the end and at any reboot). The
 games under test read and write their saves and states in an empty folder in /run: the user's files
 are not touched, moved or loaded. Every run starts at --cool degrees or less.
@@ -137,6 +141,52 @@ def dirty_by_kind(smaps: str) -> dict[str, float]:
     return {k: v / 1024 for k, v in out.items()}
 
 
+CPUFREQ = "/sys/devices/system/cpu/cpufreq/policy0/stats/time_in_state"
+SNAP = (f"cat {CPUFREQ} ; grep '^cpu[0-9]' /proc/stat ; echo TEMP $(cat /sys/class/thermal/thermal_zone0/temp) ; "
+        "echo BATTERY $(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -n 1)")
+
+
+def snap(text: str) -> dict:
+    """One answer of SNAP: ticks per clock (kHz), busy and total ticks per core, C, percent."""
+    out: dict = {"clock": {}, "cores": [], "temp": 0.0, "battery": None}
+    for line in text.splitlines():
+        part = line.split()
+        if line.startswith("cpu"):
+            n = [int(x) for x in part[1:9]]
+            out["cores"].append((sum(n) - n[3] - n[4], sum(n)))
+        elif line.startswith("TEMP"):
+            out["temp"] = int(part[1]) / 1000
+        elif line.startswith("BATTERY"):
+            out["battery"] = int(part[1]) if len(part) > 1 else None
+        elif part:
+            out["clock"][int(part[0])] = int(part[1])
+    return out
+
+
+def between(a: dict, b: dict) -> dict:
+    spent = {k: v - a["clock"].get(k, 0) for k, v in b["clock"].items()}
+    return {"mhz": sum(k * v for k, v in spent.items()) / (sum(spent.values()) or 1) / 1000,
+            "cores": [100.0 * (y[0] - x[0]) / ((y[1] - x[1]) or 1) for x, y in zip(a["cores"], b["cores"])],
+            "from": a["temp"], "temp": b["temp"], "battery": b["battery"]}
+
+
+def judge(rows: list[dict], slower: float, clock: float) -> list[str]:
+    """Each name against the first one: the emulation thread, the speed and the mean clock."""
+    def mean(name: str, key: str) -> float:
+        v = [r[key] for r in rows if r["name"] == name]
+        return sum(v) / len(v)
+
+    names = list(dict.fromkeys(r["name"] for r in rows))
+    out = []
+    for name in names[1:]:
+        ms, speed, mhz = (100.0 * (mean(name, k) / mean(names[0], k) - 1) for k in ("main_ms", "speed", "mhz"))
+        bad = [w for w, over in ((f"thread over +{slower:g}%", ms > slower), (f"speed under -{slower:g}%", speed < -slower),
+                                 (f"clock under -{clock:g}%", mhz < -clock)) if over]
+        out.append(f"{name} against {names[0]}: thread {ms:+.1f}%, speed {speed:+.1f}%, clock {mhz:+.1f}%: "
+                   + (f"REFUSED ({', '.join(bad)})" if bad else "within the limits"))
+    return out
+
+
 def sizes(c: Counter[int], top: int = 12) -> str:
     """The sizes that take the most memory: count x KiB."""
     order = sorted(c.items(), key=lambda kv: -kv[0] * kv[1])
@@ -147,6 +197,8 @@ class DriverBench(PictureCheck):
     saves_in_ram = True
     lib = ""
     core = ""
+    watch = False
+    hottest, lowest = 80.0, 35
 
     def send(self, data: bytes, dest: str, mode: str = "644") -> None:
         subprocess.run(self.dev.ssh_argv(self.host, f"cat > {dest} && chmod {mode} {dest}"), input=data, check=True)
@@ -164,6 +216,10 @@ class DriverBench(PictureCheck):
 
         self.until(lambda: temp() <= target, limit)
         print(f"   starts at {temp():.0f} C", flush=True)
+
+    def safe(self, seen: dict) -> None:
+        if seen["temp"] > self.hottest or (seen["battery"] is not None and seen["battery"] < self.lowest):
+            raise RuntimeError(f"stopped: {seen['temp']:.0f} C, battery {seen['battery']}%")
 
     def irqs(self) -> dict[str, tuple[str, str]]:
         """number -> (line of /proc/interrupts, CPUs) of the interrupts that can move."""
@@ -211,7 +267,8 @@ class DriverBench(PictureCheck):
         return int(found[0])
 
     def one(self, system: str, position: int, f1: int, f2: int, timeout: int, report: bool,
-            menu: str = "", profile: Path | None = None, pin: str = "", delay: int = 0, shot: str = "") -> None:
+            menu: str = "", profile: Path | None = None, pin: str = "", delay: int = 0, shot: str = "",
+            name: str = "") -> None:
         self.log.mark_log()
         self.driver.open(system, position)
         if not self.until(self.running, 60):
@@ -228,10 +285,15 @@ class DriverBench(PictureCheck):
             start = sum(int(n) < int(first) for n, _ in kept)
             self.show_blocks(blocks([x for _, x in kept], start), float(frames.split()[4]))
         else:
-            text = self.sh(f"{WORK}/framecost {pid} {f1} {f2} {timeout} -p 997 ; echo SAMPLES 1") if profile else \
-                self.sh(f"{WORK}/framecost {pid} {f1} {f1 + 1} {timeout} >/dev/null ; "
-                           f"{WORK}/drmwait {pid} {INTERVAL_US} > {WORK}/waits & w=$! ; "
-                           f"{WORK}/framecost {pid} {f1} {f2} {timeout} ; kill $w ; wait $w ; cat {WORK}/waits")
+            if profile:
+                text = self.sh(f"{WORK}/framecost {pid} {f1} {f2} {timeout} -p 997 ; echo SAMPLES 1")
+            elif self.watch:     # no drmwait: it slows the emulator by 1 to 2 ms a frame
+                text = self.sh(f"{WORK}/framecost {pid} {f1} {f1 + 1} {timeout} >/dev/null ; {{ {SNAP} ; }} > {WORK}/snap-a ; "
+                               f"{WORK}/framecost {pid} {f1} {f2} {timeout} ; {{ {SNAP} ; }} > {WORK}/snap-b ; echo SAMPLES 1")
+            else:
+                text = self.sh(f"{WORK}/framecost {pid} {f1} {f1 + 1} {timeout} >/dev/null ; "
+                               f"{WORK}/drmwait {pid} {INTERVAL_US} > {WORK}/waits & w=$! ; "
+                               f"{WORK}/framecost {pid} {f1} {f2} {timeout} ; kill $w ; wait $w ; cat {WORK}/waits")
             memory = parse_memory(self.sh(READ)).get("retroarch", (0, 0))[0] / 1024
             rollup = dict(re.findall(r"^(Pss|Private_Dirty): +(\d+) kB", self.sh(f"cat /proc/{pid}/smaps_rollup"), re.M))
             _, nominal, _ = self.log.alone_speed(self.log.uptime() - 20)
@@ -241,11 +303,17 @@ class DriverBench(PictureCheck):
             s = summary(r, pid, nominal or 60.0)
             stopped = ", ".join(f"{t} {c} {v:.1f}%" for (t, c), v in sorted(waits(text).items(), key=lambda kv: -kv[1])[:5])
             print(f"   speed {s['speed']:.1f}%, main thread {s['main_ms']:.3f} ms/frame, process {s['all_ms']:.3f}, "
-                  f"GPU memory {memory:.1f} MB; stopped: {stopped or 'never'}\n"
+                  f"GPU memory {memory:.1f} MB; stopped: {stopped or ('not measured' if profile or self.watch else 'never')}\n"
                   f"   memory: Pss {int(rollup['Pss']) / 1024:.1f} MB, private dirty "
                   f"{int(rollup['Private_Dirty']) / 1024:.1f} MB; {len(r['threads'])} threads, % of a core: "
                   + ", ".join(f"{name} {ns / 1e7 / r['wall']:.1f}" for ns, name in
                               sorted(r["threads"].values(), reverse=True)[:6]), flush=True)
+            if self.watch and not profile:
+                seen = between(*(snap(self.sh(f"cat {WORK}/snap-{x}")) for x in "ab"))
+                print(f"   clock {seen['mhz']:.0f} MHz, cores " + "/".join(f"{v:.0f}" for v in seen["cores"])
+                      + f"%, {seen['from']:.0f} to {seen['temp']:.0f} C, battery {seen['battery']}%", flush=True)
+                self.rows.append({"name": name, **s, **seen})
+                self.safe(seen)
         if shot and self.shots:      # stopped at one frame: two runs can be compared point by point
             print(f"   picture at frame: {self.sh(f'{WORK}/pauseat {f2 + 60} 60 || true').strip()}", flush=True)
             time.sleep(4)            # the messages of RetroArch leave the screen
@@ -318,6 +386,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sched", action="append", default=[], metavar="NAME:KEY=VALUE",
                     help="a number of /sys/kernel/debug/sched during the run; the old one comes back at the end")
     ap.add_argument("--cool", type=float, default=58.0)
+    ap.add_argument("--watch", action="store_true", help="clock, cores, temperature and battery of each run")
+    ap.add_argument("--hottest", type=float, default=80.0)
+    ap.add_argument("--battery", type=int, default=35)
+    ap.add_argument("--limits", default="10,5", metavar="SLOWER,CLOCK", help="with --watch: percent that refuse a name")
     ap.add_argument("--blocks", action="store_true")
     ap.add_argument("--recover", action="store_true")
     args = ap.parse_args(argv)
@@ -331,6 +403,7 @@ def main(argv: list[str] | None = None) -> int:
     bins = dict(x.split("=", 1) for x in args.bin)
     c = DriverBench(args.console, HOSTS[args.console], args.shots)
     c.steps = args.steps
+    c.watch, c.hottest, c.lowest, c.rows = args.watch, args.hottest, args.battery, []
     c.lib = c.sh("ls /usr/lib/libgallium-*.so").strip()
     cores = dict(x.split("=", 1) for x in args.core)
     c.core = args.core_path if cores or args.recover else ""
@@ -402,11 +475,16 @@ def main(argv: list[str] | None = None) -> int:
                 c.sched({**sched, **dict(s.split(":", 1)[1].split("=", 1) for s in args.sched if s.startswith(f"{name}:"))})
                 print(f"{system} #{position} run {i} {name}", flush=True)
                 c.cool(args.cool)
+                if args.watch:
+                    c.safe(snap(c.sh(SNAP)))
                 c.one(system, position, args.from_frame, args.to_frame, args.timeout, args.blocks,
                       name if args.menu else "",
                       args.profile / f"{args.console}-{system}-{position}-{i}-{name}.txt" if args.profile else None,
-                      pins.get(name, ""), args.delay, f"{system}-{position}-{i}-{name}" if args.shots and not args.menu else "")
+                      pins.get(name, ""), args.delay, f"{system}-{position}-{i}-{name}" if args.shots and not args.menu else "", name)
                 time.sleep(2)
+            if c.rows:
+                print("\n".join(judge(c.rows, *map(float, args.limits.split(",")))), flush=True)
+                c.rows = []
     finally:
         if c.running():
             c.close()
