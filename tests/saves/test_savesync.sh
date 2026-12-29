@@ -22,6 +22,14 @@ export SAVESYNC_LIBSH="$PWD/aports/lume-core/files/usr/libexec/lume/lib.sh" \
 	SAVESYNC_LIBEXEC="$LIBEXEC" SAVESYNC_STORAGE="$W/storage" SAVESYNC_MOUNT=/proc \
 	SAVESYNC_STORAGE2="$W/storage2" SAVESYNC_MOUNTINFO="$W/mountinfo" SAVESYNC_BLOCKS="$W/blocks" \
 	LUME_RUN="$W/run" WATCH_IDLE=0.2
+# sync, which hangs on card 2 while $W/hang is there
+cat > "$W/sync" <<EOF
+#!/bin/busybox sh
+case \$2 in "$W/storage2") echo x >> "$W/hangs.all"; [ ! -e "$W/hang" ] && [ ! -e "$W/hangs" ] || echo x >> "$W/hangs" ;; esac
+while [ "\$2" = "$W/storage2" ] && [ -e "$W/hang" ]; do sleep 0.1; done
+exec busybox sync "\$@"
+EOF
+chmod +x "$W/sync"; export SAVESYNC_SYNC="$W/sync"
 # card 2 in the kernel: its mount ($1 the id) and its block device
 mounted() {
 	mkdir -p "$W/blocks/179:98"
@@ -83,6 +91,17 @@ check "card 2: a states/ made later is synced too" 'synced "$W/storage2/states/t
 echo sram > "$W/storage/saves/one.srm"
 until_cs 300 'synced "$W/storage/saves/one.srm"'
 check "card 2: card 1 goes on being synced" 'synced "$W/storage/saves/one.srm"'
+# card 2 stops answering: the saves of card 1 go on, and at most one sync of it runs and one waits
+: > "$W/hang"
+for n in 1 2 3 4; do echo sram > "$W/storage2/saves/hung$n.srm"; done
+until_cs 300 '[ -e "$W/hangs" ]'
+echo sram > "$W/storage/saves/meanwhile.srm"
+until_cs 300 'synced "$W/storage/saves/meanwhile.srm"'
+check "card 2 hangs: the saves of card 1 are synced all the same" 'synced "$W/storage/saves/meanwhile.srm" && ! synced "$W/storage2/saves/hung1.srm"'
+rm "$W/hang"
+until_cs 300 '[ "$(wc -l < "$W/hangs")" = 2 ]'
+sleep 0.3
+check "card 2 answers again: two syncs of the whole card for four saves" '[ "$(wc -l < "$W/hangs")" = 2 ] && synced "$W/storage2/saves/hung1.srm"'
 # lume-card stops with the card there (its state gone, or left by a dead one): a game goes on
 : & dead=$!
 wait $dead

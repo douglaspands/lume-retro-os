@@ -68,7 +68,14 @@ OPTS=uid=1000,gid=1000,fmask=0022,dmask=0022,noatime,errors=remount-ro
 ev() { event card "$1" "card2: $2"; log "card2: $2"; }
 
 ### the state
-publish() { state_publish "$CARD_DIR/state" 1 "$CARD_PARTS" "$CARD_PID"; }
+# the pid is the one of the service of now: it may have started again since this job began
+publish() {
+	local k v
+	while read -r k v; do
+		[ "$k" != pid ] || [ -z "$v" ] || CARD_PID=$v
+	done 2>/dev/null < "$CARD_DIR/state"
+	state_publish "$CARD_DIR/state" 1 "$CARD_PARTS" "$CARD_PID"
+}
 put() { state_part "$CARD_PARTS" "$1" "$2"; }
 drop() { local k; for k in "$@"; do state_unpart "$CARD_PARTS" "$k"; done; }
 slot_now() { SLOT=; { read -r SLOT < "$CARD_PARTS/slot2"; } 2>/dev/null; }
@@ -503,6 +510,7 @@ release() {
 	PART=$S2_DEVDIR/${M_DEV##*/}
 	index stop
 	held_elsewhere && { no busy "a port has it in its own namespace"; return 1; }
+	! s2_late || { no write "a command on the card does not return"; return 1; }
 	s2_limited $T_SYNC $SYNC -f "$S2_MNT" || { no write "what is pending could not be written (code $?)"; return 1; }
 	while :; do
 		s2_limited $T_UMOUNT $UMOUNT "$S2_MNT"
@@ -755,9 +763,11 @@ do_build() {
 
 # The console ends: nobody is asked. A game that does not end
 # keeps the card: its data are written and OpenRC unmounts it after it kills the processes. A card
-# that cannot be unmounted is left read-only, which is clean too.
+# that cannot be unmounted is left read-only, which is clean too. The first command that hangs ends it:
+# lume-sleep gives the session 30 s for the whole power off.
 do_stop() {
 	T_SYNC=15 T_UMOUNT=10
+	! s2_late || { ev FAIL "not unmounted at the end: a command on the card does not return"; return; }
 	s2_mounted || return 0
 	if ! wait_game; then
 		s2_limited $T_SYNC $SYNC -f "$S2_MNT"
@@ -768,7 +778,7 @@ do_stop() {
 	if release; then
 		slot safe
 		ev OK "unmounted: the console ends"
-	elif s2_mounted && s2_limited $T_UMOUNT $MOUNT -o remount,ro "$S2_MNT"; then
+	elif s2_mounted && ! s2_late && s2_limited $T_UMOUNT $MOUNT -o remount,ro "$S2_MNT"; then
 		slot "refused busy"
 		ev OK "left read-only at the end ($S2_TEXT)"
 	else
@@ -1026,7 +1036,9 @@ look)
 	;;
 stop)
 	take 100 && do_stop
-	exit 0   # and nobody looks at the slot again
+	# 124: a command on the card hangs, and so would a sync of everything. Nobody looks at the slot again
+	! s2_late || exit 124
+	exit 0
 	;;
 build-card2)
 	take 10 || busy card2

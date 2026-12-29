@@ -438,6 +438,20 @@ in_use; touch "$W/ctl/flush-hangs"; bounded eject-card2
 check "the flush hangs: fail write in time, never safe" '[ $TOOK -lt 12 ] && [ "$(key eject-card2)" = "fail write" ] && [ "$(key slot2)" != safe ] && free_locks'
 rm "$W/ctl/flush-hangs"; sleep 0.4
 
+# one that comes back late is not taken for the one that runs after it (the review of 6.6)
+cat > "$W/late.sh" <<'EOF'
+. "$CARD_LIBDIR/lib.sh"; . "$1/slot2.sh"
+s2_limited 1 sleep 2; echo "first $?"
+second() { sleep 3; echo x > "$W/second"; return 7; }
+s2_limited 10 second; echo "second $? $(cat "$W/second")"
+s2_limited 1 sleep 3; echo "third $?"
+s2_limited 1 true; echo "fourth $?"
+! s2_late || echo "the third is still known"
+sleep 2.5
+s2_late || echo "none left: $(ls "$S2_WORK" | grep -cE "^(late|rc)")"
+EOF
+check "a late command: never taken for another, never forgotten" '[ "$(busybox sh "$W/late.sh" "$LIBEXEC" | tr "\n" "|")" = "first 124|second 7 x|third 124|fourth 0|the third is still known|none left: 0|" ]'
+
 ### 7. one job at a time
 in_use; echo stuck > "$W/ctl/umount"; "$W/bin/slot2" eject-card2 & JOB=$!
 wait_for 'grep -q ^umount "$W/calls"'
@@ -489,6 +503,16 @@ in_use; slot2 stop
 check "stop: unmounted and flushed, safe" '[ "$(key slot2)" = safe ] && [ ! -s "$W/m2" ] && ! grep -q "umount -l" "$W/calls"'
 in_use; echo busy > "$W/ctl/umount"; slot2 stop
 check "stop, the umount fails: left read-only" 'grep -q " ro," "$W/m2" && [ "$(key slot2)" = "refused busy" ] && event_is OK "left read-only at the end"'
+in_use; echo hang > "$W/ctl/umount"; slot2 stop; RC=$?
+check "stop, the umount hangs: 124, for an end with no sync of everything" '[ $RC = 124 ]'
+rm "$W/ctl/umount"; sleep 0.4; slot2 stop; RC=$?
+check "stop once it came back: 0" '[ $RC = 0 ]'
+# the service started again while a job runs: its pid is the one published
+in_use; echo stuck > "$W/ctl/umount"; "$W/bin/slot2" eject-card2 & JOB=$!
+wait_for 'grep -q ^umount "$W/calls"'
+sed "s/^pid .*/pid $$/" "$S" > "$S.new"; mv "$S.new" "$S"
+wait $JOB; rm "$W/ctl/umount"; sleep 0.3
+check "a job that outlives its service publishes the pid of the new one" '[ "$(key eject-card2)" = "fail write" ] && [ "$(key pid)" = $$ ]'
 fresh; slot2 stop
 check "stop without a card 2: nothing" '[ ! -s "$W/calls" ] && [ ! -e "$S" ]'
 

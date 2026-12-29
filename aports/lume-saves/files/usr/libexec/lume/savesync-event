@@ -1,16 +1,39 @@
 #!/bin/sh
 # inotifyd handler of savesync: <event> <directory> <file>
 . "${SAVESYNC_LIBSH:-/usr/libexec/lume/lib.sh}"
+STORAGE2=${SAVESYNC_STORAGE2:-/storage2}
+SYNC=${SAVESYNC_SYNC:-sync}
 # lume-card changed its state: savesync looks at card 2 again
 if [ "$2" = "$LUME_RUN/card" ]; then
 	[ "$3" = state ] && watch_wake card2
 	exit 0
 fi
+
+# Card 2 may hang, and inotifyd waits for this handler: its sync runs apart, so the saves of card 1
+# never wait for it. One runs and one waits, at most: the one that waits has not synced yet, and it
+# syncs the whole card, so a file written meanwhile is in it.
+sync_card2() {
+	(
+		exec 8>>"$LUME_RUN/savesync.card2-next"
+		flock -xn 8 || exit 0
+		exec 9>>"$LUME_RUN/savesync.card2"
+		flock -x 9
+		exec 8>&-
+		"$SYNC" -f "$STORAGE2"   # the file itself may be gone by now
+		echo "$(date +%s) $1" >> "$LUME_RUN/savesync.log"
+	) < /dev/null > /dev/null 2>&1 &
+}
+
 note_new_dir "$1" "$2" "$3"
 case "$1" in
 w|y)
 	[ -f "$2/$3" ] || exit 0
-	sync -f "$2/$3"
-	echo "$(date +%s) $2/$3" >> "$LUME_RUN/savesync.log"
+	case "$2/" in
+	"$STORAGE2"/*) sync_card2 "$2/$3" ;;
+	*)
+		"$SYNC" -f "$2/$3"
+		echo "$(date +%s) $2/$3" >> "$LUME_RUN/savesync.log"
+		;;
+	esac
 	;;
 esac

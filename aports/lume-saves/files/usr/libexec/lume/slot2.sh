@@ -188,34 +188,39 @@ s2_unlock_users() { exec 5>&- 6>&- 7>&-; }
 # s2_limited <seconds> <command...>: runs it and gives its exit code, or 124 when it has not
 # returned by then: a sync or an umount on a card that hangs cannot be killed. It runs in the
 # background WITHOUT the locks and the FIFO (fds 3 and 5 to 9), so one that hangs keeps none of
-# them. $S2_WORK/late names it while it runs (s2_late). Its output is $S2_WORK/out.
+# them. A line of $S2_WORK/late names it while it runs (s2_late). Its output is $S2_WORK/out. One that
+# comes back late has its own files: it is never taken for the command that runs after it.
 s2_limited() {
-	local n=$(($1 * 20)) rc=124 f="$S2_WORK/rc.$$"
+	local n=$(($1 * 20)) rc=124 f
+	S2_N=$((${S2_N:-0} + 1))
+	f="$S2_WORK/rc.$$.$S2_N"
 	shift
-	rm -f "$f"
+	rm -f "$f" "$S2_WORK/out"
 	(
 		"$@"
 		echo $? > "$f.new"
 		mv -f "$f.new" "$f"
 	) > "$S2_WORK/out" 2>&1 < /dev/null 3>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
-	echo "$! $f" > "$S2_WORK/late"
+	echo "$! $f" >> "$S2_WORK/late"
 	while [ ! -e "$f" ] && [ "$n" -gt 0 ]; do
 		sleep 0.05
 		n=$((n - 1))
 	done
 	[ -e "$f" ] || return 124
 	read -r rc < "$f"
-	rm -f "$f" "$S2_WORK/late"
+	s2_late || :   # forgets this one, unless one before it still runs
 	return "$rc"
 }
 
-# s2_late: a command that did not return in its time is still running
+# s2_late: a command that did not return in its time is still running. When none is, their files go
 s2_late() {
-	local pid= f=
-	{ read -r pid f < "$S2_WORK/late"; } 2>/dev/null
-	[ -n "$pid" ] || return 1
-	[ ! -e "$f" ] && kill -0 "$pid" 2>/dev/null && return 0
-	rm -f "$S2_WORK/late" "$f"
+	local pid f all=
+	[ -e "$S2_WORK/late" ] || return 1
+	while read -r pid f; do
+		[ -e "$f" ] || ! kill -0 "$pid" 2>/dev/null || return 0
+		all="$all $f"
+	done 2>/dev/null < "$S2_WORK/late"
+	rm -f "$S2_WORK/late" $all
 	return 1
 }
 

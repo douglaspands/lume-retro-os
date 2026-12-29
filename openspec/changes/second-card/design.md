@@ -256,6 +256,13 @@ primeira gravação, com o CID visto quando o usuário confirmou: um cartão tro
    progresso se perderia sem aviso.
 5. **Erro de leitura em uso:** o sistema de arquivos passa a só leitura (`errors=remount-ro`), o jogo dele é encerrado e o
    painel diz o motivo. Um cartão falhando nunca trava o launcher.
+6. **Cartão que não responde (revisão da 6.6):** nada que valha para o console inteiro espera por ele.
+   - Desligar, reiniciar e dormir: o `sync` é só do cartão 1. Se um comando no cartão 2 não volta (`slot2 stop` com `124`),
+     o cartão 1 é deixado limpo e o fim é pedido direto ao kernel (`poweroff -n -f`), sem o `sync` de tudo do `init`.
+   - Launcher: as listas têm até 500 ms na abertura, e depois chegam sozinhas. As capas são lidas por uma linha própria, e um
+     quadro espera por elas no máximo 30 ms. As opções dos jogos ficam na memória. Ainda leem o cartão na hora, por ação do
+     jogador: gravar uma opção e abrir a lista de saves e states de um jogo dele.
+   - O `sync` dos saves do cartão 2 roda à parte dos do cartão 1.
 
 Durante um jogo do cartão 1, o cartão 2 entra sem interromper: a lista muda na volta ao launcher.
 

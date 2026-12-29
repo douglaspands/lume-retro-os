@@ -739,6 +739,13 @@ card2_request
 check "card 2 hangs: only card 1 is synced, and the kernel syncs nothing" '! grep -qx "run $W/bin/sync" "$T" && grep -qx "run $W/bin/sync -f $CARD" "$T" && grep -qx "write power/sync_on_suspend 0" "$T" && has_event "OK suspend freeze"'
 check "card 2 hangs: the sync of the kernel is back after the wake" '[ "$(cat "$SYS/power/sync_on_suspend")" = 1 ] && [ "$(cat "$W/sync.wake")" = 1 ]'
 
+# the same with card 2 out of the mount table: an umount that did not return
+card2_fresh absent
+: >"$C2/late"
+: >"$W/c2.hangs"
+card2_request
+check "card 2 not mounted, a command hangs: slot2 is asked, and nothing syncs everything" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake slept|" ] && ! grep -qx "run $W/bin/sync" "$T" && grep -qx "write power/sync_on_suspend 0" "$T" && has_event "OK suspend freeze"'
+
 # a job is running
 card2_fresh ready
 ( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 60 ) &
@@ -839,6 +846,19 @@ rm -f "$W/run/frontend.pid"
 request poweroff
 check "poweroff: no session, powers off at once" \
 	'grep -qx poweroff "$CALLS" && grep -qx "poweroff direct" "$T" && has_event "OK poweroff: power button held"'
+
+# the same with a card 2 that hangs: card 1 left clean, and no sync of everything (second-card D11)
+fresh
+rm -f "$W/run/frontend.pid"
+mkdir -p "$C2"; : >"$C2/late"
+printf '#!/bin/sh\necho "slot2 $*" >> "$CALLS"\nexit 124\n' >"$W/bin/slot2-hangs"
+printf '#!/bin/sh\necho "poweroff $*" >> "$CALLS"\n' >"$W/bin/poweroff-n"
+chmod +x "$W/bin/slot2-hangs" "$W/bin/poweroff-n"
+: >"$CALLS"
+SL_SLOT2=$W/bin/slot2-hangs SL_POWEROFF=$W/bin/poweroff-n SL_MOUNT=$W/bin/mount LOGS_MOUNT=$CARD request poweroff
+check "poweroff, card 2 hangs: card 1 synced and read-only, then the kernel is asked" \
+	'grep -qx "slot2 stop" "$CALLS" && grep -qx "poweroff -n -f" "$CALLS" && grep -qx "run $W/bin/sync -f $CARD" "$T" && grep -qx "run $W/bin/mount -o remount,ro $CARD" "$T"'
+rm -r "$C2"
 
 ### 10. unknown names and own files
 fresh

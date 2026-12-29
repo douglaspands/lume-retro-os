@@ -94,7 +94,7 @@ keep_log() {
 	mount -o remount,rw /boot 2>/dev/null || return 0
 	mkdir -p /boot/logs
 	cp "$LOG" /boot/logs/frontend-error.log 2>/dev/null
-	sync
+	sync -f /boot/logs
 	mount -o remount,ro /boot
 }
 
@@ -164,7 +164,7 @@ give_up() {  # missing | <last exit code>
 release_storage() {
 	mountpoint -q "$STORAGE" || return 0
 	rc-service lume-logd stop >/dev/null 2>&1
-	sync
+	sync -f "$STORAGE"
 	if mount -o remount,ro "$STORAGE" 2>/dev/null; then
 		kmsg "storage: remounted read-only"
 		return 0
@@ -177,28 +177,33 @@ release_storage() {
 	kmsg "ERROR: storage: remount read-only and unmount failed; ROMS stays marked dirty"
 	event shutdown FAIL "storage: remount read-only and unmount failed; ROMS stays marked dirty and is checked at the next boot"
 	logs_flush
-	sync
+	sync -f "$STORAGE"
 	return 0
 }
 
 # The clean steps before the console ends, shared by power_off and restart: what is pending
 # goes to the card, then the clock while ROMS is still writable (release_storage remounts it
-# read-only; device-fixes D15), then the card is left clean.
+# read-only; device-fixes D15), then the card is left clean. Each sync is of card 1 alone: one of
+# everything would wait for a card 2 that hangs. C2_HUNG: a command on card 2 did not return.
 end_clean() {
+	C2_HUNG=
 	# the power screen (launcher-adjustments 5.2): writing to the card, then unmounting it
 	progress power steps 2 3 ld_e2 "$POWER_TITLE"
 	"$LIBEXEC/persist" flush
 	# the home of the ports (game-experience-tuning 18.8): nothing when no port ran this boot
 	[ -x "$LIBEXEC/port-home" ] && "$LIBEXEC/port-home" flush
 	command -v lume-clock >/dev/null 2>&1 && lume-clock save
-	sync
+	sync -f "$STORAGE"
 	progress power steps 3 3 ld_p3 "$POWER_TITLE"
 	# the learned step times (16.7): steps 1 and 2, now, while ROMS is still writable (the
 	# third makes it read-only, so it is never measured: its screen takes the default);
 	# release_storage's sync takes the write to the card
 	progress_save power
-	# card 2 before card 1 (second-card D11); nothing without one in use
-	[ -x "$LIBEXEC/slot2" ] && mountpoint -q /storage2 && "$LIBEXEC/slot2" stop
+	# card 2 before card 1 (second-card D11); nothing without one in use, or one that hangs
+	if [ -x "$LIBEXEC/slot2" ] && { [ -e "$LUME_RUN/card-slot2/late" ] || mountpoint -q /storage2; }; then
+		"$LIBEXEC/slot2" stop
+		[ $? != 124 ] || C2_HUNG=1
+	fi
 	release_storage
 	# the steps are over (16.7): the screen draws the full bar, its last picture (the smooth
 	# bar never fills a step that still runs)
@@ -209,6 +214,15 @@ end_clean() {
 	sleep 0.3
 }
 
+# end_hung <poweroff|reboot>: card 2 hangs. init syncs everything before the end, and would never
+# get there: with card 1 already clean (end_clean), the kernel is asked directly, with no sync. It
+# returns only when that failed, and the usual way follows.
+end_hung() {
+	[ -n "$C2_HUNG" ] || return 0
+	kmsg "card 2 does not answer: $1 without waiting for it"
+	"$1" -n -f
+}
+
 # Exit 0 of the frontend, or the power button held (SIGUSR1, $closed_by): power off.
 power_off() {
 	POWER_TITLE=off1
@@ -217,6 +231,7 @@ power_off() {
 	kmsg "frontend closed by ${closed_by:-user}: saving and powering off"
 	event frontend OK "$FRONTEND closed by ${closed_by:-user}: shutting down"
 	end_clean
+	end_hung poweroff
 	poweroff
 }
 
@@ -228,6 +243,7 @@ restart() {
 	kmsg "frontend closed by user: saving and rebooting"
 	event frontend OK "$FRONTEND closed by user: rebooting"
 	end_clean
+	end_hung reboot
 	reboot
 }
 

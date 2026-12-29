@@ -436,9 +436,11 @@ sl_card_up() {
 # its jobs, on fd 9, from before the clients are asked to the end of `wake`. Without a card 2 nothing
 # of this runs, not even a process.
 
-# sl_card2_there: card 2 is mounted or `safe`, or a job works on it (the shell's own reads)
+# sl_card2_there: card 2 is mounted or `safe`, a job works on it, or a command on it did not return
+# (mounted or not: a sync of everything would hang with it) (the shell's own reads)
 sl_card2_there() {
 	local dev mnt rest slot=
+	[ ! -e "$SL_SLOT2_WORK/late" ] || return 0
 	{ read -r slot <"$SL_RUN/card-work/slot2"; } 2>/dev/null
 	case $slot in
 	safe | mounting | checking | ejecting | installing | formatting*) return 0 ;;
@@ -936,6 +938,22 @@ sl_suspend() {
 	fi
 }
 
+# sl_off: the power off without the session. With a card 2 that hangs (a game may be stuck on it, and
+# the session with the game) init would wait for its sync of everything: card 1 is left clean here, and
+# the kernel is asked directly
+sl_off() {
+	if sl_card2_there && [ -x "$SL_SLOT2" ]; then
+		"$SL_SLOT2" stop </dev/null >/dev/null 2>&1
+		if [ $? = 124 ]; then
+			sl_kmsg "card 2 does not answer: powering off without waiting for it"
+			sl_run_cmd sync "$SL_SYNC" -f "$LOGS_MOUNT"
+			sl_run_cmd remount "$SL_MOUNT" -o remount,ro "$LOGS_MOUNT"
+			$SL_POWEROFF -n -f
+		fi
+	fi
+	$SL_POWEROFF
+}
+
 sl_poweroff() {
 	local pid=
 	sl_current
@@ -954,13 +972,13 @@ sl_poweroff() {
 			sleep "$SL_POWEROFF_WAIT"
 			sl_kmsg "the session did not power off within ${SL_POWEROFF_WAIT}s: powering off"
 			sl_trace "poweroff fallback"
-			$SL_POWEROFF
+			sl_off
 		) </dev/null >/dev/null 2>&1 &
 		return 0
 	fi
 	sl_trace "poweroff direct"
 	sl_kmsg "power button held: no session, powering off"
-	$SL_POWEROFF </dev/null >/dev/null 2>&1
+	sl_off </dev/null >/dev/null 2>&1
 }
 
 # sl_handle <event> <name>: one inotifyd event in the folder
