@@ -466,6 +466,7 @@ pid 812
 | `slot2-fs` | `exfat` ou `vfat` (FAT32) | há um cartão e o formato dele é um dos dois, também num recusado |
 | `slot2-size` | bytes do cartão inteiro | há um cartão, em qualquer estado |
 | `slot2-id` | `<id> <contador>` do `.lume-card` (9.2) | só com `slot2 ready` |
+| `slot2-repair` | `<sumidos> <mudados>`: arquivos de `saves/` e `states/` que o reparo do exFAT tirou ou mudou de tamanho; `unknown`: não deu para comparar. Não há cópia deles: o reparo é feito no próprio cartão | com `slot2 ready`, se o reparo desta montagem mexeu neles; o launcher avisa. Some quando o serviço recomeça |
 | `eject-card2`, `mount-card2`, `format-card2` | resultado do último pedido com esse nome: `running`, `ok` ou `fail <motivo>` (`format-card2 ok <bytes>`: o cartão formatado) | do pedido até o próximo igual, ou até entrar outro cartão |
 
 O espaço livre **não** está no `state`, porque muda a cada gravação: quem o mostra pergunta ao sistema de arquivos de
@@ -482,7 +483,7 @@ O espaço livre **não** está no `state`, porque muda a cada gravação: quem o
 | `ready` | montado em `/storage2`, em uso | não |
 | `refused <motivo>` | não pode ser usado como está; nada foi gravado nele | sim |
 | `ejecting` | sendo liberado, ainda não pode sair | não |
-| `safe` | desmontado, pode ser tirado. Fica até o cartão sair ou um pedido voltar a usá-lo | sim |
+| `safe` | desmontado, pode ser tirado. Fica até o cartão sair ou um pedido voltar a usá-lo, também se o serviço recomeçar | sim |
 | `gone` | saiu sem aviso, em uso. Fica até entrar outro cartão | — |
 | `formatting <etapa> <total>` | `format-card2` em andamento | não |
 | `installing` | `build-card2` em andamento (as etapas estão na tarefa `card2` do progresso) | não |
@@ -590,7 +591,7 @@ abrir ao fim do jogo), `copy` (o app de arquivos, tarefa 4.1) e `pc` (o MTP, tar
 | `/run/lume/card-work/{trim,plan,card2}` | arquivos (rename), uma linha | `card-event` (`trim`: o trabalhador do `trim`; `plan`; `card2` = `running` ao aceitar o pedido), `card2` (o fim) | `state_publish` | `ok 1288490188`, `part 3758096384`, `running`, `fail write`... (o texto cortado ao ASCII imprimível, sem espaço nas pontas) | não tem | da primeira vez que a chave é posta até o serviço parar ou recomeçar |
 | `/run/lume/card-work/{slot2,slot2-fs,slot2-size,slot2-id,eject-card2,mount-card2,format-card2}` | arquivos (rename), uma linha | `slot2` (`format-card2`: `card-event`) | `state_publish`, `lume-card` (`slot2`) | os valores da 9.1 | não tem | como na 9.1 |
 | `/run/lume/card/use/{game,copy,pc}` | arquivos vazios `root:game` `0660`, para `flock` | ninguém (só a trava) | `slot2`, e quem usa o cartão 2 (9.3) | vazio | não tem | do start do serviço; não saem quando ele para |
-| `/run/lume/card-slot2/` | pasta de trabalho (root, `0700`) | `slot2` | `slot2`, `lume-card` (`late`) | `lock` (um trabalho por vez), `waiting`, `job`, `seen` (`<CID> <diskseq>` do cartão olhado por último), `id` (o `slot2-id` do cartão montado), `late` (um comando que não voltou no limite) e temporários | não tem | do primeiro trabalho até desligar |
+| `/run/lume/card-slot2/` | pasta de trabalho (root, `0700`) | `slot2` | `slot2`, `lume-card` (`late`) | `lock` (um trabalho por vez), `waiting`, `job`, `seen` (`<CID> <diskseq>` do cartão olhado por último), `id` (o `slot2-id` do cartão montado), `safe` (o `<CID> <diskseq>` e o formato do cartão liberado: um serviço que recomeça não o monta; sai na retirada e no uso de novo), `late` (um comando que não voltou no limite) e temporários | não tem | do primeiro trabalho até desligar |
 | `/run/lume/card-trim.pid`, `/run/lume/card2.pid`, `/run/lume/card2/` | arquivos e pasta de trabalho | `card-event` (pids dos trabalhadores), `card2` (a pasta) | `card-event` (evita dois trabalhos ao mesmo tempo), `lume-sleep` (não suspende com o `card2.pid` vivo) | pid; a pasta guarda os arquivos temporários do `card2` | não tem | enquanto o trabalhador roda |
 
 ## 10. Relógio: `lume-clock` (pedido de acerto)

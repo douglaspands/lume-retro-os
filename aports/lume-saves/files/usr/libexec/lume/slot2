@@ -20,7 +20,9 @@
 # Who reads slot2: lume-run kills a game of card 2 as soon as it is not `ready` or slot2-id changes,
 # and savesync lets go of the card. So slot2 leaves `ready` only with the lock `game` in hand (but
 # for a card that left or fails), and a service that starts again adopts a card still in use, with
-# the same slot2-id and no other word in slot2 before `ready`. The index is told by index-card2 (task 2.3): scan after each `ready`, stop
+# the same slot2-id and no other word in slot2 before `ready`. A card the player was told to take
+# out is never mounted again by itself, not even by a service that starts again: $S2_WORK/safe names
+# it (its key, then its format) until it leaves or is used again. The index is told by index-card2 (task 2.3): scan after each `ready`, stop
 # before each umount; an image without it is no error.
 #
 # While lume-sleep (task 2.5) keeps /storage2 read-only it must hold $S2_WORK/lock: a file system
@@ -72,7 +74,7 @@ result() {  # <key> <value>
 # leave <value>: slot2 leaves `ready` first, then what describes the card in use
 leave() {
 	slot "$1"
-	drop slot2-id
+	drop slot2-id slot2-repair
 	publish
 }
 # index <scan|stop>: a scan that does not stop is no failure here: the umount decides
@@ -185,12 +187,14 @@ repair() {
 	REPAIRED=1
 }
 
-# saves_changed: what the repair did to saves/ and states/: counts only, never a name
+# saves_changed: what the repair did to saves/ and states/: counts only, never a name. slot2-repair
+# is for the launcher, which tells the player
 saves_changed() {
-	local d gone other
+	local d gone other g=0 o=0
 	[ -n "$REPAIRED" ] || return 0
 	if ! [ -f "$S2_WORK/before" ] || ! list_saves after; then
 		ev FAIL "repair: saves and states not compared, they could not be listed"
+		put slot2-repair unknown
 		return 0
 	fi
 	awk '
@@ -207,7 +211,9 @@ saves_changed() {
 		}' "$S2_WORK/before" "$S2_WORK/after" > "$S2_WORK/changed"
 	while read -r d gone other; do
 		ev FAIL "repair: $d: $gone file(s) gone, $other with another size"
+		g=$((g + gone)) o=$((o + other))
 	done < "$S2_WORK/changed"
+	[ $((g + o)) = 0 ] || put slot2-repair "$g $o"
 	rm -f "$S2_WORK/before" "$S2_WORK/after"
 }
 
@@ -289,8 +295,8 @@ _mark() { mark && echo "$MARK" > "$S2_WORK/mark"; }
 # use_card: the card in the slot, from `mounting` to `ready` or `refused`
 use_card() {
 	slot mounting
-	drop slot2-id slot2-fs slot2-size
-	rm -f "$S2_WORK/id"
+	drop slot2-id slot2-fs slot2-size slot2-repair
+	rm -f "$S2_WORK/id" "$S2_WORK/safe"
 	S2_WHY= S2_TEXT= KEY=
 	if prepare; then
 		echo "$KEY" > "$S2_WORK/seen"
@@ -332,8 +338,20 @@ no_card() {  # [<text for the log>]
 	leave absent
 	drop slot2-fs slot2-size
 	publish
-	rm -f "$S2_WORK/seen"
+	rm -f "$S2_WORK/seen" "$S2_WORK/safe"
 	[ -z "${1:-}" ] || ev OK "no card: $1"
+}
+
+# still_safe: the disk in the slot is the one that was released, and it never left since (a card put
+# back has another diskseq): `safe` again, for a service that starts
+still_safe() {
+	local key= fs=
+	{ { read -r key && read -r fs; } < "$S2_WORK/safe"; } 2>/dev/null
+	[ -n "$key" ] && s2_same "$key" || return 1
+	[ -z "$fs" ] || put slot2-fs "$fs"
+	put slot2-size "$S2_BYTES"
+	slot safe
+	ev OK "still safe to take out"
 }
 
 # settle: a card that comes in slowly gives several contacts: it counts once it has been the same
@@ -499,6 +517,7 @@ do_look() {
 		fi
 		[ "$SLOT" != "refused busy" ] || SLOT=
 	fi
+	[ -n "$SLOT" ] || s2_mounted || ! still_safe || return 0
 	if s2_present; then
 		case $SLOT in
 		'' | gone | absent) ;;
@@ -524,6 +543,7 @@ do_look() {
 }
 
 do_eject() {
+	local fs=
 	slot_now
 	case $SLOT in
 	safe) result eject-card2 ok; return ;;
@@ -532,6 +552,9 @@ do_eject() {
 	*) result eject-card2 "fail other"; return ;;
 	esac
 	if s2_lock_users && release_card ejecting; then
+		{ read -r fs < "$CARD_PARTS/slot2-fs"; } 2>/dev/null
+		# before anybody is told
+		printf '%s\n%s\n' "$S2_KEY" "$fs" > "$S2_WORK/safe.new" && mv -f "$S2_WORK/safe.new" "$S2_WORK/safe"
 		put slot2 safe
 		result eject-card2 ok
 		CHANGED=1
@@ -599,6 +622,7 @@ do_build() {
 			elif [ $rc = 1 ]; then
 				slot "$was"
 			else
+				rm -f "$S2_WORK/safe"
 				slot "failed ${why#fail }"
 				drop slot2-fs
 				publish
