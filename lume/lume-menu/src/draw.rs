@@ -63,6 +63,9 @@ pub struct MenuState {
     /// the line under the title of a sheet (lume-link 5.4): the title comes as
     /// `name\ttime\tline` (the time may be empty); none without it
     pub sub: Option<String>,
+    /// the card of a game that both cards have ("(SD2)", second-card D6), after the title and
+    /// never cut: the title comes as `name\ttime\t\t(SD2)`; none without it
+    pub mark: Option<String>,
     /// `label`, or `label\tvalue\thint` for a row with a value at its right and its own footer
     /// hint in place of A's while focused (the slot row: "◀ Slot 1 ▶", the date, "Change slot")
     pub items: Vec<String>,
@@ -158,11 +161,12 @@ pub fn parse(line: &str) -> Option<MenuState> {
     }
     let focus: usize = parts[parts.len() - 1].trim().parse().ok()?;
     let items: Vec<String> = parts[1..parts.len() - 1].iter().map(|s| s.to_string()).collect();
-    let mut head = parts[0].splitn(3, '\t');
+    let mut head = parts[0].splitn(4, '\t');
     let title = head.next().unwrap_or("").to_string();
     let time = head.next().map(|tm| tm.trim().to_string()).filter(|tm| !tm.is_empty());
     let sub = head.next().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    Some(MenuState { title, time, sub, focus: focus.min(items.len() - 1), items })
+    let mark = head.next().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    Some(MenuState { title, time, sub, mark, focus: focus.min(items.len() - 1), items })
 }
 
 /// The line under the title broken into lines of at most `max` px at `size` (a word wider keeps
@@ -448,10 +452,16 @@ pub fn text_width(font: &fontdue::Font, s: &str, size: f32) -> f32 {
         .sum()
 }
 
+/// The room of the card's mark after the title, with its gap (0 without one).
+fn mark_width(fonts: &Fonts, st: &MenuState, size: f32) -> f32 {
+    st.mark.as_ref().map_or(0.0, |m| lume_core::loading::SUFFIX_GAP * size + text_width(&fonts.medium, m, size))
+}
+
 /// The panel's rectangle for a state (x, y, w, h) on a w x h screen.
 pub fn panel_rect(fonts: &Fonts, st: &MenuState, w: f32, h: f32) -> (f32, f32, f32, f32) {
     let s = h / 480.0;
     let mut content = text_width(&fonts.medium, &st.title, px::TITLE_SIZE * s);
+    content += mark_width(fonts, st, px::TITLE_SIZE * s);
     if let Some(t) = &st.time {
         content += px::VALUE_GAP * s + text_width(&fonts.regular, t, px::TITLE_SIZE * s);
     }
@@ -493,9 +503,15 @@ pub fn draw_base(img: &mut Image, fonts: &Fonts, st: &MenuState) {
         Some(t) => {
             let tw = text_width(&fonts.regular, t, size);
             let tx = x + pw - px::TEXT_X * s - tw;
-            let name = fit(&fonts.medium, &st.title, size, tx - px::VALUE_GAP * s - (x + px::TEXT_X * s));
+            let name = fit(&fonts.medium, &st.title, size, tx - px::VALUE_GAP * s - (x + px::TEXT_X * s) - mark_width(fonts, st, size));
             img.text(fonts, &fonts.medium, &name, size, x + px::TEXT_X * s, y, px::TITLE_H * s, FG);
+            draw_mark(img, fonts, st, &name, size, x + px::TEXT_X * s, y, px::TITLE_H * s);
             img.text(fonts, &fonts.regular, t, size, tx, y, px::TITLE_H * s, MUTED);
+        }
+        None if st.mark.is_some() => {
+            let name = fit(&fonts.medium, &st.title, size, pw - 2.0 * px::TEXT_X * s - mark_width(fonts, st, size));
+            img.text(fonts, &fonts.medium, &name, size, x + px::TEXT_X * s, y, px::TITLE_H * s, FG);
+            draw_mark(img, fonts, st, &name, size, x + px::TEXT_X * s, y, px::TITLE_H * s);
         }
         None => img.text(fonts, &fonts.medium, &st.title, size, x + px::TEXT_X * s, y, px::TITLE_H * s, FG),
     }
@@ -505,6 +521,15 @@ pub fn draw_base(img: &mut Image, fonts: &Fonts, st: &MenuState) {
     for (i, l) in lines.iter().enumerate() {
         let top = y + (px::TITLE_H + px::SUB_TOP + px::SUB_LINE * i as f32) * s;
         img.text(fonts, &fonts.regular, l, px::SUB_SIZE * s, x + px::TEXT_X * s, top, px::SUB_LINE * s, MUTED);
+    }
+}
+
+/// The card's mark in the accent color, right after the title `name` drawn at `x`.
+#[allow(clippy::too_many_arguments)]
+fn draw_mark(img: &mut Image, fonts: &Fonts, st: &MenuState, name: &str, size: f32, x: f32, y: f32, h: f32) {
+    if let Some(m) = &st.mark {
+        let at = x + text_width(&fonts.medium, name, size) + lume_core::loading::SUFFIX_GAP * size;
+        img.text(fonts, &fonts.medium, m, size, at, y, h, ACCENT);
     }
 }
 
@@ -693,6 +718,29 @@ mod tests {
         let st = parse(&format!("{long}\t21:40|Encerrar jogo|0")).unwrap();
         let (_, _, pw, _) = panel_rect(&f, &st, 640.0, 480.0);
         assert!(pw <= 640.0 - 32.0, "the panel stays on the screen");
+    }
+
+    /// second-card D6: the title of a game on both cards says which one, whole after a cut name.
+    #[test]
+    fn the_card_of_a_repeated_game_after_the_title() {
+        let s = parse("Game X\t21:40\t\t(SD2)|End game|0").unwrap();
+        assert_eq!((s.title.as_str(), s.time.as_deref(), s.sub.as_deref(), s.mark.as_deref()), ("Game X", Some("21:40"), None, Some("(SD2)")));
+        assert_eq!(parse("Game X\t21:40|End game|0").unwrap().mark, None);
+        let Some(f) = fonts() else { return };
+        let long = "Game X and the Long Road Through the Seven Valleys of the North, Second Part";
+        let sw = text_width(&f.medium, "(SD2)", 22.4);
+        for name in ["Game X", long] {
+            for time in ["", "21:40"] {
+                let st = parse(&format!("{name}\t{time}\t\t(SD2)|End game|Restart|1")).unwrap();
+                let mut buf = vec![0u8; 640 * 480 * 4];
+                let mut img = Image { px: &mut buf, w: 640, h: 480, pitch: 640 * 4 };
+                draw(&mut img, &f, &st, ("Choose", "Back"), None);
+                let (x, y, pw, _) = panel_rect(&f, &st, 640.0, 480.0);
+                let xs: Vec<usize> = (0..640).filter(|xx| (y as usize + 5..y as usize + 45).any(|yy| img.get(*xx, yy) == ACCENT)).collect();
+                let (x0, x1) = (xs[0] as f32, xs[xs.len() - 1] as f32);
+                assert!((x1 - x0 - sw).abs() < 6.0 && x1 <= x + pw - 24.0, "{name:?} {time:?}: {x0}..{x1}, {sw} wide");
+            }
+        }
     }
 
     #[test]

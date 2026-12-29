@@ -299,6 +299,9 @@ core decide botão a botão, da camada mais forte para a mais fraca:
 | tabela da imagem | `/usr/share/lume/bluemsx-keys.txt` | ao abrir o jogo |
 | padrão do sistema | as tabelas de botões acima | — |
 
+Num jogo do cartão 2, os dois arquivos do cartão são os de `/storage2/system/lume/keys/`: o `lume-ui` passa
+`LUME_KEYS_DIR` e `LUME_KEYS_CARD_TABLE` ao core, e o `lume-run` usa a mesma pasta na tela Controles.
+
 Nenhum arquivo é obrigatório; sem eles nada muda. Nos testes, `LUME_KEYS_DIR`, `LUME_KEYS_CARD_TABLE` e
 `LUME_KEYS_TABLE` trocam os três caminhos.
 

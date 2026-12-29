@@ -27,6 +27,8 @@ Arriba están el Wi-Fi y el Bluetooth (cuando están activados), el reloj y la b
 - **B** vuelve al Dock.
 - Un juego con opción propia (emulador, aspecto o suavizado solo suyo) lleva un punto en la esquina de la carátula.
 
+**Con dos tarjetas** (en pruebas), los juegos de las dos aparecen en la misma lista. Un juego que está en las dos aparece dos veces, una al lado de la otra, con **SD1** o **SD2** en la carátula y después del nombre: cada uno tiene su partida, sus estados guardados y su favorito. Un juego que está en una sola tarjeta no lleva marca. Si sacas la tarjeta 2, sus juegos salen de la lista y el foco va al mismo juego en SD1 o a un vecino.
+
 Las carátulas y los nombres vienen de las listas de EmulationStation (`gamelist.xml` y la carpeta de imágenes de cada consola), si las tienes en la tarjeta; sin ellas, Lume dibuja una carátula con el nombre del archivo.
 
 ## Búsqueda (X)

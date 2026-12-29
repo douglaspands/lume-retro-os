@@ -180,8 +180,10 @@ pub struct Plan {
 /// Where the core options of RetroArch live and are read from.
 pub struct OptionsDirs {
     /// RetroArch's config folder in RAM (`/home/game/.config/retroarch`); its `config/<core
-    /// name>/` holds the options files
+    /// name>/` holds the options files. For a game of card 2, that card's folder
     pub config: PathBuf,
+    /// where a core with no folder on card 2 yet starts (`lume_core::linkfit::Dirs::start`)
+    pub start: Option<PathBuf>,
     /// the .info files of the installed cores (the core name of a core's options folder)
     pub info: PathBuf,
     /// where the session's file goes (lume-run's runtime folder, in RAM)
@@ -206,7 +208,7 @@ pub fn plan(m: &MatchInput, mode: &LinkMode, content: &Path, dirs: &OptionsDirs)
             return Err(format!("link mode {}: no core options for the {}", mode.id, m.role.as_str()));
         }
         let folder = options_folder(&dirs.info, &m.core).ok_or_else(|| format!("core {}: no core name in its .info", m.core))?;
-        let user = user_options(&dirs.config, &folder, content);
+        let user = user_options(&dirs.config, dirs.start.as_deref(), &folder, content);
         let path = lume_core::rundir::link_core_options(&dirs.runtime);
         set.push(("global_core_options".into(), "true".into()));
         set.push(("game_specific_options".into(), "false".into()));
@@ -357,7 +359,7 @@ mod tests {
     }
 
     fn dirs(d: &Path) -> OptionsDirs {
-        OptionsDirs { config: d.join("retroarch"), info: d.join("info"), runtime: d.join("run") }
+        OptionsDirs { config: d.join("retroarch"), start: None, info: d.join("info"), runtime: d.join("run") }
     }
 
     fn input(v: &str, system: &str, core: &str) -> MatchInput {
@@ -527,6 +529,15 @@ mod tests {
         // the center serves on its own address
         let (_, text) = prepare(&input("center 10.55.237.17:56400 cable", "gb", "gambatte_lume"), &catalog(), rom, &dirs).unwrap().options.unwrap();
         assert!(text.contains("gambatte_gb_link_mode = \"Network Server\"\n"));
+        // the same game on card 2 (second-card D19): the options of its card, card 1's core
+        // options while that card has none
+        let two = OptionsDirs { config: d.join("storage2/system/retroarch"), start: Some(dirs.config.clone()), info: dirs.info.clone(), runtime: dirs.runtime.clone() };
+        let of_two = || prepare(&m, &catalog(), rom, &two).unwrap().options.unwrap().1;
+        assert!(of_two().starts_with("gambatte_gb_colorization = \"auto\"\n"), "{}", of_two());
+        let own = two.config.join("config/Gambatte");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("Gambatte.opt"), "gambatte_gb_colorization = \"GBC\"\n").unwrap();
+        assert!(of_two().starts_with("gambatte_gb_colorization = \"GBC\"\n"), "{}", of_two());
         let _ = std::fs::remove_dir_all(&d);
     }
 

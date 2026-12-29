@@ -359,7 +359,7 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
         Kind::Power => (Screen::Power { reboot }, None),
         _ => {
             let g = GameInfo::load(&runtime).unwrap_or_default();
-            (Screen::Game { name: g.name, system: g.system }, g.cover)
+            (Screen::Game { name: g.name, system: g.system, mark: g.mark }, g.cover)
         }
     };
     let pgid = over.map(|p| match unsafe { libc::getpgid(p) } {
@@ -380,7 +380,7 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
     let card_ms = started.elapsed().as_millis();
     let Some(mut fonts) = pending.finish() else { return fail("no font in /usr/share/lume/fonts") };
     // the only text here that is not one of ours
-    if let Screen::Game { name, system } = &screen {
+    if let Screen::Game { name, system, .. } = &screen {
         fonts.cover(name);
         fonts.cover(system);
     }
@@ -650,7 +650,7 @@ mod tests {
         assert!(!std::rc::Rc::ptr_eq(&all.bold, &all.medium));
         let (w, h) = (640usize, 480usize);
         let mut frame = vec![0u8; w * h * 4];
-        let screen = Screen::Game { name: "Sample game".into(), system: "Sample console".into() };
+        let screen = Screen::Game { name: "Sample game".into(), system: "Sample console".into(), mark: None };
         let t = Instant::now();
         let mut img = Image { px: &mut frame, w, h, pitch: w * 4 };
         crate::loading::paint(&mut img, &f, &Colors::default(), &screen, &loading::lines(&loading::first("load", 0), "en", "load", 0), "en", 0.0, None);

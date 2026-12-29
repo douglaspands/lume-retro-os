@@ -4,6 +4,7 @@
 //! [`App::focus_game`]), so neither a device test nor a unit test counts on a position in a list.
 
 use lume_core::contract::State as Contract;
+use lume_core::gameid::Card;
 use lume_core::ui::Request;
 
 use super::{App, DockItem, Screen};
@@ -50,13 +51,15 @@ impl<S: SystemAdapter> App<S> {
     /// without a filter, the game in sight.
     pub fn focus_game(&mut self, system: &str, path: &str) -> Result<(), &'static str> {
         self.focus_system(system)?;
-        let r = self.lib.find(system, path).ok_or("no such game on the card")?;
+        // the request names no card: the one of card 1 first
+        let r = Card::ALL.into_iter().find_map(|c| self.lib.find(c, system, path)).ok_or("no such game on the card")?;
         let st = crate::state::State {
             screen: "grid".into(),
             dock: format!("sys:{system}"),
             list: format!("sys:{system}"),
             game_system: system.into(),
             game_path: path.into(),
+            game_card: self.lib.card(r),
             ..self.current_state()
         };
         self.restore(&st);

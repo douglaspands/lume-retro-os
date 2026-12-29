@@ -93,6 +93,39 @@ fn bad_launch_file_reopens_the_interface() {
     assert_eq!(e.ui_runs(), 2);
 }
 
+#[test]
+fn the_card_of_the_game_goes_to_the_index_and_an_unknown_one_opens_nothing() {
+    let e = setup("card", false);
+    let index = e.dir.join("index");
+    fs::write(&index, "#!/bin/sh\n[ \"$1\" = --touch ] && echo \"$*\" >> \"$FAKE/touched-$5\"\nexit 0\n").unwrap();
+    fs::set_permissions(&index, fs::Permissions::from_mode(0o755)).unwrap();
+    let ran = e.dir.join("ran");
+    let mut extra = card2(&e);
+    extra.push(("LUME_INDEX", index.to_string_lossy().into_owned()));
+    let two = e.dir.join("storage2");
+    let two = two.display();
+    let game = |card: &str| {
+        let argv = format!("echo '{card}' >> '{}'", ran.display());
+        let rom = format!("{two}/roms/snes/Secret Name.bin");
+        format!("{}{card}", launch("snes", "sigterm", 2, &["/bin/sh", "-c", &argv.replace('\n', ""), &rom]))
+    };
+    let saves = format!("env=LUME_SAVES={two}/saves\nenv=XDG_DATA_HOME={two}/saves/fake\n");
+    e.step(1, 64, &game(""));
+    e.step(2, 64, &format!("{}{saves}", game("card=2\n")));
+    e.step(3, 64, &format!("{}{saves}", game("card=3\n")));
+    e.step(4, 0, "");
+    assert_eq!(wait(&mut e.spawn(&extra), Duration::from_secs(5)), 0);
+    assert_eq!(e.ui_runs(), 4);
+    assert_eq!(fs::read_to_string(&ran).unwrap(), "\ncard=2\n", "card 3 never ran, as card 1 or as any");
+    // the index runs in the background
+    let end = std::time::Instant::now() + Duration::from_secs(5);
+    while !(e.dir.join("touched-").exists() && e.dir.join("touched-2").exists()) && std::time::Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(fs::read_to_string(e.dir.join("touched-")).unwrap(), "--touch snes Secret Name.bin\n", "card 1 as before");
+    assert_eq!(fs::read_to_string(e.dir.join("touched-2")).unwrap(), "--touch snes Secret Name.bin --card 2\n");
+}
+
 /// A game that ignores SIGTERM and leaves a grandchild in another session.
 fn stubborn_game(e: &Env) -> String {
     let script = e.dir.join("game.sh");
@@ -261,6 +294,36 @@ fn power_fifo_gets_game_before_the_game_runs_and_end_after_it_exits() {
     drain(&mut r, &mut got);
     // no progress folder here, so no first frame to wait for: the clock went back at once
     assert_eq!(got, format!("loading on\n{line}loading off\nend\n"));
+}
+
+/// second-card D19: the overclock and performance choices of a card 2 game are the ones of its
+/// card, which may only lower; the line of the same game on card 1 is not its own.
+#[test]
+fn power_gets_the_choices_of_a_card_2_game_and_never_its_overclock_on() {
+    let e = setup("power2", false);
+    let (_p, mut r) = power_fifo(&e);
+    let extra = card2(&e);
+    let conf =e.dir.join("storage2/system/lume/power.conf");
+    fs::create_dir_all(conf.parent().unwrap()).unwrap();
+    let key = lume_core::power::game_key_of("snes", "Secret Name.bin");
+    let two = e.dir.join("storage2").display().to_string();
+    let game = format!("{}card=2\nenv=LUME_SAVES={two}/saves\nenv=XDG_DATA_HOME={two}/saves/fake\n", launch("snes", "sigterm", 2, &["/bin/true", &format!("{two}/roms/snes/Secret Name.bin")]));
+    let mut run = |text: &str| {
+        fs::write(&conf, text).unwrap();
+        let _ = fs::remove_file(e.dir.join("n"));
+        e.step(1, 64, &game);
+        e.step(2, 0, "");
+        assert_eq!(wait(&mut e.spawn(&extra), Duration::from_secs(5)), 0);
+        let mut got = String::new();
+        drain(&mut r, &mut got);
+        assert_eq!(fs::read_to_string(&conf).unwrap(), text);
+        scenarios(&got)
+    };
+    let both = run(&format!("overclock on\noverclock_game {key} off\nperformance_game {key} on\n"));
+    assert_eq!(both, "game snes fakecore overclock=off performance=on\nend\n");
+    // a card brought from a console that allowed it all
+    let foreign = run(&format!("overclock on\noverclock_system snes on\nperformance on\noverclock_game {key} on\n"));
+    assert_eq!(foreign, "game snes fakecore\nend\n");
 }
 
 #[test]
@@ -575,6 +638,24 @@ fn proc_state(pid: i32) -> char {
     stat.rsplit(')').next().unwrap().trim_start().chars().next().unwrap()
 }
 
+/// Waits up to 5 s for `fact`: on a loaded PC a fixed time is not enough.
+fn until(fact: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(5);
+    while !fact() {
+        if Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+/// The process gets stopped. SIGSTOP is sent before the menu is drawn, but the kernel shows `T`
+/// only once the process ran to take it.
+fn stops(pid: i32) -> bool {
+    until(|| proc_state(pid) == 'T')
+}
+
 fn spawn_logged(e: &Env, port: u16) -> Child {
     spawn_logged_with(e, port, &[])
 }
@@ -723,9 +804,10 @@ fn silent_retroarch_is_stopped_and_force_closed() {
     let t0 = Instant::now();
     d.send("fn_tap");
     ra.wait_for("LUME_MENU");
-    // the answer is awaited for 1 s at most
-    assert!(t0.elapsed() < Duration::from_millis(1600), "{:?}", t0.elapsed());
-    assert_eq!(proc_state(pid), 'T', "the game is stopped");
+    // the answer is awaited once, for 1 s (the rest of the 3 s is for a loaded PC)
+    assert_eq!(ra.plain(), ["GET_STATUS"]);
+    assert!(t0.elapsed() < Duration::from_secs(3), "{:?}", t0.elapsed());
+    assert!(stops(pid), "the game is stopped");
     assert!(ra.cmds().iter().any(|c| c == "LUME_MENU Fake is not responding|End game|Force close|1"), "{:?}", ra.cmds());
     d.send("nav a");
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
@@ -743,7 +825,7 @@ fn menu_without_a_pause_action_freezes_the_group() {
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     let d = Daemon::accept(&listener);
     d.send("fn_tap");
-    assert_eq!(proc_state(pid), 'T');
+    assert!(stops(pid));
     // only End: no reset declared
     assert!(ra.cmds().iter().any(|c| c == "LUME_MENU Secret Name|End game|0"), "{:?}", ra.cmds());
     d.send("fn_tap");
@@ -768,8 +850,7 @@ fn key_and_signal_actions_and_undeclared_ones() {
     d.send("save_state");
     assert_eq!(d.received(), ["tap KEY_F2"]);
     d.send("load_state");
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(e.dir.join("usr1").exists(), "SIGUSR1 to the game's group");
+    assert!(until(|| e.dir.join("usr1").exists()), "SIGUSR1 to the game's group");
     // not declared: one log line, nothing else; no lume-menu: the menu, the hint, the bar and
     // the picture of Fn+Y (all drawn or taken by the system, any runner) say so
     d.send("app_menu");
@@ -777,6 +858,8 @@ fn key_and_signal_actions_and_undeclared_ones() {
     d.send("fn_hold B=app_menu Start=quit");
     d.send("hud");
     d.send("screenshot");
+    // the last message was read: the game may end now
+    assert!(until(|| stderr(&e).contains("screenshot: no lume-menu")), "{}", stderr(&e));
     assert!(ra.cmds().is_empty(), "{:?}", ra.cmds());
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
@@ -948,7 +1031,7 @@ fn system_drawn_menu_on_a_runner_without_overlay() {
     let d = Daemon::accept(&listener);
     for round in 0..2 {
         d.send("fn_tap");
-        assert_eq!(proc_state(pid), 'T', "the group is stopped while lume-menu draws");
+        assert!(stops(pid), "the group is stopped while lume-menu draws");
         d.send("nav down");
         // B: back to the game, lume-menu gives the screen back, the group continues
         d.send("nav b");
@@ -989,7 +1072,7 @@ fn a_tap_stops_a_runner_without_pause_before_the_menu_is_asked_for() {
     std::thread::sleep(Duration::from_millis(400));
     let stat = fs::read_to_string(e.dir.join("stat.at.open")).unwrap();
     assert_eq!(stat.rsplit(')').next().unwrap().trim_start().chars().next(), Some('T'), "{stat}");
-    assert_eq!(proc_state(pid), 'T');
+    assert!(stops(pid));
     d.send("nav b");
     std::thread::sleep(Duration::from_millis(100));
     assert_ne!(proc_state(pid), 'T');
@@ -1098,7 +1181,7 @@ fn suspend_of_a_runner_without_pause_uses_sigstop_and_sigcont() {
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     let d = Daemon::accept(&listener);
     d.send("suspend 12");
-    assert_eq!(proc_state(pid), 'T');
+    assert!(stops(pid));
     assert_eq!(d.received(), ["suspend_ok 12"]);
     d.send("resume 12");
     std::thread::sleep(Duration::from_millis(100));
@@ -1446,7 +1529,7 @@ fn save_from_the_menu_closes_it_before_save_state() {
     }
     assert_eq!(menu_lines(&e).last().unwrap(),
                "menu Secret Name|End game|Reset|Save state|Load state|◀ Slot 2 ▶\tEmpty\tChange slot|4");
-    assert_eq!(proc_state(pid), 'T');
+    assert!(stops(pid));
     assert!(!ra.plain().iter().any(|c| c.starts_with("STATE_SLOT")), "{:?}", ra.plain());
     assert!(notes(&e).is_empty(), "no notice over the menu");
     // Save state: the menu closes first, then RetroArch's slot moves and SAVE_STATE goes
@@ -2012,6 +2095,46 @@ fn the_center_copies_the_save_hosts_in_place_once_and_tells_the_match() {
     assert!(scenarios(&power).ends_with("match off\nmatch on\nend\n"), "{power}");
 }
 
+/// second-card 2.4: the copy of the save before a match is of the card of the game, although card
+/// 1 has the same game with its own save.
+#[test]
+fn the_save_of_a_card_2_game_is_copied_on_card_2_before_a_match() {
+    use lume_core::link::Request;
+    let e = setup("auto-card2", false);
+    let ra = FakeRa::new("PLAYING");
+    let _listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    let mut extra = card2(&e);
+    extra.push(("LUME_CATALOG", auto_catalog(&e)));
+    for (card, save) in [("storage", "one"), ("storage2", "two")] {
+        fs::create_dir_all(e.dir.join(card).join("saves/gba")).unwrap();
+        fs::write(e.dir.join(card).join("saves/gba/a.srm"), save).unwrap();
+    }
+    let two = e.dir.join("storage2").display().to_string();
+    e.step(1, 64, &format!("kind=game\nsystem=gba\nrunner=retroarch\ncore=pk\nquit=retroarch-cmd\ntimeout=1\npath=a.gba\ncard=2\n\
+                             {RA_ACTIONS}states={two}/states/gba/a\narg={fe}\narg=--lume-set\narg=savefile_directory={two}/saves\n\
+                             arg=--lume-set\narg=savestate_directory={two}/states\n\
+                             arg=--lume-set\narg=rgui_config_directory={two}/system/retroarch/config\n\
+                             arg=--lume-set\narg=input_remapping_directory={two}/system/retroarch/config/remaps\narg=-L\narg=pk.so\narg={two}/roms/gba/a.gba\n"));
+    e.step(2, 0, "");
+    fake_lume_menu(&e, "ok");
+    let extra: Vec<(&str, &str)> = extra.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut run = spawn_logged_with(&e, ra.port, &extra);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let mut fifo = auto_fifo(&e);
+    let mut acc = String::new();
+    auto_state(&e, own(), "session", 1, 0, None);
+    wait_requests(&mut fifo, &mut acc, 1);
+    auto_state(&e, own(), "starting", 1, 16777217, Some(("1,2", "10.55.0.202:0")));
+    let r = wait_requests(&mut fifo, &mut acc, 2);
+    assert_eq!(r[1], Request::Ready { invite: 16777217 });
+    let copies = fs::read_dir(e.dir.join("storage2/saves/.link-copies/gba/a")).unwrap();
+    assert_eq!(copies.count(), 1);
+    assert!(!e.dir.join("storage/saves/.link-copies").exists(), "nothing on card 1");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
 /// Waits until the power FIFO got `line` (everything read so far in `acc`).
 fn wait_power(r: &mut fs::File, acc: &mut String, line: &str) {
     let end = Instant::now() + Duration::from_secs(5);
@@ -2424,7 +2547,7 @@ fn a_key_is_changed_from_the_menu_and_saved_for_the_game_in_its_zip() {
     }
     wait_menu(&e, |l| l.contains("|Y\tM\tc|"));
     assert_eq!(fs::read_to_string(&user).unwrap(), "y = m\n");
-    assert_eq!(proc_state(pid), 'T');
+    assert!(stops(pid));
     // X takes the change away; the card refuses the next one: told, and nothing changes
     d.send("nav x");
     wait_menu(&e, |l| l.contains("|Y\tN\t|"));
@@ -2657,7 +2780,7 @@ fn an_invitation_comes_over_a_game_of_any_runner_and_a_refusal_changes_nothing()
     let ask = "menu The R36S wants to play with you\t\tIf you accept, this game closes and opens T.|Accept|Decline|1";
     assert_eq!(wait_menu(&e, |l| l.contains("wants to play")), ask);
     std::thread::sleep(Duration::from_millis(150));
-    assert_eq!(proc_state(pid), 'T', "the game waits under the question");
+    assert!(stops(pid), "the game waits under the question");
     // a chord does nothing under it
     d.send("save_state");
     assert_eq!(menu_lines(&e).last().unwrap(), ask);

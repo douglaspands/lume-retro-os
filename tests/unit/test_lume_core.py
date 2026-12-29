@@ -112,6 +112,7 @@ ADDED_AFTER_MOVE = {
     "etc/init.d/lume-coldplug",   # fast-boot 4.2 (D7): the devices in two parts
     "etc/init.d/lume-coldplug-late",   # fast-boot 4.2 (D7): the devices in two parts
     "usr/libexec/lume/playlists-boot",   # fast-boot 4.2: the lists after the first frame
+    "usr/libexec/lume/index-card2",   # second-card 2.3: the game lists of card 2, run by lume-card
     # lume-link 3.1: another console on the USB port starts lume-link as the centre (lume-usb)
     "etc/udev/rules.d/90-lume-usb-link.rules",
     "usr/libexec/lume/power-profiles.sh",  # game-governor 1.1: profile validator (lume-power)
@@ -170,6 +171,10 @@ ADDED_AFTER_MOVE = {
     "etc/init.d/lume-card",
     # launcher-adjustments 20: a Lume card built in the second slot (lume-saves)
     "usr/libexec/lume/card2",
+    # second-card 2.2: card 2 in use for games (lume-saves)
+    "usr/libexec/lume/slot2",
+    "usr/libexec/lume/slot2.sh",
+    "etc/udev/rules.d/91-lume-card2.rules",
     # 2026-12-28, the user: the simple RetroArch menu in Lume's colors (lume-retroarch-cfg)
     "usr/share/lume/rgui-lume.cfg",
     # game-experience-tuning 1.4: the factory defaults old cards get once (lume-retroarch-cfg)

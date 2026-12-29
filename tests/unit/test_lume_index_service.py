@@ -1,7 +1,9 @@
 """lume-launcher task 5.5: the lume-index service. The scan itself is tested by cargo
 (lume/lume-index/tests/) and the restart on disconnect by tests/usb/test_usb_gadget.sh."""
 
+import os
 import re
+import subprocess
 
 from lume_tool.paths import REPO_ROOT
 
@@ -58,6 +60,62 @@ def test_enabled_in_the_default_runlevel():
     assert re.search(r"\blume-index\b", line)
     assert re.search(r'^for s in lume-playlists .*?; do\n\tadd "\$s" default$', CONFIGURE,
                      re.S | re.M)
+
+
+# ---- card 2 (second-card 2.3): lume-card runs `index-card2 scan` and `index-card2 stop` ----
+
+CARD2 = REPO_ROOT / "aports/lume-games/files/usr/libexec/lume/index-card2"
+
+
+def _card2(tmp_path, arg, stubborn=False):
+    """Runs the script with a start-stop-daemon that writes down its arguments and, on --stop,
+    ends the process of the pidfile (or not)."""
+    log, pidfile = tmp_path / "log", tmp_path / "scan.pid"
+    log.write_text("")
+    tool = tmp_path / "bin" / "start-stop-daemon"
+    tool.parent.mkdir(exist_ok=True)
+    end = "" if stubborn else f'[ "$1" = --stop ] && kill -9 "$(cat "{pidfile}")" && sleep 0.3\n'
+    tool.write_text(f'#!/bin/sh\necho "${{RC_SVCNAME-none}} $*" >> "{log}"\n{end}exit 0\n')
+    tool.chmod(0o755)
+    env = {"PATH": f"{tool.parent}:{os.environ['PATH']}", "PIDFILE": str(pidfile), "RC_SVCNAME": "lume-card"}
+    r = subprocess.run(["sh", str(CARD2), *arg], env=env, capture_output=True, text=True)
+    return r.returncode, log.read_text().splitlines()
+
+
+def test_card2_scan_runs_behind_as_the_game_user(tmp_path):
+    assert CARD2.stat().st_mode & 0o111
+    rc, calls = _card2(tmp_path, ["scan"])
+    assert rc == 0 and len(calls) == 1
+    call = calls[0]
+    # not lume-card's daemon for OpenRC
+    assert call.startswith("none --start --background")
+    assert "--user game:game" in call and "--nicelevel 19 --ionice 3" in call
+    assert call.endswith("--exec /usr/bin/lume-index -- --card 2")
+
+
+def test_card2_stop_ends_a_scan_and_says_when_it_did_not(tmp_path):
+    # none running, and a pidfile of one that ended
+    assert _card2(tmp_path, ["stop"]) == (0, [])
+    pidfile = tmp_path / "scan.pid"
+    done = subprocess.Popen(["true"])
+    done.wait()
+    pidfile.write_text(f"{done.pid}\n")
+    assert _card2(tmp_path, ["stop"]) == (0, []) and not pidfile.exists()
+    # one running (not a child of the test, which would stay as a zombie): ended, with a limit of time
+    scan = subprocess.run(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], capture_output=True, text=True)
+    pidfile.write_text(scan.stdout)
+    rc, calls = _card2(tmp_path, ["stop"])
+    assert rc == 0 and len(calls) == 1 and not pidfile.exists()
+    assert "--stop" in calls[0] and "--retry TERM/3/KILL/2" in calls[0]
+    # one that does not go: said, and no second scan over it
+    pidfile.write_text(f"{os.getpid()}\n")
+    assert _card2(tmp_path, ["stop"], stubborn=True)[0] == 1 and pidfile.exists()
+    rc, calls = _card2(tmp_path, ["scan"], stubborn=True)
+    assert rc == 1 and not any("--start" in c for c in calls)
+
+
+def test_card2_refuses_another_argument(tmp_path):
+    assert _card2(tmp_path, []) == (2, []) and _card2(tmp_path, ["start"]) == (2, [])
 
 
 def test_usb_gadget_restarts_it_when_the_pc_lets_go():

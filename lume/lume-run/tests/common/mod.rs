@@ -171,6 +171,32 @@ pub fn accept_and_quit(listener: &OwnedFd) {
     }
 }
 
+/// Card 2 as lume-card leaves it in use (docs/SERVICOS.md, 9.3): its root, the lock of a game and
+/// `slot2 ready`. The variables lume-run finds both cards by.
+pub fn card2(e: &Env) -> Vec<(&'static str, String)> {
+    fs::create_dir_all(e.dir.join("storage2")).unwrap();
+    fs::create_dir_all(e.dir.join("run/card/use")).unwrap();
+    fs::write(e.dir.join("run/card/use/game"), "").unwrap();
+    slot2(e, "slot2 ready");
+    let at = |d: &str| e.dir.join(d).display().to_string();
+    // the card in the kernel: its mount and its block device
+    fs::create_dir_all(e.dir.join("blocks/179:98")).unwrap();
+    fs::write(e.dir.join("mountinfo"), format!("41 1 179:98 / {} rw - exfat /dev/mmcblk1p1 rw\n", at("storage2"))).unwrap();
+    vec![("LUME_MOUNTINFO", at("mountinfo")), ("LUME_SYS_DEV_BLOCK", at("blocks")), ("LUME_STORAGE", at("storage")), ("LUME_STORAGE2", at("storage2")), ("LUME_RA_CFG", at("ra.cfg"))]
+}
+
+/// lume-card publishes its state, with `line` (the test is the service that lives).
+pub fn slot2(e: &Env, line: &str) {
+    slot2_of(e, line, std::process::id());
+}
+
+/// The same from the service `pid`.
+pub fn slot2_of(e: &Env, line: &str, pid: u32) {
+    let d = e.dir.join("run/card");
+    fs::write(d.join("state.tmp"), format!("version 1\n{line}\npid {pid}\n")).unwrap();
+    fs::rename(d.join("state.tmp"), d.join("state")).unwrap();
+}
+
 /// The image's catalog in the repository, for LUME_CATALOG.
 pub fn repo_catalog() -> String {
     lume_core::testdir::repo_catalog().display().to_string()

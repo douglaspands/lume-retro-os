@@ -131,7 +131,22 @@ The system, the version (the build), the model, the kernel, the versions of the 
 
 ![Expand confirmation](images/en/settings-card-expand-confirm.png)
 
-- **Install on card 2**: shows with a card in **slot 2**. It **erases everything** on card 2 and installs Lume for both consoles on it, with an empty games partition up to its end. Nothing of the system card's games, saves or settings goes along. It asks for confirmation ("Format and install" on top, Cancel with the focus) and shows the progress. At the end, card 2 boots from slot 1 of the GA36 and of the R36S.
+### Card 2 (slot 2)
+
+With an exFAT or FAT32 card in **slot 2**, the games in its `roms/<console>/` join the same list, and the panel shows card 2:
+
+- **Free on card 2**: its free space.
+- **Remove card 2 safely**: writes what is left and releases the card. **Take it out only when "You can take card 2 out" shows.** With a game open, a copy running or the PC using the card, it stays in use and the notice says why. Turning the console off releases it too.
+- **Use card 2 again**: for a card released and not taken out.
+- When the card cannot be used, the "Card 2" line says why ("Format not supported", "Damaged", "Repeated identifier", "Read only", "Read error", "Full"...) and the note at the foot says what to do. Nothing is erased unless you ask. On a full card, free at least 100 MB on a PC.
+
+**Notices.** When a card goes in, the console says how many games joined the list. A card taken out without removing it is said; if one of its games was open, the game closes and **the last save written on the card is the one that counts**.
+
+**Repair.** A card taken out without removing it is checked when it comes back. If the repair takes or changes save or state files, the notice says how many and where the copy made before is, in the `recovery/` folder of card 1, or that there is none. Only you delete that copy.
+
+### Install on card 2
+
+- **Install on card 2**: shows with a card in **slot 2**, in use or not (but not with a repeated identifier). It **erases everything** on card 2 and installs Lume for both consoles on it, with an empty games partition up to its end. Nothing of the system card's games, saves or settings goes along. It asks for confirmation ("Format and install" on top, Cancel with the focus) and shows the progress. At the end, card 2 boots from slot 1 of the GA36 and of the R36S.
 
 ![Install on card 2](images/en/settings-card2.png)
 

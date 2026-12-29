@@ -75,6 +75,23 @@ impl LowBattery {
     }
 }
 
+/// The notice of a sleep that waits for a job on card 2 (second-card D12): the button did work.
+pub fn sleep_waits(lang: &str) -> crate::slots::Notice {
+    use lume_core::gametext::Text;
+    said(lang, Text::SleepWaitT, Text::SleepWaitX)
+}
+
+/// A new tap of the button cancelled it.
+pub fn sleep_cancelled(lang: &str) -> crate::slots::Notice {
+    use lume_core::gametext::Text;
+    said(lang, Text::SleepOffT, Text::SleepOffX)
+}
+
+fn said(lang: &str, title: lume_core::gametext::Text, sub: lume_core::gametext::Text) -> crate::slots::Notice {
+    use lume_core::gametext::text;
+    crate::slots::Notice { kind: crate::slots::Kind::Ok, ms: NOTICE_MS, title: text(lang, title, ""), sub: text(lang, sub, ""), pic: None }
+}
+
 /// The notice for `pct` in `lang`.
 pub fn notice(lang: &str, pct: u32) -> crate::slots::Notice {
     use lume_core::gametext::{text, Text};
@@ -149,5 +166,11 @@ mod tests {
         assert_eq!(notice("pt", 10).line(), "note fail 6000 Bateria fraca 10%|Ligue o carregador|");
         assert_eq!(notice("en", 8).line(), "note fail 6000 Low battery 8%|Connect the charger|");
         assert_eq!(notice("es", 9).title, "Batería baja 9%");
+        assert_eq!(sleep_waits("pt").line(), "note ok 6000 Cartão 2 em uso: dorme ao terminar|Toque no botão de novo para cancelar|");
+        assert_eq!(sleep_cancelled("pt").line(), "note ok 6000 O console não vai mais dormir|Pedido cancelado|");
+        assert_eq!(sleep_waits("en").line(), "note ok 6000 Card 2 in use: sleeps when it ends|Tap the button again to cancel|");
+        assert_eq!(sleep_cancelled("en").line(), "note ok 6000 The console will not sleep any more|Request cancelled|");
+        assert_eq!(sleep_waits("es").line(), "note ok 6000 Tarjeta 2 en uso: se duerme al terminar|Pulsa el botón otra vez para cancelar|");
+        assert_eq!(sleep_cancelled("es").line(), "note ok 6000 La consola ya no se dormirá|Petición cancelada|");
     }
 }

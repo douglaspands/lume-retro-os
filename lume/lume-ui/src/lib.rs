@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod canvas;
+pub mod covers;
 pub mod font;
 pub mod glyphs;
 pub mod i18n;
@@ -11,6 +12,7 @@ pub mod library;
 pub mod live;
 pub mod loading;
 pub mod lru;
+pub mod marked;
 pub mod output;
 #[cfg(feature = "sdl")]
 pub mod sdl;

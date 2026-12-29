@@ -34,9 +34,11 @@
 use super::{App, Cover, Overlay, SheetRow, SheetValue, TOAST};
 use crate::canvas::{Align, Canvas, Color, Rect};
 use crate::input::Action;
-use crate::library::GameRef;
+use crate::library::{GameKey, GameRef};
+use crate::marked::{self, Look, Weight};
 use crate::system::SystemAdapter;
 use std::time::{Duration, Instant};
+use lume_core::gameid::Card;
 use lume_core::link::{LinkState, Offer, Phase, Reason, Request};
 use lume_core::linkmatch::{MatchInput, MATCH_PORT};
 use lume_core::savecopy::{Backup, CopyError, SaveSet};
@@ -151,7 +153,7 @@ pub struct LinkSheet {
     /// `{g}`: the game of the invitation
     pub title: String,
     /// the game of this console (system id, gamelist path): "Invite again"
-    game: Option<(String, String)>,
+    game: Option<GameKey>,
     /// the games of the Pick step
     picks: Vec<GameRef>,
     /// the Pick step offers "Join without the game" (P-150)
@@ -166,7 +168,7 @@ pub struct LinkFlow {
     /// this console invited
     mine: bool,
     /// the game of this console (system id, gamelist path)
-    game: Option<(String, String)>,
+    game: Option<GameKey>,
     /// the offer of an invitation received
     offer: Option<Offer>,
     other: String,
@@ -411,20 +413,62 @@ impl<S: SystemAdapter> App<S> {
     fn link_offer(&self, g: GameRef) -> Option<Offer> {
         let core = self.link_core(g)?;
         let id = &self.lib.systems[g.sys].id;
-        let rom = self.dirs.rom(id, self.lib.path(g));
+        let rom = self.rom_of(g);
         let dirs = lume_core::linkfit::Dirs {
             info: self.info_dir.clone(),
             bios: self.dirs.storage.join("bios"),
             config: self.ra_cfg.parent().map(std::path::Path::to_path_buf).unwrap_or_default(),
-        };
+            start: None,
+        }
+        .of(&self.root_of(g));
         lume_core::linkmatch::offer_of(&self.catalog, id, &core, &rom, &dirs, self.lib.name(g), |_| true)
     }
 
-    fn game_key(&self, g: GameRef) -> (String, String) {
-        (self.lib.systems[g.sys].id.clone(), self.lib.path(g).to_string())
+    /// The games of the Pick step on the screen, when the lists are about to change, and the same
+    /// ones afterwards.
+    pub(super) fn link_picked(&self) -> Vec<GameRef> {
+        self.link_sheet.as_ref().map(|s| s.picks.clone()).unwrap_or_default()
     }
 
-    fn sheet(&mut self, step: LinkStep, other: String, title: String, game: Option<(String, String)>) {
+    pub(super) fn link_repick(&mut self, picks: Vec<GameRef>) {
+        if let Some(s) = self.link_sheet.as_mut() {
+            // (the last line may be "Join without the game")
+            let last = (picks.len() + s.no_game as usize).saturating_sub(1);
+            if picks.len() != s.picks.len() {
+                s.focus = s.focus.min(last);
+            }
+            s.picks = picks;
+        }
+        // the copy of a game came or went: its card in the texts of this console's own game
+        let shown = |k: &Option<GameKey>| k.as_ref().and_then(|k| self.lib.find_key(k)).map(|g| self.lib.shown_name(g));
+        let sheet = self.link_sheet.as_ref().and_then(|s| shown(&s.game));
+        let flow = self.link_flow.as_ref().filter(|f| f.mine).and_then(|f| shown(&f.game));
+        if let (Some(s), Some(t)) = (self.link_sheet.as_mut(), sheet) {
+            s.title = t;
+        }
+        if let (Some(f), Some(t)) = (self.link_flow.as_mut(), flow) {
+            f.title = t;
+        }
+        // an invitation still to be answered: the game it would open may be another now
+        let offer = self.link_flow.as_ref().filter(|f| !f.mine && self.link_sheet.as_ref().is_some_and(|s| s.step == LinkStep::Invite)).and_then(|f| f.offer.clone());
+        if let Some(t) = offer.map(|o| self.invite_title(&o)) {
+            if let Some(s) = self.link_sheet.as_mut() {
+                s.title = t;
+            }
+        }
+    }
+
+    /// The game an invitation names: the other console's name of it, or this console's with its
+    /// card when the game that "Accept" opens is on both (second-card 3.2).
+    fn invite_title(&self, offer: &Offer) -> String {
+        let picks = self.link_picks(offer);
+        match self.link_same(offer, &picks) {
+            Some(g) if self.lib.mark(g).is_some() => self.lib.shown_name(g),
+            _ => offer.title.clone(),
+        }
+    }
+
+    fn sheet(&mut self, step: LinkStep, other: String, title: String, game: Option<GameKey>) {
         let focus = match step {
             LinkStep::Invite | LinkStep::Refused | LinkStep::NoGame => 1,
             _ => 0,
@@ -455,17 +499,36 @@ impl<S: SystemAdapter> App<S> {
             self.link_accepted = Some((invite, Instant::now() + ACCEPTED_FOR));
             self.link_held = true;
         }
-        let Some(word) = lume_core::signals::take_notice(&self.runtime) else { return };
-        if word.trim() == "no_bios" {
-            lume_core::log::line("lume-ui", "link: the game-less start did not open: the GBA BIOS is missing");
-            self.sheet(LinkStep::NoBios, String::new(), String::new(), None);
+        use lume_core::signals;
+        let Some(word) = signals::take_notice(&self.runtime) else { return };
+        match word.trim() {
+            "no_bios" => {
+                lume_core::log::line("lume-ui", "link: the game-less start did not open: the GBA BIOS is missing");
+                self.sheet(LinkStep::NoBios, String::new(), String::new(), None);
+            }
+            // second-card: a game of card 2 closed or not opened. Longer than a plain toast: it
+            // counts from before the first frame
+            w @ (signals::NOTICE_CARD2_OUT | signals::NOTICE_CARD2_PORT | signals::NOTICE_CARD2_NOT_READY) => {
+                let key = match w {
+                    signals::NOTICE_CARD2_OUT => {
+                        // the first state says if the card left or stopped reading (on_slot2)
+                        self.card2_closed_game = true;
+                        "s2_outGame"
+                    }
+                    signals::NOTICE_CARD2_PORT => "s2_port",
+                    _ => "s2_notReady",
+                };
+                self.notice(self.tr(key), super::WARN_TOAST);
+            }
+            other => lume_core::log::line("lume-ui", &format!("the game was not opened: {}", other.escape_default())),
         }
     }
 
     /// A on "Play with another console": the invitation, or the sheet that says why not.
     pub(super) fn link_invite(&mut self, g: GameRef) {
-        let title = self.lib.name(g).to_string();
-        let game = Some(self.game_key(g));
+        // on this console's screens only: the offer has the name alone
+        let title = self.lib.shown_name(g);
+        let game = Some(self.lib.key(g));
         let nobody = |s: &LinkState| s.phase == Phase::Search || (s.phase == Phase::Session && s.others().next().is_none());
         let Some(st) = self.link.clone().filter(|s| !nobody(s)) else { return self.link_search_start(g) };
         match st.phase {
@@ -495,7 +558,7 @@ impl<S: SystemAdapter> App<S> {
     /// The search on the cable: the flag for usb-gadget, which turns the host role on (R36S) or
     /// starts the member's search again (GA36); the sheet waits for the other console.
     fn link_search_start(&mut self, g: GameRef) {
-        let (key, title) = (self.game_key(g), self.lib.name(g).to_string());
+        let (key, title) = (self.lib.key(g), self.lib.shown_name(g));
         if let Err(e) = lume_core::signals::ask_search(&self.runtime, std::process::id() as i32) {
             lume_core::log::line("lume-ui", &format!("link: search: the flag for usb-gadget was not written: {e}"));
             return self.sheet(LinkStep::NotFound, String::new(), title, Some(key));
@@ -507,7 +570,7 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// The search ends (found, cancelled, given up): its game, None when none went on.
-    fn link_search_end(&mut self) -> Option<(String, String)> {
+    fn link_search_end(&mut self) -> Option<GameKey> {
         let (game, _) = self.link_search.take()?;
         lume_core::signals::end_search(&self.runtime);
         if self.link_step().is_some_and(|s| s.searching()) {
@@ -606,7 +669,7 @@ impl<S: SystemAdapter> App<S> {
                 // found (or a cable that cannot link): what the line does with it, at once
                 Phase::Session | Phase::Version | Phase::NoPower if st.phase != Phase::Session || st.others().next().is_some() => {
                     let game = self.link_search_end();
-                    if let Some(g) = game.and_then(|(id, p)| self.lib.find(&id, &p)) {
+                    if let Some(g) = game.and_then(|k| self.lib.find_key(&k)) {
                         lume_core::log::line("lume-ui", "link: search: another console answered");
                         self.link_guided = Some((st.pid, st.phase));
                         self.link_invite(g);
@@ -652,7 +715,8 @@ impl<S: SystemAdapter> App<S> {
                 let other = Self::link_other_of(&st, Some(p.from));
                 lume_core::log::line("lume-ui", &format!("link: invitation {} from member {}", p.invite, p.from));
                 self.link_flow = Some(LinkFlow { invite: Some(p.invite), mine: false, game: None, offer: Some(p.offer.clone()), other: other.clone(), title: p.offer.title.clone(), prepared: false, launched: false, no_game: false });
-                self.sheet(LinkStep::Invite, other, p.offer.title.clone(), None);
+                let title = self.invite_title(&p.offer);
+                self.sheet(LinkStep::Invite, other, title, None);
                 self.system = None;
                 self.hold_hint = None;
                 // a dimmed screen lights up for it
@@ -728,7 +792,7 @@ impl<S: SystemAdapter> App<S> {
             (false, _) => None,
         };
         // the invited console names its own game: the other has none that links with it
-        let title = if f.mine { f.title } else { f.game.as_ref().and_then(|(s, p)| self.lib.find(s, p)).map(|g| self.lib.name(g).to_string()).unwrap_or(f.title) };
+        let title = if f.mine { f.title } else { f.game.as_ref().and_then(|k| self.lib.find_key(k)).map(|g| self.lib.shown_name(g)).unwrap_or(f.title) };
         match step {
             Some(step) => self.sheet(step, f.other, title, f.game.filter(|_| f.mine)),
             None => self.link_sheet = None,
@@ -748,7 +812,7 @@ impl<S: SystemAdapter> App<S> {
             }
             return true;
         }
-        let g = f.game.as_ref().and_then(|(s, p)| self.lib.find(s, p));
+        let g = f.game.as_ref().and_then(|k| self.lib.find_key(k));
         let Some(g) = g else {
             lume_core::log::line("lume-ui", &format!("link: invitation {invite}: the game is not in the lists any more"));
             self.link_send(&Request::End { invite, reason: Reason::StartFailed });
@@ -756,9 +820,7 @@ impl<S: SystemAdapter> App<S> {
             self.link_sheet = None;
             return false;
         };
-        let rom = self.dirs.rom(&self.lib.systems[g.sys].id, self.lib.path(g));
-        let saves = SaveSet::of_rom(&self.dirs.storage.join("saves"), &rom);
-        match saves.backup(&lume_core::savecopy::stamp_now()) {
+        match self.save_set(g).backup(&lume_core::savecopy::stamp_now()) {
             Ok(b) => {
                 lume_core::log::line("lume-ui", &format!("link: invitation {invite}: save copied ({})", if matches!(b, Backup::NoSave) { "no save yet" } else { "copy made" }));
                 self.link_send(&Request::Ready { invite });
@@ -803,9 +865,9 @@ impl<S: SystemAdapter> App<S> {
             }
             return;
         }
-        let Some(g) = f.game.as_ref().and_then(|(s, p)| self.lib.find(s, p)) else { return };
+        let Some(g) = f.game.as_ref().and_then(|k| self.lib.find_key(k)) else { return };
         let Some(core) = self.link_core(g) else { return };
-        let (id, path) = self.game_key(g);
+        let (_, id, path) = self.lib.key(g);
         let m = MatchInput::to_serve(st, &id, &core, &path, MATCH_PORT).or_else(|| MatchInput::from_state(st, &id, &core, &path));
         let Some(m) = m else { return };
         lume_core::log::line("lume-ui", &format!("link: invitation {}: the game opens as the {} of a {} match", f.invite.unwrap_or(0), m.role.as_str(), m.mode));
@@ -832,12 +894,15 @@ impl<S: SystemAdapter> App<S> {
                 continue;
             }
             let console = self.options.system(&s.id);
-            let games = self.options.games(&s.id);
+            // the choices of each game, from its card (read once per card)
+            let all = self.lib.games_of(sys);
+            let (one, two) = (self.own_options(Card::One, &s.id), self.own_options(Card::Two, &s.id));
             let system_core = {
                 let eff = lume_core::options::Options::resolve_layers(s, &self.arch, &console, &Default::default());
                 self.linking_core(&s.id, &eff)
             };
-            for g in self.lib.games_of(sys) {
+            for g in all {
+                let games = if self.lib.card(g) == Card::One { &one } else { &two };
                 let layer = games.get(self.lib.path(g)).cloned().unwrap_or_default();
                 let eff = lume_core::options::Options::resolve_layers(s, &self.arch, &console, &layer);
                 // the game's own core when it links, else the system's (link_effective)
@@ -847,7 +912,8 @@ impl<S: SystemAdapter> App<S> {
                 }
             }
         }
-        out.sort_by_cached_key(|g| std::cmp::Reverse(lume_core::text::shared_words(self.lib.name(*g), &offer.title)));
+        // (a copy on card 2 goes by its card 1 copy, whatever its name: right after it)
+        out.sort_by_cached_key(|g| std::cmp::Reverse(lume_core::text::shared_words(self.lib.name(self.lib.first_copy(*g)), &offer.title)));
         out
     }
 
@@ -863,7 +929,11 @@ impl<S: SystemAdapter> App<S> {
         let best = ranked.iter().map(|(r, _)| *r).min()?;
         let same: Vec<GameRef> = ranked.into_iter().filter(|(r, _)| *r == best).map(|(_, g)| g).collect();
         let code = |g: &GameRef| offer.game != "unknown" && self.link_offer(*g).is_some_and(|o| o.game == offer.game);
-        (same.len() > 1).then(|| same.iter().copied().find(code)).flatten().or_else(|| same.first().copied())
+        let best = (same.len() > 1).then(|| same.iter().copied().find(code)).flatten().or_else(|| same.first().copied())?;
+        // of a game on both cards, the copy of card 1 (second-card 3.2), unless only the other
+        // one has the invitation's code
+        let one = self.lib.first_copy(best);
+        Some(if one != best && picks.contains(&one) && (code(&one) || !code(&best)) { one } else { best })
     }
 
     /// The invitation accepted with the game `g` of this console: picked in the list, or the one
@@ -874,7 +944,7 @@ impl<S: SystemAdapter> App<S> {
             (Some(invite), Some(offer)) => {
                 self.link_send(&Request::Accept { invite, offer });
                 lume_core::log::line("lume-ui", &format!("link: invitation {invite} accepted"));
-                let key = self.game_key(g);
+                let key = self.lib.key(g);
                 if let Some(f) = self.link_flow.as_mut() {
                     f.game = Some(key);
                 }
@@ -1006,7 +1076,7 @@ impl<S: SystemAdapter> App<S> {
                 self.link_take(s, g);
             }
             Act::Again => {
-                let g = s.game.as_ref().and_then(|(id, p)| self.lib.find(id, p));
+                let g = s.game.as_ref().and_then(|k| self.lib.find_key(k));
                 if let Some(g) = g {
                     self.link_invite(g);
                 }
@@ -1068,9 +1138,9 @@ impl<S: SystemAdapter> App<S> {
 
     // ---- the copies of the save, inside "Save states" ----
 
+    /// The save of a game, on its card (the copies are next to it).
     pub(super) fn save_set(&self, g: GameRef) -> SaveSet {
-        let rom = self.dirs.rom(&self.lib.systems[g.sys].id, self.lib.path(g));
-        SaveSet::of_rom(&self.dirs.storage.join("saves"), &rom)
+        SaveSet::of_rom(&self.root_of(g).saves(), &self.rom_of(g))
     }
 
     /// A button in the list of copies (Some: the overlay to keep). ▲▼ move; A asks to go back to
@@ -1126,12 +1196,12 @@ impl<S: SystemAdapter> App<S> {
         let (title, sub) = (self.tr("link_copies"), self.tr("link_copies_x"));
         self.draw_sheet(c, w, h, Cover::Game(game), &title, &sub, &rows, focus);
         if let (Some(choice), Some(k)) = (ask, copies.get(focus)) {
-            let name = self.lib.name(game).to_string();
+            let name = self.lib.shown_name(game);
             let date = format!("{} {}", k.date(), k.time());
             let lines = [self.tr("link_rst_yes"), self.tr("no")];
             let title = self.tr("link_rst_t");
             let text = self.tr("link_rst_x");
-            self.draw_link_body(c, w, h, &title, &segments(&text, "", &name, &date, true), false, Middle::Nothing, &lines, choice);
+            self.draw_link_body(c, w, h, &title, &segments(&text, "", &name, &date, true), false, Middle::Nothing, &lines, &[], choice);
         }
     }
 
@@ -1149,7 +1219,9 @@ impl<S: SystemAdapter> App<S> {
         let lines: Vec<String> = self.link_lines(&s).into_iter().map(|l| l.0).collect();
         let wait = matches!(s.step, LinkStep::Waiting | LinkStep::Copying) || s.step.searching();
         let middle = if wait { Middle::Dots } else { Middle::Nothing };
-        self.draw_link_body(c, w, h, &title, &text, s.step.warn(), middle, &lines, s.focus);
+        // the list of games: the card of each one that both cards have
+        let marks: Vec<Option<&'static str>> = if s.step == LinkStep::Pick { s.picks.iter().map(|g| self.lib.mark(*g)).collect() } else { Vec::new() };
+        self.draw_link_body(c, w, h, &title, &text, s.step.warn(), middle, &lines, &marks, s.focus);
     }
 
     /// The link sheet as the approved prototype draws it at 640x480 (1 em = 16 px; the CSS of
@@ -1165,8 +1237,11 @@ impl<S: SystemAdapter> App<S> {
     /// With a list of files (`.sbody.bios`, msx-core 2.3): 0.3 of the text's size under the text,
     /// the names in that size, bold in the text color, 1 of it from the left, after an accent
     /// bullet at 0.2; 0.6 of it lower the rows, 2.6375 em tall as measured on the prototype.
+    ///
+    /// `marks`: the card of the game of a row ("SD1", "SD2"), after its name and never cut
+    /// (second-card D6); empty where no row is a game.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_link_body(&mut self, c: &mut dyn Canvas, w: i32, h: i32, title: &str, text: &[Seg], warn: bool, middle: Middle, lines: &[String], focus: usize) {
+    pub(super) fn draw_link_body(&mut self, c: &mut dyn Canvas, w: i32, h: i32, title: &str, text: &[Seg], warn: bool, middle: Middle, lines: &[String], marks: &[Option<&'static str>], focus: usize) {
         let th = self.theme.clone();
         let em = w as f32 / 40.0;
         let ef = |v: f32| v * em;
@@ -1240,7 +1315,15 @@ impl<S: SystemAdapter> App<S> {
                 c.fill(rr, rr.h / 2, th.color("sel_bg"));
             }
             let col = if sel { th.color("sel_fg") } else { fg };
-            c.text(label, rr.x + ef(1.0).round() as i32, rr.y + label_y.round() as i32, ef(1.25), col, Align::Left, rr.w - 2 * ef(1.0).round() as i32);
+            let (lx, ly, room) = (rr.x + ef(1.0).round() as i32, rr.y + label_y.round() as i32, rr.w - 2 * ef(1.0).round() as i32);
+            match marks.get(j).copied().flatten() {
+                None => c.text(label, lx, ly, ef(1.25), col, Align::Left, room),
+                Some(m) => {
+                    let gap = c.text_width(" ", ef(1.25)) as f32;
+                    let look = Look { weight: Weight::Regular, px: ef(1.25), name: col, mark: if sel { col } else { accent }, gap };
+                    marked::draw(c, &look, label, m, lx, ly, Align::Left, room)
+                }
+            };
         }
     }
 }

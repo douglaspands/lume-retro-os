@@ -149,8 +149,8 @@ def _run(cardid: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run([str(cardid), *args], capture_output=True, text=True)
 
 
-def _line(cardid: Path, img: Path, *path: str) -> str:
-    r = _run(cardid, str(img), *path)
+def _line(cardid: Path, *args: Path | str) -> str:
+    r = _run(cardid, *map(str, args))
     assert r.returncode == 0, r.stderr
     return r.stdout
 
@@ -224,7 +224,184 @@ def test_not_exfat_or_missing_is_status_1(cardid, tmp_path):
     assert _run(cardid, str(short)).returncode == 1
 
 
-@pytest.mark.parametrize("args", [[], ["-x"], ["a", "b", "c"], ["--shutdown"]])
+# --- card 2 (second-card D12): exFAT and FAT32, with .lume-card -------------------------------
+
+MARK = b"version 1\nid 3f9c0a17be52d846\ncount 42\n"
+
+
+def _card2_exfat(path: Path, mark=MARK, save=b"old save", mtime=0x5A6B7C8D, more=(), flags=0, serial=0x1234,
+                 boot=b"204\n", deep_mtime=0x5A6B7C8D) -> Path:
+    c = Card(path)
+    struct.pack_into("<I", c.img, 100, serial)
+    struct.pack_into("<H", c.img, 106, flags)
+    bm = bytearray(32)
+    bm[0] = 0x81
+    struct.pack_into("<IQ", bm, 20, 2, COUNT // 8)
+    c.used.update({2, 3, *more})
+    root = bytes(bm) + _entry_set("roms", 10, CLUSTER, directory=True)
+    root += _entry_set("saves", 11, CLUSTER, directory=True) + _entry_set("logs", 14, CLUSTER, directory=True)
+    if mark is not None:
+        root += _entry_set(".lume-card", 6, len(mark))
+        c.put(6, mark)
+    c.put(4, root)
+    c.fat(4, EOC)
+    c.put(10, b"")
+    c.put(11, _entry_set("a folder with a long name", 12, CLUSTER, directory=True))
+    c.put(12, _entry_set("one.srm", 13, len(save), mtime=mtime) + _entry_set("deep", 15, CLUSTER, directory=True))
+    c.put(13, save)
+    c.put(14, _entry_set(".boot", 16, len(boot)))
+    c.put(16, boot)
+    c.put(15, _entry_set("two.srm", 17, 4, mtime=deep_mtime))
+    c.put(17, b"save")
+    c.bitmap()
+    return c.save()
+
+
+def _fat_entry(short: str, first: int, size: int, *, directory=False, long: str | None = None, mtime=0x1234) -> bytes:
+    out = b""
+    if long:
+        units = long.encode("utf-16-le")
+        units += b"\0\0" if len(long) % 13 else b""
+        units += b"\xff" * (-len(units) % 26)
+        parts = [units[i:i + 26] for i in range(0, len(units), 26)]
+        for n in range(len(parts), 0, -1):
+            e = bytearray(32)
+            e[0] = n | (0x40 if n == len(parts) else 0)
+            e[11] = 0x0F
+            p = parts[n - 1]
+            e[1:11], e[14:26], e[28:32] = p[:10], p[10:22], p[22:26]
+            out += bytes(e)
+    s = bytearray(32)
+    s[:11] = short.encode().ljust(11)
+    s[11] = 0x10 if directory else 0x20
+    struct.pack_into("<HHHHI", s, 20, first >> 16, mtime, 0x5A6B, first & 0xFFFF, size)
+    return out + bytes(s)
+
+
+def _card2_fat32(path: Path, mark=MARK, mtime=0x1234, dirty=0, free=40, extra_fat=(), label=b"GAMES      ") -> Path:
+    reserved, fat_sectors, spc = 32, 1, 2
+    heap = reserved + 2 * fat_sectors
+    img = bytearray((heap + 60 * spc) * SECT)
+    img[82:90], img[71:82] = b"FAT32   ", label
+    struct.pack_into("<HBHB", img, 11, SECT, spc, reserved, 2)
+    struct.pack_into("<II", img, 32, len(img) // SECT, fat_sectors)
+    struct.pack_into("<I", img, 44, 2)
+    struct.pack_into("<H", img, 48, 1)
+    img[65] = dirty
+    img[510:512] = b"\x55\xaa"
+    struct.pack_into("<I", img, SECT + 488, free)
+
+    def put(cluster: int, data: bytes, nxt=0x0FFFFFFF):
+        off = (heap + (cluster - 2) * spc) * SECT
+        img[off:off + len(data)] = data
+        struct.pack_into("<I", img, reserved * SECT + 4 * cluster, nxt)
+
+    # the root takes two clusters, chained by the FAT: .lume-card and saves are in the second one
+    root = _fat_entry("GAMES", 0, 0)[:11] + b"\x08" + bytes(20)
+    root += (b"\xe5" + bytes(31)) * (spc * SECT // 32 - 1)
+    put(2, root, 9)
+    entries = _fat_entry("SAVES", 5, 0, directory=True) + _fat_entry("ROMS", 6, 0, directory=True)
+    if mark is not None:
+        entries += _fat_entry("LUME-C~1", 7, len(mark), long=".lume-card")
+        put(7, mark)
+    put(9, entries)
+    dots = _fat_entry(".", 5, 0, directory=True) + _fat_entry("..", 0, 0, directory=True)
+    put(5, dots + _fat_entry("NES", 8, 0, directory=True))
+    put(8, dots + _fat_entry("AGAME~1 SRM", 10, 8, long="a game with a long name.srm", mtime=mtime))
+    put(10, b"the save")
+    for c in extra_fat:
+        put(c, b"")
+    path.write_bytes(bytes(img))
+    return path
+
+
+CARD2 = [_card2_exfat, _card2_fat32]
+
+
+def _fields(cardid: Path, img: Path) -> dict[str, str]:
+    return dict(f.split("=") for f in _line(cardid, "--card2", str(img)).split())
+
+
+@pytest.mark.parametrize("make", CARD2)
+def test_card2_line(cardid, tmp_path, make):
+    img = make(tmp_path / "a")
+    before = img.read_bytes()
+    out = _line(cardid, "--card2", str(img))
+    fs = "exfat" if make is _card2_exfat else "fat32"
+    assert re.fullmatch(rf"fs={fs} id=3f9c0a17be52d846 count=42( (vol|alloc|tree)=[0-9a-f]{{16}}){{3}}\n", out), out
+    assert out == _line(cardid, "--card2", str(make(tmp_path / "b")))
+    assert img.read_bytes() == before
+
+
+@pytest.mark.parametrize("make", CARD2)
+def test_card2_mounted_by_another_lume_console(cardid, tmp_path, make):
+    a = _fields(cardid, make(tmp_path / "a"))
+    b = _fields(cardid, make(tmp_path / "b", mark=MARK.replace(b"42", b"43")))
+    assert (a.pop("count"), b.pop("count")) == ("42", "43") and a == b
+
+
+@pytest.mark.parametrize("make", CARD2)
+def test_card2_a_save_written_over_with_the_same_size_and_place(cardid, tmp_path, make):
+    # a PC, or a console with the card in slot 1: only the time in the folder of the save changes
+    a, b = _fields(cardid, make(tmp_path / "a")), _fields(cardid, make(tmp_path / "b", mtime=0x4321))
+    assert a.pop("tree") != b.pop("tree") and a == b
+
+
+def test_card2_a_folder_two_levels_down_and_the_boot_counter_count(cardid, tmp_path):
+    a = _fields(cardid, _card2_exfat(tmp_path / "a"))
+    assert _fields(cardid, _card2_exfat(tmp_path / "b", deep_mtime=1))["tree"] != a["tree"]
+    assert _fields(cardid, _card2_exfat(tmp_path / "c", boot=b"1205\n"))["tree"] != a["tree"]
+
+
+def test_card2_a_file_copied_by_a_pc(cardid, tmp_path):
+    for make, more in ((_card2_exfat, {"more": (40,)}), (_card2_fat32, {"extra_fat": (40,)}), (_card2_fat32, {"free": 39})):
+        a, b = _fields(cardid, make(tmp_path / "a")), _fields(cardid, make(tmp_path / "b", **more))
+        assert a.pop("alloc") != b.pop("alloc") and a == b
+
+
+def test_card2_the_dirty_flag_alone_is_no_change_and_another_volume_is(cardid, tmp_path):
+    for make, dirty, other in ((_card2_exfat, {"flags": 2}, {"serial": 9}), (_card2_fat32, {"dirty": 1}, {"label": b"OTHER      "})):
+        a = _fields(cardid, make(tmp_path / "a"))
+        assert _fields(cardid, make(tmp_path / "b", **dirty)) == a
+        assert _fields(cardid, make(tmp_path / "c", **other))["vol"] != a["vol"]
+
+
+@pytest.mark.parametrize("make", CARD2)
+@pytest.mark.parametrize("mark", [None, b"", b"version 2\nid 3f9c0a17be52d846\ncount 42\n", b"version 1\nid 3f9c\ncount 42\n",
+                                  b"version 1\nid 3f9c0a17be52d846\ncount 042\n", b"version 1\nid 3f9c0a17be52d846\n",
+                                  b"version 1\nid 3f9c0a17be52d846\ncount 1234567890\n"])
+def test_card2_without_a_valid_identity(cardid, tmp_path, make, mark):
+    f = _fields(cardid, make(tmp_path / "a", mark=mark))
+    assert (f["id"], f["count"]) == ("-", "-")
+
+
+def test_card2_unreadable_or_another_file_system_is_status_1(cardid, tmp_path):
+    junk = tmp_path / "junk"
+    junk.write_bytes(bytes(8192))
+    r = _run(cardid, "--card2", str(junk))
+    assert (r.returncode, r.stdout) == (1, "") and "neither exFAT nor FAT32" in r.stderr
+    assert _run(cardid, "--card2", str(tmp_path / "missing")).returncode == 1
+    for make in CARD2:
+        whole = make(tmp_path / "a").read_bytes()
+        for size in (4096, 33 * SECT, 40 * SECT):
+            cut = tmp_path / "cut"
+            cut.write_bytes(whole[:size])
+            r = _run(cardid, "--card2", str(cut))
+            assert (r.returncode, r.stdout) == (1, ""), (make, size)
+
+
+def test_card2_a_chain_that_loops_or_points_nowhere_ends(cardid, tmp_path):
+    img = _card2_fat32(tmp_path / "a")
+    data = bytearray(img.read_bytes())
+    struct.pack_into("<I", data, 32 * SECT + 4 * 9, 2)          # root: 2 -> 9 -> 2 ...
+    img.write_bytes(bytes(data))
+    assert _run(cardid, "--card2", str(img)).returncode == 0
+    struct.pack_into("<I", data, 32 * SECT + 4 * 2, 0x0ABCDEF0)
+    img.write_bytes(bytes(data))
+    assert _fields(cardid, img)["id"] == "-"
+
+
+@pytest.mark.parametrize("args", [[], ["-x"], ["a", "b", "c"], ["--shutdown"], ["--card2"]])
 def test_bad_arguments_are_status_2(cardid, args):
     r = _run(cardid, *args)
     assert r.returncode == 2 and "usage" in r.stderr

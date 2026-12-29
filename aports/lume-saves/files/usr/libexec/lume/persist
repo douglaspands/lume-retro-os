@@ -46,7 +46,7 @@ restore() {
 			log "factory RetroArch configuration (ROMS/system/ missing)"
 			mirror "$FACTORY" "$CARD"
 			mkdir -p "$SYS/etc"
-			sync
+			sync -f "$SYS"
 		fi
 		cp -a "$CARD/." "$RAM/"
 	else
@@ -98,7 +98,7 @@ $list
 EOF
 	[ "$n" -gt 0 ] && log "bios: $n factory files copied to $BIOS"
 	[ "$failed" -gt 0 ] && log "bios: $failed factory files missing from $BIOS"
-	[ "$n" -gt 0 ] && sync
+	[ "$n" -gt 0 ] && sync -f "$BIOS"
 	return 0
 }
 
@@ -106,7 +106,7 @@ flush() {
 	storage_ok && storage_rw || return 0
 	rm -f "$DIRTY"
 	mirror "$RAM" "$CARD"
-	sync
+	sync -f "$CARD"   # card 1 alone: a card 2 that hangs never holds it
 }
 
 # WATCH_TICK of watch_tree (game-governor D20: no process while nothing changes): each

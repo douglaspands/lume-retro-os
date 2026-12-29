@@ -1,0 +1,47 @@
+#!/bin/sh
+# The game lists of card 2 (second-card D3): run by lume-card, as root.
+#
+#   index-card2 scan   after it publishes `slot2 ready`: scans card 2 in the background, as the
+#                      game user and behind everything else. Returns at once.
+#   index-card2 stop   before it unmounts card 2, for whatever reason: ends a scan that is
+#                      running. Returns when it is gone, 0 also when there was none; 1 when it
+#                      did not go in 5 s (stuck in a read of a card that was pulled out).
+#
+# lume-index itself reads the state of the card before each write, so a scan never writes to a card
+# that is not ready; the launcher sees the new lists by cache/index/GEN of the card. Not in the
+# boot path: lume-card starts after the first frame.
+
+PIDFILE=${PIDFILE:-/run/lume-index-card2.pid}
+INDEX=/usr/bin/lume-index
+
+stop() {
+	rc=0
+	pid=$(cat "$PIDFILE" 2>/dev/null)
+	if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+		# (without RC_SVCNAME: the scan is not lume-card's daemon, as in the lume-index service)
+		env -u RC_SVCNAME start-stop-daemon --stop --quiet --pidfile "$PIDFILE" \
+			--exec "$INDEX" --retry TERM/3/KILL/2
+		# ended by itself in the meantime: not an error
+		kill -0 "$pid" 2>/dev/null && rc=1
+	fi
+	[ "$rc" = 0 ] && rm -f "$PIDFILE"
+	return "$rc"
+}
+
+case "$1" in
+scan)
+	stop || exit 1
+	env -u RC_SVCNAME start-stop-daemon --start --background \
+		--make-pidfile --pidfile "$PIDFILE" --user game:game \
+		--nicelevel 19 --ionice 3 \
+		--stdout-logger "logger -t lume-index" --stderr-logger "logger -t lume-index" \
+		--exec "$INDEX" -- --card 2
+	;;
+stop)
+	stop
+	;;
+*)
+	echo "usage: index-card2 scan|stop" >&2
+	exit 2
+	;;
+esac

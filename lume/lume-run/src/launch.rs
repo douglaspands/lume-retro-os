@@ -11,6 +11,8 @@
 //! timeout=3
 //! path=Alpha (USA).sfc gamelist key, for lume-index --touch
 //! states=/storage/states/snes/Alpha (USA)   state files prefix (libretro), may be empty
+//! card=2               the card of the game (second-card D4), only when it is not card 1; any
+//!                      value but 1 or 2 refuses the launch: never the save of another card
 //! overlay=retroarch    the runner draws the bar and the hint (lume-hud-actions D3), optional
 //! action=pause retroarch-pause                 one line per declared action, optional
 //! action=save_state retroarch-cmd:SAVE_STATE
@@ -22,6 +24,7 @@
 //! ...
 //! ```
 
+use lume_core::gameid::Card;
 use lume_core::runner::{is_valid_env_name, ActionForm, ACTIONS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +43,8 @@ pub struct Launch {
     pub timeout: u32,
     pub path: String,
     pub states: String,
+    /// the card the game, its save and its states are on
+    pub card: Card,
     pub argv: Vec<String>,
     /// the runner draws RetroArch's widgets (the bar, the hint)
     pub overlay: bool,
@@ -55,6 +60,16 @@ impl Launch {
     pub fn action(&self, name: &str) -> Option<&ActionForm> {
         self.actions.iter().find(|(n, _)| n == name).map(|(_, f)| f)
     }
+
+    /// The folders of the card of the game: its save is only there.
+    pub fn root(&self) -> lume_core::paths::Root {
+        lume_core::paths::Root::of(self.card)
+    }
+
+    /// A game of card 2 (the menu without a game is of no card).
+    pub fn on_card_2(&self) -> bool {
+        !self.menu && self.card == Card::Two
+    }
 }
 
 pub fn parse(text: &str) -> Result<Launch, String> {
@@ -67,6 +82,7 @@ pub fn parse(text: &str) -> Result<Launch, String> {
         timeout: 3,
         path: String::new(),
         states: String::new(),
+        card: Card::One,
         argv: Vec::new(),
         overlay: false,
         actions: Vec::new(),
@@ -103,6 +119,7 @@ pub fn parse(text: &str) -> Result<Launch, String> {
             }
             "path" => l.path = v.into(),
             "states" => l.states = v.into(),
+            "card" => l.card = Card::parse(v).ok_or_else(|| format!("bad card {v:?}"))?,
             "arg" => l.argv.push(v.into()),
             "overlay" => {
                 l.overlay = match v {
@@ -151,6 +168,19 @@ mod tests {
         assert_eq!(l.timeout, 4);
         assert_eq!(l.argv, ["/bin/ra", "-L", "/c/x.so", "/r/a b=c.sfc"]);
         assert_eq!(l.path, "a b.sfc");
+    }
+
+    #[test]
+    fn card_line() {
+        let base = "kind=game\nsystem=snes\nrunner=retroarch\npath=sub/Jogo Ação = 2.sfc\narg=/bin/ra\n";
+        assert_eq!(parse(base).unwrap().card, Card::One, "a file without the field");
+        assert_eq!(parse(&format!("{base}card=1\n")).unwrap().card, Card::One);
+        let l = parse(&format!("{base}card=2\n")).unwrap();
+        assert_eq!((l.card, l.path.as_str()), (Card::Two, "sub/Jogo Ação = 2.sfc"));
+        // never opened as a game of card 1
+        for bad in ["", "0", "3", "02", " 2", "2 ", "SD2"] {
+            assert!(parse(&format!("{base}card={bad}\n")).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

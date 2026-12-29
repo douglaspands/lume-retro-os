@@ -78,6 +78,10 @@
      (carregamento.html?tela=task&tarefa=card2). The card2* screens and ?cartao2=1 put a card in slot 2 (the other card
      screens keep slot 2 empty, as approved); &motivo=<why> for card2-fail */
   const CARD2 = { size: QS.get('cartao2') === '1' || /^card2/.test(QS.get('tela') || '') ? '31,9 GB' : '', res: '', roms: '29,7 GB', why: 'small' };
+  /* second-card 1.1a: card 2 in use. st = '' (no card 2: the panel of today), 'use', 'safe', 'format', 'damaged', 'twin'.
+     Simulated: on the device it is the state of lume-card. A game with .sd ('SD1' | 'SD2') is on both cards. */
+  const SD2 = { st: '', free: '21,4 GB' };
+  const sdOf = g => (g.sd ? ` <span class="sd">(${g.sd})</span>` : '');
   /* launcher-adjustments 8.1 · "Modo avançado" (P-101): off from the factory; on = the full RetroArch menu during a game
      (lume_menu_lock off), from the next game. EXTRA = what else the mode unlocks, still to be decided with the user:
      each id is a placeholder line of the warning (i18n key 'advX_<id>'); edit this list to add, drop or reorder them.
@@ -344,9 +348,12 @@
       let html = '';
       for (let i = S.top * COLS; i < Math.min(list.length, (S.top + ROWS) * COLS); i++) {   // só a janela visível
         const g = list[i];
-        html += `<div class="tile${i === S.g ? ' sel' : ''}"><img alt="" decoding="async" data-i="${i}" src="${art(g)}">${favs.has(g.id) ? '<span class="fav">★</span>' : ''}${hasOverride(g) ? '<span class="ovr">⚙</span>' : ''}</div>`;   // ⚙ = jogo com emulador/opção própria
+        html += `<div class="tile${i === S.g ? ' sel' : ''}"><img alt="" decoding="async" data-i="${i}" src="${art(g)}">${favs.has(g.id) ? '<span class="fav">★</span>' : ''}${hasOverride(g) ? '<span class="ovr">⚙</span>' : ''}${g.sd ? `<span class="sdt">${g.sd}</span>` : ''}</div>`;   // ⚙ = jogo com emulador/opção própria
       }
-      grid.innerHTML = html; $('#gtitle').textContent = list[S.g].title;
+      grid.innerHTML = html;
+      const gt = $('#gtitle'), cur = list[S.g];
+      gt.classList.toggle('two', !!cur.sd);
+      if (cur.sd) gt.innerHTML = `<span class="gn">${esc(cur.title)}</span><span class="sd">(${cur.sd})</span>`; else gt.textContent = cur.title;
     }
     hints($('#s-games .hints'), withFn([['A', t('sel')], ['X', t('search')], ...(it.kind === 'console' ? [['Y', t('console')]] : []), ['B', t('back')]]));
     status();
@@ -501,7 +508,7 @@
     if (m.sub) opts = opts.filter(x => x.cyc);                             // the app keeps the game's options in a sheet of their own (Row::Settings)
     m.opts = opts; m.i = Math.min(m.i, opts.length - 1);
     // a capa do jogo fica em destaque à esquerda; as opções à direita
-    $('#o-menu .sheet').innerHTML = `<div class="cover"><img class="big" alt="" src="${art(g)}"></div><div class="sbody"><h2>${esc(g.title)}</h2><div class="sub">${g.abbr}${m.slots ? ' · ' + o.core + (savesOf(g, o.core).some(s => s.demo) ? ' · demo' : '') : ''}</div>` + rowsHtml(opts, m.i) + '</div>';
+    $('#o-menu .sheet').innerHTML = `<div class="cover"><img class="big" alt="" src="${art(g)}"></div><div class="sbody"><h2>${esc(g.title)}${sdOf(g)}</h2><div class="sub">${g.abbr}${m.slots ? ' · ' + o.core + (savesOf(g, o.core).some(s => s.demo) ? ' · demo' : '') : ''}</div>` + rowsHtml(opts, m.i) + '</div>';
   }
   function menuKey(k) {
     const m = S.menu;
@@ -759,8 +766,14 @@
     const sys = { fixed: '✓ ' + t('bootFixed').replace('{x}', CARD.sysBytes), clean: '✓ ' + t('bootClean'), fail: t('bootFail') }[CARD.sys] || '';
     // 20.1: the note at the foot is the one of the focused action: card 2's replaces the expansion's
     const c2Note = CARD2.res === 'ok' ? t('c2OkNote') : CARD2.res === 'fail' ? t('c2FailNote') : t('c2Note');
+    // second-card: its free space, or why it is not in use; the safe removal comes before the install, which erases the card
+    const sd2Why = { safe: 's2_rSafe', format: 's2_rFormat', damaged: 's2_rDamaged', twin: 's2_rTwin' }[SD2.st];
+    const sd2Row = !SD2.st ? '' : SD2.st === 'use' ? `<div class="row"><span class="muted">${t('s2_free')}</span><span>${SD2.free}</span></div>`
+      : `<div class="row"><span class="muted">${t('s2_row')}</span><span class="st${SD2.st === 'safe' ? '' : ' bad'}">${t(sd2Why)}</span></div>`;
+    const sd2Act = SD2.st === 'use' || SD2.st === 'safe' ? `<div class="row act${sel('eject')}"><span>${t(SD2.st === 'use' ? 's2_eject' : 's2_again')}</span></div>` : '';
+    const sd2Note = i >= 0 && acts[i] === 'eject' && SD2.st === 'use' ? t('s2_ejectNote') : onC2 ? '' : { format: t('s2_rFormatNote'), damaged: t('s2_rDamagedNote'), twin: t('s2_rTwinNote') }[SD2.st] || '';
     return `<h3>${t('card')}</h3>
-      <div class="row"><span class="muted">${t('free')}</span><span>${CARD.free}</span></div>
+      <div class="row"><span class="muted">${t('free')}</span><span>${CARD.free}</span></div>${sd2Row}
       <div class="row"><span class="muted">${t('lastTrim')}</span><span>${bootTxt(CARD.trim)}</span></div>` +
       (res ? `<div class="row"><span></span><span class="st${CARD.run === 'fail' ? ' bad' : ''}">${res}</span></div>` : '') + `
       ${sys ? `<div class="row"><span></span><span class="st${CARD.sys === 'fail' ? ' bad' : ''}">${sys}</span></div>`
@@ -772,13 +785,13 @@
       (CARD.spare ? `<div class="row"><span class="muted">${t('spare')}</span><span>${CARD.spare}</span></div>` +
         (CARD.grow ? `<div class="row act${sel('expand')}"><span>${t('expand')}</span></div>` : '') : '') +
       // 20.1: the card of slot 2, with its size; the result of this boot's run on a line of its own
-      (CARD2.size ? `<div class="row act${sel('card2')}"><span>${t('c2Row')}</span><span class="st">${CARD2.size}</span></div>` +
+      sd2Act + (CARD2.size ? `<div class="row act${sel('card2')}"><span>${t('c2Row')}</span><span class="st">${CARD2.size}</span></div>` +
         (CARD2.res ? `<div class="row"><span></span><span class="st${CARD2.res === 'fail' ? ' bad' : ''}">${CARD2.res === 'ok' ? '✓ ' + t('c2Ok').replace('{x}', CARD2.roms) : t('c2F_' + CARD2.why)}</span></div>` : '') : '') +
-      (onC2 ? `<p class="note">${c2Note}</p>`
+      (sd2Note ? `<p class="note">${sd2Note}</p>` : onC2 ? `<p class="note">${c2Note}</p>`
         : CARD.spare ? `<p class="note">${CARD.grow ? (CARD.grow === CARD.spare ? t('expNote') : t('expPartNote').replace('{x}', CARD.grow)) : t('spareNote')}</p>` : '');
   }
   // the panel's actions, in order: Otimizar agora, Expandir (15.10), Instalar no cartão 2 (20.1)
-  const cardActs = () => ['trim'].concat(CARD.spare && CARD.grow ? ['expand'] : [], CARD2.size ? ['card2'] : []);
+  const cardActs = () => ['trim'].concat(CARD.spare && CARD.grow ? ['expand'] : [], SD2.st === 'use' || SD2.st === 'safe' ? ['eject'] : [], CARD2.size ? ['card2'] : []);
   function card2Now() {
     S.menu = { kind: 'card2', i: 1 }; renderMenu(); $('#o-menu').classList.add('on');
   }
@@ -1118,7 +1131,7 @@
       else if (S.sub.k === 'energy' && (k === 'A' || k === 'L' || k === 'R')) { energyAdjust(S.sub.i, k === 'L' ? -1 : 1); S.sub.i = Math.min(S.sub.i, energyRows().length - 1); }
       else if (S.sub.k === 'lite' && (k === 'A' || k === 'L' || k === 'R')) { telaToggle(S.sub.i); if (S.sub.i === 0) return; }   // 15.6
       else if (S.sub.k === 'usbssh' && (k === 'A' || k === 'L' || k === 'R')) { LINK.ssh = !LINK.ssh; save('usbssh', LINK.ssh); }   // lume-link 5.1: at once, no confirmation
-      else if (k === 'A' && S.sub.k === 'card') { const a = cardActs()[S.sub.i]; if (a === 'expand') expandNow(); else if (a === 'card2') card2Now(); else trimNow(); return; }   // 15.3, 15.10, 20.1: each action asks first
+      else if (k === 'A' && S.sub.k === 'card') { const a = cardActs()[S.sub.i]; if (a === 'expand') expandNow(); else if (a === 'card2') card2Now(); else if (a === 'eject') { const out = SD2.st === 'use'; SD2.st = out ? 'safe' : 'use'; renderSettings(); toast(out ? t('s2_safe') : t('s2_in').replace('{n}', 5), 4000); } else trimNow(); return; }   // 15.3, 15.10, 20.1: each action asks first
       else if (k === 'A' && S.sub.k === 'bri') { askReset(); return; }
       else if (list && k === 'U') S.sub.i = (S.sub.i + list.length - 1) % list.length;
       else if (list && k === 'D') S.sub.i = (S.sub.i + 1) % list.length;
@@ -1255,6 +1268,29 @@
   /* ?tela=<name> jumps straight to a 4.1 screen, for the ruler and for review */
   function demoScreen(n) {
     const go = (key, sub) => { openSettings(); S.si = setKeys().indexOf(key); if (sub) S.sub = { k: key, i: sub.i }; renderSettings(); };
+    /* second-card 1.1a (demo data only): sd2-grade = a game on both cards, SD2 focused; sd2-longo = with a long name;
+       sd2-menu = its sheet; sd2-pos | sd2-vazio | sd2-verifica | sd2-tirado | sd2-jogo | sd2-ilegivel | sd2-port = the notices over the
+       grid; sd2-cartao | sd2-remover | sd2-pode | sd2-formato | sd2-defeito | sd2-repetido = the Card panel */
+    if (/^sd2-/.test(n || '')) {
+      const k = n.slice(4), panel = { cartao: 'use', remover: 'use', pode: 'safe', formato: 'format', defeito: 'damaged', repetido: 'twin' }[k];
+      const note = { pos: ['s2_in', 5], vazio: ['s2_in0'], verifica: ['s2_checking'], tirado: ['s2_out'], jogo: ['s2_outGame'], ilegivel: ['s2_bad'], port: ['s2_port'] }[k];
+      if (panel) {
+        SD2.st = panel; CARD.spare = ''; CARD.grow = ''; CARD2.size = panel === 'twin' ? '' : '31,9 GB';   // an unread card can still be installed on; one with the system's CID never
+        go('card', { i: k === 'remover' || k === 'pode' ? cardActs().indexOf('eject') : 0 });
+        if (k === 'pode') toast(t('s2_safe'), 3600000);
+        return;
+      }
+      S.dock = dockItems().findIndex(x => x.kind === 'console'); renderDock();
+      const list = gamesOf(dockItems()[S.dock].id), one = list[1];
+      if (!['tirado', 'jogo', 'ilegivel', 'verifica', 'port'].includes(k)) {
+        if (k === 'longo') one.title = 'Super Turbo Adventure: The Legend of the Crystal Kingdom Championship Edition';
+        list.splice(2, 0, Object.assign({}, one, { id: one.id + ':sd2', sd: 'SD2', img: art(one), saves: [] })); one.sd = 'SD1';
+      }
+      openGames(); S.g = one.sd ? 2 : 1; renderGames();
+      if (k === 'menu') press('A');
+      if (note) toast(t(note[0]).replace('{n}', note[1]), 3600000);
+      return;
+    }
     if (n === 'card') go('card');
     else if (n === 'card-act') go('card', { i: 0 });
     else if (n === 'card-ok') { CARD.run = 'ok'; CARD.trim = CARD.boot; go('card', { i: 0 }); }

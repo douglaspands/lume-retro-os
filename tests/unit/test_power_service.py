@@ -2238,6 +2238,41 @@ def test_performance_game_wins_over_system_which_wins_over_global(tmp_path, serv
     assert perf_clocks(s) == ("performance", "1200000", "1200000")
 
 
+def test_the_choices_of_a_card_2_game_come_in_the_message_and_never_raise(tmp_path, services):
+    """second-card D19: no key and no file of that card, only the words of the contract."""
+    # the console allows the overclock: the card may only turn it off
+    s, _ = perf_service(tmp_path, services, "overclock on\n")
+    s.send("game nes fceumm overclock=off performance=on")
+    s.wait_event("(overclock game off) (performance game on)")
+    assert perf_clocks(s) == ("performance", "1200000", "1200000")
+    # it stays through a suspend, and is gone with the game
+    s.send("suspend")
+    s.wait_event("profile: game -> suspend")
+    s.send("resume")
+    s.wait_event("(overclock game off) (performance game on)", count=2)
+    assert perf_clocks(s) == ("performance", "1200000", "1200000")
+    s.send("game nes fceumm")
+    s.wait_event("(overclock global on) (performance global off)")
+    # the console does not allow it: no word of a card turns it on
+    s.card.write_text("overclock off\n")
+    s.send("reload")
+    s.wait(lambda: "overclock card off" in s.state(), "overclock off read")
+    bad = ("overclock=on", "overclock=on performance=1", "performance=on;id overclock=off;id",
+           "overclock=$(id) *", "overclock_game on", f"overclock=on {KEY_A}")
+    for n, words in enumerate(bad, 1):
+        s.send(f"game nes fceumm {words}")
+        s.wait_event("(overclock global off) (performance global off)", count=n)
+        assert s.sysfs(f"{CF}/scaling_max_freq") == "1200000", words
+    # with a key, a game of card 1, the words count for nothing
+    s.send(f"game nes fceumm {KEY_A} performance=on")
+    s.wait_event("(overclock global off) (performance global off)", count=len(bad) + 1)
+    # the performance mode of a card stays under the ceiling of the console
+    s.send("game nes fceumm performance=on")
+    s.wait_event("(overclock global off) (performance game on)")
+    assert perf_clocks(s) == ("performance", "1200000", "1200000")
+    assert s.card.read_text() == "overclock off\n"
+
+
 def test_performance_with_the_overclock_mode_goes_to_the_overclock_point(tmp_path, services):
     s, args = perf_service(tmp_path, services, "overclock on\nperformance on\n")
     s.send(f"game nes fceumm {KEY_A}")

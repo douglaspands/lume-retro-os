@@ -19,15 +19,41 @@ Com um cartão exFAT ou FAT32 no slot 2, o launcher MUST mostrar numa lista só 
 - **THEN** o Mega Drive aparece no Dock
 
 ### Requirement: Jogo repetido com o sufixo do cartão
-Um jogo com o mesmo nome de arquivo e o mesmo sistema nos dois cartões MUST aparecer duas vezes, com SD1 e SD2 no nome mostrado, um ao lado do outro. O sufixo MUST NOT mudar o nome do arquivo e MUST continuar visível quando o nome é cortado.
+Um jogo com o mesmo nome de arquivo e o mesmo sistema nos dois cartões MUST aparecer duas vezes, com SD1 e SD2 no nome mostrado, um ao lado do outro. O sufixo MUST NOT mudar o nome do arquivo e MUST continuar visível quando o nome é cortado. A comparação MUST ignorar maiúsculas. Se as subpastas forem diferentes, o jogo só é repetido quando o nome mostrado também é o mesmo.
 
 #### Scenario: Mesmo jogo nos dois
 - **WHEN** o "Jogo X" está nos dois cartões
 - **THEN** a lista mostra "Jogo X (SD1)" e, em seguida, "Jogo X (SD2)"
 
+#### Scenario: Mesmo arquivo em pastas diferentes
+- **WHEN** cada cartão tem um `disc.cue`, em subpastas diferentes, e os nomes mostrados são diferentes
+- **THEN** são dois jogos, sem sufixo
+
+#### Scenario: Mesmo jogo em outra pasta
+- **WHEN** o mesmo arquivo, com o mesmo nome mostrado, está em subpastas diferentes nos dois cartões
+- **THEN** ele é repetido e recebe o sufixo
+
 #### Scenario: Repetição acaba
 - **WHEN** o cartão 2 é retirado
 - **THEN** o jogo do cartão 1 volta a aparecer como "Jogo X"
+
+### Requirement: O serviço do cartão parado não fecha o jogo
+Se o serviço do cartão parar com um jogo do cartão 2 aberto, o jogo MUST continuar enquanto o cartão estiver no console e respondendo, e o log MUST ter um evento. Se o cartão não estiver mais lá, o jogo MUST ser encerrado como numa retirada.
+
+#### Scenario: Serviço parado com o cartão no lugar
+- **WHEN** o serviço do cartão para ou reinicia com um jogo do cartão 2 aberto
+- **THEN** o jogo segue, e o log registra que o serviço parou
+
+#### Scenario: Cartão retirado com o serviço parado
+- **WHEN** o serviço está parado e o cartão 2 sai
+- **THEN** o jogo é encerrado e nada é gravado no cartão 1
+
+### Requirement: Port do cartão 2 não toca no cartão 1
+Abrir um port do cartão 2 MUST NOT ler nem gravar a cópia dele no cartão 1. Enquanto os ports só funcionarem no cartão 1, o launcher MUST recusar a abertura antes de qualquer gravação e dizer para copiá-lo para o cartão 1.
+
+#### Scenario: Mesmo port nos dois cartões
+- **WHEN** o usuário abre o port do SD2, que também está no SD1
+- **THEN** a tela diz que ports abrem do cartão 1, e nenhum arquivo muda em nenhum dos cartões
 
 ### Requirement: Progresso separado por cartão
 Cada jogo MUST ler e gravar o save e os states no cartão em que está. Favorito, histórico e opções MUST ser separados para o SD1 e o SD2.
@@ -39,6 +65,10 @@ Cada jogo MUST ler e gravar o save e os states no cartão em que está. Favorito
 #### Scenario: Favorito de um só
 - **WHEN** o usuário marca o SD2 como favorito
 - **THEN** só o SD2 aparece em Favoritos
+
+#### Scenario: Convite de partida para um jogo repetido
+- **WHEN** outro console convida para o "Jogo X", que está nos dois cartões deste
+- **THEN** o convite diz "Jogo X (SD1)" antes de ser aceito, e é o do SD1, com o save dele, que abre
 
 ### Requirement: Configurações do aparelho só no cartão 1
 Idioma, tema, brilho, volume, redes, opções de cada sistema e logs MUST vir do cartão 1 e MUST NOT ser gravados no cartão 2. Os que já existam no cartão 2 MUST ser ignorados e preservados.
@@ -95,6 +125,17 @@ O sistema MUST NOT formatar nem reparticionar o cartão 2 fora de "Formatar cart
 - **WHEN** o cartão 2 tem um formato que não é exFAT nem FAT32
 - **THEN** nada é gravado nele, e o painel Cartão diz que o formato não é aceito e oferece "Formatar cartão 2"
 
+### Requirement: Cartão do sistema nunca tratado como cartão 2
+Antes de montar, formatar ou instalar, o sistema MUST identificar o cartão do sistema pelo que está montado e pelo identificador do cartão, não pelo nome do aparelho. Na dúvida, MUST recusar sem gravar nada.
+
+#### Scenario: Nomes trocados
+- **WHEN** o cartão do sistema aparece com o nome que costuma ser o do slot 2
+- **THEN** ele não é montado como cartão 2, e "Formatar" e "Instalar" o recusam
+
+#### Scenario: Cartão trocado durante a pergunta
+- **WHEN** o usuário confirma a formatação de um cartão, mas outro está no slot
+- **THEN** nada é gravado, e a tela pede para começar de novo
+
 ### Requirement: Sem custo no boot
 O cartão 2 MUST ser procurado só depois da primeira tela do launcher, e a lista do cartão 1 MUST aparecer sem esperar por ele.
 
@@ -113,6 +154,14 @@ Um cartão posto no slot 2 com o console ligado MUST ser reconhecido sem reinici
 - **WHEN** o usuário põe o cartão 2 com o launcher na tela
 - **THEN** os jogos dele aparecem sem reiniciar o console
 
+#### Scenario: Cartão posto durante um jogo
+- **WHEN** o usuário põe o cartão 2 com um jogo do cartão 1 aberto
+- **THEN** o jogo continua, e os jogos do cartão 2 aparecem na volta ao launcher
+
+#### Scenario: Contato ruim
+- **WHEN** o cartão entra devagar e o contato falha algumas vezes
+- **THEN** ele é reconhecido uma vez só, depois de o contato firmar
+
 ### Requirement: Remover o cartão 2 com segurança
 O painel Cartão MUST oferecer a remoção segura do cartão 2, que grava o pendente, libera o cartão e avisa que ele pode ser tirado.
 
@@ -120,8 +169,20 @@ O painel Cartão MUST oferecer a remoção segura do cartão 2, que grava o pend
 - **WHEN** o usuário escolhe remover o cartão 2 com segurança
 - **THEN** a tela diz que ele pode ser tirado, e o cartão não é marcado como sujo
 
+#### Scenario: Cartão ocupado
+- **WHEN** o usuário pede a remoção e o cartão 2 não pode ser liberado
+- **THEN** a tela diz que ele continua em uso, e nunca que já pode ser tirado
+
+#### Scenario: Mudou de ideia
+- **WHEN** o cartão foi liberado, não saiu do slot, e o usuário escolhe usá-lo de novo
+- **THEN** os jogos dele voltam à lista
+
+#### Scenario: O serviço recomeça depois de "pode tirar"
+- **WHEN** a tela disse que o cartão pode ser tirado, ele continua no slot e o serviço do cartão recomeça
+- **THEN** o cartão continua liberado e nada é montado nem gravado nele, até ele sair ou o usuário pedir para usá-lo
+
 ### Requirement: Cartão 2 tirado sem aviso
-Se o cartão 2 sair sem a remoção segura, o sistema MUST continuar funcionando, tirar os jogos dele da lista e avisar. Um jogo dele em execução MUST ser encerrado. Os saves dele MUST NOT ser gravados no cartão 1.
+Se o cartão 2 sair sem a remoção segura, o sistema MUST continuar funcionando, tirar os jogos dele da lista e avisar. Um jogo dele em execução MUST ser encerrado, e o aviso MUST dizer o motivo e que vale o último save gravado no cartão. Os saves dele MUST NOT ser gravados no cartão 1 nem no sistema, e os que já tinham sido gravados antes da retirada MUST estar no cartão.
 
 #### Scenario: Retirada no meio do jogo
 - **WHEN** o usuário tira o cartão 2 com um jogo dele aberto
@@ -137,3 +198,11 @@ Um cartão 2 em exFAT marcado como não desmontado direito MUST ser verificado e
 #### Scenario: Depois de uma retirada sem aviso
 - **WHEN** um cartão exFAT tirado sem aviso é posto de novo
 - **THEN** ele é verificado antes de os jogos aparecerem, e o resultado vai para o `events.log`
+
+#### Scenario: Reparo que mexe num save
+- **WHEN** o reparo muda ou remove um arquivo de `saves/` ou `states/`
+- **THEN** a mudança fica registrada no log, e o aviso diz quantos arquivos sumiram ou mudaram e onde está a cópia deles, ou que não há cópia
+
+#### Scenario: Cópia antes do reparo
+- **WHEN** a verificação acha erros num cartão 2 e o cartão 1 tem espaço
+- **THEN** os saves e states são copiados para uma pasta de recuperação no cartão 1 antes do reparo, fora das pastas dos jogos dele, e a cópia só é apagada se nenhum deles mudou

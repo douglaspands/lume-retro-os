@@ -16,8 +16,10 @@ fn main() -> ExitCode {
     use std::time::Duration;
 
     use lume_ui::app::{App, Ev, Paths};
+    use lume_ui::library::Card2Lists;
     use lume_ui::sdl::{render_drivers, sdl2_driver_name, SdlCanvas};
     use lume_ui::system::RealSystem;
+    use lume_ui::watch::Card2Change;
 
     let log = |m: &str| lume_core::log::line("lume-ui", m);
     use lume_core::steptimes::monotonic_us;
@@ -42,6 +44,14 @@ fn main() -> ExitCode {
         let _ = std::fs::create_dir_all(&paths.runtime);
         let mut app = App::new(paths, loaded.catalog, loaded.runners, &lume_core::paths::arch(), RealSystem::new());
         app.preload_logos();
+        // back from a game, card 2 is there already: its lists come with the first frame. At boot
+        // lume-card starts after that frame and this is one look in RAM (second-card 2.3). A card
+        // that does not answer in time comes later, from its own thread (D21)
+        let (service, catalog) = app.card2_source();
+        if let Some(lists) = Card2Lists::load_within(&service, &lume_core::paths::storage2(), &catalog, Duration::from_millis(500)) {
+            app.handle(Ev::Card2(Some(std::sync::Arc::new(lists))));
+        }
+        app.handle(Ev::Slot2(lume_core::cardreq::read_card2_seen(&service)));
         Ok::<_, String>(app)
     });
     let loaded = |load: std::thread::JoinHandle<Result<App<RealSystem>, String>>| match load.join() {
@@ -211,6 +221,23 @@ fn main() -> ExitCode {
     std::thread::spawn(move || lume_ui::watch::gen(&index_dir, move || {
         let _ = t.send(Ev::Reload);
     }));
+    // card 2 (second-card 2.3): its lists each time it arrives, leaves or is scanned, read in this
+    // thread; inotify, nothing runs while nothing changes
+    let t = tx.clone();
+    app.covers_apart(move || {
+        let _ = t.send(Ev::Cover);
+    });
+    let t = tx.clone();
+    let (service, catalog) = app.card2_source();
+    let known = app.lib.card2().map(|l| l.key().clone());
+    std::thread::spawn(move || {
+        lume_ui::watch::card2(&service, &lume_core::paths::storage2(), &catalog, known, move |change| {
+            let _ = t.send(match change {
+                Card2Change::Lists(lists) => Ev::Card2(lists),
+                Card2Change::Seen(seen) => Ev::Slot2(seen),
+            });
+        })
+    });
     // the long tasks' progress files (launcher-adjustments 5.3): their screen while one runs;
     // inotify, nothing runs while no file changes
     let t = tx.clone();
@@ -351,7 +378,7 @@ fn main() -> ExitCode {
             app.start_update = false;
             let tx = tx.clone();
             std::thread::spawn(move || {
-                let child = std::process::Command::new("/usr/bin/lume-index").arg("--progress").stdout(std::process::Stdio::piped()).spawn();
+                let child = std::process::Command::new("/usr/bin/lume-index").args(["--progress", "--card", "all"]).stdout(std::process::Stdio::piped()).spawn();
                 let ok = match child {
                     Ok(mut ch) => {
                         if let Some(out) = ch.stdout.take() {

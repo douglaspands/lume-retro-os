@@ -29,7 +29,19 @@ pub fn paint(img: &mut Image, fonts: &Fonts, colors: &Colors, screen: &Screen, l
         Screen::Task { .. } => {}
     }
     if let (Some(t), Some(area)) = (screen.title(lang), l.title) {
-        centred(img, fonts, &fonts.medium, &t, l.title_px(), area, colors.fg);
+        match screen.suffix() {
+            None => centred(img, fonts, &fonts.medium, &t, l.title_px(), area, colors.fg),
+            // the card of a game that both have: whole, the name cut before it
+            Some(suffix) => {
+                let (font, px) = (&fonts.medium, l.title_px());
+                let (gap, sw) = (px * loading::SUFFIX_GAP, draw::text_width(font, &suffix, px));
+                let name = draw::fit(font, &t, px, area.w - gap - sw);
+                let nw = draw::text_width(font, &name, px);
+                let x = area.x + (area.w - nw - gap - sw) / 2.0;
+                img.text(fonts, font, &name, px, x, area.y, area.h, colors.fg);
+                img.text(fonts, font, &suffix, px, x + nw + gap, area.y, area.h, colors.accent);
+            }
+        }
     }
     if let Some(note) = l.note {
         centred(img, fonts, &fonts.regular, &loading::text(lang, "ld_keepon"), l.small_px(), note, colors.muted);
@@ -192,6 +204,7 @@ pub fn power_icon(img: &mut Image, color: u32, a: Area) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lume_core::gameid::Card;
     use lume_core::progress::{Bar, Label, Progress, Publisher, Reader, State};
 
     fn fonts() -> Option<Fonts> {
@@ -236,20 +249,36 @@ mod tests {
         counted.label = Label::Unit("ld_part".into());
         let mut trim = Progress::steps(0, 0, "ld_wait").with_title("ld_ttrim");
         trim.bar = Bar::Indet;
+        let mut card2 = Progress::steps(0, 0, "ld_p2").with_title("off1");
+        card2.bar = Bar::Indet;
         let mut bytes = Progress::steps(1, 3, "ld_c2").with_title("ld_tcard2");
         bytes.bar = Bar::Bytes;
         bytes.bytes = 216_000_000;
         bytes.bytes_total = 432_000_000;
         vec![
-            (Screen::Game { name: "Sample game".into(), system: "Sample console".into() }, Progress::steps(2, 3, "ld_l2"), "load"),
-            (Screen::Game { name: "Sample game".into(), system: "Sample console".into() }, Progress::steps(2, 3, "ld_e2"), "exit"),
+            (Screen::Game { name: "Sample game".into(), system: "Sample console".into(), mark: None }, Progress::steps(2, 3, "ld_l2"), "load"),
+            (Screen::Game { name: "Sample game".into(), system: "Sample console".into(), mark: None }, Progress::steps(2, 3, "ld_e2"), "exit"),
             (Screen::Power { reboot: false }, Progress::steps(2, 3, "ld_e2").with_title("off1"), "power"),
             (Screen::Power { reboot: true }, Progress::steps(3, 3, "ld_p3").with_title("reboot1"), "power"),
+            (Screen::Power { reboot: false }, card2, "power"),
             (Screen::Task { title: "ld_tcard2".into() }, counted, "card2"),
             (Screen::Task { title: "ld_ttrim".into() }, trim, "trim"),
             (Screen::Task { title: "ld_tcard2".into() }, bytes, "card2"),
             (Screen::Boot, Progress::steps(3, 4, "ld_b3"), "boot"),
         ]
+    }
+
+    /// The two lines of a power off that waits for card 2 fit under the bar in every language.
+    #[test]
+    fn the_wait_for_card_2_fits_under_the_bar() {
+        let Some(f) = fonts() else { return };
+        let l = loading::layout(loading::Kind::Power, 640.0, 480.0);
+        for lang in ["en", "pt", "es"] {
+            for key in ["ld_p2", "ld_nohold"] {
+                let w = draw::text_width(&f.regular, &loading::text(lang, key), l.small_px());
+                assert!(w <= l.bar.w, "{lang} {key}: {w}");
+            }
+        }
     }
 
     /// Every screen with the fake progress of 5.2, at 640x480, against the ruler of 5.1: the
@@ -348,11 +377,43 @@ mod tests {
         enc.write_header().unwrap().write_image_data(&rgb).unwrap();
     }
 
+    /// second-card D6: a game on both cards says which one, in the accent color, whole after a
+    /// name that is cut.
+    #[test]
+    fn the_card_of_a_repeated_game_is_never_cut() {
+        let Some(f) = fonts() else { return };
+        let (w, h) = (640usize, 480usize);
+        let c = Colors::default();
+        let l = loading::layout(loading::Kind::Game, w as f32, h as f32);
+        let area = l.title.unwrap();
+        let lines = loading::lines(&loading::first("load", 0), "en", "load", 0);
+        // the accent pixels of the title's line: their columns
+        let accent = |name: &str, mark: Option<Card>| {
+            let mut buf = canvas(w, h);
+            let mut img = Image { px: &mut buf, w, h, pitch: w * 4 };
+            let screen = Screen::Game { name: name.into(), system: "Sample console".into(), mark };
+            paint(&mut img, &f, &c, &screen, &lines, "en", 0.0, None);
+            let xs: Vec<usize> = (0..w).filter(|x| (area.y as usize..area.bottom() as usize).any(|y| img.get(*x, y) == c.accent)).collect();
+            (xs.first().copied().unwrap_or(0), xs.last().copied().unwrap_or(0))
+        };
+        let sw = draw::text_width(&f.medium, "(SD2)", l.title_px());
+        let long = "Game X and the Long Road Through the Seven Valleys of the North, Second Part";
+        for name in ["Game X", long] {
+            assert_eq!(accent(name, None), (0, 0), "no card without a copy");
+            let (x0, x1) = accent(name, Some(Card::Two));
+            assert!(((x1 - x0) as f32 - sw).abs() < 6.0, "{name}: {x0}..{x1}, {sw} wide");
+            assert!(x1 as f32 <= area.right() + 1.0 && x0 > 320, "{name}: {x0}..{x1}");
+        }
+        // the name is cut by whole letters: up to one of them is left over
+        let end = accent(long, Some(Card::Two)).1 as f32;
+        assert!(end > area.right() - l.title_px(), "at the end of the line: {end} of {}", area.right());
+    }
+
     #[test]
     fn a_new_step_redraws_only_the_band_of_the_bar() {
         let Some(f) = fonts() else { return };
         let (w, h) = (640usize, 480usize);
-        let screen = Screen::Game { name: "Sample game".into(), system: "Sample console".into() };
+        let screen = Screen::Game { name: "Sample game".into(), system: "Sample console".into(), mark: None };
         let c = Colors::default();
         let mut a = canvas(w, h);
         let mut img = Image { px: &mut a, w, h, pitch: w * 4 };
@@ -382,7 +443,7 @@ mod tests {
         let Some(f) = fonts() else { return };
         let (w, h) = (640usize, 480usize);
         let c = Colors::default();
-        for screen in [Screen::Game { name: "Sample game".into(), system: "Sample console".into() }, Screen::Power { reboot: false }] {
+        for screen in [Screen::Game { name: "Sample game".into(), system: "Sample console".into(), mark: None }, Screen::Power { reboot: false }] {
             let l = loading::layout(screen.kind(), w as f32, h as f32);
             let mut p = Progress::steps(2, 3, "ld_e2").with_expect(200);
             p.t = 1000;
@@ -427,7 +488,7 @@ mod tests {
         let cover = Cover { w: 4, h: 4, content: (2, 2), pixels: px };
         let mut buf = canvas(w, h);
         let mut img = Image { px: &mut buf, w, h, pitch: w * 4 };
-        let screen = Screen::Game { name: "x".into(), system: "y".into() };
+        let screen = Screen::Game { name: "x".into(), system: "y".into(), mark: None };
         paint(&mut img, &f, &Colors::default(), &screen, &loading::lines(&loading::first("load", 0), "en", "load", 0), "en", 0.0, Some(&cover));
         assert_eq!(img.get(320, 156), 0xff0000, "the middle of the cover");
         assert_eq!(img.get(320, 92), Colors::default().tile, "the tile above the fitted image");

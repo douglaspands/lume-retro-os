@@ -67,7 +67,7 @@ Variável do caminho: `PW_RUN` (a árvore usa o `LUME_RUN` por baixo). **Segue o
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
 | `/run/lume/power/` | pasta `root:game` `0750` | `lume-power` (`pw_layout`, no start: apaga antes a FIFO que um serviço anterior à 3.2 deixou nesse caminho) | quem pede e quem lê o estado (atravessa a pasta) | a pasta do serviço (seção 19.1) | não tem | do primeiro start do boot até o reboot; não some ao parar |
-| `/run/lume/power/cmd` | FIFO `root:game` `0620` | `lume-ui` (`menu`, `idle`, `reload`, `loading on`), `lume-run` (`game`, `end`, `match on\|off`, `loading on\|off`), `lume-sleep` (`suspend`, `resume`; `SL_POWER_FIFO`), o próprio serviço (`controller <chave>`, `manual`), `lume-power set\|auto\|reload`, `lume-ctl power <pedido>` (conferido por `power::Message::parse`), PC (`tests/device/link_match.py`: `match on\|off`) | `lume-power` (`read -t 60`, aberta leitura e escrita) | uma linha por pedido (`verbo [argumentos]`, seção 19.4): `game snes snes9x 1a2b3c4d5e6f7a8b` (`game <sistema> <core> [<chave>]`); `menu`, `idle`, `end`, `reload`, `suspend`, `resume`, `match on`, `controller <chave>`, `manual` | não tem (o `cmd` do contrato não leva versão) | do start do serviço até parar (o `stop_post` apaga); refeita (`rm`, `mkfifo`) a cada start. Escrita sem criar a FIFO e sem bloquear (`fifo::send_line`) |
+| `/run/lume/power/cmd` | FIFO `root:game` `0620` | `lume-ui` (`menu`, `idle`, `reload`, `loading on`), `lume-run` (`game`, `end`, `match on\|off`, `loading on\|off`), `lume-sleep` (`suspend`, `resume`; `SL_POWER_FIFO`), o próprio serviço (`controller <chave>`, `manual`), `lume-power set\|auto\|reload`, `lume-ctl power <pedido>` (conferido por `power::Message::parse`), PC (`tests/device/link_match.py`: `match on\|off`) | `lume-power` (`read -t 60`, aberta leitura e escrita) | uma linha por pedido (`verbo [argumentos]`, seção 19.4): `game snes snes9x 1a2b3c4d5e6f7a8b` (`game <sistema> <core> [<chave>]`; num jogo do cartão 2, `[overclock=off] [performance=on\|off]` no lugar da chave); `menu`, `idle`, `end`, `reload`, `suspend`, `resume`, `match on`, `controller <chave>`, `manual` | não tem (o `cmd` do contrato não leva versão) | do start do serviço até parar (o `stop_post` apaga); refeita (`rm`, `mkfifo`) a cada start. Escrita sem criar a FIFO e sem bloquear (`fifo::send_line`) |
 | `/run/lume/power/state` | arquivo, `root:game` `0640` | `lume-power` (`pw_state_write`: `.state.tmp` na pasta e `mv`, a cada carga e troca de perfil) | `lume-ui` (tela Energia, `idle_config`, painel de ligação), pelo `powerstate::PowerState::read`; `lume-ctl status power`; `lume-power set` e `status`; PC (`tuning.py`, `gpu_precompile.py`, `tests/device/link_match.py`, `gpu_wake.py`, com volta ao `power.state` de uma imagem anterior) | `version 1`, `pid 812`, depois `<chave> <valor...>` por linha: `console ga36`, `scenario game`, `current heavy`, `battery default warn=10 critical=5 critical_mv=3450 ir_mohm=110`, `charge default limit=80 cap=on`, `performance image off`; chaves desconhecidas são ignoradas. As linhas do cartão saem arrumadas para o contrato (`pw_tidy`: sem `\r`, sem espaço sobrando; linha com outro caractere de controle fica fora) | `version 1` (`powerstate::VERSIONS`); outra versão = serviço indisponível, registrado uma vez por processo | a primeira escrita marca "o serviço subiu"; não é apagado ao parar (o `pid` morto diz que o serviço parou) |
 | `/run/lume/power.state` | ligação simbólica para `power/state` | `lume-power` (`pw_layout`, no start) | nenhum leitor deste build; um pacote de build anterior instalado por fragmento, e o PC com uma imagem anterior à 3.2 (onde é o arquivo de verdade) | o mesmo texto de `power/state` | a de `power/state` | do start; sai quando nenhum leitor depender dele (ver "Transição" abaixo) |
 | `/run/lume/power.manual` | arquivo | `lume-power set` (temporário e `mv`); `auto` o apaga | `lume-power` (na mensagem `manual` e no start) | `heavy` (um nome de perfil, ou `default`) | não tem | enquanto o modo manual (medição) vale; sobrevive a um respawn |
@@ -111,14 +111,16 @@ arquivos vazios na pasta (o `lume-input` os cria em C com `O_EXCL`), sem `cmd`.
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
 | `/run/lume/sleep/` | pasta `root:game` `1770` | `lume-sleep` (cria) | `lume-input`, `lume-ui` (para a existência) | pasta de pedidos e respostas | não tem | do start do serviço; a falta da pasta = "sem serviço de sono" |
-| `/run/lume/sleep/suspend` | arquivo vazio (pedido) | `lume-input` (toque no botão, `O_EXCL`), `lume-ui` (`sleep::request_in`, "Suspender ao ficar parado"), PC (`dev_run.py`, a suspensão de teste) | `lume-sleep` (`inotifyd`, apaga ao pegar) | arquivo vazio, o nome é o pedido | não tem | do pedido até o serviço o apagar |
+| `/run/lume/sleep/suspend` | arquivo (pedido), vazio ou com `button` (o botão: só ele cancela uma espera pelo cartão 2) | `lume-input` (toque no botão, `O_EXCL`), `lume-ui` (`sleep::request_in`, "Suspender ao ficar parado"), PC (`dev_run.py`, a suspensão de teste) | `lume-sleep` (`inotifyd`, apaga ao pegar) | arquivo vazio, o nome é o pedido | não tem | do pedido até o serviço o apagar |
 | `/run/lume/sleep/poweroff` | arquivo vazio (pedido) | `lume-input` (botão seguro 2 s) | `lume-sleep` (apaga ao pegar) | idem | não tem | idem |
-| `/run/lume/sleep/phase` | arquivo | `lume-sleep` (temporário em `/run/lume/.sleep.phase.tmp` e `mv`) | `lume-input` (inotify) | `suspend 3` ou `resume 3` (o número é a sequência) | não tem | do primeiro pedido; um `suspend` deixado por um serviço que morreu vira `resume` no start |
+| `/run/lume/sleep/phase` | arquivo | `lume-sleep` (temporário em `/run/lume/.sleep.phase.tmp` e `mv`) | `lume-input` (inotify) | `suspend 3` ou `resume 3` (o número é a sequência); `wait 4711` ou `stay 4712` (o pedido espera o cartão 2, ou foi cancelado; o número só distingue um do outro) | não tem | do primeiro pedido; um `suspend` deixado por um serviço que morreu vira `resume` no start |
 | `/run/lume/sleep/clients` | arquivo | `lume-input` (`.clients.tmp` e rename) | `lume-sleep` (`sl_clients`, espera até 3 s) | `suspend 3 ok 2/2` ou `suspend 3 timeout 1/2` | não tem | uma resposta por sequência; apagada no start do serviço |
 | `/run/lume/sleep/state` | arquivo, root, `0644` | `lume-sleep` (`sl_status` → `sl_put state`: temporário privado `/run/lume/.sleep.state.tmp` e `mv`, nunca um caminho em que `game` plante uma ligação) | `usb-gadget` (`sleep_phase`, em `gadget_watch` e `sleep_holds_usb`), PC (`dev_run.py`, antes da suspensão de teste, com volta ao `sleep.status` de uma imagem anterior), `lume-ctl status sleep` | `version 1`, `phase suspended`, `seq 3`, `mode freeze`, `pid 812`: `phase awake\|suspending\|suspended\|resuming\|poweroff`; `seq` enquanto uma sequência corre, `mode` só em `suspended`, `pid` do serviço (o `inotifyd`, `SL_PID`) | `version 1` (`sleep::VERSIONS`); o `usb-gadget` trata outra versão como "sem serviço" (console acordado) e registra uma vez | do start do serviço; some com a pasta ao parar |
 | `/run/lume/sleep.status` | arquivo (privado, fora da pasta que `game` escreve) | `lume-sleep` (`sl_status`) | `lume-sleep` (admissão: `sl_current`); PC (`dev_run.py`) só numa imagem anterior à 3.2 | `awake`, `suspending 3`, `suspended 3 freeze`, `resuming 3`, `poweroff` (`sleep::Status::line`) | não tem | do start do serviço |
 | `/run/lume/sleep.seq` | arquivo | `lume-sleep` | `lume-sleep` | `7` (a última sequência) | não tem | do primeiro `suspend` |
 | `/run/lume/sleep.awake` | arquivo | `lume-sleep` (ao acordar) | `lume-sleep` (guarda de 1 s contra o toque que acordou) | `123456` (uptime em centésimos de segundo) | não tem | depois do primeiro despertar |
+| `/run/lume/sleep.card2-wait` | arquivo | `lume-sleep` | `lume-sleep` (um pedido de dormir guardado enquanto o cartão 2 está em uso) | `4711` (o pid de quem espera) | não tem | do pedido até o trabalho no cartão 2 terminar |
+| `/run/lume/sleep.card2-busy` | arquivo | `lume-sleep` | `lume-sleep` (há quanto tempo o mesmo trabalho no cartão 2 impede a suspensão) | `1798500000 123456` (a data do `card-slot2/job` e o uptime em centésimos) | não tem | da primeira recusa até a próxima suspensão que pega a trava |
 | `/run/lume/sleep.usb` | arquivo | `lume-sleep` (o nome do UDC a religar) | `lume-sleep` (religação do gadget em segundo plano) | `ff300000.usb` | não tem | de `suspend` até a religação ~1 s depois do despertar |
 | `/run/lume/sleep.usb.pid` | arquivo | `lume-sleep` | `lume-sleep`, `usb-gadget` (`gadget_watch`: só confere que existe) | `3412` | não tem | idem |
 | `/run/lume/sleep.test-wake` | arquivo (`root`, `0600`, regular) | PC (`dev_run.py`, a suspensão de teste com despertar pelo RTC; grava `.sleep.test-wake.tmp.<pid>` e renomeia) | `lume-sleep` (confere dono e modo, arma o RTC e apaga) | `30` (segundos, inteiro positivo) | não tem | só no modo de teste; apagado ao ser lido |
@@ -233,7 +235,7 @@ pelo patch do `gambatte` com `sscanf("%15s %63s %d")`; `tests/unit/test_link_sig
 | `/run/user/1000/lume/link-cable` | arquivo (rename) | `lume-run` (`signals::write_cable`, `run/link.rs`) | o core `gambatte` (patch 0002: lê ao ver `link-want` e a cada ~1 s enquanto o cabo vale) | `server 10.55.237.17 56400` ou `client 10.55.237.17 56400` | 1, declarada (sem linha no arquivo) | durante uma partida automática de um core com `core_options`; remover o arquivo tira o cabo |
 | `/run/user/1000/lume/link-bind` | arquivo (rename) | `lume-run` (`rundir::write_link_bind`, `run/link.rs`) | o RetroArch (patch 0030, variável `LUME_NETPLAY_BIND`: lê ao começar a hospedar no jogo aberto) | `10.55.8.214` e fim de linha | 1, declarada (sem linha no arquivo) | desde a primeira partida hospedada no jogo aberto; apagado quando outro jogo que liga sozinho abre |
 | `/run/user/1000/lume/link-search` | arquivo (rename) | `lume-run` (`linkcall.rs`, "Procurar outro console" do menu do jogo) e `lume-ui` (`link_panel.rs`, "Jogar com outro console" sem sessão) | `usb-gadget` (`LINK_SEARCH`, `search_watch`: lê e apaga; um pid morto ou que não é pid é apagado sem fazer nada) | `4242` e fim de linha | 1, declarada (sem linha no arquivo) | do pedido até o `usb-gadget` apagar |
-| `/run/user/1000/lume/link-notice` | arquivo (rename) | `lume-run` (`signals::write_notice`) | `lume-ui` (`link_panel.rs`, `take_notice`: lê e apaga) | `no_bios` e fim de linha | 1, declarada (sem linha no arquivo) | até o launcher voltar e ler |
+| `/run/user/1000/lume/link-notice` | arquivo (rename) | `lume-run` (`signals::write_notice`) | `lume-ui` (`link_panel.rs`, `take_notice`: lê e apaga) | uma palavra e fim de linha: `no_bios`; de um jogo do cartão 2, `card2_out` (o cartão saiu e o jogo foi fechado), `card2_not_ready` (não abriu: o cartão não está em uso ou está saindo) ou `card2_port` (um port não abre do cartão 2) | 1, declarada (sem linha no arquivo) | até o launcher voltar e ler |
 | `/run/user/1000/lume/link-accept` | arquivo (rename) | `lume-run` (`run/invited.rs`, `signals::write_accept`: convite aceito sobre um jogo) | `lume-ui` (`link_panel.rs`, `take_accept`: lê e apaga) | `16777236` (o número do convite) e fim de linha | 1, declarada (sem linha no arquivo) | do aceite até o launcher voltar e ler |
 | `/run/user/1000/lume/link-core-options.opt` | arquivo | `lume-run` (`linkrun.rs`, `Plan.options`) | o RetroArch (a chave `core_options_path` da partida) | opções do core, `chave = "valor"` por linha | não tem | durante uma partida de um core com `core_options`, no modo cabo |
 | `/run/user/1000/lume/single-pak/` | pasta | `lume-run` (`fresh_no_game_dir`) | o RetroArch (`savefile_directory` e `savestate_directory` da partida sem jogo) | os saves do núcleo sem cartucho, descartados | não tem | numa partida sem o jogo (P-150); removida com o jogo |
@@ -409,7 +411,7 @@ estado) e só a FIFO é do grupo `game`. Os marcadores em `ROMS/system/card/` (`
 cartão e não entram aqui: o `lume-ui` grava o `check-next-boot` direto, antes do reinício, e o initramfs o lê (a
 "Otimizar agora" e o reparo do BOOT, launcher-adjustments 15.4 e 15.12, seguem como eram).
 
-O estado tem três escritores (o tratador, o trabalhador do `trim` e o `card2`, processos diferentes): cada chave é
+O estado tem quatro escritores (o tratador, o trabalhador do `trim`, o `slot2` e o `card2`, processos diferentes): cada chave é
 uma parte (um arquivo de uma linha em `/run/lume/card-work/`) e o `state.sh` (`state_publish`) escreve o estado
 inteiro a partir das partes, sob um trinco (a mesma regra do áudio, seção 4). Exemplo congelado (lido pelo
 `cardreq.rs` e escrito pelos testes `tests/card/test_card.sh` e `test_card2.sh`):
@@ -428,13 +430,239 @@ pid 812
 um pedido anterior fica no `state` até o serviço responder o novo (o `card2` vai para `running` na hora; o plano
 só depende da tabela de partições, que não muda com o console ligado, então o launcher lê o que houver).
 
+### 9.1 Cartão 2 em uso: chaves e pedidos (congelados)
+
+Quem atende é o `/usr/libexec/lume/slot2` (um trabalho por processo, um de cada vez), chamado pelo `card-event`. **O
+`format-card2` ainda não é atendido:** responde `fail other`, com um evento, até a tarefa 2.10 da `second-card`. A versão
+continua `1`: são chaves novas, que o leitor antigo ignora, e as antigas não mudam.
+
+- **Quando o slot é olhado:** uma vez no início do serviço (depois da primeira tela) e a cada linha vazia no `cmd`, que o
+  udev escreve quando um cartão entra ou sai (`91-lume-card2.rules`, `card-event wake`). Só com um cartão em uso, ou um
+  trabalho nele, o serviço também acorda a cada 10 s para ver se o kernel passou o sistema de arquivos para só leitura.
+- **O `lume-run` encerra o jogo do cartão 2 assim que o `slot2` deixa de ser `ready` ou o `slot2-id` muda.** Por isso o
+  `slot2` só sai de `ready` com a trava `game` na mão (menos num cartão que saiu ou falhou), e um serviço que recomeça
+  adota o cartão ainda montado, com o mesmo `slot2-id` e sem publicar outro valor antes. Parar só o serviço não desmonta o
+  cartão nem muda as travas; quem desmonta é o desligamento (`slot2 stop`).
+- **Índice:** depois de cada `ready` roda `/usr/libexec/lume/index-card2 scan`; antes de cada `umount`, `index-card2 stop`.
+  Sem o programa, nada disso roda. Uma varredura que não para não é falha: quem decide é o `umount` (`busy`).
+- **Cópia antes do reparo (`second-card`, 2.14):** se o `fsck.exfat -n` acha erro (não só a marca de sujo), `saves/` e `states/` do cartão 2 vão antes para `/storage/recovery/card2-<identidade>-<data>-<n>/`, inteiros ou nada, com até 2 min e só se sobrarem 256 MiB no cartão 1. Depois do reparo, e antes de qualquer gravação, cada arquivo é comparado com a cópia pelo conteúdo. Nada mudou: a cópia sai. Mudou, ou o cartão não pôde ser reparado: ela fica, e só o usuário a apaga. Um cartão sem reparo, posto de novo com o mesmo conteúdo, não deixa outra: vale a primeira. Sem cópia, a comparação é só por nome e tamanho.
+- **Limites de tempo:** `sync`, `umount`, descarga e leituras têm limite, então a remoção sempre responde (no pior caso em
+  cerca de 3 minutos). Um `umount` que desmontou mas não voltou do kernel responde `fail write` e deixa `slot2 ejecting`:
+  o cartão ainda não pode sair. Enquanto ele não volta, os outros pedidos respondem `busy`.
+
+```text
+version 1
+card2 ok 63887458304
+eject-card2 fail game
+plan part 3758096384
+slot2 ready
+slot2-fs exfat
+slot2-id 3f9c0a17be52d846 42
+slot2-size 63864569856
+trim ok 1288490188
+pid 812
+```
+
+| Chave | Valor | Está no `state` quando |
+|---|---|---|
+| `slot2` | o que o cartão é agora (tabela abaixo) | depois da primeira olhada no slot, sempre; sem ela, o cartão 2 não é usado |
+| `slot2-fs` | `exfat` ou `vfat` (FAT32) | há um cartão e o formato dele é um dos dois, também num recusado |
+| `slot2-size` | bytes do cartão inteiro | há um cartão, em qualquer estado |
+| `slot2-id` | `<id> <contador>` do `.lume-card` (9.2) | só com `slot2 ready` |
+| `slot2-repair` | `<sumidos> <mudados> [<pasta>]`: arquivos de `saves/` e `states/` que o reparo do exFAT tirou ou mudou; `unknown [<pasta>]`: não deu para comparar. A pasta, em `/storage/recovery/`, tem a cópia de antes do reparo; sem ela, não há cópia | com `slot2 ready`, se o reparo desta montagem mexeu neles, e com `slot2 refused` se ficou uma cópia; o launcher avisa e repete na nota do painel Cartão (`cardreq::read_card2_seen`). Some quando o serviço recomeça |
+| `eject-card2`, `mount-card2`, `format-card2` | resultado do último pedido com esse nome: `running`, `ok` ou `fail <motivo>` (`format-card2 ok <bytes>`: o cartão formatado) | do pedido até o próximo igual, ou até entrar outro cartão |
+
+O espaço livre **não** está no `state`, porque muda a cada gravação: quem o mostra pergunta ao sistema de arquivos de
+`/storage2` com o cartão em `ready`.
+
+**Ordem de escrita.** O `trim` e o `card2` também publicam o `state`, a qualquer momento. Por isso o serviço põe
+`slot2-fs`, `slot2-size` e `slot2-id` **antes** de `slot2 ready`, e tira o `ready` **antes** de tirar os outros.
+
+| `slot2` | Sentido | O cartão pode ser tirado? |
+|---|---|---|
+| `absent` | sem cartão (também depois de tirar um que estava `safe`) | — |
+| `mounting` | sendo montado | não |
+| `checking` | exFAT sujo em verificação, antes de montar | não |
+| `ready` | montado em `/storage2`, em uso | não |
+| `refused <motivo>` | não pode ser usado como está; nada foi gravado nele | sim |
+| `ejecting` | sendo liberado, ainda não pode sair | não |
+| `safe` | desmontado, pode ser tirado. Fica até o cartão sair ou um pedido voltar a usá-lo, também se o serviço recomeçar | sim |
+| `gone` | saiu sem aviso, em uso. Fica até entrar outro cartão | — |
+| `formatting <etapa> <total>` | `format-card2` em andamento | não |
+| `installing` | `build-card2` em andamento (as etapas estão na tarefa `card2` do progresso) | não |
+| `failed <motivo>` | formatação ou instalação interrompida: o cartão não tem nada que sirva, e o pedido pode ser repetido | sim |
+
+`safe` **só** é escrito depois de um `umount` que funcionou, e `eject-card2 ok` só junto dele. Se a remoção falha, o
+`slot2` volta a `ready` e o motivo vai em `eject-card2 fail <motivo>`.
+
+| Pedido | Efeito | Aceito em |
+|---|---|---|
+| `eject-card2` | grava o pendente e desmonta: `ejecting`, depois `safe` | `ready` (em `safe` responde `ok`) |
+| `mount-card2` | volta a usar o cartão sem tirá-lo: `mounting`, depois `ready` ou `refused` | `safe`, `refused`, `failed` (em `ready` responde `ok`) |
+| `format-card2` (tarefa 2.10) | desmonta, formata em exFAT só para jogos e monta: `formatting`, depois `ready` ou `failed` | qualquer um com cartão, menos durante outro trabalho nele |
+| `build-card2` | instala o Lume nele, com o resultado em `card2`. Com o cartão em uso, desmonta-o antes: `installing`, depois `ready` ou `failed` | idem |
+
+Nenhum leva argumento. Um pedido igual ao que está rodando é descartado com um evento; outro pedido durante um
+trabalho no cartão 2 responde `fail busy`. Uma recusa não grava nada e não muda o `slot2`.
+
+**Motivos** (`cardreq::Reason`): uma palavra, a mesma em `slot2 refused`, `slot2 failed` e nos `fail` de `card2`,
+`eject-card2`, `mount-card2` e `format-card2`. Os códigos que o `card2` já usa não mudaram. Uma palavra desconhecida
+(serviço mais novo) lê como `other`, e continua sendo uma recusa.
+
+| Motivo | Sentido | Usar | Remover | Formatar e instalar |
+|---|---|---|---|---|
+| `badfs` | nem exFAT nem FAT32, ou sem partição | sim | | |
+| `damaged` | a verificação não conseguiu reparar | sim | | |
+| `readonly` | o cartão só deixa ler (trava ou cartão gasto) | sim | | sim |
+| `read` | erro de leitura, ou leitura que muda de uma vez para outra | sim | | sim |
+| `system` | é o cartão do sistema | sim | | sim |
+| `samecid` | outro cartão, com o mesmo identificador de fábrica (CID) do cartão do sistema: não dá para distinguir os dois | sim | | sim |
+| `notsd` | não é um cartão SD | sim | | sim |
+| `nocard` | sem cartão no slot 2 | sim | sim | sim |
+| `game` | um jogo do cartão 2 está aberto | | sim | sim |
+| `copy` | há arquivos sendo copiados, movidos ou removidos nele | | sim | sim |
+| `pc` | o PC está com ele aberto pelo cabo (MTP) | | sim | sim |
+| `busy` | o `umount` disse que está em uso, ou há outro pedido em andamento | sim | sim | sim |
+| `mounted` | uma partição dele está montada em outro lugar | sim | | sim |
+| `small` | não cabe o sistema | | | só instalar |
+| `source` | o sistema em uso não serve de origem | | | só instalar |
+| `write` | uma gravação falhou | sim | sim | sim |
+| `verify` | o que foi gravado não confere na leitura | | | sim |
+| `gone` | o cartão saiu no meio | sim | sim | sim |
+| `other` | qualquer outro | sim | sim | sim |
+
+### 9.2 `.lume-card`: a identidade do cartão 2 (congelado)
+
+Arquivo oculto na raiz do cartão 2 (`cardmark.rs`, `Root::mark`), com três linhas nesta ordem:
+
+```text
+version 1
+id 3f9c0a17be52d846
+count 42
+```
+
+- **`id`:** 16 dígitos hexadecimais minúsculos, ao acaso, feito uma vez por cartão. Formatar faz outro.
+- **`count`:** decimal, de 1 a 999999999, sem zero à esquerda (o shell leria octal). Sobe 1 a cada montagem como cartão
+  2, em qualquer console. Depois do último, um `id` novo com `count 1`.
+- **Inteiro ou nada:** arquivo ausente, cortado, com mais de 512 bytes, de outra versão ou com qualquer linha fora do
+  formato vale "sem identidade", e a montagem grava um `id` **novo** com `count 1`. Metade de um arquivo nunca é
+  aproveitada, para um par antigo não voltar. Linhas depois das três são ignoradas.
+- **O que o par não vê:** uma gravação feita por um PC, ou por um console que usou o cartão no slot 1. Um par igual não
+  prova sozinho que o cartão não mudou; a suspensão compara também a impressão do sistema de arquivos (9.5).
+
+| Lado | O que faz | De onde |
+|---|---|---|
+| `lume-card` (shell) | único escritor: lê, soma 1 e grava logo depois de montar, antes de qualquer outra gravação (temporário oculto na raiz, `sync`, `mv`) | `/storage2/.lume-card` |
+| `lume-cardid --card2` (C) | lê ao suspender e ao acordar, sem o cache do kernel; é uma parte da impressão (9.5) | o dispositivo cru |
+| `lume-ui`, `lume-index` | não abrem o arquivo: leem `slot2-id` | `/run/lume/card/state` |
+
+Leitura em shell (`$1` é o arquivo; `id` vazio = sem identidade; o teste
+`cardmark::tests::the_shell_reads_the_same_pair` roda estas linhas):
+
+```sh
+id= n=
+{ read -r k v && [ "$k $v" = "version 1" ] && read -r k id && [ "$k" = id ] &&
+	read -r k n && [ "$k" = count ]; } < "$1" || id=
+case $id in *[!0-9a-f]*) id= ;; esac
+case $n in '' | 0* | *[!0-9]* | ??????????*) id= ;; esac
+[ ${#id} = 16 ] || id=
+```
+
+### 9.3 Quem está usando o cartão 2: as travas (congelado; o `lume-run` as usa a partir da 2.4)
+
+Um `umount` que funciona não prova que ninguém precisa do cartão: um jogo de cartucho pode não ter nenhum arquivo aberto. Por
+isso quem usa o cartão 2 segura uma trava (`flock`) num arquivo de `/run/lume/card/use/`: `game` (o `lume-run`, do antes de
+abrir ao fim do jogo), `copy` (o app de arquivos, tarefa 4.1) e `pc` (o MTP, tarefa 2.6). O `lume-card` cria a pasta
+(`root:game` `0750`) e os três arquivos (`root:game` `0660`), vazios, antes de criar o `cmd`; ninguém os apaga nem troca.
+
+- **Quem usa:** abre o arquivo com `O_CLOEXEC`, pega a trava **compartilhada** sem esperar, e **só depois** lê o `state`. Só
+  segue com `slot2 ready`; senão, solta. A trava que não vem quer dizer que o cartão está saindo: não abre o jogo.
+- **Quem libera** (`eject-card2`, `format-card2`, `build-card2`): pega as três **exclusivas** sem esperar, antes de mudar o
+  `slot2`, e as segura até o fim. A que não vem dá o motivo: `game`, `copy` ou `pc`.
+- Nessa ordem, não há instante em que um jogo comece e o cartão saia ao mesmo tempo. O kernel solta a trava de um programa
+  que morreu, então nenhuma fica presa.
+- **Retirada sem aviso:** o serviço não espera trava nenhuma. Ele muda para `gone`; o `lume-run`, que vigia o `slot2` durante um
+  jogo do cartão 2, encerra o jogo quando o valor deixa de ser `ready`.
+
+### 9.4 Canais
+
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
-| `/run/lume/card/state` | arquivo, trocado inteiro (rename) | `card-event` (a partir das partes: `publish`, `set_part`), `card2` (a chave `card2`) | `lume-ui` (`app.rs`, `cardreq::read_plan` e `read_card2_status`), `lume-ctl status` | as linhas do exemplo acima | `version 1`; outra versão = serviço indisponível (registrado uma vez) | do start do serviço até parar; apagado ao parar |
-| `/run/lume/card/cmd` | FIFO `root:game` `0620` | `lume-ui` (`app.rs`: `plan-expand` ao abrir o painel com espaço sobrando, `build-card2` ao confirmar), `lume-ctl card <pedido>` | `lume-card` (`card`, `read` bloqueado; um tratador `card-event request <verbo>` por linha) | uma linha: `trim`, `plan-expand` ou `build-card2`; outro verbo, ou um verbo com argumento, é recusado com o evento `card FAIL refused request: <nome>` | não tem (os verbos são os de `cardreq::Verb`) | do start do serviço até parar; sem resposta no canal (o resultado é o `state`) |
+| `/run/lume/card/state` | arquivo, trocado inteiro (rename) | `card-event` (a partir das partes: `publish`, `set_part`), `slot2` (as chaves da 9.1), `card2` (a chave `card2`) | `lume-ui` (`app.rs`, `cardreq::read_plan` e `read_card2_status`; `app/slot2.rs` e `watch.rs`, `read_card2_seen`), `lume-ctl status` | as linhas do exemplo acima | `version 1`; outra versão = serviço indisponível (registrado uma vez) | do start do serviço até parar; apagado ao parar |
+| `/run/lume/card/cmd` | FIFO `root:game` `0620` | `lume-ui` (`app.rs`: `plan-expand` ao abrir o painel com espaço sobrando, `build-card2` ao confirmar; `app/slot2.rs`: `eject-card2` e `mount-card2`), `lume-ctl card <pedido>` | `lume-card` (`card`, `read` bloqueado; um tratador `card-event request <verbo>` por linha) | uma linha: `trim`, `plan-expand`, `build-card2`, `eject-card2` ou `mount-card2`; outro verbo, ou um verbo com argumento, é recusado com o evento `card FAIL refused request: <nome>`. Uma linha vazia (udev, `slot2`) manda olhar o slot 2 | não tem (os verbos são os de `cardreq::Verb`; o `format-card2` é recusado até a tarefa 2.10) | do start do serviço até parar; sem resposta no canal (o resultado é o `state`) |
 | `/run/lume/card-work/` | pasta (root, `0700`) | `lume-card` (cria e limpa no start) | `state_publish` | as partes do `state`, mais a pasta `.lock` enquanto um escritor publica | não tem | do start do serviço |
 | `/run/lume/card-work/{trim,plan,card2}` | arquivos (rename), uma linha | `card-event` (`trim`: o trabalhador do `trim`; `plan`; `card2` = `running` ao aceitar o pedido), `card2` (o fim) | `state_publish` | `ok 1288490188`, `part 3758096384`, `running`, `fail write`... (o texto cortado ao ASCII imprimível, sem espaço nas pontas) | não tem | da primeira vez que a chave é posta até o serviço parar ou recomeçar |
+| `/run/lume/card-work/{slot2,slot2-fs,slot2-size,slot2-id,eject-card2,mount-card2,format-card2}` | arquivos (rename), uma linha | `slot2` (`format-card2`: `card-event`) | `state_publish`, `lume-card` (`slot2`) | os valores da 9.1 | não tem | como na 9.1 |
+| `/run/lume/card/use/{game,copy,pc}` | arquivos vazios `root:game` `0660`, para `flock` | ninguém (só a trava) | `slot2`, e quem usa o cartão 2 (9.3) | vazio | não tem | do start do serviço; não saem quando ele para |
+| `/run/lume/card-slot2/` | pasta de trabalho (root, `0700`) | `slot2` | `slot2`, `lume-card` (`late`), `lume-sleep` (`lock`, que ele segura durante a suspensão; `job`, `asleep`) | `lock` (um trabalho por vez), `waiting`, `job`, `seen` (`<CID> <diskseq>` do cartão olhado por último), `id` (o `slot2-id` do cartão montado), `safe` (o `<CID> <diskseq>` e o formato do cartão liberado: um serviço que recomeça não o monta; sai na retirada e no uso de novo), `late` (um comando que não voltou no limite), `asleep` (a impressão, durante a suspensão), `stale` (o cartão mudou durante o sono: o disco é relido antes de montar), `unprotected` (o console dormiu sem proteger o cartão), `woke` (a hora em que o console acordou com o cartão em `safe`) e temporários | não tem | do primeiro trabalho até desligar |
 | `/run/lume/card-trim.pid`, `/run/lume/card2.pid`, `/run/lume/card2/` | arquivos e pasta de trabalho | `card-event` (pids dos trabalhadores), `card2` (a pasta) | `card-event` (evita dois trabalhos ao mesmo tempo), `lume-sleep` (não suspende com o `card2.pid` vivo) | pid; a pasta guarda os arquivos temporários do `card2` | não tem | enquanto o trabalhador roda |
+| `/run/lume/card2-fake/` | pasta de teste (`root:root` `0700`), com o arquivo `switch` (`0600`) e a pasta `img/` (`0700`) | só `tests/device/card2_fake.py`, do PC | `slot2.sh` (`slot2`, `card2`, `lume-card`, `card-event`) | `switch`: uma linha, `/dev/loop5` (9.6) | não tem | só durante um teste; nenhuma imagem a cria |
+
+### 9.5 A suspensão com o cartão 2 (`second-card` D12)
+
+O `lume-sleep` chama o `slot2`, que faz tudo o que toca no cartão. Os dois trabalhos usam a trava `card-slot2/lock`, que o
+`lume-sleep` pega (descritor 9) antes de pedir aos clientes e solta logo depois do `wake`. Com ela presa, a conferência de
+10 s do `lume-card` não toma o cartão só leitura por um cartão com defeito.
+
+| Trabalho | O que faz |
+|---|---|
+| `slot2 sleep` | para o scan da lista, `sync` do cartão, remonta **só leitura** (5 tentativas) e guarda a impressão em `asleep`. Sai com erro se um comando no cartão não volta: o `lume-sleep` então só sincroniza o cartão 1 e desliga o `sync` do kernel (`/sys/power/sync_on_suspend`) naquela suspensão. Vale também com o cartão já fora da tabela de montagem, se `card-slot2/late` existe (um comando que não voltou) |
+| `slot2 stop` (desligamento) | desmonta o cartão, ou o deixa só leitura. Um segundo `stop` espera o primeiro. Um cartão só lento é esperado além do limite enquanto o contador do disco (`stat`) anda, até 10 min; depois de 3 s a tela de desligar diz que grava no cartão 2, e o log ganha `shutdown OK waiting for card 2 to be written`. Sai com `124` se um comando no cartão passou do limite dele, o disco parou de avançar e ele não volta, e com `75` se outro trabalho ainda usa o cartão normalmente. Com `124`, a sessão (ou o `lume-sleep`, quando a sessão não desliga em 30 s) chama `poweroff -n -f` (ou `reboot -n -f`), porque o `init` esperaria para sempre pelo `sync` de tudo. **Só com o cartão 1 já só leitura** (`end_direct` do `lib.sh`): quem ainda tem arquivo dele aberto é encerrado antes, e se ele não fica só leitura vale o desligamento comum |
+| `slot2 wake slept` | compara o disco (`<CID> <diskseq>`) e a impressão. Outro cartão, ou nenhum, é sabido na hora; um que não responde é tentado por 10 s, com o jogo parado. Igual: gravável de novo, sem publicar nada |
+| `slot2 wake awake` | o kernel recusou a suspensão: só desfaz |
+
+**A impressão** é a linha do `lume-cardid --card2 <partição>`, lida sem o cache do kernel: o par do `.lume-card`, o setor de
+boot (sem a marca de sujo e a porcentagem de uso), a alocação (o bitmap do exFAT; a primeira FAT, até 64 MiB, e o FSInfo no
+FAT32) e as entradas da raiz e das pastas de `saves`, `states`, `logs` e `system` (256 pastas no máximo). O conteúdo das ROMs
+não entra. Sem impressão antes do sono, o cartão conta como mudado.
+
+| Cartão 2 ao acordar | `slot2` | O que acontece |
+|---|---|---|
+| o mesmo, igual | continua `ready`, com o mesmo `slot2-id` | o jogo segue |
+| gravado por outro aparelho | `gone`, depois `mounting` e `ready` (outro `slot2-id`) | o jogo termina, nada da memória vai ao cartão, ele é lido de novo |
+| outro cartão | `gone`, depois o do cartão novo | idem; nada do antigo é gravado no novo |
+| retirado | `gone` | o jogo termina, os jogos dele saem da lista |
+| não volta a ser gravável | `refused read` | nunca fica só leitura em uso |
+| em `safe` antes do sono | `safe` | não é montado sozinho, mesmo que o kernel crie outro disco para ele nos 10 s depois de acordar |
+
+O `gone` sai antes de o console continuar a acordar; o fim do jogo, o `umount` e a nova montagem seguem em segundo plano, com a
+trava. Se um programa ainda segura a montagem antiga, o cartão fica em `refused busy`: montar de novo devolveria o que o kernel
+lembra dele. **O console nunca reinicia por causa do cartão 2.**
+
+**Um trabalho em andamento** (montar, reparar, liberar, instalar): o `lume-sleep` espera 5 s e, se ele não acaba, guarda o
+pedido (`/run/lume/sleep.card2-wait`): a tela diz que o cartão 2 está em uso, o console fica ligado e dorme sozinho quando
+o trabalho termina. Um novo toque curto no botão depois do aviso cancela o pedido (`stay <n>`), e a tela diz que o console não vai mais dormir; o launcher parado, que também pede para dormir, não cancela nada. O desligamento, pelo botão ou por bateria fraca, não espera por ele (o `slot2 stop` desiste em 10 s). Se for o mesmo trabalho 30 min depois (o reparo mais longo, com a cópia dos saves, leva até 28), está preso: o console dorme sem essa proteção, e na volta o cartão conta como trocado (`card-slot2/unprotected`). Sem
+cartão 2, nada disto roda.
+
+### 9.6 Cartão 2 falso: a chave de teste (second-card D22)
+
+Para testar o cartão 2 sem pôr um cartão no console, o `slot2.sh` aceita no lugar dele um dispositivo `loop`. **A chave só tira
+o slot real de uso, nunca afrouxa a verificação de um cartão de verdade:** com a pasta `/run/lume/card2-fake/` presente,
+mesmo vazia ou errada, o `mmcblk1` não é lido, montado, reparado, formatado nem usado para instalar. O cartão 2 passa a ser o
+`loop` da chave, ou nenhum (`absent`, e os pedidos respondem `fail nocard`). Sem a pasta, nada muda.
+
+A chave só vale com tudo isto junto; qualquer outra coisa é "sem cartão":
+
+- a pasta, a `img/` e os arquivos são de `root:root`, com os modos da tabela acima, e nenhum é um link;
+- `switch` é um arquivo comum, com um só nome, e o conteúdo é exatamente `/dev/loopN` e o fim de linha (N sem zero à
+  esquerda, até 6 dígitos);
+- `/dev/loopN` é um dispositivo de bloco `7:N`, o mesmo número que o kernel dá em `/sys/class/block/loopN/dev`;
+- o arquivo por trás dele é `/run/lume/card2-fake/img/card-<16 dígitos hexadecimais>.img`: comum, `0600`, de `root:root` e
+  com um só nome. Os 16 dígitos, depois de `4c554d4546414b45` ("LUMEFAKE"), são o CID do cartão falso.
+
+O tipo SD é o único teste que o `loop` não faz. O resto da identificação (disco do sistema, CID igual, montado em outro
+lugar) vale para ele, e a chave é lida de novo antes de cada passo que grava: se mudou no meio, o trabalho para. Cada mudança
+dela vira um evento `card FAIL card2: test switch: ...` ([`docs/LOGS.md`](LOGS.md)).
+
+**A ferramenta** é o `tests/device/card2_fake.py` (`start`, `card`, `pull`, `back`, `fail`, `arm`, `put`, `dup`, `ask`, `expect`,
+`end`; a ajuda está no começo do arquivo). Ela copia os saves e states do cartão 1 para o PC antes de começar e compara o
+sha256 no fim. A imagem fica só na RAM. Se o PC some, o console limpa tudo sozinho depois de 30 minutos sem comando; um
+reinício também acaba com o teste.
+
+**Como a retirada é imitada:** o arquivo do cartão é cortado a zero, dentro de um `tmpfs` que não aceita mais nada, então
+toda leitura e gravação falha; depois o tamanho do `loop` vai a zero e ele é solto. O que isso **não** prova: a detecção
+elétrica e o contato, o evento do udev de um cartão real, o dispositivo sumindo do `/sys` com o cartão montado, a leitura do CID
+e do tipo SD de verdade, a velocidade, e o boot com um cartão no slot 2.
 
 ## 10. Relógio: `lume-clock` (pedido de acerto)
 
@@ -518,9 +746,10 @@ sem a variável). O `lume-logd` e o PC a leem. Os sinais da seção 6 também mo
 
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
-| `/run/user/1000/lume/launch` | arquivo (`atomic::write`) | `lume-ui` (`launch.rs`, antes de sair com 64 ou 65) | `lume-run` (`launch.rs`: lê e apaga) | `key=value` por linha: `kind=game`, `system=snes`, `runner=retroarch`, `core=snes9x`, `quit=retroarch-cmd`, `timeout=3`, `link=member 10.55.8.214:55435 pads`, `arg=-L` ... | não tem | da saída da interface até o `lume-run` ler |
-| `/run/user/1000/lume/state` | arquivo (`atomic::write`) | `lume-ui` (`state.rs`, ao sair e em `app.rs`), `selftest` | `lume-ui` (volta ao mesmo lugar), PC (`dev_game.py`), `selftest` | `screen=grid`, `dock=sys:nes`, `list=sys:nes`, `game_system=nes`, `game_path=...`, `filter=`, `settings=0` | não tem | da primeira saída do launcher até o reboot |
+| `/run/user/1000/lume/launch` | arquivo (`atomic::write`) | `lume-ui` (`launch.rs`, antes de sair com 64 ou 65) | `lume-run` (`launch.rs`: lê e apaga) | `key=value` por linha: `kind=game`, `system=snes`, `runner=retroarch`, `core=snes9x`, `quit=retroarch-cmd`, `timeout=3`, `card=2` (só num jogo do cartão 2; outro valor recusa a abertura), `link=member 10.55.8.214:55435 pads`, `arg=-L` ... | não tem | da saída da interface até o `lume-run` ler |
+| `/run/user/1000/lume/state` | arquivo (`atomic::write`) | `lume-ui` (`state.rs`, ao sair e em `app.rs`), `selftest` | `lume-ui` (volta ao mesmo lugar), PC (`dev_game.py`), `selftest` | `screen=grid`, `dock=sys:nes`, `list=sys:nes`, `game_system=nes`, `game_path=...`, `game_card=2` (só num jogo do cartão 2), `filter=`, `settings=0` | não tem | da primeira saída do launcher até o reboot |
 | `/run/user/1000/lume/status` | arquivo (`fs::write`, sem rename) | `lume-run` (`status()`) | `lume-logd` (`LUME_STATUS`, o estado do frontend), PC (`dev_game.py`, `scripts/dev/exit-timeline.sh`) | `ui`, `game:retroarch`, `off` | não tem | enquanto o `lume-run` roda |
+| `/run/user/1000/lume/card2-seen` | arquivo (`atomic::write`) | `lume-ui` (`app/slot2.rs`) | `lume-ui` (o que mudou no cartão 2 desde a última tela) | `last <slot2>`, `settled <slot2>`, `repair <slot2-repair>` | não tem | do primeiro estado visto até o reboot |
 | `/run/user/1000/lume/hud` | arquivo | `lume-run` (`rundir::set_hud_shown`) | `lume-run` (`rundir::hud_shown`, de jogo a jogo) | `1` ou `0` (a barra de estado) | não tem | depois do primeiro Fn+barra; entre jogos |
 | `/run/user/1000/lume/loading-game` | arquivo (rename) | `lume-ui` (`GameInfo::save`, ao abrir um jogo) | `lume-menu` (`holder.rs`, `GameInfo::load`) | `name=<jogo>` e `system=<id>` (o nome do jogo só vive aqui, em RAM, e nenhum log o copia) | não tem | do abrir do jogo até o próximo |
 | `/run/user/1000/lume/loading-cover` | arquivo (rename) | `lume-ui` (`GameInfo::save`) | `lume-menu` (`GameInfo::load`) | binário: `LUMECOV1` e quatro `u16` (`w`, `h`, `content`) e os pixels RGB565 | magia `LUMECOV1` (versão 1 implícita) | idem; removido quando o jogo não tem capa |
@@ -574,11 +803,20 @@ Scripts do pacote `lume-saves` (`savesync`, `persist`, `port-home`, `port-sync`)
 do `lib.sh`. `port-home` e `port-sync` rodam como o usuário `game` e põem o estado em
 `/run/user/1000/lume/` (variável `PORTHOME_RUN`), porque `/run/lume` é do root; os outros usam `/run/lume/`.
 
+O `savesync` cuida também de `saves/` e `states/` do cartão 2, só com `slot2 ready` no `state` do `lume-card`. Ele vigia
+essa pasta de estado: qualquer outro valor (o `ejecting` primeiro) refaz a lista sem o cartão 2 (0,2 s no teste). Com o
+`lume-card` parado, ele segue com o cartão 2 que já usava enquanto a montagem e o aparelho forem os mesmos. Não
+mantém arquivo aberto nem pasta como diretório atual no cartão, e um vigia do inotify não impede o `umount`; só um
+`sync -f` ou um `find` em andamento pode dar `EBUSY` por um instante, e por isso quem desmonta tenta de novo por cerca de
+1 s. Ele nunca cria pasta no cartão 2. O `sync` do cartão 2 roda à parte, um por vez e no máximo um à espera
+(`/run/lume/savesync.card2-<slot2-id>` e `savesync.card2-next-<slot2-id>`, só travas, uma por cartão): um cartão 2 travado não segura os saves do cartão 1.
+
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
-| `/run/lume/watch.<nome>` (`savesync`, `persist`) | FIFO `0600` | `watch_tree` (cria); `watch_wake` (os tratadores `savesync-event`, `persist-event`) | `watch_tree` (`read -t` com `inotifyd`) | uma linha (`dirty`, `rescan`) | não tem | enquanto o vigia roda; sem arquivo nada acorda |
+| `/run/lume/watch.<nome>` (`savesync`, `persist`) | FIFO `0600` | `watch_tree` (cria); `watch_wake` (os tratadores `savesync-event`, `persist-event`) | `watch_tree` (`read -t` com `inotifyd`) | uma linha (`dirty`, `rescan`, `card2`) | não tem | enquanto o vigia roda; sem arquivo nada acorda |
 | `/run/lume/rescan.<nome>` | arquivo vazio | `note_new_dir` (de `lib.sh`) | `watch_tree` | vazio | não tem | até a próxima volta do vigia |
 | `/run/lume/persist.dirty` | arquivo vazio | `persist-event` | `persist` (o ciclo de descarga) | vazio | não tem | do primeiro evento até a descarga |
+| `/run/lume/savesync.card2-<id>`, `savesync.card2-next-<id>` | arquivos vazios (só travas) | `savesync-event` | `savesync-event` (um `sync` do cartão 2 por vez, e um à espera) | vazio; `<id>` é o `slot2-id` do cartão | não tem | do primeiro save no cartão 2 até desligar |
 | `/run/lume/savesync.log` | arquivo, só acréscimo | `savesync-event` | `selftest` | `1766340000 saves/snes/Jogo.srm` = `<época> <pasta>/<arquivo>` (a pasta pode nomear um jogo: só aparece no autoteste) | não tem | durante o autoteste e o uso |
 | `/run/user/1000/lume/porthome.pid` | arquivo | `port-home` | `port-home` e a sessão (no desligamento) | `3801` | não tem | enquanto o vigia da home dos ports roda |
 | `/run/user/1000/lume/porthome.restored` | arquivo vazio | `port-home` (`restore`) | `port-home` (um flush antes disso não faz nada) | vazio | não tem | depois do primeiro port do boot |
@@ -628,7 +866,7 @@ Fora da conta do resumo. Constam aqui para o teste do inventário (2.1) não os 
 - `/run/lume/logs/{kmsg.fifo,tick.fifo,snapshot.tmp,audio.mark,fps.mark,hw.txt,frontend.*}`: estado interno do `lume-logd`.
 - Arquivos de pid do OpenRC fora de `/run/lume/`: `/run/lume-logd.pid`, `/run/lume-clock.pid`, `/run/lume-sleep.pid`,
   `/run/lume-btd.pid`, `/run/lume-netd.pid`, `/run/lume-card.pid`, `/run/lume-savesync.pid`, `/run/lume-persist.pid`,
-  `/run/lume-index.pid`, `/run/lume-selftest.pid`, e `/run/frontend.pid` (a sessão; o `lume-sleep` manda `SIGUSR1`
+  `/run/lume-index.pid`, `/run/lume-index-card2.pid` (o scan do cartão 2, do `index-card2`), `/run/lume-selftest.pid`, e `/run/frontend.pid` (a sessão; o `lume-sleep` manda `SIGUSR1`
   para esse pid no desligamento pelo botão). Quem lê é o próprio script do OpenRC, o `selftest` e o `lume-sleep`.
 
 ## 17. Sem cliente hoje (decisões propostas na seção 20)
@@ -904,12 +1142,12 @@ progress: not running
 
 | Serviço | Pasta | Estado hoje | Pedidos |
 |---|---|---|---|
-| `power` | `/run/lume/power/` | o `state` do contrato (desde a 3.2): `version`, `pid` e as linhas de antes | `menu`, `idle`, `end`, `reload`, `suspend`, `resume`, `match on\|off`, `loading on\|off`, `game <sistema> <core> [<chave>]` (FIFO `/run/lume/power/cmd`; o cliente confere o pedido com `power::Message::parse` antes de mandar, também com o `cmd` do contrato: `CLIENT_CHECKS` em `views.rs`) |
+| `power` | `/run/lume/power/` | o `state` do contrato (desde a 3.2): `version`, `pid` e as linhas de antes | `menu`, `idle`, `end`, `reload`, `suspend`, `resume`, `match on\|off`, `loading on\|off`, `game <sistema> <core> [<chave>]`, `game <sistema> <core> [overclock=off] [performance=on\|off]` num jogo do cartão 2 (FIFO `/run/lume/power/cmd`; o cliente confere o pedido com `power::Message::parse` antes de mandar, também com o `cmd` do contrato: `CLIENT_CHECKS` em `views.rs`) |
 | `sleep` | `/run/lume/sleep/` | o `state` do contrato (desde a 3.2): `version`, `phase`, `seq`, `mode`, `pid` | `suspend`, `poweroff` (só o botão de energia acorda o console: nunca por ssh num console fora do alcance) |
 | `link` | `/run/lume/link/` | os campos do `state` JSON (seção 19.5), sem o `title` | `<req> [<chave>=<valor>...]`, por exemplo `cancel invite=7`; o cliente confere o pedido inteiro |
 | `bt` | `/run/lume/bt/` | o `state` do contrato (3.3): `power`, `adapter`, `headset`, `job.*`, `reconnect.*` e as últimas respostas | `status`, `on`, `off`, `paired`, `scan`, `cancel [job=<id>]`, `reconnect`, `forget-all`, `save`, `pair-first kind=headset\|controller`, `pair\|connect\|disconnect\|forget mac=<mac>` |
 | `net` | `/run/lume/net/` | o `state` do contrato (3.3): `radio`, `device`, `state`, `ssid`, `ip`, `wps` e as últimas respostas | `status`, `on`, `off`, `scan`, `disconnect`, `saved`, `import`, `wps`, `wps-status`, `wps-cancel`, `forget-all`, `forget ssid=<hex>`; o `connect` fica só no launcher (a senha na linha de comando apareceria no `ps`) |
-| `card` | `/run/lume/card/` | o `state` do contrato (`version 1`, `trim`, `plan`, `card2`, `pid`; tarefa 3.4) | `trim`, `plan-expand` (o `build-card2` formata o cartão do slot 2: só pelo launcher) |
+| `card` | `/run/lume/card/` | o `state` do contrato (`version 1`, `trim`, `plan`, `card2`, as chaves da 9.1, `pid`; tarefa 3.4) | `trim`, `plan-expand`, `eject-card2`, `mount-card2` (o `build-card2` formata o cartão do slot 2: só pelo launcher) |
 | `clock` | `/run/lume/clock/` | o `state` do contrato (`version 1`, `result <época> ok\|fail <motivo>`, `pid`; tarefa 3.4) | `set <época em segundos, UTC>` |
 | `ui` | `/run/lume/ui/` | o `state` do contrato (`version 1`, `pid`, `screen`, `dock`, `list`, `filter`, `game_system`, `game_path`, `requests`, `last`; tarefa 4.3) | `focus <sistema> [<arquivo>]`, `search [<texto>]` |
 | `audio` | `/run/lume/audio/` | o `state` do contrato (`version 1`, `output`, `wired`, `bluetooth`; tarefa 3.4); sem estado = "not running" (o GA36 sem fone) | nenhum |

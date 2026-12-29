@@ -27,6 +27,8 @@ No topo ficam o Wi-Fi e o Bluetooth (quando ligados), o relógio e a bateria. No
 - **B** volta ao Dock.
 - Um jogo com opção própria (emulador, aspecto ou suavização só dele) ganha um ponto no canto da capa.
 
+**Com dois cartões** (em teste), os jogos dos dois aparecem na mesma lista. Um jogo que está nos dois aparece duas vezes, uma ao lado da outra, com **SD1** ou **SD2** na capa e depois do nome: cada um tem o seu save, os seus save states e o seu favorito. Um jogo que está em um cartão só não leva marca. Se você tirar o cartão 2, os jogos dele saem da lista e o foco vai para o mesmo jogo no SD1 ou para um vizinho.
+
 As capas e os nomes vêm das listas do EmulationStation (`gamelist.xml` e a pasta de imagens de cada console), se você as tiver no cartão; sem elas, o Lume desenha uma capa com o nome do arquivo.
 
 ## Busca (X)
@@ -42,7 +44,7 @@ As capas e os nomes vêm das listas do EmulationStation (`gamelist.xml` e a past
 ![Opções do console](images/pt/console-options.png)
 
 - **Emulador**, **Aspecto**, **Suavizar** e **Desempenho**: ◀ ▶ mudam o valor. Valem para todo jogo do console que não tem escolha própria.
-- **Limpar opções dos jogos**: apaga as escolhas feitas jogo a jogo neste console (o número mostra quantos jogos têm).
+- **Limpar opções dos jogos**: apaga as escolhas feitas jogo a jogo neste console (o número mostra quantos jogos têm). Pede confirmação, com o foco em Cancelar; com o cartão 2 em uso, mostra a contagem de cada cartão e limpa nos dois. Saves e states não mudam.
 
 A ordem de quem vale é sempre: **o jogo**, depois **o console**, depois **o padrão do Lume**.
 

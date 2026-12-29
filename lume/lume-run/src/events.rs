@@ -50,6 +50,11 @@ impl Events {
         self.write(true, &detail_start(l));
     }
 
+    /// lume-card stopped with a game of card 2 open, and the card is there.
+    pub fn card_silent(&self) {
+        lume_core::events::append_in(&self.dir, "card", false, "service stopped with a game of card 2 open: card still there, the game goes on");
+    }
+
     pub fn game(&self, ok: bool, l: &Launch, end: &str, exit: &str, secs: u64) {
         self.write(ok, &detail_end(l, end, exit, secs));
     }

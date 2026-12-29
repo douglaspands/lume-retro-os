@@ -660,6 +660,184 @@ check "card, no fingerprint: logged, no check, no restart, ROMS writable again" 
 fifo_lines >/dev/null
 sleep 0.8
 
+### 8c. card 2 (second-card D12, task 2.5). What is done to the card is in slot2 (tests/card/test_slot2.sh);
+### here: when it is called, with which lock, and that nothing of it stops the console
+C2=$W/run/card-slot2
+cat >"$W/bin/slot2" <<'EOF'
+#!/bin/sh
+echo "slot2 $*" >> "$CALLS"
+flock -xn 9 || echo "slot2 without the lock" >> "$CALLS"
+! flock -xn "$SL_RUN/card-slot2/lock" true 9>&- || echo "slot2 with a lock that is free" >> "$CALLS"
+[ "$1 $2" != "wake slept" ] || cat "$SL_SYS/power/sync_on_suspend" > "$CW/sync.wake"
+[ "$1" != wake ] || [ ! -e "$CW/c2.after" ] || sleep 2 &
+[ "$1" != sleep ] || [ ! -e "$CW/c2.hangs" ]
+EOF
+chmod +x "$W/bin/slot2"
+card2_fresh() {  # <slot2 state>, mounted unless it is safe
+	fifo_lines >/dev/null
+	sleep 0.8   # the USB of the last case
+	card_fresh
+	rm -rf "$W/run/card-work" "$C2" "$W"/c2.*
+	mkdir -p "$W/run/card-work" "$C2"
+	echo "$1" >"$W/run/card-work/slot2"
+	echo look >"$C2/job"
+	echo 1 >"$SYS/power/sync_on_suspend"
+	case $1 in safe | absent) ;; *) printf '/dev/mmcblk1p1 %s exfat rw,relatime 0 0\n' "$W/storage2" >>"$W/mounts" ;; esac
+}
+card2_request() {
+	fake_input ok
+	echo ${BY:-} >"$DIR/suspend"
+	SL_SLOT2=$W/bin/slot2 SL_STORAGE2=$W/storage2 SL_CARD2_TRIES=${TRIES:-5} card_env busybox sh "$S" w "$DIR" suspend
+	stop_input
+}
+c2_calls() { grep "^slot2" "$CALLS" | tr '\n' '|'; }
+lock_free() { flock -xn "$C2/lock" true; }
+
+card2_fresh ready
+card2_request
+check "card 2: sleep and wake once each, with the lock held" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake slept|" ]'
+check "card 2: read-only before the sync, looked at after card 1 and before the rest" \
+	'[ "$(line "card2 sleep")" -lt "$(line "run $W/bin/sync")" ] && [ "$(line "card same")" -lt "$(line "card2 wake")" ] && [ "$(line "card2 wake")" -lt "$(line "power resume")" ]'
+check "card 2: the lock is free at once after the wake" lock_free
+check "card 2: the console sleeps, no failure" 'has_event "OK suspend freeze" && ! events | grep -q " sleep FAIL"'
+
+card2_fresh safe
+card2_request
+check "card 2 safe: told of the sleep too" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake slept|" ]'
+
+card2_fresh ready
+: >"$W/c2.after"
+t0=$(date +%s)
+card2_request
+check "card 2 changed: what goes on after the wake keeps the lock, not the console" '! lock_free && [ "$(cat "$DIR/state")" = "$AWAKE" ] && ! grep -q "^reboot" "$CALLS"'
+sleep 2
+check "card 2 changed: the lock is free when it ends" lock_free
+
+# without a card 2: nothing more than before, no call, no file
+card2_fresh absent
+rm -rf "$C2"
+card2_request
+check "no card 2: the same steps, no call, no lock file" '[ -z "$(c2_calls)" ] && ! grep -q card2 "$T" && [ ! -e "$C2" ] && has_event "OK suspend freeze"'
+
+# the kernel refuses
+card2_fresh ready
+rm -f "$SYS/power/state"
+mkdir "$SYS/power/state"
+card2_request
+check "card 2, kernel refusal: undone without a comparison" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake awake|" ] && lock_free'
+
+# card 1 changed: its rule, before anything of card 2
+card2_fresh ready
+echo "boot=214 at=9:4:5a6b9000.10 bitmap=fedcba9876543210" >"$W/card.after"
+card2_request
+check "card 1 changed: the restart comes first, card 2 is not looked at" 'grep -q "^reboot -n -f" "$CALLS" && [ "$(c2_calls)" = "slot2 sleep|" ]'
+
+# a command on card 2 hangs
+card2_fresh ready
+: >"$W/c2.hangs"
+card2_request
+check "card 2 hangs: only card 1 is synced, and the kernel syncs nothing" '! grep -qx "run $W/bin/sync" "$T" && grep -qx "run $W/bin/sync -f $CARD" "$T" && grep -qx "write power/sync_on_suspend 0" "$T" && has_event "OK suspend freeze"'
+check "card 2 hangs: the sync of the kernel is back after the wake" '[ "$(cat "$SYS/power/sync_on_suspend")" = 1 ] && [ "$(cat "$W/sync.wake")" = 1 ]'
+
+# the same with card 2 out of the mount table: an umount that did not return
+card2_fresh absent
+: >"$C2/late"
+: >"$W/c2.hangs"
+card2_request
+check "card 2 not mounted, a command hangs: slot2 is asked, and nothing syncs everything" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake slept|" ] && ! grep -qx "run $W/bin/sync" "$T" && grep -qx "write power/sync_on_suspend 0" "$T" && has_event "OK suspend freeze"'
+
+# a job is running
+card2_fresh ready
+( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 60 ) &
+JOB=$!
+sleep 0.2
+t0=$(date +%s)
+card2_request
+check "a job on card 2: the request is kept, in a bounded time, the console stays on" \
+	'grep -q "suspend request kept: a job on card 2 is running" "$W/kmsg" && [ "$(cut -d" " -f1,2 "$T")" = "phase wait" ] && [ -z "$(c2_calls)" ] && [ $(($(date +%s) - t0)) -le 3 ] && [ "$(cat "$W/run/sleep.status")" = awake ]'
+check "a job on card 2: the clients are told, with a number" 'grep -qE "^wait [1-9][0-9]*$" "$DIR/phase"'
+WAITER=$(cat "$W/run/sleep.card2-wait")
+card2_request
+check "a second press: told again, still one that waits" '[ "$(grep -c "^phase wait" "$T")" = 2 ] && [ "$(cat "$W/run/sleep.card2-wait")" = "$WAITER" ]'
+SL_CARD2_JOB=0 card2_request
+check "asleep without protection: slot2 is told to take it for another card" '[ -e "$C2/unprotected" ]'
+sleep 1.5
+check "the request served: who waited does not ask again after the wake" '! kill -0 "$WAITER" 2>/dev/null && [ ! -e "$DIR/suspend" ] && [ ! -e "$W/run/sleep.card2-wait" ]'
+check "a job that never ends: asleep all the same, said, no sync that would hang" \
+	'has_event "FAIL card2: a job on it does not end; not protected during the sleep" && has_event "OK suspend freeze" && [ -z "$(c2_calls)" ] && ! grep -qx "run $W/bin/sync" "$T" && [ "$(cat "$SYS/power/sync_on_suspend")" = 1 ]'
+kill "$JOB"; wait "$JOB" 2>/dev/null
+card2_fresh ready
+( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 1 ) &
+JOB=$!
+sleep 0.2
+TRIES=30 card2_request
+wait "$JOB"
+check "a job that ends in time: waited for, then the sleep" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake slept|" ] && has_event "OK suspend freeze"'
+
+# the job ends: the request comes back by itself
+card2_fresh ready
+( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 2 ) &
+JOB=$!
+sleep 0.2
+card2_request
+check "a job that goes on: nothing asked yet" '[ ! -e "$DIR/suspend" ] && [ "$(cat "$W/run/sleep.status")" = awake ]'
+wait "$JOB"
+n=0
+while [ $n -lt 40 ] && [ ! -e "$DIR/suspend" ]; do sleep 0.1; n=$((n + 1)); done
+check "the job ends: the suspension is asked for again" '[ -e "$DIR/suspend" ]'
+card2_request
+check "and the console sleeps, with card 2 protected" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake slept|" ] && has_event "OK suspend freeze" && [ ! -e "$C2/unprotected" ]'
+
+# a new tap of the button takes back a request that waits; the idle launcher asking again does not
+card2_fresh ready
+( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 60 ) &
+JOB=$!
+sleep 0.2
+BY=button card2_request
+WAITER=$(cat "$W/run/sleep.card2-wait")
+card2_request
+check "the idle launcher asks again: the request still waits" 'kill -0 "$WAITER" && grep -q "^wait " "$DIR/phase"'
+echo button >"$DIR/suspend"; touch -d "2020-01-01 00:00" "$DIR/suspend"
+SL_SLOT2=$W/bin/slot2 SL_STORAGE2=$W/storage2 SL_CARD2_TRIES=5 card_env busybox sh "$S" w "$DIR" suspend
+check "a second tap from before the notice: the same wish, not a cancel" 'kill -0 "$WAITER" && grep -q "^wait " "$DIR/phase"'
+BY=button card2_request
+sleep 0.2
+check "a new tap: cancelled, told, awake" 'grep -qE "^stay [1-9][0-9]*$" "$DIR/phase" && ! kill -0 "$WAITER" 2>/dev/null && [ ! -e "$W/run/sleep.card2-wait" ] && grep -q "suspend request cancelled by the button" "$W/kmsg" && [ "$(cat "$W/run/sleep.status")" = awake ]'
+kill "$JOB"; wait "$JOB" 2>/dev/null
+sleep 1.5
+check "the job ends after it: the console does not sleep" '[ ! -e "$DIR/suspend" ] && [ -z "$(c2_calls)" ]'
+BY=button card2_request
+check "a tap with nothing waiting: the console sleeps" 'has_event "OK suspend freeze"'
+
+# the power goes first: a job on card 2 holds back no power off
+card2_fresh ready
+( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 60 ) &
+JOB=$!
+sleep 0.2
+card2_request
+rm -f "$W/run/frontend.pid"
+t0=$(date +%s)
+request poweroff
+check "a power off with a job on card 2 and a sleep that waits: at once" 'grep -qx poweroff "$CALLS" && [ $(($(date +%s) - t0)) -le 2 ]'
+kill "$JOB"; wait "$JOB" 2>/dev/null
+sleep 1.5
+rm -f "$DIR/suspend"
+
+# a service that died in the middle
+card2_fresh ready
+: >"$C2/asleep"
+rm -f "$DIR"/*
+SL_SLOT2=$W/bin/slot2 SL_STORAGE2=$W/storage2 MOUNTS_FILE=$W/mounts SL_SELF=$S busybox sh "$S" run &
+SV=$!
+n=0
+while [ $n -lt 40 ] && [ -z "$(c2_calls)" ]; do sleep 0.05; n=$((n + 1)); done
+sleep 0.3
+check "card 2 left read-only by a service that died: undone at the start, the lock free" '[ "$(c2_calls)" = "slot2 wake slept|" ] && lock_free'
+kill "$SV"; wait "$SV" 2>/dev/null
+rm -rf "$W/run/card-work" "$C2"
+fifo_lines >/dev/null
+sleep 0.8
+
 ### 9. poweroff: through the session, with a fallback
 fresh
 cat >"$W/session.sh" <<EOF
@@ -689,6 +867,27 @@ rm -f "$W/run/frontend.pid"
 request poweroff
 check "poweroff: no session, powers off at once" \
 	'grep -qx poweroff "$CALLS" && grep -qx "poweroff direct" "$T" && has_event "OK poweroff: power button held"'
+
+# the same with a card 2 that hangs: card 1 left clean, and no sync of everything (second-card D11)
+fresh
+rm -f "$W/run/frontend.pid"
+mkdir -p "$C2"; : >"$C2/late"
+card_fresh
+printf '#!/bin/sh\necho "slot2 $*" >> "$CALLS"\nexit 124\n' >"$W/bin/slot2-hangs"
+printf '#!/bin/sh\necho "poweroff $*" >> "$CALLS"\n' >"$W/bin/poweroff-n"
+chmod +x "$W/bin/slot2-hangs" "$W/bin/poweroff-n"
+: >"$CALLS"
+SL_SLOT2=$W/bin/slot2-hangs SL_POWEROFF=$W/bin/poweroff-n SL_MOUNT=$W/bin/mount MOUNTS_FILE=$W/mounts LOGS_MOUNT=$CARD request poweroff
+check "poweroff, card 2 hangs: card 1 synced and read-only, then the kernel is asked" \
+	'grep -qx "slot2 stop" "$CALLS" && grep -qx "poweroff -n -f" "$CALLS" && ! grep -q "$CARD .* rw," "$W/mounts"'
+# another job works on it (75): waited for, then the usual power off
+fresh
+rm -f "$W/run/frontend.pid"
+printf '#!/bin/sh\necho "slot2 $*" >> "$CALLS"\nexit 75\n' >"$W/bin/slot2-hangs"
+: >"$CALLS"
+SL_SLOT2=$W/bin/slot2-hangs SL_POWEROFF=$W/bin/poweroff-n request poweroff
+check "poweroff, card 2 only busy: never forced" 'grep -qx "slot2 stop" "$CALLS" && grep -qx "poweroff " "$CALLS" && ! grep -q "poweroff -n" "$CALLS"'
+rm -r "$C2"
 
 ### 10. unknown names and own files
 fresh

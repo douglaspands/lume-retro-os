@@ -154,7 +154,7 @@ fn a_stopped_service_and_one_left_by_a_dead_process_are_not_running() {
     assert_eq!(
         text(&out.stdout),
         format!(
-            "card: running\n  version 1\n  phase trim\n  pid {}\n  note\nrequests: trim | plan-expand (build-card2 formats the card in slot 2: from the launcher only)\n",
+            "card: running\n  version 1\n  phase trim\n  pid {}\n  note\nrequests: trim | plan-expand | eject-card2 | mount-card2 (build-card2 formats the card in slot 2: from the launcher only)\n",
             std::process::id()
         )
     );

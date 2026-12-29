@@ -260,6 +260,8 @@ pacote, sem quebra de linha):
 | `suspend <seq>` | daemon → clientes | pausar o jogo (`lume-run`, pelo caminho de pausa da `lume-hud-actions`) ou parar de desenhar (`lume-ui`) e então responder |
 | `suspend_ok <seq>` | cliente → daemon | pronto para suspender, com o mesmo `<seq>` |
 | `resume <seq>` | daemon → clientes | o console voltou: continuar (o jogo continua sozinho; o `lume-ui` redesenha). Sem resposta |
+| `wait <n>` | daemon → clientes | o pedido de dormir espera um trabalho no cartão 2 (`second-card` D12): avisar na tela que o console dorme quando ele terminar. Nada para, e não há resposta; o número só distingue um pedido do outro |
+| `stay <n>` | daemon → clientes | um novo toque no botão cancelou esse pedido: avisar que o console não vai mais dormir. Sem resposta |
 
 `<seq>` é um inteiro decimal positivo, crescente a cada suspensão desde que o `lume-sleep`
 subiu; os lados só comparam igualdade. Uma mensagem com `<seq>` ausente, zero ou com outro
@@ -286,7 +288,7 @@ sem ela não há serviço, e o toque só deixa uma linha no log do `lume-input`)
 |---|---|---|
 | `suspend` | `lume-input` (toque), `lume-ui` (launcher sem uso) | vazio: o pedido. Criado com `O_EXCL`: se já existe, o pedido está pendente e nada novo é feito |
 | `poweroff` | `lume-input` (segurado 2 s) | vazio: o pedido |
-| `phase` | `lume-sleep` (root, por `rename`) | `suspend <seq>` ou `resume <seq>`: o aviso ao `lume-input`, que observa a pasta |
+| `phase` | `lume-sleep` (root, por `rename`) | `suspend <seq>`, `resume <seq>` ou `wait <n>`: o aviso ao `lume-input`, que observa a pasta |
 | `clients` | `lume-input` (root, por `rename`) | `suspend <seq> ok <n>/<n>` ou `suspend <seq> timeout <a>/<n>` |
 | `state` | `lume-sleep` (root, por `rename`) | o `state` do contrato dos canais (`lume-integration` 3.2, [`SERVICOS.md`](SERVICOS.md) seção 2): `version 1`, `phase awake\|suspending\|suspended\|resuming\|poweroff`, `seq <seq>` durante uma sequência, `mode <modo>` em `suspended` e `pid` do serviço. Lido pelo `usb-gadget` e pelo PC |
 
@@ -302,7 +304,7 @@ são pedidos. Qualquer outro nome é apagado e registrado (`sleep FAIL refused r
 **Admissão do pedido** (o arquivo é apagado em todo caso): `suspend` roda com o `status` em
 `awake`; durante uma sequência (`suspending`, `suspended`, `resuming`) o pedido em dobro é
 apagado sem rodar, só com uma linha no log do kernel; dentro da guarda de 1 s depois de
-acordar também. `poweroff` roda em qualquer estado, menos depois de outro `poweroff`. O
+acordar também, e com um trabalho no cartão 2 que não acaba em 5 s (abaixo). `poweroff` roda em qualquer estado, menos depois de outro `poweroff`. O
 `poweroff` leva ao desligamento da sessão, pelo mesmo caminho do item Desligar.
 
 **Como o `poweroff` chega à sessão (8.3):** o `lume-sleep` grava `status` `poweroff`, registra
@@ -317,7 +319,8 @@ se ela não desligar em 30 s (frontend travado), o `lume-sleep` chama `poweroff`
 
 **Ordem da suspensão no `lume-sleep` (8.3):** `status` `suspending <seq>` e `phase`
 `suspend <seq>`; espera o `clients` (3 s); som: nada (a pausa do jogo já fecha o PCM, D9);
-`lume-clock save` se a imagem tiver (9.1); `persist flush` se a imagem tiver; `sync`; o
+`lume-clock save` se a imagem tiver (9.1); `persist flush` se a imagem tiver; o cartão 2, se
+houver um em uso (second-card D12, abaixo); `sync`; o
 cartão (game-experience-tuning D11, abaixo): marca da suspensão, `ROMS` remontada só leitura
 e a impressão digital do cartão; luz em 0 (o nível
 guardado); rádio do Wi-Fi desligado, se estava ligado (`nmcli`); `suspend` na FIFO do
@@ -326,7 +329,7 @@ despertar da lista do console desligadas (8.1, abaixo); o modo do console
 (`deep` em `mem_sleep` antes do `mem`); `sleep OK suspend <modo>`, `status`
 `suspended <seq> <modo>` e a gravação em `/sys/power/state`. Na volta, antes de tudo, a
 conferência do cartão (abaixo): se ele mudou, o console reinicia ali. Na volta com o mesmo
-cartão (ou na recusa do kernel), ao contrário: `ROMS` gravável de novo e a marca apagada,
+cartão (ou na recusa do kernel), ao contrário: `ROMS` gravável de novo e a marca apagada, o cartão 2,
 fontes de despertar religadas, gadget religado em segundo plano ~1 s depois, `resume` na FIFO do
 `lume-power`, Wi-Fi, luz no nível guardado, `status` `resuming`, `phase` `resume <seq>`,
 `status` `awake` e `sleep OK resume after <s>` (ou `sleep FAIL suspend <modo>: <motivo>`).
@@ -369,6 +372,15 @@ conferência roda do mesmo jeito, mas sem a garantia de que nada gravou antes de
 (`sleep FAIL card: no fingerprint ...`). O custo de um despertar normal: duas remontagens e a
 leitura de alguns setores mais o bitmap (o número de clusters dividido por 8: 128 KiB num
 cartão de 128 GB com clusters de 128 KiB).
+
+**Cartão 2 durante o sono (second-card D12).** O cartão 2 também dorme só leitura e com a impressão
+guardada, mas a regra dele é outra: se ele foi trocado, retirado ou gravado por outro aparelho, o console
+**não** reinicia. O `slot2` vira `gone`, o jogo dele termina, nada da memória é gravado nele e o cartão que
+estiver lá é lido de novo. O launcher vê, nesse caso, `gone` e depois `mounting` e `ready` com outro
+`slot2-id`, sem ninguém ter tirado o cartão com o console ligado. Com o mesmo cartão nada é publicado e o jogo
+segue. Um trabalho em andamento no cartão 2 é esperado por 5 s; depois disso o pedido de suspensão é
+descartado (só uma linha no log do kernel) e o console fica ligado. Detalhes em
+[`SERVICOS.md`](SERVICOS.md), 9.5.
 
 **Modo de cada console:** `/usr/share/lume/sleep/<placa>.conf` (pacote `lume-power`), linha
 `mode freeze` ou `mode mem` (`#` comenta); sem arquivo ou com valor inválido, `freeze`.
@@ -530,7 +542,8 @@ As listas dos menus e das Configurações dão a volta: para baixo no último it
 As **opções do console** (Y na grade de um console) definem o padrão de todos os jogos daquele
 console (Emulador, Aspecto, Suavizar, Overclock e Desempenho, com as mesmas regras acima), e
 "Limpar opções dos jogos" (com o número de jogos que têm opção própria; apagada quando são
-zero) apaga as escolhas de cada jogo. A ordem é sempre: jogo, console, catálogo.
+zero) apaga as escolhas de cada jogo, depois de uma confirmação ("Limpar" em cima, Cancelar com o foco). A
+ordem é sempre: jogo, console, catálogo.
 
 ## Configurações
 
@@ -1301,6 +1314,202 @@ Os canais em RAM entre o launcher e os serviços do sistema (as pastas de pedido
 estado de energia, o progresso, o `launch` e o `state` do launcher) estão inventariados em
 [`SERVICOS.md`](SERVICOS.md).
 
+### Pastas de cada cartão (change `second-card`, D1 e D19; caminhos congelados)
+
+O cartão 1 fica em `/storage` (`LUME_STORAGE`) e o cartão 2 em `/storage2` (`LUME_STORAGE2`; uma variável não move o
+outro). A partir da raiz, os caminhos são os mesmos nos dois. No código, `paths::Root::of(Card)` dá os do console e
+`Root::at(Card, pasta)` os de outra árvore; nenhum programa monta estes caminhos à mão.
+
+| `Root` | Caminho a partir da raiz | Conteúdo |
+|---|---|---|
+| `roms()`, `rom(sistema, caminho)` | `roms/` | jogos, capas e `gamelist.xml` |
+| `saves()`, `states()`, `bios()` | `saves/`, `states/`, `bios/` | |
+| `lume()` | `system/lume/` | |
+| `game_options()` | `system/lume/games/` | opções de cada jogo |
+| `state_cores()` | `system/lume/states/` | core que gravou cada state |
+| `keys()` | `system/lume/keys/` | teclas de cada jogo do MSX e do ColecoVision |
+| `power_conf()` | `system/lume/power.conf` | Overclock e Desempenho de cada jogo (no cartão 2 só essas linhas valem) |
+| `cache()` | `system/lume/cache/` | índice e miniaturas |
+| `journal()` | `system/lume/work-journal` | diário da cópia em andamento (D9) |
+| `retroarch_config()`, `retroarch_remaps()` | `system/retroarch/config/`, `system/retroarch/config/remaps/` | opções dos cores e mapeamentos (no cartão 1 o RetroArch usa a cópia em RAM do `lume-persist`) |
+| `mark()` | `.lume-card` | identidade, só no cartão 2 ([`SERVICOS.md`](SERVICOS.md), 9.2) |
+
+Do `system/` do cartão 2, só o que está na tabela é lido ou gravado. O cartão 2 só pode ser usado com `slot2 ready` no
+`state` do `lume-card`: a pasta `/storage2` pode existir sem ele, e gravar ali encheria a RAM.
+
+### Referência de jogo com o cartão (change `second-card`, D4; formato congelado)
+
+Um jogo é o cartão, o sistema e o caminho dentro da pasta do sistema (`lume-core` `gameid.rs`, `GameId` e `Card`).
+Numa linha só:
+
+```text
+snes/Game X (USA).sfc
+2:snes/sub/Game X (USA).sfc
+```
+
+- **Sem o prefixo vale o cartão 1.** `1:` é aceito na leitura e nunca é escrito.
+- **Recusados:** cartão que não é `1` nem `2`; caminho vazio, absoluto, com caractere de controle ou com parte vazia,
+  `.` ou `..`.
+- **Ordem:** sistema, caminho sem diferença de maiúsculas, cartão. O mesmo jogo nos dois fica lado a lado, SD1 antes.
+
+Nos arquivos `chave=valor`, o cartão é um campo próprio, **omitido no cartão 1**: com um cartão só, os arquivos são
+iguais byte a byte aos de antes, e um arquivo antigo continua válido.
+
+| Onde | Campo | Valor desconhecido |
+|---|---|---|
+| `launch` (o `lume-ui` escreve, o `lume-run` lê) | `card=2`, depois de `states=` | a abertura é recusada, com a linha no log |
+| `state` do launcher (volta ao mesmo jogo) | `game_card=2`, depois de `game_path=` | o launcher volta à lista, sem focar um jogo |
+| `lume-index --touch SISTEMA CAMINHO` (o `lume-run` chama) | `--card 2` logo depois do caminho | uso inválido, código 2 e nada gravado |
+
+Um valor desconhecido **nunca** vira cartão 1: o jogo de mesmo nome no outro cartão tem outro save. Os Recentes não têm
+arquivo próprio: vêm do `lastplayed` do `gamelist.xml` de cada cartão.
+
+### Abrir um jogo do cartão 2 (change `second-card`, D5, D11 e D19)
+
+**O save e os states ficam sempre no cartão do jogo.** O emulador, o core e a BIOS são os do console.
+
+| Programa | Como recebe as pastas do cartão 2 |
+|---|---|
+| RetroArch | `--lume-set savefile_directory=/storage2/saves` e `--lume-set savestate_directory=/storage2/states`; as configurações, na seção seguinte |
+| PPSSPP e Saturn | `LUME_SAVES=/storage2/saves` |
+| LÖVE | `XDG_DATA_HOME=/storage2/saves/love`: os dados ficam em `/storage2/saves/love/love/<identidade do jogo>` |
+
+A pasta do LÖVE fica dentro de `saves/` para o `savesync` a gravar logo e para ela ir junto numa cópia dos saves. No
+cartão 1 nada muda, nem um argumento nem uma variável.
+
+- **Antes de gravar ou abrir qualquer coisa**, o `lume-run` pega a trava `game` e confere `slot2 ready`
+  ([`SERVICOS.md`](SERVICOS.md), 9.3). Ele também recusa um pedido em que o jogo, o save ou os states não estejam no
+  cartão 2, e cria `saves/` e `states/` se o cartão não as tiver: sem a pasta, o RetroArch gravaria na dele.
+- **A trava vale até nada do jogo usar o cartão:** os processos que ele deixou são encerrados, o cartão é
+  sincronizado e o `lume-index --touch` acaba (até 10 s). Nenhum processo do jogo herda a trava.
+- **O cartão saiu com o jogo aberto:** o jogo e tudo o que ele abriu são encerrados na hora, e nada é gravado em outro
+  lugar.
+- **O `lume-card` parou ou reiniciou com o jogo aberto:** o jogo segue, com um evento no log, e o `lume-run` passa a
+  olhar o cartão a cada 3 s, só enquanto o serviço não responde. O cartão está lá se a montagem é a mesma (id e número
+  do aparelho no `mountinfo`), o aparelho existe em `/sys/dev/block` e o primeiro bloco do arquivo do jogo é lido com
+  `O_DIRECT`. Ler uma pasta provaria pouco: ela sai da memória muito depois de o cartão sair. A leitura roda num
+  processo à parte e tem 10 s para responder. Sem um desses, vale o mesmo que o cartão ter saído. O serviço de volta
+  com o mesmo `slot2-id` e `ready` encerra essa vigia; qualquer outra resposta encerra o jogo.
+- **Ports só abrem do cartão 1** (sistema `ports`, runners `port` e `sh`): recusados no `lume-ui`, no `lume-run` e no
+  `port-run` (saída 3), antes de criar qualquer coisa. Aviso: "Ports abrem do cartão 1. Copie este para lá".
+- **Fotos (Fn+Y)** continuam no cartão 1, onde a tela Fotos as lê.
+
+O motivo de uma recusa ou do fim do jogo chega ao launcher pelo `link-notice` ([`SERVICOS.md`](SERVICOS.md), 6).
+
+### Configurações de um jogo do cartão 2 (change `second-card`, D19)
+
+**Abrir ou configurar um jogo de um cartão nunca muda um arquivo do outro.** O que é do console (idioma, tela, opções
+por sistema, `retroarch.cfg`, Wi-Fi, logs) fica no cartão 1.
+
+| O que | Onde fica no cartão 2 | Como chega ao programa |
+|---|---|---|
+| emulador, aspecto e suavização do jogo | `system/lume/games/` | `Options::of_card`, no `lume-ui` |
+| opções do core e mapeamentos | `system/retroarch/config/` e `remaps/` | `--lume-set rgui_config_directory=` e `input_remapping_directory=` |
+| Overclock e Desempenho do jogo | `system/lume/power.conf` | palavras na mensagem `game` ([`LOGS.md`](LOGS.md), "Energia") |
+| teclas do MSX e do ColecoVision | `system/lume/keys/` | `LUME_KEYS_DIR` e `LUME_KEYS_CARD_TABLE` |
+| PPSSPP e Saturn | dentro de `saves/` | `LUME_SAVES` |
+
+- **Primeira vez de um core no cartão 2** (não há pasta dele em `config/`): o script `frontends/retroarch` copia o que
+  vale no cartão 1, as opções e o mapeamento do core e os da pasta do sistema. Os arquivos de um jogo do cartão 1 não
+  são copiados. Depois cada cartão segue o seu caminho, e um arquivo do cartão 2 nunca é trocado por um do cartão 1.
+- **Padrões de fábrica:** valem uma vez por cartão. O registro do cartão 2 é `config/.lume-applied`, ao lado das
+  opções; o `factory-applied` de um cartão Lume no slot 2 não é tocado.
+- **Gravação:** o script prepara tudo em RAM e grava no cartão com arquivo temporário e troca de nome. Com o cartão
+  cheio ou só para leitura, o jogo abre com o que houver, e nada vai para outro lugar.
+- **`retroarch.cfg` nunca guarda um caminho de `/storage2`:** os valores da partida voltam no fim, ou no próximo início
+  se ela foi cortada. Uma linha com esse caminho que tenha sobrado é retirada em todo início.
+- **PPSSPP e Saturn** começam no cartão 2 com as configurações de fábrica, não com as do cartão 1.
+- **Overclock:** o cartão 2 só pode **desligar**. A linha do jogo mostra Padrão e Desligado; para um jogo do cartão 2 ter
+  overclock, ele precisa estar ligado no console ou no sistema. Assim um cartão trazido de outro console não sobe um
+  clock que o usuário deste não permitiu. Um `on` que já esteja no arquivo aparece como Padrão e fica lá.
+- **"Limpar opções dos jogos"** vale para a lista que está na tela: com o cartão 2 em uso, conta e limpa os dois; sem
+  ele, só o cartão 1. Overclock e Desempenho não entram, como antes. A pergunta mostra a contagem de cada cartão e diz
+  "nos dois cartões"; se o cartão 2 entra ou sai com ela aberta, ela fecha sem limpar. Saves e states não mudam.
+- **Emuladores, cores e `runners.d` do cartão 2 não são lidos.** Uma escolha que cite um emulador que o console não tem
+  fica no arquivo, e o jogo abre com o padrão.
+- **Partida entre consoles:** as opções oferecidas e aplicadas são as do cartão do jogo.
+
+### Índice dos dois cartões (change `second-card`, D3)
+
+Cada cartão tem o seu índice e as suas miniaturas, em `system/lume/cache/` dele, feitos do `gamelist.xml` dele. Com um
+cartão só, arquivos, ordem e saída são os mesmos de antes.
+
+| Comando | Efeito |
+|---|---|
+| `lume-index [--card 1]` | o cartão 1, como sempre |
+| `lume-index --card 2` | só o cartão 2 |
+| `lume-index --card all` | o cartão 1 e, se estiver pronto, o 2 ("Atualizar as listas de jogos") |
+| `lume-index --touch SISTEMA CAMINHO [--card 2]`, `--favorite SISTEMA CAMINHO [--card 2] on\|off` | a última vez jogado e o favorito, no `gamelist.xml` do cartão do jogo |
+
+- **Cartão 2 que não está `ready`:** erro, e nada é gravado em lugar nenhum. O estado, o `slot2-id` e o ponto de montagem
+  são conferidos de novo antes de cada gravação: se o cartão sai no meio, o scan para, o índice anterior continua valendo
+  e o cartão 1 não é tocado. Um erro de leitura num sistema mantém o índice anterior daquele sistema.
+- **Quem inicia:** o `lume-card` roda `/usr/libexec/lume/index-card2 scan` depois de publicar `slot2 ready`, e
+  `/usr/libexec/lume/index-card2 stop` antes de desmontar. O scan roda em segundo plano, como `game`, na menor
+  prioridade, e fora do caminho do boot.
+- **Como o launcher fica sabendo:** por `inotify` no `state` do `lume-card` (em RAM) e, com o cartão pronto, no `GEN` do
+  índice dele. O cartão não é consultado de tempos em tempos, e o launcher não deixa arquivo dele aberto: o índice é lido
+  para a memória e cada miniatura é lida quando aparece.
+
+**A lista única** (`lume_index::merge`): a ordem é a de sempre, pelo nome mostrado.
+
+- **Repetido** é o mesmo nome de arquivo no mesmo sistema, nos dois cartões, sem diferença de maiúsculas. Se as
+  subpastas são outras, o nome mostrado também tem de ser igual: um jogo mudado de pasta continua o mesmo, e dois jogos
+  diferentes que guardam um `disc.cue` cada um na sua pasta não viram um só.
+- A cópia do SD2 fica logo depois da do SD1, mesmo com outro nome no `gamelist.xml`. As duas aparecem.
+- Um sistema que só o cartão 2 tem aparece, e some com ele. O menu aberto num jogo que saiu fecha.
+
+**A marca SD1/SD2** (change `second-card`, D6): só num jogo repetido, nas duas cópias. Jogo de um cartão só, ou console
+com um cartão só, não tem marca nenhuma. O texto é o mesmo nas três línguas.
+
+| Onde | Como aparece |
+|---|---|
+| grade (sistema, Favoritos, Recentes e busca) | etiqueta "SD2" no canto da capa e "(SD2)" depois do nome em foco |
+| menu do jogo, Configurações do jogo, Save states | "(SD2)" depois do título |
+| voltar a uma cópia do save | "(SD2)" depois do nome, no texto da pergunta |
+| partidas: convite, procura, fim e escolha do jogo | "(SD2)" depois do nome do jogo **deste** console; o nome que vai ao outro não leva marca |
+| tela do jogo abrindo e telas do `lume-menu` | "(SD2)" depois do título, por `mark=` no `loading-game` |
+| menu Fn durante o jogo | "(SD2)" depois do título, do `lume-run` ao `lume-menu` no 4º campo da linha do título |
+
+- **O nome é cortado, a marca nunca** (`lume-ui` `src/marked.rs`). A repetição é calculada quando a lista é montada, não
+  a cada quadro.
+- **A busca não procura na marca:** "sd2" não acha nada por causa dela.
+- **Fotos (Fn+Y)** não têm marca: o arquivo não diz de que cartão era o jogo.
+
+**O cursor quando o cartão 2 entra ou sai:** fica no mesmo jogo e, com o cartão 1 em foco, na mesma linha da tela. Se o
+jogo saiu, vai para a cópia dele no SD1, senão para o próximo jogo do cartão 1 na lista, senão para o anterior. Num
+console que só o cartão 2 tinha, volta ao Dock, no console seguinte. Depois de um jogo do cartão 2, o launcher abre com
+as listas do cartão 1 nesse vizinho (`near_system=` e `near_path=` no `state`, só para jogo do cartão 2) e vai ao jogo
+quando o cartão 2 é lido.
+
+**O painel Cartão e os avisos do cartão 2** (change `second-card`, D11, D15; `lume-ui` `src/app/slot2.rs`). Tudo vem do
+`state` do `lume-card`; o launcher não supõe nada.
+
+| `slot2` | Linha do painel | Ação |
+|---|---|---|
+| `ready` | "Livre no cartão 2", pelo `statvfs` de `/storage2` | Remover cartão 2 com segurança |
+| `safe` | Pode tirar | Usar o cartão 2 de novo |
+| `refused <motivo>` | o motivo, em vermelho, com a nota do que fazer | Usar de novo só para `busy`, `mounted`, `read`, `gone`, `write` e `other` |
+| `failed <motivo>` | Incompleto | nenhuma além de instalar |
+| `mounting`, `checking`, `ejecting`, `installing`, `formatting` | o que está fazendo | nenhuma |
+| `absent`, `gone` | sem linha | nenhuma |
+
+- **"Instalar no cartão 2"** aparece com um cartão no slot, menos enquanto ele é trabalhado e com `samecid`, `system` ou `notsd`.
+- **"Já pode tirar o cartão 2"** só com `slot2 safe`. Não há tempo limite nem resposta presumida.
+- **Avisos** (4 s): posto (com quantos jogos; sem jogos, espera até 10 s pela primeira varredura), verificando, não lido,
+  retirado, pode tirar, remoção ou uso recusado, e o do reparo (10 s). No boot, um cartão que já estava no slot não é
+  avisado como posto. O último estado visto fica em `/run/user/1000/lume/card2-seen`, para o que mudou durante um jogo
+  ser avisado na volta.
+- **Reparo** (`slot2-repair`): quantos arquivos sumiram ou mudaram e a pasta `recovery/...` do cartão 1, ou que não há
+  cópia; fica na nota do painel enquanto o serviço o publica.
+- **Jogo fechado ou não aberto** (`link-notice`): `card2_out` (com `refused` no `state`, diz que o cartão falhou na
+  leitura), `card2_port` e `card2_not_ready`.
+- **Cartão que volta sozinho** (`gone`, `mounting`, `ready`, como depois de um sono em que outro aparelho gravou nele):
+  "retirado" não fica na tela depois que ele volta. O aviso dá lugar ao de posto; o do jogo fechado passa a dizer que o
+  slot 2 está em uso de novo e que vale o último save gravado no cartão do jogo. Nenhuma chave diz que houve um sono.
+- **Convite de um jogo que está nos dois cartões:** abre a cópia do SD1, e o convite já mostra o nome deste console com
+  "(SD1)". Só a cópia do SD2 abre quando só ela tem o código do jogo do convite, ou só ela se liga.
+
 ## Pedidos de manutenção do cartão (interface congelada)
 
 O launcher pede o trabalho ao serviço `lume-card` com uma linha na FIFO `/run/lume/card/cmd` (o contrato da
@@ -1318,6 +1527,9 @@ estado em [`SERVICOS.md`](SERVICOS.md), seção 9.
 Uma linha com outro verbo (ou com argumento) é recusada e registrada. O `check-next-boot` **não é** pedido do
 serviço: o launcher grava o marcador `ROMS/system/card/check-next-boot` direto no cartão, antes do reinício, e o
 initramfs o lê (abaixo).
+
+Os pedidos `eject-card2` e `mount-card2`, os estados do cartão 2 e os motivos de recusa estão em
+[`SERVICOS.md`](SERVICOS.md), 9.1. O `format-card2` ainda é recusado (`fail other`) até a tarefa 2.10 da `second-card`.
 
 As chaves `trim` e `card2` do `state` têm uma linha, em um destes formatos:
 
@@ -1397,11 +1609,12 @@ Um corte de energia no meio deixa o pedido no cartão, e o boot seguinte verific
 **"Instalar no cartão 2" (change `launcher-adjustments`, 20.2; decisão do usuário de 2026-12-21:
 "quero que formate o cartão e construa o cartão com o lumeos e expanda a partição de rom até o
 fim"):** a última linha do painel, só com um cartão SD no slot 2 (`mmcblk1` nos dois consoles,
-P-119) sem nenhuma partição montada, com o tamanho dele. Confirmado ("Formatar e instalar" em cima,
+P-119) sem nenhuma partição montada fora de `/storage2`, com o tamanho dele. Confirmado ("Formatar e instalar" em cima,
 Cancelar embaixo com o foco; a pergunta avisa que tudo no cartão 2 será apagado), o launcher tira o
 resultado anterior do painel e manda a linha `build-card2` à FIFO do serviço, sem reiniciar. O serviço
-põe `card2 running` no `state` na hora (o resultado antigo some) e roda o `/usr/libexec/lume/card2` como root,
-desligado do laço que lê a FIFO, um de cada vez
+põe `card2 running` no `state` na hora (o resultado antigo some) e roda o `slot2` como root, desligado do laço que lê
+a FIFO: ele confere as recusas, pega as três travas de uso, desmonta o cartão 2, roda o `/usr/libexec/lume/card2` e no fim
+monta a `ROMS` nova como cartão 2 (`second-card`, D14). Um de cada vez
 (`/run/lume/card2.pid`). A tela de tarefa demorada (tarefa `card2`, 4 etapas) cobre o launcher até o
 fim; nesse tempo o `lume-sleep` recusa a suspensão ("card 2 being written"). Quando a tela sai, o
 painel lê a chave `card2` do `state`: "✓ 29,7 GB para os jogos" (a `ROMS` nova) ou o motivo em vermelho, e a
@@ -1432,11 +1645,13 @@ um cartão do Lume para o initramfs.
 
 Recusa, sem gravar nada: sem cartão no slot 2 (`nocard`), um dispositivo que não é SD (`notsd`, um
 eMMC também seria um `mmcblk`), o próprio cartão do sistema (`system`: o disco da `/boot` ou da
-`/storage`), um cartão com partição montada (`mounted`), menor que a área de boot e a `BOOT` do
+`/storage`), um cartão com o mesmo CID do sistema (`samecid`) ou com o CID ilegível (`read`), com partição montada fora
+de `/storage2` (`mounted`), em uso (`game`, `copy`, `pc` ou `busy`), trocado entre o pedido e a primeira gravação (`gone`), menor que a área de boot e a `BOOT` do
 sistema mais 64 MiB de `ROMS` (`small`), e uma `/boot` que não é a partição 1 do cartão do sistema,
 está montada para escrita (um `push` em andamento) ou cujo cartão não tem tabela válida (`source`).
 Uma falha ao gravar (`write`) ou na conferência (`verify`) só mexe no cartão 2. O cartão do sistema
-só é lido: toda escrita vai para o `mmcblk1`. Eventos `card OK|FAIL card2: ...` (`docs/LOGS.md`).
+só é lido: toda escrita vai para o cartão do slot 2, que o `s2_identify` (`slot2.sh`) confere pelo que está montado e
+pelo CID, nunca só pelo nome. Eventos `card OK|FAIL card2: ...` (`docs/LOGS.md`).
 Testes: `tests/card/test_card2.sh` (cartões em arquivo, sem loop) e os do `lume-ui`
 (`card2_*` em `lume/lume-ui/tests/ui.rs`).
 
@@ -1824,7 +2039,7 @@ valor, e uma tarefa sem lista usa 200):
 | `boot` | ninguém escreve: ver abaixo | `ld_b1` sistema, `ld_b2` cartão, `ld_b3` serviços, `ld_b4` launcher |
 | `load` | `lume-run`, a cada jogo | `ld_l1` no spawn. As etapas 2 e 3 vêm dos processos do runner no `/proc` (tarefa 16.4; o cgroup do jogo, ou o filho e os filhos dele): com core (RetroArch), `ld_l2` quando o `.so` do core (o argumento depois de `-L`) aparece no `/proc/<pid>/maps` e `ld_l3` quando o arquivo do jogo está aberto (`/proc/<pid>/fd`, ou mapeado); sem core (PPSSPP, ports, LÖVE), `ld_l2` com o arquivo do jogo aberto e `ld_l3` quando o processo abre a tela (`/dev/dri/card*`). Uma marca vista tarde conta pelas anteriores. `done` no primeiro quadro (`GET_STATUS` com `frames>=1`, patch 0004; `CONTENTLESS` e `frames=0` ainda contam como 2 e 3). Olha o `/proc` e pergunta a cada 50 ms, só enquanto o jogo abre e só o que falta; desiste em 60 s (`done`, linha `loading: no first frame within 60 s` no log do frontend). RetroArch sem o contador: `done` com o conteúdo. Runner sem porta de rede: `done` quando abre a tela, ou em 15 s; sem nada a olhar, logo no spawn. O log do frontend guarda só os tempos (`loading: step N after X ms`, `first frame after X ms`), nunca o caminho. Jogo que acaba antes do primeiro quadro: `fail`. **Quarta etapa** (`ld_away`, "Passando o tempo fora"; `tamagotchi-core` D4), só com um sistema de `needs_clock`, que então conta 4 desde o spawn: o core vive o tempo em que o jogo ficou fechado antes do primeiro quadro e escreve, no arquivo da variável `LUME_LOAD_AWAY` (`.load.away`, na mesma pasta), quantos centésimos de segundo isso leva; ele vira o `expect` da etapa, que não é aprendida. Sem nada a viver, a barra vai da terceira ao fim |
 | `exit` | `lume-run` | `ld_e1` ao pedir o fim (ou ao ver o jogo acabar), `ld_e2` antes do gancho de fim e do `syncfs`, `ld_e3` antes de abrir o launcher; quem termina é o launcher, logo antes do primeiro quadro dele, que espera a barra cheia (5.3, 16.9). O `lume-run` apaga `load` e `exit` antigos a cada jogo |
-| `power` | `session` (desligar e reiniciar) | `ld_p1` ao fechar o frontend, `ld_e2` antes do `persist flush`, `ld_p3` antes de remontar a `ROMS`, `done` depois de soltá-la (a barra cheia, a última imagem), e 0,3 s para a barra correr até o fim antes do `poweroff` (16.9); título `off1` ou `reboot1` |
+| `power` | `session` (desligar e reiniciar) | `ld_p1` ao fechar o frontend, `ld_e2` antes do `persist flush`, `ld_p3` antes de remontar a `ROMS` (se o cartão 2 leva mais de 3 s para gravar o que falta, a barra fica indeterminada com `ld_p2`, "Gravando no cartão 2…", e a linha de baixo diz para não segurar o botão de energia), `done` depois de soltá-la (a barra cheia, a última imagem), e 0,3 s para a barra correr até o fim antes do `poweroff` (16.9); título `off1` ou `reboot1` |
 | `trim` | `card-event` (`lume-card`) | indeterminada, `text=ld_wait`, título `ld_ttrim`; `done` ou `fail` no fim. Exemplo para as outras tarefas demoradas |
 | `card2` | `card2` (`lume-card`, pedido `build-card2`, 20.2) | por etapas, título `ld_tcard2`: `ld_c1` área de boot, `ld_c2` cópia do sistema, `ld_c3` partição de jogos, `ld_c4` conferência; a chave `card2` do `state` é gravada antes do `done` ou `fail` |
 | `fsck`, `push`, `migrate` | **saíram** (`lume-integration` 3.4, decisão 5): nenhum código as escrevia; a verificação roda no initramfs (tela do splash, 11.2), sem `/run`, o `push` é feito pelo PC por ssh e não há migração no aparelho. O formato continua aceitando uma barra por bytes (`bar=bytes`) e uma unidade contada (`unit=ld_part`, `unit=ld_step`), para a próxima tarefa que precisar | |
@@ -1918,7 +2133,7 @@ feito por dois pintores com as mesmas medidas, tiradas de um módulo só:
   16 px a 640x480, o bloco centrado); `indet_segment` e `indet_phase` (o trecho da barra
   indeterminada, 1,6 s); `power_mask` (o símbolo de energia); `Colors` (as cores da tela, que o
   `lume-ui` grava em `ROMS/system/lume/screen-colors` ao trocar de tema) e `GameInfo` (nome,
-  console e capa do jogo, que o `lume-ui` grava em `$XDG_RUNTIME_DIR/lume/loading-game` e
+  console, capa e, só num jogo que está nos dois cartões, o cartão, `mark=1` ou `mark=2`, que o `lume-ui` grava em `$XDG_RUNTIME_DIR/lume/loading-game` e
   `loading-cover` ao abrir um jogo).
 - **`lume-ui`** (`src/loading.rs`, pelo Canvas): as tarefas demoradas enquanto rodam (vigia por
   inotify `trim` e `card2` na pasta do progresso; a tela cobre o

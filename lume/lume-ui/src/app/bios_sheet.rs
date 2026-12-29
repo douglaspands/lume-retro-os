@@ -25,7 +25,7 @@ impl<S: SystemAdapter> App<S> {
     /// The sheet of the game `g` when its BIOS is not on the card; None: it can open.
     pub(super) fn missing_bios(&self, g: GameRef) -> Option<BiosSheet> {
         let s = self.system_of(g.sys);
-        let missing = s.missing_for(&self.dirs.rom(&s.id, self.lib.path(g)), &self.dirs.storage.join("bios"))?;
+        let missing = s.missing_for(&self.rom_of(g), &self.dirs.storage.join("bios"))?;
         lume_core::log::line("lume-ui", &format!("game not opened: system {}, BIOS missing: {}", s.id, missing.files.join(" ")));
         Some(BiosSheet { id: s.id.clone(), system: s.name.clone(), missing })
     }
@@ -49,6 +49,6 @@ impl<S: SystemAdapter> App<S> {
         let seg = |text: &str, bold: bool| Seg { text: text.to_string(), bold, nowrap: bold };
         let text = [seg(before, false), seg("bios/", true), seg(after, false)];
         let ok = [self.tr("bios_ok")];
-        self.draw_link_body(c, w, h, &title.replace("{s}", &s.system), &text, true, Middle::Files(&s.missing.files), &ok, 0);
+        self.draw_link_body(c, w, h, &title.replace("{s}", &s.system), &text, true, Middle::Files(&s.missing.files), &ok, &[], 0);
     }
 }

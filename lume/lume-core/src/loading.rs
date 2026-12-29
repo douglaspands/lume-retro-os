@@ -19,6 +19,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::gameid::Card;
 use crate::progress::{Bar, Label, Progress, State};
 
 // ---- texts ----
@@ -39,6 +40,9 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
     ("ld_e2", "Writing to the card", "Gravando no cartão", "Escribiendo en la tarjeta"),
     ("ld_e3", "Back to the launcher", "Voltando ao launcher", "Volviendo al launcher"),
     ("ld_p1", "Closing apps", "Fechando os apps", "Cerrando las apps"),
+    // a card 2 that takes long to write what it has (second-card D21): the line under the bar too
+    ("ld_p2", "Writing to card 2…", "Gravando no cartão 2…", "Escribiendo en la tarjeta 2…"),
+    ("ld_nohold", "Do not hold the power button.", "Não segure o botão de energia.", "No pulses el botón de encendido."),
     ("ld_p3", "Unmounting the card", "Desmontando o cartão", "Desmontando la tarjeta"),
     ("ld_ttrim", "Optimizing the card", "Otimizando o cartão", "Optimizando la tarjeta"),
     ("ld_tindex", "Refreshing the lists", "Atualizando as listas", "Actualizando las listas"),
@@ -110,7 +114,8 @@ pub struct Lines {
     pub text: String,
     /// at the right (fg): `2/3` for a named step, `50%` by bytes, empty otherwise
     pub num: String,
-    /// `270 MB of 540 MB` by bytes, empty otherwise (the line keeps its height)
+    /// `270 MB of 540 MB` by bytes, what not to do while card 2 is written at the power off, empty
+    /// otherwise (the line keeps its height)
     pub bytes: String,
 }
 
@@ -236,7 +241,10 @@ pub fn lines(p: &Progress, lang: &str, task: &str, now_cs: u64) -> Lines {
             let done = if p.state == State::Done { p.bytes_total } else { p.bytes };
             Lines { fill, moving: false, text: label, num: format!("{pct}%"), bytes: format!("{} {} {}", size_text(done, lang), t("ld_of"), size_text(p.bytes_total, lang)) }
         }
-        Bar::Indet => Lines { fill: if p.state == State::Done { Some(1.0) } else { None }, moving: false, text: label, num: String::new(), bytes: String::new() },
+        Bar::Indet => {
+            let bytes = if p.label == Label::Step("ld_p2".into()) { t("ld_nohold") } else { String::new() };
+            Lines { fill: if p.state == State::Done { Some(1.0) } else { None }, moving: false, text: label, num: String::new(), bytes }
+        }
     }
 }
 
@@ -261,7 +269,8 @@ pub enum Screen {
     /// 1. the system start (the splash of task 11.2): the wordmark
     Boot,
     /// 2 and 3. a game opening or closing: the cover, its name and its console
-    Game { name: String, system: String },
+    /// (`mark`: its card, "SD1" or "SD2", when both cards have it; drawn after the name, never cut)
+    Game { name: String, system: String, mark: Option<Card> },
     /// 4. power off or restart: the power symbol and "Shutting down…" or "Restarting…"
     Power { reboot: bool },
     /// 5. a long task: its title (a text key) and "Do not turn off the device."
@@ -296,7 +305,19 @@ impl Screen {
             Screen::Task { title } => Some(text(lang, title)),
         }
     }
+
+    /// What follows the title in the accent color, whole even when the title is cut.
+    pub fn suffix(&self) -> Option<String> {
+        match self {
+            Screen::Game { mark: Some(c), .. } => Some(format!("({})", c.sd())),
+            _ => None,
+        }
+    }
 }
+
+/// The room between a game's name and its card's suffix, of the size of the text (prototype:
+/// `gap: .35em`).
+pub const SUFFIX_GAP: f32 = 0.35;
 
 /// A rectangle in pixels (fractions kept: the ruler's numbers are fractional).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -589,6 +610,8 @@ pub struct GameInfo {
     pub name: String,
     pub system: String,
     pub cover: Option<Cover>,
+    /// its card, when both cards have the game: a line `mark=` that is only there then
+    pub mark: Option<Card>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -613,7 +636,8 @@ impl GameInfo {
         let (info, cover) = game_info_paths(runtime);
         let one = |s: &str| s.replace(['\n', '\r'], " ");
         std::fs::create_dir_all(runtime)?;
-        write_whole(&info, format!("name={}\nsystem={}\n", one(&self.name), one(&self.system)).as_bytes())?;
+        let mark = self.mark.map(|c| format!("mark={}\n", c.name())).unwrap_or_default();
+        write_whole(&info, format!("name={}\nsystem={}\n{mark}", one(&self.name), one(&self.system)).as_bytes())?;
         match &self.cover {
             Some(c) => {
                 let mut b = Vec::with_capacity(16 + c.pixels.len());
@@ -631,6 +655,12 @@ impl GameInfo {
         }
     }
 
+    /// The card of the game lume-ui left, when both cards have it; its cover is not read.
+    pub fn card_of_repeated(runtime: &Path) -> Option<Card> {
+        let text = std::fs::read_to_string(game_info_paths(runtime).0).ok()?;
+        text.lines().find_map(|l| l.strip_prefix("mark=")).and_then(Card::parse)
+    }
+
     /// The game lume-ui left (None without the info file).
     pub fn load(runtime: &Path) -> Option<GameInfo> {
         let (info, cover) = game_info_paths(runtime);
@@ -640,6 +670,7 @@ impl GameInfo {
             match line.split_once('=') {
                 Some(("name", v)) => g.name = v.to_string(),
                 Some(("system", v)) => g.system = v.to_string(),
+                Some(("mark", v)) => g.mark = Card::parse(v),
                 _ => {}
             }
         }
@@ -872,6 +903,16 @@ mod tests {
     }
 
     #[test]
+    fn a_power_off_that_waits_for_card_2_says_so() {
+        let mut p = Progress::steps(0, 0, "ld_p2").with_title("off1");
+        p.bar = Bar::Indet;
+        let l = lines(&p, "pt", "power", 9_000);
+        assert_eq!((l.fill, l.text.as_str(), l.bytes.as_str()), (None, "Gravando no cartão 2…", "Não segure o botão de energia."));
+        p.label = Label::Step("ld_wait".into());
+        assert_eq!(lines(&p, "pt", "power", 9_000).bytes, "");
+    }
+
+    #[test]
     fn texts_in_three_languages_and_the_power_titles() {
         for k in text_keys() {
             assert_ne!(text("en", k), k);
@@ -922,8 +963,20 @@ mod tests {
             name: "A Game\nwith a newline".into(),
             system: "Console".into(),
             cover: Some(Cover { w: 4, h: 2, content: (2, 2), pixels: vec![7; 16] }),
+            mark: None,
         };
+        // a game on both cards: one line more; any other: the file of before
+        let two = GameInfo { mark: Some(Card::Two), ..g.clone() };
+        two.save(&d).unwrap();
+        let file = || std::fs::read_to_string(game_info_paths(&d).0).unwrap();
+        assert_eq!(file(), "name=A Game with a newline\nsystem=Console\nmark=2\n");
+        let back = GameInfo::load(&d).unwrap();
+        assert_eq!((back.mark, GameInfo::card_of_repeated(&d)), (Some(Card::Two), Some(Card::Two)));
+        let shown = Screen::Game { name: back.name, system: back.system, mark: back.mark };
+        assert_eq!((shown.title("pt").as_deref(), shown.suffix().as_deref()), (Some("A Game with a newline"), Some("(SD2)")));
         g.save(&d).unwrap();
+        assert_eq!(file(), "name=A Game with a newline\nsystem=Console\n");
+        assert_eq!((GameInfo::load(&d).unwrap().mark, GameInfo::card_of_repeated(&d)), (None, None));
         let back = GameInfo::load(&d).unwrap();
         assert_eq!(back.name, "A Game with a newline");
         assert_eq!(back.cover, g.cover);

@@ -8,7 +8,8 @@
 //! link-want    the core   "<pid>\n"  the game is in its link menu (gpsp patch, 5.7)
 //! link-cable   lume-run   "server|client <ip> <port>\n"  the core's own cable (gambatte, 8.3)
 //! link-search  lume-run   "<pid>\n"  look for another console on the direct cable (5.4)
-//! link-notice  lume-run   "<word>\n" a start lume-run refused, for the launcher (P-150)
+//! link-notice  lume-run   "<word>\n" a start lume-run refused, for the launcher (P-150), or a
+//!                                    game of card 2 it closed (second-card D11)
 //! link-accept  lume-run   "<invite>\n"  an invitation accepted over a game, for the launcher
 //! ```
 //!
@@ -55,8 +56,17 @@ pub const CABLE_FILE: &str = crate::paths::LINK_CABLE.name;
 pub const SEARCH_FLAG: &str = crate::paths::LINK_SEARCH.name;
 
 /// The file lume-run leaves for the launcher when it did not open a game it was asked to (one
-/// word and an end of line: `no_bios`); the launcher shows its sheet and removes the file.
+/// word and an end of line: `no_bios`, or one of the three of card 2 below), or closed one because
+/// its card came out; the launcher shows why and removes the file.
 pub const NOTICE_FILE: &str = crate::paths::LINK_NOTICE.name;
+
+/// The words of [`NOTICE_FILE`] for a game of card 2 (second-card D11, D19).
+/// The card came out, or stopped being `ready`, with the game open: the game was closed.
+pub const NOTICE_CARD2_OUT: &str = "card2_out";
+/// The game was not opened: card 2 is leaving, or is not in use.
+pub const NOTICE_CARD2_NOT_READY: &str = "card2_not_ready";
+/// The game was not opened: a port opens from card 1 only.
+pub const NOTICE_CARD2_PORT: &str = "card2_port";
 
 /// The file lume-run leaves for the launcher when the player accepted an invitation over an
 /// open game (its number and an end of line): the launcher, which comes back as that game

@@ -1153,6 +1153,7 @@ pw_resolve() {
 		PW_OC_SRC="global $PW_OC"
 		[ "$PW_SYSTEM" = - ] || [ -z "$PW_SYSTEM" ] || ! pw_rec overclock_system "$PW_SYSTEM" || PW_OC_SRC="system $PW_F"
 		[ -z "$PW_GAMEKEY" ] || ! pw_rec overclock_game "$PW_GAMEKEY" || PW_OC_SRC="game $PW_F"
+		[ -z "$PW_OWN_OC" ] || PW_OC_SRC="game $PW_OWN_OC"
 		[ "${PW_OC_SRC#* }" != on ] || PW_OC_ON=1
 	fi
 	if [ "$PW_SCENARIO" = suspend ]; then
@@ -1182,6 +1183,7 @@ pw_resolve() {
 		PW_PERF_SRC="global $PW_PERF"
 		[ "$PW_SYSTEM" = - ] || [ -z "$PW_SYSTEM" ] || ! pw_rec performance_system "$PW_SYSTEM" || PW_PERF_SRC="system $PW_F"
 		[ -z "$PW_GAMEKEY" ] || ! pw_rec performance_game "$PW_GAMEKEY" || PW_PERF_SRC="game $PW_F"
+		[ -z "$PW_OWN_PERF" ] || PW_PERF_SRC="game $PW_OWN_PERF"
 		[ "${PW_PERF_SRC#* }" != on ] || PW_PERF_ON=1
 		# a multiplayer match (lume-link 5.7): the mode on for the match, over the user's off;
 		# a user's on stays the source (nothing changes when the match ends)
@@ -1365,19 +1367,32 @@ pw_match() {  # on|off
 }
 
 pw_message_run() {
+	local w
 	case $1 in
 	menu | idle)
 		PW_MATCH=0
 		[ "$PW_SCENARIO" != "$1" ] || [ "$PW_LOAD" = 1 ] || return 0
 		PW_LOAD=0
-		PW_SCENARIO=$1 PW_SYSTEM= PW_CORE= PW_GAMEKEY=
+		PW_SCENARIO=$1 PW_SYSTEM= PW_CORE= PW_GAMEKEY= PW_OWN_OC= PW_OWN_PERF=
 		pw_switch 0
 		;;
 	game)
-		# `game <system> <core> [<key>]`: the key (D18) is optional, older writers send 3 words
+		# `game <system> <core> [<key>]`: the key (D18) is optional, older writers send 3 words.
+		# A game of card 2 (second-card D19) has no key: its choices are on its card, which this
+		# service never opens, and come as `overclock=off` and `performance=on|off`. Any other word
+		# is ignored, `overclock=on` too: a card raises nothing this console does not allow. They
+		# stay through a suspend, where no scenario message is taken.
 		PW_MATCH=0
-		PW_SCENARIO=game PW_SYSTEM=${2:--} PW_CORE=${3:--} PW_GAMEKEY=
+		PW_SCENARIO=game PW_SYSTEM=${2:--} PW_CORE=${3:--} PW_GAMEKEY= PW_OWN_OC= PW_OWN_PERF=
 		! pp_is_game_key "${4:-}" || PW_GAMEKEY=$4
+		if [ -z "$PW_GAMEKEY" ]; then
+			for w in "${4:-}" "${5:-}"; do
+				case $w in
+				overclock=off) PW_OWN_OC=off ;;
+				performance=on | performance=off) PW_OWN_PERF=${w#*=} ;;
+				esac
+			done
+		fi
 		# a game after a game without `end`: the first one ends here
 		pw_steps_end
 		pw_switch 1
@@ -1385,7 +1400,7 @@ pw_message_run() {
 		;;
 	end)
 		PW_MATCH=0
-		PW_SCENARIO=menu PW_SYSTEM= PW_CORE= PW_GAMEKEY=
+		PW_SCENARIO=menu PW_SYSTEM= PW_CORE= PW_GAMEKEY= PW_OWN_OC= PW_OWN_PERF=
 		pw_switch 1
 		;;
 	controller) controller_exited "$2" ;;
@@ -1774,7 +1789,7 @@ pw_layout() {
 }
 
 cmd_run() {
-	local w1 w2 w3 w4 rest rc t0
+	local w1 w2 w3 w4 w5 rest rc t0
 	mkdir -p "$PW_RUN"
 	pw_layout
 	PW_CONSOLE=$(board)
@@ -1786,7 +1801,7 @@ cmd_run() {
 	# first: the mainline ceiling, which closes the boot window of the overclock points (D1)
 	pw_ceiling_init
 	PW_NCPU=$(pp_cpu_count)
-	PW_SCENARIO=boot PW_SYSTEM= PW_CORE= PW_GAMEKEY= PW_REC= PW_CTL= PW_BAT= PW_WARNED=0 PW_CRITN=0 PW_CRITOFF=0 PW_DOWN=0
+	PW_SCENARIO=boot PW_SYSTEM= PW_CORE= PW_GAMEKEY= PW_OWN_OC= PW_OWN_PERF= PW_REC= PW_CTL= PW_BAT= PW_WARNED=0 PW_CRITN=0 PW_CRITOFF=0 PW_DOWN=0
 	PW_OC=off PW_OC_ON=0 PW_OC_SRC= PW_CMAX= PW_PERF=off PW_PERF_ON=0 PW_PERF_SRC= PW_MATCH=0
 	PW_BOOT_OVER=0 PW_LOAD=0 PW_LOAD_END=0
 	pw_uptime
@@ -1803,13 +1818,13 @@ cmd_run() {
 	while :; do
 		pw_uptime
 		t0=$PW_UP
-		w1= w2= w3= w4=
+		w1= w2= w3= w4= w5=
 		PW_BAT_READ=0
 		priority_wait
-		read -t "$PW_WAIT" -r w1 w2 w3 w4 rest <&3
+		read -t "$PW_WAIT" -r w1 w2 w3 w4 w5 rest <&3
 		rc=$?
 		if [ -n "$w1" ]; then
-			pw_message "$w1" "$w2" "$w3" "$w4"
+			pw_message "$w1" "$w2" "$w3" "$w4" "$w5"
 		elif [ "$rc" -ne 0 ]; then
 			# a timeout takes PW_TICK s; returning at once means the FIFO broke: never spin
 			pw_uptime

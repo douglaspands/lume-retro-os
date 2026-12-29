@@ -2,10 +2,11 @@
 # caches (openspec game-experience-tuning D11, task 9.3). lume-sleep takes it right before the
 # suspension and again at the wake: a card that booted on the other console meanwhile gives
 # another line, and the console restarts without writing to it. --shutdown makes the exFAT of
-# a folder refuse every write (EXFAT_IOC_SHUTDOWN, no sync) on that path.
+# a folder refuse every write (EXFAT_IOC_SHUTDOWN, no sync) on that path. --card2 is the
+# fingerprint of card 2, exFAT or FAT32 (second-card D12), taken by slot2 at the same moments.
 pkgname=lume-cardid
 pkgver=1.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Fingerprint of the ROMS card read past the kernel caches (Lume Retro OS)"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"
@@ -23,5 +24,5 @@ package() {
 }
 
 sha512sums="
-ccffd6288c43fbb2634318bc06431f5619831835d6e4bdd5acd820ebb1d8bdffa2ce861c14486a65cb9d86be4fa964b62fcbccd67e31d246ba34e2bd37350cdd  cardid.c
+1fb93ff56cb33a6d184ca7d4178fdfbf4ab62a538b6d0ae8f44cf3b11c8ba166cbb3ea609c9cb3048b86ca9139ca6d049360779d0aa77bd4cf7830736d511e65  cardid.c
 "

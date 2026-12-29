@@ -117,24 +117,24 @@ run_off() {  # $1: what fails ("", remount, both) or "unmounted" -> $CALLS, kern
 		. aports/lume-core/files/usr/libexec/lume/session
 		FAILING=$1
 		kmsg() { echo "$*" >> "$W/kmsg"; }
-		sync() { echo sync >> "$CALLS"; }
+		sync() { echo "sync $*" >> "$CALLS"; }
 		mountpoint() { echo "mountpoint $*" >> "$CALLS"; [ "$FAILING" != unmounted ]; }
 		mount() { echo "mount $*" >> "$CALLS"; [ -z "$FAILING" ]; }
 		umount() { echo "umount $*" >> "$CALLS"; [ "$FAILING" != both ]; }
-		poweroff() { echo poweroff >> "$CALLS"; }
+		poweroff() { echo "poweroff${*:+ $*}" >> "$CALLS"; }
 		power_off
 	)
 }
 calls() { tr '\n' '|' < "$CALLS"; }
 run_off ""
-check "power off: persist, sync, logd stopped, sync, remount read-only, poweroff" \
-	'[ "$(calls)" = "persist flush|sync|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|poweroff|" ]'
+check "power off: persist, sync of card 1, logd stopped, sync again, remount read-only, poweroff" \
+	'[ "$(calls)" = "persist flush|sync -f $W/storage|mountpoint -q $W/storage|rc-service lume-logd stop|sync -f $W/storage|mount -o remount,ro $W/storage|poweroff|" ]'
 check "power off: the remount in the kernel log" 'grep -qx "storage: remounted read-only" "$W/kmsg"'
 check "power off: the closing event reaches the buffer before logd stops" 'grep -q " frontend OK retroarch closed by user: shutting down" "$LOGS_RAM/events.pending"'
 check "power off: no storage event when it worked" '! grep -q " shutdown " "$LOGS_RAM/events.pending"'
 run_off remount
 check "remount fails: unmounted instead, then poweroff" \
-	'[ "$(calls)" = "persist flush|sync|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|umount $W/storage|poweroff|" ]'
+	'[ "$(calls)" = "persist flush|sync -f $W/storage|mountpoint -q $W/storage|rc-service lume-logd stop|sync -f $W/storage|mount -o remount,ro $W/storage|umount $W/storage|poweroff|" ]'
 check "remount fails: the unmount in the kernel log" 'grep -qx "storage: unmounted (remount read-only failed)" "$W/kmsg"'
 run_off both
 check "both fail: poweroff still called, last" '[ "$(tail -n 1 "$CALLS")" = poweroff ] && grep -qx "umount $W/storage" "$CALLS"'
@@ -146,10 +146,69 @@ printf '#!/bin/sh\necho "lume-clock $*" >> "$CALLS"\n' > "$W/bin/lume-clock"
 chmod +x "$W/bin/lume-clock"
 run_off ""
 check "power off: lume-clock save comes before the remount read-only" \
-	'[ "$(calls)" = "persist flush|lume-clock save|sync|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|poweroff|" ]'
+	'[ "$(calls)" = "persist flush|lume-clock save|sync -f $W/storage|mountpoint -q $W/storage|rc-service lume-logd stop|sync -f $W/storage|mount -o remount,ro $W/storage|poweroff|" ]'
 rm -f "$W/bin/lume-clock"
 run_off unmounted
-check "no ROMS: nothing to release, poweroff" '[ "$(calls)" = "persist flush|sync|mountpoint -q $W/storage|poweroff|" ]'
+check "no ROMS: nothing to release, poweroff" '[ "$(calls)" = "persist flush|sync -f $W/storage|mountpoint -q $W/storage|poweroff|" ]'
+### second-card 2.2 (D11): a card 2 in use is released before card 1
+printf '#!/bin/sh\necho "slot2 $*" >> "$CALLS"\n' > "$L/slot2"
+chmod +x "$L/slot2"
+run_off ""
+check "power off: card 2 unmounted before card 1" \
+	'[ "$(calls)" = "persist flush|sync -f $W/storage|mountpoint -q /storage2|slot2 stop|mountpoint -q $W/storage|rc-service lume-logd stop|sync -f $W/storage|mount -o remount,ro $W/storage|poweroff|" ]'
+run_off unmounted
+check "power off: without a card 2 nothing runs for it" '[ "$(calls)" = "persist flush|sync -f $W/storage|mountpoint -q /storage2|mountpoint -q $W/storage|poweroff|" ]'
+# a card 2 that takes long: the screen says it, then goes on
+printf '#!/bin/sh\nsleep 1\ncp "%s/power" "%s/during"\n' "$W/progress2" "$W" > "$L/slot2"
+mkdir -p "$W/progress2"
+export PROGRESS_DIR="$W/progress2" C2_NOTICE=0.2
+run_off ""
+check "power off, a slow card 2: the screen says that it is being written" 'grep -qx "text=ld_p2" "$W/during" && grep -qx "bar=indet" "$W/during" && grep -qx "title=off1" "$W/during"'
+check "power off, a slow card 2: the last step again, then done" 'grep -qx "text=ld_p3" "$W/progress2/power" && grep -qx "state=done" "$W/progress2/power" && grep -qx "bar=steps" "$W/progress2/power"'
+check "power off, a slow card 2: in both logs" 'grep -q "^card 2 is still being written" "$W/kmsg" && grep -q " shutdown OK waiting for card 2 to be written$" "$LOGS_RAM/events.pending"'
+export C2_NOTICE=30
+T0=$(date +%s); run_off ""
+check "power off, a quick card 2: no notice, and nobody waits for it" 'grep -qx "text=ld_p3" "$W/during" && ! grep -q "being written" "$W/kmsg" && [ $(($(date +%s) - T0)) -le 5 ]'
+unset PROGRESS_DIR C2_NOTICE
+# a card 2 that hangs (mounted or not): card 1 is left clean, and the end syncs nothing more
+printf '#!/bin/sh\necho "slot2 $*" >> "$CALLS"\nexit 124\n' > "$L/slot2"
+HUNG="persist flush|sync -f $W/storage|mountpoint -q /storage2|slot2 stop|mountpoint -q $W/storage|rc-service lume-logd stop|sync -f $W/storage|mount -o remount,ro $W/storage"
+run_off ""
+check "power off, card 2 hangs: asked of the kernel with no sync, once card 1 is clean" '[ "$(calls)" = "$HUNG|poweroff -n -f|poweroff|" ]'
+check "power off, card 2 hangs: said in the kernel log" 'grep -qx "card 2 does not answer: poweroff without waiting for it" "$W/kmsg"'
+export LUME_RUN="$W/run"
+mkdir -p "$LUME_RUN/card-slot2"; :> "$LUME_RUN/card-slot2/late"
+run_off unmounted
+check "power off, an umount of card 2 that did not return: slot2 is asked though it is not mounted" 'grep -qx "slot2 stop" "$CALLS" && grep -qx "poweroff -n -f" "$CALLS"'
+unset LUME_RUN
+# card 1 still being written: never cut. Its writers are ended first, and only then
+HOLD=$W/storage; mkdir -p "$HOLD"
+end_case() {  # <what a remount does to the mount table>: what end_direct did, in $CALLS
+	: > "$CALLS"
+	echo "/dev/a $HOLD exfat rw 0 0" > "$W/mounts"
+	( exec 4> "$HOLD/save"; exec sleep 60 ) & HP=$!
+	( sleep 60 ) & OP=$!
+	sleep 0.2
+	(
+		. "$L/lib.sh"
+		MOUNTS_FILE=$W/mounts
+		sleep() { command sleep 0.1; }
+		sync() { echo "sync $*" >> "$CALLS"; }
+		eval "mount() { echo \"mount \$*\" >> \"$CALLS\"; $1; }"
+		end_direct "$HOLD" echo ended >> "$CALLS"
+		echo "code $?" >> "$CALLS"
+	)
+}
+end_case 'kill -0 $HP 2>/dev/null || echo "/dev/a $HOLD exfat ro 0 0" > "$W/mounts"'
+wait $HP 2>/dev/null
+check "end_direct: who writes on card 1 is ended, then read-only, then the end" '[ "$(sed -n "\$p" "$CALLS")" = "code 0" ] && grep -qx ended "$CALLS" && grep -qx "mount -o remount,ro $HOLD" "$CALLS" && ! kill -0 $HP 2>/dev/null && kill -0 $OP'
+kill $OP; wait $OP 2>/dev/null
+end_case false
+check "end_direct: card 1 that stays writable: the power is never cut" '! grep -qx ended "$CALLS" && [ "$(tail -n 1 "$CALLS")" = "code 1" ]'
+kill $HP $OP 2>/dev/null; wait $HP $OP 2>/dev/null
+rm "$W/mounts"
+check "no sync of everything on the way to the end: session, persist, logd" '! grep -nE "(^|[;&[:space:]])sync *(;|$)" $S aports/lume-saves/files/usr/libexec/lume/persist aports/lume-core/files/usr/libexec/lume/logd'
+rm -f "$L/slot2"
 check "session: exit 0 of the frontend goes through power_off" \
 	'grep -A 2 "if \[ \"\$rc\" -eq 0 \] || \[ -n \"\$closed_by\" \]; then" $S | grep -q "^		power_off$" && [ "$(grep -c "^[[:space:]]*poweroff$" $S)" = 1 ]'
 
@@ -163,7 +222,7 @@ SESSION_LIBDIR=$L
 STORAGE=$W/storage
 . $PWD/aports/lume-core/files/usr/libexec/lume/session
 kmsg() { echo "\$*" >> "$W/kmsg"; }
-sync() { echo sync >> "\$CALLS"; }
+sync() { echo "sync \$*" >> "\$CALLS"; }
 mountpoint() { return 1; }
 poweroff() { echo poweroff >> "\$CALLS"; }
 # the frontend: on SIGTERM it takes a while to end (lume-run closing the game)
@@ -177,7 +236,7 @@ EOF
 rm -f "$LOGS_RAM"/*.pending
 busybox sh "$W/usr1.sh"
 check "power button: the frontend ends before the power off, then persist, sync, poweroff" \
-	'[ "$(calls)" = "frontend ended|persist flush|sync|poweroff|" ]'
+	'[ "$(calls)" = "frontend ended|persist flush|sync -f $W/storage|poweroff|" ]'
 check "power button: the closing event names the power button" \
 	'grep -q " frontend OK retroarch closed by the power button: shutting down" "$LOGS_RAM/events.pending" && grep -qx "frontend closed by the power button: saving and powering off" "$W/kmsg"'
 check "session: SIGUSR1 trapped and checked between two runs of the frontend" \
@@ -201,7 +260,7 @@ run_end() {  # $1: exit code of the frontend, $2: closed_by -> $CALLS, kernel lo
 		. aports/lume-core/files/usr/libexec/lume/session
 		LOG=$W/frontend.log
 		kmsg() { echo "$*" >> "$W/kmsg"; }
-		sync() { echo sync >> "$CALLS"; }
+		sync() { echo "sync $*" >> "$CALLS"; }
 		mountpoint() { echo "mountpoint $*" >> "$CALLS"; }
 		mount() { echo "mount $*" >> "$CALLS"; }
 		rc=$1
@@ -211,7 +270,7 @@ run_end() {  # $1: exit code of the frontend, $2: closed_by -> $CALLS, kernel lo
 		echo "returned n=$n" >> "$CALLS"
 	)
 }
-CLEAN="persist flush|lume-clock save|sync|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage"
+CLEAN="persist flush|lume-clock save|sync -f $W/storage|mountpoint -q $W/storage|rc-service lume-logd stop|sync -f $W/storage|mount -o remount,ro $W/storage"
 run_end 0 ""
 check "exit 0: the clean steps, then poweroff, and the session ends" '[ "$(calls)" = "$CLEAN|poweroff|" ]'
 run_end 66 ""
@@ -280,7 +339,7 @@ run_power() {  # $1: exit code of the frontend -> $CALLS with "progress <step> <
 		. aports/lume-core/files/usr/libexec/lume/session
 		uptime_cs() { LUME_UP=777; }
 		kmsg() { echo "$*" >> "$W/kmsg"; }
-		sync() { echo sync >> "$CALLS"; }
+		sync() { echo "sync $*" >> "$CALLS"; }
 		sleep() { echo "sleep $*" >> "$CALLS"; }
 		mountpoint() { echo "mountpoint $*" >> "$CALLS"; }
 		mount() { echo "mount $*" >> "$CALLS"; }
@@ -299,14 +358,14 @@ run_power() {  # $1: exit code of the frontend -> $CALLS with "progress <step> <
 }
 run_power 0
 check "power progress: closing, writing, unmounting around the clean steps" \
-	'[ "$(calls)" = "progress 1 off1|progress 2 off1|persist flush|lume-clock save|sync|progress 3 off1|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|sleep 0.3|poweroff|" ]'
+	'[ "$(calls)" = "progress 1 off1|progress 2 off1|persist flush|lume-clock save|sync -f $W/storage|progress 3 off1|mountpoint -q $W/storage|rc-service lume-logd stop|sync -f $W/storage|mount -o remount,ro $W/storage|sleep 0.3|poweroff|" ]'
 check "power off: after done, the bar's last run (0.25 s) and a panel frame, 0.3 s at most (16.9)" \
 	'grep -A4 "^	progress_end power done$" $S | grep -qx "	sleep 0.3"'
 check "power progress: the last step on file, done (the full bar, 16.7), with the fake clock" \
 	'[ "$(tr "\n" " " < "$W/progress/power")" = "v=1 state=done bar=steps step=3 total=3 text=ld_p3 title=off1 t=777 pid=$(sed -n "s/^pid=//p" "$W/progress/power") " ]'
 run_power 66
 check "reboot progress: the title is reboot1" \
-	'[ "$(calls)" = "progress 1 reboot1|progress 2 reboot1|persist flush|lume-clock save|sync|progress 3 reboot1|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|sleep 0.3|reboot|" ]'
+	'[ "$(calls)" = "progress 1 reboot1|progress 2 reboot1|persist flush|lume-clock save|sync -f $W/storage|progress 3 reboot1|mountpoint -q $W/storage|rc-service lume-logd stop|sync -f $W/storage|mount -o remount,ro $W/storage|sleep 0.3|reboot|" ]'
 check "session: the progress folder rides on the existing mkdir and chown" \
 	'grep -qx "mkdir -p /run/user/1000 \"\$PROGRESS_DIR\" \"\$UI_DIR\"" $S && grep -qx "chown game:game /run/user/1000 \"\$PROGRESS_DIR\" \"\$UI_DIR\"" $S'
 # no new process before the frontend: the lines that run before the loop, frozen

@@ -14,6 +14,8 @@
 //!  lume-input relays to its clients         socket         "suspend <seq>"
 //!  each client, once paused / not drawing   socket         "suspend_ok <seq>"
 //!  lume-input, all answered or 2 s          <dir>/clients  "suspend <seq> ok|timeout <a>/<n>"
+//!  (card 2 with a job: phase "wait <n>", relayed as "wait <n>", and the request comes back when it ends;
+//!   a new tap meanwhile cancels it: phase "stay <n>", relayed as "stay <n>")
 //!  lume-sleep: sound, clock, sync, light, Wi-Fi, governor, USB gadget off, /sys/power/state
 //!  ... wake by the power button ...
 //!  lume-sleep: the same steps backwards      <dir>/phase    "resume <seq>"
@@ -89,6 +91,11 @@ pub enum Notice {
     Suspend(u32),
     /// Back from the suspension: carry on (the game continues on its own). No answer.
     Resume(u32),
+    /// The suspension asked for comes by itself when the job on card 2 ends (second-card D12): say
+    /// so. The number only tells one request from the next. No answer, nothing stops.
+    Wait(u32),
+    /// A new tap of the button cancelled that request: the console stays on. No answer.
+    Stay(u32),
 }
 
 impl Notice {
@@ -99,6 +106,8 @@ impl Notice {
             Notice::PowerHold => "power_hold".into(),
             Notice::Suspend(s) => format!("suspend {s}"),
             Notice::Resume(s) => format!("resume {s}"),
+            Notice::Wait(n) => format!("wait {n}"),
+            Notice::Stay(n) => format!("stay {n}"),
         }
     }
 
@@ -111,6 +120,8 @@ impl Notice {
             ("power_hold", "") => Some(Notice::PowerHold),
             ("suspend", s) => parse_seq(s).map(Notice::Suspend),
             ("resume", s) => parse_seq(s).map(Notice::Resume),
+            ("wait", n) => parse_seq(n).map(Notice::Wait),
+            ("stay", n) => parse_seq(n).map(Notice::Stay),
             _ => None,
         }
     }
@@ -216,6 +227,8 @@ pub fn sanitize(name: &str) -> String {
 pub enum Phase {
     Suspend(u32),
     Resume(u32),
+    Wait(u32),
+    Stay(u32),
 }
 
 impl Phase {
@@ -223,6 +236,8 @@ impl Phase {
         match self {
             Phase::Suspend(s) => format!("suspend {s}\n"),
             Phase::Resume(s) => format!("resume {s}\n"),
+            Phase::Wait(n) => format!("wait {n}\n"),
+            Phase::Stay(n) => format!("stay {n}\n"),
         }
     }
 
@@ -230,6 +245,8 @@ impl Phase {
         match Notice::parse(text)? {
             Notice::Suspend(s) => Some(Phase::Suspend(s)),
             Notice::Resume(s) => Some(Phase::Resume(s)),
+            Notice::Wait(n) => Some(Phase::Wait(n)),
+            Notice::Stay(n) => Some(Phase::Stay(n)),
             _ => None,
         }
     }
@@ -239,6 +256,8 @@ impl Phase {
         match *self {
             Phase::Suspend(s) => Notice::Suspend(s),
             Phase::Resume(s) => Notice::Resume(s),
+            Phase::Wait(n) => Notice::Wait(n),
+            Phase::Stay(n) => Notice::Stay(n),
         }
     }
 }
@@ -638,7 +657,7 @@ mod tests {
 
     #[test]
     fn every_notice_round_trips() {
-        for n in [Notice::PowerTap, Notice::PowerHold, Notice::Suspend(1), Notice::Resume(42), Notice::Suspend(u32::MAX)] {
+        for n in [Notice::PowerTap, Notice::PowerHold, Notice::Suspend(1), Notice::Resume(42), Notice::Wait(9), Notice::Stay(10), Notice::Suspend(u32::MAX)] {
             assert_eq!(Notice::parse(&n.line()), Some(n), "{n:?}");
         }
         assert_eq!(Notice::PowerTap.line(), "power_tap");
@@ -667,10 +686,11 @@ mod tests {
 
     #[test]
     fn phase_clients_and_status_round_trip() {
-        for p in [Phase::Suspend(1), Phase::Resume(9)] {
+        for p in [Phase::Suspend(1), Phase::Resume(9), Phase::Wait(3), Phase::Stay(4)] {
             assert_eq!(Phase::parse(&p.line()), Some(p));
         }
         assert_eq!(Phase::Suspend(2).notice(), Notice::Suspend(2));
+        assert_eq!(Phase::parse("wait 3\n").map(|p| (p.line(), p.notice())), Some(("wait 3\n".into(), Notice::Wait(3))));
         assert_eq!(Phase::parse("power_tap"), None);
 
         let c = Clients { seq: 4, timed_out: false, answered: 1, total: 1 };

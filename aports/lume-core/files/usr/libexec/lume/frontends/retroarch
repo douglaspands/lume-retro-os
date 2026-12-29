@@ -48,8 +48,14 @@
 # notifications on) and leaves out the "lock" lines of retroarch-core.keys (the hidden main
 # menu items). Read at every start, so a change counts from the next game; off (or no file),
 # the fixed keys bring the lock back.
-# BOARD_FILE, LUME_SHARE, LUME_INFO, LUME_EXTRA_CFG, LUME_RESTORE, LUME_FACTORY_APPLIED and
-# LUME_SETTINGS only change for the tests.
+#
+# A game of card 2 (second-card D19) comes with `--lume-set rgui_config_directory=` and
+# `input_remapping_directory=` of that card: RetroArch reads and writes the core's options and
+# the button mappings there, and this script seeds them there (card2_core) and not on card 1.
+# This config stays card 1's and names no path of card 2 between runs: the values of a run go
+# back like the others, and a line with such a path is dropped at every start and end.
+# BOARD_FILE, LUME_SHARE, LUME_INFO, LUME_EXTRA_CFG, LUME_RESTORE, LUME_FACTORY_APPLIED,
+# LUME_STORAGE2 and LUME_SETTINGS only change for the tests.
 SHARE=${LUME_SHARE:-/usr/share/lume}
 FACTORY=$SHARE/factory/retroarch
 # outside factory/retroarch: lume-persist copies that folder to a new card
@@ -62,6 +68,10 @@ EXTRA=${LUME_EXTRA_CFG:-/run/lume/retroarch-extra.cfg}
 USER_CFG=$HOME/.config/retroarch/retroarch.cfg
 DEFAULTS=${XDG_RUNTIME_DIR:-/tmp}/retroarch-defaults.cfg
 SETTINGS=${LUME_SETTINGS:-/storage/system/lume/settings.toml}
+CARD2=${LUME_STORAGE2:-/storage2}
+# the core options of card 1, in RAM (lume-persist), and the ones of this run
+CARD1_CONF=$HOME/.config/retroarch/config
+CONF=$CARD1_CONF
 
 # advanced_mode = true in the launcher's settings (blanks around the key and the value
 # ignored); read by the shell itself, no process
@@ -94,7 +104,8 @@ fi
 [ -f "$EXTRA" ] && CFGS="$CFGS $EXTRA"
 
 # Writes the fixed keys into the user config: a fixed key replaces the user's line in
-# place, a missing one is appended, every other line is kept as it is.
+# place, a missing one is appended, every other line is kept as it is, but for one that names a
+# path of card 2 (a run whose end never came).
 merge_fixed() {  # user_cfg fixed_cfg...
 	local user=$1
 	shift
@@ -103,9 +114,9 @@ merge_fixed() {  # user_cfg fixed_cfg...
 	awk '
 		function key(l) { if (match(l, /^[A-Za-z0-9_]+[ \t]*=/)) { k = substr(l, 1, RLENGTH - 1); sub(/[ \t]+$/, "", k); return k } return "" }
 		FILENAME != USER { k = key($0); if (k != "") { if (!(k in fixed)) order[++n] = k; fixed[k] = $0 } next }
-		{ k = key($0); if (k != "" && (k in fixed)) { if (!(k in done)) print fixed[k]; done[k] = 1 } else print }
+		{ k = key($0); if (k != "" && (k in fixed)) { if (!(k in done)) print fixed[k]; done[k] = 1 } else if (k == "" || !index($0, "\"" CARD2 "/")) print }
 		END { for (i = 1; i <= n; i++) if (!(order[i] in done)) print fixed[order[i]] }
-	' USER="$user" "$@" "$user" > "$user.tmp.$$" && mv -f "$user.tmp.$$" "$user"
+	' USER="$user" CARD2="$CARD2" "$@" "$user" > "$user.tmp.$$" && mv -f "$user.tmp.$$" "$user"
 }
 
 # Writes back the user's values saved in $RESTORE: "KEY = value" lines replace the key,
@@ -117,9 +128,9 @@ restore_user_keys() {
 	awk '
 		function key(l) { if (match(l, /^[A-Za-z0-9_]+[ \t]*=/)) { k = substr(l, 1, RLENGTH - 1); sub(/[ \t]+$/, "", k); return k } return "" }
 		FILENAME != USER { if ($1 == "#unset") { del[$2] = 1; next } k = key($0); if (k != "") { if (!(k in val)) order[++n] = k; val[k] = $0 } next }
-		{ k = key($0); if (k != "" && (k in del)) next; if (k != "" && (k in val)) { if (!(k in done)) print val[k]; done[k] = 1 } else print }
+		{ k = key($0); if (k != "" && (k in del)) next; if (k != "" && (k in val)) { if (!(k in done)) print val[k]; done[k] = 1 } else if (k == "" || !index($0, "\"" CARD2 "/")) print }
 		END { for (i = 1; i <= n; i++) if (!(order[i] in done)) print val[order[i]] }
-	' USER="$USER_CFG" "$RESTORE" "$USER_CFG" > "$USER_CFG.tmp.$$" && mv -f "$USER_CFG.tmp.$$" "$USER_CFG" &&
+	' USER="$USER_CFG" CARD2="$CARD2" "$RESTORE" "$USER_CFG" > "$USER_CFG.tmp.$$" && mv -f "$USER_CFG.tmp.$$" "$USER_CFG" &&
 		rm -f "$RESTORE"
 }
 
@@ -236,6 +247,84 @@ core_info_name() {  # core
 	done < "$INFO/${1}_libretro.info"
 }
 
+# put_file SRC DST, put_dir SRC DST (DST is not there): on card 2, whole or not at all. A card
+# that is full, read-only or gone keeps what it had, and nothing is written anywhere else.
+put_file() {
+	mkdir -p "${2%/*}" 2>/dev/null
+	if cp "$1" "$2.lume-tmp" 2>/dev/null; then
+		sync "$2.lume-tmp" 2>/dev/null
+		mv -f "$2.lume-tmp" "$2" 2>/dev/null && return 0
+	fi
+	rm -f "$2.lume-tmp" 2>/dev/null
+	return 1
+}
+
+put_dir() {
+	local new=$CONF/.lume-new
+	rm -rf "$new" 2>/dev/null
+	mkdir -p "${2%/*}" 2>/dev/null
+	if cp -r "$1" "$new" 2>/dev/null; then
+		sync -f "$new" 2>/dev/null
+		mv "$new" "$2" 2>/dev/null && return 0
+	fi
+	rm -rf "$new" 2>/dev/null
+	return 1
+}
+
+# The options and the mappings of the core of this run on card 2 (second-card D19), in $CONF.
+# The first time of a core there (no folder of it) they are a copy of what card 1 has in force:
+# the files of the core and of the content's folder, not the ones of a game, which are of the
+# game of the same name on card 1. After it each card goes its own way, and a file the card has
+# is never replaced by one of card 1.
+# The factory defaults are applied as on card 1, with a record of the card's own beside the
+# options (.lume-applied; a Lume card also has its factory-applied, which is left alone). A copy
+# brings card 1's record of the core with it. For options that came with the card, every line is
+# only recorded: new-defaults, meant for old cards of this console, does not count.
+# All is made in RAM and put on the card at the end, the record last. The whole folder goes in one
+# rename, so a copy that was cut is made again.
+card2_core() {  # content
+	local w=${XDG_RUNTIME_DIR:-/tmp}/retroarch-card2 own=$CONF/$CORE_NAME maps=$CONF/remaps/$CORE_NAME
+	local record=$CONF/.lume-applied card1=$APPLIED dir=${1%/*} n APPLIED NEW_DEFAULTS=$NEW_DEFAULTS
+	APPLIED=$w/applied
+	dir=${dir##*/}
+	rm -rf "$w"
+	mkdir -p "$w/opt" "$w/maps" || return 0
+	if [ -d "$own" ]; then
+		if [ -f "$FACTORY/config/$CORE_NAME/$CORE_NAME.opt" ]; then
+			NEW_DEFAULTS=""
+			if [ -f "$record" ]; then cp "$record" "$APPLIED" || return 0; fi
+			if [ -f "$own/$CORE_NAME.opt" ]; then cp "$own/$CORE_NAME.opt" "$w/opt/" || return 0; fi
+			seed_defaults "opt:$CORE_NAME" "$w/opt/$CORE_NAME.opt" "$FACTORY/config/$CORE_NAME/$CORE_NAME.opt"
+			cmp -s "$w/opt/$CORE_NAME.opt" "$own/$CORE_NAME.opt" ||
+				put_file "$w/opt/$CORE_NAME.opt" "$own/$CORE_NAME.opt" || return 0
+		fi
+	else
+		for n in "$CORE_NAME" "$dir"; do
+			[ ! -f "$CARD1_CONF/$CORE_NAME/$n.opt" ] || cp "$CARD1_CONF/$CORE_NAME/$n.opt" "$w/opt/" || return 0
+			[ ! -f "$CARD1_CONF/remaps/$CORE_NAME/$n.rmp" ] || cp "$CARD1_CONF/remaps/$CORE_NAME/$n.rmp" "$w/maps/" || return 0
+		done
+		[ -f "$card1" ] || card1=/dev/null
+		n=$record
+		[ -f "$n" ] || n=/dev/null
+		awk '
+			{ mine = index($0, ID " ") == 1 }
+			FILENAME == CARD1 ? mine : !mine
+		' ID="opt:$CORE_NAME" CARD1="$card1" "$n" "$card1" > "$APPLIED" || return 0
+		seed_defaults "opt:$CORE_NAME" "$w/opt/$CORE_NAME.opt" "$FACTORY/config/$CORE_NAME/$CORE_NAME.opt"
+		if [ ! -d "$maps" ] && [ -n "$(ls "$w/maps")" ]; then
+			put_dir "$w/maps" "$maps" || return 0
+		fi
+		put_dir "$w/opt" "$own" || return 0
+	fi
+	if [ -s "$APPLIED" ] && ! cmp -s "$APPLIED" "$record"; then
+		put_file "$APPLIED" "$record"
+	fi
+	if [ -f "$FACTORY/config/remaps/$CORE_NAME/$CORE_NAME.rmp" ] && [ ! -f "$maps/$CORE_NAME.rmp" ]; then
+		put_file "$FACTORY/config/remaps/$CORE_NAME/$CORE_NAME.rmp" "$maps/$CORE_NAME.rmp"
+	fi
+	rm -rf "$w"
+}
+
 # a run killed before it could put the user's values back
 restore_user_keys
 # factory defaults not yet applied on this card (D3); after the restore, so a key the user
@@ -297,6 +386,7 @@ while :; do
 	case "${1:-}" in
 	--lume-set)
 		k=${2%%=*}
+		[ "$k" != rgui_config_directory ] || CONF=${2#*=}
 		printf '%s = "%s"\n' "$k" "${2#*=}" >> "$RUN_KEYS"
 		SAVE="$SAVE $k"
 		shift 2 ;;
@@ -318,7 +408,10 @@ for a in "$@"; do
 done
 # the factory options of this core not yet applied on this card (D3); nothing to do (no
 # process at all) for a core without factory options
-if [ -n "$CORE" ] && [ -d "$FACTORY/config" ]; then
+if [ -n "$CORE" ] && [ "$CONF" != "$CARD1_CONF" ]; then
+	core_name "$CORE"
+	[ -z "$CORE_NAME" ] || card2_core "$prev"
+elif [ -n "$CORE" ] && [ -d "$FACTORY/config" ]; then
 	core_name "$CORE"
 	if [ -n "$CORE_NAME" ] && [ -f "$FACTORY/config/$CORE_NAME/$CORE_NAME.opt" ]; then
 		seed_defaults "opt:$CORE_NAME" "$HOME/.config/retroarch/config/$CORE_NAME/$CORE_NAME.opt" \

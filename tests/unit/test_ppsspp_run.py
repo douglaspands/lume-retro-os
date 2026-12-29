@@ -47,6 +47,25 @@ def test_the_border_goes_to_ppsspp_when_the_image_has_it(tmp_path):
     assert _run(tmp_path, "r36s", env_extra=env)[0]["border"] == str(tmp_path / "card/psp.png")
 
 
+def test_the_settings_are_of_the_card_of_the_game(tmp_path):
+    # second-card D19: PPSSPP's own folder is inside saves/, which follows the game
+    one, two = tmp_path / "saves", tmp_path / "storage2/saves"
+    _run(tmp_path, "r36s")
+    ini = next(one.rglob("ppsspp.ini"))
+    ini.write_text(ini.read_text() + "# of card 1\n")
+    before = {p: p.read_bytes() for p in one.rglob("*") if p.is_file()}
+    # the first run of card 2 starts from the factory settings, not from card 1's (which keep
+    # the paths of its games)
+    out, _ = _run(tmp_path, "r36s", {"LUME_SAVES": str(two)})
+    assert out["xdg"].startswith(str(two))
+    own = two / ini.relative_to(one)
+    assert "# of card 1" not in own.read_text() and own.stat().st_size > 0
+    own.write_text(own.read_text() + "# of card 2\n")
+    _run(tmp_path, "r36s", {"LUME_SAVES": str(two)})
+    assert "# of card 2" in own.read_text()
+    assert {p: p.read_bytes() for p in one.rglob("*") if p.is_file()} == before
+
+
 def test_mimalloc_is_preloaded_only_for_the_bench(tmp_path):
     # lume-gpu 5.3: a normal launch never preloads, with or without the library
     out, err = _run(tmp_path, "ga36")
