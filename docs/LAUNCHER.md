@@ -1344,10 +1344,40 @@ iguais byte a byte aos de antes, e um arquivo antigo continua válido.
 |---|---|---|
 | `launch` (o `lume-ui` escreve, o `lume-run` lê) | `card=2`, depois de `states=` | a abertura é recusada, com a linha no log |
 | `state` do launcher (volta ao mesmo jogo) | `game_card=2`, depois de `game_path=` | o launcher volta à lista, sem focar um jogo |
-| `lume-index --touch SISTEMA CAMINHO` (o `lume-run` chama) | `--card 2` logo depois do caminho | uso inválido, código 2 e nada gravado (o `lume-index` só passa a aceitar a opção na tarefa 2.3) |
+| `lume-index --touch SISTEMA CAMINHO` (o `lume-run` chama) | `--card 2` logo depois do caminho | uso inválido, código 2 e nada gravado |
 
 Um valor desconhecido **nunca** vira cartão 1: o jogo de mesmo nome no outro cartão tem outro save. Os Recentes não têm
 arquivo próprio: vêm do `lastplayed` do `gamelist.xml` de cada cartão.
+
+### Índice dos dois cartões (change `second-card`, D3)
+
+Cada cartão tem o seu índice e as suas miniaturas, em `system/lume/cache/` dele, feitos do `gamelist.xml` dele. Com um
+cartão só, arquivos, ordem e saída são os mesmos de antes.
+
+| Comando | Efeito |
+|---|---|
+| `lume-index [--card 1]` | o cartão 1, como sempre |
+| `lume-index --card 2` | só o cartão 2 |
+| `lume-index --card all` | o cartão 1 e, se estiver pronto, o 2 ("Atualizar as listas de jogos") |
+| `lume-index --touch SISTEMA CAMINHO [--card 2]`, `--favorite SISTEMA CAMINHO [--card 2] on\|off` | a última vez jogado e o favorito, no `gamelist.xml` do cartão do jogo |
+
+- **Cartão 2 que não está `ready`:** erro, e nada é gravado em lugar nenhum. O estado, o `slot2-id` e o ponto de montagem
+  são conferidos de novo antes de cada gravação: se o cartão sai no meio, o scan para, o índice anterior continua valendo
+  e o cartão 1 não é tocado. Um erro de leitura num sistema mantém o índice anterior daquele sistema.
+- **Quem inicia:** o `lume-card` roda `/usr/libexec/lume/index-card2 scan` depois de publicar `slot2 ready`, e
+  `/usr/libexec/lume/index-card2 stop` antes de desmontar. O scan roda em segundo plano, como `game`, na menor
+  prioridade, e fora do caminho do boot.
+- **Como o launcher fica sabendo:** por `inotify` no `state` do `lume-card` (em RAM) e, com o cartão pronto, no `GEN` do
+  índice dele. O cartão não é consultado de tempos em tempos, e o launcher não deixa arquivo dele aberto: o índice é lido
+  para a memória e cada miniatura é lida quando aparece.
+
+**A lista única** (`lume_index::merge`): a ordem é a de sempre, pelo nome mostrado.
+
+- **Repetido** é o mesmo nome de arquivo no mesmo sistema, nos dois cartões, sem diferença de maiúsculas. Se as
+  subpastas são outras, o nome mostrado também tem de ser igual: um jogo mudado de pasta continua o mesmo, e dois jogos
+  diferentes que guardam um `disc.cue` cada um na sua pasta não viram um só.
+- A cópia do SD2 fica logo depois da do SD1, mesmo com outro nome no `gamelist.xml`. As duas aparecem.
+- Um sistema que só o cartão 2 tem aparece, e some com ele. O menu aberto num jogo que saiu fecha.
 
 ## Pedidos de manutenção do cartão (interface congelada)
 

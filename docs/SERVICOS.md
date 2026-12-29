@@ -771,7 +771,7 @@ Fora da conta do resumo. Constam aqui para o teste do inventário (2.1) não os 
 - `/run/lume/logs/{kmsg.fifo,tick.fifo,snapshot.tmp,audio.mark,fps.mark,hw.txt,frontend.*}`: estado interno do `lume-logd`.
 - Arquivos de pid do OpenRC fora de `/run/lume/`: `/run/lume-logd.pid`, `/run/lume-clock.pid`, `/run/lume-sleep.pid`,
   `/run/lume-btd.pid`, `/run/lume-netd.pid`, `/run/lume-card.pid`, `/run/lume-savesync.pid`, `/run/lume-persist.pid`,
-  `/run/lume-index.pid`, `/run/lume-selftest.pid`, e `/run/frontend.pid` (a sessão; o `lume-sleep` manda `SIGUSR1`
+  `/run/lume-index.pid`, `/run/lume-index-card2.pid` (o scan do cartão 2, do `index-card2`), `/run/lume-selftest.pid`, e `/run/frontend.pid` (a sessão; o `lume-sleep` manda `SIGUSR1`
   para esse pid no desligamento pelo botão). Quem lê é o próprio script do OpenRC, o `selftest` e o `lume-sleep`.
 
 ## 17. Sem cliente hoje (decisões propostas na seção 20)
