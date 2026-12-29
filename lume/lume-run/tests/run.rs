@@ -93,6 +93,33 @@ fn bad_launch_file_reopens_the_interface() {
     assert_eq!(e.ui_runs(), 2);
 }
 
+#[test]
+fn the_card_of_the_game_goes_to_the_index_and_an_unknown_one_opens_nothing() {
+    let e = setup("card", false);
+    let index = e.dir.join("index");
+    fs::write(&index, "#!/bin/sh\n[ \"$1\" = --touch ] && echo \"$*\" >> \"$FAKE/touched-$5\"\nexit 0\n").unwrap();
+    fs::set_permissions(&index, fs::Permissions::from_mode(0o755)).unwrap();
+    let ran = e.dir.join("ran");
+    let game = |card: &str| {
+        let argv = format!("echo '{card}' >> '{}'", ran.display());
+        format!("{}{card}", launch("snes", "sigterm", 2, &["/bin/sh", "-c", &argv.replace('\n', "")]))
+    };
+    e.step(1, 64, &game(""));
+    e.step(2, 64, &game("card=2\n"));
+    e.step(3, 64, &game("card=3\n"));
+    e.step(4, 0, "");
+    assert_eq!(wait(&mut e.spawn(&[("LUME_INDEX", index.to_string_lossy().into_owned())]), Duration::from_secs(5)), 0);
+    assert_eq!(e.ui_runs(), 4);
+    assert_eq!(fs::read_to_string(&ran).unwrap(), "\ncard=2\n", "card 3 never ran, as card 1 or as any");
+    // the index runs in the background
+    let end = std::time::Instant::now() + Duration::from_secs(5);
+    while !(e.dir.join("touched-").exists() && e.dir.join("touched-2").exists()) && std::time::Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(fs::read_to_string(e.dir.join("touched-")).unwrap(), "--touch snes Secret Name.bin\n", "card 1 as before");
+    assert_eq!(fs::read_to_string(e.dir.join("touched-2")).unwrap(), "--touch snes Secret Name.bin --card 2\n");
+}
+
 /// A game that ignores SIGTERM and leaves a grandchild in another session.
 fn stubborn_game(e: &Env) -> String {
     let script = e.dir.join("game.sh");
