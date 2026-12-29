@@ -49,7 +49,7 @@ CALLS = {"41": "create", "42": "info", "43": "submit", "44": "wait"}
 BLOCK = re.compile(r"^(lima_bo_\w+): (?:put BO: |got BO: |found BO )?(0x[0-9a-f]+)(?: \(size=(\d+)\))?")
 
 
-def start_script(name: str, keys: dict[str, str], report: bool) -> str:
+def start_script(name: str, keys: dict[str, str], report: bool, preload: str = "") -> str:
     """What runs in the place of the emulator: a copy of the configuration with `keys`."""
     names = "|".join(keys)
     lines = "".join(f'{k} = "{v}"\\n' for k, v in keys.items())
@@ -58,7 +58,11 @@ def start_script(name: str, keys: dict[str, str], report: bool) -> str:
             f"grep -vE '^({names})[ \t]*=' \"$src\" > {WORK}/config.cfg\n"
             f"printf '{lines}' >> {WORK}/config.cfg\n"
             + ("export LIMA_DEBUG=bocache\n" if report else "")
+            + (f"export LD_PRELOAD={preload}\n" if preload else "")
             + f'exec {WORK}/bin-{name}/retroarch "$@" --config {WORK}/config.cfg' + (f" 2> {WORK}/report\n" if report else "\n"))
+
+
+SCHED = "/sys/kernel/debug/sched"
 
 
 def waits(text: str) -> dict[tuple[str, str], float]:
@@ -149,6 +153,12 @@ class DriverBench(PictureCheck):
         self.until(lambda: temp() <= target, limit)
         print(f"   starts at {temp():.0f} C", flush=True)
 
+    def sched(self, values: dict[str, str]) -> None:
+        for key, value in values.items():
+            self.sh(f"echo {int(value)} > {SCHED}/{key}")
+            if self.sh(f"cat {SCHED}/{key}").strip() != str(int(value)):
+                raise RuntimeError(f"{key} did not take {value}")
+
     def mount(self, source: str, path: str) -> None:
         self.sh(f"mount --bind {source} {path}")
         if self.sh(f"cmp {source} {path} && echo same || true").strip() != "same":
@@ -170,7 +180,7 @@ class DriverBench(PictureCheck):
         return int(found[0])
 
     def one(self, system: str, position: int, f1: int, f2: int, timeout: int, report: bool,
-            menu: str = "") -> None:
+            menu: str = "", profile: Path | None = None) -> None:
         self.log.mark_log()
         self.driver.open(system, position)
         if not self.until(self.running, 60):
@@ -185,13 +195,16 @@ class DriverBench(PictureCheck):
             start = sum(int(n) < int(first) for n, _ in kept)
             self.show_blocks(blocks([x for _, x in kept], start), float(frames.split()[4]))
         else:
-            text = self.sh(f"{WORK}/framecost {pid} {f1} {f1 + 1} {timeout} >/dev/null ; "
+            text = self.sh(f"{WORK}/framecost {pid} {f1} {f2} {timeout} -p 997 ; echo SAMPLES 1") if profile else \
+                self.sh(f"{WORK}/framecost {pid} {f1} {f1 + 1} {timeout} >/dev/null ; "
                            f"{WORK}/drmwait {pid} {INTERVAL_US} > {WORK}/waits & w=$! ; "
                            f"{WORK}/framecost {pid} {f1} {f2} {timeout} ; kill $w ; wait $w ; cat {WORK}/waits")
             memory = parse_memory(self.sh(READ)).get("retroarch", (0, 0))[0] / 1024
             rollup = dict(re.findall(r"^(Pss|Private_Dirty): +(\d+) kB", self.sh(f"cat /proc/{pid}/smaps_rollup"), re.M))
             _, nominal, _ = self.log.alone_speed(self.log.uptime() - 20)
             r = parse(text)
+            if profile:      # the maps name only libraries; the samples have no text of the game
+                profile.write_text(f"PID {pid}\n{text}")
             s = summary(r, pid, nominal or 60.0)
             stopped = ", ".join(f"{t} {c} {v:.1f}%" for (t, c), v in sorted(waits(text).items(), key=lambda kv: -kv[1])[:5])
             print(f"   speed {s['speed']:.1f}%, main thread {s['main_ms']:.3f} ms/frame, process {s['all_ms']:.3f}, "
@@ -236,21 +249,29 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tools", type=Path, help="folder with framecost and drmwait for the console")
     ap.add_argument("--lib", action="append", default=[], metavar="NAME=FILE|image")
     ap.add_argument("--runs", default="A,B,B,A")
-    ap.add_argument("--systems", nargs="+", required=True)
+    ap.add_argument("--systems", nargs="+", required=True, metavar="SYSTEM[:POSITION]")
     ap.add_argument("--from-frame", type=int, default=1200)
     ap.add_argument("--to-frame", type=int, default=3000)
     ap.add_argument("--timeout", type=int, default=150)
     ap.add_argument("--bin", action="append", default=[], metavar="NAME=FILE")
     ap.add_argument("--menu", action="store_true")
+    ap.add_argument("--profile", type=Path, metavar="DIR", help="sample where the CPU is (RetroArch only)")
     ap.add_argument("--shots", type=Path)
     ap.add_argument("--set", action="append", default=[], metavar="NAME:KEY=VALUE")
+    ap.add_argument("--preload", action="append", default=[], metavar="NAME=FILE", help="a library loaded first")
+    ap.add_argument("--sched", action="append", default=[], metavar="NAME:KEY=VALUE",
+                    help="a number of /sys/kernel/debug/sched during the run; the old one comes back at the end")
     ap.add_argument("--cool", type=float, default=58.0)
     ap.add_argument("--blocks", action="store_true")
     ap.add_argument("--recover", action="store_true")
     args = ap.parse_args(argv)
     libs = dict(x.split("=", 1) for x in args.lib)
     runs = args.runs.split(",")
+    positions = dict((x.split(":") + ["0"])[:2] for x in args.systems)
+    args.systems = list(positions)
     DriverBench.systems = tuple(args.systems)
+    if args.profile:
+        args.profile.mkdir(parents=True, exist_ok=True)
     bins = dict(x.split("=", 1) for x in args.bin)
     c = DriverBench(args.console, HOSTS[args.console], args.shots)
     c.lib = c.sh("ls /usr/lib/libgallium-*.so").strip()
@@ -271,6 +292,9 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"{args.console}: a game is open: nothing was done")
     if left:
         raise SystemExit(f"{args.console}: another run left files: use --recover first")
+    preloads = dict(x.split("=", 1) for x in args.preload)
+    sched = {k: c.sh(f"cat {SCHED}/{k}").strip()
+             for k in sorted({s.split(":", 1)[1].split("=", 1)[0] for s in args.sched})}
     try:
         # the emulator runs as another user and writes here
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states ; chmod 777 {WORK} {WORK}/saves {WORK}/states")
@@ -287,29 +311,35 @@ def main(argv: list[str] | None = None) -> int:
                 c.sh(f"ln -s {WORK}/bin-image/retroarch {WORK}/bin-{name}/retroarch")
             keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states"}
             keys.update(s.split(":", 1)[1].split("=", 1) for s in args.set if s.startswith(f"{name}:"))
-            c.send(start_script(name, keys, args.blocks).encode(), f"{WORK}/start-{name}", "755")
+            if name in preloads:
+                c.send(Path(preloads[name]).read_bytes(), f"{WORK}/preload-{name}.so", "755")
+            c.send(start_script(name, keys, args.blocks, f"{WORK}/preload-{name}.so" if name in preloads else "").encode(),
+                   f"{WORK}/start-{name}", "755")
         for system in args.systems:
             games = c.games(system)
             free = untouched(games, c.before[system])
             if not games:
                 print(f"SKIP {system}: no game", flush=True)
                 continue
-            position = free[0] if free else 1
+            position = int(positions[system]) or (free[0] if free else 1)
             for i, name in enumerate(runs, 1):
                 c.umount()
                 if libs[name] != "image":
                     c.mount(f"{WORK}/{name}.so", c.lib)
                 c.mount(f"{WORK}/start-{name}", RETROARCH)
+                c.sched({**sched, **dict(s.split(":", 1)[1].split("=", 1) for s in args.sched if s.startswith(f"{name}:"))})
                 print(f"{system} #{position} run {i} {name}", flush=True)
                 c.cool(args.cool)
                 c.one(system, position, args.from_frame, args.to_frame, args.timeout, args.blocks,
-                      name if args.menu else "")
+                      name if args.menu else "",
+                      args.profile / f"{args.console}-{system}-{position}-{i}-{name}.txt" if args.profile else None)
                 time.sleep(2)
     finally:
         if c.running():
             c.close()
         c.umount()
         c.clean()
+        c.sched(sched)
         c.sh(f"rm -rf {WORK}")
         same = all(c.written(s) == c.before[s] for s in args.systems)
         print("same list of save files" if same else "THE LIST OF SAVE FILES CHANGED", flush=True)

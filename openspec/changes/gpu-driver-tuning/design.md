@@ -40,13 +40,15 @@ As demandas dos emuladores estão em `demandas.md`, com um ID (G1, G2...) que o 
 
 **D13. O sistema inteiro entra (usuário, 2026-12-28).** "Quero que crie patch para o sistema como um todo, para ajudar os
 emuladores a extrair o máximo de performance." Leitura desta sessão, a corrigir se o usuário disser outra coisa:
-- Entram o kernel, a musl, o Mesa, o ALSA e os serviços do Lume. O SDL fica sem patch (regra do usuário): só variável de
-  ambiente ou configuração. Mudança no kernel ou em serviço do Lume passa pela coordenadora antes do merge. O código dos emuladores e dos cores continua com a
+- Entram o kernel, a musl, o Mesa, o ALSA e os serviços do Lume. No SDL, primeiro variável de
+  ambiente ou configuração; um patch só com ganho medido que não venha de outro jeito, apresentado ao usuário antes, e só
+  no Lume, porque o projeto SDL recusa código feito por IA (regra aceita pelo usuário em 2026-12-28). Mudança no kernel ou em serviço do Lume passa pela coordenadora antes do merge. O código dos emuladores e dos cores continua com a
   sessão de cada um; o achado que for deles vai por mensagem.
 - O pedido autoriza escrever e testar os patches. Instalar continua pedindo o OK dele, e pergunto antes de escrever o que
   pode deixar o console sem ligar ou diminuir a segurança do sistema.
 - Vale o portão de sempre: motivo medido, A/B em jogos diferentes, sem ganho não entra. Nada que gaste mais bateria sem
   ganho de velocidade medido.
+- **Meta do usuário (2026-12-28): o GA36 pronto até as 7h de 2026-12-29.** Até lá, o GA36 passa na frente do R36S.
 - O GA36 vem primeiro quando a ordem estiver livre; todos os sistemas entram, o PSP sempre.
 
 ## Risks / Trade-offs
@@ -193,6 +195,20 @@ Lido no console, imagem `20261228-200946`, kernel 7.3.9. Nenhum foi medido; a or
 | S5 | O kernel limpa toda variável local e vigia a pilha em cada função (`INIT_STACK_ALL_ZERO`, `STACKPROTECTOR_STRONG`), e troca domínios a cada acesso à memória do programa (`CPU_SW_DOMAIN_PAN`) | Medir o custo com um jogo; a variante de kernel `40-no-mitigations` (`kernel/variants/`) já existe para outra parte das proteções, sem resultado de jogo registrado. Tirar diminui a segurança: a escolha é do usuário | segurança |
 
 Páginas grandes (2 MB) não são opção no GA36 de hoje: o kernel usa a tabela de páginas curta (sem `ARM_LPAE`).
+
+### O que o linux-zen tem para os consoles (pergunta do usuário, 2026-12-28)
+
+Lido o patch `v7.3.9-zen1`, da mesma versão do nosso kernel. Quase tudo é para PC (x86, AMD, Intel, rede, disco virtual). O próprio texto dele diz que troca vazão e energia por resposta rápida.
+
+| Peça | Nos consoles | Destino |
+|---|---|---|
+| Fatia de CPU de 0,4 ms por base (a nossa é 0,7), troca de núcleo de 0,3 ms (0,5), 8 threads por rebalanceamento (32) | Ajustável com o kernel de hoje, em `/sys/kernel/debug/sched` | A/B (`driver_ab.py --sched`) |
+| `evdev`: fechar um controle sem esperar o kernel inteiro (`call_rcu`) | O nosso espera (`synchronize_rcu`) | Medir a espera ao abrir e fechar um jogo; patch pequeno se pesar |
+| Kernel com `-O3` | Usamos `-O2` | Depois: o kernel é 9,3% da thread de emulação no N64 e 2,6% no SNES |
+| Preempção total e HZ alto | R36S: total e 250 Hz; GA36: `VOLUNTARY` e 100 Hz | As variantes `11-preempt-full`, `20-hz-250` e `21-hz-1000` existem, sem medida |
+| Swap sem leitura adiantada | Já é assim nos dois | Nada |
+| Escalonador PDS/BMQ | Tira o `uclamp`, que o Lume usa | Recusado |
+| BBR3, `vhba`, x86, AMD, trava de barramento | Sem uso | Nada |
 
 ## Open Questions
 
