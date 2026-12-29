@@ -34,8 +34,7 @@ Outras changes ativas no branch, que dividem esses recursos: `saturn-emulator`, 
 | 6.4 | 5.1, 6.1 | GA36, R36S | PR | — | 6 |
 | 6.5 | 6.2, 6.3 | GA36, R36S, USUARIO | PR | — | 7 |
 
-Modelos aprovados pelo usuário em 2026-12-29, menos os da 2.7, da 2.8 e da 2.9 (nós novos do mesmo dia): propostos, aguardando
-aprovação do usuário.
+Modelos aprovados pelo usuário em 2026-12-29.
 
 ```
 2.1 (formato) -+-> 2.2 (montar) -+-> 2.5 (suspensao) ----------+
