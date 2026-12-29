@@ -246,8 +246,12 @@ class DriverBench(PictureCheck):
                   f"{int(rollup['Private_Dirty']) / 1024:.1f} MB; {len(r['threads'])} threads, % of a core: "
                   + ", ".join(f"{name} {ns / 1e7 / r['wall']:.1f}" for ns, name in
                               sorted(r["threads"].values(), reverse=True)[:6]), flush=True)
-        if shot and self.shots:
+        if shot and self.shots:      # stopped at one frame: two runs can be compared point by point
+            print(f"   picture at frame: {self.sh(f'{WORK}/pauseat {f2 + 60} 60 || true').strip()}", flush=True)
+            time.sleep(4)            # the messages of RetroArch leave the screen
             self.shot(shot)
+            self.sh(f"{WORK}/pauseat go")
+            time.sleep(1)
         if delay:
             text = self.sh(f"{WORK}/screendelay {delay}")
             each = {k: sorted(float(v) for v in re.findall(rf"^{k} ([\d.]+)$", text, re.M)) for k in ("OPEN", "CLOSE")}
@@ -352,7 +356,7 @@ def main(argv: list[str] | None = None) -> int:
         # the emulator runs as another user and writes here
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states ; chmod 777 {WORK} {WORK}/saves {WORK}/states")
         for tool in ("framecost", "drmwait", *(["menuflip"] if args.menu else []), *(["pin"] if args.pin else []),
-                     *(["screendelay"] if args.delay else [])):
+                     *(["screendelay"] if args.delay else []), *(["pauseat"] if args.shots and not args.menu else [])):
             c.send((args.tools / tool).read_bytes(), f"{WORK}/{tool}", "755")
         c.sh(f"mkdir -p {WORK}/bin-image ; cp {RETROARCH} {WORK}/bin-image/retroarch")
         for name, path in libs.items():
