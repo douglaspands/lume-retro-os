@@ -74,7 +74,7 @@ def _card2(tmp_path, arg, stubborn=False):
     log.write_text("")
     tool = tmp_path / "bin" / "start-stop-daemon"
     tool.parent.mkdir(exist_ok=True)
-    end = "" if stubborn else f'[ "$1" = --stop ] && rm -f "{pidfile}"\n'
+    end = "" if stubborn else f'[ "$1" = --stop ] && kill -9 "$(cat "{pidfile}")" && sleep 0.3\n'
     tool.write_text(f'#!/bin/sh\necho "${{RC_SVCNAME-none}} $*" >> "{log}"\n{end}exit 0\n')
     tool.chmod(0o755)
     env = {"PATH": f"{tool.parent}:{os.environ['PATH']}", "PIDFILE": str(pidfile), "RC_SVCNAME": "lume-card"}
@@ -101,10 +101,11 @@ def test_card2_stop_ends_a_scan_and_says_when_it_did_not(tmp_path):
     done.wait()
     pidfile.write_text(f"{done.pid}\n")
     assert _card2(tmp_path, ["stop"]) == (0, []) and not pidfile.exists()
-    # one running: ended, with a limit of time
-    pidfile.write_text(f"{os.getpid()}\n")
+    # one running (not a child of the test, which would stay as a zombie): ended, with a limit of time
+    scan = subprocess.run(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], capture_output=True, text=True)
+    pidfile.write_text(scan.stdout)
     rc, calls = _card2(tmp_path, ["stop"])
-    assert rc == 0 and len(calls) == 1
+    assert rc == 0 and len(calls) == 1 and not pidfile.exists()
     assert "--stop" in calls[0] and "--retry TERM/3/KILL/2" in calls[0]
     # one that does not go: said, and no second scan over it
     pidfile.write_text(f"{os.getpid()}\n")
