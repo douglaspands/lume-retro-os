@@ -17,7 +17,7 @@
 | 2.2 | 2.1 | R36S | PR (driver) | — | 2 |
 | 2.3 | — | — | PR (driver) | — | 1 |
 | 2.4 | 5.2 | GA36 | PR (driver) | — | 3 |
-| 2.5 | 2.3, 8.5 | CPU, R36S | PR (driver) | — | 3 |
+| 2.5 | 2.3 | CPU, R36S, USUARIO | PR (driver) | — | 3 |
 | 5.1 | — | — | PR (driver) | — | 1 |
 | 5.2 | 5.1 | CPU, GA36, R36S | PR (driver) | — | 2 |
 | 5.3 | 5.2 | — | PR (driver) | — | 3 |
@@ -30,9 +30,8 @@
 | 8.1 | — | GA36, R36S | PR (driver) | — | 3 |
 | 8.2 | 8.1 | GA36, R36S | PR (driver) | — | 3 |
 | 8.3 | 8.1 | CPU, ARCH, GA36, R36S | PR (driver) | — | 4 |
-| 8.4 | 8.2, 8.3, 8.5, 8.6, 8.7 | MERGE, CPU, ARCH, GA36, R36S, USUARIO | PR (coordenadora) | — | 6 |
+| 8.4 | 8.2, 8.3, 8.5, 8.7 | MERGE, CPU, ARCH, GA36, R36S, USUARIO | PR (coordenadora) | — | 6 |
 | 8.5 | — | R36S | PR (driver) | — | 3 |
-| 8.6 | — | GA36, USUARIO | PR (driver) | — | 3 |
 | 8.7 | 8.5 | GA36, R36S, USUARIO | PR (driver) | — | 4 |
 | 3.1 | 2.2, 2.3, 2.4, 2.5, 5.3, 6.1, 6.2, 6.4, 7.2 | USUARIO | PR (driver) | — | 4 |
 | 3.2 | 3.1 | CPU, ARCH, R36S, GA36 | PR (driver) | — | 5 |
@@ -54,13 +53,12 @@ Modelos: nenhum nó usa subagente. Se um passar a usar, o modelo é proposto aqu
 2.1, 5.2 ─ 7.1 chamadas ao kernel ─ 7.2 plano ─────────┘
 8.1 perfil do sistema ─┬─ 8.2 ajustes sem patch ─┬─ 8.4 entrega
                        └─ 8.3 patches ───────────┤
-8.5 clock fora dos jogos (P-159) ─┬─ 8.7 bateria ┤
-                                  └─ 2.5 constantes no Vulkan (P-147) ─ 3.1
-8.6 quadros que não chegam ao painel (P-93) ─────┘
+8.5 clock nos jogos leves (P-159) ─ 8.7 bateria ─┘
+2.3 ─ 2.5 constantes no Vulkan (P-147) ─ 3.1
 Caminho crítico: 5.1 → 5.2 → 6.1 → 3.1 → 3.2 → 3.3 → 4.1
 ```
 
-**Ondas:** 1: 1.1, depois 2.1 (um build por vez), com 2.3 e 5.1 em paralelo. 2: 1.2, 1.3 e 2.2 em fila no R36S; 5.2 no GA36 e depois no R36S. 3: 1.4, 5.3, 2.4, 6.1, 6.4, 7.1, 8.5 e 2.5 (em fila nos consoles), 8.6 quando o GA36 voltar ao cabo e 6.2 com o usuário. 4: 1.5, 7.2, 8.7 e 3.1. A 6.3 só escreve código e roda na onda 1. 5: 3.2. 6: 3.3. 7: 4.1.
+**Ondas:** 1: 1.1, depois 2.1 (um build por vez), com 2.3 e 5.1 em paralelo. 2: 1.2, 1.3 e 2.2 em fila no R36S; 5.2 no GA36 e depois no R36S. 3: 1.4, 5.3, 2.4, 6.1, 6.4, 7.1, 8.5 e 2.5 (em fila nos consoles) e 6.2 com o usuário. 4: 1.5, 7.2, 8.7 e 3.1. A 6.3 só escreve código e roda na onda 1. 5: 3.2. 6: 3.3. 7: 4.1.
 
 **Janelas de aparelho:** as medições rodam sem o usuário, com os consoles no cabo e sem jogo aberto. Com o usuário: o OK de cada instalação (1.4 e 3.3), a 6.2 (o GA36 pode precisar ser reiniciado na mão) e a 4.1.
 
@@ -77,8 +75,8 @@ Caminho crítico: 5.1 → 5.2 → 6.1 → 3.1 → 3.2 → 3.3 → 4.1
 - [ ] 2.1 Mesa do R36S com nomes de funções, só para teste, fora da imagem. Verificação: o perfil de um jogo mostra funções do driver pelo nome, com a mesma velocidade do normal.
 - [ ] 2.2 Perfil do driver no R36S (G3 e G4) nas cenas do Saturn e do N64: as funções mais caras, o motivo de cada envio à GPU e quem o pede, o driver ou o emulador. Inclui a G17: num jogo de Saturn, a geometria ocupa 78 a 85% da GPU e a pintura 15 a 17%; dizer por quê (vértices repetidos, índices, `tiler_heap`, passes sem desenho), só medindo. Verificação: tabela no `docs/tuning/r36s.md`, sem nome de jogo, com o ganho máximo possível de cada item.
 - [x] 2.3 Leitura do PanVK para G5, G6 e G7: o que o driver GLES já faz com as constantes, o tamanho do patch e o risco. Verificação: texto no `design.md` com o caminho e o ganho esperado; o P-147 atualizado.
-- [ ] 2.4 Perfil do driver no GA36 (G8) num sistema que use a GPU de verdade além do PSP, e a medida do shader do P-89 (G9). Verificação: tabela no `docs/tuning/ga36.md` que diga se o defeito aparece fora do PSP.
-- [ ] 2.5 P-147, caminho (b): quanto ainda há a ganhar com as constantes dos shaders de vértice no PanVK, depois do caminho (a). Só medir: leituras em endereço fixo que sobraram (`lume gpu shaderdb --vulkan-replay`) e o tempo da etapa de vértice em duas cenas pesadas do PSP no R36S. Nenhum patch aqui; se houver ganho, vira proposta na 3.1, com o aviso do Mesa sobre código de IA no `src/panfrost`. Verificação: o ganho máximo possível em `docs/tuning/r36s.md`, e a recomendação de fazer ou encerrar o P-147.
+- [ ] 2.4 Perfil do driver no GA36 (G8) num sistema que use a GPU de verdade além do PSP. A medida do shader do P-89 (G9) saiu daqui em 2026-12-29: a imagem não traz shader nenhum, e ela espera a change deles (P-68). Verificação: tabela no `docs/tuning/ga36.md` que diga se o defeito aparece fora do PSP.
+- [ ] 2.5 P-147, caminho (b): o (a) já está feito, e a leitura da 2.3 espera ganho perto de zero no (b). O usuário decide se encerra. Só se ele quiser seguir: medir as leituras em endereço fixo que sobraram (`lume gpu shaderdb --vulkan-replay`) e o tempo da etapa de vértice em duas cenas pesadas do PSP. Nenhum patch aqui. Verificação: a decisão anotada, ou o ganho máximo possível em `docs/tuning/r36s.md`.
 
 ## 3. Patches novos
 
@@ -119,6 +117,6 @@ Caminho crítico: 5.1 → 5.2 → 6.1 → 3.1 → 3.2 → 3.3 → 4.1
 - [ ] 8.3 Patches do sistema (S3 e o que a 8.1 mostrar), um por vez, cada um com o seu A/B. O que pode impedir o console de ligar ou diminuir a segurança é perguntado ao usuário antes. Verificação: registro de cada um em `docs/tuning/`; o primeiro aceito fora do Mesa leva junto o requisito dele na spec.
   - **S3, 2026-12-28:** funções de memória em NEON no GA36, sem ganho em N64, SNES e PSP; não entra.
 - [ ] 8.4 Merge, imagens e instalação dos aceitos, com o OK do usuário. Verificação: a mesma da 1.4.
-- [ ] 8.5 P-159: quando a CPU do R36S troca de clock fora dos jogos (abertura, launcher parado, launcher em uso, serviços), quem provoca e quanto gasta; depois, A/B de um ajuste do governador que troque menos, desfeito no fim. Verificação: trocas por segundo em cada situação, tempo de resposta do launcher igual e corrente da bateria com e sem, fora do carregador, em `docs/tuning/r36s.md`.
-- [ ] 8.6 P-93: por que parte dos quadros não chega ao painel do GA36 em jogos simples. Medir de novo com a imagem atual, em NES, GBA e um arcade: quadros feitos, trocas de quadro e retraços por segundo; depois os caminhos de fila de troca e de jogo guiado pelo painel. O painel a 60 Hz fica no P-25/P-95. Espera o GA36 voltar ao cabo. Verificação: trocas por segundo perto da taxa do painel, som sem falhas, e o usuário confere a fluidez.
-- [ ] 8.7 P-137, só a parte de CPU e GPU: listar por console as mudanças aceitas na `lume-gpu` e nesta change que gastam mais energia, e buscar a mesma velocidade gastando menos (clock sob demanda, núcleos ociosos). O resto do item continua no P-137. Verificação: cada mudança da lista com a energia de volta ao nível de antes, dentro do ruído, ou o motivo anotado; velocidade igual.
+- [ ] 8.5 P-159: confirmar que as trocas de clock do R36S vêm dos jogos leves (o launcher já tem a espera do P-60 e os sistemas pesados usam clock fixo): trocas por segundo e CPU da `sugov:0` no launcher, num SNES e num GBA. Depois, A/B do `rate_limit_us` do perfil `game` igual ao do GA36, desfeito no fim. Verificação: menos trocas e menos CPU, com a mesma velocidade e o mesmo som, em `docs/tuning/r36s.md`. O gasto na bateria fica no P-108.
+- [x] 8.6 P-93 (**encerrada sem fazer, 2026-12-29:** conferida a pedido do usuário, já estava resolvida pela `game-governor` e pela `psp-n64-portmaster` 10.2; o que falta é o painel a 60 Hz, no P-25).
+- [ ] 8.7 P-137, só a parte de CPU e GPU: nenhuma mudança aceita está anotada com gasto maior, porque quase tudo foi medido no carregador. Primeiro medir na bateria, por console, o que pode gastar mais (modo desempenho e overclock no PSP, N64 e Saturn, patches da `lume-gpu`); só depois buscar a mesma velocidade gastando menos. Os núcleos ociosos são da `battery-tracking` 8.1. Verificação: tabela com o gasto com e sem cada um, e cada caso de volta ao nível de antes, dentro do ruído, ou o motivo anotado; velocidade igual.
