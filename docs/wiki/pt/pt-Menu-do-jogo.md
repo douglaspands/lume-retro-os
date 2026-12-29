@@ -18,6 +18,8 @@
 
 Cada opção mostra **Padrão (valor)** enquanto o jogo segue o console, ou o valor do jogo, destacado, quando ele tem escolha própria. Voltar a **Padrão** apaga a escolha do jogo. Aspecto e Suavizar só existem nos emuladores do RetroArch. Um save state só funciona no emulador que o gravou: trocar o emulador troca a lista de saves.
 
+**Com dois cartões**, as escolhas de um jogo ficam no cartão dele: o mesmo jogo nos dois cartões pode ter opções diferentes. Num jogo do segundo cartão, o Overclock só tem **Padrão** e **Desligado**; para ligar, use as opções do console.
+
 **Suavizar é só visual.** Os efeitos que os jogos usavam (transparências, a tela lenta dos portáteis) são outra coisa e vêm ligados de fábrica: ver [Efeitos que os jogos usavam](pt-Efeitos-que-os-jogos-usavam).
 
 ## Ao abrir e ao fechar o jogo

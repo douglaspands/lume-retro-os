@@ -16,7 +16,8 @@
 //!
 //! A game of card 2 (second-card D5) is told where its saves and states are: `savefile_directory`
 //! and `savestate_directory` for RetroArch, LUME_SAVES and XDG_DATA_HOME for a native program
-//! ([`card_env`]). The emulator, its core and the BIOS are the console's. A game of card 1 is told
+//! ([`card_env`]). RetroArch is also told where the core's options and the button mappings are
+//! (`rgui_config_directory`, `input_remapping_directory`: D19). The emulator, its core and the BIOS are the console's. A game of card 1 is told
 //! nothing: its request is byte for byte the one of a console with one card.
 
 use std::path::{Path, PathBuf};
@@ -198,6 +199,14 @@ pub fn game(dirs: &Dirs, card: Card, catalog: &Catalog, runner: &Runner, system:
             // RetroArch's own setting is the folder of card 1
             extra.extend(set(&format!("savefile_directory={}", ctx.saves_dir)));
             extra.extend(set(&format!("savestate_directory={}", ctx.states_dir)));
+            // the core's options and the button mappings (D19): the script starts them from card
+            // 1's the first time, in the folder said here
+            extra.extend(set(&format!("rgui_config_directory={}", root.retroarch_config().display())));
+            extra.extend(set(&format!("input_remapping_directory={}", root.retroarch_remaps().display())));
+            // the keys of a computer's game, which the core itself reads
+            if catalog.system(system).is_some_and(|s| s.key_map.is_some()) {
+                runner.env.extend(lume_core::keymap::core_env(&root));
+            }
         }
         let (video_smooth, shader) = picture(eff.shader.as_deref(), eff.smooth);
         extra.extend(set(&format!("video_smooth={video_smooth}")));
@@ -393,13 +402,26 @@ mod tests {
                 .file(false)
                 .replace("/storage/", "/storage2/")
                 .replace("arg=auto_shaders_enable=false\n",
-                         "arg=auto_shaders_enable=false\narg=--lume-set\narg=savefile_directory=/storage2/saves\narg=--lume-set\narg=savestate_directory=/storage2/states\n")
+                         "arg=auto_shaders_enable=false\narg=--lume-set\narg=savefile_directory=/storage2/saves\narg=--lume-set\narg=savestate_directory=/storage2/states\n\
+                          arg=--lume-set\narg=rgui_config_directory=/storage2/system/retroarch/config\narg=--lume-set\narg=input_remapping_directory=/storage2/system/retroarch/config/remaps\n")
                 .replace("states=/storage2/states/sub/Game X\n", "states=/storage2/states/sub/Game X\ncard=2\n");
             assert_eq!(two.file(false), want);
             // the frontend script reads its pairs before any other argument
             let first_other = two.argv.iter().skip(1).step_by(2).position(|a| !a.starts_with("--lume-")).unwrap();
-            assert!(two.argv.iter().rposition(|a| a.starts_with("savestate_directory=")).unwrap() < 1 + 2 * first_other);
+            assert!(two.argv.iter().rposition(|a| a.starts_with("input_remapping_directory=")).unwrap() < 1 + 2 * first_other);
         }
+    }
+
+    #[test]
+    fn the_keys_of_a_computer_s_game_are_on_its_card() {
+        let (d, cat, ra) = setup();
+        let of = |card, system: &str| super::game(&d, card, &cat, &ra, system, "Game X.rom", &eff("bluemsx_lume", None, None), None).file(false);
+        for system in ["msx", "coleco"].iter().filter(|s| cat.system(s).is_some()) {
+            assert!(!of(Card::One, system).contains("LUME_KEYS"));
+            let two = of(Card::Two, system);
+            assert!(two.contains("env=LUME_KEYS_DIR=/storage2/system/lume/keys\n") && two.contains("env=LUME_KEYS_CARD_TABLE=/storage2/system/lume/keys/table.txt\n"), "{two}");
+        }
+        assert!(cat.system("msx").is_some() && !of(Card::Two, "snes").contains("LUME_KEYS"));
     }
 
     #[test]

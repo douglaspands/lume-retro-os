@@ -21,6 +21,51 @@ impl<S: SystemAdapter> App<S> {
         Options::of_card(&self.card, self.root_of(g).lume())
     }
 
+    /// The `power.conf` with the lines of the sheet: the game's on its card (second-card D19), the
+    /// console's on card 1.
+    pub(super) fn power_conf_of(&self, game: Option<GameRef>) -> PathBuf {
+        match game {
+            Some(g) if self.card_of(g) == Card::Two => self.root_of(g).power_conf(),
+            _ => self.card.join("power.conf"),
+        }
+    }
+
+    /// Before a write for a game: its card is there to take it. Without card 2 its folder is
+    /// one in RAM, and what is written there is lost.
+    pub(super) fn card_there(&self, game: Option<GameRef>) -> bool {
+        game.is_none_or(|g| self.card_of(g) == Card::One) || self.card_2_there()
+    }
+
+    fn card_2_there(&self) -> bool {
+        self.lib.card2().is_some_and(|l| l.still_there(&self.card_run))
+    }
+
+    /// The cards whose games are in the list of a console: "Clear the options of all games" counts
+    /// and clears what the list shows, so both with card 2 in use and never one that is not there.
+    fn options_in_use(&self) -> Vec<Options> {
+        let mut v = vec![Options::new(&self.card)];
+        if self.card_2_there() {
+            v.push(Options::of_card(&self.card, self.dirs.root(Card::Two).lume()));
+        }
+        v
+    }
+
+    /// How many games of a console have options of their own.
+    pub(super) fn games_with_options(&self, id: &str) -> usize {
+        self.options_in_use().iter().map(|o| o.games(id).len()).sum()
+    }
+
+    /// False when a card kept its options.
+    pub(super) fn clear_games(&self, id: &str) -> bool {
+        self.options_in_use().iter().fold(true, |ok, o| match o.clear_games(id) {
+            Ok(()) => ok,
+            Err(e) => {
+                lume_core::log::line("lume-ui", &format!("options of the games not cleared: {e}"));
+                false
+            }
+        })
+    }
+
     /// The request that opens the game: always with its card and that card's folders, so a game of
     /// card 2 is never opened as the one of the same name on card 1.
     pub(super) fn request(&self, g: GameRef, runner: &Runner, eff: &Effective, slot: Option<Slot>) -> Request {

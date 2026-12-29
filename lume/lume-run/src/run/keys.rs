@@ -2,7 +2,7 @@
 //! The screens are lume_core::keyscreen, the files lume_core::keymap; here, which games have them
 //! and the reading of the game, which may take longer than a press should.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -10,6 +10,7 @@ use lume_core::catalog::Catalog;
 use lume_core::keymap::{readable, Files, Game, KeyMap, Map, Profile};
 use lume_core::keyscreen::Screen;
 use lume_core::linkfit;
+use lume_core::paths::Root;
 
 use crate::launch::Launch;
 use crate::{log, Overlay, Run};
@@ -24,6 +25,8 @@ pub(crate) struct Controls {
     kind: KeyMap,
     core: String,
     rom: PathBuf,
+    /// the card of the game: its keys and its core's options are there
+    root: Root,
     /// the game as the files name it, read once, at the first opening of the screen
     game: Option<Game>,
     reading: Option<Receiver<Option<Game>>>,
@@ -35,7 +38,7 @@ impl Controls {
     pub(crate) fn of(catalog: &Catalog, l: &Launch) -> Option<Controls> {
         let kind = catalog.system(&l.system)?.key_map?;
         let rom = PathBuf::from(l.argv.last()?);
-        (l.runner == "retroarch" && l.core.starts_with("bluemsx") && readable(&rom)).then(|| Controls { kind, core: l.core.clone(), rom, game: None, reading: None })
+        (l.runner == "retroarch" && l.core.starts_with("bluemsx") && readable(&rom)).then(|| Controls { kind, core: l.core.clone(), rom, root: l.root(), game: None, reading: None })
     }
 
     /// The game being read (the loop looks again soon).
@@ -52,9 +55,9 @@ impl Controls {
 
     /// The map of the game, from the files as they are now.
     fn map(&self, game: &Game) -> Map {
-        let dirs = linkfit::Dirs::console();
-        let options = linkfit::options_folder(&dirs.info, &self.core).map(|f| linkfit::user_options(&dirs.config, &f, Path::new(&self.rom)));
-        Map::load(self.kind, game, Profile::of_options(&options.unwrap_or_default()), &Files::console())
+        let dirs = linkfit::Dirs::console().of(&self.root);
+        let options = linkfit::options_folder(&dirs.info, &self.core).map(|f| linkfit::user_options(&dirs.config, dirs.start.as_deref(), &f, &self.rom));
+        Map::load(self.kind, game, Profile::of_options(&options.unwrap_or_default()), &Files::of(&self.root))
     }
 }
 

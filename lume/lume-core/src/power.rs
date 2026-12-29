@@ -2,7 +2,8 @@
 //! D1/D2; the `cmd` of the channel contract since lume-integration 3.2, docs/SERVICOS.md
 //! sections 1 and 19; until then the FIFO was `/run/lume/power` itself).
 //!
-//! Protocol: one message per line, `menu`, `idle`, `game <system> <core> [<key>]`, `end`,
+//! Protocol: one message per line, `menu`, `idle`, `game <system> <core> [<key>]` (a game of card
+//! 2: `game <system> <core> [overclock=off] [performance=on|off]`), `end`,
 //! `reload`, `suspend` or `resume` (the last two from `lume-sleep`), `match on|off` (lume-run,
 //! a multiplayer match in the running game: lume-link 5.7), `loading on|off` (lume-ui and
 //! lume-run, while a loading screen is up: fast-boot D12). `<key>` is [`game_key`] of the ROM (D18): a per-game profile without the name.
@@ -20,6 +21,11 @@ pub enum Message {
     Idle,
     /// `key` is [`game_key`] of the ROM; empty = no per-game profile (3-word line).
     Game { system: String, core: String, key: String },
+    /// A game of card 2 (openspec second-card D19), with the choices kept on that card
+    /// ([`Message::card2_game`]) after the core: `overclock=off`, `performance=on|off`. No key: the
+    /// lines of card 1 are of the game of the same name there. There is no `overclock=on`, on
+    /// purpose: a card brought from another console never raises a clock, it only gives one up.
+    Card2Game { system: String, core: String, overclock_off: bool, performance: Option<bool> },
     End,
     /// Read the profile files again and reapply the profile of the current scenario.
     Reload,
@@ -38,7 +44,7 @@ pub enum Message {
 
 impl Message {
     /// The wire line, with the final newline. Whitespace inside `system` and `core` becomes `_`
-    /// (an empty value becomes `-`), so a message is always exactly one line of 1, 3 or 4 words
+    /// (an empty value becomes `-`), so a message is always exactly one line of 1 to 5 words
     /// (the key is only sent when it is a valid one).
     pub fn line(&self) -> String {
         fn word(s: &str) -> String {
@@ -52,6 +58,17 @@ impl Message {
                 format!("game {} {} {}\n", word(system), word(core), key)
             }
             Message::Game { system, core, .. } => format!("game {} {}\n", word(system), word(core)),
+            Message::Card2Game { system, core, overclock_off, performance } => format!(
+                "game {} {}{}{}\n",
+                word(system),
+                word(core),
+                if *overclock_off { " overclock=off" } else { "" },
+                match performance {
+                    Some(true) => " performance=on",
+                    Some(false) => " performance=off",
+                    None => "",
+                }
+            ),
             Message::End => "end\n".to_string(),
             Message::Reload => "reload\n".to_string(),
             Message::Suspend => "suspend\n".to_string(),
@@ -87,10 +104,43 @@ impl Message {
             ("game", [system, core, key]) if !system.is_empty() && !core.is_empty() && is_game_key(key) => {
                 Message::Game { system: system.to_string(), core: core.to_string(), key: key.to_string() }
             }
+            ("game", [system, core, choices @ ..]) if !system.is_empty() && !core.is_empty() => {
+                let (overclock_off, rest) = match choices {
+                    ["overclock=off", rest @ ..] => (true, rest),
+                    rest => (false, rest),
+                };
+                let performance = match rest {
+                    [] => None,
+                    ["performance=on"] => Some(true),
+                    ["performance=off"] => Some(false),
+                    _ => return None,
+                };
+                Message::Card2Game { system: system.to_string(), core: core.to_string(), overclock_off, performance }
+            }
             _ => return None,
         })
     }
+
+    /// The message of a game of card 2, with its choices read from `conf`, the `power.conf` of
+    /// that card (`system/lume/power.conf`, the lines of [`crate::powerconf`]). Anyone may have
+    /// written that file: only the two lines of this game count, and only their exact words. Every
+    /// other line of it (another console's profiles, limits, battery) is never used here.
+    pub fn card2_game(conf: &std::path::Path, system: &str, core: &str, path: &str) -> Message {
+        let key = game_key_of(system, path);
+        let small = std::fs::metadata(conf).is_ok_and(|m| m.is_file() && m.len() <= CARD2_CONF_MAX);
+        let conf = if small { crate::powerconf::PowerConf::load(conf).unwrap_or_default() } else { Default::default() };
+        Message::Card2Game {
+            system: system.into(),
+            core: core.into(),
+            overclock_off: conf.game_overclock(&key) == Some(false),
+            performance: conf.game_performance(&key),
+        }
+    }
 }
+
+/// The largest `power.conf` of card 2 that is read (two short lines a game; the rest is no file of
+/// the launcher's).
+const CARD2_CONF_MAX: u64 = 1 << 20;
 
 /// The roms root that per-game keys are relative to (`ROMS/roms/`).
 pub const ROMS_ROOT: &str = "/storage/roms/";
@@ -199,6 +249,9 @@ mod tests {
             Message::Loading(false),
             Message::Game { system: "snes".into(), core: "snes9x".into(), key: String::new() },
             Message::Game { system: "snes".into(), core: "snes9x".into(), key },
+            Message::Card2Game { system: "snes".into(), core: "snes9x".into(), overclock_off: true, performance: None },
+            Message::Card2Game { system: "snes".into(), core: "snes9x".into(), overclock_off: false, performance: Some(true) },
+            Message::Card2Game { system: "snes".into(), core: "snes9x".into(), overclock_off: true, performance: Some(false) },
         ];
         for m in all {
             let line = m.line();
@@ -206,10 +259,33 @@ mod tests {
             assert_eq!(Message::parse(&line), Some(m.clone()), "{line:?}");
         }
         // what the service would not take as asked is refused before the FIFO
-        for bad in ["", "bogus", "menu now", "match", "match maybe", "loading", "loading maybe", "game snes", "game snes snes9x not-a-key", "game a b c d", "Menu", "menu ", "end\r"] {
+        for bad in ["", "bogus", "menu now", "match", "match maybe", "loading", "loading maybe", "game snes", "game snes snes9x not-a-key", "game a b c d", "Menu", "menu ", "end\r",
+                    "game a b overclock=on", "game a b performance=on overclock=off", "game a b overclock=off overclock=off", "game a b performance=max", "game a b 0123456789abcdef overclock=off"] {
             assert_eq!(Message::parse(bad), None, "{bad:?}");
         }
         assert!(fifo_path().ends_with("power/cmd"));
+    }
+
+    /// second-card D19: what a card of anyone may say about its games.
+    #[test]
+    fn a_game_of_card_2_sends_only_its_own_two_choices() {
+        let d = tmpdir("card2");
+        let conf = d.join("power.conf");
+        let key = game_key_of("snes", "Game X.sfc");
+        let line = |text: &str| {
+            std::fs::write(&conf, text).unwrap();
+            Message::card2_game(&conf, "snes", "snes9x", "./Game X.sfc").line()
+        };
+        assert_eq!(Message::card2_game(&d.join("none"), "snes", "snes9x", "Game X.sfc").line(), "game snes snes9x\n");
+        assert_eq!(line(&format!("overclock_game {key} off\nperformance_game {key} on\n")), "game snes snes9x overclock=off performance=on\n");
+        // it asks for no overclock, and nothing else of the file goes out
+        assert_eq!(line(&format!("overclock_game {key} on\n")), "game snes snes9x\n");
+        let rest = format!("overclock on\nperformance on\noverclock_system snes on\nperformance_system snes on\nprofile game max=9999999\ngame {key} heavy\nclass snes heavy\n");
+        assert_eq!(line(&rest), "game snes snes9x\n");
+        for bad in ["overclock_game KEY off;reboot\n", "performance_game KEY $(id)\n", "performance_game KEY on off\n", "\u{0}\u{1}\n"] {
+            assert_eq!(line(&bad.replace("KEY", &key)), "game snes snes9x\n", "{bad:?}");
+        }
+        assert_eq!(line(&format!("performance_game {key} on\n{}", "#".repeat(CARD2_CONF_MAX as usize))), "game snes snes9x\n", "too large");
     }
 
     #[test]

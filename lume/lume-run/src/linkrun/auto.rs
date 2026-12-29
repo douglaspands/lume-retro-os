@@ -352,7 +352,7 @@ mod tests {
     use lume_core::signals::{cable_line, CABLE_FILE, WANT_FLAG};
 
     fn at(info: &Path) -> Dirs {
-        Dirs { info: info.into(), bios: info.join("bios"), config: info.join("retroarch") }
+        Dirs { info: info.into(), bios: info.join("bios"), config: info.join("retroarch"), start: None }
     }
 
     #[test]
