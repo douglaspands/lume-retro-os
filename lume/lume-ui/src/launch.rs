@@ -13,12 +13,18 @@
 //!
 //! `lume_turbo_xy=true` (aports/retroarch patch 0033) in the systems with `turbo_xy` in the
 //! catalog: X and Y are the turbo of A and B.
+//!
+//! A game of card 2 (second-card D5) is told where its saves and states are: `savefile_directory`
+//! and `savestate_directory` for RetroArch, LUME_SAVES and XDG_DATA_HOME for a native program
+//! ([`card_env`]). The emulator, its core and the BIOS are the console's. A game of card 1 is told
+//! nothing: its request is byte for byte the one of a console with one card.
 
 use std::path::{Path, PathBuf};
 
 use lume_core::catalog::{Catalog, Emulator, Smooth};
-use lume_core::gameid::Card;
+use lume_core::gameid::{card_1_only, Card, GameId};
 use lume_core::options::Effective;
+use lume_core::paths::Root;
 use lume_core::runner::{Context, Kind, Quit, Runner};
 
 /// Aspect choices (value stored in the options, RetroArch aspect_ratio_index).
@@ -44,8 +50,7 @@ pub struct Request {
     pub core: String,
     pub path: String,
     pub states: String,
-    /// the card the game, its save and its states are on: whoever sets it gives [`game`] the
-    /// folders of that card too
+    /// the card the game, its save and its states are on: [`game`] gives the folders of that card
     pub card: Card,
     pub argv: Vec<String>,
     /// a game opened as part of a match with another console (lume-link 5.2): the value of
@@ -54,31 +59,73 @@ pub struct Request {
 }
 
 pub struct Dirs {
+    /// card 1, the system's: also the BIOS files and everything of the console
     pub storage: PathBuf,
+    /// card 2: only its games, with their saves and states
+    pub storage2: PathBuf,
     pub cores: PathBuf,
 }
 
 impl Dirs {
+    /// The folders of a card: where every path of a game comes from.
+    pub fn root(&self, card: Card) -> Root {
+        Root::at(card, match card {
+            Card::One => &self.storage,
+            Card::Two => &self.storage2,
+        })
+    }
+
+    /// The games of card 1.
     pub fn roms(&self) -> PathBuf {
-        self.storage.join("roms")
+        self.root(Card::One).roms()
     }
 
-    /// The full path of a gamelist path of a system.
-    pub fn rom(&self, system: &str, path: &str) -> PathBuf {
-        if path.starts_with('/') {
-            PathBuf::from(path)
-        } else {
-            self.roms().join(system).join(path)
-        }
+    /// The full path of a gamelist path of a system. An absolute one is for card 1 only:
+    /// [`refused`] keeps it from opening on card 2.
+    pub fn rom(&self, card: Card, system: &str, path: &str) -> PathBuf {
+        self.root(card).rom(system, path)
     }
 
-    /// RetroArch state files prefix of a ROM: states/<folder of the content>/<name without
-    /// extension> (sort_savestates_by_content_enable, checks of task 1.2).
-    pub fn states_prefix(&self, rom: &Path) -> PathBuf {
+    /// RetroArch state files prefix of a ROM of `card`: states/<folder of the content>/<name
+    /// without extension> (sort_savestates_by_content_enable, checks of task 1.2).
+    pub fn states_prefix(&self, card: Card, rom: &Path) -> PathBuf {
         let folder = rom.parent().and_then(|p| p.file_name()).map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
         let stem = rom.file_stem().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-        self.storage.join("states").join(folder).join(stem)
+        self.root(card).states().join(folder).join(stem)
     }
+}
+
+/// Why a game of card 2 does not open. Nothing is written or started then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// a port opens from card 1 only (second-card D19)
+    Port,
+    /// the path leaves the folder of the system on the card
+    Path,
+}
+
+/// A game of card 2 that must not open. Card 1 opens what it always did.
+pub fn refused(card: Card, runner: &str, system: &str, path: &str) -> Option<Refused> {
+    if card == Card::One {
+        None
+    } else if card_1_only(system, runner) {
+        Some(Refused::Port)
+    } else {
+        GameId::new(card, system, path).err().map(|_| Refused::Path)
+    }
+}
+
+/// The environment that keeps what a native program writes on the card of its game: LUME_SAVES for
+/// the runners that take it (ppsspp-run, saturn-run) and XDG_DATA_HOME (LÖVE writes in
+/// `$XDG_DATA_HOME/love/<identity>`), a folder of the runner in `saves/`, so savesync covers it.
+/// Nothing for card 1.
+fn card_env(root: &Root, runner: &str) -> Vec<(String, String)> {
+    if root.card == Card::One {
+        return Vec::new();
+    }
+    let saves = root.saves();
+    let text = |p: &Path| p.to_string_lossy().into_owned();
+    vec![("LUME_SAVES".into(), text(&saves)), ("XDG_DATA_HOME".into(), text(&saves.join(runner)))]
 }
 
 /// The picture RetroArch saves next to a state (savestate_thumbnail_enable): the state
@@ -113,22 +160,29 @@ fn border(catalog: &Catalog, system: &str, aspect: u32) -> Option<String> {
     (Some(aspect) == aspect_index("core")).then(|| format!("lume_border={BORDERS}/{name}"))
 }
 
-/// The request for a game with its effective options; `slot` for "Start from save state".
-pub fn game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, path: &str, eff: &Effective, slot: Option<Slot>) -> Request {
-    let rom = dirs.rom(system, path);
+/// The request for a game of `card` with its effective options; `slot` for "Start from save
+/// state". Ask [`refused`] first.
+#[allow(clippy::too_many_arguments)]
+pub fn game(dirs: &Dirs, card: Card, catalog: &Catalog, runner: &Runner, system: &str, path: &str, eff: &Effective, slot: Option<Slot>) -> Request {
+    let root = dirs.root(card);
+    let rom = dirs.rom(card, system, path);
+    let mut runner = runner.clone();
     let core = eff.emulator.core.clone().unwrap_or_default();
     let ctx = Context {
         rom: rom.to_string_lossy().into_owned(),
         core: core.clone(),
         core_path: if core.is_empty() { String::new() } else { catalog.core_path(&dirs.cores, &core).to_string_lossy().into_owned() },
         system: system.into(),
-        bios_dir: dirs.storage.join("bios").to_string_lossy().into_owned(),
-        saves_dir: dirs.storage.join("saves").to_string_lossy().into_owned(),
-        states_dir: dirs.storage.join("states").to_string_lossy().into_owned(),
+        bios_dir: dirs.root(Card::One).bios().to_string_lossy().into_owned(),
+        saves_dir: root.saves().to_string_lossy().into_owned(),
+        states_dir: root.states().to_string_lossy().into_owned(),
     };
     let mut argv = runner.argv(&ctx);
     let mut states = String::new();
-    if runner.kind == Kind::Libretro {
+    if runner.kind != Kind::Libretro {
+        // over a value of the runner's own: no save may leave the card of the game
+        runner.env.extend(card_env(&root, &runner.id));
+    } else {
         let mut extra: Vec<String> = Vec::new();
         // the launcher's choices win on every run (user's request, 2026-11-15): the aspect
         // always (the core's when none is chosen), and for this run neither RetroArch's
@@ -139,6 +193,11 @@ pub fn game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, path:
         extra.extend(set(&format!("aspect_ratio_index={aspect}")));
         extra.extend(set("auto_overrides_enable=false"));
         extra.extend(set("auto_shaders_enable=false"));
+        if card != Card::One {
+            // RetroArch's own setting is the folder of card 1
+            extra.extend(set(&format!("savefile_directory={}", ctx.saves_dir)));
+            extra.extend(set(&format!("savestate_directory={}", ctx.states_dir)));
+        }
         let (video_smooth, shader) = picture(eff.shader.as_deref(), eff.smooth);
         extra.extend(set(&format!("video_smooth={video_smooth}")));
         if turbo_xy(catalog, system) {
@@ -171,9 +230,9 @@ pub fn game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, path:
             extra.extend(["-e".into(), n.to_string()]);
         }
         argv.splice(1..1, extra);
-        states = dirs.states_prefix(&rom).to_string_lossy().into_owned();
+        states = dirs.states_prefix(card, &rom).to_string_lossy().into_owned();
     }
-    Request { system: system.into(), runner: runner.clone(), core, path: path.into(), states, card: Card::One, argv, link: None }
+    Request { system: system.into(), runner, core, path: path.into(), states, card, argv, link: None }
 }
 
 /// P-150: a libretro core with no content, as a member of the match `link` (the GBA single-pak
@@ -304,7 +363,88 @@ mod tests {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let cat = Catalog::load(&lume_core::testdir::repo_catalog()).unwrap();
         let (runners, _) = lume_core::runner::load(&[repo.join("aports/lume-games/files/usr/share/lume/runners.d")], false);
-        (Dirs { storage: "/storage".into(), cores: "/usr/lib/libretro".into() }, cat, runners["retroarch"].clone())
+        (Dirs { storage: "/storage".into(), storage2: "/storage2".into(), cores: "/usr/lib/libretro".into() }, cat, runners["retroarch"].clone())
+    }
+
+    /// A game of card 1.
+    fn game(dirs: &Dirs, cat: &Catalog, runner: &Runner, system: &str, path: &str, eff: &Effective, slot: Option<Slot>) -> Request {
+        super::game(dirs, Card::One, cat, runner, system, path, eff, slot)
+    }
+
+    fn repo_runners() -> std::collections::BTreeMap<String, Runner> {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        lume_core::runner::load(&[repo.join("aports/lume-games/files/usr/share/lume/runners.d")], false).0
+    }
+
+    /// second-card D5: what a game of card 2 says more than the same game on card 1, whose request
+    /// is the one of a console with one card.
+    #[test]
+    fn retroarch_gets_the_folders_of_the_card_of_the_game() {
+        let (d, cat, ra) = setup();
+        let e = eff("snes9x2005_plus", None, None);
+        for slot in [None, Some(Slot::N(3)), Some(Slot::Auto), Some(Slot::Fresh(2))] {
+            let of = |card| super::game(&d, card, &cat, &ra, "snes", "sub/Game X.sfc", &e, slot.clone());
+            let (one, two) = (of(Card::One), of(Card::Two));
+            assert!(!one.file(false).contains("storage2") && !one.file(false).contains("_directory="));
+            // card 2: the ROM, the states prefix, the card and the two folders of the run; the core
+            // and everything else are the console's, the same
+            let want = one
+                .file(false)
+                .replace("/storage/", "/storage2/")
+                .replace("arg=auto_shaders_enable=false\n",
+                         "arg=auto_shaders_enable=false\narg=--lume-set\narg=savefile_directory=/storage2/saves\narg=--lume-set\narg=savestate_directory=/storage2/states\n")
+                .replace("states=/storage2/states/sub/Game X\n", "states=/storage2/states/sub/Game X\ncard=2\n");
+            assert_eq!(two.file(false), want);
+            // the frontend script reads its pairs before any other argument
+            let first_other = two.argv.iter().skip(1).step_by(2).position(|a| !a.starts_with("--lume-")).unwrap();
+            assert!(two.argv.iter().rposition(|a| a.starts_with("savestate_directory=")).unwrap() < 1 + 2 * first_other);
+        }
+    }
+
+    #[test]
+    fn native_programs_save_on_the_card_of_the_game() {
+        let (d, cat, _) = setup();
+        let runners = repo_runners();
+        for (system, runner, rom) in [("psp", "ppsspp", "Game X.iso"), ("saturn", "saturn", "Game X.chd"), ("love", "love", "Game X.love")] {
+            let mut e = eff("", None, None);
+            e.emulator = Emulator { runner: runner.into(), core: None };
+            let mut own = runners[runner].clone();
+            // even a value of the runner's own does not take the save out of the card
+            own.env.insert("LUME_SAVES".into(), "/storage/saves".into());
+            for r in [&runners[runner], &own] {
+                let one = super::game(&d, Card::One, &cat, r, system, rom, &e, None);
+                assert_eq!(one.runner, *r, "card 1: the runner as it is");
+                assert!(!one.file(false).contains("storage2") && !one.file(false).contains("XDG_DATA_HOME"));
+                let two = super::game(&d, Card::Two, &cat, r, system, rom, &e, None);
+                let text = two.file(false);
+                assert!(text.contains("card=2\n") && text.contains(&format!("arg=/storage2/roms/{system}/{rom}\n")), "{text}");
+                assert!(text.contains("env=LUME_SAVES=/storage2/saves\n"), "{text}");
+                assert!(text.contains(&format!("env=XDG_DATA_HOME=/storage2/saves/{runner}\n")), "{text}");
+                assert!(!text.contains("/storage/"), "nothing of card 1: {text}");
+                assert_eq!(two.argv[0], one.argv[0], "the program of the console");
+            }
+        }
+    }
+
+    #[test]
+    fn the_bios_folder_is_the_one_of_card_1() {
+        let (d, cat, mut ra) = setup();
+        ra.exec.push("{bios_dir}".into());
+        let r = super::game(&d, Card::Two, &cat, &ra, "gba", "a.gba", &eff("gpsp", None, None), None);
+        assert_eq!(r.argv.last().map(String::as_str), Some("/storage/bios"));
+    }
+
+    #[test]
+    fn a_port_or_a_path_out_of_card_2_is_refused() {
+        for runner in ["port", "sh", "love"] {
+            assert_eq!(refused(Card::Two, runner, "ports", "Game X.sh"), Some(Refused::Port));
+            assert_eq!(refused(Card::One, runner, "ports", "Game X.sh"), None);
+        }
+        for path in ["/storage/roms/nes/a.nes", "../../../storage/roms/nes/a.nes", ""] {
+            assert_eq!(refused(Card::Two, "retroarch", "nes", path), Some(Refused::Path), "{path:?}");
+            assert_eq!(refused(Card::One, "retroarch", "nes", path), None, "as before on card 1");
+        }
+        assert_eq!(refused(Card::Two, "retroarch", "nes", "sub/a.nes"), None);
     }
 
     fn picture_of(argv: &[String]) -> (Vec<&str>, Vec<&str>) {

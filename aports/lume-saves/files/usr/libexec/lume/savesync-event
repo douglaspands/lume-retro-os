@@ -1,6 +1,11 @@
 #!/bin/sh
 # inotifyd handler of savesync: <event> <directory> <file>
 . "${SAVESYNC_LIBSH:-/usr/libexec/lume/lib.sh}"
+# lume-card changed its state: savesync looks at card 2 again
+if [ "$2" = "$LUME_RUN/card" ]; then
+	[ "$3" = state ] && watch_wake card2
+	exit 0
+fi
 note_new_dir "$1" "$2" "$3"
 case "$1" in
 w|y)

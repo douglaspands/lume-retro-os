@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use lume_core::catalog::{Catalog, Emulator, Smooth};
+use lume_core::gameid::Card;
 use lume_core::options::{Field, Layer, Options};
 use lume_core::runner::{Kind, Runner};
 use lume_core::settings::Settings;
@@ -910,7 +911,7 @@ impl<S: SystemAdapter> App<S> {
             catalog,
             runners,
             lib,
-            dirs: Dirs { storage: p.storage, cores: p.cores },
+            dirs: Dirs { storage: p.storage, storage2: lume_core::paths::storage2(), cores: p.cores },
             arch: arch.into(),
             sys,
             screen: Screen::Dock,
@@ -1018,7 +1019,7 @@ impl<S: SystemAdapter> App<S> {
         if let Some(st) = State::load(&app.runtime) {
             app.restore(&st);
         }
-        // a game-less start lume-run refused (P-150): why, on its sheet
+        // a start lume-run refused (P-150, second-card), or a game it closed with card 2: why
         app.link_notice();
         app
     }
@@ -2173,7 +2174,7 @@ impl<S: SystemAdapter> App<S> {
     fn system_for(&self, sys: usize, game: Option<GameRef>) -> Cow<'_, lume_core::catalog::System> {
         let s = self.system_of(sys);
         let Some(g) = game.filter(|_| s.smooth_min_size.is_some()) else { return Cow::Borrowed(s) };
-        let size = std::fs::metadata(self.dirs.rom(&s.id, self.lib.path(g))).ok().map(|m| m.len());
+        let size = std::fs::metadata(self.rom_of(g)).ok().map(|m| m.len());
         let mut own = s.clone();
         own.smooth = s.smooth_for(size);
         Cow::Owned(own)
@@ -2292,9 +2293,38 @@ impl<S: SystemAdapter> App<S> {
         self.saved_states(g).1
     }
 
+    /// The card a game is on: its save, its states and what is known of them are there too. Every
+    /// path of a game goes through this one (second-card D5). The library holds card 1 only until
+    /// task 2.3, which answers here for the games of card 2.
+    fn card_of(&self, _g: GameRef) -> Card {
+        Card::One
+    }
+
+    /// The folders of the card of a game.
+    fn root_of(&self, g: GameRef) -> lume_core::paths::Root {
+        self.dirs.root(self.card_of(g))
+    }
+
+    /// The file of a game.
+    fn rom_of(&self, g: GameRef) -> PathBuf {
+        self.dirs.rom(self.card_of(g), &self.lib.systems[g.sys].id, self.lib.path(g))
+    }
+
     /// The states prefix of a game (states/<folder>/<game>).
     fn states_prefix(&self, g: GameRef) -> PathBuf {
-        self.dirs.states_prefix(&self.dirs.rom(&self.lib.systems[g.sys].id, self.lib.path(g)))
+        self.dirs.states_prefix(self.card_of(g), &self.rom_of(g))
+    }
+
+    /// A game of card 2 that must not open ([`launch::refused`]), said on the screen or in the log.
+    fn refused_by_card(&mut self, g: GameRef, runner: &str) -> bool {
+        let why = launch::refused(self.card_of(g), runner, &self.lib.systems[g.sys].id, self.lib.path(g));
+        match why {
+            None => return false,
+            Some(launch::Refused::Port) => self.toast_key("s2_port"),
+            Some(launch::Refused::Path) => {}
+        }
+        lume_core::log::line("lume-ui", &format!("game of card 2 not opened: {why:?}"));
+        true
     }
 
     /// The state files of a game and their split by the effective core.
@@ -2302,7 +2332,7 @@ impl<S: SystemAdapter> App<S> {
         let eff = self.effective(g.sys, Some(g));
         let saved = lume_core::states::existing(&self.states_prefix(g));
         let keys: Vec<String> = saved.iter().map(|s| s.key.clone()).collect();
-        let recorded = lume_core::states::cores(&self.card, &self.lib.systems[g.sys].id, self.lib.path(g));
+        let recorded = lume_core::states::cores(&self.root_of(g).lume(), &self.lib.systems[g.sys].id, self.lib.path(g));
         let slots = lume_core::states::usable(&keys, &recorded, eff.emulator.core.as_deref().unwrap_or(""));
         (saved, slots)
     }
@@ -2329,11 +2359,11 @@ impl<S: SystemAdapter> App<S> {
     /// forgets its core and shows "Slot N deleted"; the list is read again.
     fn delete_slot(&mut self, list: &mut SlotList, key: &str) {
         let g = list.game;
-        let prefix = self.states_prefix(g);
-        match lume_core::states::delete(&self.dirs.storage.join("states"), &prefix, key) {
+        let (prefix, root) = (self.states_prefix(g), self.root_of(g));
+        match lume_core::states::delete(&root.states(), &prefix, key) {
             Ok(()) => {
                 let id = self.lib.systems[g.sys].id.clone();
-                if let Err(e) = lume_core::states::forget(&self.card, &id, self.lib.path(g), key) {
+                if let Err(e) = lume_core::states::forget(&root.lume(), &id, self.lib.path(g), key) {
                     lume_core::log::line("lume-ui", &format!("state registry not updated: {e}"));
                 }
                 let name = self.slot_name(key);
@@ -2600,19 +2630,22 @@ impl<S: SystemAdapter> App<S> {
     /// Opens a game alone: the game menu and its save states end here, from any list. Returns the
     /// sheet to show when the game lacks its BIOS (msx-core D6): nothing is started then.
     fn launch(&mut self, g: GameRef, slot: Option<Slot>) -> Option<Overlay> {
+        let eff = self.effective(g.sys, Some(g));
+        if self.refused_by_card(g, &eff.emulator.runner) {
+            return None;
+        }
         if let Some(sheet) = self.missing_bios(g) {
             return Some(Overlay::Bios(sheet));
         }
         if let Some(sheet) = self.wrong_clock(g) {
             return Some(Overlay::Clock(sheet));
         }
-        let eff = self.effective(g.sys, Some(g));
         let Some(runner) = self.runner_of(&eff.emulator).cloned() else {
             lume_core::log::line("lume-ui", &format!("runner {} missing", eff.emulator.runner));
             return None;
         };
         let id = self.lib.systems[g.sys].id.clone();
-        let mut req = launch::game(&self.dirs, &self.catalog, &runner, &id, self.lib.path(g), &eff, slot);
+        let mut req = launch::game(&self.dirs, self.card_of(g), &self.catalog, &runner, &id, self.lib.path(g), &eff, slot);
         if !self.settings.advanced_mode {
             req.hide_retroarch_menu();
         }
@@ -2641,8 +2674,11 @@ impl<S: SystemAdapter> App<S> {
             lume_core::log::line("lume-ui", &format!("runner {} missing", eff.emulator.runner));
             return false;
         };
+        if self.refused_by_card(g, &runner.id) {
+            return false;
+        }
         let id = self.lib.systems[g.sys].id.clone();
-        let mut req = launch::game(&self.dirs, &self.catalog, &runner, &id, self.lib.path(g), &eff, None);
+        let mut req = launch::game(&self.dirs, self.card_of(g), &self.catalog, &runner, &id, self.lib.path(g), &eff, None);
         req.link = Some(link);
         if !self.settings.advanced_mode {
             req.hide_retroarch_menu();
@@ -4843,8 +4879,7 @@ impl<S: SystemAdapter> App<S> {
     /// The picture of one save state slot (`<state file>.png`, in the screen shape of the
     /// system), decoded once per slot shown; the previous one is freed.
     fn slot_picture(&mut self, c: &mut dyn Canvas, game: GameRef, slot: &str) -> Option<(TextureId, Rect)> {
-        let rom = self.dirs.rom(&self.lib.systems[game.sys].id, self.lib.path(game));
-        let path = launch::state_picture(&self.dirs.states_prefix(&rom), slot);
+        let path = launch::state_picture(&self.states_prefix(game), slot);
         if let Some((p, pic)) = &self.slot_pic {
             if *p == path {
                 return *pic;

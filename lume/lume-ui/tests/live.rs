@@ -65,7 +65,7 @@ fn until(what: &str, f: impl Fn() -> bool) {
 #[test]
 fn the_jobs_are_the_systems_of_the_clock_with_the_catalog_core() {
     let mut catalog = common::catalog();
-    let dirs = Dirs { storage: "/storage".into(), cores: "/cores".into() };
+    let dirs = Dirs { storage: "/storage".into(), storage2: "/storage2".into(), cores: "/cores".into() };
     let got = jobs(&catalog, &dirs, "aarch64");
     let want: Vec<Job> = catalog
         .systems

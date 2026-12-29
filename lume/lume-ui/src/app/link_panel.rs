@@ -411,7 +411,7 @@ impl<S: SystemAdapter> App<S> {
     fn link_offer(&self, g: GameRef) -> Option<Offer> {
         let core = self.link_core(g)?;
         let id = &self.lib.systems[g.sys].id;
-        let rom = self.dirs.rom(id, self.lib.path(g));
+        let rom = self.rom_of(g);
         let dirs = lume_core::linkfit::Dirs {
             info: self.info_dir.clone(),
             bios: self.dirs.storage.join("bios"),
@@ -455,10 +455,20 @@ impl<S: SystemAdapter> App<S> {
             self.link_accepted = Some((invite, Instant::now() + ACCEPTED_FOR));
             self.link_held = true;
         }
-        let Some(word) = lume_core::signals::take_notice(&self.runtime) else { return };
-        if word.trim() == "no_bios" {
-            lume_core::log::line("lume-ui", "link: the game-less start did not open: the GBA BIOS is missing");
-            self.sheet(LinkStep::NoBios, String::new(), String::new(), None);
+        use lume_core::signals;
+        let Some(word) = signals::take_notice(&self.runtime) else { return };
+        match word.trim() {
+            "no_bios" => {
+                lume_core::log::line("lume-ui", "link: the game-less start did not open: the GBA BIOS is missing");
+                self.sheet(LinkStep::NoBios, String::new(), String::new(), None);
+            }
+            // second-card: a game of card 2 closed or not opened. Longer than a plain toast: it
+            // counts from before the first frame
+            w @ (signals::NOTICE_CARD2_OUT | signals::NOTICE_CARD2_PORT) => {
+                let key = if w == signals::NOTICE_CARD2_OUT { "s2_outGame" } else { "s2_port" };
+                self.toast = Some((self.tr(key), Instant::now() + super::WARN_TOAST));
+            }
+            other => lume_core::log::line("lume-ui", &format!("the game was not opened: {}", other.escape_default())),
         }
     }
 
@@ -756,9 +766,7 @@ impl<S: SystemAdapter> App<S> {
             self.link_sheet = None;
             return false;
         };
-        let rom = self.dirs.rom(&self.lib.systems[g.sys].id, self.lib.path(g));
-        let saves = SaveSet::of_rom(&self.dirs.storage.join("saves"), &rom);
-        match saves.backup(&lume_core::savecopy::stamp_now()) {
+        match self.save_set(g).backup(&lume_core::savecopy::stamp_now()) {
             Ok(b) => {
                 lume_core::log::line("lume-ui", &format!("link: invitation {invite}: save copied ({})", if matches!(b, Backup::NoSave) { "no save yet" } else { "copy made" }));
                 self.link_send(&Request::Ready { invite });
@@ -1068,9 +1076,9 @@ impl<S: SystemAdapter> App<S> {
 
     // ---- the copies of the save, inside "Save states" ----
 
+    /// The save of a game, on its card (the copies are next to it).
     pub(super) fn save_set(&self, g: GameRef) -> SaveSet {
-        let rom = self.dirs.rom(&self.lib.systems[g.sys].id, self.lib.path(g));
-        SaveSet::of_rom(&self.dirs.storage.join("saves"), &rom)
+        SaveSet::of_rom(&self.root_of(g).saves(), &self.rom_of(g))
     }
 
     /// A button in the list of copies (Some: the overlay to keep). ▲▼ move; A asks to go back to

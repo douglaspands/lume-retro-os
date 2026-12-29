@@ -171,6 +171,24 @@ pub fn accept_and_quit(listener: &OwnedFd) {
     }
 }
 
+/// Card 2 as lume-card leaves it in use (docs/SERVICOS.md, 9.3): its root, the lock of a game and
+/// `slot2 ready`. The variables lume-run finds both cards by.
+pub fn card2(e: &Env) -> Vec<(&'static str, String)> {
+    fs::create_dir_all(e.dir.join("storage2")).unwrap();
+    fs::create_dir_all(e.dir.join("run/card/use")).unwrap();
+    fs::write(e.dir.join("run/card/use/game"), "").unwrap();
+    slot2(e, "slot2 ready");
+    let at = |d: &str| e.dir.join(d).display().to_string();
+    vec![("LUME_STORAGE", at("storage")), ("LUME_STORAGE2", at("storage2")), ("LUME_RA_CFG", at("ra.cfg"))]
+}
+
+/// lume-card publishes its state, with `line` (the test is the service that lives).
+pub fn slot2(e: &Env, line: &str) {
+    let d = e.dir.join("run/card");
+    fs::write(d.join("state.tmp"), format!("version 1\n{line}\npid {}\n", std::process::id())).unwrap();
+    fs::rename(d.join("state.tmp"), d.join("state")).unwrap();
+}
+
 /// The image's catalog in the repository, for LUME_CATALOG.
 pub fn repo_catalog() -> String {
     lume_core::testdir::repo_catalog().display().to_string()

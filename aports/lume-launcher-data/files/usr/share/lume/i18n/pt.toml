@@ -397,6 +397,9 @@ link_rst_x = "O save atual de {g} será trocado pelo de {d}."
 link_rst_yes = "Voltar à cópia"
 link_rst_done = "Save de antes da partida de volta"
 link_lost = "O {c} desconectou"
+# second-card: card 2 (prototype s2_port, s2_outGame)
+s2_port = "Ports abrem do cartão 1. Copie este para lá"
+s2_outGame = "O cartão 2 saiu e o jogo foi fechado"
 # lume-link 4.2: the USB item of the Settings (prototype usbssh, lkPc, lkAddr, lkOnNote, lkOffNote)
 usb = "USB"
 usb_pc = "Acesso do PC pelo cabo"

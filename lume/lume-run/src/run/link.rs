@@ -115,14 +115,19 @@ impl Run {
     /// launcher is left the sheet of a missing BIOS, and no game opens.
     pub(crate) fn no_game_refused(&self, why: &str) {
         log(&format!("link: the game-less start does not open: {why}"));
-        let invite = lume_core::link::LinkState::read(&lume_core::link::state_path()).and_then(|s| s.play.map(|p| p.invite)).unwrap_or(0);
-        if !lume_core::link::send(&linkrun::end_request(invite, lume_core::link::Reason::StartFailed)) {
-            log("link: the end of the start did not reach lume-link");
-        }
+        self.start_failed();
         if why.starts_with(linkrun::NO_BIOS) {
             if let Err(e) = linkrun::write_notice(&self.runtime, "no_bios") {
                 log(&format!("link: the notice for the launcher was not written: {e}"));
             }
+        }
+    }
+
+    /// The match of a game that does not open ends for the other consoles.
+    pub(crate) fn start_failed(&self) {
+        let invite = lume_core::link::LinkState::read(&lume_core::link::state_path()).and_then(|s| s.play.map(|p| p.invite)).unwrap_or(0);
+        if !lume_core::link::send(&linkrun::end_request(invite, lume_core::link::Reason::StartFailed)) {
+            log("link: the end of the start did not reach lume-link");
         }
     }
 
@@ -226,7 +231,7 @@ impl Run {
                 linkrun::AutoStep::Prepare { invite, host, server } => {
                     // the save copied before the match (6.2, D7); a failure ends the start
                     let rom = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
-                    let saves = lume_core::savecopy::SaveSet::of_rom(&lume_core::paths::storage().join("saves"), &rom);
+                    let saves = lume_core::savecopy::SaveSet::of_rom(&l.root().saves(), &rom);
                     match saves.backup(&lume_core::savecopy::stamp_now()) {
                         Ok(b) => log(&format!("link: automatic match {invite}: save copied ({})", if matches!(b, lume_core::savecopy::Backup::NoSave) { "no save yet" } else { "copy made" })),
                         Err(e) => {

@@ -434,6 +434,30 @@ pr 2> "$W/err7"
 rc=$?
 check "port-run without a script: usage, exit 2" '[ "$rc" = 2 ] && grep -q "usage: port-run" "$W/err7"'
 
+# second-card 2.4 (D19): the same port on both cards, opened from card 2: refused before anything
+# is made, however the script is named; from card 1 it runs
+C1=$W/two/storage
+C2=$W/two/storage2
+mkdir -p "$C1/roms/ports/portx" "$C2/roms/ports/portx"
+for c in "$C1" "$C2"; do
+	printf '#!/bin/sh\necho ran > portx/save\necho ran > "$HOME/ran"\n' > "$c/roms/ports/Port X.sh"
+	echo old > "$c/roms/ports/portx/save"
+done
+ln -s "$C2/roms/ports" "$W/two/link"
+sums() { find "$C1" "$C2" "$W/home" -type f -exec sha256sum {} + | sort; find "$C1" "$C2" "$W/home" | sort; }
+sums > "$W/two/before"
+: > "$PERSONA_LOG"
+for s in "$C2/roms/ports/Port X.sh" "$W/two/link/Port X.sh" "$C1/../storage2/roms/ports/Port X.sh"; do
+	LUME_STORAGE2=$C2 pr "$s" 2> "$W/err8"
+	rc=$?
+	sums > "$W/two/after"
+	check "card 2: the port of ${s#"$W/two/"} is refused, both cards and the home as they were" \
+		'[ "$rc" = 3 ] && grep -q "ports open from card 1" "$W/err8" && [ ! -s "$PERSONA_LOG" ] && cmp -s "$W/two/before" "$W/two/after"'
+done
+LUME_STORAGE2=$C2 pr "$C1/roms/ports/Port X.sh" 2> /dev/null
+check "card 2: the same port of card 1 runs, card 2 as it was" '[ "$(cat "$C1/roms/ports/portx/save")" = ran ] && [ "$(cat "$C2/roms/ports/portx/save")" = old ]'
+rm -f "$W/home/ran"
+
 # --- the port home on the card (task 18.8) ---
 # ~/.local/share and ~/.config mirrored in ROMS/system/home: restored by port-run before the
 # first port, written back by a watcher 2 s (here 0.3 s) after the last write and by the
