@@ -29,6 +29,13 @@ Um jogo com o mesmo nome de arquivo e o mesmo sistema nos dois cartões MUST apa
 - **WHEN** o cartão 2 é retirado
 - **THEN** o jogo do cartão 1 volta a aparecer como "Jogo X"
 
+### Requirement: Port do cartão 2 não toca no cartão 1
+Abrir um port do cartão 2 MUST NOT ler nem gravar a cópia dele no cartão 1. Enquanto os ports só funcionarem no cartão 1, o launcher MUST recusar a abertura antes de qualquer gravação e dizer para copiá-lo para o cartão 1.
+
+#### Scenario: Mesmo port nos dois cartões
+- **WHEN** o usuário abre o port do SD2, que também está no SD1
+- **THEN** a tela diz que ports abrem do cartão 1, e nenhum arquivo muda em nenhum dos cartões
+
 ### Requirement: Progresso separado por cartão
 Cada jogo MUST ler e gravar o save e os states no cartão em que está. Favorito, histórico e opções MUST ser separados para o SD1 e o SD2.
 

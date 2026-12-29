@@ -1631,7 +1631,7 @@ Protótipo: `index.html?res=640x480&tema=lume&idioma=pt-BR&hora=14:35&relogio=b&
 | Estado | `<estado>` |
 | :--- | :--- |
 | Jogo nos dois cartões; com o nome comprido; a folha dele | `grade`, `longo`, `menu` |
-| Avisos: posto, posto sem jogos, verificando, retirado, retirado no meio do jogo, não lido | `pos`, `vazio`, `verifica`, `tirado`, `jogo`, `ilegivel` |
+| Avisos: posto, posto sem jogos, verificando, retirado, retirado no meio do jogo, não lido, port do cartão 2 | `pos`, `vazio`, `verifica`, `tirado`, `jogo`, `ilegivel`, `port` |
 | Painel Cartão: em uso, foco em remover, já pode tirar, formato não aceito, com defeito, identificador repetido | `cartao`, `remover`, `pode`, `formato`, `defeito`, `repetido` |
 
 - **Sufixo:** "(SD1)" ou "(SD2)" depois do nome, na cor de destaque. O nome é cortado, o sufixo nunca. Um selo no canto da capa
@@ -1640,7 +1640,7 @@ Protótipo: `index.html?res=640x480&tema=lume&idioma=pt-BR&hora=14:35&relogio=b&
   vira "Usar o cartão 2 de novo". "Instalar" continua oferecido para um cartão que não pôde ser lido, menos com o identificador repetido. "Pode tirar" só aparece com a resposta do serviço.
 - **Avisos:** o toast do tema, 4 s. A linha "Cartão 2" do painel guarda o motivo depois que ele some.
 
-Medido no Chrome sem janela, 15 estados × 3 idiomas, em 2026-12-29. Nenhuma linha do painel quebra e nada sai dele. Px, origem no canto da tela.
+Medido no Chrome sem janela, 16 estados × 3 idiomas, em 2026-12-29. Nenhuma linha do painel quebra e nada sai dele. Px, origem no canto da tela.
 
 | Elemento | x | y | largura | altura | Observação |
 | :--- | ---: | ---: | ---: | ---: | :--- |

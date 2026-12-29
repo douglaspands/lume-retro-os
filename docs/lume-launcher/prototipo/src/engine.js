@@ -1269,11 +1269,11 @@
   function demoScreen(n) {
     const go = (key, sub) => { openSettings(); S.si = setKeys().indexOf(key); if (sub) S.sub = { k: key, i: sub.i }; renderSettings(); };
     /* second-card 1.1a (demo data only): sd2-grade = a game on both cards, SD2 focused; sd2-longo = with a long name;
-       sd2-menu = its sheet; sd2-pos | sd2-vazio | sd2-verifica | sd2-tirado | sd2-jogo | sd2-ilegivel = the notices over the
+       sd2-menu = its sheet; sd2-pos | sd2-vazio | sd2-verifica | sd2-tirado | sd2-jogo | sd2-ilegivel | sd2-port = the notices over the
        grid; sd2-cartao | sd2-remover | sd2-pode | sd2-formato | sd2-defeito | sd2-repetido = the Card panel */
     if (/^sd2-/.test(n || '')) {
       const k = n.slice(4), panel = { cartao: 'use', remover: 'use', pode: 'safe', formato: 'format', defeito: 'damaged', repetido: 'twin' }[k];
-      const note = { pos: ['s2_in', 5], vazio: ['s2_in0'], verifica: ['s2_checking'], tirado: ['s2_out'], jogo: ['s2_outGame'], ilegivel: ['s2_bad'] }[k];
+      const note = { pos: ['s2_in', 5], vazio: ['s2_in0'], verifica: ['s2_checking'], tirado: ['s2_out'], jogo: ['s2_outGame'], ilegivel: ['s2_bad'], port: ['s2_port'] }[k];
       if (panel) {
         SD2.st = panel; CARD.spare = ''; CARD.grow = ''; CARD2.size = panel === 'twin' ? '' : '31,9 GB';   // an unread card can still be installed on; one with the system's CID never
         go('card', { i: k === 'remover' || k === 'pode' ? cardActs().indexOf('eject') : 0 });
@@ -1282,7 +1282,7 @@
       }
       S.dock = dockItems().findIndex(x => x.kind === 'console'); renderDock();
       const list = gamesOf(dockItems()[S.dock].id), one = list[1];
-      if (!['tirado', 'jogo', 'ilegivel', 'verifica'].includes(k)) {
+      if (!['tirado', 'jogo', 'ilegivel', 'verifica', 'port'].includes(k)) {
         if (k === 'longo') one.title = 'Super Turbo Adventure: The Legend of the Crystal Kingdom Championship Edition';
         list.splice(2, 0, Object.assign({}, one, { id: one.id + ':sd2', sd: 'SD2', img: art(one), saves: [] })); one.sd = 'SD1';
       }

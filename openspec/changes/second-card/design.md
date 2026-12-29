@@ -53,7 +53,8 @@ formato é congelado primeiro (tarefa 2.1), porque os demais nós dependem dele.
 ### D5. Saves e states no cartão do jogo
 O launcher passa `savefile_directory` e `savestate_directory` pelo `--lume-set`, e `LUME_SAVES` ao `ppsspp-run` e ao
 `saturn-run`. O PPSSPP e o Saturn guardam as configurações junto dos saves, então elas também vão para o cartão 2. O `savesync` vigia as duas raízes. A cópia do save
-antes de uma partida entre consoles usa a raiz do jogo.
+antes de uma partida entre consoles usa a raiz do jogo. O LÖVE guarda os saves na pasta de dados do usuário: para um jogo do
+cartão 2, essa pasta (`XDG_DATA_HOME`) fica no cartão 2. Os ports estão na D19.
 
 ### D6. Repetidos e sufixo
 Repetido: mesmo sistema e mesmo nome de arquivo, sem diferença de maiúsculas, nos dois cartões. O sufixo é só de tela e
@@ -62,27 +63,34 @@ fica visível mesmo com o nome cortado. SD1 vem antes do SD2. As cópias numerad
 ### D7. Como a cópia numerada é feita
 - **Arquivo único:** "Jogo X (USA).ext" vira "Jogo X (USA) 2.ext", e save, states e fotos são renomeados junto.
 - **Número livre:** um número só serve se nenhum jogo, save ou state do sistema usa aquele nome. Sem isso, a cópia de um
-  jogo poderia cair sobre a continuação dele, que se chama "... 2".
+  jogo poderia cair sobre a continuação dele, que se chama "... 2". Como o RetroArch usa só a última pasta do caminho, o
+  nome de uma subpasta é conferido em todos os sistemas, em `saves/` e em `states/`, e nunca é o id de um sistema (1.2).
 - **Disco com vários arquivos (`cue`, `m3u`):** a cópia vai inteira para uma subpasta "Jogo X 2", sem renomear nada
   dentro. Como o RetroArch separa os saves pela pasta, ela já fica com os seus.
 - **Marca:** a entrada nova do `gamelist.xml` diz que é uma cópia, para a tela não confundir com uma continuação.
-- **Arcade, CPS, Neo Geo, PSP, Saturn e ports, no mesmo cartão:** o app recusa e explica, salvo se a 1.2 provar uma forma
-  segura (decisão do usuário, 2026-12-29). De um cartão para o outro sem repetição, o nome não muda e a cópia vale.
+- **No mesmo cartão, só onde a 1.2 provou que abre e separa o save** (tabela dela). Nos outros o app recusa e explica (decisão
+  do usuário, 2026-12-29, para os casos em que não dá). A lista de recusas ficou maior que os exemplos dele; é provisória, e
+  ele decide na 2ª entrega, depois da 1.4. De um cartão para o outro sem repetição, o nome não muda e a cópia vale.
 
 ### D8. O que acompanha um jogo
 Uma função única responde quais arquivos são de um jogo: a ROM e os arquivos que ela cita, a capa e a entrada do
 `gamelist.xml`, o save (com as extensões de cada core), os states e as fotos deles, e as opções e o mapeamento próprios
-do jogo (D19). O PSP entra pelo código do jogo.
+do jogo (D19). O PSP entra pelo código do jogo. A linha do core de cada state vai junto, com a chave nova na cópia numerada;
+o `.ldci` nunca vai. No arcade, se faltar no destino o zip pai ou o de BIOS, o app avisa.
+
+**Arquivos de saves comuns a vários jogos:** o `backup.bin` do Saturn não é o único. O Sega CD, o memory card 2 do PlayStation e
+as máquinas do MSX seguem a mesma regra dele: vão só se o destino não tem; senão, o app avisa antes.
 
 **Saturn no R36S:** o `backup.bin` é de todos os jogos. Se o destino não tem um, ele vai inteiro; se tem, o save não
 pode ser levado sem apagar o de outro jogo, e o app avisa **antes** de copiar. A 1.2 verifica se dá para extrair só os
-saves do jogo.
+saves do jogo: tecnicamente dá, mas o save não diz de qual jogo é, então o app não extrai sozinho.
 
 ### D9. Copiar e mover sem risco
 1. Confere o espaço livre e o limite de 4 GB por arquivo do FAT32.
 2. Copia para nomes temporários ocultos, que o índice ignora, e grava no cartão.
 3. Lê de volta do cartão, sem o cache do kernel, e compara com a origem.
-4. Troca os nomes temporários pelos definitivos; a ROM é a última, então a lista nunca mostra uma cópia incompleta.
+4. Troca os nomes temporários pelos definitivos; o save e os arquivos ao lado dele
+   entram juntos, e a ROM é a última, então a lista nunca mostra uma cópia incompleta.
 5. Só ao mover: apaga a origem, com a ROM primeiro.
 
 Um diário em `system/lume/` guarda o trabalho em andamento. Depois de um corte, o launcher apaga os temporários ou
@@ -186,8 +194,11 @@ A divisão é entre o que é **do jogo**, que viaja com o cartão, e o que é **
   dele é ignorado e preservado.
 - **O emulador é sempre o do console** (usuário, 2026-12-29): o cartão 2 guarda a escolha e as opções, nunca o programa.
   Cores e `runners.d` que estejam nele não são lidos. O `Options::resolve_layers` já ignora um emulador que o catálogo não
-  oferece na arquitetura e usa o seguinte da ordem, sem apagar a escolha; a 2.9 só prova isso com o cartão 2. Jogos que
-  são programas (ports e LÖVE) continuam abrindo, porque ali o arquivo é o próprio jogo.
+  oferece na arquitetura e usa o seguinte da ordem, sem apagar a escolha; a 2.9 só prova isso com o cartão 2. Um
+  jogo LÖVE abre do cartão 2, porque ali o arquivo é o próprio jogo.
+- **Ports do PortMaster, 1ª entrega: só abrem do cartão 1** (coordenadora, 2026-12-29, pelo achado da 1.2). Hoje os caminhos do
+  cartão 1 são fixos neles, e um port do cartão 2 poderia gravar na cópia do cartão 1. Ele aparece na lista e, ao abrir, a
+  tela diz para copiá-lo para o cartão 1. A recusa vem antes de qualquer gravação. O suporte é a tarefa 2.12.
 - **Recusado:** guardar isso no cartão 1 com o identificador do cartão 2, porque ao trocar de console tudo se perderia.
 
 ### D20. Qual aparelho é o cartão 2
