@@ -380,6 +380,23 @@ dessa leitura; o resto do core continua protegido. O GA36 usa outro hash e não 
   1,3%. Reabrir na próxima troca grande do código do vídeo, treinando com o core compilado na pasta do pacote.
 - **Jogo 2 no R36S, 0018 a 0021 contra 0017, A,B,B,A:** 17,09 / 17,28 ms sem e 17,17 / 17,34 ms com. Empate: esse jogo não
   ganhou nada.
+- **Onde o jogo 3 gasta a thread de emulação no R36S** (perfil do console com 0001 a 0020; o 0021 veio depois):
+
+  | Parte | Peso | Maior ponto isolado |
+  |---|---|---|
+  | Driver de vídeo (Mesa) | 31% | 1,6%; espalhado em 346 funções, as 30 maiores somam 18% |
+  | Desenho no core (Glide64 e a camada GL) | cerca de 20% | CRC das texturas 3,2%, antes do 0021 |
+  | Código do jogo, recompilado | 17% | não separado por função |
+  | Kernel | 11% | 1,1%; cerca de 6% é o envio de trabalho à GPU |
+  | Som | 5,6% | 1,4% |
+  | RetroArch e musl | 4% e 4% | 2% num trecho da musl, provavelmente cópia de memória |
+
+  - **Nenhuma mudança local passa de 3%.** O que falta (de 87 para 100%) só pode vir de dividir o trabalho entre núcleos.
+  - **Thread de GL no driver:** tiraria da thread de emulação uma parte dos 31% do driver e do envio à GPU. O ganho não
+    foi medido, e exige um patch só do Lume na pasta do panfrost: espera a decisão do usuário.
+  - **Som em outra thread:** o core avisa o jogo que o som ficou pronto 4000 contagens depois, uns 85 µs no tempo do N64,
+    e o trabalho leva cerca de 1 ms no R36S. A thread de emulação ficaria esperando quase todo esse tempo. Dar um prazo
+    maior mudaria o ritmo do jogo, e a prova de memória idêntica deixaria de valer.
 - **Vale procurar em outros emuladores:** no aarch64, uma instrução `brk` perto de um laço quente. Corrigir só o laço, sem
   desligar a proteção do core.
 
