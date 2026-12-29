@@ -3,6 +3,9 @@ of the job, and every map compared the buffer with the lists of all the jobs. A 
 many unsent jobs it is and its place in the last list: most draws find it at once, and a map of a buffer
 that is in no job looks nowhere. The place is only a hint, checked against the list before it is used.
 
+GA36, heavy N64 scene, same frames, alternated: 72.4% -> 76.0% of full speed, 22.3 -> 21.4 ms of the
+emulation thread per frame, same picture point by point (gpu-driver-tuning, patch 0007 there).
+
 Written by an AI (biblioklept) at the request of the owner of Lume, for Lume only: never send it
 upstream.
 
