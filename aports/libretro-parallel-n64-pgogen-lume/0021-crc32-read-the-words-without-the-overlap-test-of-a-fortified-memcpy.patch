@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Tue, 29 Dec 2026 07:01:35 -0300
+Subject: [PATCH] crc32: read the words without the overlap test of a fortified
+ memcpy
+
+The CRC-32 of the ARMv8 path reads its words with memcpy() into a local variable.
+With musl's fortified headers (Alpine's compiler defines _FORTIFY_SOURCE=2) every
+one of those also tests whether the two areas overlap: 8 of the 12 instructions
+of the loop.
+
+The test protects nothing here: the size is the constant 8 and the destination is
+a variable of the function itself, which the data read can never overlap. So the
+read goes through the compiler's own memcpy. Only this read changes; the rest of
+the core keeps the fortified functions.
+
+Glide64 names a texture by this CRC where the CPU has the instructions, so it is
+work of every picture: 3.2% of the emulation thread in the profile of a heavy
+game on a Cortex-A35. There the thread takes 1.3% less time in that game (three
+runs of each), and 0.8% less in a light one (two runs of each).
+
+Origin: written for Lume.
+How to check after an upgrade: the old and the new function give the same number
+for every length up to 8999 bytes at 9 alignments; the pictures, sound and memory
+of the games are the same.
+---
+ libretro-common/encodings/encoding_crc32.c | 28 ++++++++++++++--------
+ 1 file changed, 18 insertions(+), 10 deletions(-)
+
+diff --git a/libretro-common/encodings/encoding_crc32.c b/libretro-common/encodings/encoding_crc32.c
+index fb308ee..7951f2d 100644
+--- a/libretro-common/encodings/encoding_crc32.c
++++ b/libretro-common/encodings/encoding_crc32.c
+@@ -809,6 +809,20 @@ static INLINE uint32_t crc32_arm_lane_on(uint32_t c)
+         ^ crc32_arm_on[6][(c >> 24) & 15] ^ crc32_arm_on[7][ c >> 28      ];
+ }
+ 
++/* 8 bytes into a variable of the caller's, which @p never overlaps. Where the C
++ * library's memcpy() is fortified (musl), it tests that for every word, with
++ * twice the instructions of the CRC itself; the compiler's own does not. */
++static INLINE uint64_t crc32_arm_load(const uint8_t *p)
++{
++   uint64_t v;
++#if defined(__GNUC__)
++   __builtin_memcpy(&v, p, sizeof(v));
++#else
++   memcpy(&v, p, sizeof(v));
++#endif
++   return v;
++}
++
+ CRC32_TARGET_ARM
+ static uint32_t crc32_arm(uint32_t crc, const uint8_t *data, size_t len)
+ {
+@@ -824,13 +838,9 @@ static uint32_t crc32_arm(uint32_t crc, const uint8_t *data, size_t len)
+       size_t   i;
+       for (i = 0; i < CRC32_ARM_LANE; i += 8)
+       {
+-         uint64_t v0, v1, v2;
+-         memcpy(&v0, data + i, sizeof(v0));
+-         memcpy(&v1, data + CRC32_ARM_LANE + i, sizeof(v1));
+-         memcpy(&v2, data + 2 * CRC32_ARM_LANE + i, sizeof(v2));
+-         crc = __crc32d(crc, v0);
+-         c1  = __crc32d(c1, v1);
+-         c2  = __crc32d(c2, v2);
++         crc = __crc32d(crc, crc32_arm_load(data + i));
++         c1  = __crc32d(c1, crc32_arm_load(data + CRC32_ARM_LANE + i));
++         c2  = __crc32d(c2, crc32_arm_load(data + 2 * CRC32_ARM_LANE + i));
+       }
+       crc   = crc32_arm_lane_on(crc32_arm_lane_on(crc) ^ c1) ^ c2;
+       data += 3 * CRC32_ARM_LANE;
+@@ -838,9 +848,7 @@ static uint32_t crc32_arm(uint32_t crc, const uint8_t *data, size_t len)
+    }
+    while (len >= 8)
+    {
+-      uint64_t v;
+-      memcpy(&v, data, sizeof(v));
+-      crc = __crc32d(crc, v);
++      crc = __crc32d(crc, crc32_arm_load(data));
+       data += 8;
+       len  -= 8;
+    }

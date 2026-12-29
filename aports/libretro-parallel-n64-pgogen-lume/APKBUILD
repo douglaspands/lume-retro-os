@@ -55,6 +55,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/parallel-n64/archi
 	0018-glide64-a-picture-drawn-row-by-row-goes-in-one-batch.patch
 	0019-glide64-texture-loads-in-one-pass.patch
 	0020-glide64-the-colour-of-a-vertex-only-where-it-is-read.patch
+	0021-crc32-read-the-words-without-the-overlap-test-of-a-fortified-memcpy.patch
 	"
 builddir="$srcdir/parallel-n64-$_commit"
 options="!check" # no tests for the libretro target
@@ -163,4 +164,5 @@ c5dca548e233821e3f505605958cb088c3b4252d9ecc33fdd4d24439ca1574523c9bdfc990141ad9
 66a2d936aeaaa4427b1e7bfc893fe05709a441a6aec4d825092faf7337bf677c05a3a728e15a8bc44f65ebf732c24209c573d0e0d7d3b8f7105fdd0fe1dffbde  0018-glide64-a-picture-drawn-row-by-row-goes-in-one-batch.patch
 ea5aca0b926dcf2bec1424a37a2774dc5b481b85491ac9411a1a61884dd57831bf471fb41cb496ea0b17268c9ab7409cf61538be1626c24d93641ca6a20fcb60  0019-glide64-texture-loads-in-one-pass.patch
 57453515cc8c7cc23656d16be9c5153b51c0a652985c5ea93a65af1c72b007493c9d6cfdbda2e8765da6ae29f3610a6ce6155a0b4a2c655f3d068f5b00c1bb1f  0020-glide64-the-colour-of-a-vertex-only-where-it-is-read.patch
+f8b4eb4eaf2284ebddc0da012d939f273eec3da2e70ae7919e520c72d8cb439bfed55846326f0dde1afcc14a98dd10931ed6ec1d1f050f05f0b33f5d8ab4d928  0021-crc32-read-the-words-without-the-overlap-test-of-a-fortified-memcpy.patch
 "

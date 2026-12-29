@@ -343,6 +343,28 @@ No R36S o jogo 1 gasta 2% a mais de CPU, sem perder velocidade: a cor vai em tod
 - **O que sobra no jogo 3 do R36S:** o core e o driver de vídeo pesam 32% e 31% da mesma thread, o código recompilado
   17% e o kernel 11%.
 
+### Patch 0021: o CRC das texturas sem um teste inútil (tarefa 2.9)
+
+O compilador do Alpine liga `_FORTIFY_SOURCE=2`. Com os cabeçalhos do musl, cada `memcpy` ganha um teste de sobreposição
+das duas áreas. No CRC-32 que identifica as texturas no R36S, isso era 8 das 12 instruções do laço, para ler 8 bytes numa
+variável local. Ali o teste não protege nada: o tamanho é fixo e o destino é da própria função. O patch tira o teste só
+dessa leitura; o resto do core continua protegido. O GA36 usa outro hash e não muda.
+
+2026-12-29, R36S, contra o core com 0018 a 0020, thread de emulação em ms por quadro:
+
+| Jogo | Sem o 0021 | Com o 0021 | Velocidade sem | Velocidade com |
+|---|---|---|---|---|
+| 1 | 12,35 / 12,23 | 12,21 / 12,17 | 96,8 / 96,9% | 97,1 / 97,1% |
+| 3 | 18,24 / 18,53 / 18,35 | 18,18 / 18,12 / 18,11 | 86,1 / 85,2 / 86,1% | 86,5 / 87,0 / 87,3% |
+
+- **Ganho:** 1,3% menos tempo no jogo 3 e 0,8% no jogo 1.
+- **Ressalva:** no jogo 3 a ordem não foi A,B,B,A. A conexão com o console caiu depois das duas primeiras rodadas, e as
+  outras quatro foram B,A,B,A.
+- **Prova:** CRC igual ao antigo em 81 mil casos de tamanho e alinhamento; imagem, som e memória idênticos em quatro jogos
+  (1, 3, 4 e 10) no PC, na arquitetura do R36S.
+- **Vale procurar em outros emuladores:** no aarch64, uma instrução `brk` perto de um laço quente. Corrigir só o laço, sem
+  desligar a proteção do core.
+
 ## PSP: `ppsspp-standalone`, patches 0004 a 0008 (tarefa 2.1)
 
 2026-12-28. Mesmo save state, clock fixo (R36S 1200/400 MHz, GA36 1200/408 MHz). A é o PPSSPP da imagem anterior; B tem os cinco patches. A porcentagem é da velocidade do PSP real.
