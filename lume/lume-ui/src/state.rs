@@ -19,14 +19,18 @@ pub struct State {
     pub game_system: String,
     pub game_path: String,
     pub game_card: Card,
+    /// for a game of card 2: the game of card 1 nearest to it in the list (system, path), where the
+    /// cursor waits until card 2 is read, and stays if it does not come back
+    pub near: Option<(String, String)>,
     pub filter: String,
     pub settings: usize,
 }
 
 impl State {
     pub fn to_text(&self) -> String {
+        let near = self.near.as_ref().filter(|_| self.game_card != Card::One).map(|(s, p)| format!("near_system={s}\nnear_path={p}\n")).unwrap_or_default();
         format!(
-            "screen={}\ndock={}\nlist={}\ngame_system={}\ngame_path={}\n{}filter={}\nsettings={}\n",
+            "screen={}\ndock={}\nlist={}\ngame_system={}\ngame_path={}\n{}{near}filter={}\nsettings={}\n",
             self.screen, self.dock, self.list, self.game_system, self.game_path, self.game_card.line("game_card"), self.filter, self.settings
         )
     }
@@ -46,6 +50,8 @@ impl State {
                     Some(c) => s.game_card = c,
                     None => card_known = false,
                 },
+                "near_system" => s.near.get_or_insert_default().0 = v.into(),
+                "near_path" => s.near.get_or_insert_default().1 = v.into(),
                 "filter" => s.filter = v.into(),
                 "settings" => s.settings = v.parse().unwrap_or(0),
                 _ => {}
@@ -64,7 +70,8 @@ impl State {
     }
 
     pub fn save(&self, runtime: &Path) -> std::io::Result<()> {
-        if [&self.game_path, &self.filter].iter().any(|v| v.contains('\n')) {
+        let near = self.near.as_ref().map(|n| &n.1);
+        if [&self.game_path, &self.filter].into_iter().chain(near).any(|v| v.contains('\n')) {
             return Ok(());
         }
         lume_core::rundir::write_ui_state(runtime, &self.to_text())
@@ -84,6 +91,7 @@ mod tests {
             game_system: "nes".into(),
             game_path: "sub/A = B.nes".into(),
             game_card: Card::One,
+            near: None,
             filter: "super bros".into(),
             settings: 3,
         };
@@ -99,6 +107,11 @@ mod tests {
         let two = State { game_card: Card::Two, ..one.clone() };
         assert_eq!(two.to_text(), old.replace("filter=", "game_card=2\nfilter="));
         assert_eq!(State::parse(&two.to_text()), two);
+        // with where the cursor waits for card 2; a game of card 1 waits for nothing
+        let near = State { near: Some(("nes".into(), "Game = X.nes".into())), ..two.clone() };
+        assert_eq!(near.to_text(), old.replace("filter=", "game_card=2\nnear_system=nes\nnear_path=Game = X.nes\nfilter="));
+        assert_eq!(State::parse(&near.to_text()), near);
+        assert_eq!(State { game_card: Card::One, ..near }.to_text(), old);
         // an unknown card: the list is kept, the game is not taken from card 1
         for bad in ["", "3", "02", "SD2"] {
             let s = State::parse(&format!("game_card={bad}\n{old}"));

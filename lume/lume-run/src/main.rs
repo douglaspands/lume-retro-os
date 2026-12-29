@@ -366,6 +366,16 @@ fn game_title(l: &Launch) -> String {
     Path::new(&l.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| l.system.clone())
 }
 
+/// The card of the game when both cards have it (second-card D6), as the launcher left it for the
+/// loading screens. A start without a game leaves nothing there: what is of another game or card
+/// does not count.
+fn repeated_on(l: &Launch) -> Option<lume_core::gameid::Card> {
+    if l.path.is_empty() {
+        return None;
+    }
+    lume_core::loading::GameInfo::card_of_repeated(&lume_core::paths::runtime()).filter(|c| *c == l.card)
+}
+
 fn polite_quit(l: &Launch, pid: libc::pid_t, port: u16) {
     match l.quit {
         Quit::RetroarchCmd => {
@@ -606,7 +616,7 @@ impl Run {
         let lang = lume_core::gametext::language(&lume_core::paths::card());
         let app = lume_core::gametext::app_name(&l.runner);
         let mut ov = Overlay {
-            menu: menu::Menu::new(&lang, &app, &game_title(l), l.action("reset").is_some()),
+            menu: menu::Menu::new(&lang, &app, &game_title(l), l.action("reset").is_some()).with_card(repeated_on(l)),
             paused: None,
             hint: None,
             hud: None,

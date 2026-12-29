@@ -133,6 +133,8 @@ pub struct Menu {
     /// the time at the right of the title ("21:40", launcher-adjustments 15.6): None when the
     /// clock is off or the time was never set
     clock: Option<String>,
+    /// "(SD1)" or "(SD2)" after the title of a game that both cards have (second-card D6)
+    mark: Option<String>,
 }
 
 impl Menu {
@@ -156,7 +158,14 @@ impl Menu {
             app: app.into(),
             title: title.into(),
             clock: None,
+            mark: None,
         }
+    }
+
+    /// The card of a game that both cards have (None: no other copy).
+    pub fn with_card(mut self, card: Option<lume_core::gameid::Card>) -> Menu {
+        self.mark = card.map(|c| format!("({})", c.sd()));
+        self
     }
 
     /// The time for the header, set when the menu opens (None: no time).
@@ -618,6 +627,14 @@ impl Menu {
                     Some(t) if !self.reserve && !self.unresponsive => format!("{title}\t{}", t.replace(['|', '\t'], " ")),
                     _ => title,
                 };
+                // the card after the line of a sheet, which a list has not: `name\ttime\t\t(SD2)`
+                let title = match &self.mark {
+                    None => title,
+                    Some(_) if self.unresponsive => title,
+                    Some(m) if self.reserve => format!("{title} {m}"),
+                    Some(m) if self.clock.is_some() => format!("{title}\t\t{m}"),
+                    Some(m) => format!("{title}\t\t\t{m}"),
+                };
                 let mut parts = vec![title];
                 parts.extend(self.items().into_iter().map(|i| self.label(i)));
                 parts.push(focus.to_string());
@@ -842,6 +859,25 @@ mod tests {
         m.nav(Nav::A);
         assert_eq!(m.draw_text(), "Reiniciar o jogo?|Sim|Não|1");
         assert!(Menu::new("en", "R", "A|B", false).title.contains('|'));
+    }
+
+    #[test]
+    fn the_card_after_the_title_of_a_game_on_both_cards() {
+        use lume_core::gameid::Card;
+        let head = |m: &Menu| m.draw_text().split('|').next().unwrap().to_string();
+        let mut m = Menu::new("en", "RetroArch", "Game X", false).with_card(Some(Card::Two));
+        m.tap();
+        assert_eq!(head(&m), "Game X\t\t\t(SD2)");
+        m.set_clock(Some("21:40".into()));
+        assert_eq!(head(&m), "Game X\t21:40\t\t(SD2)");
+        m.set_reserve(true);
+        assert_eq!(head(&m), "Game X (SD2)");
+        m.set_reserve(false);
+        m.unresponsive = true;
+        assert!(!head(&m).contains("SD2"));
+        let mut one = Menu::new("en", "RetroArch", "Game X", false).with_card(None);
+        one.tap();
+        assert_eq!(head(&one), "Game X");
     }
 
     #[test]

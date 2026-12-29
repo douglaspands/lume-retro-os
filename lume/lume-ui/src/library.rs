@@ -321,6 +321,29 @@ impl Library {
         self.systems[r.sys].row(r.i).repeated
     }
 
+    /// "SD1" or "SD2" for a game that is on both cards; None for every other. Known since the lists
+    /// were merged: nothing is compared here.
+    pub fn mark(&self, r: GameRef) -> Option<&'static str> {
+        let row = self.systems[r.sys].row(r.i);
+        row.repeated.then(|| row.card.sd())
+    }
+
+    /// The name with its card, "Name (SD2)", for a text that goes on more lines. Where the name is
+    /// cut the two are drawn apart ([`crate::marked`]). Never for another console: it is only of
+    /// this one's screens.
+    pub fn shown_name(&self, r: GameRef) -> String {
+        match self.mark(r) {
+            Some(m) => format!("{} ({m})", self.name(r)),
+            None => self.name(r).to_string(),
+        }
+    }
+
+    /// The copy of a repeated game that comes first on the screen: the one of card 1 for a game of
+    /// card 2, the game itself otherwise.
+    pub fn first_copy(&self, r: GameRef) -> GameRef {
+        self.systems[r.sys].row(r.i).pair.map_or(r, |i| GameRef { sys: r.sys, i: i as usize })
+    }
+
     pub fn id(&self, r: GameRef) -> Option<GameId> {
         GameId::new(self.card(r), &self.systems[r.sys].id, self.path(r)).ok()
     }
@@ -365,8 +388,7 @@ impl Library {
             .filter(|r| self.is_favorite(*r))
             .collect();
         out.sort_by_cached_key(|r| {
-            let pair = self.systems[r.sys].row(r.i).pair.map(|i| GameRef { sys: r.sys, i: i as usize });
-            let first = pair.filter(|p| self.is_favorite(*p)).unwrap_or(*r);
+            let first = Some(self.first_copy(*r)).filter(|p| self.is_favorite(*p)).unwrap_or(*r);
             (lume_core::text::fold(self.name(first)), first.sys, first.i, r.i)
         });
         out

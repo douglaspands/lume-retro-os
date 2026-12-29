@@ -47,6 +47,6 @@ impl<S: SystemAdapter> App<S> {
         let title = self.tr("clock_wrong_t");
         let text = [Seg { text: self.tr("clock_wrong_x").replace("{s}", &s.system), bold: false, nowrap: false }];
         let lines = [self.tr("clock_wrong_set"), self.tr("clock_wrong_no")];
-        self.draw_link_body(c, w, h, &title, &text, true, Middle::Nothing, &lines, s.focus);
+        self.draw_link_body(c, w, h, &title, &text, true, Middle::Nothing, &lines, &[], s.focus);
     }
 }

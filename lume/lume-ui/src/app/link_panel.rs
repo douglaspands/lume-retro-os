@@ -35,6 +35,7 @@ use super::{App, Cover, Overlay, SheetRow, SheetValue, TOAST};
 use crate::canvas::{Align, Canvas, Color, Rect};
 use crate::input::Action;
 use crate::library::{GameKey, GameRef};
+use crate::marked::{self, Look, Weight};
 use crate::system::SystemAdapter;
 use std::time::{Duration, Instant};
 use lume_core::gameid::Card;
@@ -438,6 +439,16 @@ impl<S: SystemAdapter> App<S> {
             }
             s.picks = picks;
         }
+        // the copy of a game came or went: its card in the texts of this console's own game
+        let shown = |k: &Option<GameKey>| k.as_ref().and_then(|k| self.lib.find_key(k)).map(|g| self.lib.shown_name(g));
+        let sheet = self.link_sheet.as_ref().and_then(|s| shown(&s.game));
+        let flow = self.link_flow.as_ref().filter(|f| f.mine).and_then(|f| shown(&f.game));
+        if let (Some(s), Some(t)) = (self.link_sheet.as_mut(), sheet) {
+            s.title = t;
+        }
+        if let (Some(f), Some(t)) = (self.link_flow.as_mut(), flow) {
+            f.title = t;
+        }
     }
 
     fn sheet(&mut self, step: LinkStep, other: String, title: String, game: Option<GameKey>) {
@@ -490,7 +501,8 @@ impl<S: SystemAdapter> App<S> {
 
     /// A on "Play with another console": the invitation, or the sheet that says why not.
     pub(super) fn link_invite(&mut self, g: GameRef) {
-        let title = self.lib.name(g).to_string();
+        // on this console's screens only: the offer has the name alone
+        let title = self.lib.shown_name(g);
         let game = Some(self.lib.key(g));
         let nobody = |s: &LinkState| s.phase == Phase::Search || (s.phase == Phase::Session && s.others().next().is_none());
         let Some(st) = self.link.clone().filter(|s| !nobody(s)) else { return self.link_search_start(g) };
@@ -521,7 +533,7 @@ impl<S: SystemAdapter> App<S> {
     /// The search on the cable: the flag for usb-gadget, which turns the host role on (R36S) or
     /// starts the member's search again (GA36); the sheet waits for the other console.
     fn link_search_start(&mut self, g: GameRef) {
-        let (key, title) = (self.lib.key(g), self.lib.name(g).to_string());
+        let (key, title) = (self.lib.key(g), self.lib.shown_name(g));
         if let Err(e) = lume_core::signals::ask_search(&self.runtime, std::process::id() as i32) {
             lume_core::log::line("lume-ui", &format!("link: search: the flag for usb-gadget was not written: {e}"));
             return self.sheet(LinkStep::NotFound, String::new(), title, Some(key));
@@ -754,7 +766,7 @@ impl<S: SystemAdapter> App<S> {
             (false, _) => None,
         };
         // the invited console names its own game: the other has none that links with it
-        let title = if f.mine { f.title } else { f.game.as_ref().and_then(|k| self.lib.find_key(k)).map(|g| self.lib.name(g).to_string()).unwrap_or(f.title) };
+        let title = if f.mine { f.title } else { f.game.as_ref().and_then(|k| self.lib.find_key(k)).map(|g| self.lib.shown_name(g)).unwrap_or(f.title) };
         match step {
             Some(step) => self.sheet(step, f.other, title, f.game.filter(|_| f.mine)),
             None => self.link_sheet = None,
@@ -875,7 +887,8 @@ impl<S: SystemAdapter> App<S> {
                 }
             }
         }
-        out.sort_by_cached_key(|g| std::cmp::Reverse(lume_core::text::shared_words(self.lib.name(*g), &offer.title)));
+        // (a copy on card 2 goes by its card 1 copy, whatever its name: right after it)
+        out.sort_by_cached_key(|g| std::cmp::Reverse(lume_core::text::shared_words(self.lib.name(self.lib.first_copy(*g)), &offer.title)));
         out
     }
 
@@ -1154,12 +1167,12 @@ impl<S: SystemAdapter> App<S> {
         let (title, sub) = (self.tr("link_copies"), self.tr("link_copies_x"));
         self.draw_sheet(c, w, h, Cover::Game(game), &title, &sub, &rows, focus);
         if let (Some(choice), Some(k)) = (ask, copies.get(focus)) {
-            let name = self.lib.name(game).to_string();
+            let name = self.lib.shown_name(game);
             let date = format!("{} {}", k.date(), k.time());
             let lines = [self.tr("link_rst_yes"), self.tr("no")];
             let title = self.tr("link_rst_t");
             let text = self.tr("link_rst_x");
-            self.draw_link_body(c, w, h, &title, &segments(&text, "", &name, &date, true), false, Middle::Nothing, &lines, choice);
+            self.draw_link_body(c, w, h, &title, &segments(&text, "", &name, &date, true), false, Middle::Nothing, &lines, &[], choice);
         }
     }
 
@@ -1177,7 +1190,9 @@ impl<S: SystemAdapter> App<S> {
         let lines: Vec<String> = self.link_lines(&s).into_iter().map(|l| l.0).collect();
         let wait = matches!(s.step, LinkStep::Waiting | LinkStep::Copying) || s.step.searching();
         let middle = if wait { Middle::Dots } else { Middle::Nothing };
-        self.draw_link_body(c, w, h, &title, &text, s.step.warn(), middle, &lines, s.focus);
+        // the list of games: the card of each one that both cards have
+        let marks: Vec<Option<&'static str>> = if s.step == LinkStep::Pick { s.picks.iter().map(|g| self.lib.mark(*g)).collect() } else { Vec::new() };
+        self.draw_link_body(c, w, h, &title, &text, s.step.warn(), middle, &lines, &marks, s.focus);
     }
 
     /// The link sheet as the approved prototype draws it at 640x480 (1 em = 16 px; the CSS of
@@ -1193,8 +1208,11 @@ impl<S: SystemAdapter> App<S> {
     /// With a list of files (`.sbody.bios`, msx-core 2.3): 0.3 of the text's size under the text,
     /// the names in that size, bold in the text color, 1 of it from the left, after an accent
     /// bullet at 0.2; 0.6 of it lower the rows, 2.6375 em tall as measured on the prototype.
+    ///
+    /// `marks`: the card of the game of a row ("SD1", "SD2"), after its name and never cut
+    /// (second-card D6); empty where no row is a game.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_link_body(&mut self, c: &mut dyn Canvas, w: i32, h: i32, title: &str, text: &[Seg], warn: bool, middle: Middle, lines: &[String], focus: usize) {
+    pub(super) fn draw_link_body(&mut self, c: &mut dyn Canvas, w: i32, h: i32, title: &str, text: &[Seg], warn: bool, middle: Middle, lines: &[String], marks: &[Option<&'static str>], focus: usize) {
         let th = self.theme.clone();
         let em = w as f32 / 40.0;
         let ef = |v: f32| v * em;
@@ -1268,7 +1286,15 @@ impl<S: SystemAdapter> App<S> {
                 c.fill(rr, rr.h / 2, th.color("sel_bg"));
             }
             let col = if sel { th.color("sel_fg") } else { fg };
-            c.text(label, rr.x + ef(1.0).round() as i32, rr.y + label_y.round() as i32, ef(1.25), col, Align::Left, rr.w - 2 * ef(1.0).round() as i32);
+            let (lx, ly, room) = (rr.x + ef(1.0).round() as i32, rr.y + label_y.round() as i32, rr.w - 2 * ef(1.0).round() as i32);
+            match marks.get(j).copied().flatten() {
+                None => c.text(label, lx, ly, ef(1.25), col, Align::Left, room),
+                Some(m) => {
+                    let gap = c.text_width(" ", ef(1.25)) as f32;
+                    let look = Look { weight: Weight::Regular, px: ef(1.25), name: col, mark: if sel { col } else { accent }, gap };
+                    marked::draw(c, &look, label, m, lx, ly, Align::Left, room)
+                }
+            };
         }
     }
 }

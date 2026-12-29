@@ -197,9 +197,9 @@ fn a_game_is_opened_with_its_card() {
     assert!(two.contains(&format!("arg={}\n", c.dir.join("storage2/roms/snes/GAME B.sfc").display())), "{two}");
     assert!(two.contains(&format!("states={}\n", c.dir.join("storage2/states/snes/GAME B").display())), "{two}");
 
-    // back from it: the lists of card 1 first, then the game once card 2 is read
+    // back from it: the lists of card 1 first, on its copy there, then the game once card 2 is read
     let mut a = c.app();
-    assert_eq!((a.screen, focused(&a).as_str()), (Screen::Grid, "1:Game A.sfc"));
+    assert_eq!((a.screen, focused(&a).as_str()), (Screen::Grid, "1:Game B.sfc"));
     a.handle(Ev::Card2(c.lists()));
     assert_eq!(focused(&a), "2:GAME B.sfc");
     // the user moved before it came: left alone

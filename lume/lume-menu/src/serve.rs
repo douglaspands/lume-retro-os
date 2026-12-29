@@ -209,7 +209,7 @@ impl Picture {
     /// and change its line under it.
     fn base_key(&self) -> String {
         match self {
-            Picture::Menu(st) => format!("{}\t{}|{}", st.title, st.sub.as_deref().unwrap_or(""), st.items.join("|")),
+            Picture::Menu(st) => format!("{}\t{}\t{}|{}", st.title, st.mark.as_deref().unwrap_or(""), st.sub.as_deref().unwrap_or(""), st.items.join("|")),
             Picture::Keys(k) => k.base_key(),
         }
     }
