@@ -723,6 +723,8 @@ fn the_pictures_to_look_at() {
         grid(&mut a);
         a.handle(Ev::Sleep(lume_core::sleep::Notice::Wait(7)));
         common::Eye::new(&dir).shot(&mut a, &format!("{lang}-notice-sleep-waits"));
+        a.handle(Ev::Sleep(lume_core::sleep::Notice::Stay(8)));
+        common::Eye::new(&dir).shot(&mut a, &format!("{lang}-notice-sleep-cancelled"));
         let failed = format!("{READY}\ncard2 fail game");
         for (keys, name) in PANELS.iter().map(|p| (p.0, p.0.replace("slot2 ", "").replace(' ', "-"))).chain([(ready.as_str(), "repair".to_string()), (refused.as_str(), "repair-refused".to_string()), (failed.as_str(), "install-refused".to_string())]) {
             let mut a = c.panel(lang, keys);

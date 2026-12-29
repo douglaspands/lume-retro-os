@@ -404,7 +404,9 @@ mod tests {
             assert!(((x1 - x0) as f32 - sw).abs() < 6.0, "{name}: {x0}..{x1}, {sw} wide");
             assert!(x1 as f32 <= area.right() + 1.0 && x0 > 320, "{name}: {x0}..{x1}");
         }
-        assert!(accent(long, Some(Card::Two)).1 as f32 > area.right() - 6.0, "at the end of the line");
+        // the name is cut by whole letters: up to one of them is left over
+        let end = accent(long, Some(Card::Two)).1 as f32;
+        assert!(end > area.right() - l.title_px(), "at the end of the line: {end} of {}", area.right());
     }
 
     #[test]
