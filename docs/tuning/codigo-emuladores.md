@@ -336,7 +336,16 @@ No R36S o jogo 1 gasta 2% a mais de CPU, sem perder velocidade: a cor vai em tod
 - **Prova:** contra o core com o 0018, imagem, som e memória idênticos nos dez jogos, nas duas arquiteturas, no PC. No
   R36S, 7 fotos do jogo 4 no mesmo quadro, todas idênticas. A carga nova e a antiga deram os mesmos bytes em 400 mil
   casos aleatórios em cada arquitetura.
-- **Falta medir no GA36.**
+- **GA36, 0019 a 0021 contra o 0018 instalado (r14):** empate, sem piora. 2026-12-29, A,B,B,A, quadros 1500 a 2100,
+  1344 MHz, com o driver que põe o GL noutra thread:
+
+  | Jogo | Thread de emulação, sem | Com | Velocidade sem | Velocidade com |
+  |---|---|---|---|---|
+  | 3 | 14,96 / 14,81 ms | 14,95 / 14,94 ms | 99,0 / 99,6% | 100,4 / 100,4% |
+  | 1 | 10,49 / 10,45 ms | 10,43 / 10,40 ms | 100,8 / 100,7% | 100,5 / 100,7% |
+
+  A CPU do processo inteiro também não muda (20,7 ms no jogo 3 e 12,3 a 12,4 ms no jogo 1). Os três patches entram no
+  GA36 só para manter um código único nos dois consoles (decisão da coordenadora), não por ganho.
 - **Ideias medidas e descartadas:** guardar o hash da textura por região da TMEM evitaria só mais 0,4 a 33% dos bytes em
   seis jogos, porque a textura quase sempre é nova; um hash com duas correntes ganha no máximo 13% de um trecho que
   pesa 2%.
