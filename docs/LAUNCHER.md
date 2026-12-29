@@ -1463,8 +1463,8 @@ Uma linha com outro verbo (ou com argumento) é recusada e registrada. O `check-
 serviço: o launcher grava o marcador `ROMS/system/card/check-next-boot` direto no cartão, antes do reinício, e o
 initramfs o lê (abaixo).
 
-Os pedidos `eject-card2`, `mount-card2` e `format-card2`, os estados do cartão 2 e os motivos de recusa estão congelados em
-[`SERVICOS.md`](SERVICOS.md), 9.1, e passam a ser atendidos na tarefa 2.2 da `second-card`; hoje o serviço os recusa.
+Os pedidos `eject-card2` e `mount-card2`, os estados do cartão 2 e os motivos de recusa estão em
+[`SERVICOS.md`](SERVICOS.md), 9.1. O `format-card2` ainda é recusado (`fail other`) até a tarefa 2.10 da `second-card`.
 
 As chaves `trim` e `card2` do `state` têm uma linha, em um destes formatos:
 
@@ -1544,11 +1544,12 @@ Um corte de energia no meio deixa o pedido no cartão, e o boot seguinte verific
 **"Instalar no cartão 2" (change `launcher-adjustments`, 20.2; decisão do usuário de 2026-12-21:
 "quero que formate o cartão e construa o cartão com o lumeos e expanda a partição de rom até o
 fim"):** a última linha do painel, só com um cartão SD no slot 2 (`mmcblk1` nos dois consoles,
-P-119) sem nenhuma partição montada, com o tamanho dele. Confirmado ("Formatar e instalar" em cima,
+P-119) sem nenhuma partição montada fora de `/storage2`, com o tamanho dele. Confirmado ("Formatar e instalar" em cima,
 Cancelar embaixo com o foco; a pergunta avisa que tudo no cartão 2 será apagado), o launcher tira o
 resultado anterior do painel e manda a linha `build-card2` à FIFO do serviço, sem reiniciar. O serviço
-põe `card2 running` no `state` na hora (o resultado antigo some) e roda o `/usr/libexec/lume/card2` como root,
-desligado do laço que lê a FIFO, um de cada vez
+põe `card2 running` no `state` na hora (o resultado antigo some) e roda o `slot2` como root, desligado do laço que lê
+a FIFO: ele confere as recusas, pega as três travas de uso, desmonta o cartão 2, roda o `/usr/libexec/lume/card2` e no fim
+monta a `ROMS` nova como cartão 2 (`second-card`, D14). Um de cada vez
 (`/run/lume/card2.pid`). A tela de tarefa demorada (tarefa `card2`, 4 etapas) cobre o launcher até o
 fim; nesse tempo o `lume-sleep` recusa a suspensão ("card 2 being written"). Quando a tela sai, o
 painel lê a chave `card2` do `state`: "✓ 29,7 GB para os jogos" (a `ROMS` nova) ou o motivo em vermelho, e a
@@ -1579,11 +1580,13 @@ um cartão do Lume para o initramfs.
 
 Recusa, sem gravar nada: sem cartão no slot 2 (`nocard`), um dispositivo que não é SD (`notsd`, um
 eMMC também seria um `mmcblk`), o próprio cartão do sistema (`system`: o disco da `/boot` ou da
-`/storage`), um cartão com partição montada (`mounted`), menor que a área de boot e a `BOOT` do
+`/storage`), um cartão com o mesmo CID do sistema (`samecid`) ou com o CID ilegível (`read`), com partição montada fora
+de `/storage2` (`mounted`), em uso (`game`, `copy`, `pc` ou `busy`), trocado entre o pedido e a primeira gravação (`gone`), menor que a área de boot e a `BOOT` do
 sistema mais 64 MiB de `ROMS` (`small`), e uma `/boot` que não é a partição 1 do cartão do sistema,
 está montada para escrita (um `push` em andamento) ou cujo cartão não tem tabela válida (`source`).
 Uma falha ao gravar (`write`) ou na conferência (`verify`) só mexe no cartão 2. O cartão do sistema
-só é lido: toda escrita vai para o `mmcblk1`. Eventos `card OK|FAIL card2: ...` (`docs/LOGS.md`).
+só é lido: toda escrita vai para o cartão do slot 2, que o `s2_identify` (`slot2.sh`) confere pelo que está montado e
+pelo CID, nunca só pelo nome. Eventos `card OK|FAIL card2: ...` (`docs/LOGS.md`).
 Testes: `tests/card/test_card2.sh` (cartões em arquivo, sem loop) e os do `lume-ui`
 (`card2_*` em `lume/lume-ui/tests/ui.rs`).
 

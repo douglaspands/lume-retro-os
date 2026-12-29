@@ -4,7 +4,7 @@
 # /run/lume/card/state (docs/SERVICOS.md): no loop, no CPU while idle. After the frontend
 # (build-speed D20): nothing here is needed to reach the launcher.
 
-description="Card maintenance requests (TRIM, expansion plan, card 2)"
+description="Card maintenance requests (TRIM, expansion plan) and card 2"
 command=/usr/libexec/lume/card
 command_background=yes
 pidfile=/run/lume-card.pid
@@ -15,6 +15,9 @@ depend() {
 }
 
 stop_post() {
+	# the console ends: card 2 is unmounted here, before card 1 (second-card D11). The service alone
+	# (a restart) leaves card 2 as it is, for a game that is open: the next start takes it over
+	if yesno "${RC_GOINGDOWN:-no}"; then /usr/libexec/lume/slot2 stop; fi
 	# no state and no FIFO: a request written now finds no service instead of a stale answer
 	rm -f /run/lume/card/state /run/lume/card/cmd
 	rm -rf /run/lume/card-work

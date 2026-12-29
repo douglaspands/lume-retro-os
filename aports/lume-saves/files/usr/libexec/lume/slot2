@@ -1,0 +1,705 @@
+#!/bin/sh
+# Card 2 in use for games (openspec second-card D2, D11, D14, D20, D21; docs/SERVICOS.md 9.1 to
+# 9.3): the worker of lume-card, one job a run, as root and detached from the service.
+#
+#   slot2 look         the slot changed, or may have (udev, the start of the service, its check of
+#                      a card in use): a card that came is mounted, one that left is let go
+#   slot2 eject-card2  safe removal: `safe` only after an umount that worked and a flushed device
+#   slot2 mount-card2  uses again the card that is in the slot
+#   slot2 build-card2  "Install on card 2": releases the card, runs card2, mounts the new ROMS
+#   slot2 stop         the console ends: card 2 unmounted before card 1 (a service that stops alone
+#                      leaves the card as it is)
+#
+# One job at a time, with the lock $S2_WORK/lock: a look waits for it (one waits, the others end),
+# a request answers `fail busy`. The keys slot2* and the results are parts of the state (state.sh).
+# A step that may hang on a bad card has a limit (s2_limited); only fsck.exfat -p has none, since
+# to stop a repair in the middle is worse. A safe removal answers in T_SYNC + T_UMOUNT + 3 *
+# T_FLUSH + 2 * T_READ and some seconds at most; one that hangs in the umount answers `fail` and leaves slot2
+# in `ejecting` (not to be taken out) until the kernel comes back.
+#
+# Who reads slot2: lume-run kills a game of card 2 as soon as it is not `ready` or slot2-id changes,
+# and savesync lets go of the card. So slot2 leaves `ready` only with the lock `game` in hand (but
+# for a card that left or fails), and a service that starts again adopts a card still in use, with
+# the same slot2-id and no other word in slot2 before `ready`. The index is told by index-card2 (task 2.3): scan after each `ready`, stop
+# before each umount; an image without it is no error.
+#
+# While lume-sleep (task 2.5) keeps /storage2 read-only it must hold $S2_WORK/lock: a file system
+# that went read-only in use is a card that fails.
+#
+# Environment for the tests: that of slot2.sh, CARD_LIBDIR, CARD_PID, CARD2_BIN, CARD2_MOUNT,
+# CARD2_UMOUNT, INDEX_CARD2, FSCK_EXFAT, BLOCKDEV, SYNC, FSYNC, SETTLE, T_SYNC, T_UMOUNT, T_FLUSH,
+# T_GAME, LOGS_RAM.
+LIBDIR=${CARD_LIBDIR:-/usr/libexec/lume}
+. "$LIBDIR/lib.sh"
+. "$LIBDIR/logs.sh"
+. "$LIBDIR/state.sh"
+CARD_PARTS=${CARD_PARTS:-$LUME_RUN/card-work}   # the parts of the state
+. "${0%/*}/slot2.sh"
+CARD2_BIN=${CARD2_BIN:-/usr/libexec/lume/card2}
+INDEX=${INDEX_CARD2:-/usr/libexec/lume/index-card2}
+MOUNT=${CARD2_MOUNT:-mount}
+UMOUNT=${CARD2_UMOUNT:-umount}
+FSCK_EXFAT=${FSCK_EXFAT:-fsck.exfat}
+BLOCKDEV=${BLOCKDEV:-blockdev}
+SYNC=${SYNC:-sync}
+FSYNC=${FSYNC:-fsync}
+SETTLE=${SETTLE:-0.25}      # between two looks at a card that comes in; four equal ones are firm
+T_SYNC=${T_SYNC:-60}        # seconds
+T_UMOUNT=${T_UMOUNT:-30}
+T_FLUSH=${T_FLUSH:-15}
+T_READ=30
+T_GAME=${T_GAME:-5}         # for the game of a card that left to end
+# As card 1 (initramfs), so ports and LOVE run and the user game owns the files. Both file systems
+# of the kernel take errors=remount-ro. FAT names are UTF-8 here too (its default is iso8859-1).
+OPTS=uid=1000,gid=1000,fmask=0022,dmask=0022,noatime,errors=remount-ro
+
+ev() { event card "$1" "card2: $2"; log "card2: $2"; }
+
+### the state
+publish() { state_publish "$CARD_DIR/state" 1 "$CARD_PARTS" "$CARD_PID"; }
+put() { state_part "$CARD_PARTS" "$1" "$2"; }
+drop() { local k; for k in "$@"; do state_unpart "$CARD_PARTS" "$k"; done; }
+slot_now() { SLOT=; { read -r SLOT < "$CARD_PARTS/slot2"; } 2>/dev/null; }
+slot() {  # <value>
+	put slot2 "$1"
+	publish
+	CHANGED=1
+}
+result() {  # <key> <value>
+	put "$1" "$2"
+	publish
+}
+# leave <value>: slot2 leaves `ready` first, then what describes the card in use
+leave() {
+	slot "$1"
+	drop slot2-id
+	publish
+}
+# index <scan|stop>: a scan that does not stop is no failure here: the umount decides
+index() { [ ! -x "$INDEX" ] || s2_limited 10 "$INDEX" "$1"; }
+# in_use <slot2-id>: the card is in use from now on
+in_use() {
+	put slot2-id "$1"
+	slot ready
+	index scan
+}
+refused() {  # S2_WHY, S2_TEXT: the card is not used, and stays as it is until it leaves
+	leave "refused $S2_WHY"
+	ev FAIL "refused ($S2_WHY): $S2_TEXT"
+	return 1
+}
+no() { S2_WHY=$1 S2_TEXT=$2; return 1; }
+
+### reading a partition
+# head_of <device>: its first sector in $S2_WORK/head, the same in two reads past the buffers
+head_of() {
+	s2_limited $T_READ dd if="$1" of="$S2_WORK/head" bs=512 count=1 &&
+		[ "$(wc -c < "$S2_WORK/head")" -eq 512 ] || return 1
+	s2_limited $T_FLUSH $BLOCKDEV --flushbufs "$1"
+	[ $? != 124 ] || return 1
+	s2_limited $T_READ dd if="$1" of="$S2_WORK/head2" bs=512 count=1 &&
+		cmp -s "$S2_WORK/head" "$S2_WORK/head2"
+}
+field() { dd if="$S2_WORK/head" bs=1 skip="$1" count="$2" 2>/dev/null | tr -d '\000'; }
+
+# fs_of <device>: its file system in FS, empty for any other; the BOOT of a Lume card is none
+fs_of() {
+	FS=
+	head_of "$1" || return 1
+	if [ "$(field 3 8)" = "EXFAT   " ]; then
+		FS=exfat
+	elif [ "$(field 82 8)" = "FAT32   " ] && [ "$(field 71 11)" != "BOOT       " ]; then
+		FS=vfat
+	fi
+	return 0
+}
+
+# pick: the partition for games in PART and FS: the whole disk without a table, partition 2 of a
+# Lume card, else the first exFAT or FAT32
+pick() {
+	local n=1 sig
+	PART=$S2_DEV
+	fs_of "$S2_DEV" || { no read "sector 0 cannot be read, or changes from one read to the next"; return 1; }
+	[ -z "$FS" ] || return 0
+	sig=$(dd if="$S2_WORK/head" bs=1 skip=440 count=4 2>/dev/null | hexdump -v -e '/1 "%02x"')
+	while [ $n -le 32 ]; do
+		if [ -d "$S2_SYS/$S2_NAME/${S2_NAME}p$n" ] && { [ "$sig" != 324d554c ] || [ $n = 2 ]; }; then
+			PART=${S2_DEV}p$n
+			fs_of "$PART" || { no read "partition $n cannot be read, or changes from one read to the next"; return 1; }
+			[ -z "$FS" ] || return 0
+		fi
+		n=$((n + 1))
+	done
+	no badfs "no exFAT or FAT32 partition for games"
+}
+
+### mounting
+unmount_unused() {  # what this run mounted and nobody was told of
+	s2_mounted || return 0
+	s2_limited $T_UMOUNT $UMOUNT "$S2_MNT" || s2_limited $T_UMOUNT $UMOUNT -l "$S2_MNT"
+}
+
+mount_ro() {
+	local opts=$OPTS
+	[ "$FS" = exfat ] || opts=$OPTS,utf8
+	s2_limited $T_READ $MOUNT -t "$FS" -o "ro,$opts" "$PART" "$S2_MNT"
+}
+
+# the files of saves/ and states/, "<size> <name>" a line, in $S2_WORK/<name>. RAM only: the names
+# are those of games, and no log may have them
+list_saves() {
+	rm -f "$S2_WORK/$1"
+	s2_limited 120 _list_saves && mv -f "$S2_WORK/out" "$S2_WORK/$1"
+}
+_list_saves() {
+	local d
+	cd "$S2_MNT" || return 1
+	for d in saves states; do
+		[ ! -d $d ] || find $d -type f -exec stat -c '%s %n' {} + || return 1
+	done
+}
+
+# repair <flags>: an exFAT that was not unmounted, or had a media error, before it is mounted
+repair() {
+	local rc flags
+	flags=$(printf '0x%04x' "$1")
+	slot checking
+	rm -f "$S2_WORK/before"
+	s2_limited 600 $FSCK_EXFAT -n "$PART"
+	[ $? != 124 ] || { no read "the check did not return"; return 1; }
+	ev OK "dirty (flags $flags): $(grep -c '^ERROR' "$S2_WORK/out") problem(s) to repair"
+	if mount_ro; then
+		list_saves before
+		s2_limited $T_UMOUNT $UMOUNT "$S2_MNT"
+	fi
+	! s2_mounted && ! s2_late || { no busy "the card is still mounted for the check"; return 1; }
+	# written from here on: once more, is it still this card
+	s2_same "$KEY" || { no gone "the card left before the repair"; return 1; }
+	$FSCK_EXFAT -p "$PART" > "$S2_WORK/fsck" 2>&1 < /dev/null
+	rc=$?
+	case $rc in
+	0) ev OK "dirty: checked: clean" ;;
+	1) ev OK "dirty: checked: errors corrected" ;;
+	*) no damaged "dirty: checked: uncorrected errors (code $rc)"; return 1 ;;
+	esac
+	REPAIRED=1
+}
+
+# saves_changed: what the repair did to saves/ and states/: counts only, never a name
+saves_changed() {
+	local d gone other
+	[ -n "$REPAIRED" ] || return 0
+	if ! [ -f "$S2_WORK/before" ] || ! list_saves after; then
+		ev FAIL "repair: saves and states not compared, they could not be listed"
+		return 0
+	fi
+	awk '
+		{ s = $1; sub(/^[0-9]+ /, ""); d = $0; sub(/\/.*/, "", d) }
+		FILENAME ~ /before$/ { size[$0] = s; dir[$0] = d; next }
+		{ now[$0] = s }
+		END {
+			for (f in size) {
+				if (!(f in now)) gone[dir[f]]++
+				else if (now[f] != size[f]) other[dir[f]]++
+			}
+			for (d in dir) seen[dir[d]] = 1
+			for (d in seen) if (gone[d] + other[d]) printf "%s %d %d\n", d, gone[d], other[d]
+		}' "$S2_WORK/before" "$S2_WORK/after" > "$S2_WORK/changed"
+	while read -r d gone other; do
+		ev FAIL "repair: $d: $gone file(s) gone, $other with another size"
+	done < "$S2_WORK/changed"
+	rm -f "$S2_WORK/before" "$S2_WORK/after"
+}
+
+# pair <file>: the identity of .lume-card in `id` and `n`; an empty id: none (docs/SERVICOS.md 9.2)
+pair() {
+	local k v
+	id= n=
+	[ -f "$1" ] && [ "$(wc -c < "$1")" -le 512 ] || return 0
+	{ read -r k v && [ "$k $v" = "version 1" ] && read -r k id && [ "$k" = id ] &&
+		read -r k n && [ "$k" = count ]; } < "$1" || id=
+	case $id in *[!0-9a-f]*) id= ;; esac
+	case $n in '' | 0* | *[!0-9]* | ??????????*) id= ;; esac
+	[ ${#id} = 16 ] || id=
+}
+
+# mark: .lume-card, the first write to the card: the same id and one more, or a new id
+mark() {
+	local f=$S2_MNT/.lume-card id n
+	pair "$f"
+	if [ -z "$id" ] || [ "$n" = 999999999 ]; then
+		id=$(hexdump -n 8 -v -e '/1 "%02x"' /dev/urandom)
+		n=0
+	fi
+	MARK="$id $((n + 1))"
+	[ ! -d "$f" ] || rmdir "$f" || return 1
+	printf 'version 1\nid %s\ncount %s\n' "$id" $((n + 1)) > "$f.tmp" &&
+		$FSYNC "$f.tmp" && mv -f "$f.tmp" "$f" && $SYNC -f "$f" && return 0
+	rm -f "$f.tmp"
+	return 1
+}
+
+folders() {
+	local d rc=0
+	for d in roms saves states bios; do
+		[ -d "$S2_MNT/$d" ] || mkdir "$S2_MNT/$d" || rc=1
+	done
+	return $rc
+}
+
+# prepare: from a card in the slot to one mounted and ready to be written; S2_WHY when it is not
+prepare() {
+	local ro=0 flags
+	REPAIRED= FS=
+	s2_identify || return 1
+	KEY=$S2_KEY
+	put slot2-size "$S2_BYTES"
+	pick || return 1
+	put slot2-fs "$FS"
+	publish
+	! held_elsewhere || { no busy "a port still has a card 2 in its own namespace"; return 1; }
+	[ -d "$S2_MNT" ] && ! s2_mounted && [ -z "$(ls -A "$S2_MNT")" ] ||
+		{ no other "$S2_MNT is not an empty folder"; return 1; }
+	{ read -r ro < "$S2_SYS/$S2_NAME/ro"; } 2>/dev/null
+	[ "$ro" = 0 ] || { no readonly "the card only reads"; return 1; }
+	if [ "$FS" = exfat ]; then
+		flags=$(byte_at "$S2_WORK/head" 106)
+		if [ $((flags & 6)) != 0 ]; then
+			repair "$flags" || return 1
+			slot mounting
+		fi
+	elif [ $(($(byte_at "$S2_WORK/head" 65) & 3)) != 0 ]; then
+		ev OK "FAT32 not unmounted the last time: used without a check"
+	fi
+	mount_ro || { no damaged "the file system ($FS) cannot be mounted"; return 1; }
+	s2_limited $T_READ ls -A "$S2_MNT" || { no read "the root of the card cannot be read"; return 1; }
+	saves_changed
+	s2_same "$KEY" || { no gone "the card left while it was being mounted"; return 1; }
+	s2_limited $T_READ $MOUNT -o remount,rw "$S2_MNT" && s2_mounted ||
+		{ no readonly "the card cannot be mounted for writing"; return 1; }
+	case ",$M_OPTS," in *,ro,*) no readonly "the card cannot be mounted for writing"; return 1 ;; esac
+	MARK=
+	# in the background of s2_limited: the pair comes back in a file
+	s2_limited $T_SYNC _mark || { no write "the identity of the card could not be written (full?)"; return 1; }
+	read -r MARK < "$S2_WORK/mark"
+	s2_limited $T_READ folders || ev FAIL "a folder of the library could not be made"
+}
+_mark() { mark && echo "$MARK" > "$S2_WORK/mark"; }
+
+# use_card: the card in the slot, from `mounting` to `ready` or `refused`
+use_card() {
+	slot mounting
+	drop slot2-id slot2-fs slot2-size
+	rm -f "$S2_WORK/id"
+	S2_WHY= S2_TEXT= KEY=
+	if prepare; then
+		echo "$KEY" > "$S2_WORK/seen"
+		echo "$MARK" > "$S2_WORK/id"
+		in_use "$MARK"
+		ev OK "ready: $FS, $((S2_BYTES / 1048576)) MiB, mount ${MARK#* }"
+		return 0
+	fi
+	unmount_unused
+	if ! s2_present; then
+		no_card "left while it was being read"
+		S2_WHY=gone
+		return 1
+	fi
+	# the card that was tried: one that took its place meanwhile is still to be looked at
+	echo "${KEY:-$S2_KEY}" > "$S2_WORK/seen"
+	put slot2-size "$S2_BYTES"
+	refused
+}
+
+# adopt: the card still mounted by an earlier run of the service, or of a job that was killed, is in
+# use as it was: the same disk, for writing, and the slot2-id that is on the card, without one more
+# mount. Nothing of slot2 is published before `ready`: lume-run would end the game
+adopt() {
+	local seen= id= card=
+	{ read -r seen < "$S2_WORK/seen" && read -r id < "$S2_WORK/id"; } 2>/dev/null
+	[ -n "$id" ] && s2_same "$seen" && s2_mounted && disk_of "$M_DEV" && [ "$DISK" = "$S2_NAME" ] || return 1
+	case ",$M_OPTS," in *,ro,*) return 1 ;; esac
+	s2_identify && s2_limited $T_READ _card_id && read -r card < "$S2_WORK/out" && [ "$card" = "$id" ] || return 1
+	put slot2-fs "$M_FS"
+	put slot2-size "$S2_BYTES"
+	in_use "$id"
+	ev OK "still in use: mount ${id#* }"
+}
+
+_card_id() { local id n; pair "$S2_MNT/.lume-card"; echo "$id $n"; }
+
+no_card() {  # [<text for the log>]
+	leave absent
+	drop slot2-fs slot2-size
+	publish
+	rm -f "$S2_WORK/seen"
+	[ -z "${1:-}" ] || ev OK "no card: $1"
+}
+
+# settle: a card that comes in slowly gives several contacts: it counts once it has been the same
+# (size, CID and the disk itself) for four looks. 1: none any more; 2: never the same
+settle() {
+	local last= same=0 none=0 n=0
+	while [ $n -lt 60 ]; do
+		if s2_present; then
+			none=0
+			if [ "$S2_BYTES $S2_KEY" = "$last" ]; then same=$((same + 1)); else same=0; fi
+			last="$S2_BYTES $S2_KEY"
+			[ $same -lt 4 ] || return 0
+		else
+			same=0 last= none=$((none + 1))
+			[ $none -lt 8 ] || return 1
+		fi
+		sleep "$SETTLE"
+		n=$((n + 1))
+	done
+	return 2
+}
+
+### letting it go
+# held_elsewhere: a process with a mount namespace of its own (lume-glibc gives one to each port of
+# its kind) still has the file system of PART: an umount here works and the card stays in use
+held_elsewhere() {
+	local own dev p
+	{ read -r dev < "$S2_SYS/${PART##*/}/dev"; } 2>/dev/null || return 1
+	own=$(readlink "$S2_PROC/self/ns/mnt")
+	for p in $(ls -l "$S2_PROC"/[0-9]*/ns/mnt 2>/dev/null | grep -vF -- "$own" | sed 's|.* \([^ ]*\)/ns/mnt -> .*|\1|'); do
+		grep -qs "^[0-9]* [0-9]* $dev " "$p/mountinfo" && return 0
+	done
+	return 1
+}
+
+# release: what is pending to the card, unmounted (never lazily here) and flushed
+release() {
+	local n=0 rc
+	s2_mounted || return 0
+	PART=$S2_DEVDIR/${M_DEV##*/}
+	index stop
+	held_elsewhere && { no busy "a port has it in its own namespace"; return 1; }
+	s2_limited $T_SYNC $SYNC -f "$S2_MNT" || { no write "what is pending could not be written (code $?)"; return 1; }
+	while :; do
+		s2_limited $T_UMOUNT $UMOUNT "$S2_MNT"
+		rc=$?
+		[ $rc != 0 ] || break
+		[ $rc != 124 ] || { no write "the umount did not return"; return 1; }
+		n=$((n + 1))
+		# savesync lets go of the card some 0.25 s after `ready` ends
+		[ $n -lt 8 ] || { no busy "the umount says it is in use"; return 1; }
+		sleep 0.2
+	done
+	! s2_mounted && ! held_elsewhere || { no busy "it is still mounted after the umount"; return 1; }
+	s2_limited $T_FLUSH $FSYNC "$PART" && s2_limited $T_FLUSH $BLOCKDEV --flushbufs "$S2_DEV" ||
+		{ no write "the card did not take the last writes"; return 1; }
+	# the kernel clears this flag in a complete umount only
+	fs_of "$PART" || { no write "it cannot be read after the umount"; return 1; }
+	if [ "$FS" = exfat ] && [ $(($(byte_at "$S2_WORK/head" 106) & 2)) != 0 ]; then
+		no write "it is still marked as in use after the umount"
+		return 1
+	fi
+}
+
+# release_card: release, and what slot2 is when it fails: `ready` again whenever the card can be
+# used; the reason stays in S2_WHY
+release_card() {
+	local why text key= id=
+	{ read -r key < "$S2_WORK/seen"; } 2>/dev/null
+	{ read -r id < "$CARD_PARTS/slot2-id"; } 2>/dev/null
+	leave "$1"
+	release && s2_same "$key" && return 0
+	why=${S2_WHY:-gone} text=${S2_TEXT:-the card left}
+	if ! s2_same "$key"; then
+		why=gone text="the card left"
+		lost gone "it left while it was being released"
+	elif s2_mounted; then
+		in_use "$id"
+	elif ! s2_late; then
+		use_card
+	fi   # an umount that hangs: `ejecting` stays, the look of the service goes on from there
+	S2_WHY=$why S2_TEXT=$text
+	return 1
+}
+
+# lost <slot2 value> <text>: a card in use that left, or fails. The state first, so nobody writes
+# any more and lume-run ends its game; then a moment for the game; only then the lazy umount
+lost() {
+	local n=0
+	leave "$1"
+	if [ "$1" = gone ]; then
+		drop slot2-fs slot2-size
+		publish
+		rm -f "$S2_WORK/seen"
+	fi
+	ev FAIL "$2"
+	index stop
+	wait_game
+	exec 5>&-
+	while s2_mounted && [ $n -lt 5 ]; do
+		s2_limited $T_UMOUNT $UMOUNT -l "$S2_MNT"
+		n=$((n + 1))
+	done
+	! s2_mounted || ev FAIL "$S2_MNT is still mounted: no other card is used until it goes"
+}
+
+# wait_game: T_GAME seconds at most for the lock `game`, which stays taken (fd 5)
+wait_game() {
+	local n=$((T_GAME * 5))
+	[ -f "$CARD_DIR/use/game" ] || return 0
+	exec 5<> "$CARD_DIR/use/game"
+	while ! flock -xn 5; do
+		[ $n -gt 0 ] || return 1
+		sleep 0.2
+		n=$((n - 1))
+	done
+}
+
+### the jobs
+do_look() {
+	local seen=
+	slot_now
+	{ read -r seen < "$S2_WORK/seen"; } 2>/dev/null
+	case $SLOT in
+	ready)
+		if ! s2_same "$seen"; then
+			lost gone "it left while in use"
+			SLOT=gone
+		elif ! s2_mounted; then
+			SLOT=
+		else
+			case ",$M_OPTS," in
+			*,ro,*) lost "refused read" "errors while in use: the file system went read-only" ;;
+			esac
+			return 0
+		fi
+		;;
+	mounting | checking | ejecting | installing | formatting*)
+		# a job that ended in the middle, or an umount that did not return in its time
+		s2_late && return 0
+		SLOT=
+		;;
+	esac
+	s2_late && return 0
+	if s2_mounted; then
+		[ -n "$SLOT" ] || ! adopt || return 0
+		if [ -z "$SLOT" ] && [ -n "$seen" ] && ! s2_same "$seen"; then
+			lost gone "it left while the service was stopped"
+			SLOT=gone
+		fi
+	fi
+	if s2_mounted; then
+		# a card that cannot be used as it is, or a lazy umount that failed
+		index stop
+		if [ "$SLOT" = gone ]; then
+			s2_limited $T_UMOUNT $UMOUNT -l "$S2_MNT"
+		else
+			s2_limited $T_UMOUNT $UMOUNT "$S2_MNT"
+		fi
+		if s2_mounted; then
+			[ "$SLOT" = gone ] || [ "$SLOT" = "refused busy" ] || { no busy "$S2_MNT was already mounted"; refused; }
+			return 0
+		fi
+		[ "$SLOT" != "refused busy" ] || SLOT=
+	fi
+	if s2_present; then
+		case $SLOT in
+		'' | gone | absent) ;;
+		*) [ "$S2_KEY" != "$seen" ] || return 0 ;;   # safe, refused, failed: until it leaves
+		esac
+		settle
+		case $? in
+		0)
+			drop eject-card2 mount-card2 format-card2
+			use_card
+			return 0
+			;;
+		2)
+			s2_present && echo "$S2_KEY" > "$S2_WORK/seen"
+			no read "the contact never became firm"
+			refused
+			return 0
+			;;
+		esac
+	fi
+	case $SLOT in gone | absent) return 0 ;; esac
+	no_card "$([ -z "$seen" ] || echo "taken out")"
+}
+
+do_eject() {
+	slot_now
+	case $SLOT in
+	safe) result eject-card2 ok; return ;;
+	ready) ;;
+	'' | absent | gone) result eject-card2 "fail nocard"; return ;;
+	*) result eject-card2 "fail other"; return ;;
+	esac
+	if s2_lock_users && release_card ejecting; then
+		put slot2 safe
+		result eject-card2 ok
+		CHANGED=1
+		ev OK "safe to take out"
+	else
+		result eject-card2 "fail $S2_WHY"
+		ev FAIL "not released ($S2_WHY): $S2_TEXT"
+	fi
+	s2_unlock_users
+}
+
+do_mount() {
+	slot_now
+	case $SLOT in
+	ready) result mount-card2 ok; return ;;
+	safe | refused* | failed*) ;;
+	*) result mount-card2 "fail nocard"; return ;;
+	esac
+	# a card that could not be let go, or one that failed and is still mounted
+	if s2_mounted; then
+		index stop
+		s2_limited $T_UMOUNT $UMOUNT "$S2_MNT"
+	fi
+	if s2_mounted || s2_late; then
+		result mount-card2 "fail busy"
+	elif use_card; then
+		result mount-card2 ok
+	else
+		result mount-card2 "fail $S2_WHY"
+	fi
+}
+
+# "Install on card 2" (D14). card2 refuses before anything changes (check), and looks again at the
+# card, the one seen here, right before its first write.
+do_build() {
+	local was seen= rc why=
+	slot_now
+	was=$SLOT
+	{ read -r seen < "$S2_WORK/seen"; } 2>/dev/null
+	if ! s2_lock_users; then
+		result card2 "fail $S2_WHY"
+		ev FAIL "refused: $S2_TEXT"
+		return
+	fi
+	if CARD2_SEEN=$seen "$CARD2_BIN" check; then
+		if [ -z "$seen" ]; then   # asked before the first look at the slot
+			s2_present
+			seen=$S2_KEY
+			echo "$seen" > "$S2_WORK/seen"
+		fi
+		if ! release_card installing; then
+			result card2 "fail $S2_WHY"
+			ev FAIL "refused: $S2_TEXT"
+		else
+			CARD2_SEEN=$seen "$CARD2_BIN"
+			rc=$?
+			{ read -r why < "$CARD_PARTS/card2"; } 2>/dev/null
+			if ! s2_present; then
+				[ $rc = 0 ] || result card2 "fail gone"
+				no_card "taken out during the install"
+			elif [ $rc = 0 ]; then
+				use_card
+			elif [ $rc = 1 ] && { [ "$was" = ready ] || [ -z "$was" ]; }; then
+				use_card   # refused, nothing written: as it was
+			elif [ $rc = 1 ]; then
+				slot "$was"
+			else
+				slot "failed ${why#fail }"
+				drop slot2-fs
+				publish
+			fi
+		fi
+	fi
+	s2_unlock_users
+}
+
+# The console ends: nobody is asked. A game that does not end
+# keeps the card: its data are written and OpenRC unmounts it after it kills the processes. A card
+# that cannot be unmounted is left read-only, which is clean too.
+do_stop() {
+	T_SYNC=15 T_UMOUNT=10
+	s2_mounted || return 0
+	if ! wait_game; then
+		s2_limited $T_SYNC $SYNC -f "$S2_MNT"
+		ev FAIL "not unmounted at the end: a game still has it"
+		return
+	fi
+	leave ejecting
+	if release; then
+		slot safe
+		ev OK "unmounted: the console ends"
+	elif s2_mounted && s2_limited $T_UMOUNT $MOUNT -o remount,ro "$S2_MNT"; then
+		slot "refused busy"
+		ev OK "left read-only at the end ($S2_TEXT)"
+	else
+		slot "refused busy"
+		ev FAIL "not unmounted at the end: checked the next time ($S2_TEXT)"
+	fi
+}
+
+### one job at a time
+# take <tries of 0.1 s>: the lock of the jobs
+take() {
+	local n=$1
+	while ! flock -xn 9; do
+		[ "$n" -gt 0 ] || return 1
+		n=$((n - 1))
+		{ read -r CUR < "$S2_WORK/job"; } 2>/dev/null
+		[ "$CUR" != "$JOB" ] || return 1
+		sleep 0.1
+	done
+	echo "$JOB" > "$S2_WORK/job"
+}
+
+busy() {  # <key>: another job is running
+	if [ "$CUR" = "$JOB" ]; then
+		ev FAIL "busy, request dropped"
+	else
+		result "$1" "fail busy"
+		ev FAIL "$JOB refused: another job is running on card 2"
+	fi
+	exit 0
+}
+
+JOB=${1:-}
+CUR=
+CHANGED=
+KEY=
+case $JOB in
+look | eject-card2 | mount-card2 | build-card2 | stop) ;;
+*) echo "usage: $0 look|eject-card2|mount-card2|build-card2|stop" >&2; exit 2 ;;
+esac
+mkdir -p "$S2_WORK" && chmod 0700 "$S2_WORK" || exit 1
+if [ -z "${CARD_PID:-}" ]; then   # not started by the service: its pid, from its state
+	CARD_PID=$(sed -n 's/^pid //p' "$CARD_DIR/state" 2>/dev/null)
+fi
+export CARD_PID
+exec 9>> "$S2_WORK/lock"
+case $JOB in
+look)
+	# one that waits has not looked yet, so it will see this change too
+	exec 8>> "$S2_WORK/waiting"
+	flock -xn 8 || exit 0
+	flock -x 9
+	exec 8>&-
+	echo look > "$S2_WORK/job"
+	do_look
+	;;
+stop)
+	take 100 && do_stop
+	exit 0   # and nobody looks at the slot again
+	;;
+build-card2)
+	take 10 || busy card2
+	if s2_late; then result card2 "fail busy"; else do_build; fi
+	;;
+*)
+	take 10 || busy "$JOB"
+	result "$JOB" running
+	if s2_late; then
+		result "$JOB" "fail busy"
+	elif [ "$JOB" = eject-card2 ]; then
+		do_eject
+	else
+		do_mount
+	fi
+	;;
+esac
+# the service checks a card in use from now on, or stops checking
+[ -z "$CHANGED" ] || s2_wake
+exit 0

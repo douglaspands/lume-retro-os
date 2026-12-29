@@ -146,6 +146,9 @@ rm -rf $R/boot/* $R/var/cache/apk/*
 # services make one at boot when it is missing.
 rm -f $R/var/log/apk.log $R/etc/machine-id $R/var/lib/dbus/machine-id
 mkdir -p $R/boot $R/storage
+# where card 2 is mounted (second-card D2). Without a card it stays empty and nobody but root may
+# write there: a save must never land in the RAM of the system
+install -d -o 0 -g 0 -m 0555 $R/storage2
 
 tar -C $R --numeric-owner --sort=name -cf /out/rootfs.tar .
 """

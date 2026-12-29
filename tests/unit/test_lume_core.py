@@ -171,6 +171,10 @@ ADDED_AFTER_MOVE = {
     "etc/init.d/lume-card",
     # launcher-adjustments 20: a Lume card built in the second slot (lume-saves)
     "usr/libexec/lume/card2",
+    # second-card 2.2: card 2 in use for games (lume-saves)
+    "usr/libexec/lume/slot2",
+    "usr/libexec/lume/slot2.sh",
+    "etc/udev/rules.d/91-lume-card2.rules",
     # 2026-12-28, the user: the simple RetroArch menu in Lume's colors (lume-retroarch-cfg)
     "usr/share/lume/rgui-lume.cfg",
     # game-experience-tuning 1.4: the factory defaults old cards get once (lume-retroarch-cfg)

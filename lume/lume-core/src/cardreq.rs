@@ -38,9 +38,9 @@
 //! partition table, which does not change while the console runs: the answer of an earlier
 //! request is as good as a new one, so the launcher does not wait for a fresh one.
 //!
-//! Card 2 in use for games (openspec second-card, D2, D11, D16). Frozen here before the service
-//! serves it (task 2.2): until then these keys are never in the state ([`read_card2`] is None) and
-//! `card-event` refuses the three new verbs with an event, as any verb it does not know.
+//! Card 2 in use for games (openspec second-card, D2, D11, D16), served by `slot2` of lume-card.
+//! [`read_card2`] is None until its first look at the slot. `format-card2` is still refused
+//! (`fail other`) until task 2.10.
 //!
 //! ```text
 //! eject-card2 fail game
@@ -521,8 +521,9 @@ pub fn read_trim_status(dir: &Path) -> Option<Status> {
 pub const SLOT2_DISK: &str = "mmcblk1";
 
 /// The card in slot 2 the panel offers to build, in bytes: the disk exists with a size, is an
-/// SD card (or says nothing of its type) and none of its partitions is mounted (a card the
-/// system runs from, or one in use, is never offered). `sys_block` is `/sys/class/block`,
+/// SD card (or says nothing of its type) and none of its partitions is mounted but at `/storage2`
+/// (a card the system runs from is never offered; one in use for games is released by the service
+/// before it is formatted, second-card D14). `sys_block` is `/sys/class/block`,
 /// `mounts` the text of `/proc/mounts`.
 pub fn slot2_card(sys_block: &std::path::Path, mounts: &str) -> Option<u64> {
     let dir = sys_block.join(SLOT2_DISK);
@@ -536,7 +537,7 @@ pub fn slot2_card(sys_block: &std::path::Path, mounts: &str) -> Option<u64> {
         }
     }
     let node = format!("/dev/{SLOT2_DISK}");
-    let mounted = mounts.lines().filter_map(|l| l.split_whitespace().next()).any(|dev| {
+    let mounted = mounts.lines().filter_map(|l| l.split_once(' ')).filter(|(_, rest)| !rest.starts_with("/storage2 ")).any(|(dev, _)| {
         dev.strip_prefix(&node).is_some_and(|rest| rest.is_empty() || rest.strip_prefix('p').is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())))
     });
     (!mounted).then_some(sectors * 512)
@@ -680,6 +681,8 @@ mod tests {
         // a mounted partition of it, or the whole disk: never offered (the system may run from it)
         assert_eq!(slot2_card(&d, &format!("{sys}/dev/mmcblk1p2 /media exfat rw 0 0\n")), None);
         assert_eq!(slot2_card(&d, "/dev/mmcblk1p1 /boot vfat ro 0 0\n"), None);
+        // in use as card 2: offered, the service releases it first
+        assert_eq!(slot2_card(&d, &format!("{sys}/dev/mmcblk1p2 /storage2 exfat rw 0 0\n")), Some(62333952 * 512));
         assert_eq!(slot2_card(&d, "/dev/mmcblk1 /mnt vfat ro 0 0\n"), None);
         // another disk with the same start of the name is not it
         assert_eq!(slot2_card(&d, "/dev/mmcblk10p1 /mnt vfat ro 0 0\n"), Some(62333952 * 512));
@@ -727,7 +730,7 @@ mod tests {
         }
     }
 
-    /// Card 2 as the service will write it (second-card 2.2), the older keys beside it.
+    /// Card 2 as the service writes it (second-card 2.2), the older keys beside it.
     const SAMPLE_CARD2: &str = "version 1\ncard2 ok 63887458304\neject-card2 fail game\nplan part 3758096384\nslot2 ready\nslot2-fs exfat\nslot2-id 3f9c0a17be52d846 42\nslot2-size 63864569856\ntrim ok 1288490188\npid 1\n";
 
     #[test]

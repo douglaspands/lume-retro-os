@@ -23,9 +23,17 @@ AREA=4096            # the boot area of the test cards (sectors before BOOT; 262
 BOOTN=131072         # BOOT: 64 MiB (2 GiB on the consoles)
 P2S=$((AREA + BOOTN))
 
-mkdir -p "$W/card" "$W/logs" "$W/progress" "$W/bin" "$W/sys/mmcblk1/device"
+mkdir -p "$W/card" "$W/logs" "$W/progress" "$W/bin"
 echo 160 > "$W/logs/boot-n"
-echo SD > "$W/sys/mmcblk1/device/type"
+# sysfs: both disks with two partitions, each with its CID; the system card is known by its mounts
+CID0=035344534331364780aabbccdd013a11 CID1=1b534d454231515430112233440148c3
+for d in 0 1; do
+	mkdir -p "$W/sys/mmcblk$d/device" "$W/sys/mmcblk$d/mmcblk${d}p1" "$W/sys/mmcblk$d/mmcblk${d}p2"
+	ln -s "mmcblk$d/mmcblk${d}p1" "$W/sys/mmcblk${d}p1"; echo 1 > "$W/sys/mmcblk${d}p1/partition"
+	ln -s "mmcblk$d/mmcblk${d}p2" "$W/sys/mmcblk${d}p2"; echo 2 > "$W/sys/mmcblk${d}p2/partition"
+	echo SD > "$W/sys/mmcblk$d/device/type"; echo $((d + 5)) > "$W/sys/mmcblk$d/diskseq"
+done
+echo $CID0 > "$W/sys/mmcblk0/device/cid"; echo $CID1 > "$W/sys/mmcblk1/device/cid"
 
 ### the fake mount and umount: the partition image <-> a folder, with mtools
 cat > "$W/bin/mount" <<'EOF'
@@ -96,7 +104,7 @@ mounts() {  # the mounts of the running system (and an extra line)
 }
 mounts
 export CARD_LIBDIR="$LIB" CARD_DIR="$W/card" LOGS_RAM="$W/logs" PROGRESS_DIR="$W/progress" CARD_MOUNTS="$W/mounts" \
-	CARD2_SRC="$SRC" CARD2_DST="$W/dev/mmcblk1" CARD2_SYS="$W/sys" CARD2_BOOT="$B" CARD2_WORK="$W/work" \
+	CARD_DEV="$W/dev" CARD2_SYS="$W/sys" CARD2_BOOT="$B" CARD2_WORK="$W/work" \
 	CARD2_PID="$W/card2.pid" MKFS_VFAT="busybox mkfs.vfat" CARD2_MOUNT="$W/bin/mount" CARD2_UMOUNT="$W/bin/umount" \
 	MOUNT_LOG="$W/mount.log" CARD_PARTS="$W/parts" CARD_PID=1
 D=$W/dev/mmcblk1
@@ -104,6 +112,7 @@ newcard() {  # <MiB>: a used card in slot 2 (another table, data everywhere)
 	rm -f "$D"; truncate -s "$1M" "$D"
 	tr '\000' '\252' < /dev/zero | dd of="$D" bs=1M count=8 conv=notrunc iflag=fullblock 2>/dev/null
 	printf 'label: dos\nlabel-id: 0x12345678\nstart=2048, type=c\n' | sfdisk -q "$D"
+	echo $(($1 * 2048)) > "$W/sys/mmcblk1/size"
 	: > "$W/mount.log"; forget_status
 }
 forget_status() { rm -f "$W/parts/card2" "$W/card/state"; }
@@ -164,11 +173,44 @@ mounts "$W/dev/mmcblk1p2 /media/x exfat rw 0 0
 "; run; refused "a mounted partition" mounted
 mounts "$W/dev/mmcblk1p1 /storage vfat rw 0 0
 "; run; refused "the disk of /storage" system
-mounts; run CARD2_SRC="$D"; refused "the same disk as the system" system
-printf '%sp1 %s vfat rw,noatime 0 0\n' "$SRC" "$B" > "$W/mounts"; run; refused "/boot read-write (a push)" source
+# the slots swapped: the system runs from mmcblk1, so mmcblk1 is never written
+printf '%sp1 %s vfat ro 0 0\n%sp2 /storage exfat rw 0 0\n' "$D" "$B" "$D" > "$W/mounts"; run; refused "the slots swapped" system
+printf '%sp1 %s vfat ro 0 0\n' "$SRC" "$B" > "$W/mounts"; run; refused "/storage not found" other
+printf '%sp1 %s vfat rw,noatime 0 0\n%sp2 /storage exfat rw 0 0\n' "$SRC" "$B" "$SRC" > "$W/mounts"; run; refused "/boot read-write (a push)" source
 printf '/dev/sda1 %s vfat ro 0 0\n' "$B" > "$W/mounts"; run; refused "/boot on another disk" source
 mounts
 echo MMC > "$W/sys/mmcblk1/device/type"; run; refused "not an SD card" notsd
+rm "$W/sys/mmcblk1/device/type"; run; refused "a type that cannot be read" notsd
+echo SD > "$W/sys/mmcblk1/device/type"
+echo $CID0 > "$W/sys/mmcblk1/device/cid"; run; refused "the CID of the system card" samecid
+echo 00000000000000000000000000000000 > "$W/sys/mmcblk1/device/cid"; run; refused "a CID of zeros" read
+rm "$W/sys/mmcblk1/device/cid"; run; refused "no CID" read
+echo $CID1 > "$W/sys/mmcblk1/device/cid"
+rm "$W/sys/mmcblk0/device/cid"; run; refused "no CID on the system card" other
+echo $CID0 > "$W/sys/mmcblk0/device/cid"
+mounts "$W/dev/mmcblk1p2 /storage2 exfat rw 0 0
+"; run; refused "card 2 still mounted as card 2" mounted
+mounts
+# another card than the one of the request, at the start and right before the first write
+run CARD2_SEEN="$CID0 6"; refused "another card at the start" gone
+printf '#!/bin/sh\necho 99 > "%s"\n' "$W/sys/mmcblk1/diskseq" > "$W/bin/reinsert"
+printf '#!/bin/sh\necho %s > "%s"\n' 1b534d454231515430112233440148ff "$W/sys/mmcblk1/device/cid" > "$W/bin/swap"
+printf '#!/bin/sh\necho %s > "%s"\n' $CID0 "$W/sys/mmcblk1/device/cid" > "$W/bin/same"
+chmod +x "$W/bin/reinsert" "$W/bin/swap" "$W/bin/same"
+run CARD2_BEFORE_WRITE="$W/bin/reinsert"; refused "taken out and put back before the first write" gone
+echo 6 > "$W/sys/mmcblk1/diskseq"
+run CARD2_BEFORE_WRITE="$W/bin/swap"; refused "another card before the first write" gone
+echo $CID1 > "$W/sys/mmcblk1/device/cid"
+run CARD2_BEFORE_WRITE="$W/bin/same"; refused "the system's CID before the first write" samecid
+echo $CID1 > "$W/sys/mmcblk1/device/cid"
+# check: the refusals only, with card 2 in use
+forget_status; mounts "$W/dev/mmcblk1p2 /storage2 exfat rw 0 0
+"
+busybox sh "$C2" check; RC=$?
+check "check: passes with card 2 in use, nothing written" '[ $RC = 0 ] && [ "$(status)" = running ] && [ "$(sum "$D")" = "$SUM" ] && untouched && [ ! -e "$W/card2.pid" ] && [ ! -e "$W/work" ]'
+mounts; echo MMC > "$W/sys/mmcblk1/device/type"
+busybox sh "$C2" check; RC=$?
+check "check: a refusal ends with 1" '[ $RC = 1 ] && [ "$(status)" = "fail notsd" ]'
 echo SD > "$W/sys/mmcblk1/device/type"
 mv "$D" "$D.away"; forget_status; run; R=$(status); mv "$D.away" "$D"
 check "refused, no card in slot 2: fail nocard" '[ "$R" = "fail nocard" ] && untouched'
@@ -198,16 +240,17 @@ check "a BOOT file read back different: fail verify, signature 0" '[ "$(status)"
 
 ### 5. the request of the launcher through card-event
 newcard 300
-cat > "$W/bin/card2" <<EOF
+# slot2, which releases the card and mounts the new ROMS around card2, has its own suite
+cat > "$W/bin/slot2" <<EOF
 #!/bin/sh
-exec busybox sh "$C2" "\$@"
+[ "\$1" = build-card2 ] && exec busybox sh "$C2"
 EOF
-chmod +x "$W/bin/card2"
-export CARD2_BIN=$W/bin/card2
+chmod +x "$W/bin/slot2"
+export SLOT2_BIN=$W/bin/slot2
 forget_status
 $EV request build-card2
 check "request: running at once, or already done" '[ "$(status)" = running ] || [ "$(status | cut -d" " -f1)" = ok ]'
-n=0; while [ "$(status)" = running ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$(status)" = running ] && [ $n -lt 1200 ]; do sleep 0.1; n=$((n + 1)); done
 check "request: the worker built the card" '[ "$(status | cut -d" " -f1)" = ok ] && [ "$(bytes "$D" 440 4)" = 324d554c ] && untouched'
 check "request: the state says so, in the contract's format" '[ "$(sed -n 1p "$W/card/state")" = "version 1" ] && [ "$(sed -n "\$p" "$W/card/state")" = "pid 1" ]'
 sleep 30 & SLEEPER=$!
