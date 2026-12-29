@@ -19,15 +19,34 @@ Com um cartão exFAT ou FAT32 no slot 2, o launcher MUST mostrar numa lista só 
 - **THEN** o Mega Drive aparece no Dock
 
 ### Requirement: Jogo repetido com o sufixo do cartão
-Um jogo com o mesmo nome de arquivo e o mesmo sistema nos dois cartões MUST aparecer duas vezes, com SD1 e SD2 no nome mostrado, um ao lado do outro. O sufixo MUST NOT mudar o nome do arquivo e MUST continuar visível quando o nome é cortado.
+Um jogo com o mesmo nome de arquivo e o mesmo sistema nos dois cartões MUST aparecer duas vezes, com SD1 e SD2 no nome mostrado, um ao lado do outro. O sufixo MUST NOT mudar o nome do arquivo e MUST continuar visível quando o nome é cortado. A comparação MUST ignorar maiúsculas. Se as subpastas forem diferentes, o jogo só é repetido quando o nome mostrado também é o mesmo.
 
 #### Scenario: Mesmo jogo nos dois
 - **WHEN** o "Jogo X" está nos dois cartões
 - **THEN** a lista mostra "Jogo X (SD1)" e, em seguida, "Jogo X (SD2)"
 
+#### Scenario: Mesmo arquivo em pastas diferentes
+- **WHEN** cada cartão tem um `disc.cue`, em subpastas diferentes, e os nomes mostrados são diferentes
+- **THEN** são dois jogos, sem sufixo
+
+#### Scenario: Mesmo jogo em outra pasta
+- **WHEN** o mesmo arquivo, com o mesmo nome mostrado, está em subpastas diferentes nos dois cartões
+- **THEN** ele é repetido e recebe o sufixo
+
 #### Scenario: Repetição acaba
 - **WHEN** o cartão 2 é retirado
 - **THEN** o jogo do cartão 1 volta a aparecer como "Jogo X"
+
+### Requirement: O serviço do cartão parado não fecha o jogo
+Se o serviço do cartão parar com um jogo do cartão 2 aberto, o jogo MUST continuar enquanto o cartão estiver no console e respondendo, e o log MUST ter um evento. Se o cartão não estiver mais lá, o jogo MUST ser encerrado como numa retirada.
+
+#### Scenario: Serviço parado com o cartão no lugar
+- **WHEN** o serviço do cartão para ou reinicia com um jogo do cartão 2 aberto
+- **THEN** o jogo segue, e o log registra que o serviço parou
+
+#### Scenario: Cartão retirado com o serviço parado
+- **WHEN** o serviço está parado e o cartão 2 sai
+- **THEN** o jogo é encerrado e nada é gravado no cartão 1
 
 ### Requirement: Port do cartão 2 não toca no cartão 1
 Abrir um port do cartão 2 MUST NOT ler nem gravar a cópia dele no cartão 1. Enquanto os ports só funcionarem no cartão 1, o launcher MUST recusar a abertura antes de qualquer gravação e dizer para copiá-lo para o cartão 1.

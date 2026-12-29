@@ -57,7 +57,8 @@ antes de uma partida entre consoles usa a raiz do jogo. O LÖVE guarda os saves 
 cartão 2, essa pasta (`XDG_DATA_HOME`) fica no cartão 2. Os ports estão na D19.
 
 ### D6. Repetidos e sufixo
-Repetido: mesmo sistema e mesmo nome de arquivo, sem diferença de maiúsculas, nos dois cartões. O sufixo é só de tela e
+Repetido: mesmo sistema e mesmo nome de arquivo, sem diferença de maiúsculas, nos dois cartões. Com subpastas diferentes,
+o nome mostrado também tem de ser o mesmo: dois jogos podem guardar um `disc.cue` cada um na sua pasta. O sufixo é só de tela e
 fica visível mesmo com o nome cortado. SD1 vem antes do SD2. As cópias numeradas mostram sempre o cartão.
 
 ### D7. Como a cópia numerada é feita
@@ -119,6 +120,10 @@ Desligar e reiniciar desmontam o cartão 2 antes do cartão 1.
   cartão 2 não cai no sistema nem no cartão 1.
 - **Avisos:** no launcher, "Cartão 2 retirado"; com um jogo dele aberto, "O cartão 2 saiu e o jogo foi fechado".
 - **Durante uma cópia:** o trabalho para com erro e a origem fica inteira.
+
+**O `lume-card` parado não é o cartão retirado** (coordenadora, 2026-12-29). Sem o `state`, o `lume-run` confere o cartão
+direto: a montagem, o dispositivo dela no kernel e uma leitura da raiz, com tempo limite. Com o cartão no lugar o jogo segue, com
+um evento no log, e a conferência se repete de tempos em tempos até o serviço voltar. Sem ele, vale a retirada sem aviso.
 
 ### D12. Suspensão
 O `lume-sleep` põe os dois cartões só leitura e guarda a impressão dos dois. O `lume-cardid` aprende a usar o `.lume-card`
