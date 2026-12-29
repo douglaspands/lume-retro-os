@@ -1122,3 +1122,21 @@ def test_fossilize_package_has_a_relative_implicit_layer_manifest(tmp_path):
         pkg / "usr/lib/libVkLayer_fossilize.so").resolve()
     # inert unless FOSSILIZE=1 (only lume-run's capture switch sets it)
     assert layer["enable_environment"] == {"FOSSILIZE": "1"}
+
+
+def test_mesa_takes_every_lume_gpu_patch_with_its_checksum():
+    """gpu-driver-tuning: a patch in the folder and not in the APKBUILD would be left out in silence."""
+    folder = REPO_ROOT / "aports/mesa"
+    text = (folder / "APKBUILD").read_text()
+    source = re.findall(r"^\t(lume-gpu-\S+\.patch)$", text, re.M)
+    sums = dict(reversed(x) for x in re.findall(r"^([0-9a-f]{128})  (lume-gpu-\S+\.patch)$", text, re.M))
+    files = sorted(p.name for p in folder.glob("lume-gpu-*.patch"))
+    assert source == files == list(sums)
+    for name in files:
+        assert hashlib.sha512((folder / name).read_bytes()).hexdigest() == sums[name], name
+    # the GL thread of the N64: each console's driver says a second thread may map its buffers
+    for name, driver in (("0005-lima", "lima/lima_screen.c"), ("0006-panfrost", "panfrost/pan_screen.c")):
+        patch = next(folder.glob(f"lume-gpu-{name}-*.patch")).read_text()
+        assert f"+++ b/src/gallium/drivers/{driver}" in patch
+        assert "\n+   caps->map_unsynchronized_thread_safe = true;\n" in patch
+        assert "Generated-by: LLM" in patch

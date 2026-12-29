@@ -421,21 +421,23 @@ def test_frontend_frame_upload_switches_only_for_the_bench(tmp_path):
     assert "dmabuf= pandebug=\n" in out
 
 
-def test_frontend_draws_n64_from_a_second_thread_on_the_ga36(tmp_path):
-    """gpu-driver-tuning: Mesa's GL thread, only for the N64 of the GA36, and a file turns it off."""
+def test_frontend_draws_n64_from_a_second_thread(tmp_path):
+    """gpu-driver-tuning: Mesa's GL thread, only for the N64 of the two consoles, and a file turns it off."""
     off = tmp_path / "no-glthread"
     clean = {"mesa_glthread": "", "LUME_NO_GLTHREAD": str(off)}
-    for board, core, value in (("ga36", "parallel_n64_lume", "true"), ("r36s", "parallel_n64_lume", ""),
-                               ("ga36", "snes9x2005_plus_lume", "")):
+    for board, core, value in (("ga36", "parallel_n64_lume", "true"), ("r36s", "parallel_n64_lume", "true"),
+                               ("r36s", "mupen64plus_next", ""), ("r36s", "snes9x2005_plus_lume", ""),
+                               ("ga36", "snes9x2005_plus_lume", ""), ("vm", "parallel_n64_lume", "")):
         args = ("-L", f"/usr/lib/libretro/{core}_libretro.so", "game")
         out, _, _ = _frontend(tmp_path, board, args=args, env_extra=clean)
         assert f"glthread={value}\n" in out, (board, core)
     out, _, _ = _frontend(tmp_path, "ga36", env_extra=clean)  # the menu without a game
     assert "glthread=\n" in out
     off.touch()
-    out, _, _ = _frontend(tmp_path, "ga36", args=("-L", "/usr/lib/libretro/parallel_n64_lume_libretro.so", "game"),
-                          env_extra=clean)
-    assert "glthread=\n" in out
+    for board in ("ga36", "r36s"):
+        out, _, _ = _frontend(tmp_path, board, args=("-L", "/usr/lib/libretro/parallel_n64_lume_libretro.so", "game"),
+                              env_extra=clean)
+        assert "glthread=\n" in out, board
 
 
 def test_frontend_points_at_another_mesa_only_for_the_bench(tmp_path):

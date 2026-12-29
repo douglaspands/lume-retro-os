@@ -18,7 +18,9 @@ buffers that carry vertices and indices, and maps each one once, whole, for writ
   copy. Mesa asks for none here, and an assert says so.
 - range cache of the indices: these buffers are created as vertex buffers and have none.
 
-Not measured yet.
+R36S, the heaviest N64 game of the bench, same frames, alternated: 86.7% -> 98.4% of full speed, 18.2 ->
+13.4 ms of the emulation thread per frame, the new thread takes 22% of another core, the whole process
+6% less CPU, same picture point by point in three frames (gpu-driver-tuning, docs/tuning/r36s.md).
 
 Written by an AI (biblioklept) at the request of the owner of Lume, for Lume only. The Panfrost
 developers ask for no AI-written patches (docs/drivers/panfrost.rst): never send it upstream.
