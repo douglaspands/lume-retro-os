@@ -78,7 +78,7 @@ Caminho crítico: 5.1 → 5.2 → 6.1 → 3.1 → 3.2 → 3.3 → 4.1
 
 ## 3. Patches novos
 
-- [ ] 3.1 Proposta ao usuário: os patches candidatos, cada um com o motivo medido, o plano, o ganho esperado e o risco, do melhor para o pior. Verificação: a escolha do usuário registrada no `design.md`; os recusados com o motivo. As tarefas de cada patch aprovado entram aqui antes do código.
+- [ ] 3.1 Proposta à coordenadora, que aprova em nome do usuário (autorização dele, 2026-12-29), ou ao próprio usuário: os patches candidatos, cada um com o motivo medido, o plano, o ganho esperado e o risco, do melhor para o pior. Verificação: a escolha, e quem a fez, registrada no `design.md`; os recusados com o motivo. As tarefas de cada patch aprovado entram aqui antes do código.
 - [ ] 3.2 Cada patch aprovado, um por vez, pelo portão da spec: imitação quando der, código, conformidade, velocidade em jogos diferentes, imagem igual e 30 minutos. Verificação: o registro completo de cada um no `docs/tuning/`.
 - [ ] 3.3 Merge, imagens, base glibc e instalação dos aceitos, com o OK do usuário. Verificação: a mesma da 1.4, nos consoles que mudaram.
 
