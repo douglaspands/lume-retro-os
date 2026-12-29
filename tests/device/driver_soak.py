@@ -76,6 +76,16 @@ def growth(values: list[float]) -> float:
     return values[-1] - values[0] if values else 0.0
 
 
+def thread_ms(first: str, last: str, frames: int, tick_ms: float = 10.0) -> dict[str, float]:
+    """ms of CPU per frame of each thread between two readings of `tid user system name`, the busy ones."""
+    def read(text: str) -> dict[str, tuple[int, str]]:
+        rows = (x.split(None, 3) for x in text.splitlines())
+        return {r[0]: (int(r[1]) + int(r[2]), r[3]) for r in rows if len(r) == 4}
+    a, b = read(first), read(last)
+    used = {f"{name}/{tid}": (v - a.get(tid, (0, ""))[0]) * tick_ms / max(1, frames) for tid, (v, name) in b.items()}
+    return {k: v for k, v in sorted(used.items(), key=lambda i: -i[1]) if v >= 0.2}
+
+
 class Soak(DriverBench):
     def frame(self) -> tuple[float, int]:
         for _ in range(5):
@@ -83,6 +93,9 @@ class Soak(DriverBench):
             if len(text) == 2:
                 return float(text[0]), int(text[1])
         raise RuntimeError("the emulator does not answer")
+
+    def threads(self, pid: int) -> str:
+        return self.sh(f"for t in /proc/{pid}/task/* ; do echo ${{t##*/}} $(sed 's/.*) //' $t/stat | cut -d' ' -f12,13) $(cat $t/comm) ; done")
 
     def temperature(self) -> float:
         return int(self.sh("cat /sys/class/thermal/thermal_zone0/temp")) / 1000
@@ -112,16 +125,19 @@ class Soak(DriverBench):
         slow = []
         did = False
         while time.monotonic() < end or not did:
+            before = self.threads(pid)
             a = self.frame()
             time.sleep(10)
             b = self.frame()
+            busy = thread_ms(before, self.threads(pid), b[1] - a[1])
             fps = speed(a, b)
             gpu = parse_memory(self.sh(READ)).get("retroarch", (0, 0))[0] / 1024
             pss = int(re.search(r"^Pss: +(\d+)", self.sh(f"cat /proc/{pid}/smaps_rollup"), re.M)[1]) / 1024
             heat = self.temperature()
             memory.append(pss)
             slow.append(fps)
-            print(f"     game {position}: {fps:.1f} frames/s, Pss {pss:.1f} MB, GPU {gpu:.1f} MB, {heat:.0f} C", flush=True)
+            print(f"     game {position}: {fps:.1f} frames/s, Pss {pss:.1f} MB, GPU {gpu:.1f} MB, {heat:.0f} C; "
+                  f"frames {a[1]} to {b[1]}, ms per frame: " + ", ".join(f"{k.split('/')[0]} {v:.1f}" for k, v in busy.items()), flush=True)
             if heat > HOT or self.battery() < LOWEST:
                 raise RuntimeError(f"{heat:.0f} C, battery {self.battery()}%: stopped")
             if not did:

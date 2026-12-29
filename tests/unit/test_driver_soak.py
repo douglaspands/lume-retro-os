@@ -68,3 +68,10 @@ def test_the_guard_unmounts_only_after_a_silent_run(soak, tmp_path, silent):
         alive.unlink()               # and ends when the run does, without touching a mount
     assert p.wait(5) == 0
     assert done.exists() == silent
+
+
+def test_the_cpu_of_each_thread_per_frame(soak):
+    first = "10 100 20 retroarch\n11 5 5 retroarch:gl0\n12 0 0 idle"
+    last = "10 180 40 retroarch\n11 25 15 retroarch:gl0\n12 0 0 idle\n13 10 0 new one"
+    got = soak.thread_ms(first, last, 100)
+    assert got == {"retroarch/10": 10.0, "retroarch:gl0/11": 3.0, "new one/13": 1.0}
