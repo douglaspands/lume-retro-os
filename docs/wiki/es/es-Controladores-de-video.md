@@ -13,7 +13,7 @@ El controlador de video (driver) es el programa que entrega los dibujos de los j
 
 | Mecánica | Por qué importa | GA36 (`lima`) | R36S (`panfrost`) | Cómo comprobarla en un controlador nuevo |
 |---|---|---|---|---|
-| **OpenGL en un segundo hilo** (general). El emulador solo anota los dibujos, y otro núcleo habla con el controlador | Sin él, un núcleo hace todo y los demás sobran. N64 pesado: 76 → 98% en la GA36 y 87 → 98% en la R36S (M) | Parche `0005`, activado de fábrica solo en N64 (`parallel_n64`) | Parche `0006`, **en prueba**, también solo en N64 | El controlador tiene que declarar `map_unsynchronized_thread_safe`, y solo puede hacerlo después de revisar su mapeo de memoria. Pasa con: un hilo `:gl0` en el proceso, `glthread_race` y `glshare_race` sin celda equivocada, el detector de carreras sin aviso en el controlador e imagen idéntica |
+| **OpenGL en un segundo hilo** (general). El emulador solo anota los dibujos, y otro núcleo habla con el controlador | Sin él, un núcleo hace todo y los demás sobran. N64 pesado: 76 → 98% en la GA36 y 87 → 98% en la R36S (M). En la R36S, 98% es el máximo: la pantalla muestra 59 cuadros por segundo y el juego pide 60 | Parche `0005`, activado de fábrica solo en N64 (`parallel_n64`) | Parche `0006`, **en prueba**, también solo en N64 | El controlador tiene que declarar `map_unsynchronized_thread_safe`, y solo puede hacerlo después de revisar su mapeo de memoria. Pasa con: un hilo `:gl0` en el proceso, `glthread_race` y `glshare_race` sin celda equivocada, el detector de carreras sin aviso en el controlador e imagen idéntica |
 | **La memoria guardada sigue mapeada** (general). El controlador reutiliza bloques sin volver a pedirlos al kernel | Sin esto, la R36S volvía a mapear bloques 535 veces por segundo en Saturn. Con la corrección: Saturn 60 → 78%, N64 67 → 74% (M) | Mesa ya lo hace (L) | Parche `0003`, de fábrica | `tests/device/drm_calls.py`: pocas llamadas para mapear y soltar bloques con el juego ya en marcha |
 | **Límite de la memoria guardada** (general) | Sin límite, el controlador puede retener RAM que el juego necesita (L) | Sin límite propio; quedan unos 300 MB de RAM con un juego abierto (M) | 32 MB; Saturn usa de 3 a 18 MB (M) | `tests/device/gpu_memory.py` y `driver_soak.py`: la memoria deja de crecer |
 | **Encontrar un bloque sin recorrer la lista** (de esta GPU; comprobar en las otras) | La búsqueda pesaba con muchos bloques. N64 pesado: 72,4 → 76,0% (M) | Parche `0004`, de fábrica | Sin parche: esa búsqueda no apareció como problema | `driver_ab.py --profile`: ninguna búsqueda en lista entre las funciones más caras |
@@ -101,5 +101,7 @@ Para que nadie lo repita sin un motivo nuevo:
 ## Regla de los parches
 
 Los parches `lume-gpu` escritos por IA llevan `Generated-by: LLM` y quedan **solo en Lume**. Los autores de Panfrost piden que no haya código de IA en esa parte de Mesa: nunca enviarlos al proyecto original.
+
+**Toda mejora nueva de controlador que entre en Lume recibe su fila en esta página, en el mismo commit.**
 
 Volver a [Desarrollo](es-Desarrollo).

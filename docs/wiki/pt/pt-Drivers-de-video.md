@@ -13,7 +13,7 @@ O driver de vídeo é o programa que entrega os desenhos dos jogos à GPU. O Lum
 
 | Mecânica | Por que importa | GA36 (`lima`) | R36S (`panfrost`) | Como conferir num driver novo |
 |---|---|---|---|---|
-| **OpenGL em uma segunda thread** (geral). O emulador só anota os desenhos, e outro núcleo conversa com o driver | Sem ela, um núcleo faz tudo e os outros sobram. N64 pesado: 76 → 98% no GA36 e 87 → 98% no R36S (M) | Patch `0005`, ligado de fábrica só no N64 (`parallel_n64`) | Patch `0006`, **em prova**, também só no N64 | O driver precisa declarar `map_unsynchronized_thread_safe`, e só pode fazer isso depois de revisto o mapeamento de memória. Passa com: thread `:gl0` no processo, `glthread_race` e `glshare_race` sem célula errada, detector de corrida sem aviso no driver e imagem idêntica |
+| **OpenGL em uma segunda thread** (geral). O emulador só anota os desenhos, e outro núcleo conversa com o driver | Sem ela, um núcleo faz tudo e os outros sobram. N64 pesado: 76 → 98% no GA36 e 87 → 98% no R36S (M). No R36S, 98% é o teto: a tela mostra 59 quadros por segundo e o jogo pede 60 | Patch `0005`, ligado de fábrica só no N64 (`parallel_n64`) | Patch `0006`, **em prova**, também só no N64 | O driver precisa declarar `map_unsynchronized_thread_safe`, e só pode fazer isso depois de revisto o mapeamento de memória. Passa com: thread `:gl0` no processo, `glthread_race` e `glshare_race` sem célula errada, detector de corrida sem aviso no driver e imagem idêntica |
 | **Memória guardada continua mapeada** (geral). O driver reaproveita blocos sem pedir de novo ao kernel | Sem isso, o R36S mapeava blocos de novo 535 vezes por segundo no Saturn. Com a correção: Saturn 60 → 78%, N64 67 → 74% (M) | Já é assim no Mesa (L) | Patch `0003`, de fábrica | `tests/device/drm_calls.py`: poucas chamadas para mapear e soltar blocos com o jogo já em andamento |
 | **Teto da memória guardada** (geral) | Sem teto, o driver pode segurar RAM que o jogo precisa (L) | Sem teto próprio; sobram cerca de 300 MB de RAM com um jogo aberto (M) | 32 MB; o Saturn usa de 3 a 18 MB (M) | `tests/device/gpu_memory.py` e `driver_soak.py`: a memória para de crescer |
 | **Achar um bloco sem percorrer a lista** (desta GPU; conferir nas outras) | A busca pesava com muitos blocos. N64 pesado: 72,4 → 76,0% (M) | Patch `0004`, de fábrica | Sem patch: essa busca não apareceu como problema | `driver_ab.py --profile`: nenhuma busca em lista entre as funções mais caras |
@@ -101,5 +101,7 @@ Para ninguém repetir sem um motivo novo:
 ## Regra dos patches
 
 Os patches `lume-gpu` escritos por IA levam `Generated-by: LLM` e ficam **só no Lume**. Os autores do Panfrost pedem que não haja código de IA nessa parte do Mesa: nunca enviar ao projeto original.
+
+**Toda melhoria nova de driver que entrar no Lume ganha a sua linha nesta página, no mesmo commit.**
 
 Voltar para [Desenvolvimento](pt-Desenvolvimento).
