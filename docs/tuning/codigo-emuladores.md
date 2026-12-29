@@ -393,7 +393,8 @@ dessa leitura; o resto do core continua protegido. O GA36 usa outro hash e não 
 
   - **Nenhuma mudança local passa de 3%.** O que falta (de 87 para 100%) só pode vir de dividir o trabalho entre núcleos.
   - **Thread de GL no driver:** tiraria da thread de emulação uma parte dos 31% do driver e do envio à GPU. O ganho não
-    foi medido, e exige um patch só do Lume na pasta do panfrost: espera a decisão do usuário.
+    foi medido no R36S. Exige um patch só do Lume na pasta do panfrost; o usuário aprovou criar e testar (2026-12-29). No
+    GA36 (lima) já existe: com ele, o jogo 3 passou de 72 para 98% (`docs/tuning/ga36.md`).
   - **Som em outra thread:** o core avisa o jogo que o som ficou pronto 4000 contagens depois, uns 85 µs no tempo do N64,
     e o trabalho leva cerca de 1 ms no R36S. A thread de emulação ficaria esperando quase todo esse tempo. Dar um prazo
     maior mudaria o ritmo do jogo, e a prova de memória idêntica deixaria de valer.
