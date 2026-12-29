@@ -1,0 +1,629 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Tue, 29 Dec 2026 01:57:04 -0300
+Subject: [PATCH] glide64: a picture drawn row by row goes in one batch
+
+A game may draw a whole picture one row at a time, each row loaded as a texture
+of its own with its own primitive colour. Every row was a batch: some 300 draw
+calls for each picture, most of the time spent in the GL driver.
+
+Two changes put those rows in one batch:
+- a texture of one row goes to a page shared by the rows of the same width and
+  format. Each row is there four times and is read at the centre of an inner
+  copy, so the filter never reaches another row. A row that the batch still
+  reads is not written over before the batch is drawn;
+- the primitive colour of what is flat on the screen (q is 1 in every vertex)
+  goes with the vertices. In 3D it stays the uniform it was.
+
+In the scene that showed it the draw calls go from 300 to 6 a picture. On a
+Mali-400 (Cortex-A7) the emulation thread goes from 21.9 to 12.4 ms a frame and
+the game from 65% to 100% of its speed. A 3D game that draws no rows stays the
+same.
+
+The picture is not the same to the last bit. On the Mali-400 up to 2 steps in
+255 change in flat pictures: at most 2164 of the 307200 points of the screen in
+the frames compared, none in the 3D game. The likely cause, not proved, is the
+rounding of a colour that comes from the vertices and not from a constant.
+
+Only for armv7 today (PATCH_ARCHES in lume_tool.cores_lume): with llvmpipe on
+aarch64 up to 103 points of a picture change by one step, more than was accepted
+there, and the cause is not known.
+
+Origin: written for Lume.
+How to check after an upgrade: the hashes of every picture Glide64 draws with
+llvmpipe on armv7, 3000 frames of ten games with
+parallel-n64-glide64-shared-shader off, with and without this patch: sound and
+memory the same, at most two pictures of a game different, by one step.
+---
+ .../src/Glide64/TexCache.c                    |   2 +-
+ .../src/Glitch64/geometry.c                   |  57 +++++-
+ .../src/Glitch64/glide.h                      |   5 +-
+ .../src/Glitch64/glitch64_combiner.c          |  16 +-
+ .../src/Glitch64/glitch64_textures.c          | 189 +++++++++++++++++-
+ .../src/Glitch64/glitchmain.h                 |  14 ++
+ 6 files changed, 266 insertions(+), 17 deletions(-)
+
+diff --git a/mupen64plus-video-glide64/src/Glide64/TexCache.c b/mupen64plus-video-glide64/src/Glide64/TexCache.c
+index ca04200..cb744ac 100644
+--- a/mupen64plus-video-glide64/src/Glide64/TexCache.c
++++ b/mupen64plus-video-glide64/src/Glide64/TexCache.c
+@@ -843,6 +843,6 @@ static void LoadTex(int id, int tmu)
+       grTexSource (tmu,
+             cache->tex_slot,
+             t_info,
+-            true);
++            hei == 1 ? GR_TEX_ROW : true);
+    }
+ }
+diff --git a/mupen64plus-video-glide64/src/Glitch64/geometry.c b/mupen64plus-video-glide64/src/Glitch64/geometry.c
+index 89fd132..ba0477a 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/geometry.c
++++ b/mupen64plus-video-glide64/src/Glitch64/geometry.c
+@@ -42,6 +42,11 @@ static bool       vbuf_enabled   = false;
+ static GLuint     vbuf_vbo       = 0;
+ static size_t     vbuf_vbo_size  = 0;
+ static bool       vbuf_drawing   = false;
++/* the vertices up to here have their final texture coordinates */
++static unsigned   vbuf_fixed     = 0;
++/* the primitive colour of the vertices from there on, 0 where it is a uniform */
++static float      vbuf_prim[4];
++unsigned glitch64_batch          = 0;
+ 
+ extern retro_environment_t environ_cb;
+ 
+@@ -77,10 +82,22 @@ void vbo_free(void)
+    vbuf_vbo_size = 0;
+ 
+    vbuf_length  = 0;
++   vbuf_fixed   = 0;
+    vbuf_enabled = false;
+    vbuf_drawing = false;
+ }
+ 
++/* what the vertices take from the state they were drawn with */
++static void rows_fix(void)
++{
++   unsigned i;
++   for (i = vbuf_fixed; i < vbuf_length; i++)
++      memcpy(vbuf_data[i].prim, vbuf_prim, sizeof(vbuf_prim));
++   if (glitch64_rows_on && vbuf_fixed < vbuf_length)
++      glitch64_rows_fix(&vbuf_data[vbuf_fixed], vbuf_length - vbuf_fixed);
++   vbuf_fixed = vbuf_length;
++}
++
+ static void vbo_buffer_data(void *data, size_t size)
+ {
+    if (vbuf_vbo)
+@@ -104,6 +121,9 @@ static void vbo_draw(void)
+    if (!vbuf_length || vbuf_drawing)
+       return;
+ 
++   rows_fix();
++   glitch64_batch++;
++
+    /* avoid infinite loop in sgl*BindBuffer */
+    vbuf_drawing = true;
+ 
+@@ -120,6 +140,7 @@ static void vbo_draw(void)
+       glDrawArrays(vbuf_primitive, 0, vbuf_length);
+ 
+    vbuf_length = 0;
++   vbuf_fixed  = 0;
+    vbuf_drawing = false;
+ }
+ 
+@@ -157,9 +178,9 @@ static void vbo_append(GLenum mode, GLsizei count, void *pointers)
+       {
+          a = i; b = i + 1; c = i + 2;
+       }
+-      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(a), sizeof(GrVertex));
+-      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(b), sizeof(GrVertex));
+-      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(c), sizeof(GrVertex));
++      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(a), offsetof(GrVertex, prim));
++      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(b), offsetof(GrVertex, prim));
++      memcpy(&vbuf_data[vbuf_length++], VBUF_VERTEX(c), offsetof(GrVertex, prim));
+    }
+ }
+ 
+@@ -175,6 +196,7 @@ static void vbo_enable(void)
+    const void *vc   = NULL;
+    const void *tc0  = NULL;
+    const void *tc1  = NULL;
++   const void *pc   = NULL;
+    bool was_drawing = vbuf_drawing;
+ 
+    if (vbuf_enabled)
+@@ -192,6 +214,7 @@ static void vbo_enable(void)
+       vc  = (void*)offsetof(GrVertex, b);
+       tc0 = (void*)offsetof(GrVertex, coord[2]);
+       tc1 = (void*)offsetof(GrVertex, coord[0]);
++      pc  = (void*)offsetof(GrVertex, prim);
+    }
+    else
+    {
+@@ -199,16 +222,19 @@ static void vbo_enable(void)
+       vc  = &vbuf_data->b;
+       tc0 = &vbuf_data->coord[2];
+       tc1 = &vbuf_data->coord[0];
++      pc  = vbuf_data->prim;
+    }
+ 
+    glEnableVertexAttribArray(POSITION_ATTR);
+    glEnableVertexAttribArray(COLOUR_ATTR);
+    glEnableVertexAttribArray(TEXCOORD_0_ATTR);
+    glEnableVertexAttribArray(TEXCOORD_1_ATTR);
++   glEnableVertexAttribArray(PRIM_ATTR);
+    glVertexAttribPointer(POSITION_ATTR,   4, GL_FLOAT,         false,  sizeof(GrVertex), (void*)vp);
+    glVertexAttribPointer(COLOUR_ATTR,     4, GL_UNSIGNED_BYTE, true,   sizeof(GrVertex), (void*)vc);
+    glVertexAttribPointer(TEXCOORD_0_ATTR, 2, GL_FLOAT,         false, sizeof(GrVertex), (void*)tc0);
+    glVertexAttribPointer(TEXCOORD_1_ATTR, 2, GL_FLOAT,         false, sizeof(GrVertex), (void*)tc1);
++   glVertexAttribPointer(PRIM_ATTR,       4, GL_FLOAT,         false, sizeof(GrVertex), (void*)pc);
+ 
+    if (vbuf_vbo)
+       glBindBuffer(GL_ARRAY_BUFFER, 0);
+@@ -308,6 +334,7 @@ static void state_apply(void)
+ {
+    unsigned units;
+ 
++   rows_fix();
+    if (need_to_compile || glitch64_program_differs())
+    {
+       glitch64_flush();
+@@ -321,6 +348,11 @@ static void state_apply(void)
+    }
+    if (memcmp(&want, &set, sizeof(want)) || glitch64_blend_differs() || glitch64_scissor_differs())
+       glitch64_raster_sync();
++   glitch64_rows_apply();
++   if (glitch64_prim_flat)
++      memcpy(vbuf_prim, glitch64_prim, sizeof(vbuf_prim));
++   else
++      memset(vbuf_prim, 0, sizeof(vbuf_prim));
+    glitch64_state_dirty = false;
+ }
+ 
+@@ -375,11 +407,29 @@ void grDepthBiasLevel( int32_t level )
+    glitch64_state_dirty = true;
+ }
+ 
++static bool vertices_flat(uint32_t count, const void *pointers)
++{
++   uint32_t i;
++   for (i = 0; i < count; i++)
++      if (((const GrVertex*)VBUF_VERTEX(i))->q != 1.0f)
++         return false;
++   return true;
++}
++
++static void prim_flat(bool flat)
++{
++   if (glitch64_prim_flat == flat)
++      return;
++   glitch64_prim_flat   = flat;
++   glitch64_state_dirty = true;
++}
++
+ void grDrawVertexArrayContiguous(uint32_t mode, uint32_t count, void *pointers)
+ {
+    GLITCH64_VK(vk_grDrawVertexArrayContiguous(mode, count, pointers));
+    if (count < 3)
+       return;
++   prim_flat(vertices_flat(count, pointers));
+    if (glitch64_state_dirty || need_to_compile)
+       state_apply();
+ 
+@@ -391,6 +441,7 @@ GrVertex *grTriangle(void)
+ {
+    GrVertex *v;
+ 
++   prim_flat(false);
+    if (glitch64_state_dirty || need_to_compile)
+       state_apply();
+    vbo_enable();
+diff --git a/mupen64plus-video-glide64/src/Glitch64/glide.h b/mupen64plus-video-glide64/src/Glitch64/glide.h
+index 20937ae..70f164f 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/glide.h
++++ b/mupen64plus-video-glide64/src/Glitch64/glide.h
+@@ -160,7 +160,9 @@ uint32_t grTexCalcMemRequired(int width, int height, int32_t fmt);
+ #define GLITCH64_TEX_SLOTS       (GLITCH64_TEX_CACHE_SLOTS + GLITCH64_TEX_FB_SLOTS)
+ 
+ /* binds texture @slot to @tmu; with @do_download, @info's texels are put
+- * in it first, in place of what it held */
++ * in it first, in place of what it held. GR_TEX_ROW: the tile has one row, so
++ * only the first of @info is ever sampled, at its centre. */
++#define GR_TEX_ROW 2
+ void grTexSource( int32_t tmu,
+              uint32_t      slot,
+              GrTexInfo  *info,
+@@ -258,6 +260,7 @@ typedef struct
+   uint8_t  r;
+   uint8_t  a;
+   float    coord[4];
++  float    prim[4];  /* Glitch64's to fill (glitch64_prim_flat) */
+ } GrVertex;
+ 
+ /* room in the batch for the three vertices of a triangle drawn with the state
+diff --git a/mupen64plus-video-glide64/src/Glitch64/glitch64_combiner.c b/mupen64plus-video-glide64/src/Glitch64/glitch64_combiner.c
+index ab52e56..002586e 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/glitch64_combiner.c
++++ b/mupen64plus-video-glide64/src/Glitch64/glitch64_combiner.c
+@@ -114,6 +114,9 @@ static int dither_enabled;
+  * inputs: prim, env, K4 K5 PRIM_LOD_FRAC LOD_FRACTION, the levels */
+ static uint32_t n64_key[GLITCH64_N64_KEY_WORDS];
+ static float n64_values[4][4];
++bool  glitch64_prim_flat;
++float glitch64_prim[4];
++static const float prim_zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+ static float n64_key_values[2][3];
+ /* K0 to K3, for a second texel converted from the first */
+ static float n64_convert[4];
+@@ -151,6 +154,7 @@ static bool uniforms(shader_program_key *prog, bool send);
+ #define SHADER_VARYING \
+ "varying highp vec4 vFrontColorW; \n" \
+ "varying highp float vColorW;     \n" \
++"varying highp vec4 vPrim;        \n" \
+ "varying highp vec4 vTexCoord[4]; \n"
+ 
+ static const char* fragment_shader_header =
+@@ -165,7 +169,7 @@ SHADER_HEADER
+ "uniform vec4 exactSizes;     \n"  //textureSizes doesn't contain the correct sizes, use this one instead for offset calculations
+ "uniform vec3 fogColor;         \n"
+ "uniform float alphaRef;        \n"
+-"uniform vec4 n64Prim;          \n"
++"uniform vec4 uPrim;            \n"
+ "uniform vec4 n64Env;           \n"
+ "uniform vec4 n64Const;         \n"
+ "uniform vec4 n64Level;         \n"
+@@ -183,6 +187,7 @@ SHADER_HEADER
+ 
+ SHADER_VARYING
+ "#define vFrontColor (vFrontColorW / vColorW) \n"
++"#define n64Prim (uPrim + vPrim) \n" /* glitch64_prim_flat */
+ "\n"
+ "\n"
+ "\n"
+@@ -399,6 +404,7 @@ SHADER_HEADER
+ "attribute highp vec4 aColor;          \n"
+ "attribute highp vec4 aMultiTexCoord0; \n"
+ "attribute highp vec4 aMultiTexCoord1; \n"
++"attribute highp vec4 aPrim;           \n"
+ "uniform vec3 vertexOffset;            \n" //Moved some calculations from grDrawXXX to shader
+ "uniform vec4 textureSizes;            \n"
+ SHADER_VARYING
+@@ -414,6 +420,7 @@ SHADER_VARYING
+ "  gl_Position /= q;                                                        \n"
+ "  vColorW = 1.0 / q;                                                     \n"
+ "  vFrontColorW = aColor.bgra * vColorW;                                  \n"
++"  vPrim = aPrim;                                                         \n"
+ "\n"
+ "  vTexCoord[0] = vec4(aMultiTexCoord0.xy / q / textureSizes.xy,0,1);     \n"
+ "  vTexCoord[1] = vec4(aMultiTexCoord1.xy / q / textureSizes.zw,0,1);     \n"
+@@ -495,6 +502,7 @@ static void shader_bind_attributes(shader_program_key *shader)
+    glBindAttribLocation(prog, COLOUR_ATTR,     "aColor");
+    glBindAttribLocation(prog, TEXCOORD_0_ATTR, "aMultiTexCoord0");
+    glBindAttribLocation(prog, TEXCOORD_1_ATTR, "aMultiTexCoord1");
++   glBindAttribLocation(prog, PRIM_ATTR,       "aPrim");
+ }
+ 
+ static void use_shader_program(shader_program_key *shader)
+@@ -517,7 +525,7 @@ static void shader_find_uniforms(shader_program_key *shader)
+    shader->exactSizes_location     = glGetUniformLocation(prog, "exactSizes");
+    shader->fogColor_location       = glGetUniformLocation(prog, "fogColor");
+    shader->alphaRef_location       = glGetUniformLocation(prog, "alphaRef");
+-   shader->n64Prim_location        = glGetUniformLocation(prog, "n64Prim");
++   shader->n64Prim_location        = glGetUniformLocation(prog, "uPrim");
+    shader->n64Env_location         = glGetUniformLocation(prog, "n64Env");
+    shader->n64Const_location       = glGetUniformLocation(prog, "n64Const");
+    shader->n64Level_location       = glGetUniformLocation(prog, "n64Level");
+@@ -1052,7 +1060,7 @@ static bool uniforms(shader_program_key *prog, bool send)
+          (float)tex_exactWidth[1], (float)tex_exactHeight[1] };
+    const float ref = alpha_test ? alpha_ref/255.0f : -1.0f;
+    const struct { unsigned at, n; int location; const float *v; } u[] = {
+-      { 0,  4, prog->n64Prim_location,      n64_values[0] },
++      { 0,  4, prog->n64Prim_location,      glitch64_prim_flat ? prim_zero : glitch64_prim },
+       { 4,  4, prog->n64Env_location,       n64_values[1] },
+       { 8,  4, prog->n64Const_location,     n64_values[2] },
+       { 12, 4, prog->n64Level_location,     n64_values[3] },
+@@ -1461,7 +1469,7 @@ void grN64Constants(const float prim[4], const float env[4], const float consts[
+       n64_blend[1] = g_gdp.blend_color.g / 255.0f;
+       n64_blend[2] = g_gdp.blend_color.b / 255.0f;
+    }
+-   memcpy(n64_values[0], prim, sizeof(n64_values[0]));
++   memcpy(glitch64_prim, prim, sizeof(glitch64_prim));
+    memcpy(n64_values[1], env, sizeof(n64_values[1]));
+    memcpy(n64_values[2], consts, sizeof(n64_values[2]));
+    memcpy(n64_values[3], level, sizeof(n64_values[3]));
+diff --git a/mupen64plus-video-glide64/src/Glitch64/glitch64_textures.c b/mupen64plus-video-glide64/src/Glitch64/glitch64_textures.c
+index 6f26a12..924f15b 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/glitch64_textures.c
++++ b/mupen64plus-video-glide64/src/Glitch64/glitch64_textures.c
+@@ -60,20 +60,82 @@ unsigned char *filter(unsigned char *source, int width, int height, int *width2,
+  * respecifies the slot's texture, nothing is made or deleted mid-game */
+ static GLuint tex_names[GLITCH64_TEX_SLOTS];
+ 
++/* Pages of one-row textures. A game that draws a picture row by row loads each
++ * row as a texture of its own, which GL would have to be given one draw at a
++ * time. A page holds many rows of one width and format, each ROW_COPIES times,
++ * so that a sample at the centre of an inner copy reads that row alone; the
++ * vertices are given that place (glitch64_rows_fix), and the rows of a page
++ * go in one batch. Across, a page is as wide as its textures were: wrapping and
++ * filtering are the same. */
++#define ROW_PAGES      64
++#define ROW_COPIES     4
++#define ROW_PAGE_ROWS  64
++#define ROW_PAGE_H     (ROW_COPIES * ROW_PAGE_ROWS)
++#define ROW_WIDTH_MAX  1024
++typedef struct
++{
++   GLuint   name;                    /* 0: not made */
++   int      width, format;
++   unsigned used;                    /* rows taken */
++   uint8_t  taken[ROW_PAGE_ROWS];
++   unsigned freed[ROW_PAGE_ROWS];    /* the batch it was given up in */
++} row_page;
++static row_page row_pages[ROW_PAGES];
++/* the row each slot's texture has, + 1: page * ROW_PAGE_ROWS + row */
++static uint16_t slot_row[GLITCH64_TEX_SLOTS];
++/* by unit: the row + 1 of the next draw's texture, and of the last vertices' */
++static unsigned row_want[2], row_set[2];
++bool glitch64_rows_on;
++
+ /* The slot each unit is to have (want) and has (bound), and the parameters each
+  * slot's texture has: the draw that needs them sets them (glitch64_tex_apply).
+  * Bound is forgotten (glitch64_tex_forget) where something else binds a
+  * texture, and with each frame. */
+ #define TEX_NONE    0xFFFFFFFFu   /* no slot: GL's texture 0 */
+ #define TEX_UNKNOWN 0xFFFFFFFEu
+-#define TEX_AT(slot) ((slot) < GLITCH64_TEX_SLOTS ? (slot) : GLITCH64_TEX_SLOTS)
++/* past the slots, the pages; the last is GL's texture 0 */
++#define TEX_PAGE(page) (GLITCH64_TEX_SLOTS + (page))
++#define TEX_ALL        (GLITCH64_TEX_SLOTS + ROW_PAGES)
++#define TEX_AT(tex)    ((tex) < TEX_ALL ? (tex) : TEX_ALL)
+ static uint32_t tex_want[2]  = { TEX_NONE, TEX_NONE };
+ static uint32_t tex_bound[2] = { TEX_UNKNOWN, TEX_UNKNOWN };
+-static int      tex_params[GLITCH64_TEX_SLOTS + 1][4];
++static int      tex_params[TEX_ALL + 1][4];
+ /* the unit asked for last: where both have one texture, its parameters are
+  * the texture's */
+ static unsigned tex_latest;
+ 
++static GLuint tex_name(uint32_t tex)
++{
++   if (tex < GLITCH64_TEX_SLOTS)
++      return tex_names[tex];
++   return tex < TEX_ALL ? row_pages[tex - GLITCH64_TEX_SLOTS].name : 0;
++}
++
++void glitch64_rows_apply(void)
++{
++   row_set[0] = row_want[0];
++   row_set[1] = row_want[1];
++   glitch64_rows_on = row_set[0] || row_set[1];
++}
++
++void glitch64_rows_fix(GrVertex *v, unsigned count)
++{
++   unsigned i, n;
++   for (i = 0; i < 2; i++)
++   {
++      /* unit 0 reads the second pair of coordinates */
++      const unsigned at = i ? 1 : 3;
++      float t;
++      if (!row_set[i])
++         continue;
++      /* the centre of the second copy, as the vertex program takes it: times
++       * q, 256 to the page's height */
++      t = ((float)((row_set[i] - 1) % ROW_PAGE_ROWS * ROW_COPIES + 1) + 0.5f) * 256.0f / (float)ROW_PAGE_H;
++      for (n = 0; n < count; n++)
++         v[n].coord[at] = t * v[n].q;
++   }
++}
++
+ void glitch64_tex_forget(void)
+ {
+    tex_bound[0] = tex_bound[1] = TEX_UNKNOWN;
+@@ -129,7 +191,7 @@ void glitch64_tex_apply(unsigned units)
+       glActiveTexture(i ? GL_TEXTURE1 : GL_TEXTURE0);
+       if (tex_bound[i] != tex_want[i])
+       {
+-         glBindTexture(GL_TEXTURE_2D, tex_want[i] < GLITCH64_TEX_SLOTS ? tex_names[tex_want[i]] : 0);
++         glBindTexture(GL_TEXTURE_2D, tex_name(tex_want[i]));
+          tex_bound[i] = tex_want[i];
+       }
+       tex_params_apply(i);
+@@ -141,11 +203,20 @@ void init_textures(void)
+    glitch64_tex_forget();
+    tex_want[0] = tex_want[1] = TEX_NONE;
+    memset(tex_params, 0, sizeof(tex_params));
++   memset(row_pages, 0, sizeof(row_pages));
++   memset(slot_row, 0, sizeof(slot_row));
++   memset(row_want, 0, sizeof(row_want));
++   glitch64_rows_apply();
+    glGenTextures(GLITCH64_TEX_SLOTS, tex_names);
+ }
+ 
+ void free_textures(void)
+ {
++   unsigned i;
++   for (i = 0; i < ROW_PAGES; i++)
++      if (row_pages[i].name)
++         glDeleteTextures(1, &row_pages[i].name);
++   memset(row_pages, 0, sizeof(row_pages));
+    glDeleteTextures(GLITCH64_TEX_SLOTS, tex_names);
+    memset(tex_names, 0, sizeof(tex_names));
+ }
+@@ -347,6 +418,102 @@ static int grTexFormat2GLPackedFmt(GrTexInfo *info, int fmt, unsigned tex_w, uns
+    return factor;
+ }
+ 
++static void row_give_up(uint32_t slot)
++{
++   row_page *p;
++   unsigned row;
++   if (slot >= GLITCH64_TEX_SLOTS || !slot_row[slot])
++      return;
++   row = (slot_row[slot] - 1u) % ROW_PAGE_ROWS;
++   p   = &row_pages[(slot_row[slot] - 1u) / ROW_PAGE_ROWS];
++   p->taken[row] = 0;
++   p->freed[row] = glitch64_batch;
++   p->used--;
++   slot_row[slot] = 0;
++}
++
++/* a row for a texture @w wide, + 1, or 0 where there is none; a new page is
++ * left without a name */
++static unsigned row_take(int w, int format)
++{
++   unsigned i, row;
++   int unmade = -1;
++
++   for (i = 0; i < ROW_PAGES; i++)
++   {
++      row_page *p = &row_pages[i];
++      if (!p->name)
++      {
++         if (unmade < 0)
++            unmade = (int)i;
++         continue;
++      }
++      if (p->used == ROW_PAGE_ROWS || p->width != w || p->format != format)
++         continue;
++      for (row = 0; p->taken[row]; row++)
++         ;
++      p->taken[row] = 1;
++      p->used++;
++      return i * ROW_PAGE_ROWS + row + 1;
++   }
++   if (unmade < 0)
++      return 0;
++   memset(&row_pages[unmade], 0, sizeof(row_page));
++   row_pages[unmade].width   = w;
++   row_pages[unmade].format  = format;
++   row_pages[unmade].taken[0] = 1;
++   row_pages[unmade].used     = 1;
++   return (unsigned)unmade * ROW_PAGE_ROWS + 1;
++}
++
++/* The one row in @info to a page, as @slot's texture. The batch is drawn first
++ * only if it reads what is written over, or if the unit has another texture. */
++static bool row_download(unsigned index, uint32_t slot, GrTexInfo *info)
++{
++   static uint32_t texels[ROW_COPIES * ROW_WIDTH_MAX];
++   int texfmt, pixfmt, packfmt, bytes;
++   unsigned at, page, row, i;
++   row_page *p;
++
++   if (slot >= GLITCH64_TEX_SLOTS || info->width > ROW_WIDTH_MAX)
++      return false;
++   row_give_up(slot);
++   /* before the texels are converted: without a row they go up whole */
++   at = row_take(info->width, info->format);
++   if (!at)
++      return false;
++   grTexFormat2GLPackedFmt(info, info->format, (unsigned)info->width, 1, &texfmt, &pixfmt, &packfmt);
++   /* the size of a texel as GL is given it */
++   if (packfmt != GL_UNSIGNED_BYTE || pixfmt == GL_LUMINANCE_ALPHA)
++      bytes = 2;
++   else
++      bytes = pixfmt == GL_LUMINANCE ? 1 : pixfmt == GL_RGB ? 3 : 4;
++   page = (at - 1) / ROW_PAGE_ROWS;
++   row  = (at - 1) % ROW_PAGE_ROWS;
++   p    = &row_pages[page];
++
++   if (tex_bound[index] != TEX_PAGE(page) || (p->freed[row] == glitch64_batch && p->name))
++      glitch64_flush();
++   glActiveTexture(index ? GL_TEXTURE1 : GL_TEXTURE0);
++   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
++   if (!p->name)
++   {
++      glGenTextures(1, &p->name);
++      memset(tex_params[TEX_PAGE(page)], 0, sizeof(tex_params[0]));
++      glBindTexture(GL_TEXTURE_2D, p->name);
++      glTexImage2D(GL_TEXTURE_2D, 0, texfmt, info->width, ROW_PAGE_H, 0, pixfmt, packfmt, NULL);
++   }
++   else if (tex_bound[index] != TEX_PAGE(page))
++      glBindTexture(GL_TEXTURE_2D, p->name);
++   for (i = 0; i < ROW_COPIES; i++)
++      memcpy((uint8_t*)texels + i * info->width * bytes, info->data, (size_t)info->width * bytes);
++   glTexSubImage2D(GL_TEXTURE_2D, 0, 0, row * ROW_COPIES, info->width, ROW_COPIES, pixfmt, packfmt, texels);
++   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
++   tex_bound[index] = TEX_PAGE(page);
++   slot_row[slot]   = (uint16_t)at;
++   return true;
++}
++
+ void grTexSource( int32_t tmu,
+       uint32_t      slot,
+       GrTexInfo  *info,
+@@ -357,9 +524,14 @@ void grTexSource( int32_t tmu,
+    int gltexfmt, glpixfmt, glpackfmt;
+    unsigned index = (tmu == GR_TMU1) ? 0 : 1;
+ 
+-   tex_want[index]      = slot;
+    tex_latest           = index;
+    glitch64_state_dirty = true;
++   if (do_download == GR_TEX_ROW && row_download(index, slot, info))
++      do_download = false;
++   else if (do_download)
++      row_give_up(slot);
++   row_want[index] = slot < GLITCH64_TEX_SLOTS ? slot_row[slot] : 0;
++   tex_want[index] = row_want[index] ? TEX_PAGE((row_want[index] - 1) / ROW_PAGE_ROWS) : slot;
+    if (!do_download)
+       goto grtexsource;
+ 
+@@ -373,7 +545,7 @@ void grTexSource( int32_t tmu,
+    grTexFormat2GLPackedFmt(info, info->format, (unsigned)width, (unsigned)height,
+          &gltexfmt, &glpixfmt, &glpackfmt);
+ 
+-   glBindTexture(GL_TEXTURE_2D, slot < GLITCH64_TEX_SLOTS ? tex_names[slot] : 0);
++   glBindTexture(GL_TEXTURE_2D, tex_name(slot));
+ 
+    /* the texels are packed: a row of a narrow texture is not 4-aligned */
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+@@ -383,11 +555,12 @@ void grTexSource( int32_t tmu,
+    tex_params_apply(index);
+ 
+ grtexsource:
+-   /* the coordinates run to 256 along the longer side */
++   /* the coordinates run to 256 along the longer side; those along a page's
++    * height are Glitch64's own */
+    tex_width[index] = info->width >= info->height ? 256 : 256 * info->width / info->height;
+-   tex_height[index] = info->height >= info->width ? 256 : 256 * info->height / info->width;
++   tex_height[index] = row_want[index] ? 256 : info->height >= info->width ? 256 : 256 * info->height / info->width;
+    tex_exactWidth[index] = info->width;
+-   tex_exactHeight[index] = info->height;
++   tex_exactHeight[index] = row_want[index] ? ROW_PAGE_H : info->height;
+ }
+ 
+ 
+diff --git a/mupen64plus-video-glide64/src/Glitch64/glitchmain.h b/mupen64plus-video-glide64/src/Glitch64/glitchmain.h
+index d2c32a2..ea75571 100644
+--- a/mupen64plus-video-glide64/src/Glitch64/glitchmain.h
++++ b/mupen64plus-video-glide64/src/Glitch64/glitchmain.h
+@@ -89,6 +89,7 @@ void set_copy_shader(void);
+ #define COLOUR_ATTR 1
+ #define TEXCOORD_0_ATTR 2
+ #define TEXCOORD_1_ATTR 3
++#define PRIM_ATTR 4
+ 
+ extern int width, height;
+ extern int tex_width[2], tex_height[2];
+@@ -107,6 +108,19 @@ void glitch64_blend_apply(void);
+ void glitch64_blend_forget(void);
+ bool glitch64_tex_differ(unsigned units);
+ void glitch64_tex_apply(unsigned units);
++/* the vertices of the batch from @v on, to the rows their textures have in the
++ * pages; the rows of the next ones */
++void glitch64_rows_fix(GrVertex *v, unsigned count);
++void glitch64_rows_apply(void);
++extern bool glitch64_rows_on;
++/* The primitive colour. The programs add two: the uniform, and the vertices'.
++ * Flat on the screen (all with q 1) the vertices have it and the uniform is 0,
++ * and one batch holds many colours; else the other way round, as a colour
++ * interpolated in perspective is not the same float. */
++extern bool glitch64_prim_flat;
++extern float glitch64_prim[4];
++/* one more with each batch drawn */
++extern unsigned glitch64_batch;
+ bool glitch64_scissor_differs(void);
+ void glitch64_scissor_apply(void);
+ void glitch64_scissor_forget(void);

@@ -268,9 +268,9 @@ por jogo, média das duas rodadas de cada lado; as rodadas começaram abaixo de 
 | GA36 | 1 | 12,39 | 12,44 | 98,2% | 97,9% |
 | GA36 | 2 | 17,65 | 16,72 | 92,4% | 96,0% |
 | GA36 | 3 | 21,91 | 21,48 | 74,1% | 75,9% |
+| GA36 | 4 | 22,35 | 21,70 | 64,4% | 65,9% |
 
-- Ganham os jogos 2 e 3, nos dois consoles. O jogo 1 (nos dois) e o 4 (no R36S) ficam dentro da variação entre as rodadas.
-- **Falta** o jogo 4 no GA36: alguém usou o console durante as rodadas dele, e elas não valem.
+- Ganham os jogos 2 e 3, nos dois consoles, e o 4 no GA36. O jogo 1 (nos dois) e o 4 (no R36S) ficam dentro da variação entre as rodadas.
 - **Prova no PC:** imagem, som e memória iguais aos do core da imagem em dez jogos, nas duas arquiteturas.
 - **O perfil PGO** é de antes destes patches, e o gcc avisa que algumas funções não combinam mais com ele. Os números
   acima são com esse perfil.
@@ -279,6 +279,32 @@ por jogo, média das duas rodadas de cada lado; as rodadas começaram abaixo de 
 
 **Lição da prova:** comparar o core novo com o da imagem não acha um defeito que os dois têm. Em jogo
 novo, olhar também a imagem.
+
+### Patch 0018: a imagem desenhada linha por linha vai num lote só (tarefa 2.9, só no GA36)
+
+A abertura do jogo 4 desenha a figura uma linha de cada vez. Cada linha era uma textura própria, com a sua cor
+primitiva, e cada uma virava um desenho: cerca de 300 por imagem, com 55% da thread de emulação no driver e no kernel.
+O patch guarda as texturas de uma linha em páginas comuns e leva a cor nos vértices, só no que é plano na tela.
+Nessa cena, os desenhos caem de 300 para 6 por imagem.
+
+2026-12-29, GA36, os dois lados com 0015 a 0017, ordem B,A,A,B, média das duas rodadas:
+
+| Jogo | Sem o 0018, ms por quadro | Com o 0018 | Velocidade sem | Velocidade com |
+|---|---|---|---|---|
+| 4 | 21,87 | 12,38 | 65,5% | 100,0% |
+| 1 | 12,50 | 12,51 | 97,5% | 98,1% |
+
+- **A imagem muda no último bit.** Emulador pausado e avançado quadro a quadro, foto da tela, no GA36: no jogo 4, no
+  máximo 2 degraus em 255 e 2164 dos 307.200 pontos da tela; no jogo 1, nenhum. O core sem o patch, contra ele mesmo,
+  dá fotos idênticas. Causa provável, não provada: a GPU arredonda diferente a cor que vem do vértice. A coordenadora
+  aceitou esse limite para o GA36.
+- **Fora do R36S:** no PC, em aarch64, até 103 pontos por imagem mudam 1 degrau no jogo 1, e a causa não é conhecida. O
+  `prepare()` do pacote tira o patch nas outras arquiteturas (`PATCH_ARCHES` em `cores_lume.py`), e o core do R36S fica
+  igual ao de antes.
+- **Uma série sem explicação:** numa série anterior do jogo 4, com outra forma do mesmo patch, as rodadas deram
+  21,8 / 21,6 / 12,1 / 29,9 ms, com e sem o patch fora do normal. As rodadas seguintes foram todas normais.
+- **Perfil PGO novo, recusado (GA36):** o jogo 3 ganha 0,4 ms por quadro (76,6 para 77,5%), os jogos 1, 2 e 4 ficam
+  empatados, e algumas imagens mudam 1 degrau. Fica o perfil anterior.
 
 ## PSP: `ppsspp-standalone`, patches 0004 a 0008 (tarefa 2.1)
 

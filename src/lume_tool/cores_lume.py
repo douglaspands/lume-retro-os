@@ -52,7 +52,8 @@ others:
   generated APKBUILD, added to its source= and pinned by their sha512 like the tarball; abuild
   applies them in its default prepare(). The upstream aport stays without them, and so do the
   Cyclone builds (another emulator). A core in PATCH_MARKERS gets a check in package() that a
-  text of its patches is in the library.
+  text of its patches is in the library. A patch in PATCH_ARCHES is applied on the architectures
+  named there only.
 
 * an upstream aport that ships a file besides the core (prboom's factory `prboom.wad` in
   `/usr/share/lume/bios-seed/`, doom-core D4) declares `replaces=` with its builds; each
@@ -77,6 +78,14 @@ APORTS = REPO_ROOT / "aports"
 UPSTREAM_COPIES = APORTS / "_upstream"
 # Patches only the Lume builds of a core carry: aports/_lume_patches/<upstream>/*.patch
 LUME_PATCH_DIR = APORTS / "_lume_patches"
+# Patches that go in on some architectures only, by core and file name: the prepare() of the build
+# leaves them out on the others, whose core is then the one without the patch
+PATCH_ARCHES: dict[str, dict[str, tuple[str, ...]]] = {
+    "libretro-parallel-n64": {
+        # the pictures are proved the same on armv7 only (emulator-code-tuning 2.9)
+        "0018-glide64-a-picture-drawn-row-by-row-goes-in-one-batch.patch": ("armv7",),
+    },
+}
 # A text only the Lume patches of a core put in its library, checked by package(): the patches
 # were applied and their code was built (gambatte builds its link cable only with HAVE_NETWORK,
 # which the Makefile sets per platform)
@@ -415,6 +424,25 @@ def lume_patches(v: Variant) -> list[str]:
     return sorted(p.name for p in folder.glob("*.patch"))
 
 
+def _arch_prepare(v: Variant, text: str) -> str:
+    """The prepare() that leaves out the patches of other architectures, "" where every patch
+    goes in everywhere."""
+    only = PATCH_ARCHES.get(v.upstream, {})
+    patches = lume_patches(v)
+    if not patches or not only:
+        return ""
+    if set(only) - set(patches):
+        raise CoresLumeError(f"{v.upstream}: PATCH_ARCHES names no patch: {sorted(set(only) - set(patches))}")
+    if re.search(r"^prepare\(\)", text, re.M):
+        raise CoresLumeError(f"{v.upstream}: the upstream aport has a prepare() of its own")
+    out = ("# patches proved on some architectures only: the others build without them\n"
+           "prepare() {\n")
+    for name, arches in sorted(only.items()):
+        out += (f'\tcase "$CARCH" in\n\t{"|".join(arches)}) ;;\n'
+                f"\t*) source=$(echo \"$source\" | grep -vF '{name}') ;;\n\tesac\n")
+    return out + "\tdefault_prepare\n}\n\n"
+
+
 def lume_id(v: Variant) -> str:
     """The new core id: the library is `<id>_libretro.so`, the info `<id>_libretro.info`."""
     return core_id(upstream_path(v.upstream).read_text()) + v.suffix
@@ -694,7 +722,8 @@ def generate(v: Variant) -> str:
         others = [v.upstream] + [x.package for x in VARIANTS
                                  if x.upstream == v.upstream and x.package != new]
         text = _sub1(r'^replaces="[^"]*"$', f'replaces="{" ".join(others)}"', text, "replaces")
-    text = _sub1(r"^build\(\) \{$", "_upstream_build() {", text, "build()")
+    prepare = _arch_prepare(v, text)
+    text = _sub1(r"^build\(\) \{$", lambda _: prepare + "_upstream_build() {", text, "build()")
     text = _sub1(r"^package\(\) \{$", "_upstream_package() {", text, "package()")
     # the checksums are named after the source files, which carry the package name
     text, n = re.subn(rf"^([0-9a-f]{{128}})  {re.escape(old)}-", rf"\g<1>  {new}-", text,
