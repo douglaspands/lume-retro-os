@@ -449,6 +449,23 @@ impl<S: SystemAdapter> App<S> {
         if let (Some(f), Some(t)) = (self.link_flow.as_mut(), flow) {
             f.title = t;
         }
+        // an invitation still to be answered: the game it would open may be another now
+        let offer = self.link_flow.as_ref().filter(|f| !f.mine && self.link_sheet.as_ref().is_some_and(|s| s.step == LinkStep::Invite)).and_then(|f| f.offer.clone());
+        if let Some(t) = offer.map(|o| self.invite_title(&o)) {
+            if let Some(s) = self.link_sheet.as_mut() {
+                s.title = t;
+            }
+        }
+    }
+
+    /// The game an invitation names: the other console's name of it, or this console's with its
+    /// card when the game that "Accept" opens is on both (second-card 3.2).
+    fn invite_title(&self, offer: &Offer) -> String {
+        let picks = self.link_picks(offer);
+        match self.link_same(offer, &picks) {
+            Some(g) if self.lib.mark(g).is_some() => self.lib.shown_name(g),
+            _ => offer.title.clone(),
+        }
     }
 
     fn sheet(&mut self, step: LinkStep, other: String, title: String, game: Option<GameKey>) {
@@ -491,8 +508,16 @@ impl<S: SystemAdapter> App<S> {
             }
             // second-card: a game of card 2 closed or not opened. Longer than a plain toast: it
             // counts from before the first frame
-            w @ (signals::NOTICE_CARD2_OUT | signals::NOTICE_CARD2_PORT) => {
-                let key = if w == signals::NOTICE_CARD2_OUT { "s2_outGame" } else { "s2_port" };
+            w @ (signals::NOTICE_CARD2_OUT | signals::NOTICE_CARD2_PORT | signals::NOTICE_CARD2_NOT_READY) => {
+                let key = match w {
+                    signals::NOTICE_CARD2_OUT => {
+                        // the first state says if the card left or stopped reading (on_slot2)
+                        self.card2_closed_game = true;
+                        "s2_outGame"
+                    }
+                    signals::NOTICE_CARD2_PORT => "s2_port",
+                    _ => "s2_notReady",
+                };
                 self.toast = Some((self.tr(key), Instant::now() + super::WARN_TOAST));
             }
             other => lume_core::log::line("lume-ui", &format!("the game was not opened: {}", other.escape_default())),
@@ -690,7 +715,8 @@ impl<S: SystemAdapter> App<S> {
                 let other = Self::link_other_of(&st, Some(p.from));
                 lume_core::log::line("lume-ui", &format!("link: invitation {} from member {}", p.invite, p.from));
                 self.link_flow = Some(LinkFlow { invite: Some(p.invite), mine: false, game: None, offer: Some(p.offer.clone()), other: other.clone(), title: p.offer.title.clone(), prepared: false, launched: false, no_game: false });
-                self.sheet(LinkStep::Invite, other, p.offer.title.clone(), None);
+                let title = self.invite_title(&p.offer);
+                self.sheet(LinkStep::Invite, other, title, None);
                 self.system = None;
                 self.hold_hint = None;
                 // a dimmed screen lights up for it
@@ -904,7 +930,11 @@ impl<S: SystemAdapter> App<S> {
         let best = ranked.iter().map(|(r, _)| *r).min()?;
         let same: Vec<GameRef> = ranked.into_iter().filter(|(r, _)| *r == best).map(|(_, g)| g).collect();
         let code = |g: &GameRef| offer.game != "unknown" && self.link_offer(*g).is_some_and(|o| o.game == offer.game);
-        (same.len() > 1).then(|| same.iter().copied().find(code)).flatten().or_else(|| same.first().copied())
+        let best = (same.len() > 1).then(|| same.iter().copied().find(code)).flatten().or_else(|| same.first().copied())?;
+        // of a game on both cards, the copy of card 1 (second-card 3.2), unless only the other
+        // one has the invitation's code
+        let one = self.lib.first_copy(best);
+        Some(if one != best && picks.contains(&one) && (code(&one) || !code(&best)) { one } else { best })
     }
 
     /// The invitation accepted with the game `g` of this console: picked in the list, or the one

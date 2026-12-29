@@ -438,6 +438,9 @@ fn clearing_the_games_of_a_console_reaches_the_cards_in_use() {
         assert!(common::draw(a).has_text(count), "{:?}", common::draw(a).texts);
         press(a, Action::Up);
         press(a, Action::A);
+        // the question, with the focus on Cancel
+        press(a, Action::Up);
+        press(a, Action::A);
     };
     fill();
     clear(&mut c.app2(), "2");

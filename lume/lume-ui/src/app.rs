@@ -31,6 +31,7 @@ mod about_panel;
 mod bios_sheet;
 /// The games of the two cards (second-card 2.3).
 mod cards;
+mod slot2;
 mod clock_sheet;
 mod colors_panel;
 mod control;
@@ -88,6 +89,8 @@ pub enum Ev {
     /// the lists of card 2, read by the thread that follows it (second-card 2.3); None: card 2 is
     /// not in use any more
     Card2(Option<std::sync::Arc<crate::library::Card2Lists>>),
+    /// what lume-card says of card 2, from the same thread (second-card 3.2)
+    Slot2(Option<lume_core::cardreq::Card2Seen>),
     /// a line of `lume-index --progress`
     Progress(usize, usize),
     UpdateDone(bool),
@@ -321,6 +324,12 @@ pub struct CardPanel {
     pub card2: Option<u64>,
     /// the result of this boot's run on card 2: ok with the bytes of its ROMS, or fail
     pub card2_done: Option<lume_core::cardreq::Status>,
+    /// what lume-card says of card 2 (second-card D11); None while it says nothing
+    pub slot2: Option<lume_core::cardreq::Card2Seen>,
+    /// free bytes of card 2 while it is in use
+    pub card2_free: Option<u64>,
+    /// the focus was on the release of card 2, which has no line while the service works
+    release_held: bool,
 }
 
 /// The action lines of the Card panel, in order.
@@ -328,6 +337,10 @@ pub struct CardPanel {
 pub enum CardAction {
     Optimize,
     Expand,
+    /// "Remove card 2 safely" (second-card D11)
+    Eject,
+    /// "Use card 2 again", after a removal or a refusal that may pass
+    UseAgain,
     /// install on card 2 (20.2)
     Card2,
 }
@@ -338,16 +351,28 @@ impl CardPanel {
         self.spare.is_some() && self.growth.is_some_and(|g| g.bytes() >= SPARE_MIN)
     }
 
-    /// The action lines: Optimize now, Expand (15.11), Install on card 2 (20.2).
+    /// The action lines: Optimize now, Expand (15.11), the removal of card 2 or its use again,
+    /// Install on card 2 (20.2).
     pub fn actions(&self) -> Vec<CardAction> {
         let mut a = vec![CardAction::Optimize];
         if self.can_expand() {
             a.push(CardAction::Expand);
         }
-        if self.card2.is_some() {
+        let slot = self.slot2.as_ref().map(|s| s.card.slot);
+        match slot2::release_action(slot) {
+            Some(lume_core::cardreq::Verb::EjectCard2) => a.push(CardAction::Eject),
+            Some(_) => a.push(CardAction::UseAgain),
+            None => {}
+        }
+        if self.offers_install() {
             a.push(CardAction::Card2);
         }
         a
+    }
+
+    /// "Install on card 2" is a line of the panel.
+    fn offers_install(&self) -> bool {
+        self.card2.is_some() && slot2::may_install(self.slot2.as_ref().map(|s| s.card.slot))
     }
 }
 
@@ -361,6 +386,12 @@ fn card2_fail_key(code: &str) -> &'static str {
         "nocard" => "card2_f_nocard",
         "write" => "card2_f_write",
         "verify" => "card2_f_verify",
+        "game" => "card2_f_game",
+        "copy" => "card2_f_copy",
+        "pc" => "card2_f_pc",
+        "busy" => "card2_f_busy",
+        "samecid" => "card2_f_samecid",
+        "gone" => "card2_f_gone",
         _ => "card2_f_other",
     }
 }
@@ -592,6 +623,9 @@ enum ConfirmKind {
     /// "Set the time" (3.3): the request to the clock service; Cancel and B go back to the
     /// fields as they were
     SetTime,
+    /// "Clear the games' options" of a console (second-card 3.2): `clear_for` says which; B and
+    /// Cancel go back to the console's options
+    ClearGames,
     /// turning the Advanced mode on (8.2): the warning of what it unlocks; Cancel and B keep
     /// it off, back to the panel
     Advanced,
@@ -682,6 +716,18 @@ pub struct App<S: SystemAdapter> {
     /// the screen the Settings were opened from by the system menu (None: from the Dock)
     settings_from: Option<SettingsOrigin>,
     toast: Option<(String, Instant)>,
+    /// what was last seen of card 2, its arrival still to be counted, a request of the panel on
+    /// its way, and a game lume-run closed with it (second-card 3.2)
+    card2_memory: slot2::Memory,
+    /// the text of the last notice about card 2, drawn above the hints
+    card2_notice: Option<String>,
+    /// how long an arrived card with no game listed waits for its first scan
+    pub card2_scan_wait: Duration,
+    arrival: Option<slot2::Arrival>,
+    card2_asked: Option<slot2::Asked>,
+    card2_closed_game: bool,
+    /// the console whose games' options the open question clears
+    clear_for: Option<String>,
     /// the volume bar outside the Settings: level and when it goes away
     pub volume_bar: Option<(u8, Instant)>,
     /// the brightness line on the left edge outside the Settings: level and when it goes away
@@ -930,6 +976,13 @@ impl<S: SystemAdapter> App<S> {
             hold_hint: None,
             settings_from: None,
             toast: None,
+            card2_memory: slot2::Memory::default(),
+            card2_notice: None,
+            card2_scan_wait: slot2::SCAN_WAIT,
+            arrival: None,
+            card2_asked: None,
+            card2_closed_game: false,
+            clear_for: None,
             volume_bar: None,
             brightness_bar: None,
             battery: None,
@@ -1029,6 +1082,7 @@ impl<S: SystemAdapter> App<S> {
             app.restore(&st);
             app.pending_state = Some(st).filter(|st| app.needs_card2(st));
         }
+        app.card2_memory = slot2::Memory::load(&app.runtime);
         // a start lume-run refused (P-150, second-card), or a game it closed with card 2: why
         app.link_notice();
         app
@@ -1269,7 +1323,7 @@ impl<S: SystemAdapter> App<S> {
     /// An event while suspended: never a frame. Input and the timers are dropped (lume-input
     /// already drops the input; this is defence in depth), the data events still update the state.
     fn handle_asleep(&mut self, ev: Ev) -> bool {
-        if matches!(ev, Ev::Battery(..) | Ev::Network(..) | Ev::Reload | Ev::Card2(_) | Ev::Progress(..) | Ev::UpdateDone(_) | Ev::LongTask(_) | Ev::Link(_) | Ev::Shots(_)) {
+        if matches!(ev, Ev::Battery(..) | Ev::Network(..) | Ev::Reload | Ev::Card2(_) | Ev::Slot2(_) | Ev::Progress(..) | Ev::UpdateDone(_) | Ev::LongTask(_) | Ev::Link(_) | Ev::Shots(_)) {
             self.sleeping = false;
             self.handle(ev);
             self.sleeping = true;
@@ -1318,6 +1372,9 @@ impl<S: SystemAdapter> App<S> {
                 }
                 if self.toast.as_ref().is_some_and(|(_, t)| now >= *t) {
                     self.toast = None;
+                    redraw = true;
+                }
+                if self.arrival_tick(now) {
                     redraw = true;
                 }
                 if self.volume_bar.is_some_and(|(_, t)| now >= t) {
@@ -1417,6 +1474,7 @@ impl<S: SystemAdapter> App<S> {
                 false
             }
             Ev::Card2(lists) => self.set_card2(lists),
+            Ev::Slot2(seen) => self.on_slot2(seen),
             Ev::Progress(i, n) => {
                 // a new folder is a new step: its time runs from now
                 if self.updating.map(|(j, _)| j) != Some(i) {
@@ -1709,6 +1767,9 @@ impl<S: SystemAdapter> App<S> {
         if let Some((_, t)) = &self.toast {
             min(t.saturating_duration_since(now));
         }
+        if let Some(d) = self.arrival_wait(now) {
+            min(d);
+        }
         if let Some((_, t)) = &self.volume_bar {
             min(t.saturating_duration_since(now));
         }
@@ -1789,6 +1850,9 @@ impl<S: SystemAdapter> App<S> {
             expanded: lume_core::cardreq::read_expand_result(&self.card_markers()),
             card2: self.sys.card2(),
             card2_done: self.read_card2_done(),
+            slot2: lume_core::cardreq::read_card2_seen(&self.card_run),
+            card2_free: self.sys.card2_free(),
+            release_held: false,
         };
         // only root reads the raw partition: the service says how much it can grow
         self.plan_asked = None;
@@ -1851,6 +1915,9 @@ impl<S: SystemAdapter> App<S> {
     fn card_action(&mut self, line: usize) {
         let actions = self.card_info.as_ref().map(|c| c.actions()).unwrap_or_else(|| vec![CardAction::Optimize]);
         let kind = match actions.get(line) {
+            // no question: nothing is lost by either
+            Some(CardAction::Eject) => return self.ask_slot2(lume_core::cardreq::Verb::EjectCard2),
+            Some(CardAction::UseAgain) => return self.ask_slot2(lume_core::cardreq::Verb::MountCard2),
             Some(CardAction::Expand) => ConfirmKind::Expand,
             Some(CardAction::Card2) => ConfirmKind::Card2,
             _ => ConfirmKind::Optimize,
@@ -1866,6 +1933,11 @@ impl<S: SystemAdapter> App<S> {
         let dir = self.card_markers();
         std::fs::create_dir_all(&dir)?;
         lume_core::atomic::write(&dir.join(name), format!("{boot}\n").as_bytes())
+    }
+
+    /// Takes the notice off the screen, as its time does.
+    pub fn dismiss_notice(&mut self) {
+        self.toast = None;
     }
 
     fn toast_key(&mut self, key: &'static str) {
@@ -2000,7 +2072,7 @@ impl<S: SystemAdapter> App<S> {
     /// (left and right do nothing, D8) and B goes back to the menu.
     fn system_input(&mut self, mut m: SystemMenu, a: Action) -> Option<SystemMenu> {
         if let Some(mut c) = m.confirm {
-            let alone = matches!(c.kind, ConfirmKind::Optimize | ConfirmKind::Expand | ConfirmKind::Card2 | ConfirmKind::SetTime | ConfirmKind::Advanced);
+            let alone = matches!(c.kind, ConfirmKind::Optimize | ConfirmKind::Expand | ConfirmKind::Card2 | ConfirmKind::SetTime | ConfirmKind::Advanced | ConfirmKind::ClearGames);
             match a {
                 Action::Up => c.focus = 0,
                 Action::Down => c.focus = 1,
@@ -2037,6 +2109,12 @@ impl<S: SystemAdapter> App<S> {
                             ConfirmKind::Card2 => self.request_card2(),
                             ConfirmKind::SetTime => self.request_time(),
                             ConfirmKind::Advanced => self.set_advanced(true),
+                            ConfirmKind::ClearGames => {
+                                if self.clear_for.take().is_some_and(|id| self.clear_games(&id)) {
+                                    self.toast_key("cleared");
+                                }
+                                self.overlay = None;
+                            }
                         }
                         return None;
                     }
@@ -2580,10 +2658,10 @@ impl<S: SystemAdapter> App<S> {
                         }
                         Row::ClearGames => {
                             let id = self.lib.systems[sys].id.clone();
-                            if self.clear_games(&id) {
-                                self.toast_key("cleared");
+                            if self.games_with_options(&id) > 0 {
+                                self.clear_for = Some(id);
+                                self.system = Some(SystemMenu { focus: 0, confirm: Some(SysConfirm { kind: ConfirmKind::ClearGames, focus: 1 }) });
                             }
-                            return None;
                         }
                         Row::Emulator | Row::Aspect | Row::Smooth => self.cycle(sys, game, rows[focus], 1),
                         Row::Overclock => self.cycle_overclock(sys, game, 1),
@@ -3565,10 +3643,20 @@ impl<S: SystemAdapter> App<S> {
         }
         if let Some((text, _)) = &self.toast {
             let px = (th.em("label_px", w) as f32) * 0.9;
-            let tw = c.text_width(text, px).min(w - 32) + 32;
-            let r = Rect::new((w - tw) / 2, h - (px as i32) * 3, tw, px as i32 * 2);
-            c.fill(r, r.h / 2, th.color("toast_bg"));
-            c.text(text, w / 2, r.y + (r.h - px as i32) / 2, px, th.color("toast_fg"), Align::Center, tw - 24);
+            // one line as always. Card 2's notices, and any that takes more lines, end where the
+            // prototype has them (design-das-telas.md, second-card: y 413 of 480), over the hints
+            let lines = slot2::wrap_paths(c, text, px, w - 56);
+            let tw = lines.iter().map(|l| c.text_width(l, px)).max().unwrap_or(0).min(w - 32) + 32;
+            let step = (px * 1.25).round() as i32;
+            let more = step * (lines.len() as i32 - 1).max(0);
+            let raised = lines.len() > 1 || self.card2_notice.as_ref() == Some(text);
+            let rh = px as i32 * 2 + more;
+            let top = if raised { h * 413 / 480 - rh } else { h - (px as i32) * 3 };
+            let r = Rect::new((w - tw) / 2, top, tw, rh);
+            c.fill(r, px as i32, th.color("toast_bg"));
+            for (i, l) in lines.iter().enumerate() {
+                c.text(l, w / 2, r.y + px as i32 / 2 + i as i32 * step, px, th.color("toast_fg"), Align::Center, tw - 24);
+            }
         }
         // (the game lists being rebuilt: the long-task screen above, launcher-adjustments 5.3)
         if let Some((v, _)) = self.volume_bar.filter(|_| self.screen != Screen::Settings) {
@@ -4595,6 +4683,7 @@ impl<S: SystemAdapter> App<S> {
                         (self.tr("card2_yes"), self.tr("card2_row"), self.tr("card2_ask").replace("{x}", &size))
                     }
                     ConfirmKind::SetTime => (self.tr("time_apply"), self.tr("set_time"), self.time_edit.map(|t| t.text()).unwrap_or_default()),
+                    ConfirmKind::ClearGames => (self.tr("clear_yes"), self.tr("clear_games"), self.clear_question()),
                     ConfirmKind::Advanced => unreachable!("drawn by draw_advanced_confirm"),
                 };
                 let rows = [plain(action), plain(self.tr("cancel"))];
@@ -5155,6 +5244,7 @@ impl<S: SystemAdapter> App<S> {
         let fit = (((inner.bottom() as f32 - y) / pitch) as usize).saturating_sub(1).max(1);
         let mut note: Option<(&'static str, bool)> = None; // (text key, with the ◀▶ arrows)
         let mut note_x = String::new(); // what goes in the note's {x}
+        let mut note_text: Option<String> = None; // a note made of parts, in place of the key's
         match row {
             SetRow::Language | SetRow::Theme => {
                 let (names, chosen): (Vec<String>, usize) = if row == SetRow::Language {
@@ -5317,8 +5407,6 @@ impl<S: SystemAdapter> App<S> {
                 let free = ci.free.map_or_else(|| "—".to_string(), |b| gb_text(b, &lang));
                 line(self, c, y, &self.tr("card_free"), Some(&free), false, false, true);
                 y += pitch;
-                line(self, c, y, &self.tr("card_last_trim"), Some(&boot(ci.last_trim, self)), false, false, true);
-                y += pitch;
                 // the result of the last optimization on a line of its own, value only (the
                 // label and the result do not fit one line at 640x480); it and the last check give
                 // their lines to the note when the last expansion failed and another one is offered
@@ -5328,11 +5416,63 @@ impl<S: SystemAdapter> App<S> {
                 let n = |b: bool| b as usize;
                 // free space, last optimization, its result, the check, Optimize now, the expansion's
                 // two lines, the unused space and its action, card 2 and its result
-                let rest = 2 + n(matches!(ci.result, Some(Status::Ok(Some(_)) | Status::Fail(_)))) + 2 + 2 * n(ci.expanded.is_some())
+                let two = self.slot2_line(&ci, &lang);
+                let release = ci.actions().iter().position(|a| matches!(a, CardAction::Eject | CardAction::UseAgain));
+                let install = ci.offers_install();
+                // what card 2 says at the foot: the note of the focused action of it, else a
+                // repair or why it is not used
+                let card2_text = if release.is_some() && pf == release {
+                    (ci.actions()[release.unwrap_or(0)] == CardAction::Eject).then(|| self.tr("s2_ejectNote"))
+                } else if install && pf == Some(ci.actions().len() - 1) {
+                    None
+                } else {
+                    self.slot2_note(&ci)
+                };
+                let extra = n(two.is_some()) + n(release.is_some());
+                // (the last optimization's line is still to be drawn)
+                let rest = 3 + n(matches!(ci.result, Some(Status::Ok(Some(_)) | Status::Fail(_)))) + 2 + 2 * n(ci.expanded.is_some())
                     + ci.spare.map_or(0, |_| 1 + n(ci.can_expand()))
-                    + ci.card2.map_or(0, |_| 1 + n(ci.card2_done.is_some()));
-                let full = y + rest as f32 * pitch + 3.0 * (px * 1.3) > inner.bottom() as f32;
-                let crowded = (ci.can_expand() && matches!(ci.expanded, Some(Status::Fail(_)))) || (ci.card2.is_some() && full);
+                    + extra
+                    + if install { 1 + n(ci.card2_done.is_some()) } else { 0 };
+                let note_lines = match &card2_text {
+                    Some(t) => slot2::wrap_paths(c, t, px, inner.w - 2 * pad_x).len().max(3),
+                    None => 3,
+                };
+                let note_h = note_lines as f32 * (px * 1.3);
+                let full = y + rest as f32 * pitch + note_h > inner.bottom() as f32;
+                let crowded = (ci.can_expand() && matches!(ci.expanded, Some(Status::Fail(_)))) || ((install || extra > 0) && full);
+                // still too full with card 2's lines: the last optimization, the last expansion
+                // and the unused space's size give their lines too, in this order
+                let mut over = if extra > 0 {
+                    let kept = rest - if crowded { 1 + n(matches!(ci.result, Some(Status::Ok(Some(_)) | Status::Fail(_)))) } else { 0 };
+                    (y + kept as f32 * pitch + note_h - inner.bottom() as f32).max(0.0)
+                } else {
+                    0.0
+                };
+                let mut give = |lines: usize| {
+                    let yes = lines > 0 && over > 0.0;
+                    if yes {
+                        over -= lines as f32 * pitch;
+                    }
+                    yes
+                };
+                let no_trim = give(1);
+                let no_expanded = give(2 * n(ci.expanded.is_some()));
+                let no_spare = give(n(ci.spare.is_some()));
+                if let Some((label, value, bad)) = &two {
+                    if *bad {
+                        line(self, c, y, label, None, false, false, true);
+                        let vw = c.text_width(value, px);
+                        c.text(value, inner.right() - pad_x, y.round() as i32 + pad_y, px, Color { r: 0xff, g: 0x8a, b: 0x80, a: 255 }, Align::Right, vw + 1);
+                    } else {
+                        line(self, c, y, label, Some(value), false, false, true);
+                    }
+                    y += pitch;
+                }
+                if !no_trim {
+                    line(self, c, y, &self.tr("card_last_trim"), Some(&boot(ci.last_trim, self)), false, false, true);
+                    y += pitch;
+                }
                 match &ci.result {
                     _ if crowded => {}
                     Some(Status::Ok(Some(b))) => {
@@ -5375,7 +5515,7 @@ impl<S: SystemAdapter> App<S> {
                 line(self, c, y, &self.tr("card_trim_now"), None, pill(0, false), false, false);
                 y += pitch;
                 // the last expansion (15.10), its result on a line of its own as the optimization's
-                if let Some(done) = &ci.expanded {
+                if let Some(done) = ci.expanded.as_ref().filter(|_| !no_expanded) {
                     line(self, c, y, &self.tr("card_last_expand"), Some(&boot(ci.last_expand, self)), false, false, true);
                     y += pitch;
                     if let Status::Fail(_) = done {
@@ -5392,8 +5532,10 @@ impl<S: SystemAdapter> App<S> {
                 // the unused space after ROMS and how to use it: here, all or a part of it, or only
                 // through the PC. While the service has not answered, no note
                 if let Some(b) = ci.spare {
-                    line(self, c, y, &self.tr("card_spare"), Some(&gb_text(b, &lang)), false, false, true);
-                    y += pitch;
+                    if !no_spare {
+                        line(self, c, y, &self.tr("card_spare"), Some(&gb_text(b, &lang)), false, false, true);
+                        y += pitch;
+                    }
                     if ci.can_expand() {
                         line(self, c, y, &self.tr("card_expand"), None, pill(1, false), false, false);
                         y += pitch;
@@ -5410,7 +5552,12 @@ impl<S: SystemAdapter> App<S> {
                 }
                 // install on card 2 (20.2), the last action: the card's size, and this boot's
                 // result on a line of its own; with the focus on it, its note is the panel's
-                if let Some(b) = ci.card2 {
+                if let Some(i) = release {
+                    let key = if ci.actions()[i] == CardAction::Eject { "s2_eject" } else { "s2_again" };
+                    line(self, c, y, &self.tr(key), None, pill(i, false), false, false);
+                    y += pitch;
+                }
+                if let Some(b) = ci.card2.filter(|_| install) {
                     let i = ci.actions().len() - 1;
                     line(self, c, y, &self.tr("card2_row"), Some(&gb_text(b, &lang)), pill(i, false), false, false);
                     y += pitch;
@@ -5439,6 +5586,10 @@ impl<S: SystemAdapter> App<S> {
                             false,
                         ));
                     }
+                }
+                if let Some(t) = card2_text {
+                    note = Some(("s2_row", false));
+                    note_text = Some(t);
                 }
             }
             SetRow::SetTime => {
@@ -5535,7 +5686,8 @@ impl<S: SystemAdapter> App<S> {
             }
             // broken into lines as the prototype (the card's note takes three)
             let max_w = inner.right() - pad_x - nx;
-            for (i, l) in wrap(c, &self.tr(key).replace("{x}", &note_x), npx, max_w).iter().enumerate() {
+            let text = note_text.take().unwrap_or_else(|| self.tr(key).replace("{x}", &note_x));
+            for (i, l) in slot2::wrap_paths(c, &text, npx, max_w).iter().enumerate() {
                 let ly = ny + (i as f32 * npx * 1.3).round() as i32;
                 if ly + npx.round() as i32 > inner.bottom() {
                     break;

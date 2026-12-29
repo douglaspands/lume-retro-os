@@ -131,7 +131,22 @@ O sistema, a versão (o build), o modelo, o kernel, as versões das bibliotecas 
 
 ![Confirmação de expandir](images/pt/settings-card-expand-confirm.png)
 
-- **Instalar no cartão 2**: aparece com um cartão no **slot 2**. **Apaga tudo** no cartão 2 e instala nele o Lume dos dois consoles, com uma partição de jogos vazia até o fim. Nada dos jogos, saves ou configurações do cartão do sistema vai junto. Pede confirmação ("Formatar e instalar" em cima, Cancelar com o foco) e mostra o progresso. No fim, o cartão 2 já dá boot no slot 1 do GA36 e do R36S.
+### Cartão 2 (slot 2)
+
+Com um cartão exFAT ou FAT32 no **slot 2**, os jogos de `roms/<console>/` dele entram na mesma lista, e o painel mostra o cartão 2:
+
+- **Livre no cartão 2**: o espaço livre dele.
+- **Remover cartão 2 com segurança**: grava o que falta e libera o cartão. **Só tire quando aparecer "Já pode tirar o cartão 2".** Com um jogo aberto, uma cópia ou o PC usando o cartão, ele continua em uso e o aviso diz o motivo. Desligar o console também libera o cartão.
+- **Usar o cartão 2 de novo**: para quem liberou e não tirou.
+- Quando o cartão não pode ser usado, a linha "Cartão 2" diz o motivo ("Formato não aceito", "Com defeito", "Identificador repetido", "Só leitura", "Erro de leitura", "Cheio"...) e a nota do pé diz o que fazer. Nada é apagado sem você pedir. Num cartão cheio, libere pelo menos 100 MB num PC.
+
+**Avisos.** Ao pôr o cartão, o console diz quantos jogos entraram na lista. Um cartão tirado sem remover é avisado; se havia um jogo dele aberto, o jogo fecha e **vale o último save gravado no cartão**.
+
+**Reparo.** Um cartão tirado sem remover é verificado na volta. Se o reparo tirar ou mudar arquivos de saves ou states, o aviso diz quantos e onde está a cópia feita antes, na pasta `recovery/` do cartão 1, ou que não há cópia. A cópia só é apagada por você.
+
+### Instalar no cartão 2
+
+- **Instalar no cartão 2**: aparece com um cartão no **slot 2**, em uso ou não (menos com o identificador repetido). **Apaga tudo** no cartão 2 e instala nele o Lume dos dois consoles, com uma partição de jogos vazia até o fim. Nada dos jogos, saves ou configurações do cartão do sistema vai junto. Pede confirmação ("Formatar e instalar" em cima, Cancelar com o foco) e mostra o progresso. No fim, o cartão 2 já dá boot no slot 1 do GA36 e do R36S.
 
 ![Instalar no cartão 2](images/pt/settings-card2.png)
 

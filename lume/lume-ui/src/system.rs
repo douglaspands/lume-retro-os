@@ -46,6 +46,10 @@ pub trait SystemAdapter {
     /// Bytes of the card in slot 2 that "Install on card 2" may format (launcher-adjustments
     /// 20.2): an SD card none of whose partitions is mounted; None without one
     fn card2(&self) -> Option<u64>;
+    /// Free bytes of card 2 (`statvfs` of its mount), asked only while it is in use
+    fn card2_free(&self) -> Option<u64> {
+        None
+    }
     /// The brightness risk zone of the board (launcher-adjustments 2.4, P-95): None unless its
     /// lume-input profile declares `backlight_warn`.
     fn brightness_zone(&self) -> Option<BrightnessZone> {
@@ -631,6 +635,12 @@ impl SystemAdapter for RealSystem {
         (unsafe { libc::statvfs(storage.as_ptr(), &mut st) } == 0).then(|| st.f_bavail as u64 * st.f_frsize as u64)
     }
 
+    fn card2_free(&self) -> Option<u64> {
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        let root = std::ffi::CString::new(lume_core::paths::storage2().into_os_string().into_encoded_bytes()).ok()?;
+        (unsafe { libc::statvfs(root.as_ptr(), &mut st) } == 0).then(|| st.f_bavail as u64 * st.f_frsize as u64)
+    }
+
     fn card_spare(&self) -> Option<u64> {
         let mounts = std::fs::read_to_string("/proc/mounts").ok()?;
         spare_after(&self.sys.join("class/block"), &mounted_partition(&mounts, "/storage")?)
@@ -687,6 +697,7 @@ pub struct FakeSystem {
     pub spare: Option<u64>,
     /// the card in slot 2 (its bytes)
     pub card2: Option<u64>,
+    pub card2_free: Option<u64>,
     /// the brightness last saved with `save_brightness` (the dimming never saves)
     pub saved_bri: Option<u8>,
     /// the board's brightness risk zone (the GA36's: `brightness_zone(8, 10, None)`)
@@ -752,6 +763,9 @@ impl SystemAdapter for FakeSystem {
     }
     fn card2(&self) -> Option<u64> {
         self.card2
+    }
+    fn card2_free(&self) -> Option<u64> {
+        self.card2_free
     }
     fn brightness_zone(&self) -> Option<BrightnessZone> {
         self.zone

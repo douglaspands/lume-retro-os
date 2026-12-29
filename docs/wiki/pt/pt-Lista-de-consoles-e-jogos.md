@@ -44,7 +44,7 @@ As capas e os nomes vêm das listas do EmulationStation (`gamelist.xml` e a past
 ![Opções do console](images/pt/console-options.png)
 
 - **Emulador**, **Aspecto**, **Suavizar** e **Desempenho**: ◀ ▶ mudam o valor. Valem para todo jogo do console que não tem escolha própria.
-- **Limpar opções dos jogos**: apaga as escolhas feitas jogo a jogo neste console (o número mostra quantos jogos têm).
+- **Limpar opções dos jogos**: apaga as escolhas feitas jogo a jogo neste console (o número mostra quantos jogos têm). Pede confirmação, com o foco em Cancelar; com o cartão 2 em uso, mostra a contagem de cada cartão e limpa nos dois. Saves e states não mudam.
 
 A ordem de quem vale é sempre: **o jogo**, depois **o console**, depois **o padrão do Lume**.
 

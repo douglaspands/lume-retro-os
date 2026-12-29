@@ -393,6 +393,66 @@ impl Card2 {
     }
 }
 
+/// What a repair of card 2 did to its saves and states, the key `slot2-repair`:
+/// `<gone> <changed> [<folder>]` or `unknown [<folder>]`. The folder, under `recovery/` of card 1,
+/// has the copy made before the repair; without it there is no copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Repair {
+    /// files gone and changed; None: they could not be compared
+    pub counts: Option<(u64, u64)>,
+    pub folder: Option<String>,
+}
+
+impl Repair {
+    pub fn parse(value: &str) -> Option<Repair> {
+        let mut f = value.split(' ').filter(|w| !w.is_empty());
+        let counts = match f.next()? {
+            "unknown" => None,
+            gone => Some((gone.parse().ok()?, f.next()?.parse().ok()?)),
+        };
+        let folder = f.next().map(str::to_string);
+        f.next().is_none().then_some(Repair { counts, folder })
+    }
+
+    /// The value of the key.
+    pub fn render(&self) -> String {
+        let counts = self.counts.map_or_else(|| "unknown".into(), |(g, o)| format!("{g} {o}"));
+        match &self.folder {
+            Some(d) => format!("{counts} {d}"),
+            None => counts,
+        }
+    }
+}
+
+/// All that the launcher shows of card 2, from one read of the state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Card2Seen {
+    pub card: Card2,
+    pub repair: Option<Repair>,
+    /// the results of the last `eject-card2` and `mount-card2`
+    pub eject: Option<Status>,
+    pub mount: Option<Status>,
+    /// which writing of the state it was (inode, time): an answer equal to the one before it
+    /// is told apart from the old one
+    pub stamp: (u64, i64, i64),
+}
+
+/// [`Card2Seen`] of the service in `dir`; None as [`read_card2`].
+pub fn read_card2_seen(dir: &Path) -> Option<Card2Seen> {
+    use std::os::unix::fs::MetadataExt;
+    // the stamp first: a state written in between then reads as newer than it, never as older
+    let m = fs::metadata(dir.join("state")).ok()?;
+    let state = service_in(dir).reader("lume").read().ok()?;
+    let status = |v: Verb| state.get(v.key()).and_then(Status::parse);
+    Some(Card2Seen {
+        card: Card2::of(&state)?,
+        repair: state.get(KEY_SLOT2_REPAIR).and_then(Repair::parse),
+        eject: status(Verb::EjectCard2),
+        mount: status(Verb::MountCard2),
+        stamp: (m.ino(), m.mtime(), m.mtime_nsec()),
+    })
+}
+
 /// The service folder: `$LUME_RUN/card` (default `/run/lume/card`), with `state` and `cmd`.
 pub fn request_dir() -> PathBuf {
     crate::paths::CARD.path()
@@ -452,6 +512,7 @@ pub const KEY_SLOT2: &str = "slot2";
 pub const KEY_SLOT2_FS: &str = "slot2-fs";
 pub const KEY_SLOT2_ID: &str = "slot2-id";
 pub const KEY_SLOT2_SIZE: &str = "slot2-size";
+pub const KEY_SLOT2_REPAIR: &str = "slot2-repair";
 
 /// Sends `verb` to the service in the folder `dir`, without waiting. Errors, as the contract
 /// says them: no service is `NotFound`, a full FIFO `WouldBlock`.
@@ -767,6 +828,23 @@ state_publish "$2/state" 1 "$2/parts" 1"#;
         // a service that died with the card in use: not to be used
         fs::write(d.join("state"), "version 1\nslot2 ready\npid 4194304\n").unwrap();
         assert_eq!(read_card2(&d), None);
+    }
+
+    #[test]
+    fn what_a_repair_did_is_read() {
+        let r = |counts, folder: Option<&str>| Some(Repair { counts, folder: folder.map(str::to_string) });
+        for (text, want) in [
+            ("2 1 card2-ab-1", r(Some((2, 1)), Some("card2-ab-1"))),
+            ("0 3", r(Some((0, 3)), None)),
+            ("unknown", r(None, None)),
+            ("unknown card2-ab-1", r(None, Some("card2-ab-1"))),
+        ] {
+            assert_eq!(Repair::parse(text), want, "{text}");
+            assert_eq!(want.unwrap().render(), text);
+        }
+        for bad in ["", "2", "x 1", "1 2 a b", "unknown a b"] {
+            assert_eq!(Repair::parse(bad), None, "{bad:?}");
+        }
     }
 
     #[test]

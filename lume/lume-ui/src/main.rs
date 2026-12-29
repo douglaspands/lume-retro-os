@@ -19,6 +19,7 @@ fn main() -> ExitCode {
     use lume_ui::library::Card2Lists;
     use lume_ui::sdl::{render_drivers, sdl2_driver_name, SdlCanvas};
     use lume_ui::system::RealSystem;
+    use lume_ui::watch::Card2Change;
 
     let log = |m: &str| lume_core::log::line("lume-ui", m);
     use lume_core::steptimes::monotonic_us;
@@ -49,6 +50,7 @@ fn main() -> ExitCode {
         if let Some(lists) = Card2Lists::load(&service, &lume_core::paths::storage2(), &catalog) {
             app.handle(Ev::Card2(Some(std::sync::Arc::new(lists))));
         }
+        app.handle(Ev::Slot2(lume_core::cardreq::read_card2_seen(&service)));
         Ok::<_, String>(app)
     });
     let loaded = |load: std::thread::JoinHandle<Result<App<RealSystem>, String>>| match load.join() {
@@ -224,8 +226,11 @@ fn main() -> ExitCode {
     let (service, catalog) = app.card2_source();
     let known = app.lib.card2().map(|l| l.key().clone());
     std::thread::spawn(move || {
-        lume_ui::watch::card2(&service, &lume_core::paths::storage2(), &catalog, known, move |lists| {
-            let _ = t.send(Ev::Card2(lists));
+        lume_ui::watch::card2(&service, &lume_core::paths::storage2(), &catalog, known, move |change| {
+            let _ = t.send(match change {
+                Card2Change::Lists(lists) => Ev::Card2(lists),
+                Card2Change::Seen(seen) => Ev::Slot2(seen),
+            });
         })
     });
     // the long tasks' progress files (launcher-adjustments 5.3): their screen while one runs;

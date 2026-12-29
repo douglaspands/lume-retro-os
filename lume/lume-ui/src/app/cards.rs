@@ -55,6 +55,20 @@ impl<S: SystemAdapter> App<S> {
         self.options_in_use().iter().map(|o| o.games(id).len()).sum()
     }
 
+    /// The question before the options of the games are cleared: how many on each card, and that
+    /// it is both cards when card 2 is in use.
+    pub(super) fn clear_question(&self) -> String {
+        let id = self.clear_for.as_deref().unwrap_or_default();
+        let n: Vec<usize> = self.options_in_use().iter().map(|o| o.games(id).len()).collect();
+        match n[..] {
+            [one, two] => self.tr("clear_ask2").replace("{a}", &one.to_string()).replace("{b}", &two.to_string()),
+            _ => {
+                let one = n.first().copied().unwrap_or(0);
+                self.tr("clear_ask").replace("{n}", &self.games_count(one))
+            }
+        }
+    }
+
     /// False when a card kept its options.
     pub(super) fn clear_games(&self, id: &str) -> bool {
         self.options_in_use().iter().fold(true, |ok, o| match o.clear_games(id) {
@@ -84,6 +98,10 @@ impl<S: SystemAdapter> App<S> {
             return false;
         }
         let arrived = lists.is_some();
+        // a question about the cards as they were is not answered for others
+        if self.clear_for.take().is_some() {
+            self.system = None;
+        }
         if let Some(l) = &lists {
             self.dirs.storage2 = l.root().to_path_buf();
         }
@@ -93,6 +111,7 @@ impl<S: SystemAdapter> App<S> {
                 self.restore(&st);
             }
         }
+        self.arrival_tick(std::time::Instant::now());
         true
     }
 

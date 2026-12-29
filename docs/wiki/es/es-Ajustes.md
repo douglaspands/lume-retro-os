@@ -131,7 +131,22 @@ El sistema, la versión (el build), el modelo, el kernel, las versiones de las b
 
 ![Confirmación de expandir](images/es/settings-card-expand-confirm.png)
 
-- **Instalar en la tarjeta 2**: aparece con una tarjeta en la **ranura 2**. **Borra todo** en la tarjeta 2 e instala en ella Lume de las dos consolas, con una partición de juegos vacía hasta el final. Nada de los juegos, partidas o ajustes de la tarjeta del sistema va con ella. Pide confirmación ("Formatear e instalar" arriba, Cancelar con el foco) y muestra el progreso. Al terminar, la tarjeta 2 ya arranca en la ranura 1 de la GA36 y de la R36S.
+### Tarjeta 2 (ranura 2)
+
+Con una tarjeta exFAT o FAT32 en la **ranura 2**, los juegos de su `roms/<consola>/` entran en la misma lista, y el panel muestra la tarjeta 2:
+
+- **Libre en la tarjeta 2**: su espacio libre.
+- **Retirar la tarjeta 2 con seguridad**: escribe lo pendiente y libera la tarjeta. **Sácala solo cuando aparezca "Ya puedes sacar la tarjeta 2".** Con un juego abierto, una copia o el PC usando la tarjeta, sigue en uso y el aviso dice por qué. Apagar la consola también la libera.
+- **Usar otra vez la tarjeta 2**: para la que se liberó y no se sacó.
+- Cuando la tarjeta no se puede usar, la línea "Tarjeta 2" dice el motivo ("Formato no admitido", "Dañada", "Identificador repetido", "Solo lectura", "Error de lectura", "Llena"...) y la nota del pie dice qué hacer. No se borra nada sin que lo pidas. En una tarjeta llena, libera al menos 100 MB en un PC.
+
+**Avisos.** Al poner la tarjeta, la consola dice cuántos juegos entraron en la lista. Una tarjeta sacada sin retirarla se avisa; si había un juego suyo abierto, el juego se cierra y **vale la última partida guardada en la tarjeta**.
+
+**Reparación.** Una tarjeta sacada sin retirarla se comprueba al volver. Si la reparación quita o cambia archivos de partidas o estados, el aviso dice cuántos y dónde está la copia hecha antes, en la carpeta `recovery/` de la tarjeta 1, o que no hay copia. Esa copia solo la borras tú.
+
+### Instalar en la tarjeta 2
+
+- **Instalar en la tarjeta 2**: aparece con una tarjeta en la **ranura 2**, en uso o no (salvo con el identificador repetido). **Borra todo** en la tarjeta 2 e instala en ella Lume de las dos consolas, con una partición de juegos vacía hasta el final. Nada de los juegos, partidas o ajustes de la tarjeta del sistema va con ella. Pide confirmación ("Formatear e instalar" arriba, Cancelar con el foco) y muestra el progreso. Al terminar, la tarjeta 2 ya arranca en la ranura 1 de la GA36 y de la R36S.
 
 ![Instalar en la tarjeta 2](images/es/settings-card2.png)
 
