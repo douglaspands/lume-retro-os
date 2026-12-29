@@ -319,8 +319,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     libs = dict(x.split("=", 1) for x in args.lib)
     runs = args.runs.split(",")
-    positions = dict((x.split(":") + ["0"])[:2] for x in args.systems)
-    args.systems = list(positions)
+    asked = [(x.split(":") + ["0"])[:2] for x in args.systems]
+    args.systems = list(dict.fromkeys(s for s, _ in asked))
     DriverBench.systems = tuple(args.systems)
     if args.profile:
         args.profile.mkdir(parents=True, exist_ok=True)
@@ -343,6 +343,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if set(runs) - set(libs) or not args.tools:
         raise SystemExit("--tools is needed, and every run names a --lib")
+    if "image" in libs:
+        raise SystemExit("a --lib is not named image (the tool uses it): say now=image")
     if c.running():
         raise SystemExit(f"{args.console}: a game is open: nothing was done")
     if left:
@@ -376,13 +378,13 @@ def main(argv: list[str] | None = None) -> int:
                 c.send(Path(preloads[name]).read_bytes(), f"{WORK}/preload-{name}.so", "755")
             c.send(start_script(name, keys, args.blocks, f"{WORK}/preload-{name}.so" if name in preloads else "", env).encode(),
                    f"{WORK}/start-{name}", "755")
-        for system in args.systems:
+        for system, place in asked:
             games = c.games(system)
             free = untouched(games, c.before[system])
             if not games:
                 print(f"SKIP {system}: no game", flush=True)
                 continue
-            position = int(positions[system]) or (free[0] if free else 1)
+            position = int(place) or (free[0] if free else 1)
             for i, name in enumerate(runs, 1):
                 c.umount()
                 if libs[name] != "image":
