@@ -15,6 +15,7 @@
  *   -T                time only: no hash of any frame (the number of new pictures is not counted)
  *   -s N:out.ppm      picture of frame N (repeatable)
  *   -o key=value      core option
+ *   -S folder         folder of the BIOS files (default: none)
  *   -c out.csv        CPU time of every frame in microseconds
  *   -p out.txt        profile: the program counter every millisecond of CPU time, as offsets in
  *                     the core (addr2line and nm read them; - is outside of the core)
@@ -63,6 +64,7 @@ static uint64_t hv, ha, last_hv;
 static long pictures;
 static enum retro_pixel_format pixfmt = RETRO_PIXEL_FORMAT_0RGB1555;
 static const char *shot_path;
+static const char *system_dir = "/nonexistent";
 
 static uint64_t mix(uint64_t h, const void *data, size_t n)
 {
@@ -134,7 +136,7 @@ static void RETRO_CALLCONV log_cb(enum retro_log_level l, const char *fmt, ...) 
 static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data)
 {
    switch (cmd & ~RETRO_ENVIRONMENT_EXPERIMENTAL) {
-   case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+   case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *(const char **)data = system_dir; return true;
    case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *(const char **)data = "/nonexistent"; return true;
    case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: pixfmt = *(const enum retro_pixel_format *)data; return true;
    case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: ((struct retro_log_callback *)data)->log = log_cb; return true;
@@ -290,6 +292,7 @@ int main(int argc, char **argv)
       else if (!strcmp(argv[i], "-k")) every = atol(v);
       else if (!strcmp(argv[i], "-c")) csv = v;
       else if (!strcmp(argv[i], "-p")) prof = v;
+      else if (!strcmp(argv[i], "-S")) system_dir = v;
       else if (!strcmp(argv[i], "-o") && nopt < MAXOPT && strchr(v, '=')) {
          opts[nopt].key = v; *strchr(v, '=') = 0; opts[nopt].val = v + strlen(v) + 1; nopt++;
       } else if (!strcmp(argv[i], "-s") && nshot < MAXSHOT && strchr(v, ':')) {
