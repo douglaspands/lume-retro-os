@@ -223,7 +223,9 @@ Nenhuma que mude a primeira onda. Os patches de G3 a G9 dependem do que a invest
 
 **Quem aprova patch novo de driver (usuário, 2026-12-29, na sessão desta change):** "a coordenadora pode aprovar os patches de driver também". A proposta vai a ela com o plano, o motivo medido, o risco e como desfazer; a decisão fica em `decisions.md` e no resumo ao usuário, que pode mudar qualquer uma. Continua só com o usuário: o que pode impedir o console de ligar, o que diminui uma proteção e qualquer publicação. Os patches seguem só no Lume, marcados como feitos por IA.
 
-## Propostas da 3.1, por ganho esperado (2026-12-29; à espera da coordenadora)
+## Propostas da 3.1, por ganho esperado (2026-12-29)
+
+**Decisão da coordenadora, 2026-12-29:** A e C aprovadas para escrever e medir; B só depois de a A ganhar, com proposta nova; D só medida. A A pode entrar na imagem da manhã se passar no portão (ganho, atraso do controle igual, 30 minutos sem travar, menu por cima, volta ao launcher, fotos iguais também com a variável desligada). A C fica só como medida.
 
 **De onde sai o ganho.** N64 pesado no GA36: 17,9 ms por quadro na thread de emulação, que usa 98% de um núcleo; para 100% bastam uns 16,4. Nela, o driver gasta **3,20 ms** e o kernel **1,74 ms** (`cache/tmp/gpu-driver/groups.py` sobre o perfil C de 2026-12-28). No R36S, 22,2% e 10,2% de 17,8 ms: 3,95 e 1,8 ms.
 
@@ -258,3 +260,17 @@ Nenhuma função passa de 0,2 ms: **um patch pontual não paga** (0004, 0006 e 0
 **C.** O pacote usa as opções genéricas do Alpine, com LTO desligado, e nenhuma outra foi medida. Vale para todo programa que desenha: jogos, launcher e PSP. Um passo por vez: `-mcpu` e LTO, sem mudar código; o PGO treina no console, só se o primeiro ganhar.
 
 **Fora da lista:** o envio à GPU (11 a 13 por imagem no N64 do GA36, 0,8 a 1,6 ms) é trabalho do kernel e entra no A, porque sai junto da thread. Falta saber quem pede tantos.
+
+### A, prova no PC: ThreadSanitizer (2026-12-29)
+
+`tools/gpu-driver-ab/glthread_race.c`, 200 imagens, com o Mesa em x86_64 e as conferências internas ligadas, sobre a GPU simulada do próprio Mesa (`drm-shim`).
+
+| Driver | `mesa_glthread` | Conflitos na GPU simulada | No lima | No código comum do Mesa |
+|---|---|---|---|---|
+| Com o 0008 | desligado | 0 | 0 | 0 |
+| Com o 0008 | ligado | 152 | **0** | 3 |
+| Controle: só o recurso declarado, sem a correção da reserva | ligado | 228 | **a maioria dos outros 20** | o resto |
+
+- O controle mostra que o teste enxerga o problema: ele acusa a reserva de memória do contexto (`slab_alloc` em `lima_transfer_map`), que o 0008 deixa de usar.
+- Os 3 do Mesa são um `assert` que lê um contador sem trava (`bufferobj.h:150`). O pacote é compilado sem `assert` (`b_ndebug=true`).
+- **O que esta prova não alcança:** a GPU de verdade (a simulada não desenha e responde na hora a toda espera), a ordem em que as escritas do processador chegam à memória da GPU no ARM, o RetroArch, o Glide64 e o `lume-menu` por cima. Isso fica para o GA36, onde o mesmo teste confere as cores (`CHECK=1`).
