@@ -277,6 +277,10 @@ def _parser() -> argparse.ArgumentParser:
 
     discs.add_parser(sub)
 
+    from lume_tool import profile_check  # emulator-code-tuning: `lume profile-check`
+
+    profile_check.add_parser(sub)
+
     from lume_link_proxy import cli as link_proxy  # lume-link 2.3 (tools/link-proxy)
 
     link_proxy.add_arguments(sub.add_parser(
@@ -472,6 +476,10 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool.discs import main_discs
 
             return main_discs(args)
+        if args.command == "profile-check":
+            from lume_tool.profile_check import main_profile_check
+
+            return main_profile_check(args)
         if args.command == "link-proxy":
             from lume_link_proxy.cli import run as run_link_proxy
 

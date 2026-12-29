@@ -90,6 +90,7 @@ Ejecuta con `uv run lume <comando>` (o `.venv/bin/lume`). Cada uno tiene `--help
 | `lume eject <disco>` | vacía, desmonta y apaga la tarjeta con seguridad |
 | `lume vm` | ejecuta la imagen de la vm en QEMU/KVM; `--headless`, `--gamepad`, `--share`, `--roms`, `--ssh` |
 | `lume discs chd` | convierte imágenes de disco (ISO, CSO, CUE/BIN, GDI) a CHD con zstd, comprobando cada una |
+| `lume profile-check` | lista las funciones que perdieron el perfil grabado (PGO) en un build, de un paquete o de `--log ARCHIVO` |
 
 ### Herramientas de la consola por el cable (`lume dev`)
 
