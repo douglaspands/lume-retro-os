@@ -185,12 +185,14 @@ Esses dois jogos continuam abaixo da velocidade do PSP: o ganho é grande, mas n
 | Cena | Clock | Quadros/s, A | Quadros/s, B | Segundos abaixo de 28, A | B | Emulação por quadro, A | B |
 |---|---|---|---|---|---|---|---|
 | futebol, cena 4 (A, B, B, A) | 1344 MHz | 29,42 e 29,33 | 29,88 e 29,85 | 10 e 10 de 51 | 3 e 3 | 28,31 e 28,97 ms | 27,46 e 27,52 ms |
-| futebol, cena 4 (A, B) | 1200 MHz | 29,24 | 29,64 | 12 de 51 | 7 | 30,07 ms | 29,43 ms |
+| futebol, cena 4 (A, B e mais duas B) | 1200 MHz | 29,24 | 29,64, 29,46 e 29,74 | 12 de 51 | 7, 11 e 4 | 30,07 ms | 29,43, 29,43 e 29,31 ms |
 | mundo aberto, pior caso do teste (A, B, B, A) | 1200 MHz | 7,79 e 7,83 | 8,07 e 8,07 | todos | todos | 46,34 e 45,32 ms | 45,95 e 45,89 ms |
 | jogo leve (A, B, B, A) | 1344 MHz | 30,01 e 29,96 | 29,94 e 29,93 | 0 e 0 de 26 | 0 e 0 | 26,26 e 26,16 ms | 26,35 e 26,35 ms |
 
-- **O pior segundo do futebol** sobe de 24,3 para 26,4 a 26,8 a 1344 MHz, e de 24,1 para 25,2 a 1200 MHz. A última rodada A a 1344 MHz esquentou (75 °C) e perdeu clock; a primeira, limpa, mostra a mesma diferença.
+- **O pior segundo do futebol** sobe de 24,3 para 26,4 a 26,8 a 1344 MHz, e de 24,1 para 25,2 a 26,2 a 1200 MHz, onde só há uma rodada A e o ganho em segundos lentos é incerto. A última rodada A a 1344 MHz esquentou (75 °C) e perdeu clock; a primeira, limpa, mostra a mesma diferença.
 - **O pior caso** tem cerca de 1.455 lotes pequenos por quadro e só 4% dos vértices fora da tela. Mesmo assim ficou 3% mais rápido. O jogo continua lento no GA36 por outros motivos.
+- **Overclock, só com o 0020** (1200, 1344, 1344, 1200 MHz): 11, 4, 8 e 4 segundos lentos, sem falha de som. Não há diferença clara. A 1344 MHz o console chega a 75 °C em um minuto e o clock começa a cair; a 1200 MHz fica em 68 a 69 °C.
+- **O que limita o mundo aberto no GA36:** por imagem, cerca de 98 ms da thread gráfica (driver 53%, kernel 21%, biblioteca C 19%), 68 ms de pixels na GPU e 46 ms de emulação. Com o pulo de quadros de fábrica a cena roda a 87% da velocidade e mostra 8 imagens por segundo. A resolução já é a mínima.
 - **O jogo leve** paga cerca de 0,14 ms por quadro, perto do ruído, sem segundo lento.
 - **Som:** nenhuma falha nas rodadas com o 0020 a 1344 MHz e no pior caso.
 - **R36S:** esta versão não foi medida em jogo. Duas versões anteriores do mesmo teste deram ganho ou empate em três jogos. O custo por lote que fica, medido no console sem jogo, é de 0,18 a 0,32 µs.
