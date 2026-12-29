@@ -149,6 +149,7 @@ O usuário quer boa velocidade nos jogos de arcade que só rodam no `fbneo`. Os 
   - Taxa da tela do GA36 corrigida para 55,13 Hz e jogo seguindo a tela só até 0,5% de diferença: de 30 a 35 para 5 e 6 segundos com falha em 40. **Aberto:** chegar a 0 a 2 (tempo de cada quadro nas rajadas) e o jogo de 55 Hz com as duas mudanças juntas.
   - O `.info` do core com patch tem versão própria (`v1.0.0.03-lume1`), para uma partida não juntar imagens diferentes.
   - Binário da receita (armv7, 2026-12-29, no PC, duas partidas de 4000 quadros com botões): a guarda aceita o laço do jogo provado, sem nenhuma recusa no log. Contra o core da imagem com a chave na mesma posição, as imagens distintas são as mesmas; 0 a 2 quadros por partida saem em outro momento. Tempo por quadro com a chave: de 15,4 e 16,2 para 8,1 ms.
-  - Falta: a prova do binário nos dois consoles. O core do R36S (aarch64) está compilado e ainda não rodou.
+  - R36S, binário da receita (2026-12-29): só o core, de 15,8 e 16,0 para 7,8 ms por quadro, sem recusa da guarda; no RetroArch, uma rodada de 40 s sem falha de som (`docs/tuning/r36s.md`).
+  - Falta: a prova do binário no GA36.
 - [ ] 8.5 Core por placa: tabela com velocidade, imagem, som, botões, saves e states de cada core que abre o jogo. Verificação: a escolha do usuário registrada, com o aviso de que os states de um core não abrem no outro.
 - [ ] 8.6 Merge, build e prova nos dois consoles.
