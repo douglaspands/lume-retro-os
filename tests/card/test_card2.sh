@@ -238,6 +238,40 @@ newcard 300
 run MOUNT_TAMPER=1
 check "a BOOT file read back different: fail verify, signature 0" '[ "$(status)" = "fail verify" ] && [ "$(bytes "$D" 440 4)" = 00000000 ] && untouched && events | grep -q "card FAIL card2: BOOT files differ"'
 
+### 4a. the boot image of the GA36 (second-card 2.17): made from the ga36/ of /boot, never copied from the
+### system card. CARD2_GA36_SECTOR: a small boot area. zimage: a kernel that tells its size, as a real one
+. "$REPO/aports/lume-saves/files/usr/libexec/lume/ga36img.sh"
+AT=1024
+zimage() { { zeros 40; le32_bytes 0; le32_bytes $((48 + ${#1})); printf '%s' "$1"; } > "$2"; }
+at_sector() { dd if="$1" bs=512 skip=$AT count=$(( ($(wc -c < "$2") + 511) / 512 )) 2>/dev/null | cmp -s - "$2"; }
+G1="$B/dtbs/a33/$GA36_PANEL1" G2="$B/dtbs/a33/sun8i-a33-ga36-mb-v1.2-panel2.dtb"
+cp "$SRC" "$W/src.keep"; cp "$B/ga36/zImage" "$W/zImage.keep"
+gbuild() { newcard 300; SRC_SUM=$(sum "$SRC"); run CARD2_GA36_SECTOR=$AT; }
+zimage "the kernel of ga36/" "$B/ga36/zImage"; zimage "an older and longer kernel" "$W/old"
+SRC_SUM=$(sum "$SRC"); newcard 300; SUM=$(sum "$D"); run CARD2_GA36_SECTOR=$AT; refused "no GA36 device tree on /boot" source
+check "GA36: the refusal says why" 'events | grep -q "card FAIL card2: refused: no GA36 kernel or device tree on /boot"'
+mkdir -p "$B/dtbs/a33"; echo "tree of panel 1" > "$G1"; echo "tree of the panel 2" > "$G2"; echo "a tree BOOT has no more" > "$W/gone.dtb"
+mv "$B/ga36/zImage" "$W/z"; forget_status; run CARD2_GA36_SECTOR=$AT; refused "no GA36 kernel on /boot" source
+forget_status; mounts "$W/dev/mmcblk1p2 /storage2 exfat rw 0 0
+"; env CARD2_GA36_SECTOR=$AT busybox sh "$C2" check; RC=$?; mounts
+check "GA36: the check before the question refuses too" '[ $RC = 1 ] && [ "$(status)" = "fail source" ] && [ "$(sum "$D")" = "$SUM" ]'
+mv "$W/z" "$B/ga36/zImage"
+ga36_make "$B/ga36/zImage" "$G1" "$W/want1"; ga36_make "$B/ga36/zImage" "$G2" "$W/want2"
+gbuild
+check "GA36: no image on the system card: the one of panel 1" '[ "$(status | cut -d" " -f1)" = ok ] && at_sector "$D" "$W/want1" && untouched'
+for how in "$G1:want1:panel 1" "$G2:want2:panel 2 is kept" "$W/gone.dtb:want1:a tree BOOT has no more"; do
+	ga36_make "$W/old" "${how%%:*}" "$W/oldimg"; want=${how#*:} want=${want%%:*}
+	cp "$W/src.keep" "$SRC"; dd if="$W/oldimg" of="$SRC" bs=512 seek=$AT conv=notrunc 2>/dev/null
+	gbuild
+	check "GA36: an older kernel on the system card, ${how##*:}: the kernel of ga36/" '[ "$(status | cut -d" " -f1)" = ok ] && at_sector "$D" "$W/$want" && ! at_sector "$D" "$W/oldimg" && untouched'
+done
+N1=$(( $(wc -c < "$W/want1") / 512 ))
+check "GA36: the rest of the boot area is the system card's" '[ "$(dd if="$D" bs=512 skip=1 count=$((AT - 1)) 2>/dev/null | sha256sum)" = "$(dd if="$SRC" bs=512 skip=1 count=$((AT - 1)) 2>/dev/null | sha256sum)" ] && [ "$(dd if="$D" bs=512 skip=$((AT + N1)) count=$((AREA - AT - N1)) 2>/dev/null | sha256sum)" = "$(dd if="$SRC" bs=512 skip=$((AT + N1)) count=$((AREA - AT - N1)) 2>/dev/null | sha256sum)" ]'
+# the image does not fit before BOOT
+{ zimage "big" "$B/ga36/zImage"; zeros 1600000 >> "$B/ga36/zImage"; }
+SRC_SUM=$(sum "$SRC"); newcard 300; SUM=$(sum "$D"); run CARD2_GA36_SECTOR=$AT; refused "a GA36 image larger than the room" source
+cp "$W/src.keep" "$SRC"; SRC_SUM=$(sum "$SRC"); cp "$W/zImage.keep" "$B/ga36/zImage"; rm -r "$B/dtbs/a33"
+
 ### 4b. the test switch (second-card 2.11, slot2.sh): with a real card in slot 2, Lume goes only to the
 ### loop device. The container has none: stat says the image of loop7 is one
 cat > "$W/bin/stat" <<EOF

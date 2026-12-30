@@ -504,7 +504,7 @@ fn a_removal_that_is_refused_says_why() {
 fn each_reason_of_an_install_has_its_text() {
     let c = Cards::new("install");
     for lang in LANGS {
-        for code in ["game", "copy", "pc", "busy", "samecid", "gone"] {
+        for code in ["game", "copy", "pc", "busy", "samecid", "gone", "source"] {
             let mut a = c.panel(lang, &format!("{READY}\ncard2 fail {code}"));
             a.dismiss_notice();
             let cv = draw(&mut a);

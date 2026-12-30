@@ -174,6 +174,7 @@ ADDED_AFTER_MOVE = {
     # second-card 2.2: card 2 in use for games (lume-saves)
     "usr/libexec/lume/slot2",
     "usr/libexec/lume/slot2.sh",
+    "usr/libexec/lume/ga36img.sh",
     "etc/udev/rules.d/91-lume-card2.rules",
     # 2026-12-28, the user: the simple RetroArch menu in Lume's colors (lume-retroarch-cfg)
     "usr/share/lume/rgui-lume.cfg",

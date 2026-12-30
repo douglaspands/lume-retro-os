@@ -549,7 +549,7 @@ trabalho no cartão 2 responde `fail busy`. Uma recusa não grava nada e não mu
 | `busy` | o `umount` disse que está em uso, ou há outro pedido em andamento | sim | sim | sim |
 | `mounted` | uma partição dele está montada em outro lugar | sim | | sim |
 | `small` | não cabe o sistema | | | só instalar |
-| `source` | o sistema em uso não serve de origem | | | só instalar |
+| `source` | o sistema em uso não serve de origem, ou falta na `BOOT` dele o kernel ou o device tree do GA36 | | | só instalar |
 | `write` | uma gravação falhou | sim | sim | sim |
 | `verify` | o que foi gravado não confere na leitura | | | sim |
 | `gone` | o cartão saiu no meio | sim | sim | sim |
