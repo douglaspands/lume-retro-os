@@ -27,6 +27,13 @@ see whether a driver keeps one more picture in line (screendelay).
 frames, stops the bench above --hottest degrees or under --battery percent, and in the end compares each
 name with the first one against --limits (tools/gpu-driver-ab/fakeload.c: what a second thread costs).
 
+--state makes every run start from the same save state. The first run saves one at --from-frame, or takes
+a copy of FILE (SYSTEM:POSITION=FILE, on the PC); every run loads it --settle frames before the measured
+ones, which then count from the load. All in RAM: the states of the card are not read or written.
+
+The sound periods that came short and the pictures the video thread of RetroArch refused (its own count, of the whole
+run) are printed for every run.
+
 The driver under test is mounted over the image's (in RAM: gone at the end and at any reboot). The
 games under test read and write their saves and states in an empty folder in /run: the user's files
 are not touched, moved or loaded. Every run starts at --cool degrees or less.
@@ -78,6 +85,23 @@ def start_script(name: str, keys: dict[str, str], report: bool, preload: str = "
 
 
 SCHED = "/sys/kernel/debug/sched"
+
+
+STATE_GAP = 400          # frames between saving and loading: the save has to be on its file
+
+
+def state_script() -> str:
+    """Runs on the console: puts the common state in the place of the one this run saves. The first makes it."""
+    return (f"printf SAVE_STATE | nc -u -w1 127.0.0.1 55355 ; sleep 3 ; "
+            f"f=$(find {WORK}/states -type f -name '*.state' | head -n 1) ; [ -s \"$f\" ] || {{ echo NO STATE ; exit 0 ; }} ; "
+            f"if [ -s {WORK}/common.state ] ; then cat {WORK}/common.state > \"$f\" ; "
+            f"else cp \"$f\" {WORK}/common.state ; fi ; cmp -s {WORK}/common.state \"$f\" && echo STATE READY")
+
+
+def refused(lines: list[str]) -> tuple[int, int] | None:
+    """(taken, refused) pictures, from what RetroArch says of its video thread at the end."""
+    m = re.search(r"Frames pushed: (\d+), Frames dropped: (\d+)", "\n".join(lines))
+    return (int(m[1]), int(m[2])) if m else None
 
 
 def waits(text: str) -> dict[tuple[str, str], float]:
@@ -199,6 +223,7 @@ class DriverBench(PictureCheck):
     lib = ""
     core = ""
     watch = False
+    state, settle = False, 900
     hottest, lowest = 80.0, 35
 
     def send(self, data: bytes, dest: str, mode: str = "644") -> None:
@@ -277,6 +302,14 @@ class DriverBench(PictureCheck):
         pid = self.pid()
         if pin:
             self.sh(f"{WORK}/pin {pid} {pin}")
+        load = ""
+        if self.state:
+            self.sh(f"{WORK}/framecost {pid} {f1} {f1 + 1} {timeout} >/dev/null")
+            if "STATE READY" not in self.sh(state_script()):
+                raise RuntimeError("the state was not saved")
+            at = f1 + STATE_GAP
+            load = f" -l {at}"
+            f1, f2 = at + self.settle, at + self.settle + f2 - f1
         if report:
             text = self.sh(f"{WORK}/framecost {pid} {f1} {f1 + 1} {timeout} >/dev/null ; wc -l < {WORK}/report ; "
                            f"{WORK}/framecost {pid} {f1} {f2} {timeout} | grep ^FRAMES ; wc -l < {WORK}/report")
@@ -287,9 +320,10 @@ class DriverBench(PictureCheck):
             self.show_blocks(blocks([x for _, x in kept], start), float(frames.split()[4]))
         else:
             if profile:
-                text = self.sh(f"{WORK}/framecost {pid} {f1} {f2} {timeout} -p 997 ; echo SAMPLES 1")
+                text = self.sh(f"{WORK}/framecost {pid} {f1} {f2} {timeout} -p 997{load} ; echo SAMPLES 1")
             elif self.watch:     # no drmwait: it slows the emulator by 1 to 2 ms a frame
-                text = self.sh(f"{WORK}/framecost {pid} {f1} {f1 + 1} {timeout} >/dev/null ; {{ {SNAP} ; }} > {WORK}/snap-a ; "
+                text = self.sh(f"{WORK}/framecost {pid} {f1 - 60} {f1 - 59} {timeout}{load} | grep ^LOADED ; "
+                               f"{{ {SNAP} ; }} > {WORK}/snap-a ; "
                                f"{WORK}/framecost {pid} {f1} {f2} {timeout} ; {{ {SNAP} ; }} > {WORK}/snap-b ; echo SAMPLES 1")
             else:
                 text = self.sh(f"{WORK}/framecost {pid} {f1} {f1 + 1} {timeout} >/dev/null ; "
@@ -299,6 +333,8 @@ class DriverBench(PictureCheck):
             rollup = dict(re.findall(r"^(Pss|Private_Dirty): +(\d+) kB", self.sh(f"cat /proc/{pid}/smaps_rollup"), re.M))
             _, nominal, _ = self.log.alone_speed(self.log.uptime() - 20)
             r = parse(text)
+            if load and "LOADED" not in text:
+                raise RuntimeError("the state was not loaded")
             if profile:      # the maps name only libraries; the samples have no text of the game
                 profile.write_text(f"PID {pid}\n{text}")
             s = summary(r, pid, nominal or 60.0)
@@ -308,7 +344,8 @@ class DriverBench(PictureCheck):
                   f"   memory: Pss {int(rollup['Pss']) / 1024:.1f} MB, private dirty "
                   f"{int(rollup['Private_Dirty']) / 1024:.1f} MB; {len(r['threads'])} threads, % of a core: "
                   + ", ".join(f"{name} {ns / 1e7 / r['wall']:.1f}" for ns, name in
-                              sorted(r["threads"].values(), reverse=True)[:6]), flush=True)
+                              sorted(r["threads"].values(), reverse=True)[:9])
+                  + f"\n   sound periods short: {r.get('short', 'not counted')} in {r['wall']:.1f} s", flush=True)
             if self.watch and not profile:
                 seen = between(*(snap(self.sh(f"cat {WORK}/snap-{x}")) for x in "ab"))
                 print(f"   clock {seen['mhz']:.0f} MHz, cores " + "/".join(f"{v:.0f}" for v in seen["cores"])
@@ -334,6 +371,9 @@ class DriverBench(PictureCheck):
             self.menu(pid, menu, f"{system}-{int(time.time())}")
         if not self.close():
             raise RuntimeError("the game did not close")
+        n = refused(self.log.log_since_mark("grep -F 'Threaded video stats'"))
+        print("   pictures of the whole run: " + (f"{n[0]} taken by the video thread, {n[1]} refused" if n else "not in the log"),
+              flush=True)
 
     def memory_line(self, pid: int) -> str:
         gpu = parse_memory(self.sh(READ)).get("retroarch", (0, 0))[0] / 1024
@@ -390,10 +430,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--watch", action="store_true", help="clock, cores, temperature and battery of each run")
     ap.add_argument("--hottest", type=float, default=80.0)
     ap.add_argument("--battery", type=int, default=35)
+    ap.add_argument("--state", nargs="?", const="", metavar="SYSTEM:POSITION=FILE", action="append",
+                    help="with --watch or --profile: every run from the same save state")
+    ap.add_argument("--settle", type=int, default=900, metavar="N", help="with --state: frames between the load and the measure")
     ap.add_argument("--limits", default="10,5", metavar="SLOWER,CLOCK", help="with --watch: percent that refuse a name")
     ap.add_argument("--blocks", action="store_true")
     ap.add_argument("--recover", action="store_true")
     args = ap.parse_args(argv)
+    if args.state is not None and not (args.watch or args.profile):
+        raise SystemExit("--state needs --watch or --profile")
+    given = dict(x.split("=", 1) for x in args.state or [] if x)
     libs = dict(x.split("=", 1) for x in args.lib)
     runs = args.runs.split(",")
     asked = [(x.split(":") + ["0"])[:2] for x in args.systems]
@@ -405,6 +451,7 @@ def main(argv: list[str] | None = None) -> int:
     c = DriverBench(args.console, HOSTS[args.console], args.shots)
     c.steps = args.steps
     c.watch, c.hottest, c.lowest, c.rows = args.watch, args.hottest, args.battery, []
+    c.state, c.settle = args.state is not None, args.settle
     c.lib = c.sh("ls /usr/lib/libgallium-*.so").strip()
     cores = dict(x.split("=", 1) for x in args.core)
     c.core = args.core_path if cores or args.recover else ""
@@ -450,8 +497,11 @@ def main(argv: list[str] | None = None) -> int:
                 c.sh(f"ln -s {WORK}/bin-image/retroarch {WORK}/bin-{name}/retroarch")
             if name in cores:
                 c.send(Path(cores[name]).read_bytes(), f"{WORK}/core-{name}.so", "755")
+            if c.state:      # one file, not packed: the same bytes for every run
+                keys_state = {"savestate_auto_index": "false", "savestate_file_compression": "false"}
             env = dict(s.split(":", 1)[1].split("=", 1) for s in args.env if s.startswith(f"{name}:"))
             keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states"}
+            keys.update(keys_state if c.state else {})
             keys.update(s.split(":", 1)[1].split("=", 1) for s in args.set if s.startswith(f"{name}:"))
             if name in preloads:
                 c.send(Path(preloads[name]).read_bytes(), f"{WORK}/preload-{name}.so", "755")
@@ -464,8 +514,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"SKIP {system}: no game", flush=True)
                 continue
             position = int(place) or (free[0] if free else 1)
+            c.sh(f"rm -f {WORK}/common.state")
+            if f"{system}:{place}" in given:
+                c.send(Path(given[f"{system}:{place}"]).read_bytes(), f"{WORK}/common.state")
             for i, name in enumerate(runs, 1):
                 c.umount()
+                if c.state:
+                    c.sh(f"rm -rf {WORK}/states/* {WORK}/saves/*")
                 if libs[name] != "image":
                     c.mount(f"{WORK}/{name}.so", c.lib)
                 c.mount(f"{WORK}/start-{name}", RETROARCH)
