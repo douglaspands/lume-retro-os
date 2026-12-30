@@ -379,7 +379,7 @@ As esperas caíram de umas 4.900 para uns 3.800 por janela de 300 campos, mas a 
 - **Nenhum serviço do sistema pesa:** `lume-logd` tira 0,3 ponto do som. `sh`, `dropbear` e parte do `kworker` são da própria medição.
 - Que essa espera seja a mesma dos contadores ainda é uma hipótese: os tamanhos batem (uns 10% e 9,1%), falta mudar uma e ver a outra.
 
-**Fatia curta só na thread do som (não entrou nesta forma, 2026-12-30: o tiro perdeu 0,65):** a própria thread pede ao escalonador uma fatia de 0,1 ms com
+**Fatia curta só na thread do som (recusada em 2026-12-30, nas duas formas):** a própria thread pede ao escalonador uma fatia de 0,1 ms com
 `sched_setattr`. Não é tempo real, a prioridade fica igual e não precisa de permissão. No PC, cinco jogos por 3000 campos iguais.
 
 Com o core de medição (mesma mudança, perfil antigo, em que só a thread do som ficou sem perfil):
@@ -420,9 +420,23 @@ Com o core final (perfil treinado de novo), GA36, 2026-12-30:
 - **O tiro reprova:** a regra era não mais de 0,5 abaixo, com um segundo par se o primeiro falhasse e os dois contando. Deu 0,65. Pode ser
   ruído, mas a conta estava fixada antes.
 - **Hipótese, não medida:** o tiro não pede as interrupções do som, a emulação não espera cada linha, e a fatia curta só faz a thread do som
-  interromper as outras. Uma forma geral seria pedi-la só enquanto o jogo usa essas interrupções.
+  interromper as outras. A segunda forma, abaixo, partiu dela.
 - **No PC:** cinco jogos por 3000 campos e doze discos iguais em imagem, som e RAM; nenhuma função sem perfil; o pacote dá o mesmo código de
   máquina do core medido.
 - **Risco:** um kernel que recuse o pedido deixa tudo como era e escreve uma linha no log. Antes do Linux 6.12 o pedido não faz nada.
 - **No R36S não vale medir:** o YabaSanshiro roda o som no relógio dele (`scsp_main_mode = 1`) e, pelo código, a emulação não espera o som a
   cada linha. A fatia atacaria uma espera que lá não existe.
+
+**Segunda forma, também recusada (`refused-short-turns.patch`):** a fatia só enquanto o jogo pede as interrupções do som (`mcieb`), que é
+quando a emulação espera cada linha. Liga na hora e desliga depois de cerca de 1 s sem o pedido. No PC, tudo igual outra vez; luta e corrida
+ligam uma vez e não desligam, os outros jogos e discos nunca ligam, e no console foi assim também. GA36, perfil treinado de novo:
+
+| Cena | Core da imagem | Segunda forma | Regra | |
+|---|---|---|---|---|
+| Luta, dois pares | 81,2 e 82,1% (81,65) | 83,0 e 81,1% (82,05) | mais de 0,5 acima | **reprova: 0,4** |
+| Corrida, um par | 91,1% | 90,2% | não mais de 0,5 abaixo | **reprova: 0,9** |
+| Tiro 3D, dois pares | 92,5 e 92,7% (92,6) | 92,3 e 92,4% (92,35) | não mais de 0,5 abaixo | passa |
+
+- **Era a última tentativa, com a regra fixada antes.** O core da imagem fica como está.
+- **O ganho da luta é incerto:** nas duas formas, com o core final, a fatia ganhou quatro de seis pares.
+- **O limite do método:** na luta, o mesmo core varia uns 2 pontos entre rodadas. Dois pares não decidem diferenças de 1 ponto.

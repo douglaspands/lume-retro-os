@@ -1,0 +1,144 @@
+Lume: short turns on the processor for the sound thread, while the emulation waits for it.
+
+When the program of the game asks for the interrupts of the sound processor, the emulation waits
+for the sound thread at every line, and the thread wakes thousands of times a second for a few
+microseconds. When it wakes on a busy core it stands behind the thread that has it until that
+one's turn ends, though other cores are idle.
+
+A thread with a shorter slice goes first when it wakes. The thread asks for the shortest one for
+itself while those interrupts are asked for, and gives it back a second after they are not: with
+the other games nobody waits for it line by line, and it would only interrupt the others. It stays
+a normal thread, with the same nice and the same share of the time. A kernel that refuses it
+leaves everything as it was, with a line in the log.
+
+diff --git a/yabause/src/scsp.c b/yabause/src/scsp.c
+--- a/yabause/src/scsp.c
++++ b/yabause/src/scsp.c
+@@ -4569,6 +4569,7 @@ enum
+ #define SOUND_QUEUE_SIZE   4096 // commands, a power of two
+ #define SOUND_TICK_LINES   8    // lines per tick: 0.5 ms
+ #define SOUND_PIECE_LINES  8    // lines per piece of the samples
++#define SOUND_CALM_TICKS   2000 // about a second of ticks of 8 lines
+ 
+ static struct { u32 op, data; } sound_queue[SOUND_QUEUE_SIZE];
+ static u32 sound_queued;        // commands queued, written by the emulation
+@@ -4637,17 +4638,36 @@ static scond_t *sound_more;     // the t
+ static scond_t *sound_less;     // and the emulation here for the thread
+ static int sound_idle, sound_waited, sound_quit;
+ static u32 sound_wait_pos;
++static int sound_short;         // the thread has short turns
++static int sound_calm;          // ticks since they were needed
+ 
+ #define SOUND_GET(v)       __atomic_load_n (&(v), __ATOMIC_ACQUIRE)
+ #define SOUND_PUT(v, x)    __atomic_store_n (&(v), (x), __ATOMIC_RELEASE)
+ #define SOUND_FENCE()      __atomic_thread_fence (__ATOMIC_SEQ_CST)
+ 
++// While the program asks for the interrupts the emulation waits for this
++// thread at every line: then it must not wait for the turn of another. It has
++// short turns at once, and gives them back after about a second without
++static void
++SoundTurns (void)
++{
++  if (scsp.mcieb)
++    {
++      sound_calm = 0;
++      if (!sound_short)
++        WorkersShortTurns (sound_short = 1);
++    }
++  else if (sound_short && ++sound_calm >= SOUND_CALM_TICKS)
++    WorkersShortTurns (sound_short = 0);
++}
++
+ static void
+ SoundThread (UNUSED void *data)
+ {
+   u32 pos = SOUND_GET (sound_run);
+ 
+   WorkersNameThread ("sat-sound");
++  sound_short = sound_calm = 0;
+   for (;;)
+     {
+       if (pos == SOUND_GET (sound_queued))
+@@ -4667,6 +4687,8 @@ SoundThread (UNUSED void *data)
+ 
+       SoundRunCommand (sound_queue[pos % SOUND_QUEUE_SIZE].op,
+                        sound_queue[pos % SOUND_QUEUE_SIZE].data);
++      if (sound_queue[pos % SOUND_QUEUE_SIZE].op >> 24 == SOUND_TICK)
++        SoundTurns ();
+       pos++;
+       SOUND_PUT (sound_run, pos);
+       SOUND_FENCE ();
+diff --git a/yabause/src/workers.c b/yabause/src/workers.c
+--- a/yabause/src/workers.c
++++ b/yabause/src/workers.c
+@@ -21,7 +21,12 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #ifdef __linux__
++#include <errno.h>
++#include <stdint.h>
++#include <string.h>
++#include <unistd.h>
+ #include <sys/prctl.h>
++#include <sys/syscall.h>
+ #endif
+ 
+ #include "workers.h"
+@@ -35,6 +40,42 @@ void WorkersNameThread(const char *name)
+ #endif
+ }
+ 
++#define SHORT_SLICE 100000    /* ns, the least the kernel takes */
++
++void WorkersShortTurns(int on)
++{
++#if defined(__linux__) && defined(SYS_sched_setattr) && defined(SYS_sched_getattr)
++   static unsigned times;
++   struct
++   {
++      uint32_t size, policy;
++      uint64_t flags;
++      int32_t nice;
++      uint32_t priority;
++      uint64_t runtime, deadline, period;
++   } attr;
++   const char *why = NULL;
++
++   memset(&attr, 0, sizeof(attr));
++   if (syscall(SYS_sched_getattr, 0, &attr, sizeof(attr), 0) != 0)
++      why = strerror(errno);
++   else if (attr.policy != 0)
++      why = "not a normal thread";
++   else
++   {
++      /* The policy and the nice go back as they were, and 0 is the system's
++         own slice. Before Linux 6.12 the kernel takes this and does nothing. */
++      attr.size = sizeof(attr);
++      attr.runtime = on ? SHORT_SLICE : 0;
++      if (syscall(SYS_sched_setattr, 0, &attr, 0) != 0)
++         why = strerror(errno);
++   }
++   if (++times <= 20)
++      fprintf(stderr, "yabause: short turns for the sound thread %s, change %u%s%s\n",
++              on ? "on" : "off", times, why ? ", refused: " : "", why ? why : "");
++#endif
++}
++
+ #ifdef HAVE_THREADS
+ 
+ #include "rthreads/rthreads.h"
+diff --git a/yabause/src/workers.h b/yabause/src/workers.h
+--- a/yabause/src/workers.h
++++ b/yabause/src/workers.h
+@@ -42,6 +42,11 @@ void WorkersWait(workers_t *w);
+ /* Whether every job ended. */
+ int WorkersDone(workers_t *w);
+ 
++/* Short turns on the processor for the current thread, or the system's own
++   again: with them it goes first when it wakes, and its share of the time
++   stays the same. */
++void WorkersShortTurns(int on);
++
+ /* The name the current thread shows in the system's tools. */
+ void WorkersNameThread(const char *name);
+ 
