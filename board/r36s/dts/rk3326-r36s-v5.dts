@@ -626,10 +626,15 @@
 				};
 			};
 
+			/*
+			 * The signal level of BOTH card slots (vqmmc of &sdmmc and &sdio): fixed.
+			 * UHS-I takes it to 1.8 V, and the card of the other slot, still at 3.3 V
+			 * signalling, then fails its writes (seen on 2026-12-29 with two cards).
+			 */
 			vccio_sd: LDO_REG5 {
 				regulator-always-on;
 				regulator-boot-on;
-				regulator-min-microvolt = <1800000>;
+				regulator-min-microvolt = <3300000>;
 				regulator-max-microvolt = <3300000>;
 				regulator-name = "vccio_sd";
 
@@ -803,15 +808,14 @@
 	status = "okay";
 };
 
-/* TF1: the system card (card detect on the native sdmmc_det pin, gpio0 3) */
+/*
+ * TF1: the system card (card detect on the native sdmmc_det pin, gpio0 3). No sd-uhs-* here nor in
+ * TF2: the slots share vccio_sd, which stays at 3.3 V (high speed, 50 MHz).
+ */
 &sdmmc {
 	cap-mmc-highspeed;
 	cap-sd-highspeed;
 	no-sdio;
-	sd-uhs-sdr12;
-	sd-uhs-sdr25;
-	sd-uhs-sdr50;
-	sd-uhs-sdr104;
 	vmmc-supply = <&vcc_sd>;
 	vqmmc-supply = <&vccio_sd>;
 	status = "okay";
@@ -823,10 +827,6 @@
 	cap-sd-highspeed;
 	cd-gpios = <&gpio0 RK_PB2 GPIO_ACTIVE_LOW>;
 	no-sdio;
-	sd-uhs-sdr12;
-	sd-uhs-sdr25;
-	sd-uhs-sdr50;
-	sd-uhs-sdr104;
 	vmmc-supply = <&vcc_sd>;
 	vqmmc-supply = <&vccio_sd>;
 	status = "okay";
