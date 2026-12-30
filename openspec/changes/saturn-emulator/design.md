@@ -651,5 +651,6 @@ ponto nem tela de linha. Aí o ponto de cima decide sozinho.
 velocidade. Com o RetroArch 0038 junto, 14,0 por segundo e 85,6% da velocidade. O teto previsto para os patches 0024 e 0025 era 1,7 vez e a estimativa prudente, 1,3.
 
 - **O perfil precisou de uma partida:** o treino só com a demonstração quase não tinha camada com zoom. O do `pkgrel 7` a inclui.
-- **Falta:** repetir o som do 2D leve, que teve umas 0,5 falhas a mais por segundo com o core novo.
+- **O core novo espera:** o som do 2D leve piorou em duas visitas (de 4,7 a 5,7 para 5,8 a 6,2 trechos de silêncio por segundo). O silêncio somado é igual, em mais pedaços. Causa em aberto; como só o
+  `vidsoft.c` muda no código, o próximo passo é cruzar código e perfil em dois cores e medir os quatro.
 - **Afinidade Y:** ganha 3,5 pontos na luta sobre B, mas passa do limite de imagens novas no tiro e no 2D. Ligada sempre, não entra.
