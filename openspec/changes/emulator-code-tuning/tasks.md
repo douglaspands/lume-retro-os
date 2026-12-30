@@ -177,6 +177,7 @@ O usuário quer boa velocidade nos jogos de arcade que só rodam no `fbneo`. Os 
   - R36S, binário da receita (2026-12-29): só o core, de 15,8 e 16,0 para 7,8 ms por quadro, sem recusa da guarda; no RetroArch, uma rodada de 40 s sem falha de som (`docs/tuning/r36s.md`).
   - GA36, binário da receita (2026-12-29): só o core, de 20,1 e 20,3 para 10,5 ms por quadro, sem recusa da guarda; no RetroArch, 57,3 de 57,44 quadros/s e 6 segundos com falha em 40.
 - [ ] 8.5 Core por placa: tabela com velocidade, imagem, som, botões, saves e states de cada core que abre o jogo. Verificação: a escolha do usuário registrada, com o aviso de que os states de um core não abrem no outro.
+  - 2026-12-30, placa M92 no `mame2003_plus` (o core que o usuário escolheu para o jogo), quatro patches gerais: 0001 e 0002 de velocidade, 0003 e 0004 do save state que derrubava o emulador em outra sessão. GA36: de 58 para 60,2 quadros/s e de 25 falhas de som em 40 s para nenhuma (`docs/tuning/ga36.md`). Perfil de PGO do armv7 treinado de novo no PC, com imagem e som iguais aos do core da imagem em 12 jogos. R36S: 14% menos tempo por quadro na M92, igual nas outras duas placas medidas (`docs/tuning/r36s.md`). **Falta:** no GA36, depois da instalação, a velocidade com o perfil novo e o save state provado no console.
 - [ ] 8.6 Merge, build e prova nos dois consoles.
 
 ## 9. SNES: o jogo da DSP-4 e a hora da interrupção (pedido do usuário, 2026-12-29)
