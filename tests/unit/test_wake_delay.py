@@ -214,6 +214,9 @@ def with_cycles(*busy):
 def test_the_weight_is_only_said_when_it_shows():
     assert "weighs +100.0 Mcycles/s (+100.0%)" in wd.weights(with_cycles(100, 200, 100))
     assert "does not show" in wd.weights(with_cycles(100, 160, 200))
+    played = with_cycles(100, 200, 100)
+    played.game = {100}
+    assert "the trace weighs +" not in wd.weights(played) and "untraced" in wd.weights(played)
     alone = wd.weights(with_cycles(100, 200, 100), armed=False)
     assert "weigh" not in alone and "| on |" not in alone
 
