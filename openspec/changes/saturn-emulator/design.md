@@ -465,7 +465,7 @@ espera, a cada linha, o recado de 2 linhas antes.
 
 1. **Esperar acordado por mais tempo, sem mudar resultado nenhum.** A thread principal já olha 200 vezes antes de dormir. Metade dos sonos dura menos
    de 38 a 50 µs, e ela passa 4,4% do tempo pronta, sem núcleo, depois de acordar. Olhar por até uns 50 µs evitaria parte disso.
-   Teto: esses 4,4%, uns 3,8 pontos. Risco: calor, porque é CPU gasta à toa, e a luta já roda a 66 a 70 °C.
+   Teto: ~~esses 4,4%, uns 3,8 pontos~~ **1,3 ponto, ver a correção no fim.** Risco: calor, porque é CPU gasta à toa, e a luta já roda a 66 a 70 °C.
 2. **Interrupção em 4 linhas, acordando a cada 4.** Só se o primeiro não bastar. 8 linhas só se 4 não bastarem, e com nova decisão.
 
 **O que o caminho 2 muda na máquina emulada:** a interrupção chega 0,25 ms depois de acontecer, em vez de 0,13 ms. O atraso é fixo e não acumula. Número e
@@ -509,3 +509,21 @@ de 1 °C acima. Contam todas as rodadas.
 - Primeiro a prova do método, com os mesmos 1200 campos. Se o desvio passar de 0,5 ponto, parar.
 - Junto com a velocidade, medir temperatura e clock ao longo de 5 minutos. **Se o clock cair por calor, não entra.**
 - O caminho 2 fica no papel.
+
+**Correção do teto do caminho 1 (2026-12-30, à tarde): 0,4 a 1,3 ponto, não 3,8. Parado antes do código.**
+
+O erro: os 4,4% somavam também as vezes em que a thread principal perde o núcleo sem ter dormido. Voltar de um sono custa só 2,2 a 2,7%. E mais de
+metade disso não se ganha olhando por mais tempo. Os mesmos dois rastros da luta, por onde estava a thread do som quando a principal dormiu:
+
+| Thread do som | Sonos por segundo | Dormindo | Voltando | Olhar por mais tempo ajuda? |
+|---|---|---|---|---|
+| Rodando em outro núcleo | 392 e 371 | 0,8 e 0,7% | 0,8 e 0,7% | sim: 0,4 a 1,3 ponto, conforme o limite |
+| Pronta, no mesmo núcleo da principal | 433 e 254 | 1,4 e 0,8% | 1,6 e 0,9% | **não, atrapalha:** a principal segura o núcleo de que o som precisa |
+| Pronta, na fila de outro núcleo | 59 e 66 | 5,7 e 6,4% | 0,3 e 0,6% | não: metade dura mais de 330 µs, e 10% mais de 2 ms |
+
+- **A perda grande é a última linha,** umas 60 vezes por segundo: o som espera a vez atrás de outra thread. É o que a sessão `gpu-driver` mediu,
+  e o que a fatia curta atacava. Olhar por mais tempo não toca nisso.
+- **Como não piorar a espera do som, se um dia for feito:** olhar só enquanto a conta de comandos da thread do som anda, sinal de que ela roda em
+  outro núcleo, e dormir se ela parar por uns 30 µs.
+- A corrida não tem rastro. O tiro, o filme e o 2D não esperam linha a linha.
+- **Regra da coordenadora: teto abaixo de 2 pontos, parar.** Para ver 1 ponto seriam precisas muitas rodadas, por um ganho que mal se nota.
