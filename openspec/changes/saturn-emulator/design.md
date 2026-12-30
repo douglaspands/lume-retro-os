@@ -646,3 +646,10 @@ ponto nem tela de linha. Aí o ponto de cima decide sozinho.
 - **Teto:** depois do `0024` os fundos são 40% do custo da imagem no PC. Uns 60% dos pontos deles ficam cobertos, então seriam no máximo uns 20% da imagem.
 - **Preço:** o fundo de trás teria de esperar o da frente. Hoje as duas threads os desenham ao mesmo tempo, e essa espera come boa parte do ganho.
 - **Leitura:** deixar para depois de medir o `0024` e o `0025` no console.
+
+**Medido no GA36 (2026-12-30, 16h00 a 17h23; tabela em `docs/tuning/ga36.md`):** só o core novo dá 27% mais imagens novas na luta (9,5 para 12,1 por segundo), na mesma
+velocidade. Com o RetroArch 0038 junto, 14,0 por segundo e 85,6% da velocidade. O teto previsto para os patches 0024 e 0025 era 1,7 vez e a estimativa prudente, 1,3.
+
+- **O perfil precisou de uma partida:** o treino só com a demonstração quase não tinha camada com zoom. O do `pkgrel 7` a inclui.
+- **Falta:** repetir o som do 2D leve, que teve umas 0,5 falhas a mais por segundo com o core novo.
+- **Afinidade Y:** ganha 3,5 pontos na luta sobre B, mas passa do limite de imagens novas no tiro e no 2D. Ligada sempre, não entra.
