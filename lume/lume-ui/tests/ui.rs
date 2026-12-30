@@ -3053,6 +3053,57 @@ fn console_default_then_game_exception() {
     assert!(!c.root.join("storage/system/lume/games/nes.toml").exists());
 }
 
+/// launcher-adjustments 29: an arcade game that the default core does not list opens in the first
+/// core of the catalog that lists it; nothing is written, and the choice of the player wins.
+#[test]
+fn an_arcade_game_the_default_core_does_not_list_gets_one_that_does() {
+    let c = card("arcade-pick", 1, false);
+    let roms = c.root.join("storage/roms/arcade");
+    fs::create_dir_all(&roms).unwrap();
+    for g in ["both", "newer", "nobody"] {
+        fs::write(roms.join(format!("{g}.zip")), g).unwrap();
+    }
+    common::index(&c.root, &c.catalog);
+    // the data of the image with a table of the test
+    let repo_share = common::paths(&c.root).share;
+    let share = c.root.join("share");
+    fs::create_dir_all(&share).unwrap();
+    for e in fs::read_dir(&repo_share).unwrap().flatten() {
+        std::os::unix::fs::symlink(e.path(), share.join(e.file_name())).unwrap();
+    }
+    let table = share.join(lume_core::romsets::FILE);
+    let _ = fs::remove_file(&table);
+    fs::write(&table, "# test\nboth\tan\nnewer\tn\n").unwrap();
+    let start = || {
+        let paths = lume_ui::app::Paths { share: share.clone(), ..common::paths(&c.root) };
+        App::new(paths, c.catalog.clone(), c.runners.clone(), "aarch64", FakeSystem::default())
+    };
+    // the launcher leaves when a game opens: one for each game
+    let core = |game: &str| {
+        let mut a = start();
+        go_game(&mut a, "arcade", game);
+        press(&mut a, Action::A);
+        press(&mut a, Action::A); // Start game
+        assert!(a.exit.is_some());
+        fs::read_to_string(c.root.join("run/launch")).unwrap()
+    };
+    assert!(core("both.zip").contains("fbalpha2012_lume"));
+    assert!(core("nobody.zip").contains("fbalpha2012_lume"));
+    assert!(core("newer.zip").contains("fbneo_pgo_lume"));
+    // the menu shows the core that opens, as the default
+    let mut a = start();
+    go_game(&mut a, "arcade", "newer.zip");
+    open_game_settings(&mut a);
+    let shown = draw_texts(&mut a);
+    assert!(shown.texts.iter().any(|(t, _)| t.contains("Default (fbneo_pgo_lume)")), "{:?}", shown.texts);
+    // nothing was written as if the player had chosen it
+    assert!(!c.root.join("storage/system/lume/games/arcade.toml").exists());
+    // the choice of the player for the whole folder wins over the table
+    fs::create_dir_all(c.root.join("storage/system/lume/systems")).unwrap();
+    fs::write(c.root.join("storage/system/lume/systems/arcade.toml"), "[emulator]\nrunner = \"retroarch\"\ncore = \"mame2003_plus\"\n").unwrap();
+    assert!(core("newer.zip").contains("mame2003_plus"));
+}
+
 #[test]
 fn favorites_and_recents() {
     let c = card("favs", 12, false);

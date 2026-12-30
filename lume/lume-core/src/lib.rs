@@ -33,6 +33,7 @@ pub mod powerconf;
 pub mod powerstate;
 pub mod progress;
 pub mod reqstate;
+pub mod romsets;
 pub mod rundir;
 pub mod runner;
 pub mod savecopy;

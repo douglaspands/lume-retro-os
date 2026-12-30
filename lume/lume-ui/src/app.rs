@@ -698,6 +698,8 @@ pub struct App<S: SystemAdapter> {
     pub runtime: PathBuf,
     ra_cfg: PathBuf,
     catalog: Catalog,
+    /// the romsets each arcade core lists, read when the first arcade game asks (never at the start)
+    romsets: std::cell::OnceCell<lume_core::romsets::Romsets>,
     runners: BTreeMap<String, Runner>,
     options: Options,
     pub lib: Library,
@@ -978,6 +980,7 @@ impl<S: SystemAdapter> App<S> {
             runtime: p.runtime.clone(),
             ra_cfg: p.ra_cfg,
             catalog,
+            romsets: Default::default(),
             runners,
             lib,
             dirs: Dirs { storage: p.storage, storage2: lume_core::paths::storage2(), cores: p.cores },
@@ -2320,10 +2323,21 @@ impl<S: SystemAdapter> App<S> {
         self.catalog.system(&self.lib.systems[sys].id).expect("library systems come from the catalog")
     }
 
-    /// The system with the factory values of this game: the smoothing may depend on its file.
+    /// The system with the factory values of this game: the smoothing may depend on its file, and an
+    /// arcade game the default core does not list has the first core that lists it (romsets.rs).
     fn system_for(&self, sys: usize, game: Option<GameRef>) -> Cow<'_, lume_core::catalog::System> {
         let s = self.system_of(sys);
-        let Some(g) = game.filter(|_| s.smooth_min_size.is_some()) else { return Cow::Borrowed(s) };
+        let Some(g) = game else { return Cow::Borrowed(s) };
+        if s.romset.is_some() {
+            let sets = self.romsets.get_or_init(|| lume_core::romsets::Romsets::load(&self.share.join(lume_core::romsets::FILE)));
+            return match sets.pick(s, &self.arch, self.lib.path(g)) {
+                Some(core) => Cow::Owned(s.with_core(&self.arch, &core)),
+                None => Cow::Borrowed(s),
+            };
+        }
+        if s.smooth_min_size.is_none() {
+            return Cow::Borrowed(s);
+        }
         let size = std::fs::metadata(self.rom_of(g)).ok().map(|m| m.len());
         let mut own = s.clone();
         own.smooth = s.smooth_for(size);
@@ -2542,11 +2556,11 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// The values of a cycling row: None is "Default" (no exception at this layer).
-    fn row_values(&self, sys: usize, row: Row) -> Vec<Option<String>> {
+    fn row_values(&self, sys: usize, game: Option<GameRef>, row: Row) -> Vec<Option<String>> {
         let mut v: Vec<Option<String>> = vec![None];
         match row {
             Row::Emulator => {
-                for e in self.system_of(sys).emulators(&self.arch) {
+                for e in self.system_for(sys, game).emulators(&self.arch) {
                     v.push(Some(format!("{}|{}", e.runner, e.core.unwrap_or_default())));
                 }
             }
@@ -2574,7 +2588,7 @@ impl<S: SystemAdapter> App<S> {
     }
 
     fn cycle(&mut self, sys: usize, game: Option<GameRef>, row: Row, dir: i32) {
-        let mut values = self.row_values(sys, row);
+        let mut values = self.row_values(sys, game, row);
         let on_card_2 = game.is_some_and(|g| self.card_of(g) == Card::Two);
         let id = self.lib.systems[sys].id.clone();
         if on_card_2 {

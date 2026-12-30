@@ -690,6 +690,8 @@ do PC é desligado e por "Atualizar listas", no item Games das Configurações.
   então a tela mostra o título da tabela da imagem (`/usr/share/lume/arcade-titles.tsv`, feita das
   listas dos próprios cores por `python -m lume_tool.arcade_titles`), sem a região e a versão
   entre parênteses, a não ser que dois jogos da pasta fiquem iguais. Um nome seu no XML vence.
+- Um jogo de arcade que o core padrão não conhece abre no primeiro core da lista de opções que o
+  conhece (`arcade-cores.tsv`, feita junto com a dos títulos). O core escolhido por você vence.
 - Um jogo que já está no XML nunca é reescrito: nome, capa, descrição e os campos de um scraper
   ficam como estão.
 - Um jogo cuja ROM sumiu sai da lista, mas a entrada e as imagens ficam. Se a ROM voltar, ele

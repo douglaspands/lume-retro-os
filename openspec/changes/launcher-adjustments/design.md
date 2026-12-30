@@ -295,6 +295,18 @@ o launcher, os jogos, os menus e os avisos, e não usa CPU nem GPU.
 *Alternativa recusada:* um filtro em cada emulador e no launcher. Custa GPU em cada quadro, não pega os programas
 fora do RetroArch e deixaria menus e jogos com cores diferentes.
 
+### D15. O core do jogo de arcade que o padrão não conhece (2026-12-29)
+
+- **A regra:** o core padrão só dá lugar a outro quando o jogo **não está** na lista dele. Vale então o primeiro core do catálogo que tem o jogo. Se nenhum tem, fica o padrão.
+- **Estar na lista não é funcionar:** um core que marca o jogo como não funcional na própria lista (`NW`, `X` e `D` no
+  FB Alpha, `preliminary` no MAME e no FBNeo) não conta para ele, nem o padrão. Se todos os que o têm marcam assim, vale a
+  lista inteira. A tabela já sai com isso resolvido.
+- **A escolha do jogador vem antes**, a do jogo e a da pasta. Nada é gravado no cartão: o menu mostra "Padrão (core)" com o core que vai abrir.
+- **Um lugar só decide:** o sistema que o launcher monta para cada jogo (`system_for`), de onde saem a abertura, o menu, os save states e o core da partida entre dois consoles. O `lume-run` recebe o core já escolhido.
+- **Os dados:** as listas dos próprios cores fixados. Com a mesma imagem e o mesmo arquivo, dois consoles chegam ao mesmo core. Um core que estraga um jogo que diz conhecer não é visto por esta regra.
+- **Custo:** o arquivo de 160 KB é lido quando o primeiro jogo de arcade pede. Nada no boot nem na indexação.
+- *Recusado:* gravar o core no índice (outro formato, e um índice antigo ficaria com a resposta velha) e tentar os cores um a um ao abrir (o jogador esperaria cada falha).
+
 ## Risks / Trade-offs
 
 - [A `lume-hud-actions` atrasa e os eventos do Fn não existem] → Esta change não começa o

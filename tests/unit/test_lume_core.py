@@ -223,6 +223,8 @@ ADDED_AFTER_MOVE = {
     "etc/udev/rules.d/92-lume-bluetooth.rules",
     # the arcade titles by romset (lume-games)
     "usr/share/lume/arcade-titles.tsv",
+    # the cores that list each arcade romset (lume-games, launcher-adjustments 29)
+    "usr/share/lume/arcade-cores.tsv",
     "usr/share/lume/bluemsx-keys.txt",  # msx-core 5.4: the ready-made button maps
 }
 
