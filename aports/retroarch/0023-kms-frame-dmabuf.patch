@@ -22,6 +22,7 @@ the context clears the buffer itself.
 The four buffers are made when the driver starts. If one is refused (they are contiguous
 memory: up to 16 MB for a 1024x1024 frame), all are given back and the GL driver uploads the
 frames as upstream does; before, every frame was dropped and the screen stayed black.
+LUME_FRAME_DMABUF_REFUSE=N refuses the Nth buffer, to prove that way without taking memory.
 
 diff --git a/gfx/drivers/gl2.c b/gfx/drivers/gl2.c
 index d39eb15..df624f7 100644
@@ -102,7 +103,7 @@ diff --git a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
  #endif
     struct gbm_bo *bo;
     struct gbm_bo *next_bo;
-@@ -663,6 +702,230 @@
+@@ -663,6 +702,233 @@
     g_drm_fd           = -1;
  }
  
@@ -205,6 +206,8 @@ diff --git a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
 +{
 +   const char *exts        = NULL;
 +   const char *want        = getenv("LUME_FRAME_DMABUF");
++   /* for a test: the buffer of this number (from 1) is refused, with no memory taken */
++   const char *refuse      = getenv("LUME_FRAME_DMABUF_REFUSE");
 +   gfx_ctx_drm_data_t *drm = (gfx_ctx_drm_data_t*)data;
 +   unsigned i;
 +
@@ -252,7 +255,8 @@ diff --git a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
 +    * at a later frame (no contiguous memory left) would leave the screen without a picture. */
 +   for (i = 0; i < LUME_FRAME_FIRST; i++)
 +   {
-+      if (!lume_frame_alloc(drm, &drm->lume_frames[i], video->rgb32))
++      if (     (refuse && (unsigned)atoi(refuse) == i + 1)
++            || !lume_frame_alloc(drm, &drm->lume_frames[i], video->rgb32))
 +      {
 +         lume_frames_free(drm);
 +         RARCH_WARN("[KMS] LUME_FRAME_DMABUF: frames go through glTexSubImage.\n");
@@ -333,7 +337,7 @@ diff --git a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
  static void gfx_ctx_drm_destroy_resources(gfx_ctx_drm_data_t *drm)
  {
     if (!drm)
-@@ -670,6 +933,11 @@
+@@ -670,6 +936,11 @@
  
     /* Make sure we acknowledge all page-flips. */
     gfx_ctx_drm_wait_flip(drm, true);
@@ -345,7 +349,7 @@ diff --git a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
  
  #ifdef HAVE_EGL
     egl_destroy(&drm->egl);
-@@ -1106,8 +1374,13 @@
+@@ -1106,8 +1377,13 @@
  #else
     NULL,
  #endif

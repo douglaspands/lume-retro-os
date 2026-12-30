@@ -22,8 +22,16 @@ def test_the_words_of_the_log_are_the_ones_of_the_patch():
     assert frame_memory.LINEAR in text and frame_memory.COPY in text
 
 
-def test_room_in_small_and_large_pieces():
-    assert frame_memory.room("CAN HAVE 40 x 1 MB\nCAN HAVE 7 x 4 MB\n") == (40, 28)
+def test_what_the_kernel_counts():
+    c = frame_memory.counters("MemTotal: 500400 kB\nCmaTotal:          65536 kB\nCmaFree:            6144 kB\n"
+                              "nr_free_cma 1526\ncma_alloc_success 4052\ncma_alloc_fail 3\n\nTotal 2 objects, 2457600 bytes\n")
+    assert c == {"all": 64, "free": 6, "shared": 2.34375, "asked": 4052, "refused": 3}
+
+
+def test_the_device_test_takes_no_memory_of_its_own():
+    # the first version did, and took a console down
+    text = Path(frame_memory.__file__).read_text()
+    assert "cma_hold" not in text and "LUME_FRAME_DMABUF_REFUSE" in text
 
 
 def test_a_black_screen_is_not_a_picture():

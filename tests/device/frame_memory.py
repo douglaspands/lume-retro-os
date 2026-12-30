@@ -1,13 +1,12 @@
 """The contiguous memory of the linear frames of RetroArch (patch 0023, LUME_FRAME_DMABUF=1), on a console.
 
-    .venv/bin/python tests/device/frame_memory.py --console ga36 --bin FILE --games psx:1 saturn:5 [--cycles 10] [--leave 3]
+    .venv/bin/python tests/device/frame_memory.py --console ga36 --bin FILE --games psx:1 saturn:5 [--cycles 10] [--refused]
 
-For each game: how much can still be had with the game open and with the Lume menu over it. Then the first
-game is opened and closed --cycles times, and what can be had must not shrink. Then almost all the memory is
-held by cma_hold.c (--leave MB stay) and the same game has to open, go on and show a picture. Saves and
-states go to RAM. It is only for a console whose display takes contiguous memory: the R36S has an IOMMU
-there, the frames take common memory, and the first version of this test took it down (2026-12-30).
-Without --hold the part without memory is left out. The log line of the frontend says which way the frames took. No picture is kept.
+Only reads what the kernel counts: free contiguous memory, buffers shared with the GPU and requests refused
+(cma_alloc_fail), with each game open and with the Lume menu over it, and after --cycles openings. CmaFree is
+less than what can be had: the kernel lends this memory to files and takes it back. With --refused the first
+game opens once more with the first buffer refused inside RetroArch (LUME_FRAME_DMABUF_REFUSE=1, no memory is
+taken): it has to go on with a picture. Saves and states go to RAM. No picture is kept.
 """
 
 from __future__ import annotations
@@ -15,7 +14,6 @@ from __future__ import annotations
 import argparse
 import re
 import signal
-import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -24,8 +22,6 @@ from driver_ab import RETROARCH, WORK, kept_saves, start_script
 from driver_soak import ALIVE, REPO, Soak, guard_script, speed, stop
 from msx_check import HOSTS
 
-SOURCE = Path(__file__).with_name("cma_hold.c")
-PLATFORM = {"ga36": ("arm/v7", "armv7")}
 LINEAR, COPY = "frames written into linear dma-buf", "frames go through glTexSubImage"
 
 
@@ -35,10 +31,18 @@ def way(lines: list[str]) -> str:
     return said[-1] if said else "not said"
 
 
-def room(text: str) -> tuple[int, int]:
-    """MB that can be had in pieces of 1 MB and of 4 MB."""
-    n = {int(size): int(count) * int(size) for count, size in re.findall(r"^CAN HAVE (\d+) x (\d+) MB$", text, re.M)}
-    return n[1], n[4]
+def counters(text: str) -> dict[str, float]:
+    """MB of contiguous memory (all, free), MB shared as dma-buf, and requests made and refused since the boot."""
+    def one(pattern: str) -> int:
+        return int(m[1]) if (m := re.search(pattern, text, re.M)) else 0
+
+    return {"all": one(r"^CmaTotal: +(\d+) kB") / 1024, "free": one(r"^CmaFree: +(\d+) kB") / 1024,
+            "shared": one(r"^Total \d+ objects, (\d+) bytes") / 2**20,
+            "asked": one(r"^cma_alloc_success (\d+)"), "refused": one(r"^cma_alloc_fail (\d+)")}
+
+
+def told(c: dict[str, float]) -> str:
+    return f"{c['free']:.1f} of {c['all']:.0f} MB free, {c['shared']:.1f} MB shared, {c['refused']:.0f} refused since the boot"
 
 
 def light(pixels: bytes) -> tuple[float, int]:
@@ -47,20 +51,9 @@ def light(pixels: bytes) -> tuple[float, int]:
     return sum(max(p) > 24 for p in points) / max(1, len(points)), len(set(points))
 
 
-def build(platform: str, arch: str) -> bytes:
-    from lume_tool.container import ALPINE_VERSION
-
-    out = REPO / "cache/tmp/frame-memory"
-    out.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["podman", "run", "--rm", "--network=none", "--platform", f"linux/{platform}", "--security-opt", "label=disable",
-                    "-v", f"{SOURCE.parent}:/src:ro", "-v", f"{out}:/out", f"localhost/lume-builder:{ALPINE_VERSION}-{arch}",
-                    "gcc", "-O2", "-Wall", "-Wextra", "-Werror", "-o", f"/out/cma_hold.{arch}", f"/src/{SOURCE.name}"], check=True)
-    return (out / f"cma_hold.{arch}").read_bytes()
-
-
 class Memory(Soak):
-    def room(self) -> tuple[int, int]:
-        return room(self.sh(f"touch {ALIVE} ; {WORK}/cma_hold try 1 ; {WORK}/cma_hold try 4"))
+    def counters(self) -> dict[str, float]:
+        return counters(self.sh(f"touch {ALIVE} ; cat /proc/meminfo /proc/vmstat /sys/kernel/debug/dma_buf/bufinfo"))
 
     def picture(self) -> tuple[float, int]:
         from lume_tool.shots import decode_png
@@ -88,39 +81,34 @@ class Memory(Soak):
         time.sleep(3)
         return speed(a, self.frame())
 
-    def without_memory(self, system: str, position: int, leave: int, settle: float, had: int) -> None:
-        self.sh(f"setsid {WORK}/cma_hold {leave} 90 < /dev/null > {WORK}/held 2>&1 &")
-        time.sleep(3)
-        print(f"now {self.sh(f'cat {WORK}/held').strip()}", flush=True)
+    def refused(self, system: str, position: int, settle: float) -> None:
+        self.umount()
+        self.mount(f"{WORK}/start-refused", RETROARCH)
         opened = self.start(system, position, settle)
-        self.result(f"without memory {system} {position} opens", opened)
+        self.result(f"refused: {system} {position} opens", opened)
         if opened:
             took, going, (lit, colours) = self.way(), self.moving(), self.picture()
-            self.result("without memory the frames take the old way", took == "copy", took)
-            self.result("without memory the game goes on", going > 20, f"{going:.0f} frames/s")
-            self.result("without memory the screen has a picture", lit > 0.02 and colours > 8, f"{lit:.0%} not black, {colours} colours")
-            self.result("without memory it closes", self.close())
-        self.sh("pkill cma_hold || true")
+            self.result("refused: the frames take the old way", took == "copy", took)
+            self.result("refused: the game goes on", going > 20, f"{going:.0f} frames/s")
+            self.result("refused: the screen has a picture", lit > 0.02 and colours > 8, f"{lit:.0%} not black, {colours} colours")
+            self.result("refused: it closes", self.close())
+        self.umount()
+        self.mount(f"{WORK}/start-image", RETROARCH)
         self.driver.wait_ready()
-        time.sleep(2)
-        last = self.room()
-        self.result("the memory held is back", last[1] >= had - 4, f"{last[0]}/{last[1]} MB")
-        self.result("the game opens in the linear way again", self.start(system, position, 8) and self.way() == "linear")
+        self.result("the next opening takes the linear way again", self.start(system, position, 8) and self.way() == "linear")
         self.close()
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--console", choices=tuple(PLATFORM), required=True)
+    ap.add_argument("--console", choices=tuple(HOSTS), required=True)
     ap.add_argument("--bin", type=Path, help="RetroArch to try; the installed one without it")
     ap.add_argument("--games", nargs="+", required=True, metavar="SYSTEM:POSITION")
     ap.add_argument("--cycles", type=int, default=10)
-    ap.add_argument("--leave", type=int, default=3, metavar="MB")
     ap.add_argument("--settle", type=float, default=20)
-    ap.add_argument("--hold", action="store_true", help="also take almost all the memory and open the first game")
+    ap.add_argument("--refused", action="store_true", help="also open the first game with a buffer refused")
     args = ap.parse_args(argv)
     games = [(s, int(p)) for s, p in (x.split(":") for x in args.games)]
-    tool = build(*PLATFORM[args.console])
     Memory.systems = tuple(dict.fromkeys(s for s, _ in games))
     c = Memory(args.console, HOSTS[args.console], None)
     if c.running():
@@ -137,37 +125,38 @@ def main(argv: list[str] | None = None) -> int:
         keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states"}
         c.send(start_script("image", keys, False, env={"LUME_FRAME_DMABUF": "1"}).encode(), f"{WORK}/start-image", "755")
         c.send(guard_script().encode(), f"{WORK}/guard", "755")
-        c.send(tool, f"{WORK}/cma_hold", "755")
+        c.send(start_script("image", keys, False, env={"LUME_FRAME_DMABUF": "1", "LUME_FRAME_DMABUF_REFUSE": "1"}).encode(),
+               f"{WORK}/start-refused", "755")
         c.umount()
         c.sh(f"touch {ALIVE} ; setsid {WORK}/guard < /dev/null > /dev/null 2>&1 &")
         c.mount(f"{WORK}/start-image", RETROARCH)
         system, position = games[0]
-        first = c.room()
-        print(f"at the launcher: {first[0]} MB in pieces of 1, {first[1]} MB in pieces of 4", flush=True)
+        first = c.counters()
+        print(f"at the launcher: {told(first)}", flush=True)
         for s, p in games:
             if not c.result(f"{s} {p} opens", c.start(s, p, args.settle)):
                 continue
-            took, free = c.way(), c.room()
+            took, free = c.way(), c.counters()
             c.keys("k:fn,wait:2000")
-            under = c.room()
+            under = c.counters()
             c.keys("k:fn,wait:1500")
-            c.result(f"{s} {p} takes the linear way and leaves room", took == "linear" and under[1] >= 4,
-                     f"{took}; {free[0]}/{free[1]} MB, under the Lume menu {under[0]}/{under[1]} MB (pieces of 1 / of 4)")
+            c.result(f"{s} {p} takes the linear way and nothing is refused", took == "linear" and under["refused"] == first["refused"],
+                     f"{took}; {told(free)}; under the Lume menu {told(under)}")
             c.result(f"{s} {p} goes on after the menu", c.moving() > 20)
             c.result(f"{s} {p} closes", c.close())
         c.driver.wait_ready()
-        after, bad = [c.room()], 0
+        after, bad = [c.counters()], 0
         for _ in range(args.cycles):
             bad += not (c.start(system, position, 6) and c.way() == "linear" and c.close())
             c.driver.wait_ready()
-            after.append(c.room())
+            after.append(c.counters())
         c.result(f"{args.cycles} openings and closings, always the linear way", not bad, f"{bad} bad")
-        c.result("nothing leaks", min(x[1] for x in after[-3:]) >= after[0][1] - 4,
-                 "MB in pieces of 4 after each: " + " ".join(str(x[1]) for x in after))
-        if args.hold:
-            c.without_memory(system, position, args.leave, args.settle, first[1])
+        c.result("no buffer stays shared", after[-1]["shared"] <= after[0]["shared"] + 0.1,
+                 "MB shared at the launcher after each: " + " ".join(f"{x['shared']:.1f}" for x in after))
+        c.result("no request is refused", after[-1]["refused"] == first["refused"], told(after[-1]))
+        if args.refused:
+            c.refused(system, position, args.settle)
     finally:
-        c.sh("pkill cma_hold || true")
         if c.running():
             c.close()
         c.umount()
