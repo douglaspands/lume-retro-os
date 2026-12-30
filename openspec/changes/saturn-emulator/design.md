@@ -592,3 +592,80 @@ Quem segura o som é, na maior parte, a thread de vídeo do RetroArch: 3,2 e 3,9
 - **Medida nova:** o tempo dos mesmos 1200 campos depois do save state, e as imagens começadas neles, lidos de fora na memória do core instalado.
   Nada muda no core.
 - **Regra, fixada antes:** primeiro duas rodadas iguais. Se diferirem mais de 1 ponto, parar.
+
+### Resultado da afinidade (GA36, 2026-12-30, 13h44 a 13h59, core instalado, 1200 MHz)
+
+| Arranjo | Rodadas | Velocidade | Imagens novas por s | Trechos de silêncio por s |
+|---|---|---|---|---|
+| Hoje | 4 | 80,7 a 81,1% | 9,76 a 9,85 | 13,6 a 14,0 |
+| X | 2 | 73,9 e 73,9% | 8,16 e 8,16 | 18,0 e 18,1 |
+| **Y** | 2 | **88,1 e 88,2%** | 9,59 e 9,64 | **9,1 e 9,1** |
+
+- As rodadas de hoje variam 0,4 ponto: o método distingue. No fim de cada uma, todas as threads estavam nos núcleos certos.
+- **X recusado:** pior em tudo. As duas threads de desenho soltas disputam os núcleos 2 e 3 com a emulação, que não pode mais sair deles.
+- **Y ganha 7 pontos na luta**, com 2% menos imagens novas. É um jogo só: falta saber se perde quem tem mais threads de desenho pesadas.
+- **Próxima visita:** hoje contra Y nos cinco jogos, com o core novo em RAM. Critério da coordenadora: 2 pontos ou mais na luta, nenhum outro perde mais de 1
+  ponto nem ganha falhas de som, e as imagens novas não caem mais de 3%.
+
+## Desenho da luta mais barato: patches 0023 a 0025 (2026-12-30, provado só no PC)
+
+| Patch | O que faz | O que fica no caminho antigo |
+|---|---|---|
+| `0023` | conserta dois pontos do `0018` | |
+| `0024` | camadas com zoom, zoom por linha ou mosaico, célula por célula | só as de "bad cycle" (nomes de padrão atrasados) |
+| `0025` | linhas rápidas do VDP1 com 8 bits por ponto e no quadro entrelaçado | o modo de cor 7 e as contas raras de 16 bits |
+
+- **Os defeitos do `0018`**, achados pelo teste sorteado: com deslocamento por linha, até 7 pontos vinham da célula errada onde a camada recomeça; e uma
+  célula escondida por janela podia mudar a prioridade das linhas seguintes. Os cinco jogos dão a mesma imagem com e sem o conserto.
+- **Prova sorteada:** `tests/yabause/layers.py`, 16.000 camadas com registros sorteados, e `lines.py`, 3.000.000 de linhas: os mesmos pontos.
+- **Prova nos jogos:** os cinco e uma partida da luta, 37.700 campos, com a mesma imagem, som e RAM do core instalado. Nenhuma linha dessas cenas cai no caminho antigo.
+
+Tempo de CPU de uma imagem no PC, as duas cópias lado a lado, duas vezes (parte do que custava antes):
+
+| Cena | Imagem inteira | Fundos |
+|---|---|---|
+| **Partida da luta** | **0,47** | 0,29 |
+| Demonstração da luta | 0,92 e 1,00 | 0,87 e 0,96 |
+| Filme | 0,90 e 0,92 | 0,77 e 0,81 |
+| Corrida | 0,96 e 0,98 | 0,93 e 1,00 |
+| Tiro | 1,00 e 1,02 | 0,98 e 1,03 |
+| 2D leve | 1,01 e 1,02 | 1,03 e 1,03 |
+
+- **O que quase deu errado:** a primeira forma do conserto testava a janela em todos os pontos, e a camada da corrida custava o dobro. Agora os pontos
+  abertos de uma janela retangular ficam guardados de uma linha para a outra.
+- **O 2D leve** não tem janela, zoom nem deslocamento, e o caminho dele é compilado à parte, sem os testes novos. O resto, 0,97 a 1,03 conforme o build,
+  é do tamanho da variação entre rodadas. Quem decide é o GA36, com o perfil novo.
+- **O R36S não ganha:** o emulador de lá desenha pela GPU (OpenGL ES) e não usa o `vidsoft.c`.
+
+**A proposta 3 (mistura por linha), medida num teste à parte:** com a mesma imagem, 1,0 vez sem instruções vetoriais e 1,5 vez com elas, no PC. Dos 28 ms do
+console sairiam uns 9 no melhor caso, e ali a memória deve limitar mais. **Não vale agora.** O teste para o GA36 está pronto e leva segundos.
+
+**Item 4, pular os pontos cobertos (só a conta):** dá para fazer sem mudar o resultado apenas quando a mistura é a simples: sem transparência, sombra, prioridade por
+ponto nem tela de linha. Aí o ponto de cima decide sozinho.
+
+- **Teto:** depois do `0024` os fundos são 40% do custo da imagem no PC. Uns 60% dos pontos deles ficam cobertos, então seriam no máximo uns 20% da imagem.
+- **Preço:** o fundo de trás teria de esperar o da frente. Hoje as duas threads os desenham ao mesmo tempo, e essa espera come boa parte do ganho.
+- **Leitura:** deixar para depois de medir o `0024` e o `0025` no console.
+
+**Medido no GA36 (2026-12-30, 16h00 a 17h23; tabela em `docs/tuning/ga36.md`):** só o core novo dá 27% mais imagens novas na luta (9,5 para 12,1 por segundo), na mesma
+velocidade. Com o RetroArch 0038 junto, 14,0 por segundo e 85,6% da velocidade. O teto previsto para os patches 0024 e 0025 era 1,7 vez e a estimativa prudente, 1,3.
+
+- **O perfil precisou de uma partida:** o treino só com a demonstração quase não tinha camada com zoom. O do `pkgrel 7` a inclui.
+- **O core novo esperou:** o som do 2D leve piorou em duas visitas (de 4,7 a 5,7 para 5,8 a 6,2 trechos de silêncio por segundo). O silêncio somado é igual, em mais pedaços. Ele
+  ficou fora até a decisão do usuário (abaixo).
+- **Afinidade Y:** ganha 3,5 pontos na luta sobre B, mas passa do limite de imagens novas no tiro e no 2D. Ligada sempre, não entra.
+
+**O som do 2D leve, por dentro (GA36, 2026-12-30, 18h21 a 18h51):** quatro cores em três rodadas cada. A é o instalado e N o novo; P tem o desenho antigo e o resto com o perfil novo; Q tem o desenho novo
+e o resto com o perfil antigo.
+
+| | A | P | Q | N |
+|---|---|---|---|---|
+| Trechos de silêncio por segundo, no contador | 5,7 / 5,3 / 5,1 | 5,4 / 5,7 / 5,1 | 5,7 / 5,8 / 5,7 | 6,0 / 5,8 / 6,0 |
+| Sem o acaso do começo da medida (simulado) | 5,67 | 5,50 | 5,97 | 6,04 |
+
+- **A diferença vem do desenho** (`vidsoft.c`), não do perfil dos outros arquivos. O desenho novo tira parte dos campos muito longos e dos muito curtos, e o mesmo silêncio sai em mais pedaços, menores.
+- **O som real,** copiado do que foi para a placa em 25 s da mesma cena: A 5,4 pedaços e 33,1 ms de silêncio por segundo; N 6,1 pedaços e 32,3 ms. Acima de 8 ms, A 0,76 e N 0,48 por segundo.
+- **Escuta às cegas:** o usuário ouviu os dois trechos, no mesmo volume e sem saber qual era qual, e respondeu que são iguais. É uma pessoa, uma cena e uma escuta.
+- **Decisão do usuário (2026-12-30, dada à sessão coordenadora):** o core novo entra no GA36. Pelo critério numérico, fixado antes da medida, ele estava reprovado: as três rodadas de N ficaram acima das
+  três de A. O usuário o aceitou assim mesmo depois da escuta às cegas sem diferença. P e Q eram só de teste e não entram.
+- **A falha de fundo é a velocidade:** os dois cores fazem 96,5% nessa cena, e o que falta vira silêncio. O conserto é chegar a 100%.

@@ -1,0 +1,137 @@
+Lume: two points where a layer drawn by cells was not the one drawn point by point (0018).
+
+With a line scroll, a layer may start again inside a cell: up to 7 points after that place came from
+the wrong cell. And a cell that a window hides was read all the same: the cell kept for the next
+line, and with it the priority, was not the last one shown. The open points of a rectangular window
+are kept from line to line, and a line with no window and no line scroll is compiled apart, so that
+looking at them first costs nothing.
+
+diff --git a/yabause/src/vidsoft.c b/yabause/src/vidsoft.c
+--- a/yabause/src/vidsoft.c
++++ b/yabause/src/vidsoft.c
+@@ -895,14 +895,55 @@
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
++/* The points of a line that the windows of a layer leave open, kept while the next lines have the same ones:
++ * rectangles change only where they start and end. */
++struct open_points
++{
++   clipping_struct clip[2];
++   int wctl, rows, lines;        // rows: which windows have this line; lines: how many had the same points
++   u8 at[1024];
++};
++
++/* NULL: to be asked point by point (the sprites' window, or windows that change at every line). */
++static const u8 *Vdp2OpenPoints(struct open_points *open, int wctl, clipping_struct *clip, int line)
++{
++   int rows, x;
++
++   if (!(wctl & 0x2a) || (wctl & 0x20))
++      return NULL;
++   rows = (line >= clip[0].ystart && line <= clip[0].yend) | (line >= clip[1].ystart && line <= clip[1].yend) << 1;
++   if (!open->lines || open->wctl != wctl || open->rows != rows || memcmp(open->clip, clip, sizeof(open->clip)))
++   {
++      memcpy(open->clip, clip, sizeof(open->clip));
++      open->wctl = wctl;
++      open->rows = rows;
++      open->lines = 1;
++      return NULL;
++   }
++   if (open->lines == 1)
++   {
++      for (x = 0; x < vdp2width; x++)
++         open->at[x] = TestBothWindow(wctl, clip, x, line) != 0;
++      open->lines = 2;
++   }
++   return open->at;
++}
++
++#ifdef __GNUC__
++#define SCROLL_INLINE static inline __attribute__((always_inline))
++#else
++#define SCROLL_INLINE static INLINE
++#endif
++
+ /* A line of a scroll layer with no zoom and no mosaic, by the 8 points of a cell: what does not change
+  * inside a cell is worked out once for it. */
+-static void Vdp2DrawScrollLine(vdp2draw_struct *info, screeninfo_struct *sinfo, Vdp2 *regs, u8 *ram,
+-                               clipping_struct *clip, clipping_struct *colorcalcwindow, int linescrollx, int Y, int line, int output_y)
++SCROLL_INLINE void Vdp2ScrollLine(vdp2draw_struct *info, screeninfo_struct *sinfo, Vdp2 *regs, u8 *ram,
++                                  clipping_struct *clip, clipping_struct *colorcalcwindow, int linescrollx, int Y, int line, int output_y,
++                                  const u8 *open, const int windows)
+ {
+    struct PixelData *out = TitanLayerLine(info->titan_which_layer, output_y);
+    const int calcwctl = regs->WCTLD >> 8;
+-   const int windows = info->wctl & 0x2a, calcwindows = calcwctl & 0x2a;
++   const int calcwindows = calcwctl & 0x2a;
+    const int offset = info->PostPixelFetchCalc == &DoColorOffset;
+    const int alphabydot = info->specialcolormode >= 2;
+    int i, n;
+@@ -923,6 +964,19 @@
+       n = 8 - (x & 7);
+       if (n > vdp2width - i)
+          n = vdp2width - i;
++      // with a line scroll the layer may start again inside a cell
++      if (linescrollx && n > sinfo->xmask + 1 - ((info->x + i) & sinfo->xmask))
++         n = sinfo->xmask + 1 - ((info->x + i) & sinfo->xmask);
++      // a cell the window hides is not read: the cell kept for the next line is the last one shown
++      if (windows)
++      {
++         int j = 0;
++
++         while (j < n && !(open ? open[i + j] : TestBothWindow(info->wctl, clip, i + j, line)))
++            j++;
++         if (j == n)
++            continue;
++      }
+       if (!info->isbitmap)
+       {
+          Vdp2MapCalcXY(info, &x, &y, sinfo, regs, ram, 0);
+@@ -1023,7 +1077,7 @@
+                   color = COLSAT2YAB32(0, dot);
+                   break;
+             }
+-            if (windows && !TestBothWindow(info->wctl, clip, i + j, line))
++            if (windows && !(open ? open[i + j] : TestBothWindow(info->wctl, clip, i + j, line)))
+                continue;
+             if (info->specialprimode == 2)
+             {
+@@ -1047,6 +1101,17 @@
+    }
+ }
+ 
++static void Vdp2DrawScrollLine(vdp2draw_struct *info, screeninfo_struct *sinfo, Vdp2 *regs, u8 *ram,
++                               clipping_struct *clip, clipping_struct *colorcalcwindow, int linescrollx, int Y, int line, int output_y, const u8 *open)
++{
++   const int windows = info->wctl & 0x2a;
++
++   if (!windows && !linescrollx)      // the common one, compiled without them
++      Vdp2ScrollLine(info, sinfo, regs, ram, clip, colorcalcwindow, 0, Y, line, output_y, NULL, 0);
++   else
++      Vdp2ScrollLine(info, sinfo, regs, ram, clip, colorcalcwindow, linescrollx, Y, line, output_y, open, windows);
++}
++
+ static void FASTCALL Vdp2DrawScroll(vdp2draw_struct *info, Vdp2* lines, Vdp2* regs, u8* ram, u8* color_ram, struct CellScrollData * cell_data)
+ {
+    int i, j;
+@@ -1066,6 +1131,9 @@
+    u32 linescrolly_table[512] = { 0 };
+    float lineszoom_table[512] = { 0 };
+    int num_vertical_cell_scroll_enabled = 0;
++   struct open_points open;
++
++   open.lines = 0;
+ 
+    SetupScreenVars(info, &sinfo, info->PlaneAddr, regs);
+ 
+@@ -1225,7 +1293,8 @@
+ 
+       if (info->coordincx == 1.0f && info->mosaicxmask == 1 && !bad_cycle)
+       {
+-         Vdp2DrawScrollLine(info, &sinfo, regs, ram, clip, colorcalcwindow, linescrollx, Y, j, output_y);
++         Vdp2DrawScrollLine(info, &sinfo, regs, ram, clip, colorcalcwindow, linescrollx, Y, j, output_y,
++                            Vdp2OpenPoints(&open, info->wctl, clip, j));
+          output_y++;
+          continue;
+       }

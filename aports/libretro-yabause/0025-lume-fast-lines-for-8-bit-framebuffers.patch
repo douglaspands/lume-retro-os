@@ -1,0 +1,130 @@
+Lume: the VDP1's fast lines in the framebuffers of 8 bits a point and in the interlaced ones too (saturn-emulator 5.2).
+
+A game in high resolution has 8 bits for each point of the sprites, and all of its lines still went point by point through three
+calls. There the VDP1 only replaces, whatever calculation the command asks for, so it is one more kind of the fast line. An
+interlaced framebuffer keeps the lines of one field. The points are the same ones.
+
+diff --git a/yabause/src/vidsoft.c b/yabause/src/vidsoft.c
+--- a/yabause/src/vidsoft.c
++++ b/yabause/src/vidsoft.c
+@@ -3464,10 +3464,10 @@
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
+-/* The common lines: 16-bit framebuffer, no interlace. What does not change along the line is
++/* The common lines, in a framebuffer of 16 or 8 bits a point. What does not change along the line is
+    decided once, a texel is read once however many points it covers, and the line ends when it
+    leaves the clipping window. The points are the ones of iterateOverLine, in its order, and
+-   the result is the one of getpixel and putpixel. */
++   the result is the one of getpixel and putpixel, or putpixel8. */
+ 
+ #ifdef __GNUC__
+ #define LINE_INLINE static inline __attribute__((always_inline))
+@@ -3481,7 +3481,8 @@
+ 	int hx1, hy1, hx2, hy2;
+ } LineWindow;
+ 
+-enum { LINE_REPLACE, LINE_SHADOW, LINE_HALF_LUMINANCE, LINE_HALF_TRANSPARENT, LINE_GOURAUD, LINE_MSB };
++enum { LINE_REPLACE, LINE_SHADOW, LINE_HALF_LUMINANCE, LINE_HALF_TRANSPARENT, LINE_GOURAUD, LINE_MSB,
++	LINE_BYTE /* 8 bits a point: only replace, whatever the calculation asked for */ };
+ 
+ /* 0: the end of the framebuffer has to be checked at every point */
+ static int LineWindowSet(LineWindow * w, Vdp1 * regs, vdp1cmd_struct * cmd)
+@@ -3505,7 +3506,7 @@
+ 			if (regs->userclipY2 < w->y2) w->y2 = regs->userclipY2;
+ 		}
+ 	}
+-	return w->y2 * vdp1width + w->x2 < 0x20000;
++	return (w->y2 / vdp1interlace) * vdp1width + w->x2 < 0x40000 / vdp1pixelsize;
+ }
+ 
+ /* -1: an end code */
+@@ -3540,7 +3541,7 @@
+ }
+ 
+ LINE_INLINE void LinePoints(int x, int y, int x2, int y2, int greedy, const DrawLineData * line, const LineWindow * w,
+-	vdp1cmd_struct * cmd, u8 * ram, u16 * fb, const int mode, const int calc, const int textured)
++	vdp1cmd_struct * cmd, u8 * ram, u16 * fb, const int dil, const int mode, const int calc, const int textured)
+ {
+ 	static const u16 visible_bits[8] = { 0xf, 0xffff, 0x3f, 0x7f, 0xff, 0xffff, 0xffff, 0 };
+ 	const int visible = visible_bits[mode];
+@@ -3550,6 +3551,7 @@
+ 	const int hflip = (cmd->CMDCTRL & 0x10) != 0;
+ 	const u32 bank = cmd->CMDCOLR;
+ 	const int palette = mode != 5 && mode != 1;
++	const int field = vdp1interlace == 2 ? dil : -1; /* interlaced: only the lines of this field */
+ 	const double step = line->texturestep;
+ 	double r = leftColumnColor.r, g = leftColumnColor.g, b = leftColumnColor.b;
+ 	int row = line->linenumber;
+@@ -3602,10 +3604,23 @@
+ 			if ((ax > 0 ? px > w->x2 + 1 : px < w->x1 - 1) || (ay > 0 ? py > w->y2 + 1 : py < w->y1 - 1)) return;
+ 			goto next;
+ 		}
+-		if (mesh && ((px ^ py) & 1)) goto next;
+ 		if (w->hole && px >= w->hx1 && px <= w->hx2 && py >= w->hy1 && py <= w->hy2) goto next;
+ 		{
+-			u16 * at = fb + py * vdp1width + px;
++			int at_line = py;
++			u16 * at;
++
++			if (field >= 0) {
++				if ((py & 1) != field) goto next;
++				at_line = py >> 1;
++			}
++			if (mesh && ((px ^ at_line) & 1)) goto next;
++			if (calc == LINE_BYTE) {
++				const int byte = pixel & 0xFF;
++
++				if (spd || (byte & visible)) ((u8 *)fb)[at_line * vdp1width + px] = byte;
++				goto next;
++			}
++			at = fb + at_line * vdp1width + px;
+ 
+ 			if (calc == LINE_MSB && pixel) {
+ 				*at |= 0x8000;
+@@ -3658,14 +3673,14 @@
+ 
+ #define LINE_MODES(calc) \
+ 	switch (textured ? mode : 8) { \
+-	case 0: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, 0, calc, 1); break; \
+-	case 1: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, 1, calc, 1); break; \
+-	case 2: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, 2, calc, 1); break; \
+-	case 3: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, 3, calc, 1); break; \
+-	case 4: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, 4, calc, 1); break; \
++	case 0: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, dil, 0, calc, 1); break; \
++	case 1: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, dil, 1, calc, 1); break; \
++	case 2: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, dil, 2, calc, 1); break; \
++	case 3: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, dil, 3, calc, 1); break; \
++	case 4: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, dil, 4, calc, 1); break; \
+ 	case 5: \
+-	case 6: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, mode, calc, 1); break; \
+-	default: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, mode, calc, 0); break; \
++	case 6: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, dil, mode, calc, 1); break; \
++	default: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, dil, mode, calc, 0); break; \
+ 	}
+ 
+ /* 0: not one of these lines */
+@@ -3675,16 +3690,21 @@
+ 	const int mode = (cmd->CMDPMOD >> 3) & 0x7;
+ 	const int shape = cmd->CMDCTRL & 0x7;
+ 	const int textured = !(shape >= 4 && shape <= 6);
++	const int dil = (regs->FBCR >> 2) & 1;
+ 	u16 * fb = (u16 *)back_framebuffer;
+ 	LineWindow w;
+ 
+-	if (vdp1pixelsize != 2 || vdp1interlace != 1 || mode == 7) return 0;
+-	if ((cmd->CMDPMOD & 0x7) > 4 && !(cmd->CMDPMOD & 0x8000)) return 0;
++	if (mode == 7) return 0;
++	if (vdp1pixelsize == 2 && (cmd->CMDPMOD & 0x7) > 4 && !(cmd->CMDPMOD & 0x8000)) return 0;
+ 	if (!LineWindowSet(&w, regs, cmd)) return 0;
+ 	if (abs(x2 - x1) > 999 || abs(y2 - y1) > 999) return 1;
+ 	if ((x1 < w.x1 && x2 < w.x1) || (x1 > w.x2 && x2 > w.x2) ||
+ 	    (y1 < w.y1 && y2 < w.y1) || (y1 > w.y2 && y2 > w.y2)) return 1;
+ 
++	if (vdp1pixelsize != 2) {
++		LINE_MODES(LINE_BYTE)
++		return 1;
++	}
+ 	if (cmd->CMDPMOD & 0x8000) {
+ 		/* with the MSB on, a zero point still takes the calculation, which draws only with SPD */
+ 		if ((cmd->CMDPMOD & 0x40) && (cmd->CMDPMOD & 0x7)) return 0;
