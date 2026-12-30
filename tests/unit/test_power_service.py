@@ -751,6 +751,68 @@ def test_suspend_applies_the_lowest_and_resume_restores_the_exact_scenario(tmp_p
     assert len(s.events()) == n + 1
 
 
+def sleep_phase(s, phase):
+    """The contract state of lume-sleep, replaced in one step as it does."""
+    d = s.run / "sleep"
+    d.mkdir(exist_ok=True)
+    (d / "new").write_text(f"version 1\nphase {phase}\nseq 1\npid 4711\n")
+    (d / "new").rename(d / "state")
+
+
+LOST = "power FAIL resume message lost: lume-sleep is awake"
+
+
+def test_a_lost_resume_does_not_keep_the_console_at_the_lowest_clock(tmp_path, services):
+    """The GA36 stayed at 120 MHz for 26 min after a wake (boot 594): one lost line was enough."""
+    s = services(tmp_path, conf=PROFILES)
+    s.env["PW_WAKE_TICK"] = "1"
+    s.start()
+    s.send("game gba gpsp")
+    s.wait_event("profile: game -> gba")
+    sleep_phase(s, "suspending")
+    s.send("suspend")
+    s.wait_event("profile: game -> suspend")
+    # going down, asleep and coming back: the profile holds through the ticks
+    for phase in ("suspending", "suspended", "resuming"):
+        sleep_phase(s, phase)
+        time.sleep(1.3)
+        assert "scenario suspend" in s.state(), phase
+    sleep_phase(s, "awake")  # and no `resume` comes
+    s.wait_event("profile: suspend -> gba")
+    assert "scenario game" in s.state()
+    assert s.sysfs(f"{CF}/scaling_max_freq") == "1008000"
+    assert s.events().count(LOST) == 1
+
+
+def test_a_game_opened_after_a_lost_resume_gets_its_profile_at_once(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES)
+    s.env["PW_WAKE_TICK"] = "60"  # the message itself makes the check, not the tick
+    s.start()
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    sleep_phase(s, "suspending")
+    s.send("suspend")
+    s.wait_event("profile: menu -> suspend")
+    sleep_phase(s, "awake")
+    s.send("game gba gpsp")
+    s.wait_event("profile: game -> gba")
+    assert "scenario game" in s.state()
+    assert s.sysfs(f"{CF}/scaling_min_freq") == "1008000"
+
+
+def test_a_resume_that_arrives_is_not_reported_as_lost(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES).start()
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    sleep_phase(s, "suspending")
+    s.send("suspend")
+    s.wait_event("profile: menu -> suspend")
+    sleep_phase(s, "awake")
+    s.send("resume")
+    s.wait_event("profile: suspend -> menu")
+    assert LOST not in s.events()
+
+
 def test_critical_battery_during_the_suspend_powers_off(tmp_path, services):
     s = services(tmp_path, conf=PROFILES, tick=1).start()
     s.send("menu")

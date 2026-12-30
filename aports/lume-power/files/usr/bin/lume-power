@@ -51,7 +51,7 @@
 # Environment for the tests: PP_SYS (sysfs root), PW_RUN, PW_SHARE, PW_CARD, PW_TICK,
 # PW_LIBDIR, PW_RA_PORT, PW_POWEROFF, PW_GROUP, PW_TRACE (file that receives one line
 # "<path under PP_SYS> <value>" per sysfs write), PW_CGROOT, PW_PROC, PW_CTL_BIN, PW_CRIT_TICK,
-# PW_BAT_SHUTDOWN, PW_TASKSET, PW_CHG_STATE, PW_RECAL_DAYS,
+# PW_WAKE_TICK, PW_BAT_SHUTDOWN, PW_TASKSET, PW_CHG_STATE, PW_RECAL_DAYS,
 # BOARD_FILE, LOGS_RAM, LOGS_DIR, LOGS_MOUNT, MOUNTS_FILE, LUME_SETTINGS, RA_FACTORY_CFG.
 
 PW_LIBDIR=${PW_LIBDIR:-/usr/libexec/lume}
@@ -67,6 +67,10 @@ PW_BOOT_MAX=${PW_BOOT_MAX:-30}
 PW_LOAD_MAX=${PW_LOAD_MAX:-30}
 # seconds to the second reading after a first critical one (pw_battery, priority_wait)
 PW_CRIT_TICK=${PW_CRIT_TICK:-10}
+# seconds between two looks at lume-sleep's phase while suspended (pw_wake_check). Not under
+# PW_CRIT_TICK: each tick also reads the battery, and two critical readings power the console off
+PW_WAKE_TICK=${PW_WAKE_TICK:-10}
+PW_SLEEP_STATE=$PW_RUN/sleep/state
 # the low battery power off (P-122): 0 in the image until the gauge and the open-circuit
 # estimate are calibrated (P-127; the user, 2026-11-22: without calibration it is not good);
 # 1 turns it on (the tests). The warning does not depend on it.
@@ -474,6 +478,9 @@ priority_wait() {
 	# voltage falls fast and a whole PW_TICK could let the PMIC cut first (P-122); a few
 	# seconds still filter a load spike
 	[ "$PW_CRITN" = 0 ] || [ "$PW_CRIT_TICK" -ge "$PW_WAIT" ] || PW_WAIT=$PW_CRIT_TICK
+	# suspended: a lost `resume` is found soon after the wake (pw_wake_check). The time asleep
+	# does not count, so this wakes nothing up
+	[ "$PW_SCENARIO" != suspend ] || [ "$PW_WAKE_TICK" -ge "$PW_WAIT" ] || PW_WAIT=$PW_WAKE_TICK
 	if [ "$PW_LOAD" = 1 ]; then
 		pw_uptime
 		rem=$(((PW_LOAD_END - PW_UP + 99) / 100))
@@ -1310,6 +1317,30 @@ pw_message() {
 	esac
 }
 
+# pw_sleep_awake: true when lume-sleep's contract state says `phase awake` (no file, or one
+# without the phase: unknown, false)
+pw_sleep_awake() {
+	local k v
+	[ -r "$PW_SLEEP_STATE" ] || return 1
+	while read -r k v; do
+		[ "$k" != phase ] || [ "$v" != awake ] || return 0
+	done <"$PW_SLEEP_STATE"
+	return 1
+}
+
+# pw_wake_check <message>: a `resume` that got lost (anything that reads the FIFO takes the line
+# away) must not keep the console at the lowest clock: the GA36 stayed at 120 MHz for 26 min
+# after a wake, with a game open (2026-12-29). lume-sleep writes `suspending` before it sends
+# `suspend`, and `awake` only after it sent `resume`: suspended here and awake there is a lost
+# message. Before each message (a game opened then gets its profile at once) and at each
+# PW_WAKE_TICK.
+pw_wake_check() {
+	[ "$PW_SCENARIO" = suspend ] && [ "$1" != resume ] || return 0
+	pw_sleep_awake || return 0
+	pw_event FAIL "resume message lost: lume-sleep is awake"
+	pw_message resume
+}
+
 # pw_loading on|off: a loading screen is up (fast-boot D12, the user, 2026-12-24: every splash at
 # the top clock). In a game it is the performance mode, as a match; outside it, the `boot`
 # profile. It goes through `game` and `end`, which come in the middle of a loading; `menu` and
@@ -1823,6 +1854,7 @@ cmd_run() {
 		priority_wait
 		read -t "$PW_WAIT" -r w1 w2 w3 w4 w5 rest <&3
 		rc=$?
+		pw_wake_check "$w1"
 		if [ -n "$w1" ]; then
 			pw_message "$w1" "$w2" "$w3" "$w4" "$w5"
 		elif [ "$rc" -ne 0 ]; then

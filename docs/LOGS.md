@@ -481,6 +481,11 @@ seguidas no crítico desligam, como sempre: `power OK shutdown: battery critical
 com a `ROMS` só leitura a marca `.lowbattery-<console>` não é gravada). Com a
 suspensão em `freeze` o processo também congela, então a leitura a cada 60 s só ocorre se algo
 acordar o console; o que vale é a leitura da entrada e da saída (a conferir no aparelho, J2 e J3).
+**`resume` perdido (2026-12-29):** quem abre a FIFO para ler leva a linha embora, e sem o `resume` o
+console ficava no perfil `suspend` (120 MHz no GA36) até reiniciar. Enquanto suspenso, o serviço
+confere `/run/lume/sleep/state` antes de cada mensagem e a cada 10 s acordado (`PW_WAKE_TICK`): com
+`phase awake`, volta sozinho ao cenário anterior e registra `power FAIL resume message lost:
+lume-sleep is awake`. Para ver o estado, ler só `/run/lume/power/state`, nunca `/run/lume/power/*`.
 Eventos gravados antes de o `lume-logd` numerar o boot esperam em `/run/lume/power.early` e
 entram no `events.log` com o número certo.
 
