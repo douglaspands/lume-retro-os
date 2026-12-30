@@ -13,6 +13,9 @@ closed while it still loads. At the end: what the kernel said meanwhile.
 driver to try, mounted over the image's: then this sets the variable too.
 A state is known to have loaded when the memory of the game is again nearer to the saved one: the state is
 saved, saved again some seconds later, loaded and saved once more, and the bytes that differ are counted.
+--blocks (panfrost) lists the GPU memory of the game by owner and size at every reading, and in the end what grew.
+The kernel has the list; the driver only tells it the owners with a debug option on, so this sets one that does
+nothing else on a GPU without CSF, but the driver then also unmaps each block it keeps for reuse: not for speed.
 Saves and states go to an empty folder in RAM (the emulator is told to use it; nothing is copied there and
 nothing is mounted over the user's folders): the user's files are not read, written or moved. What sends the
 emulator there is a mount over its program. It goes away in every end of the script, and a guard on the console
@@ -39,6 +42,39 @@ HOT = 80.0
 GUARD_S = 180
 LOWEST = 35         # percent of battery
 ALIVE = f"{WORK}/alive"
+GEMS = "cat /sys/kernel/debug/dri/*/gems"
+NAMED = {"PAN_MESA_DEBUG": "cs"}
+PURGEABLE = 8       # the driver keeps the block for reuse and the kernel may take it
+
+
+def owners(text: str, pid: int) -> dict[tuple[str, int], tuple[int, int]]:
+    """(owner, size of the block) -> (blocks, resident bytes) of one program, from the kernel's list."""
+    out: dict[tuple[str, int], tuple[int, int]] = {}
+    seen: set[str] = set()      # one block per place: the list shows once for each node of the GPU
+    for line in text.splitlines():
+        row = line.split(None, 7)
+        if len(row) < 7 or not row[0].endswith(f"/{pid}") or row[5] in seen:
+            continue
+        seen.add(row[5])
+        name = "kept for reuse" if int(row[6], 16) & PURGEABLE else (row[7].split(" extent=")[0] if len(row) > 7 else "no name")
+        n, size = out.get((name, int(row[3])), (0, 0))
+        out[name, int(row[3])] = (n + 1, size + int(row[4]))
+    return out
+
+
+def by_owner(blocks: dict[tuple[str, int], tuple[int, int]]) -> dict[str, tuple[int, int]]:
+    out: dict[str, tuple[int, int]] = {}
+    for (name, _), (n, size) in blocks.items():
+        a, b = out.get(name, (0, 0))
+        out[name] = (a + n, b + size)
+    return dict(sorted(out.items(), key=lambda i: -i[1][1]))
+
+
+def grew(first: dict, last: dict) -> list[tuple[str, int, int, int]]:
+    """(owner, size of the block, blocks more, bytes more), the largest growth first."""
+    rows = [(k[0], k[1], last.get(k, (0, 0))[0] - first.get(k, (0, 0))[0], last.get(k, (0, 0))[1] - first.get(k, (0, 0))[1])
+            for k in first.keys() | last.keys()]
+    return sorted((r for r in rows if r[2] or r[3]), key=lambda r: (-r[3], r[0], r[1]))
 
 
 STATE_TRY = """f=$(find {w}/states -type f -name '*.state' -exec ls -t {{}} + | head -n 1)
@@ -87,6 +123,8 @@ def thread_ms(first: str, last: str, frames: int, tick_ms: float = 10.0) -> dict
 
 
 class Soak(DriverBench):
+    blocks = False
+
     def frame(self) -> tuple[float, int]:
         for _ in range(5):
             text = self.sh(f"touch {ALIVE} ; cut -d' ' -f1 /proc/uptime ; {FRAMES} || true").split()
@@ -123,6 +161,7 @@ class Soak(DriverBench):
         end = time.monotonic() + seconds
         memory: list[float] = []
         slow = []
+        owned: list[dict] = []
         did = False
         while time.monotonic() < end or not did:
             before = self.threads(pid)
@@ -138,6 +177,9 @@ class Soak(DriverBench):
             slow.append(fps)
             print(f"     game {position}: {fps:.1f} frames/s, Pss {pss:.1f} MB, GPU {gpu:.1f} MB, {heat:.0f} C; "
                   f"frames {a[1]} to {b[1]}, ms per frame: " + ", ".join(f"{k.split('/')[0]} {v:.1f}" for k, v in busy.items()), flush=True)
+            if self.blocks:
+                owned.append(owners(self.sh(GEMS), pid))
+                print("       blocks: " + ", ".join(f"{k} {n} = {size / 2**20:.1f} MB" for k, (n, size) in by_owner(owned[-1]).items()), flush=True)
             if heat > HOT or self.battery() < LOWEST:
                 raise RuntimeError(f"{heat:.0f} C, battery {self.battery()}%: stopped")
             if not did:
@@ -145,6 +187,10 @@ class Soak(DriverBench):
                 self.menu_and_state(position)
             time.sleep(max(0.0, min(15.0, end - time.monotonic())))
         print(f"     game {position}: slowest {min(slow):.1f} frames/s, memory {growth(memory):+.1f} MB", flush=True)
+        if owned:
+            # the first reading is before the menu and the state: the second is the start
+            for name, size, n, more in grew(owned[min(1, len(owned) - 1)], owned[-1])[:25]:
+                print(f"       grew: {name}, blocks of {size} bytes: {n:+d}, {more / 2**20:+.2f} MB", flush=True)
         self.shot(f"soak-{system}-{position}-{int(time.time())}")
         began = time.monotonic()
         closed = self.close()
@@ -183,10 +229,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--minutes", type=float, default=30)
     ap.add_argument("--env", default="", metavar="KEY=VALUE")
     ap.add_argument("--lib", type=Path, help="a driver to try, mounted over the image's")
+    ap.add_argument("--blocks", action="store_true", help="the GPU memory by owner and size (panfrost)")
     ap.add_argument("--shots", type=Path)
     args = ap.parse_args(argv)
     Soak.systems = (args.system,)
     c = Soak(args.console, HOSTS[args.console], args.shots)
+    c.blocks = args.blocks
+    if args.blocks and "created-by" not in c.sh(f"{GEMS} 2>/dev/null || true"):
+        raise SystemExit(f"{args.console}: the kernel does not list the GPU blocks")
     if c.running():
         raise SystemExit(f"{args.console}: a game is open: nothing was done")
     if c.sh(f"[ -e {WORK} ] && echo yes || true").strip():
@@ -204,6 +254,8 @@ def main(argv: list[str] | None = None) -> int:
         keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states",
                 "savestate_auto_index": "false", "savestate_file_compression": "false"}
         env = dict([args.env.split("=", 1)]) if args.lib and args.env else {}
+        if args.blocks:
+            env |= NAMED
         c.send(start_script("image", keys, False, env=env).encode(), f"{WORK}/start-image", "755")
         c.send(guard_script(lib=c.lib).encode(), f"{WORK}/guard", "755")
         c.send(STATE_TRY.format(w=WORK).encode(), f"{WORK}/state-try")

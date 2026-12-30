@@ -75,3 +75,20 @@ def test_the_cpu_of_each_thread_per_frame(soak):
     last = "10 180 40 retroarch\n11 25 15 retroarch:gl0\n12 0 0 idle\n13 10 0 new one"
     got = soak.thread_ms(first, last, 100)
     assert got == {"retroarch/10": 10.0, "retroarch:gl0/11": 3.0, "new one/13": 1.0}
+
+
+def gem(pid, place, size, resident, state, label):
+    return f"{'retroarch/' + str(pid):<32}{0:<16}{1:<16}{size:<16}{resident:<16}0x{place:<16x}0x{state:<10x}{label}"
+
+
+def test_the_gpu_blocks_by_owner_and_what_grew(soak):
+    texture = "Texture format=r8g8b8a8_unorm extent=64x64x1 array_size=1"
+    head = "created-by   global-name  refcount  size  resident-size  file-offset  state  label"
+    first = "\n".join([head, gem(7, 1, 16384, 16384, 0, texture), gem(9, 2, 4096, 4096, 0, "another program"),
+                       gem(7, 1, 16384, 16384, 0, texture), gem(7, 3, 4096, 4096, 8, "Unused (BO cache)"), gem(7, 4, 4096, 0, 0, ""),
+                       "Total size: 1, Total resident: 2, Total reclaimable: 3"])
+    a = soak.owners(first, 7)
+    assert a == {("Texture format=r8g8b8a8_unorm", 16384): (1, 16384), ("kept for reuse", 4096): (1, 4096), ("no name", 4096): (1, 0)}
+    b = soak.owners(first + "\n" + gem(7, 5, 16384, 16384, 0, texture.replace("64x64", "64x32")), 7)
+    assert soak.by_owner(b)["Texture format=r8g8b8a8_unorm"] == (2, 32768)
+    assert soak.grew(a, b) == [("Texture format=r8g8b8a8_unorm", 16384, 1, 16384)]
