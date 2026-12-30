@@ -1,8 +1,9 @@
-# Arcade: o core de fábrica por placa (estudo, 2026-12-30)
+# Arcade: o core de fábrica por placa (2026-12-30)
 
-**Recomendação:** a placa **M92** passa a abrir no MAME 2003-Plus quando o jogador não escolheu um core
+**Decisão (usuário, 2026-12-30):** a placa **M92** passa a abrir no MAME 2003-Plus quando o jogador não escolheu um core
 e o arquivo dele serve para o MAME. As outras placas ficam no FB Alpha 2012. A M72 é a próxima
-candidata, depois de medir mais um jogo dela. Nada disto está implementado.
+candidata, depois de medir mais um jogo dela. A regra está no código e testada no PC; a prova nos dois
+consoles vem com a próxima imagem.
 
 ## Por que a M92
 
@@ -36,11 +37,13 @@ Falta ouvir e jogar no console, e conferir os botões de cada placa. Só um jogo
 
 ## O que o jogador perde
 
-1. **Partida entre dois consoles:** o catálogo tem o modo no FB Alpha e no FBNeo, e não no MAME. Um
-   jogo da M92 deixa de oferecer a partida, a não ser que o jogador volte ao FB Alpha.
-2. **States:** os do FB Alpha não abrem no MAME, e o launcher esconde os de outro core. Nas cópias dos
+1. **States:** os do FB Alpha não abrem no MAME, e o launcher esconde os de outro core. Nas cópias dos
    dois cartões não há nenhum state de arcade hoje.
-3. **Recordes e ajustes da máquina:** cada core guarda os seus; recomeçam no MAME.
+2. **Recordes e ajustes da máquina:** cada core guarda os seus; recomeçam no MAME.
+
+**A partida entre dois consoles não se perde.** O MAME não tem esse modo, mas o launcher já abre a
+partida no core do sistema quando o do jogo não a tem (lume-link 11.10). Sozinho, o jogo da M92 abre no
+MAME; na partida, nos dois lados, no FB Alpha, com a velocidade que ele tem hoje.
 
 ## Estar na lista não basta
 
@@ -49,13 +52,20 @@ pela placa pode transformar um jogo lento num jogo que não abre. O índice do z
 CRC com a lista do MAME, ele acertou os 7 jogos conferidos (faltam 2 e 8 arquivos nos dois que não
 abrem; nos cinco que abrem, nenhum). O launcher já lê esse índice sem abrir os jogos (`zipnames.rs`).
 
-## Como seria
+## A regra
 
 - **Tabela:** uma lista curta de placas em `arcade_titles.py`, hoje só a M92, cada uma com a medida que a
-  justifica. O gerador marca na `arcade-cores.tsv` os romsets dela que os dois cores conhecem (22) e
-  guarda os CRCs que o MAME pede. Nenhum jogo é escolhido à mão.
+  justifica. O gerador marca na `arcade-cores.tsv` os romsets dela que os dois cores conhecem e
+  guarda os CRCs que o MAME pede. Nenhum jogo é escolhido à mão. Dos 29 romsets da M92 no MAME, 5 têm a
+  marca de imagem imperfeita dos próprios autores (`GAME_IMPERFECT_GRAPHICS`) e ficam no FB Alpha; entram
+  20. O jogo da posição 7 não tem marca.
 - **Ordem:** escolha do jogador para o jogo, depois a do sistema, depois a placa com o arquivo conferido
-  e, por fim, o padrão. Zip que não dá para ler, 7z ou arquivo faltando: fica no FB Alpha.
+  e, por fim, o padrão. Zip que não dá para ler, 7z ou arquivo faltando: fica no FB Alpha. O zip de um
+  clone pode deixar no do jogo principal, na mesma pasta, os arquivos que divide com ele.
+- **Custo:** nada no boot nem na varredura dos cartões: só o launcher usa a tabela, ao abrir a primeira
+  lista de arcade, e o índice dos jogos não muda (por isso a regra vale também para um cartão já
+  indexado). A tabela passa de 159,5 para 162,7 KB. No PC, ler a tabela leva 15 µs, um jogo de outra
+  placa 0,3 µs e um da M92 14 µs, uma vez por jogo enquanto a lista não muda. Falta medir no console.
 - **Critério para outra placa entrar:** o FB Alpha passa do tempo em mais de 5% dos quadros em um dos
   consoles, o MAME não passa ou passa bem menos, e imagem e som conferem, em pelo menos dois jogos da
   placa. A M92 entra com um só por não haver outro no conjunto de teste e pela distância entre os cores.
@@ -69,6 +79,5 @@ abrem; nos cinco que abrem, nenhum). O launcher já lê esse índice sem abrir o
 
 A leitura dos cartões é de 2026-12-30.
 
-**Antes de instalar:** testes da regra e da tabela; a posição 7 pelo launcher no R36S, com velocidade,
-som, botões e save state; e o usuário de acordo com a troca, porque ela tira a partida entre dois
-consoles desse jogo.
+**Falta, depois de instalar:** a posição 7 pelo launcher nos dois consoles, com velocidade, som, botões e
+save state. No GA36 o jogo já tem o MAME escolhido pelo jogador, e essa escolha não é mexida.

@@ -5,13 +5,21 @@
 //! catalog that lists it. Everything else stays: a game the default core lists, one no core lists,
 //! and above all the player's own choice (of the game or of the system), which this only comes under.
 //!
+//! A few boards run too slowly on the default core and well on another one that lists them too
+//! (emulator-code-tuning 8.8): a game of such a board has that core ([`Romsets::board`]), but only
+//! when the archive has every file it loads. Being listed is not enough: a romset of another version
+//! has the same name and does not open there.
+//!
 //! The table (`/usr/share/lume/arcade-cores.tsv`, lume_tool.arcade_titles) is made from the lists
-//! inside the pinned sources of the cores: `<romset>\t<families>`, sorted by romset, one letter per
-//! family. It is read the first time a list or a menu asks for it, never at the start.
+//! inside the pinned sources of the cores: `<romset>\t<families>[\t<board>]`, sorted by romset, one
+//! letter per family; the board is `<letter> <parent romset or -> <CRC-32>...`. It is read the first
+//! time a list or a menu asks for it, never at the start.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use crate::catalog::System;
+use crate::zipnames;
 
 pub const FILE: &str = "arcade-cores.tsv";
 
@@ -33,6 +41,11 @@ impl Romsets {
 
     /// The families that list `name`.
     pub fn families(&self, name: &str) -> Option<&str> {
+        self.columns(name).map(|v| v.split('\t').next().unwrap_or(v))
+    }
+
+    /// The line of `name` without its key.
+    fn columns(&self, name: &str) -> Option<&str> {
         let t = self.text.as_str();
         let (mut lo, mut hi) = (0, t.len());
         while lo < hi {
@@ -61,7 +74,41 @@ impl Romsets {
         if known.contains(default) {
             return None;
         }
-        system.emulators(arch).into_iter().filter_map(|e| e.core).find(|c| family(c).is_some_and(|f| known.contains(f)))
+        Self::first_of(system, arch, |f| known.contains(f))
+    }
+
+    /// The core that runs the board of the game `rom` better than the default one of `system`, when
+    /// `rom` is an archive that opens in it. Reads the directory of the archive, only for the few games
+    /// of such a board; anything that cannot be read leaves the default.
+    pub fn board(&self, system: &System, arch: &str, rom: &Path) -> Option<String> {
+        system.romset.as_ref()?;
+        if !rom.extension()?.eq_ignore_ascii_case("zip") {
+            return None;
+        }
+        let name = rom.file_stem()?.to_str()?.to_ascii_lowercase();
+        let mut words = self.columns(&name)?.split_once('\t')?.1.split(' ');
+        let better = words.next()?.chars().next()?;
+        if family(system.default_core(arch)?)? == better {
+            return None;
+        }
+        let core = Self::first_of(system, arch, |f| f == better)?;
+        let parent = words.next()?;
+        let wanted: Vec<u32> = words.map(|w| u32::from_str_radix(w, 16)).collect::<Result<_, _>>().ok()?;
+        let crcs = |p: &Path| zipnames::entries(p).map(|v| v.into_iter().map(|e| e.crc).collect::<HashSet<u32>>());
+        let own = crcs(rom)?;
+        let mut missing = wanted.iter().filter(|c| !own.contains(c)).peekable();
+        if missing.peek().is_some() {
+            // a clone may leave the files it shares in the archive of its parent
+            let theirs = (parent != "-").then(|| crcs(&rom.with_file_name(format!("{parent}.zip")))).flatten()?;
+            if missing.any(|c| !theirs.contains(c)) {
+                return None;
+            }
+        }
+        (!wanted.is_empty()).then_some(core)
+    }
+
+    fn first_of(system: &System, arch: &str, wanted: impl Fn(char) -> bool) -> Option<String> {
+        system.emulators(arch).into_iter().filter_map(|e| e.core).find(|c| family(c).is_some_and(&wanted))
     }
 }
 
@@ -116,6 +163,56 @@ mod tests {
         }
     }
 
+    fn zip(path: &Path, crcs: &[u32]) {
+        std::fs::write(path, zipnames::fake_crcs(crcs)).unwrap();
+    }
+
+    #[test]
+    fn a_board_gets_its_core_only_with_an_archive_that_opens_there() {
+        let d = crate::testdir::TestDir::create("romsets-board");
+        let cat = catalog();
+        let s = cat.system("arcade").unwrap();
+        let t = table("clone\tam\tm slow 00000003 000000aa\nother\tamn\nslow\tamn\tm - 000000aa ffffffbb\n");
+        assert_eq!((t.families("slow"), t.families("other"), t.families("clone")), (Some("amn"), Some("amn"), Some("am")));
+        let mame = Some("mame2003_plus_pgo_lume");
+        for arch in ["armv7", "aarch64"] {
+            let slow = d.join("slow.zip");
+            let _ = std::fs::remove_file(&slow);
+            let core = |p: &Path| t.board(s, arch, p);
+            assert_eq!(core(&slow), None, "no such file");
+            zip(&slow, &[0xffff_ffbb, 7, 0xaa]);
+            assert_eq!(core(&slow).as_deref(), mame, "every file, one more and another order");
+            assert_eq!(t.pick(s, arch, "./slow.zip"), None, "the default core lists it");
+            // the clone: its own files here, the shared ones in the parent
+            let clone = d.join("CLONE.ZIP");
+            zip(&clone, &[3]);
+            assert_eq!(core(&clone).as_deref(), mame);
+            zip(&slow, &[0xffff_ffbb, 7]);
+            assert_eq!((core(&slow), core(&clone)), (None, None), "another version of the romset");
+            std::fs::remove_file(&slow).unwrap();
+            assert_eq!(core(&clone), None, "no parent");
+            zip(&clone, &[3, 0xaa]);
+            assert_eq!(core(&clone).as_deref(), mame, "whole, without the parent");
+            for bad in [&b"not a zip"[..], b""] {
+                std::fs::write(&slow, bad).unwrap();
+                assert_eq!(core(&slow), None);
+            }
+            zip(&d.join("slow.7z"), &[0xffff_ffbb, 0xaa]);
+            zip(&d.join("other.zip"), &[0xffff_ffbb, 0xaa]);
+            zip(&slow, &[0xffff_ffbb, 0xaa]);
+            assert_eq!((core(&d.join("slow.7z")), core(&d.join("other.zip"))), (None, None));
+            // a system without that core, and one without romsets
+            assert_eq!((t.board(cat.system("cps1").unwrap(), arch, &slow), t.board(cat.system("snes").unwrap(), arch, &slow)), (None, None));
+            // it is the default already
+            assert_eq!(t.board(&s.with_core(arch, "mame2003_plus"), arch, &slow), None);
+        }
+        // a damaged table changes nothing
+        zip(&d.join("slow.zip"), &[0xaa]);
+        for line in ["slow\tam\t", "slow\tam\tm", "slow\tam\tm -", "slow\tam\tm - xyz", "slow\tam\tz - 000000aa"] {
+            assert_eq!(table(line).board(s, "aarch64", &d.join("slow.zip")), None, "{line:?}");
+        }
+    }
+
     #[test]
     fn the_picked_core_goes_first_and_the_others_stay() {
         let cat = catalog();
@@ -137,7 +234,8 @@ mod tests {
         let mut n = 0;
         for l in t.text.lines().filter(|l| !l.starts_with('#')) {
             let (k, v) = l.split_once('\t').unwrap();
-            assert_eq!(t.families(k), Some(v));
+            assert_eq!(t.columns(k), Some(v));
+            assert!(t.families(k).is_some_and(|f| f.len() <= 3 && f.chars().all(|c| "amn".contains(c))), "{k}");
             n += 1;
         }
         assert!(n > 5000);
