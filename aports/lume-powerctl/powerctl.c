@@ -53,6 +53,15 @@
  * 1 failure (thread gone, not allowed, min above max), 2 usage, 5 the kernel has no uclamp
  * (CONFIG_UCLAMP_TASK). Never touches a clock.
  *
+ * lume-powerctl priority <cgroup dir> <nice> <level> [<proc dir>]: the priority of a game in one
+ * process (emulator-code-tuning 7.11): that nice and that best-effort I/O level (0..7) for every
+ * thread of every process of the cgroup. The service used to start `renice` and `ionice` once per
+ * thread, about a hundred processes in the first seconds of a game. Never a real-time class and
+ * never below nice -5 (game-governor D13). A thread that ends meanwhile is no error, and neither is
+ * a cgroup that is gone or empty; one started meanwhile has the priority of the one that made it,
+ * and the service comes twice. Exit 0 ok, 1 when something else failed ("<failed> of <threads>
+ * threads: <first reason>" on stderr), 2 usage.
+ *
  * lume-powerctl cap [--sys DIR] [cpu=<KHZ|->] [gpu=<HZ|->] [dram=<HZ|->]: the clock ceilings
  * of the benchmark (lume-gpu D12, task 1.5: each resource at the lower of Lume's and the factory
  * system's maximum). Prints the current ceiling and the top of the table of each resource,
@@ -1135,6 +1144,76 @@ usage:
 	return 2;
 }
 
+/* ==== priority of a game (emulator-code-tuning 7.11) ==================================== */
+
+#define NICE_LOWEST -5
+#define IOPRIO_BEST_EFFORT(level) (2 << 13 | (level))
+
+/* a whole number of [lo, hi], else -1 with *bad set */
+static int range_arg(const char *s, int lo, int hi, int *bad)
+{
+	char *end;
+	long v = strtol(s, &end, 10);
+
+	if (end == s || *end || v < lo || v > hi) {
+		*bad = 1;
+		return -1;
+	}
+	return (int)v;
+}
+
+static int run_priority(int argc, char **argv)
+{
+	const char *proc = argc == 4 ? argv[3] : "/proc";
+	long pids[MAX_PIDS];
+	int bad = 0, nice_to = 0, level = 0, n, i, threads = 0, failed = 0, why = 0;
+
+	if (argc == 3 || argc == 4) {
+		nice_to = range_arg(argv[1], NICE_LOWEST, 19, &bad);
+		level = range_arg(argv[2], 0, 7, &bad);
+	} else {
+		bad = 1;
+	}
+	if (bad) {
+		fprintf(stderr, "usage: " PROG " priority <cgroup dir> <nice %d..19> <level 0..7> [<proc dir>]\n",
+			NICE_LOWEST);
+		return 2;
+	}
+	n = cg_pids(argv[0], pids, MAX_PIDS);
+	for (i = 0; i < n; i++) {
+		char p[600];
+		struct dirent *e;
+		DIR *d;
+
+		mkpath(p, sizeof(p), "%s/%ld/task", proc, pids[i]);
+		if (!(d = opendir(p)))
+			continue;
+		while ((e = readdir(d))) {
+			long tid = strtol(e->d_name, NULL, 10);
+			int err = 0;
+
+			if (tid <= 0)
+				continue;
+			threads++;
+			if (setpriority(PRIO_PROCESS, (id_t)tid, nice_to))
+				err = errno;
+			/* IOPRIO_WHO_PROCESS; also when the nice failed: one does not need the other */
+			if (syscall(SYS_ioprio_set, 1, (int)tid, IOPRIO_BEST_EFFORT(level)) && !err)
+				err = errno;
+			if (!err || err == ESRCH)
+				continue;
+			failed++;
+			if (!why)
+				why = err;
+		}
+		closedir(d);
+	}
+	if (!failed)
+		return 0;
+	fprintf(stderr, "%d of %d threads: %s\n", failed, threads, strerror(why));
+	return 1;
+}
+
 /* ==== clock ceilings of the benchmark (lume-gpu D12, task 1.5) =========================== */
 
 enum { R_CPU, R_GPU, R_DRAM, R_N };
@@ -1320,6 +1399,8 @@ int main(int argc, char **argv)
 
 	if (argc > 1 && !strcmp(argv[1], "uclamp"))
 		return run_uclamp(argc - 2, argv + 2);
+	if (argc > 1 && !strcmp(argv[1], "priority"))
+		return run_priority(argc - 2, argv + 2);
 	if ((env = getenv("PP_SYS")) && *env)
 		sys_root = env;
 	if (argc > 1 && !strcmp(argv[1], "cap"))

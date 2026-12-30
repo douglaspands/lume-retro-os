@@ -6,7 +6,7 @@
 # display interrupt kick.
 pkgname=lume-logd
 pkgver=1.0
-pkgrel=5
+pkgrel=7
 pkgdesc="Sampling loop of the diagnostic logs (Lume Retro OS)"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"
@@ -24,5 +24,5 @@ package() {
 }
 
 sha512sums="
-46f07ad015ea25fc8d1366ad8d5e051013cbb5239d75f43bc348c4025a2c7f45e490cd2396b53d8167a899561bc74d4927a06e861be4e993924b0bfe72870ea7  logd.c
+b97b9b8f5e60e8016653ba096849782a14be617b78f68aee04d506240f478026597cf44417334536efa7cfea9d79e8e2246ab658d181b6fba6edab3d4f81c8f7  logd.c
 "

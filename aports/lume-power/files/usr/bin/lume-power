@@ -89,10 +89,8 @@ PW_TRACE=${PW_TRACE:-}
 PW_CGROOT=${PW_CGROOT:-/sys/fs/cgroup/lume}
 PW_PROC=${PW_PROC:-/proc}
 PW_AUTOGROUP=${PW_AUTOGROUP:-/proc/sys/kernel/sched_autogroup_enabled}
-PW_RENICE=${PW_RENICE:-renice}
-PW_IONICE=${PW_IONICE:-ionice}
 PW_PRIO_STEP=${PW_PRIO_STEP:-200}
-PW_PRIO_N=0 PW_PRIO_DUE=0
+PW_PRIO_N=0 PW_PRIO_DUE=0 PW_PRIO_SAID=0
 # load controller (D12): the binary, the file with its output and its contract state (the
 # folder made at its first start, with the link of the old path)
 PW_CTL_BIN=${PW_CTL_BIN:-/usr/bin/lume-powerctl}
@@ -429,6 +427,7 @@ pw_steps_end() {
 priority_schedule() {
 	pw_uptime
 	PW_PRIO_N=2
+	PW_PRIO_SAID=0
 	PW_PRIO_DUE=$((PW_UP + PW_PRIO_STEP))
 }
 
@@ -444,23 +443,17 @@ pw_game_cg() {
 }
 
 # priority_apply: nice -5 and best-effort ioprio 2 for every process and thread of the newest
-# game cgroup. Never a real-time class, never below nice -5. An empty or missing cgroup and
-# processes that already exited are not errors.
+# game cgroup, in one process (lume-powerctl priority). Never a real-time class, never below nice
+# -5. An empty or missing cgroup and threads that already ended are not errors; what else fails is
+# one event per game, with how many threads.
 priority_apply() {
-	local cg pid tid
+	local out
 	pw_game_cg
-	cg=$PW_GCG
-	[ -n "$cg" ] && [ -r "$cg/cgroup.procs" ] || return 0
-	while read -r pid; do
-		[ -n "$pid" ] || continue
-		set -- "$PW_PROC/$pid"/task/*
-		[ -e "$1" ] || set -- "$PW_PROC/$pid"
-		for tid in "$@"; do
-			tid=${tid##*/}
-			$PW_RENICE -5 -p "$tid" >/dev/null 2>&1 3>&-
-			$PW_IONICE -c 2 -n 2 -p "$tid" >/dev/null 2>&1 3>&-
-		done
-	done <"$cg/cgroup.procs"
+	[ -n "$PW_GCG" ] && [ -r "$PW_GCG/cgroup.procs" ] || return 0
+	out=$("$PW_CTL_BIN" priority "$PW_GCG" -5 2 "$PW_PROC" 2>&1 3>&-) && return 0
+	[ "$PW_PRIO_SAID" = 0 ] || return 0
+	PW_PRIO_SAID=1
+	pw_event FAIL "priority of the game: ${out:-$PW_CTL_BIN failed}"
 	return 0
 }
 

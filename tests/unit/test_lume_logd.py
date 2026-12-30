@@ -470,6 +470,25 @@ def test_no_answer_hang_snapshot_and_recovery(exe, world):
                         rf"gpu_mhz= vblank=2849 pcm=- tasks= {ra.pid}:[A-Z]:\S*", t[0]), t[0]
 
 
+def test_the_open_devices_of_the_gpu_are_counted(exe, world):
+    # links to character devices of this machine stand for the nodes of /dev/dri
+    (world.dri / "card0").symlink_to("/dev/zero")
+    (world.dri / "renderD128").symlink_to("/dev/full")
+    (world.dri / "by-path").mkdir()
+    (world.dri / "notes").write_text("not a device\n")
+    b = world.tmp / "bin/retroarch"
+    b.parent.mkdir(exist_ok=True)
+    shutil.copy(SLEEP, b)
+    with open("/dev/zero") as one, open("/dev/zero") as two, open("/dev/full") as three, open(world.dri / "notes") as four:
+        p = subprocess.Popen([str(b), "1000"], pass_fds=[x.fileno() for x in (one, two, three, four)],
+                             stdin=subprocess.DEVNULL)
+    world.procs.append(p)
+    (world.scan / str(p.pid)).symlink_to(f"/proc/{p.pid}")
+    world.fake_ra([("GET_STATUS PLAYING core,game,crc32=0,frames=10", None)])
+    world.run(exe, 1)
+    assert any(" dri_fds=3 " in x for x in world.trace()), world.trace()
+
+
 def test_the_newest_retroarch_is_watched_not_its_wrapper(exe, world):
     """the frontend script and the emulator both have the name retroarch: the emulator is
     the newer process (busybox pidof lists it first, as the shell logd used it)"""
@@ -638,6 +657,7 @@ def test_flush_every_interval_and_on_term(exe, world):
     assert p.wait(5) == 0
     assert len(world.metrics()) >= 2
     assert world.shell_calls()[-1] == "flush"
+    assert "flush live" not in world.shell_calls()
 
 
 def test_only_the_batch_of_every_interval_runs_behind_a_game(exe, world):
@@ -667,6 +687,99 @@ def test_only_the_batch_of_every_interval_runs_behind_a_game(exe, world):
     for line in (lines[0], lines[-1]):
         assert line.startswith(f"flush {here} ")
         assert "idle" not in line or not ionice
+
+
+def stuck_flush(world):
+    """A flush that never ends, as with a card that does not answer: its pids go to a file."""
+    pids = world.tmp / "flushes"
+    world.fake_logd.write_text(
+        f'#!/bin/sh\necho "$*" >> "{world.calls}"\n'
+        f'case "$1" in flush) echo $$ >> "{pids}"; exec sleep 600 ;; kick) exit 2 ;; esac\n')
+    return pids
+
+
+def kill_flushes(pids):
+    for pid in pids.read_text().split() if pids.exists() else []:
+        try:
+            os.kill(int(pid), signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def test_a_flush_that_never_ends_holds_neither_the_samples_nor_the_recovery(exe, world):
+    pids = stuck_flush(world)
+    world.interrupts.write_text("171:       2842          7 GIC-0 118 Level     1c0c000.lcd-controller\n")
+    ra = world.spawn("retroarch")
+    world.fake_ra([(None, None)])            # alive but no answer: 1 s of each sample
+    t0 = time.monotonic()
+    try:
+        # no pipe: the flush that stays would hold it open
+        subprocess.run([str(exe), "run"], env=dict(world.env, LOGD_SAMPLES="4", RECOVER_MAX="1", KICK_MAX="0"), check=True, timeout=30)
+        took = time.monotonic() - t0
+        assert any(f"frontend OK recovery 1 of 1: killed the hung retroarch pid {ra.pid}" in e for e in world.events())
+        ra.wait(5)
+        assert len(world.metrics()) == 4
+        # one flush, waited for once (4 s) and at the end once more, not at every sample
+        assert world.shell_calls().count("flush") == 1 and "flush live" not in world.shell_calls()
+        assert took < 4 + 4 + 4
+    finally:
+        kill_flushes(pids)
+
+
+def test_a_batch_that_never_ends_is_the_only_one_and_the_samples_go_on(exe, world):
+    pids = stuck_flush(world)
+    (world.tmp / "lume-status").write_text("ui\n")
+    world.conf.write_text("interval=1\nflush=5\n")
+    e = dict(world.env)
+    e.pop("LOGD_NOWAIT")
+    p = subprocess.Popen([str(exe), "run"], env=e)
+    try:
+        # the flush of the first state is the one that hangs: 4 s, then a sample every second
+        deadline = time.time() + 15
+        while len(world.metrics()) < 5 and time.time() < deadline:
+            world.uptime(200.0 + time.time() % 1000)
+            time.sleep(0.05)
+        assert len(world.metrics()) >= 5
+        assert len(pids.read_text().split()) == 1
+        # it ends: collected, and what waited goes at once
+        kill_flushes(pids)
+        while "flush live" not in world.shell_calls() and time.time() < deadline + 10:
+            time.sleep(0.05)
+        assert "flush live" in world.shell_calls()
+        states = [Path(f"/proc/{c}/stat").read_text().rsplit(") ", 1)[1][0]
+                  for c in Path(f"/proc/{p.pid}/task/{p.pid}/children").read_text().split()]
+        assert "Z" not in states
+        # stopping: at most the wait for that one, inside the 5 s of OpenRC
+        t0 = time.monotonic()
+        p.send_signal(signal.SIGTERM)
+        assert p.wait(5) == 0 and time.monotonic() - t0 < 4.8
+    finally:
+        p.kill()
+        p.wait()
+        kill_flushes(pids)
+
+
+def test_the_last_flush_comes_after_the_one_that_is_running(exe, world):
+    order = world.tmp / "order"
+    world.fake_logd.write_text(f'#!/bin/sh\necho "in $1 $2" >> "{order}"; sleep 1; echo "out $1 $2" >> "{order}"\n')
+    world.conf.write_text("interval=1\nflush=5\n")
+    e = dict(world.env)
+    e.pop("LOGD_NOWAIT")
+    p = subprocess.Popen([str(exe), "run"], env=e)
+    try:
+        time.sleep(0.5)
+        world.uptime(200.0)
+        deadline = time.time() + 15
+        while "in flush live" not in (order.read_text() if order.exists() else "") and time.time() < deadline:
+            time.sleep(0.02)
+        assert subprocess.run(["flock", "-xn", str(world.ram / "flush.lock"), "true"]).returncode == 1  # what `logd stop` waits for
+        p.send_signal(signal.SIGTERM)
+        assert p.wait(5) == 0
+        assert order.read_text().split("\n")[-5:] == ["in flush live", "out flush live", "in flush ", "out flush ", ""]
+        assert subprocess.run(["flock", "-xn", str(world.ram / "flush.lock"), "true"]).returncode == 0
+    finally:
+        p.kill()
+        p.wait()
 
 
 HOST_ZONE = Path("/usr/share/zoneinfo/Etc/GMT-3")  # UTC+3, no daylight saving

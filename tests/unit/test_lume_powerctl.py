@@ -11,6 +11,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -373,6 +374,79 @@ def test_uclamp_usage_and_a_thread_that_is_gone(exe):
 
 
 # ---- `cap`: the clock ceilings of the benchmark (lume-gpu D12, task 1.5) -------------------
+
+# ---- `priority <cgroup>`: the priority of a game in one process (emulator-code-tuning 7.11) ----
+
+THREADS = "import threading, time\nfor _ in range(3): threading.Thread(target=time.sleep, args=(60,), daemon=True).start()\nprint('up', flush=True)\ntime.sleep(60)"
+
+
+def priority(exe, *args):
+    return subprocess.run([str(exe), "priority", *map(str, args)], capture_output=True, text=True, timeout=10)
+
+
+def nices(pid):
+    return {t.name: int((t / "stat").read_text().rsplit(") ", 1)[1].split()[16]) for t in Path(f"/proc/{pid}/task").iterdir()}
+
+
+@pytest.fixture
+def game(tmp_path):
+    p = subprocess.Popen([sys.executable, "-c", THREADS], stdout=subprocess.PIPE, text=True)
+    assert p.stdout.readline() == "up\n"
+    cg = tmp_path / "game-1"
+    cg.mkdir()
+    (cg / "cgroup.procs").write_text(f"{p.pid}\n")
+    yield p, cg
+    p.kill()
+    p.wait()
+
+
+def test_priority_reaches_every_thread_with_its_nice_and_its_disk_class(exe, game):
+    p, cg = game
+    before = nices(p.pid)
+    assert len(before) == 4
+    to = min(max(before.values()) + 3, 19)
+    r = priority(exe, cg, to, 2)
+    assert (r.returncode, r.stdout, r.stderr) == (0, "", "")
+    assert nices(p.pid) == dict.fromkeys(before, to)
+    if shutil.which("ionice"):
+        for tid in before:
+            said = subprocess.run(["ionice", "-p", tid], capture_output=True, text=True, check=True).stdout
+            assert said.strip() == "best-effort: prio 2"
+
+
+def test_priority_a_game_that_ended_is_no_error(exe, game, tmp_path):
+    p, cg = game
+    assert priority(exe, tmp_path / "none", 5, 2).returncode == 0
+    # a thread listed and gone before its turn: /proc of the test says so, the kernel does not know it
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    (tmp_path / f"proc/{p.pid}/task/{gone.pid}").mkdir(parents=True)
+    r = priority(exe, cg, 5, 2, tmp_path / "proc")
+    assert (r.returncode, r.stderr) == (0, "")
+    p.kill()
+    p.wait()
+    assert priority(exe, cg, 5, 2).returncode == 0
+    (cg / "cgroup.procs").write_text("")
+    assert priority(exe, cg, 5, 2).returncode == 0
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may do it")
+def test_priority_what_the_kernel_refuses_is_counted_and_the_rest_goes_on(exe, game):
+    p, cg = game
+    assert priority(exe, cg, 19, 7).returncode == 0
+    r = priority(exe, cg, -5, 2)
+    if r.returncode == 0:
+        pytest.skip("this user may raise a priority")
+    assert r.returncode == 1 and r.stderr.startswith("4 of 4 threads: ")
+    if shutil.which("ionice"):
+        assert "best-effort: prio 2" in subprocess.run(["ionice", "-p", str(p.pid)], capture_output=True, text=True).stdout
+
+
+@pytest.mark.parametrize("args", [(), ("cg",), ("cg", 0), ("cg", -6, 2), ("cg", 20, 2), ("cg", 0, 8), ("cg", "x", 2), ("cg", 0, "2x")])
+def test_priority_usage(exe, args):
+    r = priority(exe, *args)
+    assert r.returncode == 2 and "usage" in r.stderr
+
 
 def cap_world(tmp_path, dram=True):
     """RK3326-like sysfs: cpu0 policy, the GPU devfreq and (optionally) the DMC devfreq."""
