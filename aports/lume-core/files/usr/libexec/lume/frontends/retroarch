@@ -498,9 +498,11 @@ if [ "$want" = frame-dmabuf ]; then
 fi
 # The R36S default since 2026-12-14 (lume-gpu 4.14: the A/B passed in four 2D systems, -35 to
 # -39% video thread CPU per frame, and the user approved the picture and the menu): frames in
-# linear dma-buf images. The bench's "frame-copy" measures the old upload; the GA36 waits for
-# its own A/B.
-if [ "$BOARD" = r36s ] && [ "$want" != frame-copy ]; then
+# linear dma-buf images. The bench's "frame-copy" measures the old upload.
+# The GA36 too since 2026-12-30, with RetroArch 0038 (gpu-driver-tuning 8.12): lima keeps the frame
+# texture in tiles, slow to write. A heavy Saturn scene went from 82% to 90% of full speed. RetroArch
+# goes back to the old upload by itself when the contiguous memory is not to be had.
+if { [ "$BOARD" = ga36 ] || [ "$BOARD" = r36s ]; } && [ "$want" != frame-copy ]; then
 	export LUME_FRAME_DMABUF=1
 fi
 # N64 (gpu-driver-tuning): Mesa runs the GL calls in a second thread, on another core. The

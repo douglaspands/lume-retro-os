@@ -26,7 +26,7 @@ O driver de vídeo é o programa que entrega os desenhos dos jogos à GPU. O Lum
 | **O Vulkan mantém as cores da tela** (geral, se houver Vulkan) | O Mesa zera a gama e a cor ao assumir a tela, e o jogo perde o ajuste do jogador | Não se aplica | Patch `0002`, de fábrica | Mudar a cor nas Configurações e abrir um jogo em Vulkan: o ajuste continua |
 | **Jogo atrasado não espera a tela** (geral). É do RetroArch, não do driver | A espera tira mais tempo de quem já está lento. Cena pesada no R36S: 75 → 90% (M) | Patch `0036` do RetroArch, de fábrica | O mesmo | `driver_ab.py` numa cena abaixo de 100%; um jogo na velocidade certa mantém o ritmo |
 | **No SDL, quem espera a tela é a CPU, não a GPU** (geral, para jogo limitado pela GPU) | No modo padrão do SDL, a GPU espera a troca de quadro antes de começar o próximo. Saturn: 86 → 100% com `SDL_KMSDRM_ATOMIC=0` (M) | Não medido: o Saturn usa um core do RetroArch, sem SDL | Ligado só no Saturn; falta medir num port pesado | Medir com e sem a variável, num jogo limitado pela GPU |
-| **Quadro 2D escrito direto na memória da GPU** (desta GPU) | Evita uma cópia por quadro. Mega Drive: clock médio de 970 → 918 MHz (M) | **Recusada:** sem ganho (M) | De fábrica (`LUME_FRAME_DMABUF=1`) | `tuning_ab.py` com um plano como o `frame-upload-r36s` |
+| **Quadro 2D escrito direto na memória da GPU** (desta GPU) | Evita uma cópia por quadro. Mega Drive: clock médio de 970 → 918 MHz (M) | De fábrica desde 2026-12-30. Saturn, cena pesada: 82 → 90% da velocidade, junto com a imagem repetida que não é reenviada (M) | De fábrica (`LUME_FRAME_DMABUF=1`) | `tuning_ab.py` com um plano como o `frame-upload-r36s` |
 
 ### O que o SDL precisa do driver
 
