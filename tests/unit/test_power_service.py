@@ -1096,17 +1096,19 @@ def test_idle_service_does_not_spin(tmp_path, services):
 
 
 def prio_setup(s: Service, step=100):
-    """Fake cgroup root, /proc and renice/ionice that log "<tool> <args>" to a file."""
+    """Fake cgroup root and /proc, and a lume-powerctl that logs its `priority` calls to a file and
+    answers what `prio.answer` says (a line on stderr, exit 1)."""
     cg = s.tmp / "cg"
     proc = s.tmp / "proc"
     cg.mkdir()
     proc.mkdir()
     log = s.tmp / "prio.log"
-    for tool in ("renice", "ionice"):
-        f = s.tmp / f"fake-{tool}"
-        f.write_text(f"#!/bin/sh\necho {tool} \"$@\" >> '{log}'\n")
-        f.chmod(0o755)
-        s.env[f"PW_{tool.upper()}"] = str(f)
+    f = s.tmp / "fake-prio-ctl"
+    answer = s.tmp / "prio.answer"
+    f.write_text(f"#!/bin/sh\n[ \"$1\" = priority ] || exit 0\necho \"$@\" >> '{log}'\n"
+                 f"[ ! -e '{answer}' ] || {{ cat '{answer}' >&2; exit 1; }}\n")
+    f.chmod(0o755)
+    s.env["PW_CTL_BIN"] = str(f)
     s.env.update(PW_CGROOT=str(cg), PW_PROC=str(proc), PW_PRIO_STEP=str(step))
     return cg, proc, log
 
@@ -1125,22 +1127,32 @@ def make_game_cgroup(cg: Path, proc: Path, name: str, pids: dict[int, list[int]]
     os.utime(d, (time.time() - age, time.time() - age))
 
 
-def test_game_priority_reaches_every_pid_and_thread_twice_and_never_realtime(tmp_path, services):
+def test_game_priority_asks_for_the_newest_game_twice_in_one_process_each(tmp_path, services):
     s = services(tmp_path, conf=PROFILES)
     cg, proc, log = prio_setup(s)
     make_game_cgroup(cg, proc, "game-1", {10: [10]}, age=50)  # old: must be left alone
     make_game_cgroup(cg, proc, "game-2", {20: [20, 21, 22], 30: [30]})
     s.start()
     s.send("game nes fceumm")
-    s.wait(lambda: len(prio_log(log)) >= 10, "two applications", timeout=8)
+    s.wait(lambda: len(prio_log(log)) >= 2, "two applications", timeout=8)
     time.sleep(1.5)
-    lines = prio_log(log)
-    assert len(lines) == 16  # (4 tids) x (renice + ionice) x 2 rounds
-    for tid in (20, 21, 22, 30):
-        assert lines.count(f"renice -5 -p {tid}") == 2
-        assert lines.count(f"ionice -c 2 -n 2 -p {tid}") == 2
-    assert not any(" -p 10" in line for line in lines)
-    assert not any("-c 1" in line or "-c 3" in line for line in lines)
+    assert prio_log(log) == [f"priority {cg}/game-2 -5 2 {proc}"] * 2
+    assert not any("FAIL" in e for e in s.events())
+
+
+def test_game_priority_that_fails_is_said_once_per_game(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES)
+    cg, proc, log = prio_setup(s)
+    make_game_cgroup(cg, proc, "game-1", {20: [20]})
+    (s.tmp / "prio.answer").write_text("3 of 25 threads: Operation not permitted\n")
+    s.start()
+    for game in (1, 2):
+        s.send("game nes fceumm")
+        s.wait(lambda: len(prio_log(log)) >= 2 * game, "two applications", timeout=8)
+        time.sleep(0.3)
+        said = [e for e in s.events() if "FAIL" in e]
+        assert len(said) == game and said[-1].endswith("priority of the game: 3 of 25 threads: Operation not permitted")
+        s.send("end")
 
 
 def test_the_autogroup_goes_off_where_the_kernel_has_it(tmp_path, services):
@@ -1180,7 +1192,7 @@ def test_game_priority_empty_or_missing_cgroup_does_not_fail(tmp_path, services)
     s.start()
     s.send("game nes fceumm")
     time.sleep(2.6)
-    assert prio_log(log) == []
+    assert set(prio_log(log)) <= {f"priority {cg}/game-1 -5 2 {proc}"}  # with nobody in it: nothing to do
     assert s.proc.poll() is None
     assert not any("FAIL" in e for e in s.events())
     shutil.rmtree(cg)
@@ -1597,6 +1609,7 @@ def sched_setup(s: Service):
         "#!/bin/sh\n"
         f"echo ctl \"$@\" >> '{log}'\n"
         f"K='{k}'\n"
+        "[ \"$1\" != priority ] || exit 0\n"
         "[ \"$1\" = uclamp ] || exit 2\n"
         "[ ! -e \"$K/nouclamp\" ] || exit 5\n"
         "lo=0 hi=1024\n"
@@ -1626,7 +1639,7 @@ def test_scheduling_keys_are_applied_in_the_game_and_undone_at_the_end(tmp_path,
     s.start()
     s.send("game snes snes9x")
     s.wait_event("profile: game -> sched")
-    s.wait(lambda: len(lines_of(s.tmp / "prio.log")) >= 12, "two priority rounds", timeout=8)
+    s.wait(lambda: sum(" priority " in x for x in lines_of(log)) >= 2, "two priority rounds", timeout=8)
     time.sleep(0.3)
     ev = sched_events(s)
     assert ev == [
@@ -1653,11 +1666,11 @@ def test_scheduling_keys_are_applied_in_the_game_and_undone_at_the_end(tmp_path,
     assert [kval(k, f"u{t}", "") for t in (20, 21, 30)] == ["0 1024"] * 3
     assert not (s.run / "powersched.saved").exists()
     # the next game without the keys: nothing more
-    n = len(lines_of(log))
+    n = len([x for x in lines_of(log) if " priority " not in x])
     s.send("game nes fceumm")
     s.wait_event("profile: game -> game")
     time.sleep(1.3)
-    assert len(lines_of(log)) == n and len(sched_events(s)) == 5
+    assert len([x for x in lines_of(log) if " priority " not in x]) == n and len(sched_events(s)) == 5
 
 
 def run_game_writes(tmp: Path, services, profile: str):
@@ -1676,7 +1689,7 @@ def run_game_writes(tmp: Path, services, profile: str):
 def test_a_profile_without_the_keys_is_unchanged_and_the_keys_never_touch_a_clock(
         tmp_path, services):
     plain, plain_log, plain_writes = run_game_writes(tmp_path / "plain", services, "plain")
-    assert sched_events(plain) == [] and lines_of(plain_log) == []
+    assert sched_events(plain) == [] and not [x for x in lines_of(plain_log) if " priority " not in x]
     assert not (plain.run / "powersched.saved").exists()
     sched, _, sched_writes = run_game_writes(tmp_path / "sched", services, "sched")
     assert sched_events(sched)
@@ -1695,7 +1708,7 @@ def test_scheduling_failures_log_one_line_and_never_block_the_game(tmp_path, ser
     s.start()
     s.send("game snes snes9x")
     s.wait_event("profile: game -> sched")
-    s.wait(lambda: len(lines_of(s.tmp / "prio.log")) >= 12, "two priority rounds", timeout=8)
+    s.wait(lambda: sum(" priority " in x for x in lines_of(log)) >= 2, "two priority rounds", timeout=8)
     time.sleep(0.3)
     ev = sched_events(s)
     assert "power FAIL sched: irq nosuch not found" in ev

@@ -5,10 +5,11 @@
 # GPU, frame pacing, thermal) from /proc and the DRM fdinfo and raises only that resource: the
 # CPU clock or the GPU devfreq floor. Stopped at the end of the game. `lume-powerctl uclamp`
 # sets the utilization clamp of one thread for the uclamp keys of a game profile (lume-gpu D11);
+# `lume-powerctl priority` gives every thread of a game its priority in one process;
 # `lume-powerctl cap` sets the clock ceilings of the benchmark (lume-gpu D12, task 1.5).
 pkgname=lume-powerctl
 pkgver=1.2
-pkgrel=1
+pkgrel=2
 pkgdesc="CPU and GPU clocks by the load and bottleneck of the game (Lume Retro OS)"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"
@@ -26,5 +27,5 @@ package() {
 }
 
 sha512sums="
-3588d9dc0301f6594e4ed207626f96673cb3415ed2750a332d5b296135d0f8297634fb084fde35d8a6ee9f9b29a6f2d433f2762f06c02e6196e961088736d632  powerctl.c
+5c34b1ae84337da42aefd9a5244b69e0b5a50398852bd41842ea83e1cb765ffa952999738b8f66b57b1a7ad3f4aac1fdcbc4d339ec3a2e921a7ae33a3e96d6ae  powerctl.c
 "
