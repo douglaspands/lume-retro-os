@@ -371,9 +371,11 @@ class DriverBench(PictureCheck):
             self.menu(pid, menu, f"{system}-{int(time.time())}")
         if not self.close():
             raise RuntimeError("the game did not close")
-        n = refused(self.log.log_since_mark("grep -F 'Threaded video stats'"))
-        print("   pictures of the whole run: " + (f"{n[0]} taken by the video thread, {n[1]} refused" if n else "not in the log"),
-              flush=True)
+        said = self.log.log_since_mark("grep -F 'Threaded video stats'")
+        n = refused(said)
+        more = re.search(r" Lume: ([\w ,]+)", " ".join(said))      # a test build that counts more
+        print("   pictures of the whole run: " + (f"{n[0]} taken by the video thread, {n[1]} refused" if n else "not in the log")
+              + (f"; {more[1]}" if more else ""), flush=True)
 
     def memory_line(self, pid: int) -> str:
         gpu = parse_memory(self.sh(READ)).get("retroarch", (0, 0))[0] / 1024
