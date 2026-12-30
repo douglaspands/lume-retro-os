@@ -669,3 +669,13 @@ e o resto com o perfil antigo.
 - **Decisão do usuário (2026-12-30, dada à sessão coordenadora):** o core novo entra no GA36. Pelo critério numérico, fixado antes da medida, ele estava reprovado: as três rodadas de N ficaram acima das
   três de A. O usuário o aceitou assim mesmo depois da escuta às cegas sem diferença. P e Q eram só de teste e não entram.
 - **A falha de fundo é a velocidade:** os dois cores fazem 96,5% nessa cena, e o que falta vira silêncio. O conserto é chegar a 100%.
+
+**O 2D europeu espera a tela, não a CPU (análise no PC, 2026-12-30; falta a prova no console):**
+
+- **Um relógio, não falta de CPU:** em 39 medidas com cinco cores diferentes, o ritmo é 48,238 campos por segundo (desvio de 0,03). No jogo de corrida, o erro acumulado cresce de 10 ms em um campo para
+  193 ms em 128; no 2D fica em 10 a 11 ms. Sete oitavos da tela do GA36 (55,1307 Hz) são 48,239.
+- **A espera:** com `video_threaded`, cada campo, mesmo sem imagem nova, espera a thread de vídeo largar o anterior, por até uma varredura (`video_thread_frame`). O RetroArch só dispensa a espera quando o
+  jogo é mais rápido que a tela (`retroarch.c:1371`). O de 60 Hz fica livre; o de 50 Hz fica preso. O patch 0036, do jogo atrasado que não espera, só vale para core que desenha na GPU.
+- **Alcance provável:** todo jogo de 50 Hz do GA36, em qualquer sistema com vídeo em thread. Só o Saturn foi medido.
+- **O que não explica:** não reproduzi por que a conta para em 7/8 e não em outro valor. Os jogos de 60 Hz continuam limitados pela CPU.
+- **Prova sem código:** as mesmas rodadas com `video_refresh_rate` abaixo de 50 só no teste, que faz o RetroArch tratar o jogo como mais rápido que a tela.
