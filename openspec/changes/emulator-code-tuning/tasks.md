@@ -50,6 +50,7 @@
 | 8.5 | 8.1 | GA36, R36S, USUARIO | PR (sessão FBNeo) | — | 8 |
 | 8.6 | 8.2, 8.4 | MERGE, CPU, ARCH, GA36, R36S | PR (coordenadora) | — | 9 |
 | 8.7 | 8.6 | USUARIO, MERGE, CPU, ARCH, GA36, R36S | PR (coordenadora) | — | 10 |
+| 8.8 | 8.6 | USUARIO, R36S | PR (sessão FBNeo) | — | 10 |
 | 9.1 | — | CPU | PR (sessão SNES) | — | 7 |
 | 9.2 | 9.1 | CPU | PR (sessão SNES) | — | 7 |
 | 9.3 | 9.2 | CPU, GA36, R36S | PR (sessão SNES) | — | 8 |
@@ -187,6 +188,7 @@ O usuário quer boa velocidade nos jogos de arcade que só rodam no `fbneo`. Os 
   - **States:** o launcher só oferece os do core em uso. Falta pôr os dois pares em `RENAMED` (`lume-core/src/states.rs`). No `mame2003_plus` o formato é o mesmo nos dois sentidos (armv7 na QEMU, três jogos); no `fbneo` falta conferir.
   - **CPS-3:** o `fbneo` sem patches é o padrão do sistema; o padrão passa a ser o `fbneo_pgo_lume`, com a velocidade medida antes.
   - Verificação: teste de que escolha e states antigos abrem no build do Lume, e a prova nos dois consoles.
+- [ ] 8.8 Core de arcade de fábrica por placa: a M92 no `mame2003_plus_pgo_lume` quando o jogador não escolheu e o conteúdo do arquivo serve (estudo e recomendação em `docs/tuning/arcade-core-por-placa.md`). **Espera o acordo do usuário**, porque o MAME não tem a partida entre dois consoles. Verificação: testes da regra e da tabela, e o jogo da M92 pelo launcher no R36S com velocidade, som, botões e save state.
 
 ## 9. SNES: o jogo da DSP-4 e a hora da interrupção (pedido do usuário, 2026-12-29)
 
