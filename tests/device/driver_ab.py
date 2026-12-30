@@ -168,14 +168,28 @@ def dirty_by_kind(smaps: str) -> dict[str, float]:
 
 CPUFREQ = "/sys/devices/system/cpu/cpufreq/policy0/stats/time_in_state"
 SNAP = (f"cat {CPUFREQ} ; grep '^cpu[0-9]' /proc/stat ; echo TEMP $(cat /sys/class/thermal/thermal_zone0/temp) ; "
-        "echo BATTERY $(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -n 1)")
+        "echo BATTERY $(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -n 1) ; "
+        "echo CHARGER $(cat /sys/class/power_supply/*/online 2>/dev/null)")
+# what the kernel counts of the GPU for a process; panfrost only counts while this is 1
+GPU_TIME = "grep -hE '^drm-(client-id|engine-[a-z-]*|cycles-[a-z-]*):' /proc/{pid}/fdinfo/* 2>/dev/null"
+GPU_COUNT = "/sys/bus/platform/drivers/panfrost/*.gpu/profiling"
 
 
 def snap(text: str) -> dict:
     """One answer of SNAP: ticks per clock (kHz), busy and total ticks per core, C, percent."""
-    out: dict = {"clock": {}, "cores": [], "temp": 0.0, "battery": None}
+    out: dict = {"clock": {}, "cores": [], "temp": 0.0, "battery": None, "charger": [], "gpu": {}}
+    client = ""
     for line in text.splitlines():
         part = line.split()
+        if line.startswith("drm-client-id"):
+            client = part[1]      # two files of one client say the same
+            continue
+        if line.startswith("drm-"):
+            out["gpu"][client, part[0][4:-1]] = int(part[1])
+            continue
+        if line.startswith("CHARGER"):
+            out["charger"] = part[1:]
+            continue
         if line.startswith("cpu"):
             n = [int(x) for x in part[1:9]]
             out["cores"].append((sum(n) - n[3] - n[4], sum(n)))
@@ -190,9 +204,23 @@ def snap(text: str) -> dict:
 
 def between(a: dict, b: dict) -> dict:
     spent = {k: v - a["clock"].get(k, 0) for k, v in b["clock"].items()}
-    return {"mhz": sum(k * v for k, v in spent.items()) / (sum(spent.values()) or 1) / 1000,
+    gpu: Counter[str] = Counter()
+    for (client, what), v in b["gpu"].items():
+        gpu[what] += v - a["gpu"].get((client, what), 0)
+    return {"gpu": dict(gpu), "charger": b["charger"],
+            "mhz": sum(k * v for k, v in spent.items()) / (sum(spent.values()) or 1) / 1000,
             "cores": [100.0 * (y[0] - x[0]) / ((y[1] - x[1]) or 1) for x, y in zip(a["cores"], b["cores"])],
             "from": a["temp"], "temp": b["temp"], "battery": b["battery"]}
+
+
+def gpu_text(gpu: dict[str, int], frames: float) -> str:
+    """Time of each part of the GPU for a frame, and its clock while busy when the kernel counts the cycles."""
+    out = []
+    for what, ns in sorted(gpu.items()):
+        if what.startswith("engine-") and ns:
+            cycles = gpu.get("cycles-" + what[7:], 0)
+            out.append(f"{what[7:]} {ns / 1e6 / frames:.2f} ms/frame" + (f" at {cycles * 1000 / ns:.0f} MHz" if cycles else ""))
+    return ", ".join(out) or "not counted"
 
 
 def judge(rows: list[dict], slower: float, clock: float) -> list[str]:
@@ -224,7 +252,7 @@ class DriverBench(PictureCheck):
     core = ""
     watch = False
     state, settle = False, 900
-    hottest, lowest = 80.0, 35
+    hottest, lowest, powered = 80.0, 35, False
 
     def send(self, data: bytes, dest: str, mode: str = "644") -> None:
         subprocess.run(self.dev.ssh_argv(self.host, f"cat > {dest} && chmod {mode} {dest}"), input=data, check=True)
@@ -246,6 +274,8 @@ class DriverBench(PictureCheck):
     def safe(self, seen: dict) -> None:
         if seen["temp"] > self.hottest or (seen["battery"] is not None and seen["battery"] < self.lowest):
             raise RuntimeError(f"stopped: {seen['temp']:.0f} C, battery {seen['battery']}%")
+        if self.powered and "1" not in seen["charger"]:
+            raise RuntimeError("stopped: the charger is off")
 
     def irqs(self) -> dict[str, tuple[str, str]]:
         """number -> (line of /proc/interrupts, CPUs) of the interrupts that can move."""
@@ -323,8 +353,9 @@ class DriverBench(PictureCheck):
                 text = self.sh(f"{WORK}/framecost {pid} {f1} {f2} {timeout} -p 997{load} ; echo SAMPLES 1")
             elif self.watch:     # no drmwait: it slows the emulator by 1 to 2 ms a frame
                 text = self.sh(f"{WORK}/framecost {pid} {f1 - 60} {f1 - 59} {timeout}{load} | grep ^LOADED ; "
-                               f"{{ {SNAP} ; }} > {WORK}/snap-a ; "
-                               f"{WORK}/framecost {pid} {f1} {f2} {timeout} ; {{ {SNAP} ; }} > {WORK}/snap-b ; echo SAMPLES 1")
+                               f"{{ {SNAP} ; {GPU_TIME.format(pid=pid)} ; }} > {WORK}/snap-a ; "
+                               f"{WORK}/framecost {pid} {f1} {f2} {timeout} ; "
+                               f"{{ {SNAP} ; {GPU_TIME.format(pid=pid)} ; }} > {WORK}/snap-b ; echo SAMPLES 1")
             else:
                 text = self.sh(f"{WORK}/framecost {pid} {f1} {f1 + 1} {timeout} >/dev/null ; "
                                f"{WORK}/drmwait {pid} {INTERVAL_US} > {WORK}/waits & w=$! ; "
@@ -349,7 +380,8 @@ class DriverBench(PictureCheck):
             if self.watch and not profile:
                 seen = between(*(snap(self.sh(f"cat {WORK}/snap-{x}")) for x in "ab"))
                 print(f"   clock {seen['mhz']:.0f} MHz, cores " + "/".join(f"{v:.0f}" for v in seen["cores"])
-                      + f"%, {seen['from']:.0f} to {seen['temp']:.0f} C, battery {seen['battery']}%", flush=True)
+                      + f"%, {seen['from']:.0f} to {seen['temp']:.0f} C, battery {seen['battery']}%\n"
+                      f"   GPU: {gpu_text(seen['gpu'], f2 - f1)}", flush=True)
                 self.rows.append({"name": name, **s, **seen})
                 self.safe(seen)
         if shot and self.shots:      # stopped at one frame: two runs can be compared point by point
@@ -432,6 +464,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--watch", action="store_true", help="clock, cores, temperature and battery of each run")
     ap.add_argument("--hottest", type=float, default=80.0)
     ap.add_argument("--battery", type=int, default=35)
+    ap.add_argument("--powered", action="store_true", help="with --watch: stop when the charger is off")
     ap.add_argument("--state", nargs="?", const="", metavar="SYSTEM:POSITION=FILE", action="append",
                     help="with --watch or --profile: every run from the same save state")
     ap.add_argument("--settle", type=int, default=900, metavar="N", help="with --state: frames between the load and the measure")
@@ -453,6 +486,7 @@ def main(argv: list[str] | None = None) -> int:
     c = DriverBench(args.console, HOSTS[args.console], args.shots)
     c.steps = args.steps
     c.watch, c.hottest, c.lowest, c.rows = args.watch, args.hottest, args.battery, []
+    c.powered = args.powered
     c.state, c.settle = args.state is not None, args.settle
     c.lib = c.sh("ls /usr/lib/libgallium-*.so").strip()
     cores = dict(x.split("=", 1) for x in args.core)
@@ -482,7 +516,10 @@ def main(argv: list[str] | None = None) -> int:
     irqs = c.irqs() if args.irq else {}
     sched = {k: c.sh(f"cat {SCHED}/{k}").strip()
              for k in sorted({s.split(":", 1)[1].split("=", 1)[0] for s in args.sched})}
+    counted = c.sh(f"cat {GPU_COUNT} 2>/dev/null || true").strip() if args.watch else ""
     try:
+        if counted:
+            c.sh(f"for f in {GPU_COUNT} ; do echo 1 > $f ; done")
         # the emulator runs as another user and writes here
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states ; chmod 777 {WORK} {WORK}/saves {WORK}/states")
         for tool in ("framecost", "drmwait", *(["menuflip"] if args.menu else []), *(["pin"] if args.pin else []),
@@ -548,6 +585,8 @@ def main(argv: list[str] | None = None) -> int:
             c.close()
         c.umount()
         c.clean()
+        if counted:
+            c.sh(f"for f in {GPU_COUNT} ; do echo {counted} > $f ; done")
         c.sched(sched)
         kept_saves.fetch_ram(lambda x: dev.ssh_argv(c.host, x), WORK, args.console, REPO / "cache/kept-saves")
         if irqs:
