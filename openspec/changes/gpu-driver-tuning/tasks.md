@@ -31,6 +31,7 @@
 | 8.3 | 8.1 | CPU, ARCH, GA36, R36S | PR (driver) | — | 4 |
 | 8.4 | 8.2, 8.3, 8.5, 8.7 | MERGE, CPU, ARCH, GA36, R36S, USUARIO | PR (coordenadora) | — | 6 |
 | 8.11 | 8.10 | CPU, ARCH, GA36 | PR (driver) | — | 3 |
+| 8.12 | 8.10 | CPU, ARCH, GA36 | PR (RetroArch) | — | 3 |
 | 8.5 | — | R36S | PR (driver) | — | 3 |
 | 8.7 | 8.5 | GA36, R36S, USUARIO | PR (driver) | — | 4 |
 | 3.1 | 2.2, 2.3, 2.4, 5.3, 6.1, 6.2, 6.4, 7.2 | USUARIO | PR (driver) | — | 4 |
@@ -152,5 +153,12 @@ Caminho crítico: 5.1 → 5.2 → 6.1 → 3.1 → 3.2 → 3.3 → 4.1
   - **Onde está:** o patch e o teste ficam só no branch `wt/gpu-driver-tuning` até a prova no GA36. O pacote do Mesa daqui não o tem.
   - **Limites:** só o mesmo canto em 8 envios seguidos, a partir de 64 x 64. Ficam como estão: textura com mipmap, camadas, compressão ou profundidade; a que a GPU desenhou; a importada ou compartilhada; a que outro contexto usa. Troca uma vez só e não volta. `LIMA_DEBUG=nostream` desliga.
   - **Teste próprio:** 942 imagens, com quatro formatos, cinco tamanhos, troca de tamanho e de formato, desenho em andamento, alvo de desenho antes e depois, cópia pela GPU, mipmap e dois contextos. Nenhuma errada no driver do PC, que não é o lima.
-  - **R36S, medido em 2026-12-30: sem patch.** O Panfrost tem a mesma regra, mas lá a textura em linha (`PAN_MESA_DEBUG=linear`) gasta mais: a thread de vídeo sobe de 4 a 6 pontos em PS1, SNES, Game Boy e arcade (tabela em `docs/tuning/r36s.md`).
+  - **R36S: sem patch.** O caso do lima não existe lá: a imagem do jogo já vai em linha desde 2026-12-14 (`LUME_FRAME_DMABUF=1`). Pôr também as outras texturas em linha gasta mais CPU (`docs/tuning/r36s.md`).
+  - **Fora da imagem (coordenadora, 2026-12-30):** a 8.12 dá o mesmo ganho sem mexer no driver. O patch fica como documento no branch `wt/gpu-driver-tuning`: imagem certa em 942 de 942, mas a troca de formato trava o envio por 38 a 49 ms.
+- [ ] 8.12 A imagem do jogo em linha também no GA36, com o `0038` nos dois consoles (aprovado pela coordenadora, 2026-12-30). RetroArch r143, `lume-core` r8. Números em `docs/tuning/ga36.md`.
+  - [x] Comparativo no GA36 em 4 sistemas, imagem no mesmo quadro em 2, falha de reserva simulada, 10 aberturas.
+  - [ ] Imagem do GA36 com o r143, pela coordenadora.
+  - [ ] R36S: visita curta com o r143 antes de ele entrar na imagem de lá.
+  - [ ] O r141 caiu uma vez ao abrir o PS1 no GA36: achar a causa, e 30 aberturas do r141 e do r143.
+  - **Incidente no R36S (2026-12-30, 18h35):** a primeira versão do teste de memória pedia buffers da tela até o kernel recusar. O console parou de responder e só voltou reiniciado pelo usuário, às 18h58; cartões e saves conferidos. Causa provável, só pelo código: a tela do R36S tem IOMMU, usa RAM comum, e o pedido ia até 1 GB. O log e o pstore não mostram falta de memória. Ele ficou travado em vez de reiniciar, o que também não tem explicação. O teste de hoje não ocupa memória.
 - [ ] 8.7 P-137, só a parte de CPU e GPU: nenhuma mudança aceita está anotada com gasto maior, porque quase tudo foi medido no carregador. Primeiro medir na bateria, por console, o que pode gastar mais (modo desempenho e overclock no PSP, N64 e Saturn, patches da `lume-gpu`); só depois buscar a mesma velocidade gastando menos. Os núcleos ociosos são da `battery-tracking` 8.1. Verificação: tabela com o gasto com e sem cada um, e cada caso de volta ao nível de antes, dentro do ruído, ou o motivo anotado; velocidade igual.
