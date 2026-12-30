@@ -1277,6 +1277,12 @@ def test_a_card_with_the_old_game_boy_default_gets_the_new_one_unless_the_player
     assert len(_ledger(tmp_path)) == len(set(_ledger(tmp_path)))
 
 
+def test_the_game_boy_ships_the_slow_screen_of_the_core():
+    # the user, 2026-12-30: LCD Ghosting (Accurate), knowing that a third of the flicker stays
+    lines = (FACTORY_OPT_DIR / "Gambatte/Gambatte.opt").read_text().splitlines()
+    assert lines == ['gambatte_gb_bootloader = "enabled"', f'{MIX} = "lcd_ghosting"']
+
+
 def test_a_card_from_before_the_game_boy_default_gets_it_over_the_saved_disabled(tmp_path):
     # RetroArch saved "disabled", the core's own default: with no older line in the record it is no choice
     env = _opt_env(tmp_path, GB_OPT)

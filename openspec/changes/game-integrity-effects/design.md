@@ -213,6 +213,16 @@ reconhecido e continua a piscar: é o limite aceito, para não arriscar juntar o
 No acervo de teste (325.840 quadros), 64% do piscar de dois quadros sumiu, e os jogos sem o truque saem iguais.
 O core da imagem passa a ser o `fceumm_lume`, porque o patch vive na compilação própria.
 
+### D16. Game Boy e Color: o LCD Ghosting do core (usuário, 2026-12-30)
+O usuário trocou o `mix` pela opção do próprio core que imita a tela, `lcd_ghosting` (Accurate), sem filtro do Lume. Ele
+decidiu depois de ver as imagens lado a lado, sabendo que o piscar de quadro sim, quadro não fica com cerca de um terço
+da força, enquanto o `mix` o apaga. É uma exceção dele à regra de entregar o efeito inteiro. Quem quiser zero escolhe
+Simple no menu do core. O Fast só entraria se faltasse velocidade no GA36: ele não foi melhor ali (medidas em
+`docs/tuning/screen-effects.md`).
+
+Nos cartões que já têm o `mix` anotado, o valor novo entra uma vez, e só se o valor do cartão veio da fábrica; a
+escolha do jogador fica (`docs/FRONTEND.md`).
+
 ### D7. Partida a dois e save state
 O efeito trabalha numa cópia da imagem e nunca escreve na memória do jogo. No Game Gear o filtro lê o buffer
 de imagem, que não entra no estado; o teste confere que o estado é igual com e sem o efeito.
