@@ -34,6 +34,8 @@
 # - a profile change only happens at a scenario boundary: `reload` during a game only takes
 #   effect at the next message (D16), the manual mode is the only exception;
 # - writes $PW_RUN/power/state at each load and change (D16);
+# - started again in the same boot (a crash, an update), goes back to the scenario it was in
+#   (pw_recover below), not to the `boot` profile at the top clock;
 # - `match on|off` (lume-run, lume-link 5.7): a multiplayer match runs in the performance mode,
 #   switched at once inside the running game and back when the match ends (pw_match below).
 #
@@ -50,7 +52,7 @@
 #
 # Environment for the tests: PP_SYS (sysfs root), PW_RUN, PW_SHARE, PW_CARD, PW_TICK,
 # PW_LIBDIR, PW_RA_PORT, PW_POWEROFF, PW_GROUP, PW_TRACE (file that receives one line
-# "<path under PP_SYS> <value>" per sysfs write), PW_CGROOT, PW_PROC, PW_AUTOGROUP, PW_CTL_BIN, PW_CRIT_TICK,
+# "<path under PP_SYS> <value>" per sysfs write), PW_CGROOT, PW_PROC, PW_FIRST_FRAME, PW_CTL_BIN, PW_CRIT_TICK,
 # PW_WAKE_TICK, PW_BAT_SHUTDOWN, PW_TASKSET, PW_CHG_STATE, PW_RECAL_DAYS,
 # BOARD_FILE, LOGS_RAM, LOGS_DIR, LOGS_MOUNT, MOUNTS_FILE, LUME_SETTINGS, RA_FACTORY_CFG.
 
@@ -88,9 +90,10 @@ PW_TRACE=${PW_TRACE:-}
 # game priority (D13): cgroup root, /proc, the commands and the step in centiseconds
 PW_CGROOT=${PW_CGROOT:-/sys/fs/cgroup/lume}
 PW_PROC=${PW_PROC:-/proc}
-PW_AUTOGROUP=${PW_AUTOGROUP:-/proc/sys/kernel/sched_autogroup_enabled}
+PW_RENICE=${PW_RENICE:-renice}
+PW_IONICE=${PW_IONICE:-ionice}
 PW_PRIO_STEP=${PW_PRIO_STEP:-200}
-PW_PRIO_N=0 PW_PRIO_DUE=0 PW_PRIO_SAID=0
+PW_PRIO_N=0 PW_PRIO_DUE=0
 # load controller (D12): the binary, the file with its output and its contract state (the
 # folder made at its first start, with the link of the old path)
 PW_CTL_BIN=${PW_CTL_BIN:-/usr/bin/lume-powerctl}
@@ -112,6 +115,10 @@ PW_STATE_OLD=$PW_RUN/power.state
 PW_MANUAL_FILE=$PW_RUN/power.manual
 PW_DEFAULT_FILE=$PW_RUN/power.default
 PW_EARLY=$PW_RUN/power.early
+# the last scenario, for a restart (pw_recover); in RAM, so a real boot finds none
+PW_LAST_FILE=$PW_RUN/power.scenario
+# made by the launcher with its first frame, once per boot
+PW_FIRST_FRAME=${PW_FIRST_FRAME:-/run/user/1000/lume/boot-first-frame}
 PW_NL='
 '
 
@@ -427,7 +434,6 @@ pw_steps_end() {
 priority_schedule() {
 	pw_uptime
 	PW_PRIO_N=2
-	PW_PRIO_SAID=0
 	PW_PRIO_DUE=$((PW_UP + PW_PRIO_STEP))
 }
 
@@ -443,25 +449,23 @@ pw_game_cg() {
 }
 
 # priority_apply: nice -5 and best-effort ioprio 2 for every process and thread of the newest
-# game cgroup, in one process (lume-powerctl priority). Never a real-time class, never below nice
-# -5. An empty or missing cgroup and threads that already ended are not errors; what else fails is
-# one event per game, with how many threads.
+# game cgroup. Never a real-time class, never below nice -5. An empty or missing cgroup and
+# processes that already exited are not errors.
 priority_apply() {
-	local out
+	local cg pid tid
 	pw_game_cg
-	[ -n "$PW_GCG" ] && [ -r "$PW_GCG/cgroup.procs" ] || return 0
-	out=$("$PW_CTL_BIN" priority "$PW_GCG" -5 2 "$PW_PROC" 2>&1 3>&-) && return 0
-	[ "$PW_PRIO_SAID" = 0 ] || return 0
-	PW_PRIO_SAID=1
-	pw_event FAIL "priority of the game: ${out:-$PW_CTL_BIN failed}"
-	return 0
-}
-
-# pw_autogroup_off: with the scheduler's autogroup (the R36S kernel has it) a nice value only
-# counts inside its session, and every game has a session of its own: the priority below and the
-# nice 19 of the background would mean nothing between them. A kernel without it has no file.
-pw_autogroup_off() {
-	[ ! -e "$PW_AUTOGROUP" ] || pw_write "$PW_AUTOGROUP" 0
+	cg=$PW_GCG
+	[ -n "$cg" ] && [ -r "$cg/cgroup.procs" ] || return 0
+	while read -r pid; do
+		[ -n "$pid" ] || continue
+		set -- "$PW_PROC/$pid"/task/*
+		[ -e "$1" ] || set -- "$PW_PROC/$pid"
+		for tid in "$@"; do
+			tid=${tid##*/}
+			$PW_RENICE -5 -p "$tid" >/dev/null 2>&1 3>&-
+			$PW_IONICE -c 2 -n 2 -p "$tid" >/dev/null 2>&1 3>&-
+		done
+	done <"$cg/cgroup.procs"
 	return 0
 }
 
@@ -1306,6 +1310,51 @@ pw_state_write() {
 	chgrp "$PW_GROUP" "$tmp" 2>/dev/null
 	chmod 0640 "$tmp"
 	mv -f "$tmp" "$PW_STATE"
+	# suspended: the file keeps the scenario to come back to; the boot writes nothing
+	case $PW_SCENARIO in
+	menu | idle | game)
+		echo "$PW_SCENARIO $PW_MATCH ${PW_SYSTEM:--} ${PW_CORE:--} ${PW_GAMEKEY:--} ${PW_OWN_OC:--} ${PW_OWN_PERF:--}" >"$PW_LAST_FILE"
+		;;
+	esac
+}
+
+# pw_recover: the scenario of a service that starts again in the same boot. Nobody repeats it: the
+# launcher and lume-run only tell changes, so the console stayed at the top clock in the menu until
+# the next game (R36S, 2026-12-30). The last scenario comes from PW_LAST_FILE and is checked
+# against what is open now, as the messages of the time without a service were lost: a game that
+# ended meanwhile is the menu, and one that began has no system nor core. While lume-sleep has the
+# console suspended the scenario waits for the resume. In a real boot no file is there: two tests,
+# no process, and the `boot` profile as always.
+pw_recover() {
+	local sc= m= sys= core= key= oc= perf= st=
+	[ ! -r "$PW_LAST_FILE" ] || read -r sc m sys core key oc perf <"$PW_LAST_FILE"
+	[ ! -r "$PW_RUN_STATUS" ] || read -r st <"$PW_RUN_STATUS"
+	case $sc in
+	menu | idle | game) ;;
+	*)
+		sc=
+		[ ! -e "$PW_FIRST_FRAME" ] || sc=menu
+		;;
+	esac
+	case $st in
+	game:*) [ "$sc" = game ] || sc=game m= sys= core= key= oc= perf= ;;
+	?*) [ "$sc" != game ] || sc=menu ;;
+	esac
+	[ -n "$sc" ] || return 0
+	PW_SCENARIO=$sc
+	if [ "$sc" = game ]; then
+		PW_SYSTEM=${sys:--} PW_CORE=${core:--}
+		! pp_is_game_key "$key" || PW_GAMEKEY=$key
+		[ "$m" != 1 ] || PW_MATCH=1
+		[ "$oc" != off ] || PW_OWN_OC=off
+		case $perf in on | off) PW_OWN_PERF=$perf ;; esac
+	fi
+	pw_event OK "service started again: scenario $sc"
+	if pw_sleep_is suspending || pw_sleep_is suspended; then
+		PW_PREV="$PW_SCENARIO|$PW_SYSTEM|$PW_CORE|$PW_GAMEKEY"
+		PW_FROM=$PW_SCENARIO
+		PW_SCENARIO=suspend
+	fi
 }
 
 # pw_switch <log 0|1>: applies the profile of the scenario; the event is written when the
@@ -1386,13 +1435,13 @@ pw_message() {
 	esac
 }
 
-# pw_sleep_awake: true when lume-sleep's contract state says `phase awake` (no file, or one
+# pw_sleep_is <phase>: true when lume-sleep's contract state says that phase (no file, or one
 # without the phase: unknown, false)
-pw_sleep_awake() {
+pw_sleep_is() {
 	local k v
 	[ -r "$PW_SLEEP_STATE" ] || return 1
 	while read -r k v; do
-		[ "$k" != phase ] || [ "$v" != awake ] || return 0
+		[ "$k" != phase ] || [ "$v" != "$1" ] || return 0
 	done <"$PW_SLEEP_STATE"
 	return 1
 }
@@ -1405,7 +1454,7 @@ pw_sleep_awake() {
 # PW_WAKE_TICK.
 pw_wake_check() {
 	[ "$PW_SCENARIO" = suspend ] && [ "$1" != resume ] || return 0
-	pw_sleep_awake || return 0
+	pw_sleep_is awake || return 0
 	pw_event FAIL "resume message lost: lume-sleep is awake"
 	pw_message resume
 }
@@ -1871,7 +1920,6 @@ pw_uptime() {
 pw_open_fifo() {
 	rm -f "$PW_FIFO"
 	mkfifo -m 0620 "$PW_FIFO" || exit 1
-	pw_autogroup_off
 	chgrp "$PW_GROUP" "$PW_FIFO" 2>/dev/null
 	# read-write: never blocks on open, and the service is always a writer of its own FIFO
 	exec 3<>"$PW_FIFO"
@@ -1914,9 +1962,11 @@ cmd_run() {
 	pw_own_conf
 	pw_load
 	[ "$PW_HAS_CPUFREQ" = 1 ] || pw_event OK "no cpufreq: kernel default"
+	pw_recover
 	PW_STARTED=0
 	pw_switch 1
 	PW_STARTED=1
+	[ "$PW_SCENARIO" != game ] || priority_schedule
 	while :; do
 		pw_uptime
 		t0=$PW_UP

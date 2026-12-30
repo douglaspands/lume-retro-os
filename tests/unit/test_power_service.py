@@ -136,7 +136,6 @@ class Service:
         self.mounts = tmp / "mounts"
         self.set_card_mode("rw")
         self.env = {
-            "PW_AUTOGROUP": str(tmp / "autogroup"),  # never the one of this PC
             **os.environ,
             "PP_SYS": str(self.sys),
             "PW_RUN": str(self.run),
@@ -147,6 +146,7 @@ class Service:
             "PW_RA_PORT": str(ra_port),
             # lume-run's status: no file, no game of lume-run (the RetroArch message goes)
             "PW_RUN_STATUS": str(tmp / "lume-run-status"),
+            "PW_FIRST_FRAME": str(tmp / "first-frame"),
             "PW_POWEROFF": str(fake_poweroff),
             # the image ships the power off switched off (P-127); the tests cover it on
             "PW_BAT_SHUTDOWN": "1",
@@ -814,6 +814,122 @@ def test_a_resume_that_arrives_is_not_reported_as_lost(tmp_path, services):
     assert LOST not in s.events()
 
 
+# ---- a service that starts again in the same boot (emulator-code-tuning 7.15) ----
+
+AGAIN = "power OK service started again: scenario "
+
+
+def crash(s):
+    """The service killed with no time for anything, as supervise-daemon finds it."""
+    s.proc.kill()
+    s.proc.wait(5)
+    s.proc = None
+    s.reap_groups()
+    (s.run / "power/state").unlink()      # start() waits for the new one
+
+
+def test_a_real_boot_recovers_nothing(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES).start()
+    assert "scenario boot" in s.state() and "current boot" in s.state()
+    assert s.events() == ["power OK profile: boot -> boot"]
+    assert not (s.run / "power.scenario").exists()   # nothing written in the boot either
+    # a crash before the launcher's first frame: still the boot
+    crash(s)
+    (tmp_path / "lume-run-status").write_text("ui\n")
+    s.start()
+    assert "scenario boot" in s.state()
+    assert not any(e.startswith(AGAIN) for e in s.events())
+
+
+@pytest.mark.parametrize("scenario", ["menu", "idle"])
+def test_a_crash_in_the_launcher_does_not_leave_the_top_clock(tmp_path, services, scenario):
+    s = services(tmp_path, conf=PROFILES).start()
+    (tmp_path / "lume-run-status").write_text("ui\n")
+    s.send(scenario)
+    s.wait_event(f"-> {scenario}")
+    clock = s.sysfs(f"{CF}/scaling_max_freq")
+    crash(s)
+    s.start()
+    assert f"scenario {scenario}" in s.state() and f"current {scenario}" in s.state()
+    assert s.sysfs(f"{CF}/scaling_max_freq") == clock != "1512000"
+    assert AGAIN + scenario in s.events()
+
+
+def test_a_crash_in_a_game_brings_its_own_profile_and_its_match_back(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES)
+    cg, proc, log = prio_setup(s)
+    make_game_cgroup(cg, proc, "game-1", {20: [20]})
+    s.start()
+    s.send("game gba gpsp 0123456789abcdef")
+    s.wait_event("profile: game -> gba")
+    (tmp_path / "lume-run-status").write_text("game:retroarch\n")
+    s.send("match on")
+    s.wait_event("match: on")
+    s.wait(lambda: "match on" in s.state(), "match in the state")
+    before = {k: s.sysfs(f"{CF}/{k}") for k in ("scaling_governor", "scaling_min_freq", "scaling_max_freq")}
+    crash(s)
+    log.write_text("")
+    s.start()
+    assert "scenario game" in s.state() and "match on" in s.state()
+    assert {k: s.sysfs(f"{CF}/{k}") for k in before} == before
+    assert AGAIN + "game" in s.events()
+    s.wait(lambda: prio_log(log), "the priority of the game")
+    # the end of the game is seen as before the crash
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+
+
+def test_a_game_that_ended_without_a_service_is_the_menu(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES).start()
+    s.send("game gba gpsp")
+    s.wait_event("profile: game -> gba")
+    crash(s)
+    (tmp_path / "lume-run-status").write_text("ui\n")
+    s.start()
+    assert "scenario menu" in s.state() and "current menu" in s.state()
+
+
+def test_a_game_that_began_without_a_service_gets_the_game_profile(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES).start()
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    crash(s)
+    (tmp_path / "lume-run-status").write_text("game:retroarch\n")
+    s.start()
+    assert "scenario game" in s.state() and "current game" in s.state()
+    assert int(s.sysfs(f"{CF}/scaling_min_freq")) >= 600000   # the floor of a game
+
+
+@pytest.mark.parametrize("text", ["", "bogus\n", "suspend 0 - - - - -\n"])
+def test_a_broken_record_after_the_first_frame_is_the_menu(tmp_path, services, text):
+    s = services(tmp_path, conf=PROFILES)
+    (s.run / "power.scenario").write_text(text)
+    (tmp_path / "first-frame").write_text("16.8\n")
+    s.start()
+    assert "scenario menu" in s.state()
+
+
+@pytest.mark.parametrize("back", ["resume", "lost"])
+def test_a_crash_while_suspended_waits_for_the_resume(tmp_path, services, back):
+    s = services(tmp_path, conf=PROFILES)
+    s.env["PW_WAKE_TICK"] = "1"
+    s.start()
+    s.send("game gba gpsp")
+    s.wait_event("profile: game -> gba")
+    (tmp_path / "lume-run-status").write_text("game:retroarch\n")
+    sleep_phase(s, "suspending")
+    s.send("suspend")
+    s.wait_event("profile: game -> suspend")
+    crash(s)
+    s.start()
+    assert "scenario suspend" in s.state()
+    if back == "resume":
+        s.send("resume")
+    sleep_phase(s, "awake")
+    s.wait_event("profile: suspend -> gba")
+    assert "scenario game" in s.state()
+
+
 def test_critical_battery_during_the_suspend_powers_off(tmp_path, services):
     s = services(tmp_path, conf=PROFILES, tick=1).start()
     s.send("menu")
@@ -1096,19 +1212,17 @@ def test_idle_service_does_not_spin(tmp_path, services):
 
 
 def prio_setup(s: Service, step=100):
-    """Fake cgroup root and /proc, and a lume-powerctl that logs its `priority` calls to a file and
-    answers what `prio.answer` says (a line on stderr, exit 1)."""
+    """Fake cgroup root, /proc and renice/ionice that log "<tool> <args>" to a file."""
     cg = s.tmp / "cg"
     proc = s.tmp / "proc"
     cg.mkdir()
     proc.mkdir()
     log = s.tmp / "prio.log"
-    f = s.tmp / "fake-prio-ctl"
-    answer = s.tmp / "prio.answer"
-    f.write_text(f"#!/bin/sh\n[ \"$1\" = priority ] || exit 0\necho \"$@\" >> '{log}'\n"
-                 f"[ ! -e '{answer}' ] || {{ cat '{answer}' >&2; exit 1; }}\n")
-    f.chmod(0o755)
-    s.env["PW_CTL_BIN"] = str(f)
+    for tool in ("renice", "ionice"):
+        f = s.tmp / f"fake-{tool}"
+        f.write_text(f"#!/bin/sh\necho {tool} \"$@\" >> '{log}'\n")
+        f.chmod(0o755)
+        s.env[f"PW_{tool.upper()}"] = str(f)
     s.env.update(PW_CGROOT=str(cg), PW_PROC=str(proc), PW_PRIO_STEP=str(step))
     return cg, proc, log
 
@@ -1127,51 +1241,22 @@ def make_game_cgroup(cg: Path, proc: Path, name: str, pids: dict[int, list[int]]
     os.utime(d, (time.time() - age, time.time() - age))
 
 
-def test_game_priority_asks_for_the_newest_game_twice_in_one_process_each(tmp_path, services):
+def test_game_priority_reaches_every_pid_and_thread_twice_and_never_realtime(tmp_path, services):
     s = services(tmp_path, conf=PROFILES)
     cg, proc, log = prio_setup(s)
     make_game_cgroup(cg, proc, "game-1", {10: [10]}, age=50)  # old: must be left alone
     make_game_cgroup(cg, proc, "game-2", {20: [20, 21, 22], 30: [30]})
     s.start()
     s.send("game nes fceumm")
-    s.wait(lambda: len(prio_log(log)) >= 2, "two applications", timeout=8)
+    s.wait(lambda: len(prio_log(log)) >= 10, "two applications", timeout=8)
     time.sleep(1.5)
-    assert prio_log(log) == [f"priority {cg}/game-2 -5 2 {proc}"] * 2
-    assert not any("FAIL" in e for e in s.events())
-
-
-def test_game_priority_that_fails_is_said_once_per_game(tmp_path, services):
-    s = services(tmp_path, conf=PROFILES)
-    cg, proc, log = prio_setup(s)
-    make_game_cgroup(cg, proc, "game-1", {20: [20]})
-    (s.tmp / "prio.answer").write_text("3 of 25 threads: Operation not permitted\n")
-    s.start()
-    for game in (1, 2):
-        s.send("game nes fceumm")
-        s.wait(lambda: len(prio_log(log)) >= 2 * game, "two applications", timeout=8)
-        time.sleep(0.3)
-        said = [e for e in s.events() if "FAIL" in e]
-        assert len(said) == game and said[-1].endswith("priority of the game: 3 of 25 threads: Operation not permitted")
-        s.send("end")
-
-
-def test_the_autogroup_goes_off_where_the_kernel_has_it(tmp_path, services):
-    # with it on, the nice of a game counts only inside the game's own session
-    s = services(tmp_path, conf=PROFILES)
-    switch = tmp_path / "switch"
-    switch.write_text("1\n")
-    s.env["PW_AUTOGROUP"] = str(switch)
-    s.start()
-    s.wait(lambda: switch.read_text() == "0\n", "the autogroup off")
-
-
-def test_a_kernel_without_autogroup_gets_no_file_and_no_failure(tmp_path, services):
-    s = services(tmp_path, conf=PROFILES)
-    s.start()
-    s.send("menu")
-    s.wait_event("profile: menu -> menu")
-    assert not Path(s.env["PW_AUTOGROUP"]).exists()
-    assert not any("FAIL" in e for e in s.events())
+    lines = prio_log(log)
+    assert len(lines) == 16  # (4 tids) x (renice + ionice) x 2 rounds
+    for tid in (20, 21, 22, 30):
+        assert lines.count(f"renice -5 -p {tid}") == 2
+        assert lines.count(f"ionice -c 2 -n 2 -p {tid}") == 2
+    assert not any(" -p 10" in line for line in lines)
+    assert not any("-c 1" in line or "-c 3" in line for line in lines)
 
 
 def test_game_priority_service_still_reads_messages_while_waiting(tmp_path, services):
@@ -1192,7 +1277,7 @@ def test_game_priority_empty_or_missing_cgroup_does_not_fail(tmp_path, services)
     s.start()
     s.send("game nes fceumm")
     time.sleep(2.6)
-    assert set(prio_log(log)) <= {f"priority {cg}/game-1 -5 2 {proc}"}  # with nobody in it: nothing to do
+    assert prio_log(log) == []
     assert s.proc.poll() is None
     assert not any("FAIL" in e for e in s.events())
     shutil.rmtree(cg)
@@ -1609,7 +1694,6 @@ def sched_setup(s: Service):
         "#!/bin/sh\n"
         f"echo ctl \"$@\" >> '{log}'\n"
         f"K='{k}'\n"
-        "[ \"$1\" != priority ] || exit 0\n"
         "[ \"$1\" = uclamp ] || exit 2\n"
         "[ ! -e \"$K/nouclamp\" ] || exit 5\n"
         "lo=0 hi=1024\n"
@@ -1639,7 +1723,7 @@ def test_scheduling_keys_are_applied_in_the_game_and_undone_at_the_end(tmp_path,
     s.start()
     s.send("game snes snes9x")
     s.wait_event("profile: game -> sched")
-    s.wait(lambda: sum(" priority " in x for x in lines_of(log)) >= 2, "two priority rounds", timeout=8)
+    s.wait(lambda: len(lines_of(s.tmp / "prio.log")) >= 12, "two priority rounds", timeout=8)
     time.sleep(0.3)
     ev = sched_events(s)
     assert ev == [
@@ -1666,11 +1750,11 @@ def test_scheduling_keys_are_applied_in_the_game_and_undone_at_the_end(tmp_path,
     assert [kval(k, f"u{t}", "") for t in (20, 21, 30)] == ["0 1024"] * 3
     assert not (s.run / "powersched.saved").exists()
     # the next game without the keys: nothing more
-    n = len([x for x in lines_of(log) if " priority " not in x])
+    n = len(lines_of(log))
     s.send("game nes fceumm")
     s.wait_event("profile: game -> game")
     time.sleep(1.3)
-    assert len([x for x in lines_of(log) if " priority " not in x]) == n and len(sched_events(s)) == 5
+    assert len(lines_of(log)) == n and len(sched_events(s)) == 5
 
 
 def run_game_writes(tmp: Path, services, profile: str):
@@ -1689,7 +1773,7 @@ def run_game_writes(tmp: Path, services, profile: str):
 def test_a_profile_without_the_keys_is_unchanged_and_the_keys_never_touch_a_clock(
         tmp_path, services):
     plain, plain_log, plain_writes = run_game_writes(tmp_path / "plain", services, "plain")
-    assert sched_events(plain) == [] and not [x for x in lines_of(plain_log) if " priority " not in x]
+    assert sched_events(plain) == [] and lines_of(plain_log) == []
     assert not (plain.run / "powersched.saved").exists()
     sched, _, sched_writes = run_game_writes(tmp_path / "sched", services, "sched")
     assert sched_events(sched)
@@ -1708,7 +1792,7 @@ def test_scheduling_failures_log_one_line_and_never_block_the_game(tmp_path, ser
     s.start()
     s.send("game snes snes9x")
     s.wait_event("profile: game -> sched")
-    s.wait(lambda: sum(" priority " in x for x in lines_of(log)) >= 2, "two priority rounds", timeout=8)
+    s.wait(lambda: len(lines_of(s.tmp / "prio.log")) >= 12, "two priority rounds", timeout=8)
     time.sleep(0.3)
     ev = sched_events(s)
     assert "power FAIL sched: irq nosuch not found" in ev

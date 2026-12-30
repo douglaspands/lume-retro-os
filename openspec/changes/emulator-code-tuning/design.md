@@ -71,6 +71,10 @@ Ajustes já recusados, que não se repetem: opções do PPSSPP (sem buffer effec
 - *Rádio desligado:* escrito no arquivo de estado do NetworkManager antes de ele subir (conferido com o NetworkManager do Alpine 3.25 num container).
 - *Por que não parar ao tirar:* evita a corrida entre parar e iniciar num mau contato. Quem usou o adaptador recupera a memória no próximo boot.
 
+**D14. O autogroup do R36S fica ligado, como o kernel traz** (coordenadora, 2026-12-30). A ideia era desligá-lo, porque com ele o `nice` só vale dentro da própria sessão, e o jogo tem uma só dele. O critério para ficar era ganho com carga atrás do jogo. Medido no R36S com um jogo de N64 (tarefa 7.10 b), ligado contra desligado: com o índice em laço, 98,0 e 98,1% contra 98,1 e 98,1%; com quatro laços disputando os núcleos, 78,2 e 81,0% contra 80,3 e 80,8%. Tudo dentro da variação entre rodadas iguais, e o som e as imagens atrasadas também. Saiu. A pausa do índice durante o jogo e o `nice` 19 com disco ocioso dos serviços ficam: foram pedido do usuário.
+
+**D15. O `lume-power` que reinicia volta ao cenário em que estava** (coordenadora, 2026-12-30). O launcher e o `lume-run` só avisam mudanças. Reiniciado com o menu aberto, o serviço ficava no perfil `boot`, no clock mais alto. Agora ele grava o último cenário na RAM (`/run/lume/power.scenario`: menu, ocioso ou jogo, com sistema, core, chave, partida e escolhas do cartão 2) e, ao iniciar, confere com o que está aberto: jogo que acabou sem o serviço vira menu, jogo que começou sem ele recebe o perfil geral de jogo, e o console suspenso espera o `resume`. No boot de verdade o arquivo não existe: o custo são testes de arquivo, sem processo novo, e nada é gravado. Alternativa recusada: pedir o cenário ao launcher e ao `lume-run`, que exigiria um canal novo em dois programas.
+
 ## Risks / Trade-offs
 
 - [O perfil não aponta nada barato de mudar] → a trilha termina com o relatório, sem patch.
