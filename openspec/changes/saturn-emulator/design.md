@@ -440,3 +440,66 @@ ligam uma vez e não desligam, os outros jogos e discos nunca ligam, e no consol
 - **Era a última tentativa, com a regra fixada antes.** O core da imagem fica como está.
 - **O ganho da luta é incerto:** nas duas formas, com o core final, a fatia ganhou quatro de seis pares.
 - **O limite do método:** na luta, o mesmo core varia uns 2 pontos entre rodadas. Dois pares não decidem diferenças de 1 ponto.
+
+## Plano: esperar menos pela thread do som (GA36, 2026-12-30, só no papel)
+
+Só vale para jogos que pedem as interrupções do som (`mcieb`): dos cinco, luta e corrida. Os outros já trocam recados a cada 8 linhas.
+
+**Hoje:** a thread do som é acordada a cada 2 linhas, e a interrupção chega ao jogo sempre 2 linhas depois de acontecer. Por isso a emulação
+espera, a cada linha, o recado de 2 linhas antes.
+
+**Ganho máximo, pelos dois rastros da luta com o core da imagem** (uma linha dura uns 77 µs a 82% de velocidade):
+
+| | Tempo que some, no máximo | Pontos de velocidade, no máximo |
+|---|---|---|
+| Interrupção 2 linhas mais tarde (4 no total) | 3,5 e 4,7% | 3,0 e 4,1 |
+| Interrupção 6 linhas mais tarde (8 no total) | 4,9 e 6,0% | 4,2 e 5,2 |
+| Nenhuma espera | 10,7 e 10,6% | 9,8 |
+
+- A conta supõe que todo sono da thread principal é espera pelo som. Há outros (vídeo, disco), então o valor real é menor.
+- **Acordar metade das vezes** soma no máximo 1,6 ponto: o patch `0022`, que tirou o dobro de acordadas, deu uns 3 na luta.
+- **O que esperar de verdade: 1 a 3 pontos**, uma estimativa. A fatia curta tirou 2,8% do tempo de espera e o ganho não se confirmou.
+- Corrida: sem rastro, ganho desconhecido.
+
+**Dois caminhos, nesta ordem:**
+
+1. **Esperar acordado por mais tempo, sem mudar resultado nenhum.** A thread principal já olha 200 vezes antes de dormir. Metade dos sonos dura menos
+   de 38 a 50 µs, e ela passa 4,4% do tempo pronta, sem núcleo, depois de acordar. Olhar por até uns 50 µs evitaria parte disso.
+   Teto: esses 4,4%, uns 3,8 pontos. Risco: calor, porque é CPU gasta à toa, e a luta já roda a 66 a 70 °C.
+2. **Interrupção em 4 linhas, acordando a cada 4.** Só se o primeiro não bastar. 8 linhas só se 4 não bastarem, e com nova decisão.
+
+**O que o caminho 2 muda na máquina emulada:** a interrupção chega 0,25 ms depois de acontecer, em vez de 0,13 ms. O atraso é fixo e não acumula. Número e
+ordem não mudam no processador de som, mas o jogo reage mais tarde e a sequência seguinte deixa de ser igual à de hoje.
+
+**Prova no PC:**
+
+- **Caminho 1:** a de sempre, cinco jogos e doze discos iguais em imagem, som e RAM.
+- **Caminho 2:** a igualdade não serve. Em vez dela:
+  - cada interrupção com o número, a linha em que aconteceu e a em que chegou: nenhuma perdida, trocada ou com atraso diferente de 4;
+  - com e sem threads, iguais entre si;
+  - luta e corrida por 5 minutos: mesma duração da música, sem desvio que cresça, e sem travar;
+  - save states feitos hoje abrem e seguem; estados novos abrem no core de hoje;
+  - filme, tiro e 2D iguais aos de hoje, porque não pedem as interrupções.
+- **Falta um disco de teste.** Os doze nunca pedem essas interrupções: contei zero em todos. Eles não provam nada aqui. Fazer um que use o
+  temporizador do som para interromper o processador principal e escreva na tela quando cada uma chegou (`tests/yabause/make_disc.py`).
+- **Antes de tudo,** contar em quais discos do acervo de teste o jogo pede as interrupções, para escolher mais dois ou três para a prova.
+
+**Método com menos ruído:**
+
+- **O de hoje não serve para 1 ponto.** As seis rodadas do core da imagem na luta, nesta noite, foram de 78,5 a 82,1%: desvio de 1,5 ponto.
+  Para separar 1 ponto seriam umas 18 rodadas de cada core.
+- **Tempo de CPU por quadro não mede isto:** a espera é tempo fora do núcleo, e o caminho 1 até aumenta a CPU. Fica como medida de apoio.
+- **Proposta: o tempo para emular um trecho fixo.** Do save state, sem botões, o jogo emulado é sempre o mesmo. O core marca a hora no campo 120 e
+  no campo 1320 depois do state; os mesmos 1200 campos em todas as rodadas. A janela de 20 s de hoje começa e acaba em pontos diferentes da
+  luta, e o registro de 5 em 5 s às vezes pega o carregamento.
+- **Provar o método antes de usar:** quatro rodadas do mesmo core. Só serve se o desvio ficar em 0,5 ponto ou menos. Uns 7 minutos no GA36.
+
+**Ordem e custo (tempo de máquina):**
+
+1. PC: marca de tempo por campos nos dois cores e contagem dos discos que pedem as interrupções. Uns 20 min.
+2. GA36: prova do método, 7 min. Se o desvio passar de 0,5, parar aqui.
+3. PC: caminho 1, treino e comparação, 30 min. GA36: luta e corrida, dois pares cada, 15 min, com a temperatura anotada.
+4. Só com nova decisão: disco de teste e caminho 2.
+
+**Regra proposta:** entra com média de 1 ponto ou mais na luta, corrida, filme, tiro e 2D não mais de 0,5 abaixo, e temperatura média da luta não mais
+de 1 °C acima. Contam todas as rodadas.
