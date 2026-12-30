@@ -299,6 +299,16 @@ enquanto a pasta existir, mesmo com defeito, o slot 2 real não é olhado, e nen
 - **O que ele não prova:** a detecção elétrica, o contato, a troca física, a velocidade e o gasto da consulta do slot no
   GA36, o boot com um cartão no slot 2, e o GA36 inteiro. Isso continua na 6.2.
 
+### D23. Os dois slots do R36S em 3,3 V
+Os dois slots do R36S têm a mesma alimentação (`vcc_sd`) e o mesmo nível de sinal (`vccio_sd`, LDO5). O modo rápido UHS-I de um cartão pede 1,8 V, e o
+outro cartão, em 3,3 V, passa a falhar na gravação. O kernel só protege pela metade: quem pede primeiro ganha. Se o cartão 1 já pediu 3,3 V, o cartão 2 fica no
+modo comum; se o cartão 2 já está em 1,8 V, um reinício do cartão 1 tenta 3,3 V, é recusado e cai para 1,8 V (`mmc_set_initial_signal_voltage`).
+- **Decisão:** nenhum `sd-uhs-*` nos dois nós, e o regulador fixo em 3,3 V. O teto passa a ser 25 MB/s por slot (50 MHz, 4 bits).
+- **Custo medido:** nenhum em relação ao que foi medido: os 11 a 13 MiB/s de gravação e 16 MiB/s de leitura do cartão 2 já eram nesse modo.
+- **Só o cartão 1 com UHS-I** não serve: basta um dos dois mudar o nível.
+- **GA36:** não tem o problema; os slots ficam em 3,3 V fixos, sem regulador de sinal nem UHS-I no device tree.
+- **Árvores convertidas de outras placas:** incluem a nossa e perdem o UHS-I também, mas mantêm a faixa do regulador da placa de origem. Onde ela for só 1,8 V, falta avaliar.
+
 ## Onde cada emulador guarda saves e states (tarefa 1.2)
 
 Níveis de prova: **[T]** testado no PC com os binários das duas imagens (qemu-user, armv7 e aarch64); **[C]** lido no

@@ -316,6 +316,18 @@ def test_battery_matches_appendix_a():
     assert "monitored-battery = <&battery>" in _node("rk817_charger: charger")
 
 
+def test_the_card_slots_share_their_signal_voltage_and_stay_at_3v3():
+    # one regulator for both slots: UHS-I in one takes the other, still at 3.3 V signalling, to
+    # 1.8 V, and the writes to the system card fail (second-card, 2026-12-29)
+    slots = [_node("&sdmmc"), _node("&sdio")]
+    for slot in slots:
+        assert "vqmmc-supply = <&vccio_sd>;" in slot and "vmmc-supply = <&vcc_sd>;" in slot
+        assert "cap-sd-highspeed;" in slot
+    assert not re.search(r"sd-uhs-|mmc-hs200|mmc-hs400|mmc-ddr-1_[28]v", CODE)
+    rail = _node("vccio_sd: LDO_REG5")
+    assert re.findall(r"regulator-(?:min|max|suspend)-microvolt = <(\d+)>", rail) == ["3300000"] * 3
+
+
 def test_cpu_supply_and_serial():
     for cpu in range(4):
         assert "cpu-supply = <&vdd_arm>" in _node(f"&cpu{cpu}")
