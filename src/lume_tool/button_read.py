@@ -100,7 +100,7 @@ class Presses:
         self.down: dict[int, float] = {}
         self.up: dict[int, float] = {}
         self.count: dict[str, int] = {}
-        self.shortest: dict[str, float] = {}
+        self.taps: list[tuple[str, float, float]] = []     # button, when (seconds), how long (ms)
         self.doubled: dict[str, int] = {}
 
     def feed(self, data: bytes) -> list[str]:
@@ -120,13 +120,16 @@ class Presses:
                 new.append(name)
             elif code in self.down:
                 self.up[code] = at
-                self.shortest[name] = min(self.shortest.get(name, 9e9), (at - self.down.pop(code)) * 1e3)
+                start = self.down.pop(code)
+                self.taps.append((name, start, (at - start) * 1e3))
         return new
 
     def missing(self) -> list[str]:
         return [n for n in BUTTONS.values() if n not in self.count]
 
     def report(self) -> str:
-        rows = [f"{n}: {c} presses, shortest {self.shortest.get(n, 0):.0f} ms" + (f", DOUBLED {self.doubled[n]}" if n in self.doubled else "")
-                for n, c in self.count.items()]
+        rows = []
+        for n, c in self.count.items():
+            ms = sorted(t[2] for t in self.taps if t[0] == n) or [0]
+            rows.append(f"{n}: {c} presses, shortest {ms[0]:.0f} ms, half {ms[len(ms) // 2]:.0f} ms" + (f", DOUBLED {self.doubled[n]}" if n in self.doubled else ""))
         return "\n".join([*rows, "never seen: " + (", ".join(self.missing()) or "none, all the buttons arrived")])

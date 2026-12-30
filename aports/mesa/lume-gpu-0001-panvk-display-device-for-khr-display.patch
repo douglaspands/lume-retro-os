@@ -5,6 +5,11 @@ full-screen app on KMS (PPSSPP's SDL KMSDRM window) could not start. Like v3dv
 (try_display_device), take the first platform device with KMS and a connected connector.
 Rebased on 26.3.1 (distro-upgrade 3.1): only the context changed (instance->drirc.options).
 
+Written by an AI (biblioklept) for Lume only. The Panfrost developers ask for no AI-written patches
+(docs/drivers/panfrost.rst): never send it upstream.
+
+Generated-by: LLM
+
 --- a/src/panfrost/vulkan/panvk_physical_device.h
 +++ b/src/panfrost/vulkan/panvk_physical_device.h
 @@ -58,6 +58,10 @@ struct panvk_physical_device {

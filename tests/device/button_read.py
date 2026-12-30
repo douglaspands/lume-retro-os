@@ -6,15 +6,19 @@
 
 It only reads: nothing is written on the card, installed, opened or restarted. The trace is in RAM and is removed at the
 end. --press reads the gamepad that lume-input publishes, the one the games see; the Fn is not on it (lume-input keeps
-it), so the Fn is proved by the Lume menu and by Fn+Start. It ends when every button was seen, or after the seconds given.
+it), so the Fn is proved by the Lume menu and by Fn+Start. It ends after the seconds given, or with
+Ctrl+C (or a SIGTERM). --save keeps when each button was pressed and for how long.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import selectors
+import signal
 import subprocess
 import time
+from pathlib import Path
 
 from lume_tool import button_read
 from lume_tool.dev import run_capture, ssh_argv
@@ -24,7 +28,8 @@ from lume_tool.push import cable_host
 FIND = r"""awk '/^I:/ { v = /Bus=0006/ } /^N:/ { n = /Gamepad/ } /^H:/ && v && n { for (i = 1; i <= NF; i++) if ($i ~ /event/) { sub(/.*=/, "", $i); print $i; exit } }' /proc/bus/input/devices"""
 
 
-def presses(host: str, seconds: int) -> int:
+def presses(host: str, seconds: int, save: Path | None = None) -> int:
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     event = run_capture(host, FIND).strip()
     if not event.startswith("event"):
         raise SystemExit("the gamepad of lume-input is not there")
@@ -49,6 +54,8 @@ def presses(host: str, seconds: int) -> int:
         p.terminate()
         p.wait()
     print("\n" + seen.report())
+    if save:
+        save.write_text(json.dumps(seen.taps))
     return 1 if seen.missing() or seen.doubled else 0
 
 
@@ -57,10 +64,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--console", choices=("ga36", "r36s"), required=True)
     ap.add_argument("--seconds", type=int, default=10)
     ap.add_argument("--press", type=int, metavar="SECONDS")
+    ap.add_argument("--save", type=Path)
     args = ap.parse_args(argv)
     host = cable_host(args.console)
     if args.press:
-        return presses(host, args.press)
+        return presses(host, args.press, args.save)
     r = subprocess.run(ssh_argv(host, button_read.script(args.seconds)), stdin=subprocess.DEVNULL, capture_output=True,
                        timeout=args.seconds + 60)
     try:
