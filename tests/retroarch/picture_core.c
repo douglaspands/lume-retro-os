@@ -3,6 +3,8 @@
  *
  *   RA_TEST_CASE=list  600 frames; every picture waits for the one before, so nothing is dropped
  *   RA_TEST_CASE=drop  the video thread is kept busy on purpose and pictures are dropped
+ *   RA_TEST_CASE=player  the keys of run.py: save and load a state, rewind, fast forward, pause and
+ *                      the step by one frame; the core only sends its list
  *   RA_TEST_16BIT=1    RGB565 instead of XRGB8888
  *   RA_TEST_FILTERS    folder of the filters
  */
@@ -13,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <libretro.h>
 
@@ -26,7 +29,7 @@ static retro_input_poll_t poll_input;
 static retro_audio_sample_batch_t audio;
 
 static unsigned (*swaps)(void);
-static bool (*wait_for)(unsigned), (*is_held)(void), (*filter)(const char*);
+static bool (*wait_for)(unsigned), (*idle)(void), (*is_held)(void), (*filter)(const char*);
 static void (*hold)(bool), (*next)(const char*, unsigned, unsigned), (*smooth)(bool), (*rotate)(unsigned),
        (*kept)(void), (*end)(void), (*message)(const char*);
 
@@ -34,6 +37,10 @@ static uint32_t rgb32[MAX_W * MAX_H];
 static uint16_t rgb16[MAX_W * MAX_H];
 static bool deep = true;
 static unsigned sent, width = 320, height = 240, reinit;
+
+/* what a state of the player case keeps */
+static struct { uint32_t dice; unsigned n, id, width, height; } now = { 0x7654321, 0, 0, 320, 240 };
+static unsigned loads, back, fast, calls, stops;
 
 static void *find(const char *name)
 {
@@ -219,6 +226,44 @@ static void drop_round(unsigned n)
    sent++;
 }
 
+static void player_frame(void)
+{
+   static unsigned last;
+   static struct timespec before;
+   struct timespec t;
+   bool fresh, forward = false;
+
+   check(idle(), "a picture was dropped with the keys");
+   /* a tenth of a second since the last call: RetroArch was paused between the two */
+   clock_gettime(CLOCK_MONOTONIC, &t);
+   if (calls && (t.tv_sec - before.tv_sec) * 1000 + (t.tv_nsec - before.tv_nsec) / 1000000 > 100)
+      stops++;
+   before = t;
+   calls++;
+   if (now.n < last)
+      back++;
+   last = now.n;
+   if (env(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &forward) && forward)
+      fast++;
+
+   now.dice = now.dice * 1103515245u + 12345u;
+   fresh    = now.n == 0 || ((now.dice >> 16) % 5) < 2;
+   if (now.n % 90 == 50)
+   {
+      now.width = now.width == 320 ? 256 : 320;
+      fresh     = true;
+   }
+   /* the state is saved here: the first frames after it is loaded bring no picture */
+   if (now.n >= 97 && now.n < 110)
+      fresh = false;
+   if (fresh)
+      now.id++;
+   width  = now.width;
+   height = now.height;
+   send(fresh ? now.id : 0, fresh ? "new" : "repeat");
+   now.n++;
+}
+
 void retro_run(void)
 {
    static unsigned n;
@@ -228,6 +273,17 @@ void retro_run(void)
 
    poll_input();
    audio(silence, 800);
+   if (test && !strcmp(test, "player"))
+   {
+      if (now.n >= FRAMES)
+      {
+         check(idle(), "the last picture was not shown");
+         fprintf(stderr, "TEST: done, player: loads=%u back=%u fast=%u calls=%u stops=%u\n", loads, back, fast, calls, stops);
+         end();
+      }
+      player_frame();
+      return;
+   }
    if (n == (drop ? 25 : FRAMES))
    {
       check(wait_for(sent), "the last picture was not shown");
@@ -251,6 +307,7 @@ bool retro_load_game(const struct retro_game_info *game)
    swaps   = find("test_swaps");
    wait_for = find("test_wait");
    is_held = find("test_is_held");
+   idle    = find("test_idle");
    filter  = find("test_filter");
    hold    = find("test_hold");
    next    = find("test_next");
@@ -290,9 +347,14 @@ void retro_reset(void)                                             { }
 void retro_unload_game(void)                                       { }
 unsigned retro_api_version(void)                                   { return RETRO_API_VERSION; }
 unsigned retro_get_region(void)                                    { return RETRO_REGION_NTSC; }
-size_t retro_serialize_size(void)                                  { return 0; }
-bool retro_serialize(void *data, size_t size)                      { return false; }
-bool retro_unserialize(const void *data, size_t size)              { return false; }
+size_t retro_serialize_size(void)                                  { return sizeof(now); }
+bool retro_serialize(void *data, size_t size)                      { memcpy(data, &now, sizeof(now)); return true; }
+bool retro_unserialize(const void *data, size_t size)
+{
+   memcpy(&now, data, sizeof(now));
+   loads++;
+   return true;
+}
 void *retro_get_memory_data(unsigned id)                           { return NULL; }
 size_t retro_get_memory_size(unsigned id)                          { return 0; }
 void retro_cheat_reset(void)                                       { }

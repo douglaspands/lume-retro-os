@@ -11,6 +11,10 @@ src=$1 versions=$2 out=$3
 mkdir -p "$out"
 cp "$here/no_screen_ctx.c" "$src/gfx/drivers_context/drm_ctx.c"
 cd "$src"
+# the scripted keys go by the readings of the pad: the frames stop in a pause, and so would the keys
+sed -i 's/uint64_t curr_frame            = video_st->frame_count;/static uint64_t readings; uint64_t curr_frame = video_st ? readings++ : 0;/' \
+	input/drivers/test_input.c
+grep -q 'readings++' input/drivers/test_input.c
 [ -f config.mk ] || LDFLAGS=-rdynamic ./configure --disable-builtinzlib --disable-discord \
 	--disable-vg --disable-videocore --disable-x11 --disable-wayland --disable-qt --disable-sdl \
 	--disable-sdl2 --disable-pulse --disable-jack --disable-oss --disable-alsa --disable-ffmpeg \

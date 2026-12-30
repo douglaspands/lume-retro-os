@@ -6,14 +6,16 @@
 0038 must show the same pictures as before, one by one, with fewer uploads. 0039 must do that too when
 nothing is dropped, and show the dropped picture when one is. Two versions broken on purpose must be caught.
 """
+import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 VERSIONS = ("before", "0038", "0039", "broken-command", "broken-size")
-CASES = {"list": {}, "list-16bit": {"RA_TEST_16BIT": "1"}, "drop": {}}
+CASES = {"list": {}, "list-16bit": {"RA_TEST_16BIT": "1"}, "drop": {}, "player": {}}
 VERTEX = """\
 #if defined(VERTEX)
 attribute vec4 VertexCoord; attribute vec4 TexCoord; uniform mat4 MVPMatrix; varying vec2 uv;
@@ -50,12 +52,28 @@ menu_driver = "null"
 menu_enable_widgets = "false"
 audio_driver = "null"
 audio_enable = "false"
-input_driver = "null"
+input_driver = "test"
 input_joypad_driver = "null"
 notification_show_config_override_load = "false"
 notification_show_autoconfig = "false"
 config_save_on_exit = "false"
+threaded_data_runloop_enable = "false"
+rewind_enable = "true"
+rewind_granularity = "1"
+fastforward_ratio = "0.000000"
+fastforward_frameskip = "false"
+pause_nonactive = "false"
+input_save_state = "f2"
+input_load_state = "f4"
+input_rewind = "r"
+input_hold_fast_forward = "l"
+input_pause_toggle = "p"
+input_frame_advance = "k"
 """
+# the player's keys, by the number of the reading of the pad: (first, last, key of libretro.h)
+SAVE, LOAD, REWIND, FAST, PAUSE, STEP = 283, 285, ord("r"), ord("l"), ord("p"), ord("k")
+KEYS = [(100, 108, SAVE), (180, 188, LOAD), (260, 268, LOAD), (330, 380, REWIND), (430, 500, FAST), (540, 548, PAUSE),
+        (570, 578, STEP), (600, 608, STEP), (630, 638, STEP), (660, 668, PAUSE), (700, 708, LOAD), (760, 800, REWIND)]
 
 
 def run(folder):
@@ -64,14 +82,17 @@ def run(folder):
     for name, (fragment, extra) in FILTERS.items():
         (filters / f"{name}.glsl").write_text(VERTEX + fragment)
         (filters / f"{name}.glslp").write_text(f'shaders = 1\nshader0 = "{name}.glsl"\n{extra}')
+    steps = sorted((f, a, key) for first, last, key in KEYS for f, a in ((first, 1), (last, 2)))
+    (folder / "keys.ratst").write_text(json.dumps([{"frame": f, "action": a, "param_num": k} for f, a, k in steps]))
     (folder / "test.cfg").write_text(CONFIG)
+    (folder / "player.cfg").write_text(CONFIG + f'test_input_file_general = "{folder}/keys.ratst"\n')
     for version in VERSIONS:
         for case, more in CASES.items():
             env = dict(os.environ, HOME=str(folder / "home"), EGL_PLATFORM="surfaceless", LIBGL_ALWAYS_SOFTWARE="1",
                        GALLIUM_DRIVER="llvmpipe", RA_TEST_LOG=str(folder / f"{version}-{case}.log"),
                        RA_TEST_CASE=case.split("-")[0], RA_TEST_FILTERS=str(filters), **more)
-            r = subprocess.run([folder / f"retroarch-{version}", "-v", "-c", folder / "test.cfg", "-L",
-                                folder / "picture_core.so"], env=env, capture_output=True, text=True, timeout=300)
+            r = subprocess.run([folder / f"retroarch-{version}", "-v", "-c", folder / ("player.cfg" if case == "player" else "test.cfg"), "-L",
+                                folder / "picture_core.so"], env=env, capture_output=True, text=True, timeout=60)
             (folder / f"{version}-{case}.txt").write_text(r.stdout + r.stderr)
             print(version, case, "exit", r.returncode, *[x for x in r.stderr.splitlines() if x.startswith("TEST:")], flush=True)
 
@@ -114,6 +135,15 @@ def check(folder):
             new = shown(folder, version, case)
             differ = sum(a[0] != b[0] for a, b in zip(old, new))
             expect(differ > 0, f"{case}, {version}: caught, {differ} pictures different")
+    old = shown(folder, "before", "player")
+    did = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", (folder / "before-player.txt").read_text().split("TEST: done")[-1])}
+    expect(did["back"] > 60 and did["loads"] > 60 and did["fast"] > 40 and did["stops"] >= 4,
+           f"player: {did['loads']} states loaded, {did['back']} steps back, {did['fast']} frames in fast forward, "
+           f"stopped {did['stops']} times (a pause and 3 steps of one frame), {len(old) - did['calls']} pictures shown meanwhile")
+    for version in ("0038", "0039"):
+        new = shown(folder, version, "player")
+        expect([r[0] for r in old] == [r[0] for r in new] and sum(r[1] for r in new) < sum(r[1] for r in old),
+               f"player, {version}: the same {len(old)} pictures; {sum(r[1] for r in old)} uploads before, {sum(r[1] for r in new)} now")
     old, one, two = (shown(folder, v, "drop") for v in ("before", "0038", "0039"))
     expect([r[0] for r in old] == [r[0] for r in one], f"drop, 0038: the same {len(old)} pictures as before")
     (n0, all0), (n2, all2) = late(old), late(two)
