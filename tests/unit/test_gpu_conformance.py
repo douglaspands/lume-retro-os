@@ -197,6 +197,9 @@ def test_a_driver_to_try_comes_from_ram_and_has_to_be_the_one_that_opens():
 def test_the_run_ends_on_a_low_battery_or_heat():
     s = gc.run_script(gc.Plan("r36s", ("gles2",)), "base")
     assert f"-lt {gc.LOWEST_BATTERY}" in s and f"-gt {gc.HOTTEST * 1000}" in s
+    # frozen while hot, the runner before the tests, and let go in the other order
+    assert gc.RESUME_AT < gc.PAUSE_AT < gc.HOTTEST and f"-gt {gc.PAUSE_AT * 1000}" in s
+    assert s.index("kill -STOP $P") < s.index("kill -STOP $(tests)") < s.index("kill -CONT $(tests)") < s.index("kill -CONT $P")
     assert "kill $P" in s and s.index("wait $P") < s.index("echo $? >")
 
 
