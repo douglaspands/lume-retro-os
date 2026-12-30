@@ -503,3 +503,9 @@ ordem não mudam no processador de som, mas o jogo reage mais tarde e a sequênc
 
 **Regra proposta:** entra com média de 1 ponto ou mais na luta, corrida, filme, tiro e 2D não mais de 0,5 abaixo, e temperatura média da luta não mais
 de 1 °C acima. Contam todas as rodadas.
+
+**Decisão da coordenadora (2026-12-30):** só o caminho 1, e só depois que o GA36 tiver o cartão novo.
+
+- Primeiro a prova do método, com os mesmos 1200 campos. Se o desvio passar de 0,5 ponto, parar.
+- Junto com a velocidade, medir temperatura e clock ao longo de 5 minutos. **Se o clock cair por calor, não entra.**
+- O caminho 2 fica no papel.
