@@ -661,3 +661,15 @@ def test_a_late_game_does_not_wait_for_the_screen(tmp_path):
     assert off == 0
     # a frame that repeats the picture is left out only when the screen has the last one
     assert "if (lume_video_late && !data && !lume_video_dropped && skipped < 3)" in text
+
+
+def test_the_repeated_picture_patch_is_only_on_the_r36s():
+    # gpu-driver-tuning 8.11: on lima 0038 costs CPU without lume-gpu-0007. It is taken back on the
+    # other consoles, so it has to be the last of the series
+    text = (APORT / "APKBUILD").read_text()
+    name = "0038-lume-a-repeated-picture-is-not-sent-again.patch"
+    series = [x.strip() for x in text.split('source="', 1)[1].split('"', 1)[0].splitlines() if x.strip().endswith(".patch")]
+    assert [x for x in series if x[0].isdigit()][-1] == name and series[-1] == name
+    prepare = text.split("\nprepare() {\n", 1)[1].split("\n}\n", 1)[0]
+    assert prepare.split()[0] == "default_prepare"
+    assert re.search(r"aarch64\) ;;\n\t\*\) patch -R -p1 -i \"\$srcdir\"/" + re.escape(name) + " ;;", prepare)
