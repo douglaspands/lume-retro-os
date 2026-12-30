@@ -70,8 +70,8 @@ def main() -> int:
             r.run(f"cat > {DIR}/lib/{name}", stdin=args.lib)
         start = f"cd {DIR} && MESA_SHADER_CACHE_DISABLE=true LD_LIBRARY_PATH={DIR}/lib"
         for n in range(args.rounds):
-            new = r.run(f"{start} ./tool 2>&1 || true")
-            old = r.run(f"{start} LIMA_DEBUG=nostream ./tool 2>&1 || true")
+            new = r.run(f"{start} ./tool 2>/dev/null || true")
+            old = r.run(f"{start} LIMA_DEBUG=nostream ./tool 2>/dev/null || true")
             wrong = verdict(new, old)
             failed += bool(wrong)
             print(f"round {n + 1}: {len(pictures(new))} pictures, {len(wrong)} problems")

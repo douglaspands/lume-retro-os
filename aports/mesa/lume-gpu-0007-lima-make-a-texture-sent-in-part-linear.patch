@@ -4,7 +4,7 @@ program that draws with the CPU (RetroArch) has a texture larger than its pictur
 so that happened only by chance, when the picture changed its size.
 
 Now 8 writes in a row of the same corner count too. The rest of the texture is kept: it is read from the
-tiles once and written back in lines. It stays as it is when it:
+tiles once and written back in lines, by bands of 16. It stays as it is when it:
 - has mipmaps, layers or samples, is compressed or has depth;
 - was drawn to by the GPU, is shared with another process or was imported;
 - is sampled by more than one context, or by another one than the one that writes it: that context may
@@ -45,7 +45,7 @@ diff --git a/src/gallium/drivers/lima/lima_resource.c b/src/gallium/drivers/lima
  #include "util/u_debug.h"
  #include "util/u_resource.h"
  #include "util/u_transfer.h"
-@@ -722,6 +723,78 @@
+@@ -722,6 +723,86 @@
     return res->full_updates >= LAYOUT_CONVERT_THRESHOLD;
  }
  
@@ -97,7 +97,9 @@ diff --git a/src/gallium/drivers/lima/lima_resource.c b/src/gallium/drivers/lima
 +}
 +
 +/* Make the texture linear in its own BO, with the new part in it and the rest kept. The caller has
-+ * waited for the GPU. False when there is no memory: the texture is as it was.
++ * waited for the GPU. A row of tiles takes the same bytes as its 16 lines, so the change goes band by
++ * band in place. The CPU reads this memory without a cache: each band is first copied in one block.
++ * False when there is no memory: the texture is as it was.
 + */
 +static bool
 +lima_convert_part(struct lima_resource *res, struct lima_transfer *trans)
@@ -106,25 +108,31 @@ diff --git a/src/gallium/drivers/lima/lima_resource.c b/src/gallium/drivers/lima
 +   struct pipe_transfer *ptrans = &trans->base;
 +   uint8_t *level = (uint8_t *)res->bo->map + res->levels[0].offset;
 +   unsigned stride = res->levels[0].stride;
-+   uint8_t *whole = malloc((size_t)stride * pres->height0);
++   size_t band = (size_t)stride * 16;
++   uint8_t *tiles = malloc(band * 2);
 +
-+   if (!whole)
++   if (!tiles)
 +      return false;
 +
-+   pan_load_tiled_image(whole, level, 0, 0, pres->width0, pres->height0,
-+                        stride, stride * 16, pres->format, PAN_INTERLEAVE_NONE);
-+   util_copy_rect(whole, pres->format, stride, 0, 0,
-+                  ptrans->box.width, ptrans->box.height,
-+                  trans->staging, ptrans->stride, 0, 0);
-+   memcpy(level, whole, (size_t)stride * pres->height0);
-+   free(whole);
++   uint8_t *lines = tiles + band;
++   for (unsigned y = 0; y < pres->height0; y += 16) {
++      memcpy(tiles, level + y * (size_t)stride, band);
++      pan_load_tiled_image(lines, tiles, 0, 0, pres->width0, MIN2(16, pres->height0 - y),
++                           stride, band, pres->format, PAN_INTERLEAVE_NONE);
++      if (y < ptrans->box.height)
++         util_copy_rect(lines, pres->format, stride, 0, 0,
++                        ptrans->box.width, MIN2(16, ptrans->box.height - y),
++                        trans->staging, ptrans->stride, 0, y);
++      memcpy(level + y * (size_t)stride, lines, band);
++   }
++   free(tiles);
 +   return true;
 +}
 +
  static void
  lima_transfer_flush_region(struct pipe_context *pctx,
                             struct pipe_transfer *ptrans,
-@@ -756,6 +829,11 @@
+@@ -756,6 +837,11 @@
              res->modifier_constant = true;
              /* Update texture descriptor */
              ctx->dirty |= LIMA_CONTEXT_DIRTY_TEXTURES;

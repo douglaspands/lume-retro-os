@@ -97,6 +97,7 @@ struct tex {
 	GLuint id;
 	const struct format *f;
 	int w, h;
+	int gpu_drew; /* its content went through the GPU: rounded twice when it is seen */
 	uint8_t want[OUT * OUT * 4]; /* RGBA, what a reader must see */
 };
 
@@ -156,6 +157,7 @@ static void create(struct tex *t, const struct format *f, int w, int h, uint32_t
 	if (!t->id)
 		glGenTextures(1, &t->id);
 	t->f = f;
+	t->gpu_drew = 0;
 	t->w = w;
 	t->h = h;
 	paint(t, 0, 0, w, h, seed);
@@ -196,17 +198,27 @@ static void hash_line(int step, const char *what, int w, int h)
 
 static void compare(struct tex *t, int step, int w, int h)
 {
+	int first = -1, count = 0, most = 0;
+	/* the driver without lume-gpu-0007 gives the same 2 levels on the Mali-450 (2026-12-30) */
+	int limit = t->gpu_drew && t->f->tolerance < 2 ? 2 : t->f->tolerance;
 	for (int j = 0; j < h; j++)
 		for (int i = 0; i < w; i++) {
 			const uint8_t *a = got + (j * w + i) * 4, *b = t->want + (j * OUT + i) * 4;
+			int d = 0;
 			for (int c = 0; c < 4; c++)
-				if (abs(a[c] - b[c]) > t->f->tolerance) {
-					printf("WRONG %s %d at %d,%d: %d,%d,%d,%d, expected %d,%d,%d,%d\n", current, step,
-					       i, j, a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3]);
-					bad++;
-					return;
-				}
+				if (abs(a[c] - b[c]) > d)
+					d = abs(a[c] - b[c]);
+			if (d > most)
+				most = d;
+			if (d > limit && !count++)
+				first = j * w + i;
 		}
+	if (!count)
+		return;
+	const uint8_t *a = got + first * 4, *b = t->want + (first / w * OUT + first % w) * 4;
+	printf("WRONG %s %d: %d of %d points, by %d at most; first at %d,%d: %d,%d,%d,%d, expected %d,%d,%d,%d\n", current, step,
+	       count, w * h, most, first % w, first / w, a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3]);
+	bad++;
 }
 
 static void look(struct tex *t, int step)
@@ -270,21 +282,24 @@ static double now_ms(void)
 static void times(void)
 {
 	static uint8_t big[1024 * 1024 * 4];
-	GLuint id;
-	glGenTextures(1, &id);
-	glBindTexture(GL_TEXTURE_2D, id);
-	glTexParameteri(GL_TEXTURE_2D, 0x2801, GL_NEAREST);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1024, 1024, 0, GL_RGBA, GL_UNSIGNED_BYTE, big);
+	GLuint id[4];
+	glGenTextures(4, id);
 	glBindFramebuffer(GL_FRAMEBUFFER, out_fb);
-	for (int i = 1; i <= 16; i++) {
+	for (int k = 0; k < 4; k++) {
+		glBindTexture(GL_TEXTURE_2D, id[k]);
+		glTexParameteri(GL_TEXTURE_2D, 0x2801, GL_NEAREST);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1024, 1024, 0, GL_RGBA, GL_UNSIGNED_BYTE, big);
+	}
+	for (int i = 0; i < 48; i++) {
 		memset(big, i, 640 * 480 * 4);
+		glBindTexture(GL_TEXTURE_2D, id[i % 4]);
 		glViewport(0, 0, OUT, OUT);
 		glDrawArrays(5, 0, 4);
 		glFinish();
 		double t = now_ms();
 		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 480, GL_RGBA, GL_UNSIGNED_BYTE, big);
 		glFinish();
-		printf("upload %d: %.2f ms\n", i, now_ms() - t);
+		printf("upload %d: %.2f ms\n", i + 1, now_ms() - t);
 	}
 }
 
@@ -400,6 +415,7 @@ int main(int argc, char **argv)
 	target(other_fb, t.id);
 	draw(&u, 0, 0, 256, 256, GL_NEAREST);
 	memcpy(t.want, u.want, sizeof t.want);
+	t.gpu_drew = 1;
 	for (int i = 0; i < 12; i++) {
 		part(&t, 0, 0, 160, 144, 600 + i);
 		look(&t, i);
@@ -413,6 +429,7 @@ int main(int argc, char **argv)
 	target(other_fb, t.id);
 	draw(&u, 0, 0, 256, 256, GL_NEAREST);
 	memcpy(t.want, u.want, sizeof t.want);
+	t.gpu_drew = 1;
 	look(&t, 12);
 	part(&t, 0, 0, 160, 144, 640);
 	look(&t, 13);

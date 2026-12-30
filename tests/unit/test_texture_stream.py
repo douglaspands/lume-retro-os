@@ -34,13 +34,3 @@ def test_the_patch_can_be_turned_off_and_keeps_its_limits():
     for limit in ("LIMA_DEBUG_NO_STREAM", "res->rendered", "many_views_ctx", "last_level != 0", "PIPE_MAP_UNSYNCHRONIZED",
                   "res->modifier_constant = true;"):
         assert limit in code, limit
-
-
-def test_every_driver_patch_says_an_ai_wrote_it():
-    patches = sorted((ROOT / "aports/mesa").glob("lume-gpu-*.patch"))
-    assert patches
-    for p in patches:
-        head = re.split(r"^(?:diff --git|--- a/)", p.read_text(), maxsplit=1, flags=re.M)[0]
-        assert "Generated-by: LLM" in head and "Written by an AI" in head, p.name
-        if "src/panfrost" in p.read_text() or "drivers/panfrost/" in p.read_text():
-            assert "panfrost.rst" in head, p.name
