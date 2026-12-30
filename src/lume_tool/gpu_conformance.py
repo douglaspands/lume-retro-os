@@ -307,6 +307,8 @@ def run_script(plan: Plan, label: str, base: str = DEVICE_DIR, jobs: int = DEFAU
         f"OUT=\"$B/runs/{label}\"",
         "rm -rf \"$OUT\"",
         "mkdir -p \"$OUT\"",
+        # a test that needs more memory than the console has must not take the launcher with it
+        "echo 900 > /proc/self/oom_score_adj",
         "export EGL_PLATFORM=surfaceless",
         "export MESA_SHADER_CACHE_DISABLE=true",
         # PanVK refuses the R36S's Mali-G31 (Bifrost v7, "not well-tested") unless asked, as
