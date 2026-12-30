@@ -25,6 +25,7 @@
 #   0022 the sound thread is woken every second line
 #   0023 0018 with a cell hidden by a window or cut by the line scroll
 #   0024 the layers with zoom or mosaic by cells as well
+#   0025 0012 in the framebuffers of 8 bits and the interlaced ones
 pkgname=libretro-yabause
 pkgver=0_git20261228
 pkgrel=6
@@ -61,6 +62,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/yabause/archive/$_
 	0022-lume-wake-the-sound-every-second-line.patch
 	0023-lume-cells-hidden-or-cut.patch
 	0024-lume-zoomed-layers-by-cells.patch
+	0025-lume-fast-lines-for-8-bit-framebuffers.patch
 	"
 builddir="$srcdir/yabause-$_commit"
 options="!check" # tests/yabause in the project
@@ -130,4 +132,5 @@ b94cac163b809ea9264d27f63889aa1483a8ce0975d92ee809a6a7de8c6521084c722fc64c6c0fb4
 f46b6e04ad5c35aea2f2af14cf995487ccd607fb34433574aca0d551a1a90f9c6a712554faed1dd9c290a6724fb846e64224297e11a40d57fdc6a29a16b38b7a  0022-lume-wake-the-sound-every-second-line.patch
 462faffae93d36b9ad54d8b450220866326b7ba28893a37abf3e9eba0bc0c66131ed3836c22d7ba08c57ca3be29f7aaa3710e7ea98a960785e99e33596cd13a2  0023-lume-cells-hidden-or-cut.patch
 27449da716afe1577e43c17c3069c5bf66af92488ba67734111d03ee1f8f186750b6644f826481b822017267db7040efe7343f7f54e977d719357926f5995bf3  0024-lume-zoomed-layers-by-cells.patch
+58d634aa1f8bab04ca0ea8d25a0df221f94fe110e9f1b3a30bcd7e2359787091bdc08c20888cee403040534296250a910b78885d906e019283061e8654e07467  0025-lume-fast-lines-for-8-bit-framebuffers.patch
 "

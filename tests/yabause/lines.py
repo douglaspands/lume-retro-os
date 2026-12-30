@@ -38,7 +38,7 @@ int main(int argc, char **argv)
 {
 	static u8 ram[0x80000 + 16], old_fb[0x40000], new_fb[0x40000];
 	unsigned long n, count = argc > 1 ? strtoul(argv[1], 0, 0) : 1000000, taken = 0, drew = 0;
-	unsigned long per[8][9] = {{0}};
+	unsigned long per[8][9] = {{0}}, kinds[2][2] = {{0}}; /* taken, by bytes a point and interlace */
 	seed = argc > 2 ? strtoul(argv[2], 0, 0) : 1;
 	for (n = 0; n < sizeof ram; n++) ram[n] = rnd() % 3 ? rnd() : (rnd() & 1 ? 0xff : 0);
 	for (n = 0; n < sizeof old_fb; n++) old_fb[n] = new_fb[n] = rnd();
@@ -50,10 +50,11 @@ int main(int argc, char **argv)
 		double step, rs, gs, bs, line;
 		memset(&regs, 0, sizeof regs);
 		memset(&cmd, 0, sizeof cmd);
+		vdp1pixelsize = rnd() % 3 ? 2 : 1;
 		vdp1width = rnd() & 1 ? 512 : 1024;
-		vdp1height = 256;
-		vdp1interlace = rnd() % 16 ? 1 : 2;
-		vdp1pixelsize = 2;
+		vdp1height = vdp1pixelsize == 1 && vdp1width == 512 ? 512 : 256;
+		vdp1interlace = rnd() % 4 ? 1 : 2;
+		regs.FBCR = (rnd() & 4) | (vdp1interlace == 2 ? 8 : 0);
 		regs.systemclipX2 = rnd() % 8 ? 319 : rnd() % 1024;
 		regs.systemclipY2 = rnd() % 8 ? 223 : rnd() % 300;
 		regs.userclipX1 = rnd() % 300; regs.userclipX2 = rnd() % 400;
@@ -87,6 +88,7 @@ int main(int argc, char **argv)
 			DrawLineData d = { line, step, rs, gs, bs, 0, 123456789 };
 			if (DrawLineFast(x1, y1, x2, y2, greedy, &d, &regs, &cmd, ram, new_fb)) {
 				taken++;
+				kinds[vdp1pixelsize - 1][vdp1interlace - 1]++;
 				per[(cmd.CMDPMOD >> 3) & 7][cmd.CMDPMOD & 0x8000 ? 8 : cmd.CMDPMOD & 7]++;
 			} else {
 				DrawLine(x1, y1, x2, y2, greedy, line, step, rs, gs, bs, &regs, &cmd, ram, new_fb);
@@ -94,7 +96,7 @@ int main(int argc, char **argv)
 		}
 		if (memcmp(old_fb, new_fb, sizeof old_fb)) {
 			for (k = 0; ((u16 *)old_fb)[k] == ((u16 *)new_fb)[k]; k++);
-			printf("FAIL: line %lu, (%d,%d)-(%d,%d) greedy %d pmod %04x ctrl %04x: first at %d,%d old %04x new %04x\n", n,
+			printf("FAIL: line %lu, %d bytes a point, interlace %d, (%d,%d)-(%d,%d) greedy %d pmod %04x ctrl %04x: first word at %d,%d old %04x new %04x\n", n, vdp1pixelsize, vdp1interlace,
 				x1, y1, x2, y2, greedy, cmd.CMDPMOD, cmd.CMDCTRL, k % vdp1width, k / vdp1width,
 				((u16 *)old_fb)[k], ((u16 *)new_fb)[k]);
 			return 1;
@@ -108,19 +110,20 @@ int main(int argc, char **argv)
 		for (k = 0; k < 9; k++) printf(" %lu", per[n][k]);
 		printf("\n");
 	}
-	/* the common line of a 3D game: 40 points, 16 colours */
-	for (n = 0; n < 3; n++) {
-		Vdp1 regs; vdp1cmd_struct cmd; double t[2]; int k, calc[3] = { 0, 4, 3 };
+	printf("lines by the new loop: 8 bits %lu, 8 bits interlaced %lu, 16 bits %lu, 16 bits interlaced %lu\n", kinds[0][0], kinds[0][1], kinds[1][0], kinds[1][1]);
+	/* the common line of a 3D game: 40 points, 16 colours; the last one with 8 bits a point */
+	for (n = 0; n < 4; n++) {
+		Vdp1 regs; vdp1cmd_struct cmd; double t[2]; int k, calc[4] = { 0, 4, 3, 0 };
 		memset(&regs, 0, sizeof regs); memset(&cmd, 0, sizeof cmd);
-		regs.systemclipX2 = 351; regs.systemclipY2 = 223; vdp1width = 512; vdp1interlace = 1;
-		cmd.CMDPMOD = 0x0080 | calc[n] | (n ? 5 << 3 : 0); cmd.CMDCTRL = 2; characterWidth = 32; characterHeight = 32;
+		regs.systemclipX2 = 351; regs.systemclipY2 = 223; vdp1width = 512; vdp1interlace = 1; vdp1pixelsize = n == 3 ? 1 : 2;
+		cmd.CMDPMOD = 0x0080 | calc[n] | (n == 1 || n == 2 ? 5 << 3 : 0); cmd.CMDCTRL = 2; characterWidth = 32; characterHeight = 32;
 		for (slow = 0; slow < 2; slow++) {
 			t[slow] = now();
 			for (k = 0; k < 200000; k++) { leftColumnColor.r = 3; leftColumnColor.g = 9; leftColumnColor.b = 30;
 				DrawLine(20, 20 + k % 128, 60, 24 + k % 128, 1, k % 32, 32 / 45.0, .1, .2, -.3, &regs, &cmd, ram, new_fb); }
 			t[slow] = now() - t[slow];
 		}
-		printf("speed, calculation %d: old %.0f ns a line, new %.0f ns, %.1f times\n", calc[n], t[1] * 5000, t[0] * 5000, t[1] / t[0]);
+		printf("speed, calculation %d, %d bytes a point: old %.0f ns a line, new %.0f ns, %.1f times\n", calc[n], vdp1pixelsize, t[1] * 5000, t[0] * 5000, t[1] / t[0]);
 	}
 	printf("PASS: %lu random lines, %lu by the new loop\n", count, taken);
 	return 0;
