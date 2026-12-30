@@ -431,7 +431,8 @@ def report(r: Reading, f: Found, top: int = 12) -> str:
         if count[g] <= (top if g in ("game", "sound") else 5):
             t = r.threads.get(abs(tid))
             how = f", nice {t.nice}" + (f", policy {t.policy}" if t.policy else "") if t and tid > 0 else ""
-            out.append(row(f"{g}: {name}{how}", w, f.seconds))
+            first = " (first thread)" if g == "game" and tid in r.game else ""
+            out.append(row(f"{g}: {name}{first}{how}", w, f.seconds))
     return "\n".join(out) + "\n\n" + weights(r)
 
 

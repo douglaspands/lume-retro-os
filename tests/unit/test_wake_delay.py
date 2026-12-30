@@ -97,6 +97,13 @@ def test_who_still_waits_at_the_end_is_said():
     assert wd.analyse(reading(waking(0, 10.0, 100), switch(1, 10.1, 0, "R", 300))).unfinished == 1
 
 
+def test_the_report_says_which_thread_is_the_first_of_the_game():
+    r = reading(waking(0, 10.0, 100), switch(1, 10.0003, 0, "R", 100), waking(0, 10.001, 102), switch(2, 10.002, 0, "R", 102))
+    r.marks = with_cycles(1, 1, 1).marks
+    text = wd.report(r, wd.analyse(r))
+    assert "| game: retroarch (first thread), nice -5 |" in text and "| game: retro:gl0, nice 0 |" in text
+
+
 def test_an_unknown_switch_and_an_empty_trace_are_errors():
     with pytest.raises(wd.WakeError, match="does not read"):
         wd.analyse(reading("  x-1 [000] 1.000000: sched_switch: other text"))
