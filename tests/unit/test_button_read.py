@@ -50,5 +50,6 @@ def test_presses(bits, form):
     data = ev(1, 0x130, 1) + ev(1, 0, 0, 0) + ev(1.030, 0x130, 0) + ev(1.050, 0x130, 1) + ev(1.2, 0x130, 0) + ev(2, 0x220, 1) + ev(2.1, 0x220, 0)
     assert p.feed(data[:20]) + p.feed(data[20:]) == ["A", "A", "Up"]      # an event cut in two is put together
     assert p.count == {"A": 2, "Up": 1} and p.doubled == {"A": 1}
-    assert p.shortest["A"] == pytest.approx(30, abs=.1)
+    assert [t[0] for t in p.taps] == ["A", "A", "Up"] and p.taps[0][2] == pytest.approx(30, abs=.1)
+    assert "A: 2 presses, shortest 30 ms, half 150 ms" in p.report()
     assert "B" in p.missing() and "A" not in p.missing() and "DOUBLED 1" in p.report()
