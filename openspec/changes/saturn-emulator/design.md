@@ -670,12 +670,22 @@ e o resto com o perfil antigo.
   três de A. O usuário o aceitou assim mesmo depois da escuta às cegas sem diferença. P e Q eram só de teste e não entram.
 - **A falha de fundo é a velocidade:** os dois cores fazem 96,5% nessa cena, e o que falta vira silêncio. O conserto é chegar a 100%.
 
-**O 2D europeu espera a tela, não a CPU (análise no PC, 2026-12-30; falta a prova no console):**
+**O que segura o 2D europeu em 96,5% (2026-12-30):** em 29 rodadas com quatro cores o ritmo é sempre 48,2 campos por segundo, e o erro não se acumula: algo o regula.
 
-- **Um relógio, não falta de CPU:** em 29 rodadas com quatro cores diferentes, o ritmo é 48,235 campos por segundo (desvio de 0,03). No jogo de corrida, o erro acumulado cresce de 10 ms em um campo para
-  193 ms em 128; no 2D fica em 10 a 11 ms. Sete oitavos da tela do GA36 (55,1307 Hz) são 48,239.
-- **A espera:** com `video_threaded`, cada campo, mesmo sem imagem nova, espera a thread de vídeo largar o anterior, por até uma varredura (`video_thread_frame`). O RetroArch só dispensa a espera quando o
-  jogo é mais rápido que a tela (`retroarch.c:1371`). O de 60 Hz fica livre; o de 50 Hz fica preso. O patch 0036, do jogo atrasado que não espera, só vale para core que desenha na GPU.
-- **Alcance provável:** todo jogo de 50 Hz do GA36, em qualquer sistema com vídeo em thread. Só o Saturn foi medido.
-- **O que não explica:** não reproduzi por que a conta para em 7/8 e não em outro valor. Os jogos de 60 Hz continuam limitados pela CPU.
-- **Prova sem código:** as mesmas rodadas com `video_refresh_rate` abaixo de 50 só no teste, que faz o RetroArch tratar o jogo como mais rápido que a tela.
+- **Não é a tela (refutado no GA36, 19h45 a 19h57):** com o RetroArch sem esperar a tela, o que o log confirma, a velocidade foi 96,44, 96,39 e 96,57% contra 96,34, 96,33 e 96,37%, com o mesmo som. Que
+  48,24 fosse 7/8 da tela era coincidência.
+- **É a regra que pula imagens (patches 0017 e 0020):** o core soma o atraso e esquece 1/16 dele por campo. Refeita a conta nos rastros, as decisões batem: com mais de 20 ms de atraso, 5% dos campos têm
+  imagem e o campo seguinte leva 11 ms; com menos de 3 ms, 95% têm imagem e ele leva 29 ms. O atraso para em uns 12 ms, e 1/16 disso são os 0,75 ms por campo que faltam para os 100%.
+- **Consequência:** num jogo com folga, código mais rápido vira imagem, nunca velocidade.
+- **Proposta (só modelo, falta o console):** esquecer 1/128 enquanto o atraso é menor que um campo e meio, e 1/16 acima disso. O modelo sorteia campos dos rastros e simula a fila do som. No 2D ele acerta
+  a regra de hoje (96,4%, 31,8 imagens e 6,0 silêncios por segundo).
+
+| Jogo | Velocidade prevista, hoje e com a proposta | Imagens começadas por segundo |
+|---|---|---|
+| 2D europeu | 96,4 e 99,7% | 31,8 e 32,4 |
+| Tiro | 92,9 e 95,8% | 20,0 e 20,8 |
+| Filme | 89,6 e 90,2% | 25,6 e 25,7 |
+| Luta | 80,8 e 80,9% | 9,6 e 9,5 |
+
+- **Corrida:** o modelo erra a regra de hoje (87% contra 90% medidos no mesmo trecho). Para ela só vale o console.
+- **Recusado no modelo:** esquecer menos em qualquer atraso. O filme cairia de 25,6 para 17,7 imagens por segundo ou menos, sem ganhar velocidade.
