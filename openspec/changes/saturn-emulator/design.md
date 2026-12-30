@@ -651,8 +651,8 @@ ponto nem tela de linha. Aí o ponto de cima decide sozinho.
 velocidade. Com o RetroArch 0038 junto, 14,0 por segundo e 85,6% da velocidade. O teto previsto para os patches 0024 e 0025 era 1,7 vez e a estimativa prudente, 1,3.
 
 - **O perfil precisou de uma partida:** o treino só com a demonstração quase não tinha camada com zoom. O do `pkgrel 7` a inclui.
-- **O core novo espera:** o som do 2D leve piorou em duas visitas (de 4,7 a 5,7 para 5,8 a 6,2 trechos de silêncio por segundo). O silêncio somado é igual, em mais pedaços. A entrada
-  dele depende de o usuário mudar ou não o critério do som (abaixo).
+- **O core novo esperou:** o som do 2D leve piorou em duas visitas (de 4,7 a 5,7 para 5,8 a 6,2 trechos de silêncio por segundo). O silêncio somado é igual, em mais pedaços. Ele
+  ficou fora até a decisão do usuário (abaixo).
 - **Afinidade Y:** ganha 3,5 pontos na luta sobre B, mas passa do limite de imagens novas no tiro e no 2D. Ligada sempre, não entra.
 
 **O som do 2D leve, por dentro (GA36, 2026-12-30, 18h21 a 18h51):** quatro cores em três rodadas cada. A é o instalado e N o novo; P tem o desenho antigo e o resto com o perfil novo; Q tem o desenho novo
@@ -666,5 +666,6 @@ e o resto com o perfil antigo.
 - **A diferença vem do desenho** (`vidsoft.c`), não do perfil dos outros arquivos. O desenho novo tira parte dos campos muito longos e dos muito curtos, e o mesmo silêncio sai em mais pedaços, menores.
 - **O som real,** copiado do que foi para a placa em 25 s da mesma cena: A 5,4 pedaços e 33,1 ms de silêncio por segundo; N 6,1 pedaços e 32,3 ms. Acima de 8 ms, A 0,76 e N 0,48 por segundo.
 - **Escuta às cegas:** o usuário ouviu os dois trechos, no mesmo volume e sem saber qual era qual, e respondeu que são iguais. É uma pessoa, uma cena e uma escuta.
-- **O critério não mudou sozinho:** ele foi fixado antes da medida, e só o usuário o troca.
+- **Decisão do usuário (2026-12-30, dada à sessão coordenadora):** o core novo entra no GA36. Pelo critério numérico, fixado antes da medida, ele estava reprovado: as três rodadas de N ficaram acima das
+  três de A. O usuário o aceitou assim mesmo depois da escuta às cegas sem diferença. P e Q eram só de teste e não entram.
 - **A falha de fundo é a velocidade:** os dois cores fazem 96,5% nessa cena, e o que falta vira silêncio. O conserto é chegar a 100%.
