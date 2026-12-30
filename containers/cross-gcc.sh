@@ -18,6 +18,9 @@ set -eu
 : "${CTARGET_ARCH:?}" "${GCC_COMMIT:?}" "${GCC_VERSION:?}"
 log() { echo ">>> cross-gcc-$CTARGET_ARCH: $*"; }
 
+# the packages are signed with the local key: without its public half apk refuses them when abuild
+# makes the index of the repository, and the build ends with an error after the whole compile
+cp /root/.abuild/*.pub /etc/apk/keys/
 apk update -q
 
 # 1. main/gcc of aports at the pinned commit (only that directory)
