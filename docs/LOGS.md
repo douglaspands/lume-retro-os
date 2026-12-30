@@ -822,7 +822,15 @@ do `/dev/kmsg`, durante a espera. O formato é o mesmo das seções abaixo. Para
 ele chama o shell de volta: `logd flush` (a descarga a cada `flush` s, numa troca de estado do
 frontend e enquanto ele não responde), `logd snapshot <pid> <estado>` (o retrato detalhado de um
 RetroArch travado) e `logd kick` (reabilitar a interrupção da tela mascarada; saída 0 = a tela
-voltou, 1 = gravou sem efeito, 2 = nada gravado). Sem o binário (imagem antiga), o laço em shell
+voltou, 1 = gravou sem efeito, 2 = nada gravado).
+
+A descarga não segura as amostras nem a recuperação da tela (`emulator-code-tuning` 7.12). A de
+cada `flush` s roda como filho, em `nice` 19 e com o cartão na classe ociosa, e é recolhida numa
+amostra seguinte; a de falha e a última são esperadas por até 4 s. Só uma roda por vez: enquanto
+isso as linhas ficam na RAM. Passando de 60 s, sai uma vez `logs FAIL the write to the card is
+taking over 60 s: the lines wait in RAM`, e no fim `logs OK the write to the card ended after <n> s`.
+Ao desligar, o `logd stop` espera até 5 s pela que ficou para trás (`flush.lock`), para as linhas
+das duas não se misturarem. Sem o binário (imagem antiga), o laço em shell
 roda como antes. Custo medido no GA36 (game-governor 1.2): 0,8% de um núcleo no launcher parado
 e 0,9% num jogo.
 

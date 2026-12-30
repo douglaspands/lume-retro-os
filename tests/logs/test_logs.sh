@@ -1068,6 +1068,30 @@ check "roms: an older initramfs still gives checked" 'grep -q " roms OK checked:
 check "roms: only those four lines" '[ "$(grep -c " roms " $LOGS_DIR/events.log)" = 4 ]'
 unset -f dmesg
 
+### the flush of lume-logd while it goes on writing, and the one it left behind (emulator-code-tuning 7.12)
+rm -f "$LOGS_RAM"/*.pending
+echo "before the race" >> "$LOGS_RAM/trace.pending"
+exec 9>>"$LOGS_RAM/trace.pending"
+logs_flush live &
+flush_pid=$!
+i=0; while [ -e "$LOGS_RAM/trace.pending" ] && [ $i -lt 100 ]; do sleep 0.02; i=$((i + 1)); done
+echo "written after the rename" >&9
+exec 9>&-
+wait "$flush_pid"
+check "live flush: a trace line written into the renamed buffer is not lost" 'grep -q "^written after the rename$" $LOGS_DIR/trace/boot-$(cat $LOGS_RAM/boot-n).log'
+( exec 9>>"$LOGS_RAM/flush.lock"; flock -s 9; sleep 1; echo "the late flush" >> "$LOGS_DIR/events.log" ) &
+sleep 0.2
+cmd_stop
+check "stop: the last lines come after the flush that was running" 'tail -n 2 $LOGS_DIR/events.log | head -n 1 | grep -q "the late flush" && tail -n 1 $LOGS_DIR/events.log | grep -q " shutdown OK clean$"'
+( exec 9>>"$LOGS_RAM/flush.lock"; flock -s 9; exec sleep 60 ) &
+HOLDER=$!
+sleep 0.2
+T0=$(date +%s)
+cmd_stop
+T1=$(date +%s)
+kill "$HOLDER"
+check "stop: a flush that never ends holds the power off for 5 s at most" '[ $((T1 - T0)) -ge 4 ] && [ $((T1 - T0)) -le 9 ] && tail -n 1 $LOGS_DIR/events.log | grep -q " shutdown OK clean$"' "$((T1 - T0)) s"
+
 rm -rf "$W"
 echo "falhas: $FAILS"
 [ $FAILS -eq 0 ]

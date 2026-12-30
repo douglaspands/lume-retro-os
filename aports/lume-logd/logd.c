@@ -13,6 +13,11 @@
  * (`logd flush`), the detailed snapshot of a frozen RetroArch (`logd snapshot <pid> <state>`)
  * and the re-enabling of a masked display interrupt (`logd kick`).
  *
+ * A flush never holds the samples nor the recovery of a frozen display (emulator-code-tuning 7.12):
+ * a card that stopped answering used to stop this loop in the wait for the flush. The batch is
+ * started and collected by a later sample; the flush of a failure and the last one are waited for,
+ * at most FLUSH_WAIT_MS. One at a time: while one runs no other starts, and the lines stay in RAM.
+ *
  * Why C: a shell sample costs ~36 ms of the A33 at 1008 MHz and much more at the 120 MHz the
  * idle launcher runs at: 1.8% of a core with the default interval (measured on the GA36,
  * 2026-11-18). The budget is 1%.
@@ -49,6 +54,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -65,6 +71,9 @@
 #define DEEP_MAX 6
 #define NOANS_LIMIT 3
 #define FPS_SLOW_PCT 95
+/* under the 5 s OpenRC gives the service between TERM and KILL */
+#define FLUSH_WAIT_MS 4000
+#define FLUSH_LATE_MS 60000
 #define MAXZ 16
 #define MAXP 8
 #define MAXC 16
@@ -298,15 +307,21 @@ static void trace(const char *fmt, ...)
 	trace_bytes += (long)strlen(l) + 10;
 }
 
-/* the shell logd for the rare work: flush, snapshot, kick. Returns the exit code. */
-static int shell_at(int behind, const char *a1, const char *a2, const char *a3)
+/* the shell logd for the rare work: flush, snapshot, kick. The pid, or -1. `lock`: a file held
+ * locked for as long as the child or a child of it lives. */
+static pid_t shell_start(int behind, const char *lock, const char *a1, const char *a2, const char *a3)
 {
 	pid_t pid = fork();
-	int st;
 
-	if (pid < 0)
-		return -1;
 	if (pid == 0) {
+		if (lock) {
+			int fd = open(lock, O_RDWR | O_CREAT, 0600);
+
+			/* only for `logd stop`, which waits for it: never a reason not to flush */
+			if (fd >= 0 && flock(fd, LOCK_SH | LOCK_NB)) {
+				/* nothing more to do */
+			}
+		}
 		if (behind) {
 			/* the last of the processor and of the card: IOPRIO_WHO_PROCESS, class idle */
 			setpriority(PRIO_PROCESS, 0, 19);
@@ -315,18 +330,97 @@ static int shell_at(int behind, const char *a1, const char *a2, const char *a3)
 		execl("/bin/sh", "sh", logd_cmd, a1, a2, a3, (char *)NULL);
 		_exit(127);
 	}
+	trace_bytes = -1;  /* other writers: measure the buffer again */
+	return pid;
+}
+
+/* waits for it and returns the exit code */
+static int shell(const char *a1, const char *a2, const char *a3)
+{
+	pid_t pid = shell_start(0, NULL, a1, a2, a3);
+	int st = 0;
+
+	if (pid < 0)
+		return -1;
 	while (waitpid(pid, &st, 0) < 0 && errno == EINTR)
 		;
-	trace_bytes = -1;  /* other writers: measure the buffer again */
+	trace_bytes = -1;
 	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
-static int shell(const char *a1, const char *a2, const char *a3) { return shell_at(0, a1, a2, a3); }
+/* the flush that is running (0: none), since when, whether someone already waited for it in vain
+ * and whether the log says that it is late */
+static pid_t flush_pid;
+static long flush_since;
+static int flush_stuck, flush_late, flush_due;
 
-static void logs_flush(void) { shell("flush", NULL, NULL); }
+/* collects the flush that ended, waiting for it until `deadline` (mono_ms; 0: no wait). 1 when
+ * none is running any more. */
+static int flush_done(long deadline)
+{
+	const struct timespec step = { 0, 20 * 1000000L };
+
+	while (flush_pid) {
+		pid_t r = waitpid(flush_pid, NULL, WNOHANG);
+
+		if (r == flush_pid || (r < 0 && errno == ECHILD)) {
+			flush_pid = 0;
+			trace_bytes = -1;
+			if (flush_late)
+				event("logs", "OK", "the write to the card ended after %ld s", (mono_ms() - flush_since) / 1000);
+			break;
+		}
+		if (mono_ms() >= deadline) {
+			if (!flush_late && mono_ms() - flush_since >= FLUSH_LATE_MS) {
+				flush_late = 1;
+				event("logs", "FAIL", "the write to the card is taking over %d s: the lines wait in RAM", FLUSH_LATE_MS / 1000);
+			}
+			return 0;
+		}
+		nanosleep(&step, NULL);
+	}
+	return 1;
+}
+
+static void flush_start(int behind)
+{
+	char lock[512];
+	pid_t pid;
+
+	path(lock, sizeof(lock), "%s/flush.lock", logs_ram);
+	/* live: this process goes on writing in the buffers meanwhile */
+	pid = shell_start(behind, lock, "flush", behind ? "live" : NULL, NULL);
+	if (pid <= 0)
+		return;
+	flush_pid = pid;
+	flush_since = mono_ms();
+	flush_stuck = flush_late = 0;
+}
+
+/* the flush of a failure and the last one: in front of everything, and waited for. One that does
+ * not end is waited for once, not at every sample; what it left goes with the next batch. */
+static void logs_flush(void)
+{
+	long deadline = mono_ms() + FLUSH_WAIT_MS;
+
+	if (!flush_done(flush_stuck ? 0 : deadline)) {
+		flush_stuck = flush_due = 1;
+		return;
+	}
+	flush_start(0);
+	if (!flush_done(deadline))
+		flush_stuck = 1;
+}
+
 /* the batch of every `flush` s, which may come in the middle of a game (emulator-code-tuning
- * 7.10): behind it. The flush of a failure and the last one before the power off do not wait. */
-static void logs_flush_behind(void) { shell_at(1, "flush", NULL, NULL); }
+ * 7.10): behind it, and collected by a later sample. 0 when one is still running. */
+static int logs_flush_behind(void)
+{
+	if (!flush_done(0))
+		return 0;
+	flush_start(1);
+	return 1;
+}
 
 /* ---------------------------------------------------------------- discover (header) */
 
@@ -1341,7 +1435,8 @@ static void trace_sample(void)
 
 	if (changed(&audio_mark)) {
 		audio_watch();
-		if (audio_pos > FRONTEND_RAM_MAX_BYTES) {
+		/* not under a flush, which cuts it too */
+		if (audio_pos > FRONTEND_RAM_MAX_BYTES && !flush_pid) {
 			frontend_log_trim();
 			audio_pos = file_size(frontend_log);
 			if (audio_pos < 0)
@@ -1838,8 +1933,9 @@ static int cmd_run(void)
 			kmsg_drain();
 		}
 		read_uptime();
-		if (up_cs / 100 >= flush_at) {
-			logs_flush_behind();
+		flush_done(0);
+		if ((flush_due || up_cs / 100 >= flush_at) && logs_flush_behind()) {
+			flush_due = 0;
 			flush_at = up_cs / 100 + log_flush;
 		}
 		if (samples_max >= 0 && ++n >= samples_max)
