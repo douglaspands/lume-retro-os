@@ -5,7 +5,9 @@
 For each game: how much can still be had with the game open and with the Lume menu over it. Then the first
 game is opened and closed --cycles times, and what can be had must not shrink. Then almost all the memory is
 held by cma_hold.c (--leave MB stay) and the same game has to open, go on and show a picture. Saves and
-states go to RAM. The log line of the frontend says which way the frames took. No picture is kept.
+states go to RAM. It is only for a console whose display takes contiguous memory: the R36S has an IOMMU
+there, the frames take common memory, and the first version of this test took it down (2026-12-30).
+Without --hold the part without memory is left out. The log line of the frontend says which way the frames took. No picture is kept.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from driver_soak import ALIVE, REPO, Soak, guard_script, speed, stop
 from msx_check import HOSTS
 
 SOURCE = Path(__file__).with_name("cma_hold.c")
-PLATFORM = {"ga36": ("arm/v7", "armv7"), "r36s": ("arm64", "aarch64")}
+PLATFORM = {"ga36": ("arm/v7", "armv7")}
 LINEAR, COPY = "frames written into linear dma-buf", "frames go through glTexSubImage"
 
 
@@ -86,16 +88,36 @@ class Memory(Soak):
         time.sleep(3)
         return speed(a, self.frame())
 
+    def without_memory(self, system: str, position: int, leave: int, settle: float, had: int) -> None:
+        self.sh(f"setsid {WORK}/cma_hold {leave} 90 < /dev/null > {WORK}/held 2>&1 &")
+        time.sleep(3)
+        print(f"now {self.sh(f'cat {WORK}/held').strip()}", flush=True)
+        opened = self.start(system, position, settle)
+        self.result(f"without memory {system} {position} opens", opened)
+        if opened:
+            took, going, (lit, colours) = self.way(), self.moving(), self.picture()
+            self.result("without memory the frames take the old way", took == "copy", took)
+            self.result("without memory the game goes on", going > 20, f"{going:.0f} frames/s")
+            self.result("without memory the screen has a picture", lit > 0.02 and colours > 8, f"{lit:.0%} not black, {colours} colours")
+            self.result("without memory it closes", self.close())
+        self.sh("pkill cma_hold || true")
+        self.driver.wait_ready()
+        time.sleep(2)
+        last = self.room()
+        self.result("the memory held is back", last[1] >= had - 4, f"{last[0]}/{last[1]} MB")
+        self.result("the game opens in the linear way again", self.start(system, position, 8) and self.way() == "linear")
+        self.close()
+
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--console", choices=tuple(HOSTS), required=True)
+    ap.add_argument("--console", choices=tuple(PLATFORM), required=True)
     ap.add_argument("--bin", type=Path, help="RetroArch to try; the installed one without it")
     ap.add_argument("--games", nargs="+", required=True, metavar="SYSTEM:POSITION")
     ap.add_argument("--cycles", type=int, default=10)
     ap.add_argument("--leave", type=int, default=3, metavar="MB")
     ap.add_argument("--settle", type=float, default=20)
-    ap.add_argument("--only-refused", action="store_true")
+    ap.add_argument("--hold", action="store_true", help="also take almost all the memory and open the first game")
     args = ap.parse_args(argv)
     games = [(s, int(p)) for s, p in (x.split(":") for x in args.games)]
     tool = build(*PLATFORM[args.console])
@@ -122,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         system, position = games[0]
         first = c.room()
         print(f"at the launcher: {first[0]} MB in pieces of 1, {first[1]} MB in pieces of 4", flush=True)
-        for s, p in games if not args.only_refused else ():
+        for s, p in games:
             if not c.result(f"{s} {p} opens", c.start(s, p, args.settle)):
                 continue
             took, free = c.way(), c.room()
@@ -133,34 +155,17 @@ def main(argv: list[str] | None = None) -> int:
                      f"{took}; {free[0]}/{free[1]} MB, under the Lume menu {under[0]}/{under[1]} MB (pieces of 1 / of 4)")
             c.result(f"{s} {p} goes on after the menu", c.moving() > 20)
             c.result(f"{s} {p} closes", c.close())
-        if not args.only_refused:
-            c.driver.wait_ready()
-            after, bad = [c.room()], 0
-            for _ in range(args.cycles):
-                bad += not (c.start(system, position, 6) and c.way() == "linear" and c.close())
-                c.driver.wait_ready()
-                after.append(c.room())
-            c.result(f"{args.cycles} openings and closings, always the linear way", not bad, f"{bad} bad")
-            c.result("nothing leaks", min(x[1] for x in after[-3:]) >= after[0][1] - 4,
-                     "MB in pieces of 4 after each: " + " ".join(str(x[1]) for x in after))
-        c.sh(f"setsid {WORK}/cma_hold {args.leave} 90 < /dev/null > {WORK}/held 2>&1 &")
-        time.sleep(3)
-        print(f"now {c.sh(f'cat {WORK}/held').strip()}", flush=True)
-        opened = c.start(system, position, args.settle)
-        c.result(f"without memory {system} {position} opens", opened)
-        if opened:
-            took, going, (lit, colours) = c.way(), c.moving(), c.picture()
-            c.result("without memory the frames take the old way", took == "copy", took)
-            c.result("without memory the game goes on", going > 20, f"{going:.0f} frames/s")
-            c.result("without memory the screen has a picture", lit > 0.02 and colours > 8, f"{lit:.0%} not black, {colours} colours")
-            c.result("without memory it closes", c.close())
-        c.sh("pkill cma_hold || true")
         c.driver.wait_ready()
-        time.sleep(2)
-        last = c.room()
-        c.result("the memory held is back", last[1] >= first[1] - 4, f"{last[0]}/{last[1]} MB")
-        c.result("the game opens in the linear way again", c.start(system, position, 8) and c.way() == "linear")
-        c.close()
+        after, bad = [c.room()], 0
+        for _ in range(args.cycles):
+            bad += not (c.start(system, position, 6) and c.way() == "linear" and c.close())
+            c.driver.wait_ready()
+            after.append(c.room())
+        c.result(f"{args.cycles} openings and closings, always the linear way", not bad, f"{bad} bad")
+        c.result("nothing leaks", min(x[1] for x in after[-3:]) >= after[0][1] - 4,
+                 "MB in pieces of 4 after each: " + " ".join(str(x[1]) for x in after))
+        if args.hold:
+            c.without_memory(system, position, args.leave, args.settle, first[1])
     finally:
         c.sh("pkill cma_hold || true")
         if c.running():
