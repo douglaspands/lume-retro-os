@@ -1,0 +1,81 @@
+From: Lume Retro OS
+Subject: [PATCH] gfx: the video thread does not send a repeated picture again
+
+When the core sends no picture, the video thread draws and shows the last one,
+and sent it to the GPU again each time: in a heavy fight of the Saturn on the
+GA36, some 49 uploads a second for 10 new pictures. The drivers already take
+"no picture" and use the texture they have; the thread now says so.
+
+The picture is still drawn and shown at every frame, so the pace, the messages
+and the filters that use the pictures before (their list moves at each drawing)
+stay the same. It is sent whole when it is new, when the size changes and after
+any command to the thread, which can make the textures again.
+
+Generated-by: LLM
+
+--- a/gfx/video_thread_wrapper.c
++++ b/gfx/video_thread_wrapper.c
+@@ -434,6 +434,11 @@
+ 
+       slock_unlock(thr->lock);
+ 
++      /* Lume: a command (shader, filter, rotation, screenshot, a new driver) can make the
++       * textures again or write into them: the next picture goes whole. */
++      if (pkt.type != CMD_VIDEO_NONE && pkt.type != CMD_ALIVE)
++         thr->frame.resend = true;
++
+       if (video_thread_handle_packet(thr, &pkt))
+          return;
+ 
+@@ -461,16 +466,28 @@
+             {
+                video_frame_info_t video_info;
+                bool               ret;
++               /* Lume: when the core sent no picture, the driver already has this one in its
++                * texture. It is drawn and shown as before, but not sent to the GPU again. */
++               const void *picture = (  thr->frame.fresh
++                                     || thr->frame.resend
++                                     || thr->frame.width  != thr->frame.sent_width
++                                     || thr->frame.height != thr->frame.sent_height)
++                                     ? thr->frame.buffer : NULL;
+ 
+                /* TODO/FIXME - not thread-safe - should get
+                 * rid of this */
+                video_driver_build_info(&video_info);
+ 
+                ret = thr->driver->frame(thr->driver_data,
+-                  thr->frame.buffer, thr->frame.width, thr->frame.height,
++                  picture, thr->frame.width, thr->frame.height,
+                   thr->frame.count, thr->frame.pitch,
+                   *thr->frame.msg ? thr->frame.msg : NULL,
+                   &video_info);
++
++               thr->frame.fresh       = false;
++               thr->frame.resend      = !ret;
++               thr->frame.sent_width  = thr->frame.width;
++               thr->frame.sent_height = thr->frame.height;
+ 
+                slock_unlock(thr->frame.lock);
+ 
+@@ -636,6 +653,7 @@
+          int i; /* TODO/FIXME - increment counter never meaningfully used */
+          for (i = 0; i < (int)height; i++, src += pitch, dst += copy_stride)
+             memcpy(dst, src, copy_stride);
++         thr->frame.fresh = true; /* Lume */
+       }
+ 
+       thr->frame.updated = true;
+--- a/gfx/video_thread_wrapper.h
++++ b/gfx/video_thread_wrapper.h
+@@ -229,6 +229,11 @@
+       char msg[NAME_MAX_LENGTH];
+       bool updated;
+       bool within_thread;
++      /* Lume: what the driver has in its texture (see video_thread_loop) */
++      bool fresh;              /* the buffer has a picture not sent yet */
++      bool resend;             /* a command may have changed the textures */
++      unsigned sent_width;
++      unsigned sent_height;
+    } frame;
+ 
+    bool apply_state_changes;

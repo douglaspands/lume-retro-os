@@ -221,6 +221,67 @@ fn a_game_on_a_core_without_a_match_plays_it_on_the_core_of_its_system() {
 }
 
 #[test]
+fn an_arcade_board_on_a_core_without_a_match_plays_it_on_the_core_of_its_system() {
+    // emulator-code-tuning 8.8: alone in MAME, by its board or by the player's choice; in a match
+    // in FB Alpha, for who invites and for who accepts
+    for chosen in [false, true] {
+        let c = card(&format!("board-{chosen}"), 1);
+        let (name, crcs) = common::board_game(&c.root);
+        let roms = c.root.join("storage/roms/arcade");
+        fs::create_dir_all(&roms).unwrap();
+        fs::write(roms.join(format!("{name}.zip")), lume_core::zipnames::fake_crcs(&crcs)).unwrap();
+        common::index(&c.root, &c.catalog);
+        fs::write(c.root.join("info/fbalpha2012_lume_libretro.info"), "display_version = \"0.2.97.29\"\n").unwrap();
+        if chosen {
+            let games = c.root.join("storage/system/lume/games");
+            fs::create_dir_all(&games).unwrap();
+            fs::write(games.join("arcade.toml"), format!("[\"{name}.zip\".emulator]\nrunner = \"retroarch\"\ncore = \"mame2003_plus_pgo_lume\"\n")).unwrap();
+        }
+        let core = |want: &str| {
+            let file = launch_file(&c);
+            assert!(file.lines().any(|l| l == format!("core={want}")), "{want}: {file}");
+            file
+        };
+        let menu = |a: &mut App<FakeSystem>| {
+            a.focus_game("arcade", &format!("{name}.zip")).unwrap();
+            press(a, Action::A);
+        };
+        // alone
+        let (mut a, _f) = app(&c, "en");
+        menu(&mut a);
+        press(&mut a, Action::A);
+        assert_eq!(a.exit, Some(Exit::Launch));
+        core("mame2003_plus_pgo_lume");
+        // inviting
+        let (mut a, mut f) = app(&c, "en");
+        a.handle(link(Some(session(1))));
+        menu(&mut a);
+        assert!(draw(&mut a).has_text("Play with another console"));
+        press(&mut a, Action::Down);
+        press(&mut a, Action::A);
+        let sent = requests(&mut f);
+        let Request::Invite { offer: o, .. } = &sent[0] else { panic!("{sent:?}") };
+        assert_eq!((o.system.as_str(), o.core.as_str()), ("arcade", "fbalpha2012_lume"));
+        let play = |from, start| Some(Play { invite: 0x0100_0001, from, offer: o.clone(), start, auto: false });
+        a.handle(link(Some(LinkState { play: play(1, start("10.55.237.17:0")), ..LinkState { phase: Phase::Starting, ..session(1) } })));
+        assert!(core("fbalpha2012_lume").lines().any(|l| l == "link=center 10.55.237.17:55435 pads"));
+        // accepting the same invitation on the other console
+        fs::remove_file(c.root.join("run/launch")).unwrap();
+        let (mut a, mut f) = app(&c, "en");
+        a.handle(link(Some(session(2))));
+        a.handle(link(Some(LinkState { phase: Phase::Invite, play: play(1, None), ..session(2) })));
+        press(&mut a, Action::Up);
+        press(&mut a, Action::A);
+        let sent = requests(&mut f);
+        let [Request::Accept { offer: mine, .. }] = &sent[..] else { panic!("{sent:?}") };
+        assert_eq!((mine.core.as_str(), mine.title.as_str()), ("fbalpha2012_lume", o.title.as_str()));
+        a.handle(link(Some(LinkState { phase: Phase::Match, play: play(1, start("10.55.8.214:55435")), ..session(2) })));
+        assert_eq!(a.exit, Some(Exit::Launch));
+        assert!(core("fbalpha2012_lume").lines().any(|l| l == "link=member 10.55.8.214:55435 pads"));
+    }
+}
+
+#[test]
 fn a_love_game_invites_and_opens_as_the_host_of_its_own_network() {
     // 13.2: LÖVE has no core; its runner's own link mode (`runner_links`, how = game) makes a
     // match like the others, the runner's id standing for the core

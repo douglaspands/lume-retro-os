@@ -76,11 +76,10 @@ done
 # but for the clock (build-speed D20, "after frontend" in their depend() or conf.d): the
 # game lists, the card maintenance requests (lume-card, device-fixes D4), suspend and power
 # off by the power button (lume-sleep, device-fixes D11), the clock restore (lume-clock,
-# device-fixes D15), Wi-Fi by USB dongle (usb-device-access D9) and the saved Wi-Fi networks
-# with the launcher's Wi-Fi requests (lume-netd, launcher-adjustments 6.2). dbus has no order
-# (NetworkManager needs it). bluetooth only on the consoles, below (the vm kernel has no
-# Bluetooth, so bluetoothd would crash there).
-for s in lume-playlists lume-index lume-clock lume-sleep lume-card dbus networkmanager \
+# device-fixes D15) and the saved Wi-Fi networks with the launcher's Wi-Fi requests (lume-netd,
+# launcher-adjustments 6.2). networkmanager, bluetooth and dbus are in no runlevel: lume-netd and
+# lume-btd start them when a USB dongle is there (emulator-code-tuning 7.14).
+for s in lume-playlists lume-index lume-clock lume-sleep lume-card \
 	lume-ssh-wifi lume-netd lume-coldplug-late lume-first-frame; do
 	add "$s" default
 done
@@ -95,12 +94,9 @@ vm)
 	add lume-selftest default
 	;;
 esac
-# Bluetooth by USB dongle (usb-device-access D10): the consoles' kernels have it
-case "$BOARD" in
-ga36|r36s) add bluetooth default ;;
-esac
 # The Bluetooth pairings on the card and the launcher's Bluetooth requests (lume-btd,
-# launcher-adjustments 7.4): after the frontend, restores the pairings before bluetoothd
+# launcher-adjustments 7.4): after the frontend, restores the pairings before bluetoothd. Only on
+# the consoles: the vm kernel has no Bluetooth
 case "$BOARD" in
 ga36|r36s) add lume-btd default ;;
 esac

@@ -163,6 +163,19 @@ pub fn fake(names: &[&str], comment: &str) -> Vec<u8> {
     out
 }
 
+/// [`fake`] with one file for each of these CRCs in its directory, for the tests of every crate.
+pub fn fake_crcs(crcs: &[u32]) -> Vec<u8> {
+    let names: Vec<String> = (0..crcs.len()).map(|i| format!("r{i}")).collect();
+    let mut out = fake(&names.iter().map(String::as_str).collect::<Vec<_>>(), "");
+    let mut at = 0;
+    for c in crcs {
+        at += out[at..].windows(4).position(|w| w == b"PK\x01\x02").expect("one entry for each name");
+        out[at + 16..at + 20].copy_from_slice(&c.to_le_bytes());
+        at += 4;
+    }
+    out
+}
+
 /// A sound `.zip` with one file, stored or deflated, for the tests of every crate.
 pub fn one(name: &str, data: &[u8], deflated: bool) -> Vec<u8> {
     let body = if deflated { miniz_oxide::deflate::compress_to_vec(data, 6) } else { data.to_vec() };

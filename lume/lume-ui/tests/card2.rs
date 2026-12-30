@@ -869,3 +869,22 @@ fn the_pictures_to_look_at() {
         eye.shot(&mut a, &format!("{lang}-invitation"));
     }
 }
+
+/// emulator-code-tuning 8.8: the board of an arcade game of card 2 is read from the archive there.
+#[test]
+fn an_arcade_board_on_card_2_opens_in_the_core_that_runs_it_well() {
+    for (label, missing, core) in [("whole", 0, "mame2003_plus_pgo_lume"), ("other", 1, "fbalpha2012_lume")] {
+        let c = Cards::new(&format!("board-{label}"));
+        let (name, crcs) = common::board_game(&c.dir);
+        let roms = c.dir.join("storage2/roms/arcade");
+        fs::create_dir_all(&roms).unwrap();
+        fs::write(roms.join(format!("{name}.zip")), lume_core::zipnames::fake_crcs(&crcs[missing..])).unwrap();
+        let mut a = c.after("en", &["slot2 ready"]);
+        a.focus_game("arcade", &format!("{name}.zip")).unwrap();
+        press(&mut a, Action::A);
+        press(&mut a, Action::A); // Start game
+        let file = fs::read_to_string(c.dir.join("run/launch")).unwrap();
+        assert!(file.lines().any(|l| l == format!("core={core}")), "{label}: {file}");
+        assert!(file.contains("storage2/roms/arcade"), "{file}");
+    }
+}

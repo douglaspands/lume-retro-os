@@ -52,14 +52,15 @@ def test_bluez_answers_the_frontend_user():
 def test_services_start_without_holding_the_frontend():
     # in the list of services after the frontend (build-speed D20, tests/unit/test_boot_order.py)
     line = re.search(r'^for s in lume-playlists .*?; do', CONFIGURE, re.S | re.M).group(0)
-    for service in ("dbus", "networkmanager"):
-        assert re.search(rf"\b{service}\b", line), service
-    # bluetooth on the consoles only: the vm kernel (linux-virt) has no Bluetooth, and
-    # bluetoothd crashed there (test-vm, 2026-11-13)
-    assert not re.search(r"\bbluetooth\b", line)
+    assert re.search(r"\blume-netd\b", line)
+    # the services of a USB dongle are in no runlevel: lume-netd and lume-btd start them when one
+    # is there (emulator-code-tuning 7.14). lume-btd on the consoles only: the vm kernel
+    # (linux-virt) has no Bluetooth, and bluetoothd crashed there (test-vm, 2026-11-13)
+    code = "\n".join(x for x in CONFIGURE.splitlines() if not x.lstrip().startswith("#"))
+    assert not re.search(r"\b(dbus|networkmanager|bluetooth)\b", code)
     early = re.search(r'^for s in seatd .*?; do', CONFIGURE, re.S | re.M).group(0)
     assert not re.search(r"\b(dbus|networkmanager|bluetooth)\b", early)
-    assert re.search(r"^ga36\|r36s\) add bluetooth default ;;$", CONFIGURE, re.M)
+    assert re.search(r"^ga36\|r36s\) add lume-btd default ;;$", CONFIGURE, re.M)
     deps = (REPO_ROOT / "aports/lume-core/files/etc/init.d/frontend").read_text()
     assert not re.search(r"\b(net|networkmanager|bluetooth|dbus)\b",
                          re.search(r"depend\(\) \{(.*?)\n\}", deps, re.S).group(1))

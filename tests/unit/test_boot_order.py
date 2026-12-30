@@ -25,8 +25,11 @@ PACKAGED = {
 }
 
 # What no game uses: started after the frontend
-LATE = ("bluetooth", "networkmanager", "lume-playlists", "lume-index", "lume-card",
+LATE = ("lume-playlists", "lume-index", "lume-card",
         "lume-sleep", "lume-netd", "lume-btd", "lume-hwsummary", "lume-coldplug-late")
+# Started by lume-netd and lume-btd when a USB dongle is there, in no runlevel
+# (emulator-code-tuning 7.14)
+ON_DEMAND = ("dbus", "networkmanager", "bluetooth")
 # The cable: no order with the frontend, neither waits for the other (fast-boot D5)
 BESIDE = ("lume-usb",)
 # What a game uses: started before the frontend
@@ -113,8 +116,9 @@ def test_openrc_runs_the_services_in_parallel():
 def test_every_service_of_the_default_runlevel_is_known():
     for name in NAMES:
         assert init_script(name) or name in PACKAGED, name
-    for name in LATE + EARLY + BESIDE + ("frontend", "dbus", "lume-ssh-wifi") + VM_ONLY:
+    for name in LATE + EARLY + BESIDE + ("frontend", "lume-ssh-wifi") + VM_ONLY:
         assert name in NAMES, name
+    assert not set(ON_DEMAND) & NAMES
 
 
 def test_no_dependency_cycle():
@@ -201,7 +205,7 @@ def test_what_a_game_uses_starts_before_the_frontend():
 def test_the_frontend_waits_for_none_of_the_late_ones():
     frontend = deps_of("frontend")
     for kind in ("need", "use", "want", "after"):
-        assert not set(frontend.get(kind, [])) & set(LATE + ("dbus", "net")), kind
+        assert not set(frontend.get(kind, [])) & set(LATE + ON_DEMAND + ("net",)), kind
 
 
 def test_nothing_before_the_frontend_drags_networkmanager_or_bluetooth_in():
@@ -224,8 +228,12 @@ def test_packaged_services_get_the_order_from_conf_d():
 def test_bluetooth_pairings_are_restored_before_bluetoothd():
     # launcher-adjustments 7.4: lume-btd puts the pairings of the card back in its start_pre,
     # so bluetoothd must start after it (and both after the frontend)
-    assert reaches(EDGES, "lume-btd", "bluetooth")
-    assert not reaches(EDGES, "bluetooth", "lume-btd")
+    edges = start_graph(NAMES | set(ON_DEMAND))
+    assert reaches(edges, "lume-btd", "bluetooth")
+    assert not reaches(edges, "bluetooth", "lume-btd")
+    # and the saved networks before NetworkManager
+    assert reaches(edges, "lume-netd", "networkmanager")
+    assert not reaches(edges, "networkmanager", "lume-netd")
     assert re.search(r"^ga36\|r36s\) add lume-btd default ;;$", CONFIGURE, re.M)
 
 

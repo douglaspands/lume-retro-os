@@ -16,10 +16,11 @@ fn waiter(e: &Env) -> GameWait {
     GameWait::new(e.dir.join("xdg/lume/game-lock"))
 }
 
-/// A game that writes its pid and stays until `end` is there.
+/// A game that writes its pid and stays until `end` is there, or until the folder of the test is
+/// gone: a game that nobody waits for does not outlive its test, also after a failed assert.
 fn game(e: &Env) -> String {
     let d = e.dir.display();
-    let text = format!("echo $$ > '{d}/pid'; while [ ! -e '{d}/end' ]; do sleep 0.05; done");
+    let text = format!("echo $$ > '{d}/pid'; while [ -d '{d}' ] && [ ! -e '{d}/end' ]; do sleep 0.05; done");
     launch("snes", "sigterm", 2, &["/bin/sh", "-c", &text])
 }
 
@@ -59,6 +60,12 @@ fn a_lume_run_that_dies_lets_everything_go_on() {
     assert!(!waiter(&e).game_open());
     assert!(waiter(&e).wait() < Duration::from_secs(1));
     fs::write(e.dir.join("end"), "").unwrap();
+    // no lume-run waits for this game: see it end before the folder goes away
+    let end = Instant::now() + LIMIT;
+    while alive(pid) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!alive(pid));
 }
 
 #[test]

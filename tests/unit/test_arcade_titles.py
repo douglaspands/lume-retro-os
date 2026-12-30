@@ -1,4 +1,6 @@
 """The arcade title table (launcher-adjustments 15.9): the parsers and the versioned file."""
+import re
+
 from lume_tool import arcade_titles as at
 
 FBA = (
@@ -42,7 +44,7 @@ def test_the_cores_that_list_each_game():
     text = at.CORES.read_text()
     assert text.startswith(at.CORES_HEADER)
     rows = [line.split("\t") for line in text[len(at.CORES_HEADER):].splitlines()]
-    assert all(len(r) == 2 and at.SHORT.fullmatch(r[0]) and r[1] in ("a", "m", "n", "am", "an", "mn", "amn") for r in rows)
+    assert all(len(r) in (2, 3) and at.SHORT.fullmatch(r[0]) and r[1] in ("a", "m", "n", "am", "an", "mn", "amn") for r in rows)
     # sorted by bytes: the launcher looks a name up by halves
     names = [r[0] for r in rows]
     assert names == sorted(set(names))
@@ -60,6 +62,34 @@ def test_a_core_where_the_game_does_not_work_does_not_count():
     got = at.families(fba, xml(("nw", "good"), ("debug", "preliminary"), ("both", "good"), ("none", "preliminary")),
                       xml(("fine", "preliminary"), ("both", "preliminary"), ("none", "preliminary"), ("debug", "good")))
     assert got == {"fine": "a", "nw": "n", "debug": "m", "out": "a", "both": "n", "none": "mn"}
+
+
+def test_a_board_that_runs_better_on_mame_carries_its_files():
+    # emulator-code-tuning 8.8
+    def game(name, board, *roms, extra=""):
+        return (f'<game name="{name}" sourcefile="{board}"{extra}>\n<description>{name}</description>\n'
+                + "".join(f'<rom name="r{i}" size="1" {r}/>\n' for i, r in enumerate(roms)) + "</game>\n")
+
+    mame = (game("slow", "b.c", 'crc="0000000B"', 'crc="0000000a"', 'crc="0000000a"', 'status="nodump"')
+            + game("clone", "b.c", 'crc="0000000c"', extra=' cloneof="slow" romof="slow"')
+            + game("marked", "b.c", 'crc="0000000d"') + game("onlymame", "b.c", 'crc="0000000e"')
+            + game("other", "c.c", 'crc="0000000f"'))
+    driver = ('GAME( 1991, slow,   0,    x, "Slow" )\nGAME( 1991, clone,  slow, x, "Clone" )\n'
+              'GAMEX(1992, marked, 0,    x, "Marked", GAME_IMPERFECT_GRAPHICS )\nGAME( 1991, onlymame, 0, x, "Only" )\n')
+    cores = {"slow": "am", "clone": "amn", "marked": "am", "onlymame": "m", "other": "am"}
+    got = at.boards(cores, mame, {"b.c": driver})
+    assert got == {"slow": "m - 0000000a 0000000b", "clone": "m slow 0000000c"}
+    text = at.render_cores(cores, got)
+    assert "\nslow\tam\tm - 0000000a 0000000b\n" in text and "\nother\tam\n" in text
+
+
+def test_the_boards_of_the_versioned_table():
+    rows = [ln.split("\t") for ln in at.CORES.read_text()[len(at.CORES_HEADER):].splitlines()]
+    board = [r for r in rows if len(r) == 3]
+    assert 10 < len(board) < 40, "the M92 games that both cores run, and no other"
+    for name, known, column in board:
+        assert {"a", "m"} <= set(known), name
+        assert re.fullmatch(r"m (-|[a-z0-9_]+)( [0-9a-f]{8})+", column), name
 
 
 def test_the_pinned_sources_are_the_cores_of_the_image():

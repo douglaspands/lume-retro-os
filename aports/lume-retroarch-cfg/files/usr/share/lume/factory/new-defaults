@@ -8,6 +8,9 @@
 # no line here: a factory line missing from the record is applied once on every card that
 # has a record for that file.
 #
+# A key of this list whose factory value changes later is applied once only where the card still
+# has a value that came from the factory: another one is the player's own choice, and stays.
+#
 # One "<file-id> <key>" per line. file-id is retroarch.cfg (factory/retroarch/retroarch.cfg)
 # or opt:<corename> (factory/retroarch/config/<corename>/<corename>.opt). Every key listed
 # must exist in that factory file (tests/unit/test_retroarch_cfg.py).
@@ -29,8 +32,9 @@ opt:gpSP gpsp_boot_mode
 # The GBA LCD ghosting (frame mixing) by default in gpSP (the user, 2026-12-01, the value they
 # had set for the gba folder on the GA36): it wins once over the "disabled" RetroArch saved.
 opt:gpSP gpsp_frame_mixing
-# The same on the Game Boy and the Game Boy Color, half of the frame before (the user,
-# 2026-12-28): what a game draws on every other frame to look transparent stops blinking.
+# The same on the Game Boy and the Game Boy Color: the core's own imitation of the slow screen,
+# "LCD Ghosting (Accurate)" (the user, 2026-12-30; from 2026-12-28 it was "mix", half of the
+# frame before).
 opt:Gambatte gambatte_mix_frames
 opt:Genesis Plus GX genesis_plus_gx_bios
 opt:PCSX-ReARMed pcsx_rearmed_bios

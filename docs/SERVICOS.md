@@ -30,7 +30,7 @@ que mostra o estado de cada serviço, segue os eventos e manda pedidos.
 
 | # | Serviço | Pasta ou caminho | Canais |
 |---|---|---|---|
-| 1 | Energia (`lume-power`, `lume-powerctl`) | `/run/lume/power/`, `powerctl/`, `power.*`, `powerctl.*`, `powersched.saved` | 12 |
+| 1 | Energia (`lume-power`, `lume-powerctl`) | `/run/lume/power/`, `powerctl/`, `power.*`, `powerctl.*`, `powersched.saved` | 13 |
 | 2 | Sono (`lume-sleep`) | `/run/lume/sleep/`, `sleep.*` | 12 |
 | 3 | Entrada (`lume-input`) | `/run/lume/input.sock` | 1 |
 | 4 | Áudio (`jack`, `btaudio`) | `/run/lume/audio/state`, `audio-work/` | 4 |
@@ -45,10 +45,10 @@ que mostra o estado de cada serviço, segue os eventos e manda pedidos.
 | 13 | Pasta de execução do launcher e do `lume-run`; o launcher como serviço | `/run/user/1000/lume/`, `/run/lume/ui/{state,cmd}` | 10 |
 | 14 | Saves e home dos ports | `/run/lume/*.dirty`, `/run/user/1000/lume/porthome.*` | 10 |
 | 15 | Ferramentas do PC e autoteste | `/run/lume/{retroarch-extra.cfg,bench,tuning,...}` | 13 |
-| | **Total** | | **110** |
+| | **Total** | | **111** |
 
 A contagem é de linhas de tabela: uma linha pode juntar arquivos irmãos do mesmo formato (por exemplo
-`udhcpd.*` ou `umtprd.*`). (108 depois das tarefas 3.1 a 3.4; 110 com a pasta do launcher, tarefa 4.3.) As seções 16 a 21 ficam fora da conta: o que parece canal e não é, o que não
+`udhcpd.*` ou `umtprd.*`). (108 depois das tarefas 3.1 a 3.4; 110 com a pasta do launcher, tarefa 4.3; 111 com o `power.scenario`.) As seções 16 a 21 ficam fora da conta: o que parece canal e não é, o que não
 tem cliente hoje, o que mora ao lado de `/run/lume/`, o contrato e as decisões propostas.
 
 ---
@@ -73,6 +73,7 @@ Variável do caminho: `PW_RUN` (a árvore usa o `LUME_RUN` por baixo). **Segue o
 | `/run/lume/power.manual` | arquivo | `lume-power set` (temporário e `mv`); `auto` o apaga | `lume-power` (na mensagem `manual` e no start) | `heavy` (um nome de perfil, ou `default`) | não tem | enquanto o modo manual (medição) vale; sobrevive a um respawn |
 | `/run/lume/power.default` | arquivo | `lume-power` (`pw_defaults`, no primeiro start do boot) | `lume-power` (um respawn o reaproveita) | `schedutil 120000 1512000 520000000 144000000 -` = `<governor> <min kHz> <max kHz> <gpu max Hz> <gpu min Hz> <rate_limit_us>`, `-` = sem valor | não tem (um arquivo mais curto de serviço antigo é aceito) | do primeiro start do boot até o reboot |
 | `/run/lume/power.early` | arquivo | `lume-power` (`pw_event`, antes de o `lume-logd` numerar o boot) | `lume-power` (`pw_events_flush`, joga em `events.pending`) | `1766340000 OK profile: boot -> default` = `<epoch> <OK\|FAIL> <detalhe>` | não tem | do start até o `logs/boot-n` existir |
+| `/run/lume/power.scenario` | arquivo | `lume-power` (`pw_state_write`, em `menu`, `idle` e `game`; nunca no boot) | `lume-power` (`pw_recover`, num start depois de uma queda, conferido com o status do `lume-run`) | `game 0 gba gpsp 0123456789abcdef - -` = `<cenário> <partida 0\|1> <sistema> <core> <chave> <overclock> <desempenho>` (`-` = sem valor) | não tem | do primeiro `menu` ou `game` até o reboot |
 | `/run/lume/powersched.saved` | arquivo | `lume-power` (`sched_save`) | `lume-power` (`sched_undo`; um start após queda o restaura) | `irq 45 f`, `task 812 f`, `uclamp 812 0 1024` | não tem | só durante um jogo cujo perfil tem chaves de agendamento |
 | `/run/lume/powerctl.out` | arquivo | `lume-powerctl` (stdout e stderr, redirecionados por `lume-power`) | `lume-power` (a última linha vira o evento `controller`) | texto livre; a linha final `cpu: 1008000=12.0s ... end=stop` | não tem | enquanto o controlador de carga vive (`controller=load`) |
 | `/run/lume/powerctl/` | pasta `root` `0755` | `lume-power` (`controller_start`, no primeiro jogo com controlador do boot, nunca no boot) | `lume-logd` (atravessa) | a pasta do controlador (seção 19.1; sem `cmd`: o `lume-power` o comanda por sinal) | não tem | do primeiro jogo com controlador até o reboot |
@@ -329,6 +330,10 @@ de serviço `/run/lume/net/` tem só `state` e `cmd`. Cliente Rust: `lume-core` 
 servidor em shell: `svc.sh`. Variáveis: `NETD_DIR`, `NETD_WORK`. Os verbos, os campos, as respostas e os tempos
 que o usuário vê são os de antes; só o meio mudou (a FIFO `cmd` e o `state`, no lugar de `req.<id>` e `reply.<id>`).
 O `ssh-wifi` é um serviço à parte (`ssh-wifi watch`) e também tem pasta de serviço.
+
+O `netd` também inicia o NetworkManager quando há um adaptador (`emulator-code-tuning` 7.14). A regra do udev
+acorda o serviço com a palavra `plugged` na FIFO `cmd` (`netd hotplug`): não é um pedido e não tem resposta. Sem
+adaptador, o `status` responde `device -` e `state unavailable`, com o rádio do cartão, e nenhum `nmcli` roda.
 
 **O pedido.** Uma linha, até 512 bytes: `<verbo> <chave>=<valor>... id=<n> by=<n>` (`id` e `by` como na seção 7).
 Verbos: `status`, `on`, `off`, `scan`, `connect`, `disconnect`, `forget`, `saved`, `import`, `wps`, `wps-status`,
@@ -890,7 +895,7 @@ Fora da conta do resumo. Constam aqui para o teste do inventário (2.1) não os 
   (e lê o `sleep/state` da seção 2).
 - `/run/lume/sleep/status`: a cópia publicada do estado do sono antes da tarefa 3.2 (virou o `sleep/state`); o
   `lume-sleep` só a apaga no start, para o caso de um serviço novo subir sobre a pasta de um antigo sem reboot.
-- `/run/lume/powerctl.out`, `power.early`, `powersched.saved`, `power.default`: estado interno do `lume-power`.
+- `/run/lume/powerctl.out`, `power.early`, `power.scenario`, `powersched.saved`, `power.default`: estado interno do `lume-power`.
 - `/run/lume/logs/{kmsg.fifo,tick.fifo,snapshot.tmp,audio.mark,fps.mark,hw.txt,frontend.*}`: estado interno do `lume-logd`.
 - Arquivos de pid do OpenRC fora de `/run/lume/`: `/run/lume-logd.pid`, `/run/lume-clock.pid`, `/run/lume-sleep.pid`,
   `/run/lume-btd.pid`, `/run/lume-netd.pid`, `/run/lume-card.pid`, `/run/lume-savesync.pid`, `/run/lume-persist.pid`,

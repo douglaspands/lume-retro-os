@@ -44,7 +44,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0034-lume-border-on-the-black-bars.patch",
            "0035-lume-fps-counts-new-pictures.patch",
            "0036-lume-a-late-game-does-not-wait-for-the-screen.patch",
-           "0037-lume-rgui-title-as-written.patch"]
+           "0037-lume-rgui-title-as-written.patch",
+           "0038-lume-a-repeated-picture-is-not-sent-again.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
@@ -141,7 +142,7 @@ TOUCHED = ["menu/cbs/menu_cbs_ok.c", "intl/msg_hash_us.h", "intl/msg_hash_pt_br.
            "gfx/drivers/gl2.c", "gfx/drivers_context/drm_ctx.c",
            "network/netplay/netplay_frontend.c", "network/netplay/netplay_private.h",
            "save.c", "input/input_driver.c", "gfx/video_driver.c",
-           "menu/drivers/rgui.c"]
+           "menu/drivers/rgui.c", "gfx/video_thread_wrapper.c", "gfx/video_thread_wrapper.h"]
 
 
 def test_frame_dmabuf_patch_is_off_unless_asked_and_touches_only_the_frame_path():
@@ -660,3 +661,15 @@ def test_a_late_game_does_not_wait_for_the_screen(tmp_path):
     assert off == 0
     # a frame that repeats the picture is left out only when the screen has the last one
     assert "if (lume_video_late && !data && !lume_video_dropped && skipped < 3)" in text
+
+
+def test_the_repeated_picture_patch_is_only_on_the_r36s():
+    # gpu-driver-tuning 8.11: on lima 0038 costs CPU without lume-gpu-0007. It is taken back on the
+    # other consoles, so it has to be the last of the series
+    text = (APORT / "APKBUILD").read_text()
+    name = "0038-lume-a-repeated-picture-is-not-sent-again.patch"
+    series = [x.strip() for x in text.split('source="', 1)[1].split('"', 1)[0].splitlines() if x.strip().endswith(".patch")]
+    assert [x for x in series if x[0].isdigit()][-1] == name and series[-1] == name
+    prepare = text.split("\nprepare() {\n", 1)[1].split("\n}\n", 1)[0]
+    assert prepare.split()[0] == "default_prepare"
+    assert re.search(r"aarch64\) ;;\n\t\*\) patch -R -p1 -i \"\$srcdir\"/" + re.escape(name) + " ;;", prepare)

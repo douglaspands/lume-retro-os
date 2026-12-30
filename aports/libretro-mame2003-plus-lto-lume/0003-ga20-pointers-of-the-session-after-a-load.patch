@@ -1,0 +1,41 @@
+Load a save state of another session on the boards with the GA20 sound chip
+
+The state of the chip is its whole structure, with the address of the sound ROM and of the
+interface in it. In the session that saved it they are right; after the game was closed and
+opened again, or reset, the ROM is somewhere else and the first sound after the load read from
+the old address: the emulator crashed.
+After a load the chip takes its pointers, the size of the ROM and its stream back from the
+session. The layout of the state does not change: the states saved before load too.
+
+--- a/src/sound/iremga20.c
++++ b/src/sound/iremga20.c
+@@ -210,6 +210,19 @@
+ 	}
+ }
+ 
++/* What belongs to this session and not to the state. The state keeps the whole chip structure,
++   pointers too, so a state of another session brought an address that is not there any more. The
++   layout stays as it was, so the states saved before load as well. */
++static struct IremGA20_chip_def IremGA20_session;
++
++static void IremGA20_postload( void )
++{
++	IremGA20_chip.intf = IremGA20_session.intf;
++	IremGA20_chip.rom = IremGA20_session.rom;
++	IremGA20_chip.rom_size = IremGA20_session.rom_size;
++	IremGA20_chip.channel = IremGA20_session.channel;
++}
++
+ int IremGA20_sh_start(const struct MachineSound *msound)
+ {
+ 	const char *names[2];
+@@ -251,6 +264,9 @@
+ 	state_save_register_UINT8("sound", 0, "IremGA20_channel", (UINT8*) IremGA20_channel, sizeof(IremGA20_channel));
+ 	state_save_register_UINT8("sound", 0, "IremGA20_chip",    (UINT8*) &IremGA20_chip,   sizeof(IremGA20_chip));
+ 
++	IremGA20_session = IremGA20_chip;
++	state_save_register_func_postload(IremGA20_postload);
++
+ 	return 0;
+ }
+ 

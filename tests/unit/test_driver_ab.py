@@ -52,3 +52,29 @@ def test_the_start_script_changes_only_a_copy(ab):
     text = ab.start_script("B", {"menu_driver": "rgui"}, False)
     assert f"exec {ab.WORK}/bin-B/retroarch " in text
     assert all(f"> {ab.WORK}/config.cfg" in line for line in text.splitlines() if ">" in line)
+
+
+def test_the_common_state_stays_in_ram(ab):
+    text = ab.state_script()
+    assert "/storage" not in text
+    assert text.index("SAVE_STATE") < text.index("common.state")
+
+
+def test_pictures_the_video_thread_refused(ab):
+    line = "[INFO] [Video] Threaded video stats: Frames pushed: 2990, Frames dropped: 10."
+    assert ab.refused([line]) == (2990, 10)
+    assert ab.refused([]) is None
+
+
+def test_gpu_time_counts_each_client_once(ab):
+    a = ab.snap("1008000 5\ncpu0 1 0 1 8 0 0 0 0\nTEMP 50000\nBATTERY 100\nCHARGER 1\n"
+                "drm-client-id:\t7\ndrm-engine-fragment:\t1000000 ns\ndrm-cycles-fragment:\t200000\n"
+                "drm-client-id:\t7\ndrm-engine-fragment:\t1000000 ns\ndrm-cycles-fragment:\t200000\n")
+    b = ab.snap("1008000 9\ncpu0 2 0 2 16 0 0 0 0\nTEMP 51000\nBATTERY 100\nCHARGER 0\n"
+                "drm-client-id:\t7\ndrm-engine-fragment:\t21000000 ns\ndrm-cycles-fragment:\t4200000\n"
+                "drm-client-id:\t8\ndrm-engine-fragment:\t0 ns\n")
+    seen = ab.between(a, b)
+    assert seen["gpu"] == {"engine-fragment": 20000000, "cycles-fragment": 4000000}
+    assert ab.gpu_text(seen["gpu"], 10) == "fragment 2.00 ms/frame at 200 MHz"
+    assert ab.gpu_text({}, 10) == "not counted"
+    assert seen["charger"] == ["0"]

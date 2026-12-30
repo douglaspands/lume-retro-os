@@ -20,6 +20,7 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 
 ### Picture
 
+- 2026-12-30 · **The slow screen** of the Game Boy and the Game Boy Color is now the emulator's LCD Ghosting: what a game draws on every other frame flickers with about a third of the strength; Simple, in the core options, takes that flicker away **(being tested)**
 - 2026-12-28 · **Smoothing** is Soft from the start on every console of RetroArch, except the Atari 2600 and the monochrome Tamagotchi models **(being tested)**
 - 2026-12-28 · No more **Shader** line in the game and console options: the image has no shaders to choose
 - 2026-12-28 · **The slow screen** of the Game Boy and the Game Boy Color, on by default: what a game draws on every other frame to look transparent stops blinking **(being tested)**

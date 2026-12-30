@@ -102,6 +102,21 @@ exit 2
 EOF
 chmod +x "$W/bin/gdbus"
 
+# rc-service: the start of NetworkManager, with the radio its state file asks for
+cat > "$W/bin/rc-service" <<'EOF'
+#!/bin/sh
+echo "rc $*" >> "$FAKE/../argv.log"
+if [ "$*" = "networkmanager start" ]; then
+	ls "$NM_CONN" > "$FAKE/start.networks"
+	grep -s WirelessEnabled "$NM_STATE" > "$FAKE/start.radio"
+	# is the FIFO of the daemon (fd 3) open here? it would outlive the daemon
+	[ -e /proc/$$/fd/3 ] && : > "$FAKE/start.fd3"
+fi
+exit 0
+EOF
+chmod +x "$W/bin/rc-service"
+mkdir -p "$W/sys/wlan0/wireless" "$W/sys/usb0"
+export RC_SERVICE="$W/bin/rc-service" NET_SYS="$W/sys" NM_STATE="$W/nmstate/NetworkManager.state"
 export FAKE="$W/fake" LUME_RUN="$W/run" LOGS_RAM="$W/logs" NETD_LIBDIR="$PWD/aports/lume-core/files/usr/libexec/lume" \
 	NMCLI="$W/bin/nmcli" NETD_DIR="$W/run/net" NETD_WORK="$W/run/net-work" \
 	NETD_GROUP="$(id -gn)" NM_CONN="$W/nm" NETD_CARD="$W/card/network" NETD_UUID="$W/uuid" \
@@ -294,6 +309,10 @@ check "restore: planted or broken files refused" '[ "$(ls "$W/nm" | wc -l)" = 2 
 check "restore: radio off again" '[ "$(cat "$W/fake/radio")" = disabled ]'
 check "restore: NetworkManager reloaded" 'grep -qx "connection reload" "$W/argv.log"'
 check "restore: logged" 'events | grep -q " wifi OK restored networks=2 radio=off$" && events | grep -q " wifi FAIL restore: 4 saved network(s) refused$"'
+
+check "restore: NetworkManager started with the networks and the radio off already in place" 'grep -qx "rc networkmanager start" "$W/argv.log" && [ "$(grep -c "^lume-wifi-" "$W/fake/start.networks")" = 2 ] && grep -qx "WirelessEnabled=false" "$W/fake/start.radio"'
+nm_start
+check "restore: started once" '[ "$(grep -c "^rc networkmanager start$" "$W/argv.log")" = 1 ]'
 
 ### the daemon: the service folder (state, cmd), the first state, requests of the FIFO served
 ### one at a time with the answers in the state
@@ -523,7 +542,44 @@ for p in "$CAFE_PSK" "$WRONG_PSK" "far-away-123" "s3cret" "right-one-000" "$CARD
 done
 check "secret: the argument log is not empty (the fake really ran)" 'grep -q "connection up id" "$W/argv.all"'
 
+### no adapter: NetworkManager stays down until one appears (emulator-code-tuning 7.14)
+rm -rf "$W/run/net" "$W/run/net-work" "$W/nm" "$W/sys/wlan0" "$W/fake/start.fd3"; mkdir -p "$W/nm"
+printf 'ssid %s\n' "$OPEN_HEX" > "$W/card/network/$OPEN_HEX.wifi"
+echo off > "$W/card/network/radio"
+: > "$W/argv.log"
+daemon_start
+wait_state "device -"
+check "no adapter: the state tells it, with the radio of the card" 'wait_state "state unavailable" && wait_state "radio off"'
+printf 'status id=20 by=999999999\n' > "$W/run/net/cmd"
+check "no adapter: a status is answered" 'wait_state "reply 20 ok"'
+check "no adapter: nothing started, not even nmcli" '[ ! -s "$W/argv.log" ]'
+check "no adapter: the networks of the card are in place" '[ -e "$W/nm/lume-wifi-$OPEN_HEX.nmconnection" ] && events | grep -q " wifi OK restored networks=1 radio=off, no adapter$"'
+mkdir -p "$W/sys/wlan0/phy80211"
+echo disabled > "$W/fake/radio"
+LUME_NETD_LIB= busybox sh "$NETD" hotplug
+wait_state "device wlan0"
+check "plugged: NetworkManager started, the state follows" 'wait_state "device wlan0" && grep -qx "rc networkmanager start" "$W/argv.log" && events | grep -q " wifi OK adapter plugged: networkmanager started$"'
+check "plugged: networks and radio were there before the start" 'grep -q "$OPEN_HEX" "$W/fake/start.networks" && grep -qx "WirelessEnabled=false" "$W/fake/start.radio"'
+check "plugged: NetworkManager does not hold the FIFO" '[ ! -e "$W/fake/start.fd3" ]'
+LUME_NETD_LIB= busybox sh "$NETD" hotplug
+printf 'status id=21 by=999999999\n' > "$W/run/net/cmd"
+wait_state "reply 21 ok"
+check "plugged again: not started twice, no answer to the plug itself" '[ "$(grep -c "^rc networkmanager start$" "$W/argv.log")" = 1 ] && ! grep -q "^reply 0 " "$W/run/net/state"'
+daemon_stop
+rm -rf "$W/run/net" "$W/run/net-work" "$W/sys/wlan0"
+: > "$W/argv.log"
+daemon_start
+wait_state "device -"
+mkdir -p "$W/sys/wlan0/wireless"
+printf 'status id=22 by=999999999\n' > "$W/run/net/cmd"
+check "an adapter without an event: the first request starts NetworkManager" 'wait_state "data 22 device wlan0" && grep -qx "rc networkmanager start" "$W/argv.log"'
+daemon_stop
+rm -rf "$W/run/net"
+LUME_NETD_LIB= busybox sh "$NETD" hotplug
+check "hotplug before the daemon: nothing made" '[ ! -e "$W/run/net" ]'
+
 ### wiring
+check "udev: the adapter wakes netd" 'grep -q "DEVTYPE.*wlan.*netd hotplug" aports/lume-net/files/etc/udev/rules.d/93-lume-wifi.rules'
 S=aports/lume-net/files/etc/init.d/lume-netd
 check "service: runs the daemon" 'grep -q "command=/usr/libexec/lume/netd" $S && grep -q "command_args=run" $S'
 check "service: after the frontend, not in the boot path" 'grep -q "after frontend" $S'

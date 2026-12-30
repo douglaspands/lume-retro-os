@@ -222,6 +222,8 @@ ADDED_AFTER_MOVE = {
     "usr/share/lume/factory/saturn/es_input.cfg",
     # launcher-adjustments 7 (2026-12-19): a Bluetooth dongle plugged with the console on (lume-net)
     "etc/udev/rules.d/92-lume-bluetooth.rules",
+    # emulator-code-tuning 7.14: a Wi-Fi adapter starts NetworkManager (lume-net)
+    "etc/udev/rules.d/93-lume-wifi.rules",
     # the arcade titles by romset (lume-games)
     "usr/share/lume/arcade-titles.tsv",
     # the cores that list each arcade romset (lume-games, launcher-adjustments 29)

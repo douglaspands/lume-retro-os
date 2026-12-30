@@ -272,6 +272,65 @@ cheio, em todos os quadros. Com cartuchos feitos pelo teste, no PC:
 Custo no PC, por quadro: 496 µs, contra 458 µs só com a mistura e 426 µs sem nada. O objeto que muda de lugar leva
 um ciclo (quatro quadros) para firmar no lugar novo, então a borda dele ainda oscila enquanto anda.
 
+## Game Boy e Game Boy Color: LCD Ghosting (tarefa 2.10)
+
+O usuário escolheu em 2026-12-30 o `lcd_ghosting` (LCD Ghosting, Accurate) no lugar do `mix` (Simple), depois de ver
+as imagens lado a lado e sabendo que o piscar fica mais fraco, mas não some. O próprio core avisa que os jogos que usam
+a tela lenta para transparência precisam do Simple; quem quiser o piscar em zero troca a opção para ele.
+
+O que cada valor faz, pela fonte do core: o `mix` é a média do quadro atual com o anterior; o `lcd_ghosting` junta o
+atual e os 4 anteriores, com pesos perto de 56, 28, 11, 4 e 1%; o `lcd_ghosting_fast` soma metade do atual com metade
+do que já estava na tela.
+
+Variação do brilho do ponto que pisca, em % do preto ao branco (PC, 3 partidas de 12.000 quadros num jogo que usa muito
+o truque, só os quadros em que o que muda é sobretudo o que pisca):
+
+| Ciclo | sem filtro | `mix` | `lcd_ghosting` | `lcd_ghosting_fast` |
+|---|---|---|---|---|
+| quadro sim, quadro não | 45% | **0%** | 17% | 17% |
+| dois sim, dois não (raro ali) | 72% | 71% | 54% | 45% |
+
+No ciclo de dois quadros sobra pouco mais de um terço do salto. Com outras paletas e no modo Color o `lcd_ghosting` fica
+entre 16% e 19%.
+
+Rastro, em três jogos cinzas e um colorido:
+
+| Valor | parte da tela | força | depois que o ponto parou |
+|---|---|---|---|
+| `mix` | 1,7 a 4,9% | 14 a 24% | nada |
+| `lcd_ghosting` | 3,8 a 7,2% | 9 a 14% | 20 a 54% do rastro |
+| `lcd_ghosting_fast` | 5,2 a 8,3% | 9 a 14% | 30 a 67% do rastro |
+
+O rastro do `mix` é curto e forte; o do LCD Ghosting, mais longo e fraco. Os dois modos do LCD Ghosting também deixam o
+branco em 255,251,255.
+
+No GA36 (imagem 20261230-130127, um jogo de cada sistema, 1.500 quadros por rodada, sem botões):
+
+| Sistema | valor | rodadas | fio da emulação, ms por quadro | velocidade | falhas de som |
+|---|---|---|---|---|---|
+| Game Boy | `mix` | 2 | 4,7 | 100,5% | 0 |
+| Game Boy | `lcd_ghosting` | 2 | 9,2 | 100,5% | 0 |
+| Game Boy | `lcd_ghosting_fast` | 2 | 6,9 | 100,6% | 0 |
+| Game Boy Color | `mix` | 2 | 8,6 | 98,3% | 40 e 42 |
+| Game Boy Color | `lcd_ghosting` | 1 | 10,4 | 98,4% | 39 |
+| Game Boy Color | `lcd_ghosting_fast` | 1 | 9,7 | 98,6% | 36 |
+
+O tempo em ms depende do clock que o serviço de energia escolheu, então só compara os valores por alto. No jogo de Game
+Boy Color a velocidade não ficou cheia e o som falhou **com os três valores**, o `mix` de antes incluído: a causa não é
+o efeito, e fica para a tarefa 7.16 da `emulator-code-tuning`. O Fast não resolveria, por isso o Accurate ficou.
+
+No R36S (mesma medida, duas rodadas por valor, sem o Fast):
+
+| Sistema | valor | fio da emulação, ms por quadro | milhões de ciclos por quadro | velocidade | falhas de som |
+|---|---|---|---|---|---|
+| Game Boy | `mix` | 4,7 | 3,3 | 99,1% | 0 |
+| Game Boy | `lcd_ghosting` | 7,2 | 5,8 | 99,2% | 0 |
+| Game Boy Color | `mix` | 7,0 | 6,1 | 99,2% | 0 |
+| Game Boy Color | `lcd_ghosting` | 9,0 | 8,8 | 99,2% | 0 |
+
+Com os dois valores, 99,7% ou mais das imagens ficam uma atualização da tela cada uma. O efeito custa uns 2,6 milhões de
+ciclos por quadro a mais que o `mix`.
+
 ## Transparência firme: o valor `steady` (tarefa 2.4)
 
 Valor novo da opção que já existe em cada core. **Não é o padrão:** o usuário vê as imagens antes.
@@ -480,7 +539,7 @@ configuração de fábrica; **P** palpite, sem fonte achada. "Hoje" é sempre C,
 
 | Sistema | Os jogos contam com isso? | Hoje | Recomendação | Risco para a nitidez |
 |---|---|---|---|---|
-| Game Boy e Color | sim, F: [persistência e abuso do LCD][nerdly], [IPS que pisca][hackaday], [análise de um caso][zladx] | `gambatte_mix_frames` existe e está **desligado** (o padrão do core; a fábrica não o muda) | **ligar a opção que já existe** (`mix`); decisão do usuário, porque a change deixou estes sistemas de fora | rastro de um quadro na rolagem |
+| Game Boy e Color | sim, F: [persistência e abuso do LCD][nerdly], [IPS que pisca][hackaday], [análise de um caso][zladx] | `gambatte_mix_frames=lcd_ghosting` de fábrica desde 2026-12-30 (`mix` desde 2026-12-28) | nada: decisão do usuário (2.10) | rastro fraco de até quatro quadros |
 | Game Boy Advance | sim, F: [a mesma lista][nerdly], [lista por jogo][gba] | `gpsp_frame_mixing` ligado de fábrica | nada | o mesmo |
 | Game Gear | sim, M | `genesis_plus_gx_lcd_filter=blend` | nada além da 2.4 | medido acima |
 | Neo Geo Pocket, Color e WonderSwan | sim, M; quase todo em pares A A B B | `ngp_lcd_ghosting` e `wswan_lcd_ghosting` ligados | 2.4 | medido acima |
@@ -551,7 +610,7 @@ configuração de fábrica; **P** palpite, sem fonte achada. "Hoje" é sempre C,
 
 Do mais barato ao mais caro:
 
-1. Opções que já existem: `gambatte_mix_frames` (Game Boy e Color) e a borda esquerda do Master System.
+1. Opções que já existem: `gambatte_mix_frames` (Game Boy e Color; **feito na 2.10**) e a borda esquerda do Master System.
 2. Opções que pedem fotos antes: `pcsx_rearmed_dithering`, bordas do NES e do PC Engine, cor do Game Boy
    Advance, "double field" do Mega Drive.
 3. Filtro que já existe e pode ser estendido: pontilhado no Master System; com a regra ampliada, CPS-2 e

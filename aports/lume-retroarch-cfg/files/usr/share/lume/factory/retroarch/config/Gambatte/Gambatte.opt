@@ -1,2 +1,2 @@
 gambatte_gb_bootloader = "enabled"
-gambatte_mix_frames = "mix"
+gambatte_mix_frames = "lcd_ghosting"

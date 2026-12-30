@@ -14,7 +14,7 @@ pelo cabo e só então libera o próximo gesto. Uns 10 minutos. Vale para o R36S
 | Nº | O usuário faz | O usuário vê | A coordenadora confere |
 |---|---|---|---|
 | 1 | Configurações > Cartão > "Remover cartão 2 com segurança" | "Já pode tirar o cartão 2" | `slot2 safe`, `/storage2` desmontado |
-| 2 | Tira o cartão 2 | "Cartão 2 retirado"; os jogos dele saem da lista | sem `mmcblk1`; **conferência do cartão 1** |
+| 2 | Tira o cartão 2 | Nenhum aviso novo (o "Já pode tirar" do gesto 1 foi o último; "Cartão 2 retirado" só aparece sem a remoção segura); os jogos dele já não estão na lista | sem `mmcblk1`; **conferência do cartão 1** |
 | 3 | Põe o cartão 2 | "Cartão 2: N jogos na lista" | `slot2 ready`; os dois `ios` em 3,30 V; **conferência do cartão 1** |
 | 4 | Abre o jogo do cartão 2, grava um state (Fn+R1), espera o "pode ir" e **tira o cartão com o jogo aberto** | O jogo fecha, com o aviso de que o cartão 2 saiu | "card 2 came out"; launcher de pé; **conferência do cartão 1** |
 | 5 | Põe o cartão 2 | "Cartão 2: N jogos na lista" | `slot2 ready`; o state do gesto 4 está lá; **conferência do cartão 1** |

@@ -110,7 +110,18 @@ echo "fake bluetoothctl: unexpected: $*" >&2
 exit 2
 EOF
 chmod +x "$W/bin/bluetoothctl"
-printf '#!/bin/sh\necho "rc $*" >> "$FAKE/../argv.log"\n' > "$W/bin/rc-service"
+# rc-service: with the file bt.stopped, bluetooth is stopped until it is started
+cat > "$W/bin/rc-service" <<'EOF'
+#!/bin/sh
+echo "rc $*" >> "$FAKE/../argv.log"
+case "$*" in
+"bluetooth status") [ ! -e "$FAKE/bt.stopped" ]; exit ;;
+"bluetooth start")
+	rm -f "$FAKE/bt.stopped"
+	[ -e /proc/$$/fd/3 ] && : > "$FAKE/start.fd3" ;;
+esac
+exit 0
+EOF
 chmod +x "$W/bin/rc-service"
 
 echo "$AD" > "$W/fake/adapter"
@@ -454,6 +465,26 @@ wait_state "adapter -"
 daemon_stop
 check "daemon: no adapter, no wait for bluetoothd" '! grep -q show "$W/argv.log" && events | grep -q " bluetooth OK no adapter$" && grep -qx "power off" "$W/run/bt/state"'
 check "only scan on runs with bluetoothctl's own --timeout (it waits it all)" '! grep -e "--timeout" "$W/argv.all" | grep -vq " scan on$"'
+
+### bluetoothd is in no runlevel: the daemon starts it with an adapter (emulator-code-tuning 7.14)
+rm -rf "$W/run/bt" "$W/run/bt-work"
+: > "$W/fake/bt.stopped"; : > "$W/argv.log"
+daemon_start
+wait_state "adapter -"
+printf 'status id=30 by=999999999\n' > "$W/run/bt/cmd"
+wait_state "reply 30 ok" || wait_state "reply 30 fail"
+check "no adapter: a request starts nothing" '[ -e "$W/fake/bt.stopped" ] && ! grep -q "^rc " "$W/argv.log"'
+mkdir -p "$W/sys/hci0"
+printf 'status id=31 by=999999999\n' > "$W/run/bt/cmd"
+check "an adapter without an event: the first request starts bluetoothd" 'wait_state "reply 31 ok" && [ ! -e "$W/fake/bt.stopped" ] && events | grep -q " bluetooth OK adapter found by a request$"'
+daemon_stop
+rm -rf "$W/run/bt" "$W/run/bt-work"
+: > "$W/fake/bt.stopped"; : > "$W/argv.log"
+daemon_start
+check "an adapter at the start: the daemon starts bluetoothd" 'wait_state "adapter $AD" && grep -qx "rc bluetooth start" "$W/argv.log"'
+check "bluetoothd does not hold the FIFO" '[ ! -e "$W/fake/start.fd3" ]'
+daemon_stop
+rm -rf "$W/sys/hci0"
 
 ### a dongle plugged or removed with the console on (launcher-adjustments 7.5)
 rm -rf "$W/run/bt" "$W/run/bt-work"
