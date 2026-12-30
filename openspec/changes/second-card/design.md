@@ -349,27 +349,30 @@ Lido no código em 2026-12-30, não provado nos aparelhos. Nada ali impede o out
 |---|---|
 | brilho e volume | a mesma porcentagem; o volume tem a escala de cada placa, o brilho pode parecer diferente |
 | cor da tela | a mesma, em outro painel: pode precisar de novo ajuste |
-| overclock e Desempenho | **ligado num, fica ligado no outro**, cada um com o seu ponto de fábrica (proposta de mudar no D27) |
+| overclock e Desempenho | **ligado num, fica ligado no outro**, cada um com o seu ponto de fábrica (muda com o D27: cada console com o seu) |
 | hora | só anda para a frente: uma hora adiantada no cartão adianta o outro console, até o PC, o Wi-Fi ou a mão acertar |
 | nome, Wi-Fi, código e chave do SSH, idioma, tema | iguais; com dois cartões copiados um do outro, os dois consoles ficam com o mesmo nome e a mesma chave |
 | tempos das barras de progresso | errados no começo; aprendem de novo |
 | opções e botões dos jogos | iguais |
 
-### D27. Proposta, ainda sem código: overclock e modo de energia por console
-Pedido da coordenadora (2026-12-30): o que se liga num console não deve valer no outro. O `power.conf` guarda overclock, Desempenho,
+### D27. Overclock e modo de energia por console
+Pedido e aprovação da coordenadora (2026-12-30): o que se liga num console não deve valer no outro. O `power.conf` guarda overclock, Desempenho,
 proteção da bateria, suspensão e perfis escritos à mão, que já são de um console só (os clocks são diferentes).
-- **Recomendado: o arquivo ativo continua `power.conf`, e o `lume-power` o troca no início.** `power.console` diz de quem ele é.
+- **Decisão: o arquivo ativo continua `power.conf`, e o `lume-power` o troca no início.** `power.console` diz de quem ele é.
   Com outro console: `power.conf` vira `power-<dono>.conf`, o dono passa a ser este, e `power-<este>.conf` volta a ser `power.conf`.
 - **Cartão de hoje, sem o dono anotado:** o arquivo é do primeiro console que iniciar com a imagem nova. Desde 2026-12-18 cada console tem
   o seu cartão, então ele acerta. Se não for o caso, o usuário liga de novo.
 - **Console sem arquivo:** começa de fábrica, com overclock desligado e bateria protegida.
-- **Tamanho:** só o `lume-power` muda, umas 15 linhas. Launcher, `lume-run` e os testes de medida continuam no mesmo arquivo e formato.
-- **Queda de energia:** só trocas de nome. O dono só muda depois de guardar o arquivo antigo, e o início seguinte continua de onde parou.
+- **Tamanho:** só o `lume-power` muda (`pw_own_conf`). Launcher, `lume-run` e os testes de medida continuam no mesmo arquivo e formato.
+- **Queda de energia:** o dono é gravado por último, e o arquivo deste console é copiado, não movido, até lá. Assim o original de cada
+  um sempre existe, e um corte em qualquer passo termina certo no início seguinte, em qualquer um dos dois.
+- **Dono desconhecido ou troca que falha:** vale o `power.conf` atual, e nenhum arquivo é apagado.
+- **Custo no boot:** ler um arquivo pequeno, 0,6 ms no GA36 (média de mil leituras). Só o boot da troca grava no cartão.
 - **Voltar à imagem anterior:** ela lê o `power.conf` do último console, como hoje.
 - **Descartado, chave por console no mesmo arquivo:** a gramática muda no shell e no Rust, e toda linha (`overclock`, `overclock_system`,
   `overclock_game`, `performance*`) precisa dela. Mais código para o mesmo resultado, e a imagem anterior recusaria as linhas novas.
 - **Fica de fora o cartão 2:** ele só pode desligar o overclock. O Desempenho de um jogo dele continua indo junto, sem passar do clock normal.
-- **Prova:** `tests/unit` com troca de ida e volta, corte em cada passo e cartão só leitura; nos aparelhos, com os cartões novos.
+- **Prova:** `test_power_own_conf.py`, com ida e volta, corte e falha em cada passo; nos aparelhos, com os cartões novos.
 
 ## Onde cada emulador guarda saves e states (tarefa 1.2)
 

@@ -1011,6 +1011,73 @@ pw_head() {
 	return 1
 }
 
+# pw_own_conf: power.conf is of one console (second-card D27): the clocks, the overclock and the
+# battery protection chosen on one do not go with the card to the other. The one in use is
+# always power.conf; power.console names its owner and power-<console>.conf keeps the one of a
+# console that is away. A console with none starts with the image's. The usual start only
+# reads power.console. The owner is written last and the file of this console is copied, not
+# moved, until then: after a cut at any step the next start, of either console, ends right.
+pw_own_conf() {
+	local d=${PW_CARD%/*} o= mine f
+	mine=$d/power-$PW_CONSOLE.conf
+	[ "$PW_CONSOLE" != unknown ] && [ -d "$d" ] || return 0
+	{ read -r o <"$d/power.console"; } 2>/dev/null
+	[ "$o" != "$PW_CONSOLE" ] || [ -e "$mine" ] || return 0
+	case $o in
+	"$PW_CONSOLE")
+		# a change to another console was cut (its own file is still kept), or only the
+		# last step of one to this console
+		mv -f "$mine" "$PW_CARD" || pw_event FAIL "power.conf: the one of $o could not be put back"
+		sync
+		return 0
+		;;
+	'' | *[!a-z0-9]*)
+		# nobody knows whose it is: the current one stays, now of this console
+		[ ! -e "$mine" ] || mv -f "$mine" "$mine.old" || return 0
+		pw_own_write || pw_event FAIL "power.conf: could not write its console"
+		return 0
+		;;
+	esac
+	if pw_own_swap; then
+		rm -f "$mine"
+		pw_event OK "power.conf: the one of $o kept, the one of $PW_CONSOLE in use"
+	else
+		# the current one goes on
+		[ ! -e "$d/power-$o.conf" ] || mv -f "$d/power-$o.conf" "$PW_CARD"
+		rm -f "$PW_CARD.tmp" "$d/power.console.tmp"
+		pw_event FAIL "power.conf: the one of $o stays in use, no change to $PW_CONSOLE"
+	fi
+	sync
+}
+
+# pw_own_swap: the steps, with o, d and mine of pw_own_conf
+pw_own_swap() {
+	if [ ! -e "$d/power-$o.conf" ]; then
+		if [ -e "$PW_CARD" ]; then
+			mv "$PW_CARD" "$d/power-$o.conf" || return 1
+		else
+			# it had none: an empty one says so
+			: 2>/dev/null >"$d/power-$o.conf" || return 1
+		fi
+		sync
+	fi
+	if [ -e "$mine" ]; then
+		cp "$mine" "$PW_CARD.tmp" && sync && mv -f "$PW_CARD.tmp" "$PW_CARD" || return 1
+	else
+		# left by a cut change to a third console: only a copy may go
+		for f in "$d"/power-*.conf; do
+			! cmp -s "$f" "$PW_CARD" || { rm -f "$PW_CARD" || return 1; }
+		done
+	fi
+	sync
+	pw_own_write
+}
+
+pw_own_write() {
+	{ echo "$PW_CONSOLE" >"$d/power.console.tmp"; } 2>/dev/null &&
+		sync && mv -f "$d/power.console.tmp" "$d/power.console" && sync
+}
+
 # pw_load: reads the image and card files (pp_state, which reports every refusal once)
 pw_load() {
 	local img=$PW_SHARE/$PW_CONSOLE.conf kv
@@ -1841,6 +1908,7 @@ cmd_run() {
 	pw_read "$PW_MANUAL_FILE"
 	PW_MANUAL=$PW_V
 	pw_open_fifo
+	pw_own_conf
 	pw_load
 	[ "$PW_HAS_CPUFREQ" = 1 ] || pw_event OK "no cpufreq: kernel default"
 	PW_STARTED=0
