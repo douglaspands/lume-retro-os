@@ -701,6 +701,8 @@ pub struct App<S: SystemAdapter> {
     catalog: Catalog,
     /// the romsets each arcade core lists, read when the first arcade game asks (never at the start)
     romsets: std::cell::OnceCell<lume_core::romsets::Romsets>,
+    /// the core of the board of each arcade game asked about, by its file (one read of an archive each)
+    boards: std::cell::RefCell<std::collections::HashMap<PathBuf, Option<String>>>,
     runners: BTreeMap<String, Runner>,
     options: Options,
     pub lib: Library,
@@ -982,6 +984,7 @@ impl<S: SystemAdapter> App<S> {
             ra_cfg: p.ra_cfg,
             catalog,
             romsets: Default::default(),
+            boards: Default::default(),
             runners,
             lib,
             dirs: Dirs { storage: p.storage, storage2: lume_core::paths::storage2(), cores: p.cores },
@@ -2325,13 +2328,24 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// The system with the factory values of this game: the smoothing may depend on its file, and an
-    /// arcade game the default core does not list has the first core that lists it (romsets.rs).
+    /// arcade game has the first core that lists it when the default one does not, or the core that runs
+    /// its board better (romsets.rs).
     fn system_for(&self, sys: usize, game: Option<GameRef>) -> Cow<'_, lume_core::catalog::System> {
+        self.system_with(sys, game, true)
+    }
+
+    /// [`Self::system_for`]; `boards` false leaves out the core of the board, for a match between
+    /// consoles: it plays on the core of the system (lume-link 11.10), which lists the game.
+    fn system_with(&self, sys: usize, game: Option<GameRef>, boards: bool) -> Cow<'_, lume_core::catalog::System> {
         let s = self.system_of(sys);
         let Some(g) = game else { return Cow::Borrowed(s) };
         if s.romset.is_some() {
             let sets = self.romsets.get_or_init(|| lume_core::romsets::Romsets::load(&self.share.join(lume_core::romsets::FILE)));
-            return match sets.pick(s, &self.arch, self.lib.path(g)) {
+            let board = || {
+                let rom = self.rom_of(g);
+                self.boards.borrow_mut().entry(rom).or_insert_with_key(|rom| sets.board(s, &self.arch, rom)).clone()
+            };
+            return match sets.pick(s, &self.arch, self.lib.path(g)).or_else(|| boards.then(board).flatten()) {
                 Some(core) => Cow::Owned(s.with_core(&self.arch, &core)),
                 None => Cow::Borrowed(s),
             };

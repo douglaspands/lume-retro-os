@@ -38,18 +38,35 @@ pub fn index(root: &Path, catalog: &Catalog) {
     }
 }
 
-/// The launcher's paths on the card under `root`, with the image's data; the runtime folder
-/// is made.
+/// The launcher's paths on the card under `root`, with the image's data (or the test's own, in its
+/// `share`); the runtime folder is made.
 pub fn paths(root: &Path) -> Paths {
+    let own = root.join("share");
     let p = Paths {
         storage: root.join("storage"),
-        share: lume_core::testdir::repo_share(),
+        share: if own.is_dir() { own } else { lume_core::testdir::repo_share() },
         cores: "/usr/lib/libretro".into(),
         runtime: root.join("run"),
         ra_cfg: root.join("home/.config/retroarch/retroarch.cfg"),
     };
     std::fs::create_dir_all(&p.runtime).unwrap();
     p
+}
+
+/// A game of a board that MAME 2003-Plus runs better, from the image's own table: its romset and
+/// the CRCs its archive needs (emulator-code-tuning 8.8). The launcher of `root` gets that table.
+pub fn board_game(root: &Path) -> (String, Vec<u32>) {
+    let share = root.join("share");
+    std::fs::create_dir_all(&share).unwrap();
+    for e in std::fs::read_dir(lume_core::testdir::repo_share()).unwrap().flatten() {
+        std::os::unix::fs::symlink(e.path(), share.join(e.file_name())).unwrap();
+    }
+    let image = repo().join("aports/lume-games/files/usr/share/lume").join(lume_core::romsets::FILE);
+    let table = std::fs::read_to_string(&image).unwrap();
+    std::fs::write(share.join(lume_core::romsets::FILE), &table).unwrap();
+    let line = table.lines().find(|l| !l.starts_with('#') && l.contains("\tm - ")).expect("a game with no parent");
+    let (name, board) = (line.split('\t').next().unwrap(), line.split("\tm - ").nth(1).unwrap());
+    (name.to_string(), board.split(' ').map(|w| u32::from_str_radix(w, 16).unwrap()).collect())
 }
 
 /// The texts of the launcher in `lang`.

@@ -692,6 +692,10 @@ do PC é desligado e por "Atualizar listas", no item Games das Configurações.
   entre parênteses, a não ser que dois jogos da pasta fiquem iguais. Um nome seu no XML vence.
 - Um jogo de arcade que o core padrão não conhece abre no primeiro core da lista de opções que o
   conhece (`arcade-cores.tsv`, feita junto com a dos títulos). O core escolhido por você vence.
+- Um jogo da placa M92 abre no MAME 2003-Plus, porque o FB Alpha não alcança a velocidade dela, se o
+  `.zip` tiver todos os arquivos que o MAME pede; senão fica no FB Alpha. O core escolhido por você
+  vence aqui também, e a partida com outro console continua no FB Alpha
+  (`docs/tuning/arcade-core-por-placa.md`).
 - Um jogo que já está no XML nunca é reescrito: nome, capa, descrição e os campos de um scraper
   ficam como estão.
 - Um jogo cuja ROM sumiu sai da lista, mas a entrada e as imagens ficam. Se a ROM voltar, ele
