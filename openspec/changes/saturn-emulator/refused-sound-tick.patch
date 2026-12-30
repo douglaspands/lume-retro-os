@@ -1,0 +1,188 @@
+Refused on 2026-12-29, kept out of the series (saturn-emulator, GA36). Same picture, sound and RAM, but no speed: see "Espera pelo som" in design.md.
+It wakes the sound thread at the even lines and reports the interrupts of a line before the samples are made.
+It applies after 0022, in yabause/src.
+
+--- a/yabause/src/scsp.c
++++ b/yabause/src/scsp.c
+@@ -4573,6 +4573,7 @@ enum
+ static struct { u32 op, data; } sound_queue[SOUND_QUEUE_SIZE];
+ static u32 sound_queued;        // commands queued, written by the emulation
+ static u32 sound_run;           // commands run, written by the sound thread
++static u32 sound_told;          // the last tick reported is before this command
+ static u32 sound_cycles;        // 68000 cycles not queued yet
+ 
+ static u32 sound_piece_pos;     // samples of this frame already made
+@@ -4637,11 +4638,43 @@ static scond_t *sound_more;     // the thread waits here for commands
+ static scond_t *sound_less;     // and the emulation here for the thread
+ static int sound_idle, sound_waited, sound_quit;
+ static u32 sound_wait_pos;
++static u32 *sound_wait_count = &sound_run;     // sound_run or sound_told
++static u32 sound_pos;           // the command the thread is running
+ 
+ #define SOUND_GET(v)       __atomic_load_n (&(v), __ATOMIC_ACQUIRE)
+ #define SOUND_PUT(v, x)    __atomic_store_n (&(v), (x), __ATOMIC_RELEASE)
+ #define SOUND_FENCE()      __atomic_thread_fence (__ATOMIC_SEQ_CST)
+ 
++// Wakes the emulation if what it waits for is done
++static void
++SoundSignal (void)
++{
++  SOUND_FENCE ();
++  if (SOUND_GET (sound_waited) &&
++      (s32)(SOUND_GET (*sound_wait_count) - SOUND_GET (sound_wait_pos)) >= 0)
++    {
++      slock_lock (sound_lock);
++      scond_signal (sound_less);
++      slock_unlock (sound_lock);
++    }
++}
++
++// The samples raise no interrupt: the tick after this line can be reported
++// before they are made, so that the emulation does not wait for them
++static void
++SoundTellEarly (void)
++{
++  u32 pos = sound_pos + 1;
++
++  if (sound_thread == NULL || pos == SOUND_GET (sound_queued) ||
++      sound_queue[pos % SOUND_QUEUE_SIZE].op >> 24 != SOUND_TICK)
++    return;
++  SoundRunCommand (sound_queue[pos % SOUND_QUEUE_SIZE].op,
++                   sound_queue[pos % SOUND_QUEUE_SIZE].data);
++  SOUND_PUT (sound_told, pos + 1);
++  SoundSignal ();
++}
++
+ static void
+ SoundThread (UNUSED void *data)
+ {
+@@ -4665,17 +4698,14 @@ SoundThread (UNUSED void *data)
+             return;
+         }
+ 
++      sound_pos = pos;
+       SoundRunCommand (sound_queue[pos % SOUND_QUEUE_SIZE].op,
+                        sound_queue[pos % SOUND_QUEUE_SIZE].data);
+       pos++;
++      if (sound_queue[(pos - 1) % SOUND_QUEUE_SIZE].op >> 24 == SOUND_TICK)
++        SOUND_PUT (sound_told, pos);
+       SOUND_PUT (sound_run, pos);
+-      SOUND_FENCE ();
+-      if (SOUND_GET (sound_waited) && (s32)(pos - SOUND_GET (sound_wait_pos)) >= 0)
+-        {
+-          slock_lock (sound_lock);
+-          scond_signal (sound_less);
+-          slock_unlock (sound_lock);
+-        }
++      SoundSignal ();
+     }
+ }
+ 
+@@ -4694,29 +4724,44 @@ SoundKick (void)
+     }
+ }
+ 
+-// Waits until the thread ran the commands before pos
++// Waits until count, sound_run or sound_told, is at pos
+ static void
+-SoundWaitFor (u32 pos)
++SoundWait (u32 *count, u32 pos)
+ {
+   int i;
+ 
+-  if (sound_thread == NULL || (s32)(SOUND_GET (sound_run) - pos) >= 0)
++  if (sound_thread == NULL || (s32)(SOUND_GET (*count) - pos) >= 0)
+     return;
+   SoundKick ();
+   // It is often almost there
+   for (i = 0; i < 200; i++)
+-    if ((s32)(SOUND_GET (sound_run) - pos) >= 0)
++    if ((s32)(SOUND_GET (*count) - pos) >= 0)
+       return;
+   slock_lock (sound_lock);
++  sound_wait_count = count;
+   SOUND_PUT (sound_wait_pos, pos);
+   SOUND_PUT (sound_waited, 1);
+   SOUND_FENCE ();
+-  while ((s32)(SOUND_GET (sound_run) - pos) < 0)
++  while ((s32)(SOUND_GET (*count) - pos) < 0)
+     scond_wait (sound_less, sound_lock);
+   SOUND_PUT (sound_waited, 0);
+   slock_unlock (sound_lock);
+ }
+ 
++// Waits until the thread ran the commands before pos
++static void
++SoundWaitFor (u32 pos)
++{
++  SoundWait (&sound_run, pos);
++}
++
++// Waits until the tick before pos is reported
++static void
++SoundWaitForTick (u32 pos)
++{
++  SoundWait (&sound_told, pos);
++}
++
+ static void
+ SoundPut (u32 op, u32 data)
+ {
+@@ -4736,6 +4781,8 @@ SoundPut (u32 op, u32 data)
+ 
+ static void SoundKick (void) { }
+ static void SoundWaitFor (UNUSED u32 pos) { }
++static void SoundWaitForTick (UNUSED u32 pos) { }
++static void SoundTellEarly (void) { }
+ static void SoundPut (u32 op, u32 data) { SoundRunCommand (op, data); }
+ 
+ #endif
+@@ -4782,13 +4829,14 @@ SoundTick (void)
+ 
+   SoundQueue (SOUND_TICK, 0, tick);
+   sound_tick_pos[tick & 3] = sound_queued;
+-  // The tick waited for below was queued before the last even one
+-  if (sound_tick_lines > 1 || !(tick & 1))
++  // The tick waited for below is of the last even line or before it. The
++  // samples are made at even lines too: they start with no line of delay
++  if (sound_tick_lines > 1 || !(sound_line & 1))
+     SoundKick ();
+   if (tick >= 2)
+     {
+       tick = (tick - 2) & 3;
+-      SoundWaitFor (sound_tick_pos[tick]);
++      SoundWaitForTick (sound_tick_pos[tick]);
+       // Pass the interrupts sooner when the program asked for them
+       sound_tick_lines = sound_report[tick].enabled ? 1 : SOUND_TICK_LINES;
+       SoundPassInterrupts (sound_report[tick].irqs);
+@@ -4818,7 +4866,7 @@ ScspSetThreadEnable (int enable)
+       sound_lock = slock_new ();
+       sound_more = scond_new ();
+       sound_less = scond_new ();
+-      sound_queued = sound_run = 0;
++      sound_queued = sound_run = sound_told = 0;
+       sound_idle = sound_waited = 0;
+       sound_thread = sthread_create (SoundThread, NULL);
+     }
+@@ -4828,7 +4876,7 @@ ScspSetThreadEnable (int enable)
+ static void
+ SoundQueueReset (void)
+ {
+-  sound_queued = sound_run = 0;
++  sound_queued = sound_run = sound_told = 0;
+   sound_cycles = 0;
+   sound_piece_pos = 0;
+   sound_irqs = sound_irqs_seen = 0;
+@@ -5589,7 +5637,11 @@ SoundRunLine (void)
+       SoundMakeSamples (scspsoundlen);
+     }
+   else if (ScspInternalVars->scsptiming1 % SOUND_PIECE_LINES == 0)
+-    SoundMakeSamples (ScspInternalVars->scsptiming1 * scspsoundlen / scsplines);
++    {
++      if (!use_new_scsp)
++        SoundTellEarly ();
++      SoundMakeSamples (ScspInternalVars->scsptiming1 * scspsoundlen / scsplines);
++    }
+ 
+   if (!use_new_scsp)
+     scsp_update_monitor();

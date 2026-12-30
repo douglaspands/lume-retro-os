@@ -354,3 +354,48 @@ padrão 4) e `yabause_sound_thread` (`enabled`; `disabled`). A BIOS vem da pasta
 - `.cue` com um `.bin` só e três faixas ou mais soma os tempos errado (erro da base). O formato do projeto é o
   `.chd`, que está certo.
 - O `mesh` sai em grade, como na base: é a tarefa 4.2.
+
+## Espera pelo som na luta (GA36, 2026-12-29)
+
+**O que os contadores mostraram:** a thread principal espera o tique do som em 9,1% do tempo.
+
+**Diagnóstico errado:** pela leitura do código, a causa seria o bloco de amostras, que atrasa o relatório de interrupções. O patch
+`refused-sound-tick.patch` tirou esse atraso sem mudar o resultado: doze discos, cinco jogos por 3000 campos, e a luta, o filme e a corrida por
+15000 campos iguais. No console não deu ganho: luta 82,2 e 82,2% sem ele, 82,0 e 82,0% com ele; corrida 93,2 e 92,7% contra 92,2 e 92,8%.
+As esperas caíram de umas 4.900 para uns 3.800 por janela de 300 campos, mas a soma ficou igual (0,55 e 0,58 s). **O patch não entra.**
+
+**O que o rastro do escalonador mostrou** (3 s da luta, core instalado; o rastro pesa, a velocidade da rodada não vale):
+
+| Thread | Rodando | Pronta, sem núcleo | Dessa espera, com outro núcleo parado | Quem estava no núcleo |
+|---|---|---|---|---|
+| `sat-sound` | 24,3% | 13,7% | 9,1% | vídeo do RetroArch 5,1; ninguém (tempo de acordar) 3,4; principal 2,5; `sat-vdp2` 1,1 |
+| principal | 87,5% | 4,0% | 2,7% | `sat-sound` 1,5; vídeo do RetroArch 0,8 |
+| vídeo do RetroArch | 23,6% | 3,0% | 1,7% | principal 1,1; `sat-sound` 0,6 |
+| `sat-vdp2-0` e `-1` | 71,8 e 67,8% | 1,4 e 1,0% | 0,9 e 0,5% | divididos |
+
+- **A thread do som acorda umas 6.200 vezes por segundo e às vezes cai na fila de um núcleo ocupado.** O dono fica até o fim da fatia dele
+  (2,1 ms de base), e a principal para esperando o som.
+- **Falta de lugar, não de núcleo:** os quatro somam 105% parados, e em 9,1% do tempo havia outro núcleo livre.
+- **Nenhum serviço do sistema pesa:** `lume-logd` tira 0,3 ponto do som. `sh`, `dropbear` e parte do `kworker` são da própria medição.
+- Que essa espera seja a mesma dos contadores ainda é uma hipótese: os tamanhos batem (uns 10% e 9,1%), falta mudar uma e ver a outra.
+
+**Fatia curta só na thread do som (candidata, ainda não aprovada):** a própria thread pede ao escalonador uma fatia de 0,1 ms com
+`sched_setattr`. Não é tempo real, a prioridade fica igual e não precisa de permissão. No PC, cinco jogos por 3000 campos iguais.
+
+| Medida no GA36 | Core da imagem | Fatia curta |
+|---|---|---|
+| Luta, velocidade | 81,8 e 81,6% | 83,9 e 83,0% |
+| Corrida, velocidade | 93,0% | 92,8% |
+| Tiro 3D, velocidade | 89,1% | 89,3% |
+| 2D europeu, velocidade | 96,5% | 96,6% |
+| Filme, velocidade (dois pares) | 89,0 e 89,3% | 88,1 e 89,1% |
+| Luta, espera da principal pelo tique, por janela | 0,57 s | 0,40 s |
+| Luta, `sat-sound` pronta sem núcleo (rastro de 6 s) | 14,5% | 9,6% |
+| Luta, thread do ALSA pronta sem núcleo (rastro de 6 s) | 2,4% | 2,1% |
+| Filme, períodos de som em silêncio, por segundo | 8,9 e 8,7 | 8,3 e 8,5 |
+| 2D europeu, idem | 5,6 | 5,7 |
+
+- A espera pelo tique e a do escalonador caíram juntas, o que apoia a hipótese acima.
+- **O filme decide:** a média fica 0,55 ponto abaixo, e o ruído entre rodadas iguais é 0,5. A diferença está na primeira linha de cada
+  amostra, logo após carregar o state; isso foi visto depois dos números e não vale como prova. Faltam mais dois pares, sem os primeiros
+  10 s depois do state.
