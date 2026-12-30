@@ -200,8 +200,8 @@ recusadas: limite da CPU do A33), as variáveis do LÖVE (7.4, recusadas) e o R3
 chave aceita). Com isso, nenhuma chave de desempenho entra no `retroarch-core.keys` (ficam só a
 trava do menu e o filtro do Doom), nenhuma opção de desempenho
 entra nos `.opt` de fábrica (ficam só as de BIOS e abertura da 1.5) e o `love.toml` segue sem
-`[runner.env]`. **Velocidade no R36S:** a tela de 59,02 Hz fica dentro dos 5% de
-`audio_max_timing_skew`, e o RetroArch põe o core no ritmo dela; a velocidade é medida contra a
+`[runner.env]`. **Velocidade no R36S:** a tela de 59,02 Hz fica dentro dos 2,5% (5% até
+2026-12-29) de `audio_max_timing_skew` para todo console de 60 Hz, e o RetroArch põe o core no ritmo dela; a velocidade é medida contra a
 taxa da tela nesse caso (`tuning.target_fps`). No GA36 o limite é 0,5% desde 2026-12-29.
 
 **Taxa da tela do GA36:** até 2026-12-29 as medições usaram 55,69 Hz; a tela faz 55,13 Hz. As velocidades antigas

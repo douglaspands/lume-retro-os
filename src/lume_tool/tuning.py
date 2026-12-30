@@ -911,10 +911,10 @@ class RunMetrics:
 
 
 # RetroArch paces the game by vsync when the panel refresh is within audio_max_timing_skew of
-# the core's rate (5% on the R36S, 0.5% on the GA36), slowing the core to the panel on
+# the core's rate (2.5% on the R36S, 0.5% on the GA36), slowing the core to the panel on
 # purpose: the R36S panel (59.02 Hz) makes a 60.10 fps core run at 98.2%, and that is full
 # speed for that console. Beyond the skew (the GA36, 55.13 Hz, with a skew of 0.5%) it paces by
-# the audio and the core keeps its own rate.
+# the audio and the core keeps its own rate. This is the default of RetroArch, for any other screen.
 MAX_TIMING_SKEW = 0.05
 BOARD_CFG = REPO_ROOT / "aports/lume-retroarch-cfg/files/usr/share/lume/retroarch-{}.cfg"
 

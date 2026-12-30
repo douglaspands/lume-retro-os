@@ -665,6 +665,7 @@ def test_speed_is_measured_against_the_rate_the_game_is_paced_to():
     assert tuning.target_fps(57.44, 55.130680) == pytest.approx(57.44)
     assert tuning.target_fps(55.3, 55.130680) == pytest.approx(55.130680)
     assert tuning.target_fps(55.0, 59.021554) == pytest.approx(55.0)   # beyond the skew upward
+    assert tuning.target_fps(57.44, 59.021554) == pytest.approx(57.44)  # 2.7%, beyond the 2.5% of the R36S
     assert tuning.target_fps(60.0, None) == 60.0
     w = tuning.Window(1, 0.0, 120.0)
     rows = [{"frontend": "game", "fps": "59.0", "fps_nominal": "60.0988"}]

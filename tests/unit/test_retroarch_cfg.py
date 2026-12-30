@@ -259,10 +259,34 @@ def test_ga36_refresh_rate_matches_panel_mode():
 
 
 def test_a_game_follows_the_ga36_screen_only_when_its_sound_can():
-    # emulator-code-tuning 8.4: within what the rate control absorbs; the R36S keeps the default
+    # emulator-code-tuning 8.4: within what the rate control absorbs; the R36S takes every 60 Hz console
     ga36, r36s = ((SHARE / f"retroarch-{b}.cfg").read_text() for b in ("ga36", "r36s"))
     assert 'audio_max_timing_skew = "0.005000"' in ga36
-    assert 'audio_max_timing_skew = "0.050000"' in r36s
+    assert 'audio_max_timing_skew = "0.025000"' in r36s
+
+
+# the picture rate of each console, from its own clocks (what the cores declare)
+CONSOLE_HZ = {
+    "nes snes": 60.0988, "nes snes, European": 50.0070, "snes, as snes9x2005 declares": 59.9227,
+    "megadrive mastersystem sega32x": 59.9228, "megadrive, European": 49.7015, "gb gbc gba": 59.7275,
+    "atari2600 psx n64 saturn msx coleco": 59.94, "psx, as its GPU counts": 59.826, "n64 saturn tamagotchi": 60.0,
+    "ngp": 60.25, "wonderswan": 75.4717, "pcengine": 59.826, "gamegear": 59.9227, "European of 50 Hz": 50.0,
+}
+
+
+def test_the_limit_of_the_r36s_moves_no_console():
+    # against the 5% of RetroArch only arcade boards change: 56.1 to 57.5 Hz and 60.5 to 62.0 Hz
+    r36s = (SHARE / "retroarch-r36s.cfg").read_text()
+    screen, limit = (float(re.search(rf'^{k} = "([\d.]+)"', r36s, re.M).group(1))
+                     for k in ("video_refresh_rate", "audio_max_timing_skew"))
+
+    def follows(hz, within):
+        return abs(1 - hz / screen) <= within
+
+    for name, hz in CONSOLE_HZ.items():
+        assert follows(hz, limit) == follows(hz, 0.05), name
+        assert follows(hz, limit) == (59 < hz < 61), name
+    assert not follows(57.44, limit) and follows(57.44, 0.05)
 
 
 def test_r36s_refresh_rate_matches_panel_mode():

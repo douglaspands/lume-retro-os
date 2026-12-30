@@ -102,7 +102,7 @@ ALONE_MAX = 1.10
 # the panels' refresh (video_refresh_rate of retroarch-<console>.cfg)
 PANEL_HZ = {"r36s": 59.021554, "ga36": 55.130680}
 # how far from it a game still follows the panel (audio_max_timing_skew of the same file)
-PANEL_SKEW = {"r36s": 0.05, "ga36": 0.005}
+PANEL_SKEW = {"r36s": 0.025, "ga36": 0.005}
 # the default time of the open_game step of `lume dev run` (lume_tool.scripts)
 OPEN_TIMEOUT = 60.0
 # seconds between two speed samples: the metrics take one every 5 s
