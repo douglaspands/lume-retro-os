@@ -1,0 +1,99 @@
+Load a save state from before a reset, and one from after it
+
+A state keeps the timers by their entry in the pool, and the drivers keep pointers to entries.
+A temporary timer that was active while the game started took a low entry, and the permanent
+timers after it went one entry up. After a reset that timer was gone and they went one down: a
+state from before the reset put every timer in the place of its neighbour. The clock of the
+frame was read from another timer, the sound asked for more samples than its buffer has and
+the emulator crashed; in other games the timers were silently exchanged.
+The temporary timers now take the pool from its end and never move the permanent ones. The
+order in which the timers fire does not depend on the entry, so nothing else changes.
+
+--- a/src/timer.c
++++ b/src/timer.c
+@@ -85,7 +85,10 @@
+ /* free entries have tag -1; a new timer takes the free entry with the lowest
+    index, so that the timers allocated again after a reset (in the same
+    order) get the same entries, and the pointers that drivers keep stay
+-   valid with a save state from before the reset */
++   valid with a save state from before the reset. A temporary timer takes
++   the free entry with the highest index: one that was active while the
++   permanent ones were allocated moved them all by one entry, and not
++   again after a reset, when it was gone */
+ 
+ /* other internal states */
+ static double global_offset;
+@@ -123,9 +126,22 @@
+ 	timer_new - allocate a new timer
+ -------------------------------------------------*/
+ 
+-static INLINE mame_timer *timer_new(void)
++static INLINE mame_timer *timer_new(int temporary)
+ {
+ 	mame_timer *timer;
++
++	if (temporary)
++	{
++		/* take the free entry with the highest index */
++		for (timer = &timers[MAX_TIMERS - 1]; timer >= timers; timer--)
++			if (timer->tag == -1)
++			{
++				timer->next = timer->prev = NULL;
++				return timer;
++			}
++
++		return NULL;
++	}
+ 
+ 	/* take the free entry with the lowest index */
+ 	for (timer = timers; timer < &timers[MAX_TIMERS]; timer++)
+@@ -366,10 +382,10 @@
+ 	isn't primed yet
+ -------------------------------------------------*/
+ 
+-mame_timer *timer_alloc(void (*callback)(int))
++static mame_timer *timer_alloc_entry(void (*callback)(int), int temporary)
+ {
+ 	double time = get_relative_time();
+-	mame_timer *timer = timer_new();
++	mame_timer *timer = timer_new(temporary);
+ 
+ 	/* fail if we can't allocate a new entry */
+ 	if (!timer)
+@@ -379,7 +395,7 @@
+ 	timer->callback = callback;
+ 	timer->callback_param = 0;
+ 	timer->enabled = 0;
+-	timer->temporary = 0;
++	timer->temporary = temporary;
+ 	timer->tag = get_resource_tag();
+ 	timer->period = 0;
+ 
+@@ -392,6 +408,11 @@
+ 	return timer;
+ }
+ 
++mame_timer *timer_alloc(void (*callback)(int))
++{
++	return timer_alloc_entry(callback, 0);
++}
++
+ 
+ 
+ /*-------------------------------------------------
+@@ -456,14 +477,11 @@
+ 
+ void timer_set(double duration, int param, void (*callback)(int))
+ {
+-	mame_timer *timer = timer_alloc(callback);
++	mame_timer *timer = timer_alloc_entry(callback, 1);
+ 
+ 	/* fail if we can't allocate */
+ 	if (!timer)
+ 		return;
+-
+-	/* mark the timer temporary */
+-	timer->temporary = 1;
+ 
+ 	/* adjust to our liking */
+ 	timer_adjust(timer, duration, param, 0);

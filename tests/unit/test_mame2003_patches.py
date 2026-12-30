@@ -1,8 +1,12 @@
-"""The tile map patches of MAME 2003-Plus: the pixels are the ones of the upstream code (emulator-code-tuning).
+"""The patches of MAME 2003-Plus (emulator-code-tuning): the tile map gives the pixels of the upstream code, a save state
+loads in another session and after a reset.
 
 The upstream tilemap.c and the patched one run the same random changes (tiles, page of the layer,
 colors, flip, priority, masks, transparent pen, a loaded state) and must leave the same pixmap,
-transparency and return in every step. Versions with one check taken out must be caught."""
+transparency and return in every step. Versions with one check taken out must be caught.
+
+The timers and the GA20 sound chip run with the state functions of the core in stubs: a state is taken, the
+session changes, the state is loaded. The upstream files must fail."""
 import re
 import shutil
 import subprocess
@@ -140,8 +144,8 @@ def _tree(tmp: Path) -> Path:
     else:
         pytest.skip("the source of MAME 2003-Plus is not in .cache/distfiles")
     with tarfile.open(tar) as t:
-        # the headers and the three files the patches touch
-        keep = [m for m in t if m.isfile() and (m.name.endswith(".h") or m.name.endswith(("/src/tilemap.c", "/vidhrdw/m92_vidhrdw.c", "/drivers/m92.c")))]
+        # the headers and the files the patches touch
+        keep = [m for m in t if m.isfile() and (m.name.endswith(".h") or m.name.endswith(("/src/tilemap.c", "/vidhrdw/m92_vidhrdw.c", "/drivers/m92.c", "/src/timer.c", "/sound/iremga20.c")))]
         t.extractall(tmp, members=keep, filter="data")
     return next(tmp.iterdir())
 
@@ -221,3 +225,111 @@ def test_only_boards_with_tiles_in_a_freed_rom_keep_them(trees):
     assert "decodechar" not in driver + video and "gfxdata" not in driver + video
     made = set(re.findall(r"(\w+) = tilemap_create\(", video))
     assert made == set(re.findall(r"tilemap_set_static_gfx\((\w+)\)", video))
+
+
+STATE = r"""
+#include SOURCE_C
+
+/* the state: what the file registers, copied out and in */
+static struct { void *data; unsigned size; char kept[65536]; } entries[64];
+static int n_entries;
+static void (*presave)(void), (*postload)(void);
+static void entry(void *p, unsigned size) { entries[n_entries].data = p; entries[n_entries++].size = size; }
+void state_save_register_UINT8(const char *m, int i, const char *n, UINT8 *p, unsigned s) { entry(p, s); }
+void state_save_register_INT32(const char *m, int i, const char *n, INT32 *p, unsigned s) { entry(p, s * 4); }
+void state_save_register_double(const char *m, int i, const char *n, double *p, unsigned s) { entry(p, s * 8); }
+void state_save_register_func_presave(void (*f)(void)) { presave = f; }
+void state_save_register_func_postload(void (*f)(void)) { postload = f; }
+static void save(void) { int i; if (presave) presave(); for (i = 0; i < n_entries; i++) memcpy(entries[i].kept, entries[i].data, entries[i].size); }
+static void load(void) { int i; for (i = 0; i < n_entries; i++) memcpy(entries[i].data, entries[i].kept, entries[i].size); if (postload) postload(); }
+
+static struct RunningMachine machine;
+struct RunningMachine *Machine = &machine;
+static void quiet(enum retro_log_level l, const char *f, ...) { (void)l; (void)f; }
+retro_log_printf_t log_cb = quiet;
+"""
+
+TIMERS = r"""
+static struct GameDriver game;
+static struct InternalMachineDriver drv;
+int resource_tracking_tag, activecpu = -1, executingcpu = -1;
+double cpunum_get_localtime(int c) { return 0; }
+void activecpu_abort_timeslice(void) { }
+int cpu_init(void) { return 0; }
+int memory_init(void) { return 0; }
+static void one(int p) { }
+static void two(int p) { }
+static mame_timer *sound, *refresh, *vblank;
+/* what a reset frees and makes again */
+static void run_start(int param) { resource_tracking_tag = 3; refresh = timer_alloc(NULL); vblank = timer_alloc(two); timer_adjust(vblank, 1.0, param, 1.0); }
+
+int main(int argc, char **argv)
+{
+	int reset_before = argc > 1, round;
+	machine.gamedrv = &game; machine.drv = &drv;
+	for (round = 0; round < 2; round++) {
+		/* round 0 saves, round 1 is another session that loads; one of them had a reset */
+		timer_init();
+		n_entries = 0; timer_save_init();
+		resource_tracking_tag = 2;
+		timer_set(0.25, 9, one);
+		sound = timer_alloc(one); timer_adjust(sound, 2.0, 5, 2.0);
+		run_start(round ? 70 : 7);
+		timer_adjust_global_time(0.5);
+		if (round != reset_before) { timer_free(); run_start(round ? 71 : 7); }
+		if (!round) save();
+	}
+	load();
+	/* each pointer has its own timer: 7 and 5 are the ones of the session that saved */
+	return !(refresh->callback == NULL && vblank->callback == two && vblank->callback_param == 7
+		&& sound->callback == one && sound->callback_param == 5);
+}
+"""
+
+GA20 = r"""
+static unsigned char roms[2][256], *rom = roms[0];
+unsigned char *memory_region(int r) { return rom; }
+size_t memory_region_length(int r) { return 256; }
+const char *sound_name(const struct MachineSound *m) { return "GA20"; }
+static int channel;
+int stream_init_multi(int c, const char **n, const int *l, int r, int p, void (*f)(int, INT16 **, int)) { return channel; }
+void stream_update(int c, int i) { }
+
+int main(void)
+{
+	static struct IremGA20_interface intf[2];
+	struct MachineSound msound = { 0, &intf[0] };
+	int state;
+	machine.sample_rate = 44100; intf[0].clock = intf[1].clock = 3579545;
+	IremGA20_sh_start(&msound);
+	IremGA20_w(0x4, 0x10); IremGA20_w(0xc, 2);
+	save();
+	state = entries[0].size + entries[1].size;
+	/* another session: the ROM, the interface and the stream are somewhere else */
+	rom = roms[1]; channel = 3; msound.sound_interface = &intf[1]; n_entries = 0;
+	IremGA20_sh_start(&msound);
+	load();
+	if (n_entries != 2 || state != sizeof(IremGA20_channel) + sizeof(IremGA20_chip)) return 2;	/* old states have this layout */
+	if (IremGA20_channel[0].end != 0x100 || IremGA20_chip.regs[4] != 0x10) return 3;	/* and the registers do come back */
+	return !(IremGA20_chip.rom == roms[1] && IremGA20_chip.channel == 3 && IremGA20_chip.intf == &intf[1]);
+}
+"""
+
+
+def _state(src: Path, source: str, main: str, *args) -> int:
+    (src / "state_main.c").write_text(STATE + main)
+    subprocess.run(["gcc", "-O1", "-w", "-std=gnu11", "-D__LIBRETRO__", "-DHAVE_STDINT_H", f'-DSOURCE_C="{source}"', f"-I{src}", f"-I{src}/includes",
+                    f"-I{src}/mame2003", f"-I{src}/libretro-common/include", "-Wl,--unresolved-symbols=ignore-all", "-o", src / "state",
+                    src / "state_main.c", "-lm"], check=True)
+    return subprocess.run([src / "state", *args]).returncode
+
+
+def test_a_state_of_another_session_has_no_pointer_of_it_in_the_ga20(trees):
+    assert _state(trees["base"], "sound/iremga20.c", GA20) == 1
+    assert _state(trees["0003"], "sound/iremga20.c", GA20) == 0
+
+
+@pytest.mark.parametrize("args", [(), ("reset before the save",)])
+def test_the_timers_keep_their_places_after_a_reset(trees, args):
+    assert _state(trees["0003"], "timer.c", TIMERS, *args) != 0
+    assert _state(trees["0004"], "timer.c", TIMERS, *args) == 0
