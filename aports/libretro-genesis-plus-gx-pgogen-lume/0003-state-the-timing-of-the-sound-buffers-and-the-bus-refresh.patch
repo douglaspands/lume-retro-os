@@ -1,0 +1,153 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume <lume@localhost>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] state: the timing of the sound buffers and of the 68000 bus refresh
+
+Two timings no state carried:
+
+- How many clocks the Sega CD PCM chip and the CD audio run in a frame comes
+  from blip_clocks_needed(), that is from the time position of their blip
+  buffer (the fraction of a sample not ended yet).
+- The main 68000 is delayed by an emulated bus refresh every 128 cycles; its
+  next one (m68k.refresh_cycles) is set again only on a reset.
+
+A loaded game therefore ran a PCM sample or a refresh more or less now and
+then and drifted from the one that saved: the state right after a load was
+the same, one frame later the main 68000's PC and cycles differed, 600 frames
+later 17 to 25 bytes. In a RetroArch netplay match the member loads a state
+on every rollback, so the check of every 600 frames kept failing and the host
+resent its whole state (a Sega CD match at 57.3 of 59.92 fps even with patch
+0002; lume-link 11.11).
+
+Both go in a block of their own before the Lume mark at the end of the buffer
+("LUMETIME", then the 4 blip time positions as little-endian 64-bit values and
+the next refresh as a little-endian 32-bit one; blip_get_time_offset and
+blip_set_time_offset are new), and a load puts them back. An older state has
+no block and loads as before.
+
+Lume patch: only the _lume builds of Genesis Plus GX carry it
+(aports/_lume_patches/libretro-genesis-plus-gx).
+---
+ core/sound/blip_buf.c | 10 +++++++++
+ core/sound/blip_buf.h |  5 +++++
+ core/state.c          | 56 +++++++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 71 insertions(+)
+
+diff --git a/core/sound/blip_buf.c b/core/sound/blip_buf.c
+index 65e3e72..6387db5 100644
+--- a/core/sound/blip_buf.c
++++ b/core/sound/blip_buf.c
+@@ -229,6 +229,16 @@ void blip_clear( blip_t* m )
+ #endif
+ }
+ 
++unsigned long long blip_get_time_offset( const blip_t* m )
++{
++	return (unsigned long long) m->offset;
++}
++
++void blip_set_time_offset( blip_t* m, unsigned long long offset )
++{
++	m->offset = (fixed_t) offset;
++}
++
+ int blip_clocks_needed( const blip_t* m, int samples )
+ {
+ 	fixed_t needed;
+diff --git a/core/sound/blip_buf.h b/core/sound/blip_buf.h
+index df20258..7ae5248 100644
+--- a/core/sound/blip_buf.h
++++ b/core/sound/blip_buf.h
+@@ -51,6 +51,11 @@ void blip_add_delta_fast( blip_t*, unsigned clock_time, int delta );
+ samples available. */
+ int blip_clocks_needed( const blip_t*, int sample_count );
+ 
++/** Lume: the time position of the buffer (the samples not read yet and the fraction of the
++next one), so a save state carries it: the clocks the next frame needs depend on it. */
++unsigned long long blip_get_time_offset( const blip_t* );
++void blip_set_time_offset( blip_t*, unsigned long long offset );
++
+ enum { /** Maximum number of samples that can be generated from one time frame. */
+ blip_max_frame = 4000 };
+ 
+diff --git a/core/state.c b/core/state.c
+index bff1a3f..5f0dc13 100644
+--- a/core/state.c
++++ b/core/state.c
+@@ -55,6 +55,56 @@ _Static_assert(offsetof(Z80_Regs, cycles) == offsetof(Z80_Regs_legacy32, cycles)
+ 
+ static int state_load_layout(unsigned char *state);
+ 
++/* Lume: the timing no state carried, in a block of its own before the mark at the end
++   of the buffer: the time position of each blip buffer (blip_get_time_offset), which
++   says how many clocks of the PCM chip and of the CD audio a frame runs, and the next
++   bus refresh of the main 68000 (m68k.refresh_cycles), which delays its instructions.
++   Without them a loaded game ran a sample or a refresh more or less now and then, and
++   drifted from the one that saved (lume-link 11.11: every rollback of a Sega CD match).
++   An older state has no block: it loads as before. */
++#define LUME_TIME_MARK "LUMETIME"
++#define LUME_BLIP_COUNT 4
++#define LUME_TIME_LEN (8 + 8 * LUME_BLIP_COUNT + 4)
++#define LUME_TIME_AT (STATE_SIZE - LUME_STATE_MAGIC_LEN - LUME_TIME_LEN)
++
++static void lume_put(unsigned char *at, unsigned long long v, int len)
++{
++  int j;
++  for (j = 0; j < len; j++)
++    at[j] = (unsigned char)(v >> (8 * j));
++}
++
++static unsigned long long lume_get(const unsigned char *at, int len)
++{
++  unsigned long long v = 0;
++  int j;
++  for (j = 0; j < len; j++)
++    v |= (unsigned long long)at[j] << (8 * j);
++  return v;
++}
++
++static void lume_time_save(unsigned char *state)
++{
++  int i;
++  unsigned char *at = &state[LUME_TIME_AT];
++  memcpy(at, LUME_TIME_MARK, 8);
++  for (i = 0; i < LUME_BLIP_COUNT; i++)
++    lume_put(at + 8 + i * 8, snd.blips[i] ? blip_get_time_offset(snd.blips[i]) : 0, 8);
++  lume_put(at + 8 + LUME_BLIP_COUNT * 8, (uint32)m68k.refresh_cycles, 4);
++}
++
++static void lume_time_load(const unsigned char *state)
++{
++  int i;
++  const unsigned char *at = &state[LUME_TIME_AT];
++  if (memcmp(at, LUME_TIME_MARK, 8))
++    return;
++  for (i = 0; i < LUME_BLIP_COUNT; i++)
++    if (snd.blips[i])
++      blip_set_time_offset(snd.blips[i], lume_get(at + 8 + i * 8, 8));
++  m68k.refresh_cycles = (sint)(uint32)lume_get(at + 8 + LUME_BLIP_COUNT * 8, 4);
++}
++
+ int state_load(unsigned char *state)
+ {
+   int ret;
+@@ -65,6 +115,8 @@ int state_load(unsigned char *state)
+     memcmp(&state[STATE_SIZE - LUME_STATE_MAGIC_LEN], lume_state_magic, LUME_STATE_MAGIC_LEN);
+   ret = state_load_layout(state);
+   lume_state_legacy32 = 0;
++  if (ret > 0)
++    lume_time_load(state);
+   return ret;
+ }
+ 
+@@ -336,6 +388,10 @@ int state_save(unsigned char *state)
+   {
+     memcpy(&state[STATE_SIZE - LUME_STATE_MAGIC_LEN], lume_state_magic, LUME_STATE_MAGIC_LEN);
+   }
++  if (bufferptr <= LUME_TIME_AT)
++  {
++    lume_time_save(state);
++  }
+ 
+   /* return total size */
+   return bufferptr;
