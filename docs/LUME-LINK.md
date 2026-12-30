@@ -1114,7 +1114,7 @@ Pedido do usuário (2026-12-21): com um jogo de GBA aberto, ligar um cabo USB-C 
 - dá ao jogo as configurações de netplay da partida e a porta 55435 só para essa execução (`standby_keys`), mesmo sem sessão (só no modo `netpacket`: o cabo do `gambatte` não usa o netplay);
 - avisa cada `lume-link` que aparece (um `pid` novo no arquivo de estado, lido a cada segundo durante o jogo) com `busy` ligado e a oferta do jogo em `auto`: sistema, core, versão do core (`display_version` do `.info`), os modos `netpacket`, o código do cabeçalho da ROM (`0xAC`, ou `unknown`) e o título.
 
-**A sondagem no `usb-gadget` (só no R36S).** A cada volta do laço, com o arquivo `link-auto` presente e o processo do jogo vivo, a porta livre (UDC `not attached`, ou o PMIC sem VBUS há `PORT_FREE_AFTER` s; VBUS lido 1 nunca é porta livre, ver a 5.6 abaixo: nunca VBUS com um PC no cabo) e nenhum adaptador OTG: o papel host (`console-host`) por `PROBE_WAIT` (1,5 s) a cada `PROBE_EVERY` (5 s, mais ou menos até `PROBE_JITTER` = 2 s ao acaso desde a 5.6), em voltas curtas de `PROBE_POLL` (0,25 s) enquanto espera. Fica no papel host só se um console Lume aparecer. Um aparelho USB que responde à sondagem (aparece em `/sys/bus/usb/devices`) ganha a espera inteira de `CONSOLE_HOST_WAIT` (20 s) para mostrar a rede; se não for um console Lume, as sondagens param até o jogo fechar. A sondagem para quando o jogo fecha (a ligação que ela achou cai junto: VBUS desligado, o GA36 vê o cabo sair) e quando um PC aparece; volta quando o PC sai. O GA36 nunca sonda (não tem *role switch*). Uma procura do menu do jogo (`link-search`) durante uma sondagem passa a ser da procura, com a espera inteira e os logs.
+**A sondagem no `usb-gadget` (só no R36S).** A cada volta do laço, com o arquivo `link-auto` presente e o processo do jogo vivo, a porta livre (UDC `not attached` há `HOST_BACK_WAIT` s, desde 2026-12-30, ver "Cabo vivo sem carga"; VBUS lido 1 nunca é porta livre, ver a 5.6 abaixo: nunca VBUS com um PC no cabo) e nenhum adaptador OTG: o papel host (`console-host`) por `PROBE_WAIT` (1,5 s) a cada `PROBE_EVERY` (5 s, mais ou menos até `PROBE_JITTER` = 2 s ao acaso desde a 5.6), em voltas curtas de `PROBE_POLL` (0,25 s) enquanto espera. Fica no papel host só se um console Lume aparecer. Um aparelho USB que responde à sondagem (aparece em `/sys/bus/usb/devices`) ganha a espera inteira de `CONSOLE_HOST_WAIT` (20 s) para mostrar a rede; se não for um console Lume, as sondagens param até o jogo fechar. A sondagem para quando o jogo fecha (a ligação que ela achou cai junto: VBUS desligado, o GA36 vê o cabo sair) e quando um PC aparece; volta quando o PC sai. O GA36 nunca sonda (não tem *role switch*). Uma procura do menu do jogo (`link-search`) durante uma sondagem passa a ser da procura, com a espera inteira e os logs.
 
 **Log: uma linha por mudança de estado, nunca por sondagem.** No log do kernel (`lume-usb: auto link: ...`) e no `events.log` (`usb OK auto link: ...`): `probing for another console every 5 s`, `stopped probing (no game waits for a link)` (até a 5.7: `the game closed`), `stopped probing (a PC or another console powers the cable (UDC configured, VBUS ...))`, `the link ended, probing again`, `a USB device that is not a Lume console is on the cable, no more probes for this game`, e o `console-host: another console on <if>` de quando acha. Os passos de uma sondagem que não achou ninguém (papel, VBUS, espera) não vão a log nenhum; os erros (`ERROR: ... otg_switch is still ...`) vão sempre.
 
@@ -1245,11 +1245,41 @@ Primeiro teste com o cabo direto (usuário, 2026-12-21: R36S centro, GA36 membro
 
 **Prova nos consoles (pendente).** Os dois saindo do cabo do PC: ligar o cabo C-C uma vez, sem tirar e pôr; o GA36 registra `network: a new host on usb0, started again` e o membro entra; o centro não para sozinho. Numa partida: `performance match on` no `events.log` dos dois, o clock no topo e os fps cheios; a partida acaba e o perfil volta. Com o `gpsp` novo: sem sondagem com o jogo fora do menu de ligação, sondagem ao entrar nele.
 
+### Cabo vivo sem carga (2026-12-30)
+
+**O que acontecia (visto no R36S, 11h46 a 11h51).** O carregador ficou sem energia com o PC no cabo de
+dados. O `online` do `rk817-charger` foi a 0, e o PC continuou ali: o serviço soltou o gadget 27 vezes, e
+o PC enumerou de novo em 0 a 2 s depois de cada uma. Dois defeitos, repetidos no PC pela suíte:
+
+- **O laço:** soltar tira o UDC de `configured`, e isso apagava a marca "já soltei nesta queda".
+- **Os 5 V contra o PC:** `port_free` dava a porta como livre com 3 s de VBUS 0, mesmo com o UDC em
+  `configured`, e na hora em que o UDC saía dele. A sondagem ligava o VBUS com o PC no cabo (na suíte, 6
+  vezes em 12 s). No console, o `Mode Mismatch Interrupt: currently in Host mode` do `dwc2` combina com isso.
+
+**O que muda.** No R36S o `online` segue o carregador e não prova que o PC saiu. Quem diz é o UDC:
+
+- **Porta livre** só com o UDC em `not attached` há `HOST_BACK_WAIT` (10 s; o PC volta em até 2 s). O
+  mesmo tempo vale no início do serviço. O UDC é lido de novo logo antes de escrever o papel host.
+- **Soltar sozinho** só depois de um VBUS 1 visto com o UDC em `configured`, uma vez por queda. O PC que
+  enumera com o VBUS já em 0 está vivo e não é solto até a carga voltar (aí, no máximo uma vez).
+- **A busca do menu**, com o UDC em `configured` e sem VBUS, solta uma vez para saber se o PC está lá:
+  se ele volta, o membro procura na rede dele; se não, o console alimenta o cabo depois da espera.
+
+**O que não cobre.**
+
+- Sem carregador o tempo todo: tirado o cabo do PC, o UDC preso em `configured` não se solta sozinho. O
+  convite do outro console só chega depois de uma busca no menu do R36S ou de ligar o carregador.
+- Um PC dormindo ou desligado não enumera: depois de solto, não há como separá-lo de um cabo tirado.
+- Um PC ligado durante uma sondagem ainda encontra as duas fontes por até ~1,5 s (5.11).
+
+**Prova no R36S (pendente).** Com o PC no cabo de dados, tirar o carregador: uma linha `let go of the old
+connection` e o `otg_switch` em `disabled` o tempo todo. Depois tirar o cabo do PC, ligar o GA36 e ver o convite.
+
 ### Dois R36S no mesmo cabo (5.6)
 
 Pedido do usuário (2026-12-21): dois R36S num cabo C-C nunca podem dar VBUS os dois ao mesmo tempo. Código e suíte de 2026-12-21, só no PC; a prova com dois R36S está pendente. Os dois cartões já levam os conjuntos do GA36 e do R36S, nada a mudar nisso.
 
-**Regra.** Quem sonda primeiro alimenta o cabo e é o centro. O outro vê o VBUS no PMIC (`rk817-charger`, `online` = 1), não escreve o papel host, vira device como com um PC (a rede do gadget sobe e o `lume-usb` inicia o `lume-link` membro) e para de sondar (`stopped probing (a PC or another console powers the cable ...)`). Quando o centro desliga o VBUS (jogo fechado), o outro volta a sondar depois de `PORT_FREE_AFTER` s sem VBUS.
+**Regra.** Quem sonda primeiro alimenta o cabo e é o centro. O outro vê o VBUS no PMIC (`rk817-charger`, `online` = 1), não escreve o papel host, vira device como com um PC (a rede do gadget sobe e o `lume-usb` inicia o `lume-link` membro) e para de sondar (`stopped probing (a PC or another console powers the cable ...)`). Quando o centro desliga o VBUS (jogo fechado), o outro volta a sondar depois de `HOST_BACK_WAIT` s com o UDC em `not attached`.
 
 **Corrida (os dois sondam juntos).** No `usb-gadget`:
 

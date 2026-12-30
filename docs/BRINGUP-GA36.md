@@ -636,6 +636,37 @@ arcade nº 5 (`mame2003_plus`, limitado pela CPU: 93,8% → 94,5%). Teste de ouv
 
 Bluetooth com o dongle (7.5: um fone e um controle pareados) e Fotos no launcher (21.3: ver e apagar) da `launcher-adjustments`: **conferidos pelo usuário nos dois consoles**.
 
+### Roteiro: primeiro boot com os botões a cada 10 ms (`gpu-driver-tuning` 8.9)
+
+Primeiro teste depois de instalar o kernel com o patch `0006` novo. Só vale no GA36, com o cartão novo e o OK do usuário para instalar.
+Leva uns 15 minutos. As partes 1, 4 e 5 são da sessão, pelo cabo; as partes 2 e 3 precisam de alguém com o console na mão.
+
+**Antes de instalar:** guardar a leitura de hoje no launcher, para comparar:
+`.venv/bin/python tests/device/button_read.py --console ga36`.
+
+**O antes, medido em 2026-12-30** (kernel de 2026-12-14, launcher parado, 240 MHz no fim, 45 °C no início, duas leituras de 10 s): `work`, a cada
+30,0 e 30,0 ms (99% 33,2 e 40,0; pior 40,0 e 41,5). Cada leitura custa 100 µs, 0,30 e 0,26% de um núcleo. A 10 ms, pela conta,
+fica perto de 1% com esse clock, ou menos, porque não há mais troca de thread.
+
+| # | O que fazer | Certo | Errado |
+|---|---|---|---|
+| 1 | Ligar. `dmesg` com `GA36-MB gamepad registered, polling every 10 ms` e sem `cannot read the` nem `can sleep`; o mesmo comando de antes, no launcher | `timer`, a cada 10,0 ms, 99% até 11 ms; no máximo 1,5% de um núcleo; `trace off and gone` | outro intervalo, `LOST` ou custo maior: anotar e não seguir para a 5 |
+| 2a | `button_read.py --console ga36 --press 90`, com o launcher aberto. Apertar uma vez cada um: direções, L1, L2, L3, R1, R2, R3, X, Y, Select, Start, B e, por último, A (pode abrir um jogo: não faz mal). Depois, um botão o mais rápido que der, por 10 s | `none, all the buttons arrived`, nenhum `DOUBLED`, toque mais curto com 30 ms ou mais | um botão que falta, ou `DOUBLED` |
+| 2b | Segurar cada direção na lista por 3 s | a lista corre sem parar | ela para ou volta sozinha |
+| 2c | Os dois analógicos até o fim, nas quatro direções, e soltar | andam e voltam ao centro como antes | parados, ou puxando para um lado |
+| 3a | Num jogo leve: Fn (abre o menu do Lume), Fn de novo, segurar Fn (aparece a dica), Fn+Y (captura) | cada um faz só o seu | o jogo recebe o botão do atalho |
+| 3b | Fn+Start | o jogo fecha e volta o launcher | não fecha |
+| 3c | Dormir com um toque no botão de energia, esperar 10 s, acordar com ele. Cinco vezes: três no launcher e duas num jogo | acorda sempre; **o primeiro botão apertado depois já responde**; nenhum fica preso | não acorda, ou os botões param |
+| 3d | Dormindo, apertar A, Start e Fn | continua dormindo: no GA36 só o botão de energia acorda | acorda |
+| 3e | Dormir segurando A e soltar com a tela apagada; acordar | A não fica apertado | o launcher anda ou abre algo sozinho |
+| 4 | Com um jogo pesado aberto (N64): `button_read.py --console ga36` | a cada 10,0 ms, pior caso abaixo de 12 ms; custo até 0,5% de um núcleo | perto de 20 ms: o temporizador está sendo atrasado |
+| 5 | Mesmo jogo, mesma cena: velocidade e falhas de som contra a medida de antes; `dmesg` no fim | iguais, dentro da variação da cena; nada novo no `dmesg` | mais lento, ou aviso do driver |
+
+- **O console é suspenso só por quem está com ele na mão**, nunca pelo cabo.
+- **Falhou a 1, a 2a ou a 3c:** voltar à imagem anterior. O único arquivo do kernel que muda é o patch `0006`; desfazer é voltar esse patch.
+- **Sem botões nenhum:** o console continua desligando pelo botão de energia (outro driver) e atendendo o cabo.
+- O resultado entra aqui e na 8.9; ela só fecha com as cinco partes certas.
+
 ## 5. Checklist de conferência
 
 | Item | Como conferir | Onde ver |
