@@ -378,3 +378,24 @@ As esperas caíram de umas 4.900 para uns 3.800 por janela de 300 campos, mas a 
 - **Falta de lugar, não de núcleo:** os quatro somam 105% parados, e em 9,1% do tempo havia outro núcleo livre.
 - **Nenhum serviço do sistema pesa:** `lume-logd` tira 0,3 ponto do som. `sh`, `dropbear` e parte do `kworker` são da própria medição.
 - Que essa espera seja a mesma dos contadores ainda é uma hipótese: os tamanhos batem (uns 10% e 9,1%), falta mudar uma e ver a outra.
+
+**Fatia curta só na thread do som (candidata, ainda não aprovada):** a própria thread pede ao escalonador uma fatia de 0,1 ms com
+`sched_setattr`. Não é tempo real, a prioridade fica igual e não precisa de permissão. No PC, cinco jogos por 3000 campos iguais.
+
+| Medida no GA36 | Core da imagem | Fatia curta |
+|---|---|---|
+| Luta, velocidade | 81,8 e 81,6% | 83,9 e 83,0% |
+| Corrida, velocidade | 93,0% | 92,8% |
+| Tiro 3D, velocidade | 89,1% | 89,3% |
+| 2D europeu, velocidade | 96,5% | 96,6% |
+| Filme, velocidade (dois pares) | 89,0 e 89,3% | 88,1 e 89,1% |
+| Luta, espera da principal pelo tique, por janela | 0,57 s | 0,40 s |
+| Luta, `sat-sound` pronta sem núcleo (rastro de 6 s) | 14,5% | 9,6% |
+| Luta, thread do ALSA pronta sem núcleo (rastro de 6 s) | 2,4% | 2,1% |
+| Filme, períodos de som em silêncio, por segundo | 8,9 e 8,7 | 8,3 e 8,5 |
+| 2D europeu, idem | 5,6 | 5,7 |
+
+- A espera pelo tique e a do escalonador caíram juntas, o que apoia a hipótese acima.
+- **O filme decide:** a média fica 0,55 ponto abaixo, e o ruído entre rodadas iguais é 0,5. A diferença está na primeira linha de cada
+  amostra, logo após carregar o state; isso foi visto depois dos números e não vale como prova. Faltam mais dois pares, sem os primeiros
+  10 s depois do state.
