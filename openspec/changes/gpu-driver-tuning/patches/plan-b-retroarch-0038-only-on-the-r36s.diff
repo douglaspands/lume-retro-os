@@ -1,0 +1,19 @@
+--- a/aports/retroarch/APKBUILD
++++ b/aports/retroarch/APKBUILD
+@@ -189,6 +189,16 @@
+ # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
+ # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
+ 
++prepare() {
++	default_prepare
++	# 0038 only on the R36S: on lima it costs CPU without lume-gpu-0007 (gpu-driver-tuning 8.11).
++	# It is the last patch of the series, so taking it back leaves the tree of r141.
++	case "$CARCH" in
++	aarch64) ;;
++	*) patch -R -p1 -i "$srcdir"/0038-lume-a-repeated-picture-is-not-sent-again.patch ;;
++	esac
++}
++
+ build() {
+ 	./configure \
+ 		--prefix=/usr \
