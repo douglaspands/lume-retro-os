@@ -80,6 +80,8 @@ STAGING = "/storage/.lume-push"
 MIN_BATTERY = 20
 ANDROID_SECTOR = 172032          # GA36 kernel boot image (lume_tool.vendor.ANDROID_BOOT_SECTOR)
 PANEL1_IMAGE = "ga36-android-boot-panel1.img"
+PANEL2_IMAGE = "ga36-android-boot-panel2.img"
+ANDROID_MAX = 65536              # sectors of the vendor "boot" partition that holds it
 CHUNK = 1 << 22
 LOST_LIMIT = 32 << 20            # BOOT used (df) above what its files take (du): lost clusters
 # <console>/SLOTS.old is the previous slot set (build-speed D9), the boot fallback: never stale
@@ -647,6 +649,35 @@ def _run_in_builder(volumes: dict[Path, str], script: str) -> None:
         raise PushError(f"could not read BOOT from the image: {(r.stdout + r.stderr).strip()}")
 
 
+def boot_image_sum(remote, device: str, size: int) -> str:
+    """SHA256 of the first `size` bytes at ANDROID_SECTOR, read from the card and not from the
+    page cache (direct: whole MiB, and the sector is on a MiB)."""
+    mib = 2048
+    assert ANDROID_SECTOR % mib == 0
+    got = remote.run(f"dd if={_q(device)} bs=1M skip={ANDROID_SECTOR // mib} "
+                     f"count={-(-size // (1 << 20))} iflag=direct 2>/dev/null | head -c {size} "
+                     "| sha256sum | cut -d' ' -f1").strip()
+    if got == hashlib.sha256(b"").hexdigest():
+        raise PushError(f"sector {ANDROID_SECTOR} of the card cannot be read")
+    return got
+
+
+def ga36_boot_refusal(remote, device: str, size: int) -> str | None:
+    """second-card D25: why the GA36 boot image of `size` bytes may not be written by the
+    R36S, or None. Only over an image that is there, inside its partition and before BOOT."""
+    lines = (remote.run(f"dd if={_q(device)} bs=512 skip={ANDROID_SECTOR} count=1 2>/dev/null "
+                        f"| head -c 8; echo; cat /sys/class/block/{_q(Path(device).name)}p1/start")
+             .splitlines() + ["", ""])
+    if lines[0] != "ANDROID!":
+        return f"no GA36 boot image at sector {ANDROID_SECTOR} of this card"
+    sectors = -(-size // 512)
+    if not lines[1].strip().isdigit():
+        return "the start of BOOT cannot be read"
+    if sectors > ANDROID_MAX or ANDROID_SECTOR + sectors > int(lines[1]):
+        return f"the GA36 boot image ({sectors} sectors) does not fit before BOOT"
+    return None
+
+
 def plan_files(boot_list: list[tuple[str, str]], console: Console,
                other_change: bool = False) -> list[tuple[str, str]]:
     """(path, sha256) to send: the ones the console does not have, in list order, and
@@ -996,7 +1027,7 @@ def push(build: str = "latest", remote: Remote | None = None, yes: bool = False,
          extractor=extract_boot, out=print, wait: bool = True, sleep=time.sleep,
          now=time.monotonic, checks: list[AfterBootCheck] | None = None,
          console_wanted: str | None = None, dry_run: bool = False,
-         own_only: bool = False) -> int:
+         own_only: bool = False, ga36_boot: bool = False) -> int:
     build_dir = (images_dir(IMAGES["console"]) / build).resolve()
     list_path = build_dir / image.BOOT_LIST
     if not list_path.exists():
@@ -1020,21 +1051,41 @@ def push(build: str = "latest", remote: Remote | None = None, yes: bool = False,
         boot_list = own_files(boot_list, console.board)
         out(f"own:     only the files of the {console.board}; the other console's set on this "
             "card stays as it is")
+        for c in CONSOLES:
+            if c != console.board:
+                old = read_slot_state(remote).folder(c).current
+                if old is None or old.build != build_dir.name:
+                    out(f"warning: the {c} set on this card stays at "
+                        f"{f'build {old.build}' if old else 'an older build'}: push without "
+                        f"--own-only before this card goes to the {c}")
+    # second-card D25: the R36S writes the GA36 boot image only when asked to
+    if ga36_boot and own_only:
+        raise PushError("--ga36-boot writes the GA36 boot image of the whole build: it does not "
+                        "go with --own-only")
+    if ga36_boot and console.board != "r36s":
+        raise PushError("--ga36-boot is for a push on the R36S (the GA36 always gets its own)")
     if warning := lost_clusters_warning(console):
         out(warning)                    # only a warning: the push goes on (D3)
     if console.battery is not None and console.battery < MIN_BATTERY:
         raise PushError(f"battery at {console.battery}%: charge the console above "
                         f"{MIN_BATTERY}% first (a power cut while BOOT is swapped can leave "
                         "it unable to start)")
-    panel1 = build_dir / PANEL1_IMAGE if console.board == "ga36" else None
+    panel1 = build_dir / PANEL1_IMAGE if console.board == "ga36" or ga36_boot else None
+    if ga36_boot:
+        if not panel1.exists():
+            raise PushError(f"{build_dir.name} has no {PANEL1_IMAGE}: nothing was sent")
+        if why := ga36_boot_refusal(remote, console.device, panel1.stat().st_size):
+            raise PushError(f"--ga36-boot: {why}: nothing was sent")
     panel1_changed = False
     if panel1 is not None and panel1.exists():
-        sectors = -(-panel1.stat().st_size // 512)
-        on_card = remote.run(f"dd if={_q(console.device)} bs=512 skip={ANDROID_SECTOR} "
-                             f"count={sectors} 2>/dev/null | head -c {panel1.stat().st_size} "
-                             "| sha256sum | cut -d' ' -f1").strip()
-        panel1_changed = on_card != _sha256(panel1)
+        # a GA36 with the panel 2 has put its own image there: as good, when it is of this build
+        good = [panel1] + ([p2] if ga36_boot and (p2 := build_dir / PANEL2_IMAGE).exists() else [])
+        panel1_changed = not any(boot_image_sum(remote, console.device, p.stat().st_size)
+                                 == _sha256(p) for p in good)
     files = plan_files(boot_list, console, panel1_changed)
+    if console.board == "r36s" and not ga36_boot and any(p == "ga36/zImage" for p, _ in files):
+        out(f"warning: the GA36 boot image (sector {ANDROID_SECTOR}) is not written by the R36S: "
+            "with its older kernel this card may not start the GA36")
     if not files and not panel1_changed:
         same = console.boot_sums.get(manifests.VERSION_FILE) == dict(boot_list).get(
             manifests.VERSION_FILE)
@@ -1141,10 +1192,12 @@ def push(build: str = "latest", remote: Remote | None = None, yes: bool = False,
             size = panel1.stat().st_size
             remote.run(f"dd if={_q(f'{remote_dir}/{PANEL1_IMAGE}')} of={_q(console.device)} "
                        f"bs=512 seek={ANDROID_SECTOR} conv=notrunc,fsync 2>/dev/null && sync")
-            back = remote.run(f"dd if={_q(console.device)} bs=512 skip={ANDROID_SECTOR} "
-                              f"count={-(-size // 512)} 2>/dev/null | head -c {size} "
-                              "| sha256sum | cut -d' ' -f1").strip()
-            if back != _sha256(panel1):
+            if boot_image_sum(remote, console.device, size) != _sha256(panel1):
+                if ga36_boot:
+                    raise PushError("the GA36 boot image read back from sector "
+                                    f"{ANDROID_SECTOR} differs: this console still starts with "
+                                    "the set it had, but do not use this card in the GA36; push "
+                                    "again with --ga36-boot")
                 raise PushError("the boot image read back from sector "
                                 f"{ANDROID_SECTOR} differs: do not reboot; write the card "
                                 "with `lume flash --update` from the reader")
@@ -1202,13 +1255,14 @@ def push(build: str = "latest", remote: Remote | None = None, yes: bool = False,
 
 
 def main_push(build: str, yes: bool, wait: bool = True, console: str | None = None,
-              dry_run: bool = False, host: str | None = None, own_only: bool = False) -> int:
+              dry_run: bool = False, host: str | None = None, own_only: bool = False,
+              ga36_boot: bool = False) -> int:
     try:
         remote = Remote(host or cable_host(console))
         if host is None:
             remote.follow_console = console or identify_at(remote.host) or None
         return push(build, remote, yes, wait=wait, console_wanted=console, dry_run=dry_run,
-                    own_only=own_only)
+                    own_only=own_only, ga36_boot=ga36_boot)
     except PushError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

@@ -66,6 +66,7 @@ class FakeConsole:
                          {"boot.ini": b"ini", "ga36/SYSTEM": b"old", "ga36/zImage": b"old z",
                           "r36s/SYSTEM": b"old r", "VERSION": b"build: old\n"})
         self.sector = sector
+        self.p1_start, self.bad_sector = 262144, False
         self.staging = {}
         self.corrupt = corrupt          # a staged file that arrives damaged
         self.log = []                   # steps, in order
@@ -226,7 +227,10 @@ class FakeConsole:
                 raise AssertionError(f"unexpected swap: {cmd}")
             self.boot[f"{c}/SLOTS"] = self.boot.pop(f"{c}/SLOTS.new")
             return ""
-        if m := re.match(r"dd if=/dev/mmcblk0 bs=512 skip=172032 count=\d+ 2>/dev/null \| "
+        if cmd.startswith("dd if=/dev/mmcblk0 bs=512 skip=172032 count=1 "):
+            self.log.append("look at sector")
+            return self.sector[:8].decode() + f"\n{self.p1_start}\n"
+        if m := re.match(r"dd if=/dev/mmcblk0 bs=1M skip=84 count=\d+ iflag=direct 2>/dev/null \| "
                          r"head -c (\d+)", cmd):
             self.log.append("read sector")
             return sha(self.sector[:int(m.group(1))]) + "\n"
@@ -262,7 +266,9 @@ class FakeConsole:
             return ""
         if m := re.match(r"dd if=\S+/(ga36-android-boot-panel1\.img) of=/dev/mmcblk0 bs=512 "
                          r"seek=172032", cmd):
-            self.sector = self.staging[m.group(1)]
+            self.sector = self.staging[m.group(1)] + b""
+            if self.bad_sector:
+                self.sector = b"?" + self.sector[1:]
             self.log.append("write sector")
             return ""
         if cmd == "sync; mount -o remount,ro /boot":
@@ -574,6 +580,72 @@ def test_r36s_never_touches_the_ga36_sector(build, tmp_path):
     c = FakeConsole(board="r36s")
     run_push(tmp_path, c)
     assert "read sector" not in c.log and "write sector" not in c.log
+
+
+OLD_IMAGE = b"ANDROID! an older kernel"
+
+
+def r36s(**kw):
+    return FakeConsole(board="r36s", sector=OLD_IMAGE, **kw)
+
+
+def test_r36s_says_that_the_ga36_boot_image_stays_old(build, tmp_path):
+    c = r36s()
+    rc, out = run_push(tmp_path, c)
+    assert rc == 0
+    assert c.sector == OLD_IMAGE and any("may not start the GA36" in line for line in out)
+
+
+def ga36_boot_push(c, tmp_path, **kw):
+    return run_push(tmp_path, c, ga36_boot=True, **kw)[0]
+
+
+def test_ga36_boot_on_the_r36s_writes_the_image_and_reads_it_back(build, tmp_path):
+    c = r36s()
+    assert ga36_boot_push(c, tmp_path) == 0
+    assert c.sector == PANEL1 and c.log.count("read sector") == 2
+    assert c.log.index("write sector") > c.log.index("swap ga36/zImage")
+    # only the sector is old: it is repaired alone, with VERSION
+    c = r36s(boot={**NEW, "VERSION": b"x"})
+    assert ga36_boot_push(c, tmp_path) == 0
+    assert c.sector == PANEL1 and sent_files(c) == {"VERSION", push.PANEL1_IMAGE}
+    # the image of panel 2 of the same build is as good
+    (build / push.PANEL2_IMAGE).write_bytes(b"ANDROID! panel 2")
+    c = FakeConsole(board="r36s", sector=b"ANDROID! panel 2", boot={**NEW, "VERSION": b"x"})
+    assert ga36_boot_push(c, tmp_path) == 0 and "write sector" not in c.log
+
+
+@pytest.mark.parametrize("change, why", [
+    ({"sector": bytes(24)}, "no GA36 boot image"), ({"p1_start": 172032}, "does not fit"),
+    ({"p1_start": ""}, "start of BOOT"), ({"board": "ga36"}, "for a push on the R36S")])
+def test_ga36_boot_is_refused_before_anything_is_sent(build, tmp_path, change, why):
+    c = r36s()
+    for k, v in change.items():
+        setattr(c, k, v)
+    before = dict(c.boot), c.sector
+    with pytest.raises(push.PushError, match=why):
+        ga36_boot_push(c, tmp_path)
+    assert (c.boot, c.sector) == before and not c.staging and "boot rw" not in c.log
+
+
+def test_ga36_boot_does_not_go_with_own_only(build, tmp_path):
+    c = r36s()
+    with pytest.raises(push.PushError, match="own-only"):
+        ga36_boot_push(c, tmp_path, own_only=True)
+    assert "boot rw" not in c.log
+
+
+def test_ga36_boot_read_back_different_does_not_reboot(build, tmp_path):
+    c = r36s()
+    c.bad_sector = True
+    with pytest.raises(push.PushError, match="do not use this card in the GA36"):
+        ga36_boot_push(c, tmp_path)
+    assert "reboot" not in c.log and c.log[-1] == "boot ro"
+
+
+def test_a_sector_that_cannot_be_read_stops_the_push(build, tmp_path):
+    with pytest.raises(push.PushError, match="cannot be read"):
+        run_push(tmp_path, FakeConsole(board="ga36", sector=b""))
 
 
 def test_a_file_that_arrives_damaged_stops_before_boot(build, tmp_path):
@@ -1198,6 +1270,16 @@ def test_own_only_sends_one_console_and_leaves_the_other_set_whole(tmp_path, mon
     # the R36S set is the one of before, complete: the card still boots there
     assert {p: c.boot[p] for p in other} == other and "r36s/SLOTS.old" not in c.boot
     assert c.mounted("r36s")[0] == "r36s/SLOTS"
+
+
+def test_own_only_says_the_build_the_other_console_stays_at(tmp_path, monkeypatch):
+    builds = archive_builds(tmp_path, monkeypatch, {
+        B: slot_boot(B), C: slot_boot(C, ga=contents("ga36", lume="ga36 lume C"))})
+    first, _ = pushed_to_old_card(builds)
+    _, out = slot_push(rebooted(first), C, own_only=True)
+    assert any(f"the r36s set on this card stays at build {B}" in line for line in out)
+    _, out = slot_push(rebooted(first), B, own_only=True)
+    assert not any("stays at build" in line for line in out)
 
 
 def card_after_two_pushes(builds):

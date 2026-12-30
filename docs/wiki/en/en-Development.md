@@ -86,7 +86,7 @@ Run with `uv run lume <command>` (or `.venv/bin/lume`). Each has `--help`.
 | Command | What it does |
 |---|---|
 | `lume flash console\|vm <disk>` | writes the image to the card; `--full` (default) with `ROMS`, `--update` only the system, keeping the games; `--build`, `--eject` |
-| `lume push` | updates the console over the cable; `--build`, `--dry-run`, `--hot <fragment>`, `--console`, `--own-only`, `--no-wait` |
+| `lume push` | updates the console over the cable; `--build`, `--dry-run`, `--hot <fragment>`, `--console`, `--own-only`, `--ga36-boot`, `--no-wait` |
 | `lume eject <disk>` | flushes, unmounts and powers off the card safely |
 | `lume vm` | runs the vm image in QEMU/KVM; `--headless`, `--gamepad`, `--share`, `--roms`, `--ssh` |
 | `lume discs chd` | converts disc images (ISO, CSO, CUE/BIN, GDI) to CHD with zstd, checking each one |

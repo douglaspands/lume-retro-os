@@ -86,7 +86,7 @@ Rode com `uv run lume <comando>` (ou `.venv/bin/lume`). Cada um tem `--help`.
 | Comando | O que faz |
 |---|---|
 | `lume flash console\|vm <disco>` | grava a imagem no cartão; `--full` (padrão) com a `ROMS`, `--update` só o sistema, preservando os jogos; `--build`, `--eject` |
-| `lume push` | atualiza o console pelo cabo; `--build`, `--dry-run`, `--hot <fragmento>`, `--console`, `--own-only`, `--no-wait` |
+| `lume push` | atualiza o console pelo cabo; `--build`, `--dry-run`, `--hot <fragmento>`, `--console`, `--own-only`, `--ga36-boot`, `--no-wait` |
 | `lume eject <disco>` | grava o pendente, desmonta e desliga o cartão com segurança |
 | `lume vm` | roda a imagem da vm no QEMU/KVM; `--headless`, `--gamepad`, `--share`, `--roms`, `--ssh` |
 | `lume discs chd` | converte imagens de disco (ISO, CSO, CUE/BIN, GDI) para CHD com zstd, conferindo cada uma |
