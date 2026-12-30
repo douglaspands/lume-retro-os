@@ -640,6 +640,35 @@ def test_flush_every_interval_and_on_term(exe, world):
     assert world.shell_calls()[-1] == "flush"
 
 
+def test_only_the_batch_of_every_interval_runs_behind_a_game(exe, world):
+    # emulator-code-tuning 7.10: the batch at nice 19 and with the card idle; the last flush,
+    # before the power off, as always
+    ionice = shutil.which("ionice")
+    how = world.tmp / "how"
+    world.fake_logd.write_text(
+        "#!/bin/sh\nread -r _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ n _ < /proc/self/stat\n"
+        f'echo "$1 $n {"$(ionice -p $$)" if ionice else "idle"}" >> "{how}"\n')
+    world.conf.write_text("interval=1\nflush=5\n")
+    e = dict(world.env)
+    e.pop("LOGD_NOWAIT")
+    # a fake uptime: the first wait is over at the second sample
+    p = subprocess.Popen([str(exe), "run"], env=e)
+    time.sleep(0.5)
+    world.uptime(200.0)
+    deadline = time.time() + 10
+    # (a flush at once comes first: the state of the frontend changed)
+    while "flush 19 idle" not in (how.read_text() if how.exists() else "") and time.time() < deadline:
+        time.sleep(0.05)
+    p.send_signal(signal.SIGTERM)
+    assert p.wait(5) == 0
+    lines = how.read_text().splitlines()
+    assert lines.count("flush 19 idle") == 1
+    here = os.nice(0)
+    for line in (lines[0], lines[-1]):
+        assert line.startswith(f"flush {here} ")
+        assert "idle" not in line or not ionice
+
+
 HOST_ZONE = Path("/usr/share/zoneinfo/Etc/GMT-3")  # UTC+3, no daylight saving
 
 

@@ -1239,6 +1239,10 @@ cmd_start() {
 	"$UMTPRD" > "$USB_RUN/umtprd.fifo" 2>&1 &
 	pid=$!
 	echo "$pid" > "$USB_RUN/umtprd.pid"
+	# a copy from the PC runs behind a game (its threads inherit this); the card not at idle, so
+	# the PC does not give up on a copy
+	${RENICE:-renice} -n 19 -p "$pid" >/dev/null 2>&1
+	${IONICE:-ionice} -c 2 -n 7 -p "$pid" >/dev/null 2>&1
 	# FunctionFS: the UDC can be bound only after umtprd wrote its descriptors, which
 	# creates the endpoint files
 	i=0
