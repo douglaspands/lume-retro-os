@@ -79,6 +79,27 @@ bool test_wait(unsigned n)
    return test_swaps() == n;
 }
 
+/* Waits until every frame RetroArch gave to the driver is shown, its own ones of a pause too. */
+bool test_idle(void)
+{
+   static uint64_t first_frame;
+   static unsigned first_swap, i;
+   static bool begun;
+   video_driver_state_t *video_st = video_state_get_ptr();
+
+   if (!begun)
+   {
+      usleep(100000);
+      first_frame = video_st->frame_count;
+      first_swap  = test_swaps();
+      begun       = true;
+   }
+   for (i = 0; i < 5000 && test_swaps() - first_swap < video_st->frame_count - first_frame; i++)
+      usleep(1000);
+   usleep(2000);
+   return test_swaps() - first_swap == video_st->frame_count - first_frame;
+}
+
 /* The next swap stops half way, with the video thread busy, until it is let go. */
 void test_hold(bool on)
 {
