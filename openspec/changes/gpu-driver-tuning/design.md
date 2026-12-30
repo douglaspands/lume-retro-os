@@ -210,6 +210,58 @@ Lido o patch `v7.3.9-zen1`, da mesma versão do nosso kernel. Quase tudo é para
 | Escalonador PDS/BMQ | Troca o escalonador inteiro por um fora do kernel oficial. O `uclamp` vira função vazia (o `lume-power` tem as chaves, hoje nenhum perfil as usa) e saem `SCHED_CACHE` e o agrupamento automático | Não proposto |
 | BBR3, `vhba`, x86, AMD, trava de barramento | Sem uso | Nada |
 
+### Kernel de baixa latência no GA36 (pergunta do usuário, 2026-12-30): plano do A/B
+
+**O que se compara.** O R36S já usa preempção total e 250 Hz. As três variantes ficam em `kernel/variants/ga36/`:
+
+| Nome | Preempção | Relógio | Opções que mudam no `.config` |
+|---|---|---|---|
+| hoje | `VOLUNTARY` | 100 Hz | nenhuma |
+| `11-preempt-full` | total | 100 Hz | 15 (a preempção, o RCU preemptível, a contagem e as travas que deixam de ser embutidas) |
+| `20-hz-250` | `VOLUNTARY` | 250 Hz | 3 |
+| `15-preempt-full-hz-250` (nova) | total | 250 Hz | as 18 juntas |
+
+Conferido em 2026-12-30 só com o configurador do kernel 7.3.9, sem compilar: as três resolvem, nenhuma opção pedida se perde, e a configuração "hoje" sai igual à do último build.
+
+**O que esperar, lido no código (hipótese, não medida).**
+
+- **250 Hz pode importar aqui.** O kernel só encerra a vez de uma thread num tique, a menos que tenha `HRTICK` ligado. Ele vem ligado só com `HRTIMER_REARM_DEFERRED`, que a configuração do GA36 não tem. Com 100 Hz, uma thread que divide o núcleo pode segurar a outra por até 10 ms, mais de meio quadro; com 250 Hz, 4 ms.
+- **Preempção total deve mudar pouco.** Uma thread que acorda já tira a outra do núcleo nos dois modelos, quando esta roda código do programa. A diferença só existe quando ela está dentro do kernel, e o kernel é perto de um décimo da thread de emulação no N64.
+- **Nenhuma das duas dá mais CPU.** Um jogo preso numa thread só não acelera. O ganho possível é em som e em quadros atrasados.
+
+**Antes de instalar:** cartão novo no GA36, o OK do usuário para o kernel e o usuário por perto (o GA36 já ficou desligado uma vez ao reiniciar). Os quatro kernels saem do mesmo código, com a mesma imagem de sistema; só mudam o kernel e os módulos.
+
+**Ordem.** Cada troca de kernel pede uma gravação e um reinício, então os quatro entram numa sequência espelhada: hoje, 11, 20, 15, 15, 20, 11, hoje. São 8 partidas de cerca de 20 minutos, perto de 2h40 (estimativa). Com pouco tempo: hoje, 15, 15, hoje (1h20); só se a 15 ganhar vale separar as duas.
+
+**Em cada partida,** com a CPU no perfil normal de cada sistema, começando a 58 °C ou menos, na mesma cena salva:
+
+| Cena | Por quê | Ferramenta |
+|---|---|---|
+| Saturn, luta | a mais sensível a threads que se esperam | `saturn_ab.py`, plano `saturn-ga36` |
+| Saturn, filme | som e leitura do disco contínuos | a mesma |
+| N64 pesado | emulador e thread do GL ao mesmo tempo | `driver_ab.py` |
+| PSP, futebol | a cena que o usuário pediu | o roteiro da sessão psp |
+| Um sistema leve | não pode piorar nem gastar mais | `driver_ab.py` |
+| Launcher parado, 3 minutos | CPU e trocas de contexto sem jogo | `/proc/stat` |
+
+**O que se mede:** velocidade, segundos lentos, quadros atrasados, falhas de som, CPU por quadro de cada thread, clock médio e temperatura. O atraso do acordar vem do rastreio `sched_waking` e `sched_switch` do próprio kernel, numa janela separada de 10 s, porque o rastreio tem custo: mediana, 99% e o pior, das threads de emulação, de som e do GL. A bateria é medida só entre "hoje" e a melhor, fora do carregador, 20 minutos de cada no sistema leve.
+
+**Critério.** Entra a variante que diminui segundos lentos, quadros atrasados ou falhas de som além da diferença entre as duas rodadas de "hoje", sem piorar nenhuma cena, o launcher parado nem a bateria. Na luta do Saturn o mesmo core varia cerca de 2 pontos entre rodadas: diferença até aí é empate. Menos atraso ao acordar, sozinho, não basta. Empate fica com o kernel de hoje.
+
+**Riscos e volta.**
+
+| Variante | Risco |
+|---|---|
+| `20-hz-250` | Baixo. Mais interrupções com a CPU ocupada (parada, ela continua sem tique), e o clock pode reagir mais cedo e gastar mais |
+| `11-preempt-full` | Médio. Um defeito de corrida num driver, hoje escondido, pode aparecer: painel, controle, lima e os nossos patches nunca rodaram assim no GA36. Um pouco mais lento nas travas |
+| `15-preempt-full-hz-250` | Os dois juntos |
+
+- As três trocam o kernel e os módulos. A 11 e a 15 mudam a base de todos os drivers, então pedem também 30 minutos de jogo, suspender e acordar com o usuário, som, USB e Wi-Fi.
+- **Volta com o console ligando:** `lume push --console ga36` devolve o kernel de hoje, porque `latest` não muda.
+- **Volta com o console sem ligar:** só com o cartão no PC, repondo o kernel e os módulos de hoje. Guardar antes uma cópia da partição `BOOT`.
+
+**`PREEMPT_RT` fica fora.** Ele transforma quase todas as travas do kernel em travas que dormem e as interrupções em threads: o pior atraso cai, mas cada chamada ao kernel fica mais cara, e aqui falta CPU. O som do Lume trabalha com folga de milissegundos, não de microssegundos, e nenhum driver do GA36 foi provado nesse modo.
+
 ## Open Questions
 
 Nenhuma que mude a primeira onda. Os patches de G3 a G9 dependem do que a investigação mostrar e da aprovação do usuário.

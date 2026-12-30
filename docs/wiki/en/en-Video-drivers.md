@@ -80,7 +80,7 @@ The video driver is the program that hands the drawings of the games to the GPU.
    - 30 minutes in a row with five games (`tests/device/driver_soak.py`): no hang, no kernel warning, stable memory, the menu and the save states working.
 6. **Record it** in `docs/tuning/<console>.md`, the refused items too, and build the glibc base of the ports again with the same series.
 
-> **What is still missing on today's consoles:** patches `0004` and `0005`, of the GA36, have not been through the conformance comparison. On the R36S, `0003` and `0006` passed on 2026-12-30: 24,787 OpenGL ES tests of the groups they touch, with no difference. Vulkan on the R36S only has the baseline, with one test in every hundred.
+> **What is still missing on today's consoles:** patches `0004` and `0005`, of the GA36, have not been through the conformance comparison. On the R36S, `0003` and `0006` passed on 2026-12-30: 24,787 OpenGL ES tests of the groups they touch, with no difference. Left out: 2,764 texture tests of GLES 3.0 (filtering, wrap and units), for lack of time, and 64 with huge buffers, which do not fit in the console's memory. Vulkan on the R36S only has the baseline, with one test in every hundred.
 
 ## What did not work
 
