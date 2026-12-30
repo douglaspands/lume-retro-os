@@ -575,3 +575,65 @@ A queda vem de mais coisa na tela: o desenho responde por cerca de 6 dos 8,8 ms 
 - **2, áudio.** O PSP já dá 2,3 ms do tempo dele para essa conta, e a espera cabe ali. Não é a causa da queda: o ganho vale o tempo todo, mas é pequeno.
 - **3, lista inteira.** O tempo da lista entra na conta do relógio do PSP, e o jogo pode ler a imagem ou mudar a memória logo depois. Um erro aparece como travamento raro.
 - **Limites:** uma rodada, um jogo. As amostras têm um pequeno custo próprio.
+
+**Vértices num ajudante: contagem no PC, sem mudar o emulador (2026-12-29).** Os 20% de quadros com mais vértices de cada cena. O tempo do PC foi escalado para o do GA36 pela cena 4 (5,1 ms de vértices e 10,6 ms no resto da lista).
+
+| Cena | Vértices que podem ir sem espera | Pedaços por quadro | Vértices por pedaço (10%, metade, 90%) |
+|---|---|---|---|
+| futebol, cena 4 | 89% | 310 | 16, 47, 227 |
+| futebol, cena 1 | 84% | 177 | 16, 47, 227 |
+| jogo leve | 98% | 127 | 4, 30, 144 |
+| mundo aberto | 59% | 141 | 7, 52, 446 |
+
+- **O que precisa do vértice na hora:** quase só o lote em que "todas as cores são opacas" muda o teste de alfa (11% na cena 4, 40% no mundo aberto). Leitura de volta dentro de uma lista: nenhuma.
+- **Depois do último pedaço** sobra pouco trabalho na lista: metade das listas tem até 32 µs na cena 4. A espera final não some: 1,3 ms por quadro.
+
+| Ganho simulado, cena 4 (meta: 3,1 ms) | Acordar custa 5 µs | 10 µs |
+|---|---|---|
+| ajudante dorme entre os pedaços | 2,8 ms | 2,4 ms |
+| ajudante fica acordado durante a lista | 3,3 ms | 3,3 ms |
+
+- Nas outras cenas, acordado: 1,6 ms no futebol cena 1, 0,9 ms no jogo leve e 1,1 ms no mundo aberto.
+- **O que a simulação não conta:** cache fria no outro núcleo e disputa de memória com a thread do driver. O ganho real tende a ser menor.
+- **Fila de núcleo:** não é a causa da queda. Nos segundos lentos a thread de emulação roda 98 a 99% do tempo.
+
+**Comandos de desenho por função (GA36, cena 4, mesmas amostras do mapa acima).** O grupo de 6,4 ms, em ms por quadro:
+
+| Função | Segundo lento | Segundo bom |
+|---|---|---|
+| leitura da lista (`FastRunLoop`) | 1,16 | 0,85 |
+| `Execute_Prim` | 0,95 | 0,65 |
+| `SubmitPrim` | 0,77 | 0,57 |
+| `DrawEngineGLES::Flush` | 0,59 | 0,38 |
+| `UpdateUniforms` | 0,46 | 0,33 |
+| matriz de ossos (`Execute_BoneMtxNum`) | 0,31 | 0,12 |
+| `Execute_Call` | 0,31 | 0,24 |
+| `ApplyFragmentShader` | 0,25 | 0,16 |
+| as outras 82 funções | 1,57 | 1,13 |
+
+- Quase metade é custo por comando e por desenho, espalhado. A leitura de `Execute_Prim` e `SubmitPrim` não mostrou desperdício evidente. **Sem proposta.**
+
+**Cópias de memória da thread de emulação (PC, média por quadro, 2026-12-29).**
+
+| Cena | Total | Vértices com ossos | Índices |
+|---|---|---|---|
+| futebol, cena 4 | 517 KiB | 391 KiB (76%) | 103 KiB (20%) |
+| futebol, cena 1 | 246 KiB | 168 KiB (68%) | 50 KiB (20%) |
+| jogo leve | 155 KiB | 129 KiB (83%) | 11 KiB (7%) |
+| mundo aberto | 161 KiB | 81 KiB (50%) | 37 KiB (23%) |
+
+- São bytes, não tempo: o custo no A7 depende da cache.
+
+**Decodificar direto no buffer de envio, sem a cópia: empate no GA36, fora (2026-12-30).** O patch (0021, no commit 3f5d2e92, só OpenGL ES) deu imagem e som iguais no PC em 1.216 imagens de 7 cenas. No GA36, A = r15, B = r15 mais o patch, 1200 MHz, até 69 °C, em ordem A, B, B, A:
+
+| Medida | A | B | B | A |
+|---|---|---|---|---|
+| cena 4, ms por quadro da emulação | 29,77 | 29,49 | 29,76 | 29,54 |
+| cena 4, os mesmos 9 momentos lentos | 35,93 | 35,56 | 35,72 | 35,29 |
+| cena 4, segundos abaixo de 28 quadros/s, de 46 | 8 | 5 | 5 | 5 |
+| jogo leve, ms por quadro | 28,14 | 28,19 | 28,04 | 28,10 |
+
+- O critério era 0,5 ms a menos no segundo lento nas duas rodadas. A média dos 9 momentos é 35,61 em A e 35,64 em B.
+- **Lição:** bytes copiados não são tempo ganho. O buffer antigo é reusado e deve ficar na cache; o de envio é memória nova a cada lote. Hipótese, não medida: a espera pela memória saiu da cópia e foi para a gravação do decodificador.
+- **As quedas do futebol não são espera de cartão:** em cada rodada o jogo leu 5,2 MiB do disco ao todo, contando a abertura, e a emulação ficou ocupada quase o tempo todo.
+- **O cartão tinha páginas fracas nesse dia:** blocos de 4 MiB lidos duas vezes com `iflag=direct`, contra a cópia do PC, deram 3 blocos errados de 392 no disco do futebol e 18 de 327 no leve. As páginas lidas por cada rodada foram gravadas (`mm_filemap_add_to_page_cache`, com o cache esvaziado antes): nenhuma estava num bloco errado, então a medida vale.
