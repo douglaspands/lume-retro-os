@@ -8,7 +8,7 @@
 # `lume-powerctl cap` sets the clock ceilings of the benchmark (lume-gpu D12, task 1.5).
 pkgname=lume-powerctl
 pkgver=1.2
-pkgrel=3
+pkgrel=4
 pkgdesc="CPU and GPU clocks by the load and bottleneck of the game (Lume Retro OS)"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"
@@ -26,5 +26,5 @@ package() {
 }
 
 sha512sums="
-3588d9dc0301f6594e4ed207626f96673cb3415ed2750a332d5b296135d0f8297634fb084fde35d8a6ee9f9b29a6f2d433f2762f06c02e6196e961088736d632  powerctl.c
+6c67af4cdaa0fb78eb787a4388b0eb61c4845a1b682e752f7514e1d0b2790316e4cc73cb99b9bf2ab664cface8b30f50f8d258f6a17a46f56c75bb5e62979659  powerctl.c
 "

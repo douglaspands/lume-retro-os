@@ -10,7 +10,9 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -334,10 +336,151 @@ def test_state_file_and_summary(exe, world):
     assert rc == 0
     # the GPU is saturated at its top (hardware limit, not thermal); the idle CPU stepped down
     assert re.match(r"cpu: 1008000=\d+\.\ds gpu: 384000000=\d+\.\ds up=0 down=1 "
-                    r"bottleneck cpu=0 gpu=3 pacing=0 thermal=0 memory=0 sync=0 mem_min=600000k end=stop$",
+                    r"bottleneck cpu=0 gpu=3 pacing=0 thermal=0 memory=0 sync=0 sound=0 sound_top=0 mem_min=600000k end=stop$",
                     summary), summary
     assert not world.state.exists()                     # removed at the end
     assert world.gpu_file("min_freq") == "144000000"    # the profile floor is back
+
+
+class Retro:
+    """The command port of RetroArch: answers GET_STATUS with what the test says."""
+
+    def __init__(self):
+        self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.s.bind(("127.0.0.1", 0))
+        self.port = str(self.s.getsockname()[1])
+        self.state, self.short, self.frames, self.asked, self.quiet = "PLAYING", 0, 0, 0, False
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while True:
+            try:
+                data, who = self.s.recvfrom(100)
+            except OSError:
+                return
+            assert data == b"GET_STATUS"
+            self.asked += 1
+            if not self.quiet:
+                # a content name with the text of the fields does not count
+                self.s.sendto(f"GET_STATUS {self.state} x,a,audio_short=99,frames=7,crc32=1,audio_short={self.short},"
+                              f"frames={self.frames}\n".encode(), who)
+
+    def tick(self, w, n=1, short=0, rate=60, **kw):
+        for _ in range(n):
+            self.short += short
+            self.frames += rate
+            r = w.tick(**{"cpu": 65, "gpu": 10, **kw})
+        return r
+
+
+@pytest.fixture
+def retro():
+    r = Retro()
+    yield r
+    r.s.close()
+
+
+def low(exe, world, retro):
+    """a game in the lowest step, playing for long enough"""
+    world.game()
+    world.start(exe, "--ra-port", retro.port)
+    r = retro.tick(world, 45, cpu=10)
+    assert r["khz"] == 600000
+
+
+def test_a_sound_failure_raises_the_cpu_two_steps_and_leaves_a_floor(exe, world, retro):
+    low(exe, world, retro)
+    r = retro.tick(world, 5)
+    assert (r["khz"], r["b"]) == (600000, "none")       # 65% on the mean: no other rule sees it
+    r = retro.tick(world, short=3)
+    assert (r["khz"], r["hz"], r["b"]) == (720000, 144000000, "sound")
+    r = retro.tick(world, 100, cpu=10)                  # slack: down to the step over the one that failed
+    assert r["khz"] == 648000
+    r = retro.tick(world, 40, cpu=10)                   # the floor ended after 120 s
+    assert r["khz"] == 600000
+    world.p.send_signal(signal.SIGTERM)
+    assert " sound=1 sound_top=0 " in world.finish()[1]
+
+
+def test_a_failure_soon_after_the_floor_doubles_it(exe, world, retro):
+    low(exe, world, retro)
+    retro.tick(world, short=1)
+    retro.tick(world, 125, cpu=10)
+    assert retro.tick(world, 5, cpu=10)["khz"] == 600000
+    assert retro.tick(world, short=1)["khz"] == 720000  # again, less than 60 s after
+    assert retro.tick(world, 200, cpu=10)["khz"] == 648000
+    assert retro.tick(world, 50, cpu=10)["khz"] == 600000
+    retro.tick(world, 70, cpu=10)                       # long after: a floor of 120 s again
+    assert retro.tick(world, short=1)["khz"] == 720000
+    assert retro.tick(world, 130, cpu=10)["khz"] == 600000
+
+
+def test_failures_that_go_on_climb_to_the_cap_and_no_further(exe, world, retro):
+    low(exe, world, retro)
+    (world.cf / "scaling_max_freq").write_text("912000\n")
+    seen = [retro.tick(world, short=2)["khz"] for _ in range(5)]
+    assert seen == [720000, 912000, 912000, 912000, 912000]
+    assert retro.tick(world, 20, cpu=10)["khz"] == 816000   # the floor is over the last step that failed below the cap
+    (world.cf / "scaling_max_freq").write_text("648000\n")
+    assert retro.tick(world)["khz"] == 648000               # the heat wins over the floor
+    world.p.send_signal(signal.SIGTERM)
+    assert " sound=2 sound_top=3 " in world.finish()[1]
+
+
+def test_what_is_no_lack_of_clock_does_not_count(exe, world, retro):
+    world.game()
+    world.start(exe, "--ra-port", retro.port)
+    (world.cf / "scaling_max_freq").write_text("600000\n")
+    retro.tick(world)
+    (world.cf / "scaling_max_freq").write_text("1008000\n")
+    assert retro.tick(world, 3, short=2)["khz"] == 600000    # the first seconds
+    retro.tick(world, 10)
+    retro.state = "PAUSED"
+    assert retro.tick(world, 3, short=2, rate=0)["khz"] == 600000
+    retro.state = "PLAYING"
+    assert retro.tick(world, 3, short=2)["khz"] == 600000    # right after the pause
+    retro.tick(world, 10)
+    assert retro.tick(world, 3, short=2, rate=180)["khz"] == 600000   # fast forward
+    assert retro.tick(world, 3, short=2)["khz"] == 600000
+    retro.tick(world, 10)
+    retro.tick(world, 2, rate=0)                             # frames stopped: the menu, a load
+    assert retro.tick(world, 2, short=2)["khz"] == 600000
+    retro.tick(world, 10, cpu=20)
+    assert retro.tick(world, short=2, cpu=20)["khz"] == 600000        # idle: not the clock
+    retro.tick(world, 10)
+    retro.short = 0                                          # the sound driver started again
+    assert retro.tick(world)["khz"] == 600000
+    retro.tick(world, 10)
+    assert retro.tick(world, short=1)["khz"] == 720000       # and now it does
+
+
+def test_a_game_that_started_slow_is_not_taken_for_a_fast_forward(exe, world, retro):
+    world.game()
+    world.start(exe, "--ra-port", retro.port)
+    retro.tick(world, 10, rate=30, cpu=10)
+    retro.tick(world, 40, cpu=10)
+    assert retro.tick(world, short=1)["b"] == "sound"
+
+
+def test_no_answer_changes_nothing_and_a_late_one_is_counted(exe, world, retro):
+    low(exe, world, retro)
+    retro.quiet = True
+    assert retro.tick(world, 3, short=1)["khz"] == 600000
+    retro.quiet = False
+    assert retro.tick(world)["khz"] == 720000                # the failures of the silent windows
+    asked = retro.asked
+    retro.tick(world, 4)
+    assert retro.asked == asked + 4                          # one question a window
+
+
+def test_another_program_has_no_sound_rule(exe, world):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    port = str(s.getsockname()[1])
+    s.close()                                                # nobody there: the kernel refuses
+    world.game()
+    world.start(exe, "--ra-port", port)
+    assert settle(world)["khz"] == 600000
 
 
 def test_low_memory_is_only_reported(exe, world):

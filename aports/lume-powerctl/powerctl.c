@@ -36,7 +36,8 @@
  *
  * usage: lume-powerctl [--min KHZ] [--max KHZ] [--sys DIR] [--proc DIR] [--cgroup DIR]
  *                       [--owner PID] [--interval MS] [--up PCT] [--up-time MS]
- *                       [--down PCT] [--down-time MS] [--wait MS] [--fake-clock]
+ *                       [--down PCT] [--down-time MS] [--wait MS] [--ra-port PORT]
+ *                       [--fake-clock]
  *
  * Defaults: min = scaling_min_freq (the service already wrote the profile min, game floor
  * included), max = cpuinfo_max_freq, --sys /sys (or $PP_SYS), --proc /proc, --cgroup
@@ -71,15 +72,19 @@
  * failed, 2 usage. The previous values, printed first, are how the caller puts them back.
  */
 #define _GNU_SOURCE
+#include <arpa/inet.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
 #include <stdint.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -156,6 +161,7 @@ static const char *cg_root = "/sys/fs/cgroup/lume";
 static long opt_min = -1, opt_max = -1, owner = -1;
 static long interval_ms = 250, up_pct = 85, up_time = 1000, down_pct = 50, down_time = 3000;
 static long wait_ms = 10000;
+static long ra_port = -1; /* --mode auto: the command port of RetroArch; 0 = never asked */
 static int fake_clock;
 
 static char cf[512]; /* cpu0 cpufreq directory */
@@ -429,6 +435,7 @@ static void usage(void)
 		"                      [--cgroup DIR] [--owner PID] [--interval MS] [--up PCT]\n"
 		"                      [--up-time MS] [--down PCT] [--down-time MS] [--wait MS]\n"
 		"                      [--gpu DIR] [--gpu-min HZ] [--gpu-max HZ] [--state FILE]\n"
+		"                      [--ra-port PORT]\n"
 		"                      [--fake-clock]\n");
 	exit(2);
 }
@@ -445,6 +452,8 @@ static void usage(void)
  *   it (only with a target of at least 20 fps and 5 windows of history);
  * - thermal: scaling_max_freq of the CPU and max_freq of the GPU devfreq (the kernel lowers
  *   them); never written above;
+ * - sound: the periods the sound driver of RetroArch filled with silence (audio_short of its
+ *   GET_STATUS, aports/retroarch patch 0017), asked once a window; other games have none;
  * - memory: MemAvailable and CmaFree of /proc/meminfo, diagnosis only (D19).
  * Rules, one step per window and resource:
  *   1. a saturated resource (busy > --up) goes up;
@@ -453,7 +462,13 @@ static void usage(void)
  *   3. a resource below --down for --down-time, with no drop and no step up in the last 5 s,
  *      goes down;
  *   4. never above the thermal caps ("thermal" when a saturated or dropping game is held
- *      under a cap below the top of the range).
+ *      under a cap below the top of the range);
+ *   5. the sound failed ("sound"): some frames are late although the mean of the window is not
+ *      saturated (a Game Boy Color game on the GA36 failed 45 times in 40 s at a load of 65%, and
+ *      never at the top clock). The CPU goes up two steps at once, and the step that failed is
+ *      below a floor for SOUND_HOLD: rule 3 does not go under it. A failure soon after the
+ *      floor ends doubles the next one, up to SOUND_HOLD_MAX. At the cap nothing is raised or held.
+ *      See sound_failed for what does not count.
  * A resource whose range has a single step is not controlled: the CPU then keeps its governor
  * (the profile pinned it), the GPU keeps its min_freq. The CPU runs on the userspace governor
  * (scaling_setspeed); the GPU through the min_freq floor of its devfreq (simple_ondemand stays
@@ -725,8 +740,8 @@ static int find_gpu_dir(void)
 	return 0;
 }
 
-enum { B_NONE, B_CPU, B_GPU, B_PACING, B_THERMAL, B_MEMORY, B_SYNC, B_N };
-static const char *bname[B_N] = { "none", "cpu", "gpu", "pacing", "thermal", "memory", "sync" };
+enum { B_NONE, B_CPU, B_GPU, B_PACING, B_THERMAL, B_MEMORY, B_SYNC, B_SOUND, B_N };
+static const char *bname[B_N] = { "none", "cpu", "gpu", "pacing", "thermal", "memory", "sync", "sound" };
 
 static void write_state(long ckhz, long load, long ghz, long gbusy, long fps10, long target10,
 			int b, long avail)
@@ -765,6 +780,141 @@ static void write_state(long ckhz, long load, long ghz, long gbusy, long fps10, 
 	rename(tmp, state_file);
 }
 
+/* ---- the sound of RetroArch ---- */
+
+#define SOUND_ANSWER 50        /* ms: RetroArch answers once a frame; a later answer is read in the next window */
+#define SOUND_SETTLE 5000      /* ms of play before a failure counts: the start, a pause, a menu, a sleep */
+#define SOUND_HOLD 120000      /* ms a floor stays */
+#define SOUND_HOLD_MAX 960000
+#define SOUND_AGAIN 60000      /* a failure this soon after the end of a floor doubles the next one */
+
+static int ra_sock = -1;
+static int sound_tops; /* windows with a failure and no step left */
+
+static void sound_open(void)
+{
+	struct sockaddr_in a;
+
+	if (ra_port <= 0)
+		return;
+	memset(&a, 0, sizeof(a));
+	a.sin_family = AF_INET;
+	a.sin_port = htons((uint16_t)ra_port);
+	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	ra_sock = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+	if (ra_sock >= 0 && connect(ra_sock, (struct sockaddr *)&a, sizeof(a))) {
+		close(ra_sock);
+		ra_sock = -1;
+	}
+}
+
+/* The newest answer to GET_STATUS: 1 = playing, 0 = anything else, -1 = none (another program, or a
+ * frame longer than SOUND_ANSWER). The answer has the name of the content: it is never kept. */
+static int sound_ask(long long *fails, long long *frames)
+{
+	char buf[2048], *s;
+	int state = -1;
+
+	if (ra_sock < 0)
+		return -1;
+	if (send(ra_sock, "GET_STATUS", 10, 0) == 10) {
+		struct pollfd p = { ra_sock, POLLIN, 0 };
+
+		poll(&p, 1, SOUND_ANSWER);
+	}
+	for (;;) {
+		ssize_t n = recv(ra_sock, buf, sizeof(buf) - 1, 0);
+
+		if (n <= 0)
+			break;
+		buf[n] = 0;
+		if (strncmp(buf, "GET_STATUS ", 11))
+			continue;
+		state = !strncmp(buf + 11, "PLAYING ", 8);
+		/* the last ones: a name may have the same text */
+		*fails = *frames = -1;
+		for (s = buf; (s = strstr(s, ",audio_short=")); s++)
+			*fails = strtoll(s + 13, NULL, 10);
+		for (s = buf; (s = strstr(s, ",frames=")); s++)
+			*frames = strtoll(s + 8, NULL, 10);
+	}
+	return state;
+}
+
+/* the time spent asleep since the boot, in ms: it grows in a sleep only */
+static long long slept_ms(void)
+{
+	struct timespec b, m;
+
+	if (fake_clock)
+		return 0;
+	clock_gettime(CLOCK_BOOTTIME, &b);
+	clock_gettime(CLOCK_MONOTONIC, &m);
+	return (long long)(b.tv_sec - m.tv_sec) * 1000 + (b.tv_nsec - m.tv_nsec) / 1000000;
+}
+
+/* 1 when the sound failed in this window for the lack of clock. Not counted: SOUND_SETTLE from the
+ * start, a pause, a menu or a sleep; a fast forward (a frame rate far over the one of the game);
+ * a window with the busiest thread mostly idle, now and before (the card, a headset that changes). */
+static int sound_failed(long load)
+{
+	static long long fails0 = -1, frames0, asked0, playing_ms, slept0;
+	static long rate, load0 = -1;
+	long long fails = -1, frames = -1, slept = slept_ms();
+	long busy = load > load0 ? load : load0;
+	int state = sound_ask(&fails, &frames), failed = 0;
+
+	load0 = load;
+	if (slept - slept0 > 500)
+		playing_ms = 0;
+	slept0 = slept;
+	if (state < 0)
+		return 0; /* no answer: the next one counts from the same place */
+	if (state == 0 || fails < 0 || frames < 0) {
+		playing_ms = 0;
+		fails0 = -1;
+		return 0;
+	}
+	/* the counter starts again with the sound driver */
+	if (fails0 >= 0 && fails >= fails0 && frames >= frames0 && now_ms > asked0) {
+		long now_rate = (long)((frames - frames0) * 1000 / (now_ms - asked0));
+
+		if (now_rate == 0 || (rate > 0 && now_rate * 4 > rate * 5)) {
+			/* learned little by little: a game that started slow is no fast forward */
+			playing_ms = 0;
+			rate += (now_rate - rate) / 8;
+		} else {
+			failed = fails > fails0 && playing_ms >= SOUND_SETTLE && busy >= down_pct;
+			playing_ms += now_ms - asked0;
+			rate = now_rate > rate ? now_rate : rate - (rate - now_rate) / 8;
+		}
+	} else {
+		playing_ms = 0;
+	}
+	fails0 = fails;
+	frames0 = frames;
+	asked0 = now_ms;
+	return failed;
+}
+
+/* The floor of the CPU left by a failure: an index of steps[], 0 = none. */
+static int floor_idx;
+static long long floor_end = -1, floor_hold = SOUND_HOLD;
+
+static void sound_floor(int failed_idx)
+{
+	if (floor_idx == 0) {
+		int again = floor_end >= 0 && now_ms - floor_end < SOUND_AGAIN;
+
+		floor_hold = again ? floor_hold * 2 : SOUND_HOLD;
+		if (floor_hold > SOUND_HOLD_MAX)
+			floor_hold = SOUND_HOLD_MAX;
+	}
+	if (failed_idx + 1 > floor_idx)
+		floor_idx = failed_idx + 1;
+	floor_end = now_ms + floor_hold;
+}
+
 static void auto_summary(int ups, int downs, const int *bcount, long mem_min, const char *end)
 {
 	int i;
@@ -780,6 +930,7 @@ static void auto_summary(int ups, int downs, const int *bcount, long mem_min, co
 	printf(" up=%d down=%d bottleneck", ups, downs);
 	for (i = B_CPU; i < B_N; i++)
 		printf(" %s=%d", bname[i], bcount[i]);
+	printf(" sound_top=%d", sound_tops);
 	if (mem_min >= 0)
 		printf(" mem_min=%ldk", mem_min);
 	printf(" end=%s\n", end);
@@ -798,6 +949,7 @@ static int run_auto(void)
 	const char *end = "stop";
 
 	memset(bcount, 0, sizeof(bcount));
+	sound_open();
 	/* CPU: controlled when the range has more than one step */
 	cpu_ctl = nsteps > 1;
 	if (cpu_ctl) {
@@ -839,6 +991,7 @@ static int run_auto(void)
 		long load = -1, gbusy = -1, fps10 = -1, target10 = 0, avail, cma, ccap_khz, gcap_hz;
 		long long frames = -1, busy_ns = -1;
 		int npids = -1, capi, gcapi = 0, drop = 0, csat, gsat, b = B_NONE, raised = 0, sync = 0;
+		int cwas = cidx;
 
 		if (owner > 0 && kill((pid_t)owner, 0) && errno == ESRCH) {
 			end = "owner";
@@ -906,6 +1059,8 @@ static int run_auto(void)
 		}
 		csat = cpu_ctl && load > up_pct;
 		gsat = gpu_ctl && gbusy > up_pct;
+		if (floor_idx > 0 && now_ms >= floor_end)
+			floor_idx = 0;
 
 		if (load >= 0 || gbusy >= 0) {
 			/* rule 1: the saturated resource(s) */
@@ -938,6 +1093,18 @@ static int run_auto(void)
 					raised = 1;
 				}
 			}
+			/* rule 5: the sound failed at this step */
+			if (cpu_ctl && sound_failed(load)) {
+				if (cwas < capi) {
+					sound_floor(cwas);
+					if (cidx < cwas + 2)
+						cidx = cwas + 2 < capi ? cwas + 2 : capi;
+					raised = 1;
+					b = B_SOUND;
+				} else {
+					sound_tops++;
+				}
+			}
 			/* rule 4: held under a thermal cap below the top of the range */
 			if ((csat || gsat || drop) && !raised &&
 			    ((cpu_ctl && capi < nsteps - 1 && cidx >= capi) ||
@@ -952,7 +1119,7 @@ static int run_auto(void)
 			cslack = (!raised && (!drop || sync) && cpu_ctl && load >= 0 && load < down_pct) ? cslack + dt : 0;
 			gslack = (!raised && (!drop || sync) && gpu_ctl && gbusy >= 0 && gbusy < down_pct) ? gslack + dt : 0;
 			if (now_ms - last_up_ms >= 5000) {
-				if (cslack >= down_time && cidx > 0) {
+				if (cslack >= down_time && cidx > floor_idx) {
 					cidx--;
 					downs++;
 					cslack = 0;
@@ -1374,6 +1541,8 @@ int main(int argc, char **argv)
 			down_pct = num_arg(argv[++i]);
 		else if (!strcmp(a, "--down-time"))
 			down_time = num_arg(argv[++i]);
+		else if (!strcmp(a, "--ra-port"))
+			ra_port = num_arg(argv[++i]);
 		else if (!strcmp(a, "--wait"))
 			wait_ms = num_arg(argv[++i]);
 		else
@@ -1381,8 +1550,10 @@ int main(int argc, char **argv)
 	}
 	if (mode_auto && !interval_set)
 		interval_ms = 1000;
-	if (interval_ms < 10)
+	if (interval_ms < 10 || ra_port > 65535)
 		usage();
+	if (ra_port < 0)
+		ra_port = fake_clock ? 0 : 55355;
 	clk_tck = sysconf(_SC_CLK_TCK);
 	if (clk_tck <= 0)
 		clk_tck = 100;

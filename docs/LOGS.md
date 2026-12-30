@@ -519,13 +519,19 @@ maior ritmo dos últimos 30 s, queda = abaixo de 90% dele). Regras: recurso acim
 um degrau; queda de quadros em duas janelas seguidas sem recurso saturado sobe o mais ocupado se ele passa de 50%
 (`pacing`), senão é `sync` (vsync, áudio, painel: não sobe nada); recurso abaixo de 50% por 3 s,
 sem queda por clock e sem subida nos últimos 5 s, desce um; nunca acima do teto térmico.
+Falha de som (`sound`, 2026-12-30): com o RetroArch aberto, uma pergunta `GET_STATUS` por janela lê o contador
+`audio_short` (patch 0017). Se ele sobe, a CPU sobe dois degraus na hora e o degrau que falhou fica abaixo de um piso
+por 2 minutos; uma falha até 1 minuto depois do fim do piso dobra o prazo seguinte, até 16 minutos. Não contam os
+5 s seguintes ao começo do jogo, a uma pausa, a um menu ou ao sono, o avanço rápido, e a janela com a CPU abaixo de
+50% (cartão, troca de fone). No teto nada sobe nem fica preso: só conta em `sound_top`. A resposta traz o nome do
+jogo, que nunca é guardado.
 A CPU vai pelo `scaling_setspeed`; a GPU pelo `min_freq` do devfreq (o `simple_ondemand` segue
 livre acima dele), devolvido ao parar. Faixa de um degrau = recurso travado, não controlado (a
 CPU fica no governor do perfil). Sem `drm-page-flips` ele vira o controlador pela carga nos dois
 recursos. A linha ao parar:
 
 ```
-power OK controller: cpu: 1008000=12.0s 912000=3.0s gpu: 384000000=4.0s 240000000=11.0s up=2 down=3 bottleneck cpu=1 gpu=2 pacing=0 thermal=0 memory=0 sync=0 mem_min=412000k end=stop
+power OK controller: cpu: 1008000=12.0s 912000=3.0s gpu: 384000000=4.0s 240000000=11.0s up=2 down=3 bottleneck cpu=1 gpu=2 pacing=0 thermal=0 memory=0 sync=0 sound=0 sound_top=0 mem_min=412000k end=stop
 ```
 
 `/run/lume/powerctl/state` (reescrito a cada segundo enquanto o controlador vive, apagado ao
@@ -543,7 +549,7 @@ gpu_hz 240000000        # piso atual da GPU (ou o clock atual, travada), -1 sem 
 gpu_busy 41             # %, -1 sem drm-engine-*
 fps 59.9                # -1.0 sem drm-page-flips
 fps_target 60.0
-bottleneck gpu          # none, cpu, gpu, pacing, thermal, memory ou sync
+bottleneck gpu          # none, cpu, gpu, pacing, thermal, memory, sync ou sound
 mem_avail_kb 412000     # MemAvailable; memory = abaixo de 32 MiB (só diagnóstico, D19)
 ```
 
