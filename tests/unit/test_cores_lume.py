@@ -282,7 +282,10 @@ def test_lume_patches_go_to_the_lume_builds_only():
                                       # emulator-code-tuning 6.4
                                       "0011-superfx-the-chip-at-the-pace-of-the-console.patch",
                                       # emulator-code-tuning 6.8
-                                      "0012-libretro-what-the-chips-keep-in-the-save-state.patch"]
+                                      "0012-libretro-what-the-chips-keep-in-the-save-state.patch",
+                                      # emulator-code-tuning 9.1 and 9.2
+                                      "0013-timing-the-interrupt-at-the-end-of-the-instruction.patch",
+                                      "0014-dsp4-the-one-of-the-current-snes9x.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
     assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-snes9x2005-plus").read_text()
 
@@ -411,6 +414,53 @@ def test_snes9x2005_chips_state_patch_text():
     assert not [ln for ln in added if "match_na" in ln or "match_id" in ln or "ROMName" in ln]
     head = text.split("\n---\n")[0]
     assert "Measured" in head and "After an upgrade:" in head
+
+
+def test_snes9x2005_interrupt_patch_text():
+    # emulator-code-tuning 9.1: the interrupt at the end of the instruction, as the console
+    text = (cl.LUME_PATCH_DIR / "libretro-snes9x2005-plus" / "0013-timing-the-interrupt-at-the-end-of-the-instruction.patch").read_text()
+    added = [ln[1:] for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    removed = [ln[1:] for ln in text.split("\n---\n", 1)[1].splitlines() if ln.startswith("-") and not ln.startswith("---")]
+    assert "   CPU.IRQCycleCount = 2;" in removed
+    assert "   CPU.IRQCycleCount = CheckFlag(IRQ) || CPU.Cycles < CPU.NextEvent ? 1 : 0;" in added
+    # the line goes up 14 cycles after the dot; a timer set too late is still a missed one
+    assert "#define LUME_IRQ_RISE 14" in added
+    assert "         if (dot < CPU.Cycles)" in added
+    # the registers of a line are taken where the current Snes9x draws it, with no event of its own
+    assert "#define LUME_LINE_TAKEN 512" in added
+    assert added.count("         lume_line_due = true;") == 2
+    assert len([ln for ln in removed if ln == "         RenderLine(CPU.V_Counter - FIRST_VISIBLE_LINE);"]) == 2
+    assert added.count("      if (lume_line_due)") == 2
+    assert len([ln for ln in added if ln.strip() == "LUME_TAKE_LINE();"]) == 2
+    # the flags of the sprites of a line are there when the game reads them
+    assert "         LUME_TAKE_LINE(); /* the flags of its sprites */" in added
+    # general, for every game
+    assert not [ln for ln in added if "match_na" in ln or "match_id" in ln or "ROMName" in ln]
+    head = text.split("\n---\n")[0]
+    assert "Measured" in head and "After an upgrade:" in head
+
+
+def test_snes9x2005_dsp4_patch_text():
+    # emulator-code-tuning 9.2: the whole DSP-4, with the credit and the license of where it comes from
+    text = (cl.LUME_PATCH_DIR / "libretro-snes9x2005-plus" / "0014-dsp4-the-one-of-the-current-snes9x.patch").read_text()
+    added = [ln[1:] for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    head = text.split("\n---\n")[0]
+    assert "Snes9x license" in head and "Measured" in head and "After an upgrade:" in head
+    assert [ln for ln in added if "credit are given on Overload's DSP website" in ln]
+    # no command writes or reads past its buffer
+    assert [ln for ln in added if "DSP4.out_count <= sizeof(DSP4.output) - 2" in ln]
+    assert [ln for ln in added if "DSP4.parameters[DSP4.in_index & 0x1ff] = DSP4.byte;" in ln]
+    # the state of the older chip has another layout: it is told by its number
+    assert [ln for ln in added if "#define LUME_DSP_KIND" in ln and "Settings.DSP == 4 ? 0x14" in ln]
+    assert {ln[6:] for ln in text.splitlines() if ln.startswith("+++ b/")} == {"source/dsp1.c", "source/dsp4.h",
+                                                                               "source/dsp4emu.c"}
+
+
+def test_snes9x2005_version_of_the_lume_build():
+    # lume-link compares the version: the patched core is not the one of upstream
+    for v in cl.VARIANTS:
+        if v.upstream == "libretro-snes9x2005-plus" and cl.lume_patches(v):
+            assert 'display_version = "v1.36-lume1"' in cl.target_path(v).read_text(), v.package
 
 
 def test_patch_marker_is_checked_in_the_patched_builds():

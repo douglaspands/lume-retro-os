@@ -1,0 +1,188 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Tue, 29 Dec 2026 15:10:00 -0300
+Subject: [PATCH] timing: the interrupt at the end of the instruction, and the line 128 dots into it
+
+A game that asks for a second timer interrupt inside the first one, reads $4211 and waits with WAI lost
+the second one: the core took the first interrupt two instructions late, the read of $4211 cleared the
+new one, and the game slept for some 170 lines. Its transfers then ran with a size of zero, which is
+65536 bytes, over the picture. Two times of the core were wrong, both of them for every game:
+
+- the interrupt is taken at the end of the instruction the CPU is in, not two instructions later. Two
+  cases wait for one more: a write of the game that raises it, and interrupts masked (the instruction
+  after CLI still runs). The line of the timer goes up 14 cycles after the dot, as in the current Snes9x
+  (IRQTriggerCycles);
+- a line of the picture took its registers at its first cycle. With the interrupt on time, a write meant
+  for that line came some frames before and some frames after that cycle, and the line blinked. It takes
+  them 512 cycles into the line now, where the current Snes9x draws it (SNES_RENDER_START_HC). There is no
+  new event: the line is due from its start, and is taken by the first write to the picture after that
+  cycle, by a read of the sprite flags ($213E), or at the start of the horizontal blank.
+
+Measured on the PC against the core without this patch, 33 games of 7200 frames each (six with the
+Super FX, nine that change the picture line by line, two with the European region, the other chips):
+17 are equal in every figure (rows that blink for one frame, number of pictures, sound level, spectrum
+and silence). In the other 16 the time of the game moves a little; the sound level stays within 5% and the spectrum
+within 1 dB;
+the rows that blink go down or stay in 15 (1426 to 1179, 6745 to 6352, 830 to 678, 3148 to 3043) and in
+one go from 271 to 277, where the current Snes9x has 335.
+The game of the DSP-4 is not one of the 33: see patch 0014.
+With the first change alone a game with the SA-1 had one line that blinked in 699 frames; with both, none.
+The layout of the save state does not change: no line is due between two frames.
+
+After an upgrade: look at a game that has two timer interrupts in a line and waits with WAI, and count
+the rows that change for one frame only in games that split the picture. Drop the parts that upstream has.
+---
+--- a/source/cpu.c
++++ b/source/cpu.c
+@@ -46,6 +46,7 @@
+    CPU.WaitingForInterrupt = false;
+    CPU.InDMA = false;
+    CPU.WhichEvent = HBLANK_START_EVENT;
++   lume_line_due = false;
+    CPU.PC = NULL;
+    CPU.PCBase = NULL;
+    CPU.PCAtOpcodeStart = NULL;
+--- a/source/cpuexec.c
++++ b/source/cpuexec.c
+@@ -394,9 +394,11 @@
+ {
+    CPU.IRQActive |= source;
+    CPU.Flags |= IRQ_PENDING_FLAG;
+-   /* Lume Retro OS: two instructions, not three: the console takes the interrupt at the end of the
+-    * instruction it is in, and the third one pushed the work of the game out of its blank */
+-   CPU.IRQCycleCount = 2;
++   /* Lume Retro OS: the console takes the interrupt at the end of the instruction it is in. Two
++    * cases wait for one more: a write of the game that raises it (less than NextEvent: no event is
++    * due), as the line takes some cycles to go up; and interrupts masked, as the instruction after
++    * CLI still runs. */
++   CPU.IRQCycleCount = CheckFlag(IRQ) || CPU.Cycles < CPU.NextEvent ? 1 : 0;
+    if (CPU.WaitingForInterrupt)
+    {
+       /* Force IRQ to trigger immediately after WAI -
+@@ -426,6 +428,8 @@
+    switch (CPU.WhichEvent)
+    {
+    case HBLANK_START_EVENT:
++      if (lume_line_due)
++         lume_take_line();
+       if (IPPU.HDMA && CPU.V_Counter <= PPU.ScreenHeight)
+          IPPU.HDMA = S9xDoHDMA(IPPU.HDMA);
+       break;
+@@ -501,7 +505,7 @@
+          S9xStartScreenRefresh();
+       }
+       if (CPU.V_Counter >= FIRST_VISIBLE_LINE && CPU.V_Counter < PPU.ScreenHeight + FIRST_VISIBLE_LINE)
+-         RenderLine(CPU.V_Counter - FIRST_VISIBLE_LINE);
++         lume_line_due = true;
+ #ifndef USE_BLARGG_APU
+       if (APU.TimerEnabled [2])
+       {
+@@ -557,6 +561,8 @@
+    switch (CPU.WhichEvent)
+    {
+    case HBLANK_START_EVENT:
++      if (lume_line_due)
++         lume_take_line();
+       if (IPPU.HDMA && CPU.V_Counter <= PPU.ScreenHeight)
+          IPPU.HDMA = S9xDoHDMA(IPPU.HDMA);
+       break;
+@@ -631,7 +637,7 @@
+          S9xStartScreenRefresh();
+       }
+       if (CPU.V_Counter >= FIRST_VISIBLE_LINE && CPU.V_Counter < PPU.ScreenHeight + FIRST_VISIBLE_LINE)
+-         RenderLine(CPU.V_Counter - FIRST_VISIBLE_LINE);
++         lume_line_due = true;
+ #ifndef USE_BLARGG_APU
+       if (APU.TimerEnabled [2])
+       {
+--- a/source/dma.c
++++ b/source/dma.c
+@@ -35,6 +35,7 @@
+    if (Channel > 7 || CPU.InDMA)
+       return;
+ 
++   LUME_TAKE_LINE();
+    CPU.InDMA = true;
+    d = &DMA[Channel];
+    count = d->TransferBytes;
+--- a/source/gfx.c
++++ b/source/gfx.c
+@@ -426,6 +426,14 @@
+ 
+    if (++IPPU.FrameCount == (uint32_t)Memory.ROMFramesPerSecond)
+       IPPU.FrameCount = 0;
++}
++
++bool lume_line_due = false;
++
++void lume_take_line(void)
++{
++   lume_line_due = false;
++   RenderLine(CPU.V_Counter - FIRST_VISIBLE_LINE);
+ }
+ 
+ void RenderLine(uint8_t C)
+--- a/source/ppu.c
++++ b/source/ppu.c
+@@ -36,17 +36,24 @@
+ 
+ void S9xUpdateJustifiers();
+ 
++/* Lume Retro OS: cycles from the dot of the timer to the interrupt line going up */
++#define LUME_IRQ_RISE 14
++
+ void S9xUpdateHTimer()
+ {
+    if (PPU.HTimerEnabled)
+    {
+-      PPU.HTimerPosition = PPU.IRQHBeamPos * Settings.H_Max / SNES_HCOUNTER_MAX;
++      int32_t dot = PPU.IRQHBeamPos * Settings.H_Max / SNES_HCOUNTER_MAX;
++
++      PPU.HTimerPosition = dot + LUME_IRQ_RISE;
++      if (PPU.HTimerPosition > Settings.H_Max)
++         PPU.HTimerPosition = Settings.H_Max;
+       if (PPU.HTimerPosition == Settings.H_Max || PPU.HTimerPosition == Settings.HBlankStart)
+          PPU.HTimerPosition--;
+ 
+       if (!PPU.VTimerEnabled || CPU.V_Counter == PPU.IRQVBeamPos)
+       {
+-         if (PPU.HTimerPosition < CPU.Cycles)
++         if (dot < CPU.Cycles)
+          {
+             /* Missed the IRQ on this line already */
+             if (CPU.WhichEvent == HBLANK_END_EVENT || CPU.WhichEvent == HTIMER_AFTER_EVENT)
+@@ -150,6 +157,7 @@
+ {
+    if (Address <= 0x2183)
+    {
++      LUME_TAKE_LINE();
+       switch (Address)
+       {
+       case 0x2100: /* Brightness and screen blank bit */
+@@ -819,6 +827,7 @@
+          PPU.VBeamFlip ^= 1;
+          return (PPU.OpenBus2 = byte);
+       case 0x213E: /* PPU time and range over flags */
++         LUME_TAKE_LINE(); /* the flags of its sprites */
+          FLUSH_REDRAW();
+          byte = (PPU.OpenBus1 & 0x10) | PPU.RangeTimeOver | Model->_5C77;
+          return (PPU.OpenBus1 = byte);
+--- a/source/ppu.h
++++ b/source/ppu.h
+@@ -247,6 +247,16 @@
+ void JustifierButtons(uint32_t*);
+ bool JustifierOffscreen(void);
+ 
++/* Lume Retro OS: the picture of a line follows the registers as they are 128 dots into it, not at its
++ * first cycle: a game that writes them from an interrupt at the end of the line before is on time.
++ * The line is due from its start, and is taken by the first write to the picture after that dot, or
++ * at the start of the horizontal blank. Always false between two frames: it is not in the state. */
++#define LUME_LINE_TAKEN 512
++extern bool lume_line_due;
++void lume_take_line(void);
++#define LUME_TAKE_LINE() \
++   do { if (lume_line_due && CPU.Cycles >= LUME_LINE_TAKEN) lume_take_line(); } while (0)
++
+ static INLINE void FLUSH_REDRAW(void)
+ {
+    if (IPPU.PreviousLine != IPPU.CurrentLine)

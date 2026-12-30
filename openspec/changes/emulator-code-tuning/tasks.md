@@ -39,6 +39,10 @@
 | 8.4 | 8.3 | CPU, ARCH, GA36, R36S | PR (sessão FBNeo) | — | 8 |
 | 8.5 | 8.1 | GA36, R36S, USUARIO | PR (sessão FBNeo) | — | 8 |
 | 8.6 | 8.2, 8.4 | MERGE, CPU, ARCH, GA36, R36S | PR (coordenadora) | — | 9 |
+| 9.1 | — | CPU | PR (sessão SNES) | — | 7 |
+| 9.2 | 9.1 | CPU | PR (sessão SNES) | — | 7 |
+| 9.3 | 9.2 | CPU, GA36, R36S | PR (sessão SNES) | — | 8 |
+| 9.4 | 9.3 | MERGE, CPU, ARCH, GA36, R36S, USUARIO | PR (coordenadora) | — | 9 |
 
 Modelos aprovados pelo usuário em 2026-12-28 ("Deixo preaprovado a change e os modelos, pode iniciar o tuning de codigo"), que também pediu os subagentes em paralelo e com o contexto vazio.
 
@@ -54,6 +58,8 @@ Caminho crítico: 1.1 → 2.1 → 3.1 → 3.2 → 3.3
 **Onda 6 (grupo 7, pendências puxadas a pedido do usuário em 2026-12-29):** começa no R36S depois da entrega do GA36, às 7h de 2026-12-29; a parte do GA36 espera ele voltar ao cabo. Nenhum nó usa subagente.
 
 **Ondas 7 a 9 (grupo 8, arcade, pedido do usuário em 2026-12-29):** 7: 8.1, depois 8.2 e 8.3. 8: 8.4 e 8.5. 9: 8.6. Nenhum nó usa subagente.
+
+**Grupo 9 (SNES, DSP-4, pedido do usuário em 2026-12-29):** 9.1 e 9.2 na onda 7, 9.3 na 8 e 9.4 na 9. Nenhum nó usa subagente.
 
 **Janelas de aparelho:** as medições da onda 2 e a 3.2 rodam sem o usuário, com os consoles no cabo. A 3.3 é a única com ele.
 
@@ -147,9 +153,26 @@ O usuário quer boa velocidade nos jogos de arcade que só rodam no `fbneo`. Os 
   - Netplay não testado; os dois consoles precisam da mesma imagem.
   - GA36, no RetroArch, com a chave pela opção do core (2026-12-29): de 79% para 98,7% da taxa da tela, CPU de 116% para 77% (`docs/tuning/ga36.md`). O som melhora e ainda falha (de 40 para 33 e 34 segundos em 40). A falha também aparece num jogo de outra placa, sem a chave; a coordenadora decidiu que o patch não espera por ela.
   - Taxa da tela do GA36 corrigida para 55,13 Hz e jogo seguindo a tela só até 0,5% de diferença: de 30 a 35 para 5 e 6 segundos com falha em 40. As falhas que sobram são trechos de 1 s em que o jogo gasta o tempo todo do quadro só no core. **Aberto:** chegar a 0 a 2, com mais velocidade nesses trechos.
+  - R36S: jogo seguindo a tela só até 2,5% de diferença, no lugar dos 5% do RetroArch (2026-12-29). O jogo de 57,44 Hz vai de 3% rápido demais para 0,4%, sem falha de som, e nenhum console muda (`docs/tuning/r36s.md`).
   - O `.info` do core com patch tem versão própria (`v1.0.0.03-lume1`), para uma partida não juntar imagens diferentes.
   - Binário da receita (armv7, 2026-12-29, no PC, duas partidas de 4000 quadros com botões): a guarda aceita o laço do jogo provado, sem nenhuma recusa no log. Contra o core da imagem com a chave na mesma posição, as imagens distintas são as mesmas; 0 a 2 quadros por partida saem em outro momento. Tempo por quadro com a chave: de 15,4 e 16,2 para 8,1 ms.
   - R36S, binário da receita (2026-12-29): só o core, de 15,8 e 16,0 para 7,8 ms por quadro, sem recusa da guarda; no RetroArch, uma rodada de 40 s sem falha de som (`docs/tuning/r36s.md`).
   - GA36, binário da receita (2026-12-29): só o core, de 20,1 e 20,3 para 10,5 ms por quadro, sem recusa da guarda; no RetroArch, 57,3 de 57,44 quadros/s e 6 segundos com falha em 40.
 - [ ] 8.5 Core por placa: tabela com velocidade, imagem, som, botões, saves e states de cada core que abre o jogo. Verificação: a escolha do usuário registrada, com o aviso de que os states de um core não abrem no outro.
 - [ ] 8.6 Merge, build e prova nos dois consoles.
+
+## 9. SNES: o jogo da DSP-4 e a hora da interrupção (pedido do usuário, 2026-12-29)
+
+O jogo que usa a DSP-4 abria com a imagem quebrada. O maior motivo não era o chip: o core atendia a interrupção tarde, e isso vale para todo jogo. Decisão e medidas na D11 do `design.md`.
+
+- [x] 9.1 Patch 0013: a interrupção no fim da instrução, e os registros de uma linha lidos no ciclo 512 dela. Verificação: regressão no PC contra o core da imagem, com toda diferença explicada.
+  - 33 jogos de 7200 quadros (seis com Super FX, nove que mudam a imagem linha a linha, dois europeus, SA-1, DSP-1, DSP-2 e os outros chips): 17 iguais em todas as medidas. Nos outros 16, as linhas que piscam por um quadro caem ou ficam em 15 e sobem em um, no jogo relatado do grupo 6 (271 para 277; o Snes9x atual tem 335). São de 1 a 20 pontos por linha nos objetos 3D; a faixa preta dele segue firme, com 0.
+  - Só com a interrupção certa, uma linha de um jogo com SA-1 piscava em 699 quadros. Com a leitura no ciclo 512, em nenhum.
+- [x] 9.2 Patch 0014: a DSP-4 do Snes9x atual, com o crédito dos autores. Verificação: a corrida de demonstração igual à do Snes9x atual no PC, e states que abrem.
+  - Pista, cores, carros e números certos. State antigo do jogo abre, e o chip recomeça do reset: dentro de uma corrida a imagem fica parada até a próxima.
+  - **Limite conhecido:** uma faixa de 4 linhas pisca durante a animação da porta do menu de opções. No core de hoje ela já sai errada; no Snes9x atual, não.
+- [x] 9.3 Binários da receita nos dois consoles. Verificação: imagem e state iguais entre armv7 e aarch64; o jogo da DSP-4 e os dois jogos pesados em A,B,B,A, nenhum pior que o core da imagem; states antigos abrem.
+  - armv7 e aarch64 (2026-12-29): mesma imagem e mesmo state em 11 jogos. O roteiro deles parava no menu do jogo da DSP-4; refeito dentro da corrida, 20 de 20 pontos iguais, em tela cheia e em quatro telas.
+  - R36S, feito: nenhum dos dois pesados piorou, e o jogo da DSP-4 corre em velocidade cheia, sem falha de som (`docs/tuning/r36s.md`).
+  - GA36, feito (2026-12-30): o mesmo resultado (`docs/tuning/ga36.md`). Os states antigos foram abertos só no PC, com os binários dos dois consoles.
+- [ ] 9.4 Merge, build e prova nos dois consoles, com o usuário jogando.
