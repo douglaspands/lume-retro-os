@@ -377,6 +377,17 @@ def test_install_sends_the_packages_and_mesa_ci_lists(cache):
     assert sent[f"{base}/lists/skips-1.txt"] == b"skip-lima\n"
     assert sent[f"{base}/lists/flakes-0.txt"] == b"flake-lima\n"
     assert sent[f"{base}/root/VERSIONS"] == b"deqp-runner 1-r0\ndeqp-gles 1-r0\n"
+    # written before the command ends: a restart right after must not find half of it
+    assert r.cmds[-1] == "sync"
+
+    r = FakeRemote("r36s", {"df -Pk": "999999\n"})
+    got = gc.install("r36s", r, "/storage/.lume-test/conformance", out=lambda s: None,
+                     find=lambda n, arch: Pkg(n), tar_of=tar_of, ci_texts={}, suites=("gles2", "gles3"))
+    assert got == {"deqp-runner": "1-r0", "deqp-gles": "1-r0"}      # not the Vulkan one
+    order = [c for c in r.cmds if c.startswith(("mkdir -p /storage/.lume-test", "df -Pk"))]
+    assert order[0] == "mkdir -p /storage/.lume-test"
+    with pytest.raises(gc.ConformanceError, match="is not run on"):
+        gc.install("ga36", FakeRemote("ga36"), find=lambda n, a: Pkg(n), tar_of=tar_of, ci_texts={}, suites=("vk",))
 
 
 def test_install_refuses_a_full_card(cache):
