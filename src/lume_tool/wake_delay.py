@@ -445,7 +445,9 @@ def weights(r: Reading, armed: bool = True) -> str:
                    f"{'-' if w.fps is None else f'{w.fps:.2f}'} |")
     base = (off1.mcycles + off2.mcycles) / 2
     more, apart = on.mcycles - base, abs(off1.mcycles - off2.mcycles)
-    if armed:
+    if armed and r.game:
+        out.append("\na game changes from one window to the next: what the trace weighs is this against the same reading untraced")
+    elif armed:
         out.append(f"\nthe trace weighs {more:+.1f} Mcycles/s ({more / base * 100 if base else 0:+.1f}%)" if abs(more) > apart else
                    f"\nwhat the trace weighs does not show: the two windows without it already differ by {apart:.1f} Mcycles/s")
     out.append(f"{r.marks['f'].temp:.0f} C at the end")
