@@ -181,11 +181,16 @@ def cable_host(console: str | None = None, addresses: list[str] | None = None,
                identify: Callable[[str], str] = identify_at) -> str:
     """The address of the console to talk to when --host is not given: the only console on
     the cables, or the only one of model `console` among several; CONSOLE_ADDR when no
-    cable network is up. Several candidates: PushError listing them (choose with --host)."""
+    cable network is up. The only console being another model than `console`: PushError. Several candidates: PushError listing them (choose with --host)."""
     addrs = cable_addresses() if addresses is None else addresses
     if not addrs:
         return CONSOLE_ADDR
     if len(addrs) == 1:
+        # the other console off the cable must not turn "r36s" into the GA36; one that does not
+        # say its model goes on, so the caller's own ssh error explains why
+        name = identify(addrs[0]) if console else ""
+        if name and name != console:
+            raise PushError(f"no {console.upper()} on the cable: only {addrs[0]} ({name.upper()})")
         return addrs[0]
     names = {a: identify(a) for a in addrs}
     match = [a for a in addrs if names[a] == console] if console else addrs

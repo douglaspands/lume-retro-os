@@ -646,6 +646,15 @@ def test_one_console_on_the_cables_is_used_without_asking_it():
     assert host == "10.55.8.213" and asked == []
 
 
+def test_the_only_console_is_refused_when_another_model_was_asked():
+    # with the R36S off the cable, "r36s" must never become the GA36
+    with pytest.raises(push.PushError, match=r"no R36S on the cable: only 10\.55\.8\.213 \(GA36\)"):
+        push.cable_host("r36s", ["10.55.8.213"], identify=lambda a: "ga36")
+    assert push.cable_host("ga36", ["10.55.8.213"], identify=lambda a: "ga36") == "10.55.8.213"
+    # a console that does not answer yet: the caller's ssh says why
+    assert push.cable_host("r36s", ["10.55.237.17"], identify=lambda a: "") == "10.55.237.17"
+
+
 def test_no_cable_network_falls_back_to_the_old_address():
     assert push.cable_host("r36s", []) == push.CONSOLE_ADDR
 
