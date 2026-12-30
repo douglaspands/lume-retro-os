@@ -2,8 +2,7 @@
 
 **Decisão (usuário, 2026-12-30):** a placa **M92** passa a abrir no MAME 2003-Plus quando o jogador não escolheu um core
 e o arquivo dele serve para o MAME. As outras placas ficam no FB Alpha 2012. A M72 é a próxima
-candidata, depois de medir mais um jogo dela. A regra está no código e testada no PC; a prova nos dois
-consoles vem com a próxima imagem.
+candidata, depois de medir mais um jogo dela. Provada no R36S em 2026-12-30 (abaixo); falta o GA36.
 
 ## Por que a M92
 
@@ -65,7 +64,9 @@ abrem; nos cinco que abrem, nenhum). O launcher já lê esse índice sem abrir o
 - **Custo:** nada no boot nem na varredura dos cartões: só o launcher usa a tabela, ao abrir a primeira
   lista de arcade, e o índice dos jogos não muda (por isso a regra vale também para um cartão já
   indexado). A tabela passa de 159,5 para 162,7 KB. No PC, ler a tabela leva 15 µs, um jogo de outra
-  placa 0,3 µs e um da M92 14 µs, uma vez por jogo enquanto a lista não muda. Falta medir no console.
+  placa 0,3 µs e um da M92 14 µs, uma vez por jogo enquanto a lista não muda. No R36S o custo não aparece: a CPU do
+  launcher para abrir o menu pela primeira vez foi de 24 ms na posição 7 e de 29 e 36 ms em jogos de
+  outras placas (uma amostra de cada).
 - **Critério para outra placa entrar:** o FB Alpha passa do tempo em mais de 5% dos quadros em um dos
   consoles, o MAME não passa ou passa bem menos, e imagem e som conferem, em pelo menos dois jogos da
   placa. A M92 entra com um só por não haver outro no conjunto de teste e pela distância entre os cores.
@@ -79,5 +80,20 @@ abrem; nos cinco que abrem, nenhum). O launcher já lê esse índice sem abrir o
 
 A leitura dos cartões é de 2026-12-30.
 
-**Falta, depois de instalar:** a posição 7 pelo launcher nos dois consoles, com velocidade, som, botões e
-save state. No GA36 o jogo já tem o MAME escolhido pelo jogador, e essa escolha não é mexida.
+## Prova no R36S (2026-12-30, imagem `20261230-180931`)
+
+Pelo launcher, sem escolha gravada, saves e states na RAM, 40 s por rodada:
+
+| Posição | Placa | Abriu em | Quadros/s do core | Falhas de som |
+|---|---|---|---|---|
+| 7, sessão 1 | M92 | MAME 2003-Plus | 59,2 | 0 |
+| 7, sessão 2, com o state da 1 | M92 | MAME 2003-Plus | 59,2 | 0 |
+| 6 | M72 | FB Alpha 2012 | 55,2 (o jogo pede 55) | 0 |
+| 8 | Konami | FB Alpha 2012 | 59,2 | 0 |
+
+O state abriu na mesma cena em outra sessão. Moeda, start, direita e tiro (B) respondem; os outros botões
+não foram provados. O MAME cobre o meio da tela com o aviso de direitos autorais nos primeiros segundos
+de cada sessão.
+
+**Falta:** o usuário jogar e ouvir; e no GA36, velocidade e save state. Lá o jogo já tem o MAME escolhido
+pelo jogador, e essa escolha não é mexida.
