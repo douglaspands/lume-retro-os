@@ -23,6 +23,7 @@
 #   0020 frame skipping comes back after a fast forward
 #   0021 MAC.L and MAC.W read the RAM without a call
 #   0022 the sound thread is woken every second line
+#   0023 0018 with a cell hidden by a window or cut by the line scroll
 pkgname=libretro-yabause
 pkgver=0_git20261228
 pkgrel=6
@@ -57,6 +58,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/yabause/archive/$_
 	0020-lume-frame-skipping-after-a-fast-forward.patch
 	0021-lume-mac-reads-ram-directly.patch
 	0022-lume-wake-the-sound-every-second-line.patch
+	0023-lume-cells-hidden-or-cut.patch
 	"
 builddir="$srcdir/yabause-$_commit"
 options="!check" # tests/yabause in the project
@@ -124,4 +126,5 @@ b94cac163b809ea9264d27f63889aa1483a8ce0975d92ee809a6a7de8c6521084c722fc64c6c0fb4
 878a11788f57f3c2af2feb2dbde05fa3dc2b399bee9b4c512b48bad61d9b4b79a046c9bfc6d8a4f0b1bce12f2abcf2d1fa2c746a607cde9a5521e2a6d730ac1b  0020-lume-frame-skipping-after-a-fast-forward.patch
 4943957e16d59e731a1342a82fe55534ae6458b0e1b68de2a9f83dc73fe3b380825c5287d9c6675d13d2bc7a036822b920fb8b8b05043d96b69c94b56d68d1af  0021-lume-mac-reads-ram-directly.patch
 f46b6e04ad5c35aea2f2af14cf995487ccd607fb34433574aca0d551a1a90f9c6a712554faed1dd9c290a6724fb846e64224297e11a40d57fdc6a29a16b38b7a  0022-lume-wake-the-sound-every-second-line.patch
+462faffae93d36b9ad54d8b450220866326b7ba28893a37abf3e9eba0bc0c66131ed3836c22d7ba08c57ca3be29f7aaa3710e7ea98a960785e99e33596cd13a2  0023-lume-cells-hidden-or-cut.patch
 "
