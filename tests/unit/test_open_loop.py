@@ -1,0 +1,73 @@
+"""tests/device/crash_note.c and open_loop.py: what is kept of a crash and what is said of it."""
+
+import os
+import shutil
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "device"))
+
+import open_loop  # noqa: E402
+
+PROGRAM = """
+#include <signal.h>
+int broken(int *p) { return *p; }
+int main(int argc, char **argv) { (void)argv; if (argc > 1) raise(SIGSEGV); return broken((int *)0x10); }
+"""
+
+
+@pytest.fixture(scope="module")
+def crash(tmp_path_factory):
+    if not shutil.which("cc"):
+        pytest.skip("no C compiler")
+    d = tmp_path_factory.mktemp("crash")
+    (d / "p.c").write_text(PROGRAM)
+    subprocess.run(["cc", "-O0", "-o", d / "program", d / "p.c"], check=True)
+    subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-o", d / "note.so", open_loop.SOURCE], check=True)
+
+    def run(*args):
+        note = d / "note"
+        note.unlink(missing_ok=True)
+        r = subprocess.run([d / "program", *args], env={**os.environ, "LD_PRELOAD": str(d / "note.so"), "CRASH_NOTE": str(note)}, check=False)
+        return r.returncode, note.read_text(), (d / "program").read_bytes()
+    return run
+
+
+def test_a_crash_leaves_a_note_and_ends_as_always(crash):
+    code, text, program = crash()
+    assert code == -signal.SIGSEGV and text.endswith("end\n")
+    note = open_loop.read_note(text)
+    assert note["values"]["address"] == 0x10 and note["values"]["thread"] == note["values"]["process"]
+    assert Path(open_loop.place(note, note["values"]["pc"])[0]).name == "program"
+    assert open_loop.differs(note, "pc", program, "program").startswith("pc: 0 of ")
+
+
+def test_a_signal_from_outside_also_ends_the_program(crash):
+    code, text, _ = crash("raise")
+    assert code == -signal.SIGSEGV and text.count("end\n") == 1
+
+
+def test_code_that_is_not_the_one_of_the_file_is_told(crash):
+    _, text, program = crash()
+    note = open_loop.read_note(text)
+    where = open_loop.place(note, note["values"]["pc"])[1]
+    other = bytearray(program)
+    other[where] ^= 0xFF
+    assert open_loop.differs(note, "pc", bytes(other), "program").startswith("pc: 1 of ")
+    assert any("1 of" in x for x in open_loop.report(text, bytes(other), "program"))
+
+
+def test_code_made_while_running_is_told_apart():
+    text = ("signal 0b\naddress 10\nthread 1\nprocess 1\npc 2004\nlr 2008\nsp 3000\nbytes pc 2000 0011223344556677\n"
+            "00002000-00003000 rwxp 00000000 00:00 0 \n")
+    out = "\n".join(open_loop.report(text, b"", "core.so"))
+    assert "memory without a file (rwxp) + 0x4" in out and "77665544" in out and "nothing to compare" in out
+
+
+def test_the_loop_only_opens_and_closes():
+    text = Path(open_loop.__file__).read_text()
+    assert ".keys(" not in text and "cmd_shot" not in text and "core_pattern" not in text

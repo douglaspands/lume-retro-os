@@ -81,7 +81,7 @@ class Memory(Soak):
         time.sleep(3)
         return speed(a, self.frame())
 
-    def refused(self, system: str, position: int, settle: float) -> None:
+    def refused(self, system: str, position: int, settle: float, usual: tuple[float, int]) -> None:
         self.umount()
         self.mount(f"{WORK}/start-refused", RETROARCH)
         opened = self.start(system, position, settle)
@@ -90,7 +90,8 @@ class Memory(Soak):
             took, going, (lit, colours) = self.way(), self.moving(), self.picture()
             self.result("refused: the frames take the old way", took == "copy", took)
             self.result("refused: the game goes on", going > 20, f"{going:.0f} frames/s")
-            self.result("refused: the screen has a picture", lit > 0.02 and colours > 8, f"{lit:.0%} not black, {colours} colours")
+            self.result("refused: the screen has a picture", lit > 0.02 and colours > 8,
+                        f"{lit:.0%} not black, {colours} colours; the linear way at the same time {usual[0]:.0%}, {usual[1]} colours")
             self.result("refused: it closes", self.close())
         self.umount()
         self.mount(f"{WORK}/start-image", RETROARCH)
@@ -131,18 +132,21 @@ def main(argv: list[str] | None = None) -> int:
         c.sh(f"touch {ALIVE} ; setsid {WORK}/guard < /dev/null > /dev/null 2>&1 &")
         c.mount(f"{WORK}/start-image", RETROARCH)
         system, position = games[0]
-        first = c.counters()
+        first, seen = c.counters(), {}
         print(f"at the launcher: {told(first)}", flush=True)
         for s, p in games:
             if not c.result(f"{s} {p} opens", c.start(s, p, args.settle)):
                 continue
-            took, free = c.way(), c.counters()
+            took, free, (lit, colours) = c.way(), c.counters(), c.picture()
+            seen.setdefault((s, p), (lit, colours))
+            shown = c.shown()
             c.keys("k:fn,wait:2000")
             under = c.counters()
             c.keys("k:fn,wait:1500")
             c.result(f"{s} {p} takes the linear way and nothing is refused", took == "linear" and under["refused"] == first["refused"],
                      f"{took}; {told(free)}; under the Lume menu {told(under)}")
             c.result(f"{s} {p} goes on after the menu", c.moving() > 20)
+            c.result(f"{s} {p}: the Lume menu did show", c.until(lambda: c.shown() > shown, 40))
             c.result(f"{s} {p} closes", c.close())
         c.driver.wait_ready()
         after, bad = [c.counters()], 0
@@ -155,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
                  "MB shared at the launcher after each: " + " ".join(f"{x['shared']:.1f}" for x in after))
         c.result("no request is refused", after[-1]["refused"] == first["refused"], told(after[-1]))
         if args.refused:
-            c.refused(system, position, args.settle)
+            c.refused(system, position, args.settle, seen.get((system, position), (0.0, 0)))
     finally:
         if c.running():
             c.close()
