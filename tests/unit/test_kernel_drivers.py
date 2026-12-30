@@ -99,3 +99,14 @@ def test_gamepad_matches_binding_and_dts():
     assert all(re.fullmatch(pattern, n) for n in names), names
     assert "obj-$(CONFIG_JOYSTICK_GA36MB)\t\t+= ga36mb-gamepad.o" in \
         kpatch.added_lines(GAMEPAD_PATCH, "drivers/input/joystick/Makefile")
+
+
+def test_gamepad_buttons_are_read_by_a_timer():
+    """A delayed work rounds to the tick (30 ms at 100 Hz) and waits behind a busy core; a timer may not sleep."""
+    poll = GAMEPAD[GAMEPAD.index("gamepad_poll(struct hrtimer"):GAMEPAD.index("static void gamepad_handshake")]
+    assert "gpiod_get_value(" in poll and "cansleep" not in poll and "HRTIMER_RESTART" in poll
+    assert "if (value < 0)" in poll and "read_failed" in poll      # a failed reading is no press, and is tried again
+    assert re.search(r"#define GP_POLL_DEFAULT_MS\s+10\n", GAMEPAD)
+    assert GAMEPAD.count("hrtimer_cancel(&gp->poll_timer)") == 2   # close and remove
+    dtsi = (DTS_DIR / "sun8i-a33-ga36-mb-v1.2.dtsi").read_text()
+    assert set(re.findall(r"\b(?:dpad|btn)-[a-z]+-gpios = <(&\w+)", dtsi)) == {"&pio"}   # memory mapped pins

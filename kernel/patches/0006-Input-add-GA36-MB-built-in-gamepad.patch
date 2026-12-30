@@ -4,12 +4,19 @@ Date: Mon, 9 Nov 2026 21:10:16 -0300
 Subject: [PATCH 6/6] Input: add GA36-MB built-in gamepad
 
 GPIO buttons plus the analog sticks microcontroller on a UART (serdev, 9600 baud), as one input device. The handshake follows the vendor udt_joystick.ko module. Port of the goodluckOS driver (GPL, commit 8d676e2327a6).
+
+The buttons are read every 10 ms by a high resolution timer, and a change is held for 30 ms
+against the bounce of the contact.
+
+Generated-by: LLM (the timer and the bounce, 2026-12-30)
 ---
  drivers/input/joystick/Kconfig                |  11 +
  drivers/input/joystick/Makefile               |   1 +
- drivers/input/joystick/ga36mb-gamepad-proto.h | 108 ++++++++
- drivers/input/joystick/ga36mb-gamepad.c       | 237 ++++++++++++++++++
- 4 files changed, 357 insertions(+)
+ drivers/input/joystick/ga36mb-gamepad-keys.h  |  34 +
+ drivers/input/joystick/ga36mb-gamepad-proto.h | 108 ++++++
+ drivers/input/joystick/ga36mb-gamepad.c       | 269 +++++++++++++++
+ 5 files changed, 423 insertions(+)
+ create mode 100644 drivers/input/joystick/ga36mb-gamepad-keys.h
  create mode 100644 drivers/input/joystick/ga36mb-gamepad-proto.h
  create mode 100644 drivers/input/joystick/ga36mb-gamepad.c
 
@@ -47,6 +54,46 @@ index 9976f596a..74bb09121 100644
  obj-$(CONFIG_JOYSTICK_GF2K)		+= gf2k.o
  obj-$(CONFIG_JOYSTICK_GRIP)		+= grip.o
  obj-$(CONFIG_JOYSTICK_GRIP_MP)		+= grip_mp.o
+diff --git a/drivers/input/joystick/ga36mb-gamepad-keys.h b/drivers/input/joystick/ga36mb-gamepad-keys.h
+new file mode 100644
+index 000000000..28762f55c
+--- /dev/null
++++ b/drivers/input/joystick/ga36mb-gamepad-keys.h
+@@ -0,0 +1,34 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Lume Retro OS: when a button of the GA36-MB may change, as plain C so a host test can
++ * compile it without the kernel.
++ *
++ * A contact bounces for some milliseconds when it closes or opens. The first change is
++ * reported at once and then the button keeps its state for GP_KEY_HOLD_NS. The time is in
++ * nanoseconds and not in readings, so the interval between readings does not change it.
++ * A tap that ends within that time is let go at its end, so it is never too short for a
++ * program that looks at the buttons once per picture.
++ */
++#ifndef GA36MB_GAMEPAD_KEYS_H
++#define GA36MB_GAMEPAD_KEYS_H
++
++#ifdef __KERNEL__
++#include <linux/types.h>
++#else
++#include <stdbool.h>
++#include <stdint.h>
++typedef uint64_t u64;
++#endif
++
++#define GP_KEY_HOLD_NS		30000000ULL
++
++/* True when the button goes from @was to @now; @hold is its own time, 0 at the start. */
++static inline bool gp_key_changes(u64 *hold, bool was, bool now, u64 time_ns)
++{
++	if (was == now || time_ns < *hold)
++		return false;
++	*hold = time_ns + GP_KEY_HOLD_NS;
++	return true;
++}
++
++#endif /* GA36MB_GAMEPAD_KEYS_H */
 diff --git a/drivers/input/joystick/ga36mb-gamepad-proto.h b/drivers/input/joystick/ga36mb-gamepad-proto.h
 new file mode 100644
 index 000000000..b6e00b1f2
@@ -163,10 +210,10 @@ index 000000000..b6e00b1f2
 +#endif /* GA36MB_GAMEPAD_PROTO_H */
 diff --git a/drivers/input/joystick/ga36mb-gamepad.c b/drivers/input/joystick/ga36mb-gamepad.c
 new file mode 100644
-index 000000000..b6838718c
+index 000000000..f01b6b605
 --- /dev/null
 +++ b/drivers/input/joystick/ga36mb-gamepad.c
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,269 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * GA36-MB gamepad: the buttons wired to GPIOs and the two analog sticks read by a
@@ -181,11 +228,18 @@ index 000000000..b6838718c
 + * keepalive), and a stick board that never answers is not an error (the buttons keep
 + * working); polling and the handshake run only while the input device is open; the
 + * packet parser is plain C in ga36mb-gamepad-proto.h, compiled by a host test.
++ *
++ * The buttons are read by a high resolution timer, in the timer itself: they are memory
++ * mapped pins, so a reading never sleeps, and no thread has to wait for a core. As a
++ * delayed work of the system workqueue a request of 16 ms became 30 ms at 100 Hz, and more
++ * behind a busy core. The bounce of a contact is in ga36mb-gamepad-keys.h.
 + */
 +
 +#include <linux/delay.h>
 +#include <linux/gpio/consumer.h>
++#include <linux/hrtimer.h>
 +#include <linux/input.h>
++#include <linux/ktime.h>
 +#include <linux/module.h>
 +#include <linux/of.h>
 +#include <linux/property.h>
@@ -193,9 +247,10 @@ index 000000000..b6838718c
 +#include <linux/serdev.h>
 +#include <linux/workqueue.h>
 +
++#include "ga36mb-gamepad-keys.h"
 +#include "ga36mb-gamepad-proto.h"
 +
-+#define GP_POLL_DEFAULT_MS	16
++#define GP_POLL_DEFAULT_MS	10
 +#define GP_POLL_MIN_MS		4
 +#define GP_POLL_MAX_MS		100
 +#define GP_ANSWER_TIMEOUT_MS	300	/* wait for the stick board after each handshake */
@@ -219,9 +274,12 @@ index 000000000..b6838718c
 +	struct serdev_device *serdev;
 +	struct gpio_desc *gpio[ARRAY_SIZE(gp_buttons)];	/* NULL: button not declared */
 +
-+	struct delayed_work poll_work;
++	u64 hold[ARRAY_SIZE(gp_buttons)];	/* each button keeps its state until then */
++
++	struct hrtimer poll_timer;
 +	struct delayed_work handshake_work;
 +	unsigned int poll_ms;
++	bool read_failed;
 +
 +	struct gp_parser parser;
 +	u8 handshake[GP_HANDSHAKE_LEN];
@@ -229,18 +287,35 @@ index 000000000..b6838718c
 +	bool answered;
 +};
 +
-+static void gamepad_poll(struct work_struct *work)
++static enum hrtimer_restart gamepad_poll(struct hrtimer *timer)
 +{
-+	struct gamepad *gp = container_of(work, struct gamepad, poll_work.work);
++	struct gamepad *gp = container_of(timer, struct gamepad, poll_timer);
++	u64 now = ktime_get_ns();
 +	size_t i;
 +
-+	for (i = 0; i < ARRAY_SIZE(gp_buttons); i++)
-+		if (gp->gpio[i])
-+			input_report_key(gp->idev, gp_buttons[i].code,
-+					 gpiod_get_value_cansleep(gp->gpio[i]));
++	for (i = 0; i < ARRAY_SIZE(gp_buttons); i++) {
++		unsigned int code = gp_buttons[i].code;
++		int value;
++
++		if (!gp->gpio[i])
++			continue;
++		value = gpiod_get_value(gp->gpio[i]);
++		if (value < 0) {
++			/* the button keeps its state, and the next reading tries again */
++			if (!gp->read_failed)
++				dev_warn(&gp->serdev->dev, "cannot read the %s GPIO: %d\n",
++					 gp_buttons[i].gpio, value);
++			gp->read_failed = true;
++			continue;
++		}
++		if (gp_key_changes(&gp->hold[i], test_bit(code, gp->idev->key), value, now))
++			input_report_key(gp->idev, code, value);
++	}
 +	input_sync(gp->idev);
 +
-+	schedule_delayed_work(&gp->poll_work, msecs_to_jiffies(gp->poll_ms));
++	/* readings that were missed are skipped, never made up for */
++	hrtimer_forward_now(timer, ms_to_ktime(gp->poll_ms));
++	return HRTIMER_RESTART;
 +}
 +
 +static void gamepad_handshake(struct work_struct *work)
@@ -305,7 +380,8 @@ index 000000000..b6838718c
 +	gp->tries = 0;
 +	gp->answered = false;
 +	gp_reset(&gp->parser);
-+	schedule_delayed_work(&gp->poll_work, 0);
++	memset(gp->hold, 0, sizeof(gp->hold));
++	hrtimer_start(&gp->poll_timer, 0, HRTIMER_MODE_REL);
 +	schedule_delayed_work(&gp->handshake_work, 0);
 +	return 0;
 +}
@@ -315,7 +391,7 @@ index 000000000..b6838718c
 +	struct gamepad *gp = input_get_drvdata(idev);
 +
 +	cancel_delayed_work_sync(&gp->handshake_work);
-+	cancel_delayed_work_sync(&gp->poll_work);
++	hrtimer_cancel(&gp->poll_timer);
 +}
 +
 +static int gamepad_probe(struct serdev_device *serdev)
@@ -334,7 +410,7 @@ index 000000000..b6838718c
 +	if (!device_property_read_u32(dev, "poll-interval-ms", &interval))
 +		interval = clamp_t(u32, interval, GP_POLL_MIN_MS, GP_POLL_MAX_MS);
 +	gp->poll_ms = interval;
-+	INIT_DELAYED_WORK(&gp->poll_work, gamepad_poll);
++	hrtimer_setup(&gp->poll_timer, gamepad_poll, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 +	INIT_DELAYED_WORK(&gp->handshake_work, gamepad_handshake);
 +
 +	gp->idev = devm_input_allocate_device(dev);
@@ -356,6 +432,9 @@ index 000000000..b6838718c
 +		gp->gpio[i] = devm_gpiod_get_optional(dev, gp_buttons[i].gpio, GPIOD_IN);
 +		if (IS_ERR(gp->gpio[i]))
 +			return dev_err_probe(dev, PTR_ERR(gp->gpio[i]), "cannot get the %s GPIO\n",
++					     gp_buttons[i].gpio);
++		if (gp->gpio[i] && gpiod_cansleep(gp->gpio[i]))
++			return dev_err_probe(dev, -EINVAL, "the %s GPIO can sleep\n",
 +					     gp_buttons[i].gpio);
 +		if (gp->gpio[i])
 +			input_set_capability(gp->idev, EV_KEY, gp_buttons[i].code);
@@ -382,7 +461,7 @@ index 000000000..b6838718c
 +	struct gamepad *gp = serdev_device_get_drvdata(serdev);
 +
 +	cancel_delayed_work_sync(&gp->handshake_work);
-+	cancel_delayed_work_sync(&gp->poll_work);
++	hrtimer_cancel(&gp->poll_timer);
 +}
 +
 +static const struct of_device_id gamepad_of_match[] = {
