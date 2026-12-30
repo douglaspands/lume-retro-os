@@ -165,6 +165,10 @@ class Plan:
                 raise ConformanceError(f"group {r!r}: no quotes or line breaks")
         return self
 
+    @property
+    def packages(self) -> tuple[str, ...]:
+        return ("deqp-runner", *dict.fromkeys(SUITES[s].package for s in self.suites))
+
     def as_dict(self) -> dict:
         return {"board": self.board, "suites": list(self.suites), "fraction": self.fraction,
                 "includes": list(self.includes)}
@@ -345,6 +349,7 @@ def run_script(plan: Plan, label: str, base: str = DEVICE_DIR, jobs: int = DEFAU
         "echo $? > \"$OUT/exit.tmp\"",
         "[ -f \"$OUT/opened\" ] && sort \"$OUT/opened\" | uniq -c > \"$OUT/opened.tmp\" && mv -f \"$OUT/opened.tmp\" \"$OUT/opened\"",
         *([f"rm -f \"$L/{driver}\""] if driver else []),
+        "sync",
         "mv -f \"$OUT/exit.tmp\" \"$OUT/exit\"",
         "",
     ])
@@ -627,8 +632,11 @@ def _send_text(remote, path: str, text: str) -> None:
 
 
 def install(board: str, remote, base: str = DEVICE_DIR, out=print,
-            find=None, tar_of=None, ci_texts: dict[str, str] | None = None) -> dict[str, str]:
-    """The test packages and Mesa CI's lists on the card; {package: version}."""
+            find=None, tar_of=None, ci_texts: dict[str, str] | None = None,
+            suites: tuple[str, ...] | None = None) -> dict[str, str]:
+    """The test packages of the suites (default: all of the board) and Mesa CI's lists on the
+    card; {package: version}. It returns with everything written to the card (sync): a console
+    that restarts right after must not find half of it."""
     from lume_tool import push_hot
 
     b = BOARDS[board]
@@ -636,7 +644,10 @@ def install(board: str, remote, base: str = DEVICE_DIR, out=print,
     find = find or push_hot.find_package
     tar_of = tar_of or push_hot.hot_tar
     check_console(remote, board)
-    pkgs = [find(n, b.arch) for n in b.packages]
+    names_ = Plan(board, suites).check().packages if suites else b.packages
+    pkgs = [find(n, b.arch) for n in names_]
+    # df answers nothing for a folder that is not there, and the check of the space would be skipped
+    remote.run(f"mkdir -p {shlex.quote(str(Path(base).parent))}")
     need = sum(m.size for p in pkgs for m, _ in p.members if m.isreg())
     free = remote.run(f"df -Pk {shlex.quote(str(Path(base).parent))} 2>/dev/null "
                       "| awk 'NR==2{print $4}'").strip()
@@ -666,6 +677,7 @@ def install(board: str, remote, base: str = DEVICE_DIR, out=print,
     for kind_, paths in (("skips", ci.skips), ("flakes", ci.flakes)):
         for path, name in zip(paths, names[kind_]):
             _send_text(remote, f"{base}/lists/{name}", ci_texts.get(path, ""))
+    remote.run("sync")
     out(f"lists: Mesa CI {ci.gpu}: {len(ci.skips)} skip and {len(ci.flakes)} flake files")
     return versions
 
@@ -790,6 +802,7 @@ def add_parser(gs: argparse._SubParsersAction) -> None:
     i = cs.add_parser("install", help="send deqp-runner and the dEQP suites (out/repo) and "
                                       "Mesa CI's skips and flakes to the card")
     common(i)
+    i.add_argument("--suites", help="comma-separated: send only what these need (default: all of the board)")
     r = cs.add_parser("run", help="run the plan on the console and fetch the results")
     common(r)
     r.add_argument("--label", required=True,
@@ -843,7 +856,8 @@ def main_conformance(args: argparse.Namespace, sleep=time.sleep, poll: float = 3
             return 0 if c.ok else 1
         remote = _remote(args.host)
         if cmd == "install":
-            versions = install(args.board, remote, args.dir)
+            suites = tuple(s.strip() for s in (args.suites or "").split(",") if s.strip())
+            versions = install(args.board, remote, args.dir, suites=suites or None)
             print("ok: " + ", ".join(f"{n} {v}" for n, v in versions.items()))
             return 0
         if cmd == "run":
