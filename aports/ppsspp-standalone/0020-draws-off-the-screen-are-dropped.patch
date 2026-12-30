@@ -8,8 +8,8 @@ bottom planes. The batch is dropped only if every draw in it is past the same si
 so on, and stops at the first box that touches the screen, so a batch that stays costs little. Not tested, always drawn:
 points and lines, 2D ("through") and clear draws, curves, morph, bones on the GPU, depth raster, VR, and screens with an
 offset past the edge. A position that is not a number is always drawn.
-Gain (GA36): in a heavy football scene, 12 seconds of 51 below 28 frames a second become 7 at 1200 MHz, and 10 become 3
-at 1344 MHz. In an open world with many small batches, the worst case for the test, 3% more frames. See docs/tuning/codigo-emuladores.md.
+Gain (GA36): in a heavy football scene, seconds of 51 below 28 frames a second go from 12 (one round) to 4 to 11 at
+1200 MHz, and from 10 to 3 at 1344 MHz. In an open world with many small batches, the worst case for the test, 3% more frames. See docs/tuning/codigo-emuladores.md.
 Picture: 1478 of 1478 captures of 12 scenes are equal with and without it. Drawing only what the test would drop
 gives the same picture as drawing nothing that it looks at, 931 of 931. 1.16 million made-up draws on each ARM: none dropped by mistake.
 Origin: written for Lume Retro OS from profiles of the consoles.

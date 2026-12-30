@@ -247,6 +247,7 @@ PPSSPP_CPU_PATCHES = {
     "0018-gpu-made-on-the-emulator-thread.patch": "std::lock_guard<std::mutex> lock(pushBufferMutex_);",
     "0019-arm64-vertices-reuse-the-bone-matrix.patch": "Arm64Gen::FixupBranch Jit_SkipSameWeights(int weightSize);",
     "0020-draws-off-the-screen-are-dropped.patch": "bool DrawEngineCommon::CullDeferredDraws()",
+    "0022-frame-skip-waits-for-a-real-delay.patch": "static constexpr double autoFrameSkipSlack = 0.5;",
 }
 
 
