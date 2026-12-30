@@ -166,6 +166,7 @@ dele é encerrado e o cartão é montado de novo. O cartão 1 mantém a regra at
 - **Depois de uma troca**, o disco é relido antes de montar; se algo ainda segura a montagem antiga, `refused busy`.
 - **Cartão já liberado:** continua liberado, mesmo que o kernel crie outro disco para ele nos 10 s depois de acordar.
 - **Limite:** no FAT32 a impressão lê até 64 MiB da FAT ao dormir e ao acordar; o tempo no console ainda não foi medido.
+- **Cancelar o sono que espera um trabalho no cartão 2:** um toque no mesmo segundo do aviso não cancela, porque o busybox compara os horários em segundos inteiros; outro toque, depois, cancela. Fica assim (coordenadora, 2026-12-30).
 
 ### D13. Versão anterior do `gamelist.xml` (P-111)
 Antes de trocar um `gamelist.xml` válido, o `lume-index` guarda o atual como `gamelist.xml.prev`. Um arquivo que não é
