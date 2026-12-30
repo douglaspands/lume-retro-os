@@ -30,7 +30,7 @@ R36S_EXPERIMENTS = {"cpu-oc-test"}
 # offers only full (the default) and lazy (distro-upgrade 2.2, K-20). The GA36 default is
 # voluntary since 7.x (arm32 lost none), so only full is left as its variant
 CONFIG_VARIANTS = {
-    "ga36": {"11-preempt-full", "20-hz-250", "21-hz-1000",
+    "ga36": {"11-preempt-full", "15-preempt-full-hz-250", "20-hz-250", "21-hz-1000",
              "30-zram-zstd", "31-zram-lzo-rle", "40-no-mitigations"},
     "r36s": {"12-preempt-lazy", "20-hz-100", "21-hz-1000", "30-zram-zstd", "31-zram-lzo-rle",
              "40-no-mitigations"},
@@ -433,6 +433,8 @@ DEFAULT_CHOICE = {
     "ga36": {"preempt": "CONFIG_PREEMPT_VOLUNTARY", "hz": "CONFIG_HZ_100"},
     "r36s": {"preempt": "CONFIG_PREEMPT", "hz": "CONFIG_HZ_250"},
 }
+# one kernel with the choices of two subjects, to see them together
+JOINED = {"15-preempt-full-hz-250": ("11-preempt-full", "20-hz-250")}
 SUBJECT = {"1": "preempt", "2": "hz", "3": "zram", "4": "mitigations"}
 CHOICE_RE = {"preempt": r"CONFIG_PREEMPT(_NONE|_VOLUNTARY|_LAZY)?", "hz": r"CONFIG_HZ_\d+"}
 ALL_CONFIG = [(b, n) for b, names in sorted(CONFIG_VARIANTS.items()) for n in sorted(names)]
@@ -458,6 +460,10 @@ def test_config_variant_is_a_numbered_fragment_only(board, name):
 def test_config_variant_replaces_the_default_choice(board, name):
     subject = SUBJECT[name[0]]
     options = _options(board, name)
+    if name in JOINED:
+        one, two = (_options(board, n) for n in JOINED[name])
+        assert options == one | two and not set(one) & set(two)
+        return
     on = {k for k, line in options.items() if line == f"{k}=y"}
     off = {k for k, line in options.items() if line.endswith(" is not set")}
     if subject == "mitigations":

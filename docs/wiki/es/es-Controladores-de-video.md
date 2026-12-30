@@ -80,7 +80,7 @@ El controlador de video (driver) es el programa que entrega los dibujos de los j
    - 30 minutos seguidos con cinco juegos (`tests/device/driver_soak.py`): sin colgarse, sin avisos del kernel, con la memoria estable, el menú y los estados guardados funcionando.
 6. **Registrar** en `docs/tuning/<consola>.md`, también lo rechazado, y recompilar la base glibc de los ports con la misma serie.
 
-> **Lo que todavía falta en las consolas de hoy:** los parches `0004` y `0005`, de la GA36, no pasaron por la comparación de conformidad. En la R36S, el `0003` y el `0006` pasaron el 2026-12-30: 24.787 pruebas de OpenGL ES de los grupos que tocan, sin ninguna diferencia. El Vulkan de la R36S solo tiene la base, con una prueba de cada cien.
+> **Lo que todavía falta en las consolas de hoy:** los parches `0004` y `0005`, de la GA36, no pasaron por la comparación de conformidad. En la R36S, el `0003` y el `0006` pasaron el 2026-12-30: 24.787 pruebas de OpenGL ES de los grupos que tocan, sin ninguna diferencia. Quedaron fuera 2.764 pruebas de textura de GLES 3.0 (filtro, repetición y unidades), por tiempo, y 64 de búferes enormes, que no caben en la memoria de la consola. El Vulkan de la R36S solo tiene la base, con una prueba de cada cien.
 
 ## Lo que no funcionó
 

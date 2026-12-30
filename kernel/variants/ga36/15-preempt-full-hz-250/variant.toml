@@ -1,0 +1,2 @@
+# Configuration variant (gpu-driver-tuning, 2026-12-30), A/B with 11-preempt-full and 20-hz-250.
+description = "Preemption: full, and timer: HZ 250 (the default GA36 kernel: voluntary, 100)"
