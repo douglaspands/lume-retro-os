@@ -1,0 +1,154 @@
+Do not draw again a tile that did not change, for tiles in ROM
+
+A board that swaps the page of a layer every frame marks the whole layer dirty, and most of the
+tiles are the same ones. A driver whose tile graphics are decoded once from a ROM that is freed
+afterwards (ROMREGION_DISPOSE) can say so with tilemap_set_static_gfx: the tile map then keeps
+what each tile was drawn from (graphics, colors, flags with flip and split, priority, skip) and
+leaves the pixels alone when the new one is equal. The masks, the transparent pen and a loaded
+state forget it all. Games with a color table and tiles with mask data are left out.
+Used by the M92 board, whose games all have their tiles in such a ROM.
+
+--- a/src/tilemap.c
++++ b/src/tilemap.c
+@@ -67,6 +67,9 @@
+ 	UINT8 split_code[4][256];
+ 	UINT32 split_fgmask[4], split_bgmask[4];
+ 	UINT8 split_ready[4];
++
++	/* what each tile of the pixmap was drawn from, only after tilemap_set_static_gfx */
++	struct drawn_tile *drawn;
+ 
+ 	UINT32 *pPenToPixel[4];
+ 
+@@ -132,6 +135,16 @@
+ static void mappings_dispose( struct tilemap *tilemap );
+ static void mappings_update( struct tilemap *tilemap );
+ static void recalculate_scroll( struct tilemap *tilemap );
++
++struct drawn_tile
++{
++	const UINT8 *pen_data;	/* 0: not drawn yet */
++	const pen_t *pal_data;
++	UINT32 flags;
++	UINT32 priority;
++	int skip;
++	UINT8 transparency;
++};
+ 
+ static void install_draw_handlers( struct tilemap *tilemap );
+ static void tilemap_reset(void);
+@@ -205,9 +218,31 @@
+ }
+ 
+ 
++static void forget_drawn_tiles( struct tilemap *tilemap )
++{
++	if( tilemap->drawn )
++	{
++		memset( tilemap->drawn, 0, tilemap->num_tiles*sizeof(struct drawn_tile) );
++	}
++}
++
+ void tilemap_set_transparent_pen( struct tilemap *tilemap, int pen )
+ {
+ 	tilemap->transparent_pen = pen;
++	forget_drawn_tiles( tilemap );
++}
++
++/* For the drivers whose tile graphics come from ROM and are never decoded again: a tile marked
++   dirty that is still the same one (the game wrote the same value, or swapped to a page with the
++   same tile) stays as it is in the pixmap. The tiles must have no mask data, and the game no
++   color table (its colors could change under the same pointer). */
++void tilemap_set_static_gfx( struct tilemap *tilemap )
++{
++	if( !tilemap->drawn && !Machine->game_colortable && !(tilemap->type & TILEMAP_BITMASK) )
++	{
++		tilemap->drawn = calloc( tilemap->num_tiles, sizeof(struct drawn_tile) );
++		log_cb(RETRO_LOG_DEBUG, LOGPRE "Lume: the equal tiles of a layer in ROM are kept\n");
++	}
+ }
+ 
+ void tilemap_set_transmask( struct tilemap *tilemap, int which, UINT32 fgmask, UINT32 bgmask )
+@@ -216,6 +251,7 @@
+ 	{
+ 		tilemap->fgmask[which] = fgmask;
+ 		tilemap->bgmask[which] = bgmask;
++		forget_drawn_tiles( tilemap );
+ 		tilemap_mark_all_tiles_dirty( tilemap );
+ 	}
+ }
+@@ -1608,6 +1644,10 @@
+ 
+ static void tilemap_reset(void)
+ {
++	struct tilemap *tilemap;
++
++	/* a state was loaded: draw everything again */
++	for( tilemap=first_tilemap; tilemap; tilemap=tilemap->next ) forget_drawn_tiles( tilemap );
+ 	tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
+ }
+ 
+@@ -1754,6 +1794,7 @@
+ 	free( tilemap->logical_colscroll );
+ 	free( tilemap->cached_colscroll );
+ 	free( tilemap->transparency_data );
++	free( tilemap->drawn );
+ 	free( tilemap->transparency_data_row );
+ 	bitmap_free( tilemap->transparency_bitmap );
+ 	bitmap_free( tilemap->pixmap );
+@@ -1879,7 +1920,26 @@
+ 	x0 = tilemap->cached_tile_width*col;
+ 	y0 = tilemap->cached_tile_height*row;
+ 
+-	tilemap->transparency_data[cached_indx] = tilemap->draw_tile(tilemap,x0,y0,flags );
++	if( tilemap->drawn )
++	{
++		struct drawn_tile *drawn = &tilemap->drawn[cached_indx];
++
++		if( drawn->pen_data!=tile_info.pen_data || drawn->pal_data!=tile_info.pal_data ||
++			drawn->flags!=flags || drawn->priority!=tile_info.priority || drawn->skip!=tile_info.skip )
++		{
++			drawn->transparency = tilemap->draw_tile(tilemap,x0,y0,flags );
++			drawn->pen_data = tile_info.pen_data;
++			drawn->pal_data = tile_info.pal_data;
++			drawn->flags = flags;
++			drawn->priority = tile_info.priority;
++			drawn->skip = tile_info.skip;
++		}
++		tilemap->transparency_data[cached_indx] = drawn->transparency;
++	}
++	else
++	{
++		tilemap->transparency_data[cached_indx] = tilemap->draw_tile(tilemap,x0,y0,flags );
++	}
+ 
+ profiler_mark(PROFILER_END);
+ }
+--- a/src/tilemap.h
++++ b/src/tilemap.h
+@@ -107,6 +107,7 @@
+ 
+ void tilemap_set_transparent_pen( struct tilemap *tilemap, int pen );
+ void tilemap_set_transmask( struct tilemap *tilemap, int which, UINT32 fgmask, UINT32 bgmask );
++void tilemap_set_static_gfx( struct tilemap *tilemap );
+ void tilemap_set_depth( struct tilemap *tilemap, int tile_depth, int tile_granularity );
+ 
+ void tilemap_mark_tile_dirty( struct tilemap *tilemap, int memory_offset );
+--- a/src/vidhrdw/m92_vidhrdw.c
++++ b/src/vidhrdw/m92_vidhrdw.c
+@@ -483,6 +483,15 @@
+ 	tilemap_set_transmask(pf1_wide_layer,2,0x0001,0xffff);
+ 	tilemap_set_transmask(pf3_wide_layer,2,0x0001,0xfffe);
+ 
++	/* the tiles are in ROM. Many games of the board swap the page of a layer every frame, which
++	   marks the whole layer dirty with nearly the same tiles in it */
++	if (RYPELEO_SPEEDUP) tilemap_set_static_gfx(pf1_hlayer);
++	tilemap_set_static_gfx(pf1_layer);
++	tilemap_set_static_gfx(pf2_layer);
++	tilemap_set_static_gfx(pf3_layer);
++	tilemap_set_static_gfx(pf1_wide_layer);
++	tilemap_set_static_gfx(pf3_wide_layer);
++
+ 	pf1_vram_ptr=pf2_vram_ptr=pf3_vram_ptr=0;
+ 	pf1_enable=pf2_enable=pf3_enable=0;
+ 	pf1_rowscroll=pf2_rowscroll=pf3_rowscroll=0;

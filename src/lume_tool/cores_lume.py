@@ -92,6 +92,8 @@ PATCH_MARKERS = {
     "libretro-fceumm": "fceumm_steady_sprites",
     # the check of the wait loop that the deco32 board skips (emulator-code-tuning 8.4)
     "libretro-fbneo": "Lume: no wait loop at",
+    # the tiles of a layer drawn from ROM that are kept (emulator-code-tuning 8.5)
+    "libretro-mame2003-plus": "Lume: the equal tiles of a layer",
 }
 
 # Lines of the info file a core's Lume patches make true, set in the info file of every Lume build
