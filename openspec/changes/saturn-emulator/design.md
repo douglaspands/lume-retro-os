@@ -379,8 +379,10 @@ As esperas caíram de umas 4.900 para uns 3.800 por janela de 300 campos, mas a 
 - **Nenhum serviço do sistema pesa:** `lume-logd` tira 0,3 ponto do som. `sh`, `dropbear` e parte do `kworker` são da própria medição.
 - Que essa espera seja a mesma dos contadores ainda é uma hipótese: os tamanhos batem (uns 10% e 9,1%), falta mudar uma e ver a outra.
 
-**Fatia curta só na thread do som (candidata, ainda não aprovada):** a própria thread pede ao escalonador uma fatia de 0,1 ms com
+**Fatia curta só na thread do som (não entrou nesta forma, 2026-12-30: o tiro perdeu 0,65):** a própria thread pede ao escalonador uma fatia de 0,1 ms com
 `sched_setattr`. Não é tempo real, a prioridade fica igual e não precisa de permissão. No PC, cinco jogos por 3000 campos iguais.
+
+Com o core de medição (mesma mudança, perfil antigo, em que só a thread do som ficou sem perfil):
 
 | Medida no GA36 | Core da imagem | Fatia curta |
 |---|---|---|
@@ -396,6 +398,31 @@ As esperas caíram de umas 4.900 para uns 3.800 por janela de 300 campos, mas a 
 | 2D europeu, idem | 5,6 | 5,7 |
 
 - A espera pelo tique e a do escalonador caíram juntas, o que apoia a hipótese acima.
-- **O filme decide:** a média fica 0,55 ponto abaixo, e o ruído entre rodadas iguais é 0,5. A diferença está na primeira linha de cada
-  amostra, logo após carregar o state; isso foi visto depois dos números e não vale como prova. Faltam mais dois pares, sem os primeiros
-  10 s depois do state.
+- **O filme, nesses dois pares, ficou 0,55 ponto abaixo**, com ruído de 0,5. A diferença estava na primeira linha de cada amostra, logo após
+  carregar o state. A regra da rodada seguinte foi fixada antes dela: amostra a partir de 15 s depois do state, B não mais de 0,5 abaixo.
+  Deu 89,95% nos dois (90,1 e 89,8 sem a fatia, 90,0 e 89,9 com ela).
+
+Com o core final (perfil treinado de novo), GA36, 2026-12-30:
+
+| Cena | Core da imagem | Core final | Média |
+|---|---|---|---|
+| Luta, quatro pares | 79,9, 82,1, 79,3 e 78,5% | 83,3, 81,2, 83,6 e 84,4% | 80,0 → **83,1%** |
+| Filme, dois pares, a partir de 15 s | 90,1 e 89,9% | 89,9 e 90,5% | 90,0 → 90,2% |
+| Corrida, um par, a partir de 15 s | 91,0% | 90,7% | |
+| 2D europeu, um par, a partir de 15 s | 96,4% | 96,4% | |
+| Tiro 3D, dois pares, a partir de 15 s | 93,0 e 92,4% | 91,7 e 92,4% | 92,7 → **92,05%** |
+| Tiro 3D, períodos de som em silêncio, por segundo | 6,4 e 6,6 | 7,0 e 6,9 | |
+| Luta, períodos de som em silêncio, por segundo | 13,4, 12,9, 13,6 e 14,1 | 11,0, 12,2, 12,0 e 11,4 | 13,5 → 11,7 |
+
+- **A luta precisou de quatro pares:** nos dois primeiros a média subiu 1,25, mas as rodadas se cruzavam, com 2 pontos entre rodadas do mesmo
+  core. A conta dos outros dois foi fixada antes: contam as oito rodadas, média mais de 0,5 acima e três dos quatro pares ganhos. Foram três.
+- **Viés conferido depois:** o core da imagem pegou mais vezes o primeiro segundo após o state. Sem essas linhas, nos dois, o ganho é de 3,0.
+- **O tiro reprova:** a regra era não mais de 0,5 abaixo, com um segundo par se o primeiro falhasse e os dois contando. Deu 0,65. Pode ser
+  ruído, mas a conta estava fixada antes.
+- **Hipótese, não medida:** o tiro não pede as interrupções do som, a emulação não espera cada linha, e a fatia curta só faz a thread do som
+  interromper as outras. Uma forma geral seria pedi-la só enquanto o jogo usa essas interrupções.
+- **No PC:** cinco jogos por 3000 campos e doze discos iguais em imagem, som e RAM; nenhuma função sem perfil; o pacote dá o mesmo código de
+  máquina do core medido.
+- **Risco:** um kernel que recuse o pedido deixa tudo como era e escreve uma linha no log. Antes do Linux 6.12 o pedido não faz nada.
+- **No R36S não vale medir:** o YabaSanshiro roda o som no relógio dele (`scsp_main_mode = 1`) e, pelo código, a emulação não espera o som a
+  cada linha. A fatia atacaria uma espera que lá não existe.
