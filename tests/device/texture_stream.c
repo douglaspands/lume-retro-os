@@ -4,6 +4,7 @@
  *
  *   texture_stream          every case; one line per picture: case, step, hash. Exit 1 on a wrong one.
  *   texture_stream time     the time of each upload of 640x480 in a 1024x1024 texture
+ *   texture_stream draw     the time of a 640x480 screen drawn from it, with the smooth filter and a border
  *
  * No window: EGL without a surface, and the pictures are drawn to a texture and read back. With the
  * nearest filter each picture is compared with a copy kept by the CPU. The hashes, also of the linear
@@ -74,6 +75,11 @@ typedef void *EGLDisplay, *EGLContext, *EGLConfig, *EGLSurface;
 	X(void, glReadPixels, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *)) \
 	X(GLenum, glGetError, (void)) \
 	X(void, glFinish, (void)) \
+	X(void, glEnable, (GLenum)) \
+	X(void, glDisable, (GLenum)) \
+	X(void, glBlendFunc, (GLenum, GLenum)) \
+	X(GLint, glGetUniformLocation, (GLuint, const char *)) \
+	X(void, glUniform2f, (GLint, float, float)) \
 	X(const char *, glGetString, (GLenum))
 #define DECLARE(ret, name, args) static ret (*name) args;
 EGL_FUNCS(DECLARE)
@@ -104,6 +110,7 @@ struct tex {
 static GLuint out_tex, out_fb, other_fb;
 static int bad, pictures;
 static const char *current;
+static GLint part_at;
 static uint8_t got[OUT * OUT * 4], raw[OUT * OUT * 4];
 
 static void die(const char *what)
@@ -251,7 +258,7 @@ static void start(struct tex *t, const char *name, const char *detail)
 
 static void program(void)
 {
-	const char *vs = "attribute vec2 p; varying vec2 t; void main() { t = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }";
+	const char *vs = "attribute vec2 p; uniform vec2 part; varying vec2 t; void main() { t = p * part; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }";
 	const char *fs = "precision mediump float; varying vec2 t; uniform sampler2D s; void main() { gl_FragColor = texture2D(s, t); }";
 	static const float quad[] = { 0, 0, 1, 0, 0, 1, 1, 1 };
 	GLuint p = glCreateProgram(), v = glCreateShader(0x8B31), f = glCreateShader(0x8B30);
@@ -264,6 +271,8 @@ static void program(void)
 	glBindAttribLocation(p, 0, "p");
 	glLinkProgram(p);
 	glUseProgram(p);
+	part_at = glGetUniformLocation(p, "part");
+	glUniform2f(part_at, 1, 1);
 	glEnableVertexAttribArray(0);
 	glVertexAttribPointer(0, 2, GL_FLOAT, 0, 0, quad);
 	glPixelStorei(0x0CF5, 1);
@@ -303,6 +312,64 @@ static void times(void)
 	}
 }
 
+/* The screen of a game: its picture in a corner of a large texture, made larger with the smooth filter,
+ * and art with alpha over the whole screen (worse than the real border, which is only the two bars). */
+static void draws(void)
+{
+	static uint8_t big[1024 * 1024 * 4];
+	static const int sizes[][2] = { { 256, 224 }, { 320, 240 }, { 704, 480 } };
+	GLuint screen, game[2], art;
+	for (unsigned i = 0; i < sizeof big; i++)
+		big[i] = noise(i, 0, 1);
+	glGenTextures(1, &screen);
+	glBindTexture(GL_TEXTURE_2D, screen);
+	glTexParameteri(GL_TEXTURE_2D, 0x2801, GL_NEAREST);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 640, 480, 0, GL_RGBA, GL_UNSIGNED_BYTE, big);
+	/* the real screen is linear: whole writes make this one linear too, with any driver */
+	for (int i = 0; i < 12; i++)
+		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 480, GL_RGBA, GL_UNSIGNED_BYTE, big);
+	glGenTextures(2, game);
+	glGenTextures(1, &art);
+	for (int k = 0; k < 3; k++) {
+		int side = k == 2 ? 0 : 1024;
+		glBindTexture(GL_TEXTURE_2D, k == 2 ? art : game[k]);
+		glTexParameteri(GL_TEXTURE_2D, 0x2800, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, 0x2801, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, 0x2802, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, 0x2803, GL_CLAMP_TO_EDGE);
+		glTexImage2D(GL_TEXTURE_2D, 0, k == 1 ? GL_RGB : GL_RGBA, side ? side : 640, side ? side : 480, 0, k == 1 ? GL_RGB : GL_RGBA,
+			     k == 1 ? GL_UNSIGNED_SHORT_5_6_5 : GL_UNSIGNED_BYTE, big);
+	}
+	target(other_fb, screen);
+	glViewport(0, 0, 640, 480);
+	glBlendFunc(0x0302, 0x0303);
+	for (int round = 0; round < 2; round++)
+		for (int k = 0; k < 2; k++)
+			for (int s = 0; s < 3; s++)
+				for (int border = 0; border < 2; border++) {
+					double t = 0;
+					for (int i = -20; i < 200; i++) {
+						if (!i)
+							t = now_ms();
+						glBindTexture(GL_TEXTURE_2D, game[k]);
+						glUniform2f(part_at, sizes[s][0] / 1024.0f, sizes[s][1] / 1024.0f);
+						glDrawArrays(5, 0, 4);
+						if (border) {
+							glEnable(0x0BE2);
+							glBindTexture(GL_TEXTURE_2D, art);
+							glUniform2f(part_at, 1, 1);
+							glDrawArrays(5, 0, 4);
+							glDisable(0x0BE2);
+						}
+						glFinish();
+					}
+					printf("draw %s %dx%d%s: %.3f ms\n", k ? "rgb565" : "rgba", sizes[s][0], sizes[s][1],
+					       border ? " and border" : "", (now_ms() - t) / 200);
+				}
+	if (glGetError())
+		die("GL error in the draws");
+}
+
 int main(int argc, char **argv)
 {
 	static struct tex t, u;
@@ -339,6 +406,11 @@ int main(int argc, char **argv)
 
 	if (argc > 1 && !strcmp(argv[1], "time")) {
 		times();
+		return 0;
+	}
+
+	if (argc > 1 && !strcmp(argv[1], "draw")) {
+		draws();
 		return 0;
 	}
 
