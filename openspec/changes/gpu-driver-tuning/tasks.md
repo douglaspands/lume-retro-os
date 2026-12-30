@@ -59,6 +59,8 @@ Caminho crítico: 5.1 → 5.2 → 6.1 → 3.1 → 3.2 → 3.3 → 4.1
 
 **Ondas:** 1: 1.1, depois 2.1 (um build por vez), com 2.3 e 5.1 em paralelo. 2: 1.2, 1.3 e 2.2 em fila no R36S; 5.2 no GA36 e depois no R36S. 3: 1.4, 5.3, 2.4, 6.1, 6.4, 7.1 e 8.5 (em fila nos consoles) e 6.2 com o usuário. 4: 1.5, 7.2, 8.7 e 3.1. A 6.3 só escreve código e roda na onda 1. 5: 3.2. 6: 3.3. 7: 4.1.
 
+**Patches de driver e IA (regra, 2026-12-30):** os autores do Panfrost pedem, em `docs/drivers/panfrost.rst` do Mesa, que ninguém envie patch feito com IA. Todo patch `lume-gpu` é feito com IA, diz isso no cabeçalho com `Generated-by: LLM`, vale só no Lume e nunca vai para o Mesa nem para o kernel. Patch novo em pasta do Panfrost espera a palavra do usuário sobre esse pedido (a coordenadora leva a pergunta).
+
 **Janelas de aparelho:** as medições rodam sem o usuário, com os consoles no cabo e sem jogo aberto. Com o usuário: o OK de cada instalação (1.4 e 3.3), a 6.2 (o GA36 pode precisar ser reiniciado na mão) e a 4.1.
 
 ## 1. Blocos guardados continuam ligados à memória (G1 e G2, aprovado em 2026-12-28)
