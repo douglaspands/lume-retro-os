@@ -465,7 +465,7 @@ espera, a cada linha, o recado de 2 linhas antes.
 
 1. **Esperar acordado por mais tempo, sem mudar resultado nenhum.** A thread principal já olha 200 vezes antes de dormir. Metade dos sonos dura menos
    de 38 a 50 µs, e ela passa 4,4% do tempo pronta, sem núcleo, depois de acordar. Olhar por até uns 50 µs evitaria parte disso.
-   Teto: esses 4,4%, uns 3,8 pontos. Risco: calor, porque é CPU gasta à toa, e a luta já roda a 66 a 70 °C.
+   Teto: ~~esses 4,4%, uns 3,8 pontos~~ **1,3 ponto, ver a correção no fim.** Risco: calor, porque é CPU gasta à toa, e a luta já roda a 66 a 70 °C.
 2. **Interrupção em 4 linhas, acordando a cada 4.** Só se o primeiro não bastar. 8 linhas só se 4 não bastarem, e com nova decisão.
 
 **O que o caminho 2 muda na máquina emulada:** a interrupção chega 0,25 ms depois de acontecer, em vez de 0,13 ms. O atraso é fixo e não acumula. Número e
@@ -509,3 +509,86 @@ de 1 °C acima. Contam todas as rodadas.
 - Primeiro a prova do método, com os mesmos 1200 campos. Se o desvio passar de 0,5 ponto, parar.
 - Junto com a velocidade, medir temperatura e clock ao longo de 5 minutos. **Se o clock cair por calor, não entra.**
 - O caminho 2 fica no papel.
+
+**Correção do teto do caminho 1 (2026-12-30, à tarde): 0,4 a 1,3 ponto, não 3,8. Parado antes do código.**
+
+O erro: os 4,4% somavam também as vezes em que a thread principal perde o núcleo sem ter dormido. Voltar de um sono custa só 2,2 a 2,7%. E mais de
+metade disso não se ganha olhando por mais tempo. Os mesmos dois rastros da luta, por onde estava a thread do som quando a principal dormiu:
+
+| Thread do som | Sonos por segundo | Dormindo | Voltando | Olhar por mais tempo ajuda? |
+|---|---|---|---|---|
+| Rodando em outro núcleo | 392 e 371 | 0,8 e 0,7% | 0,8 e 0,7% | sim: 0,4 a 1,3 ponto, conforme o limite |
+| Pronta, no mesmo núcleo da principal | 433 e 254 | 1,4 e 0,8% | 1,6 e 0,9% | **não, atrapalha:** a principal segura o núcleo de que o som precisa |
+| Pronta, na fila de outro núcleo | 59 e 66 | 5,7 e 6,4% | 0,3 e 0,6% | não: metade dura mais de 330 µs, e 10% mais de 2 ms |
+
+- **A perda grande é a última linha,** umas 60 vezes por segundo: o som espera a vez atrás de outra thread. É o que a sessão `gpu-driver` mediu,
+  e o que a fatia curta atacava. Olhar por mais tempo não toca nisso.
+- **Como não piorar a espera do som, se um dia for feito:** olhar só enquanto a conta de comandos da thread do som anda, sinal de que ela roda em
+  outro núcleo, e dormir se ela parar por uns 30 µs.
+- A corrida não tem rastro. O tiro, o filme e o 2D não esperam linha a linha.
+- **Regra da coordenadora: teto abaixo de 2 pontos, parar.** Para ver 1 ponto seriam precisas muitas rodadas, por um ganho que mal se nota.
+
+## Estudo: fluidez na luta (GA36, 2026-12-30, sem código no core)
+
+A luta mostra 7 a 10 imagens novas por segundo. Cada uma custa uns 140 ms de CPU, em duas threads, e leva 86 ms do começo ao fim. As duas já
+dividem o trabalho por camada e por faixa, e usam 81% do tempo em que uma imagem está aberta: quase todo o ganho possível está em gastar menos,
+não em dividir mais.
+
+**De onde vêm os números:** a parte de cada etapa é o perfil do console, de 2026-12-29. As contagens são do PC, numa cópia do core com
+contadores e o SH-2 interpretado, uma imagem a cada 6 campos, numa partida e na demonstração. Tempos do PC só comparam etapas entre si.
+
+| Etapa | Parte | Por imagem | O que se contou |
+|---|---|---|---|
+| Fundos (VDP2), com os pontos que gravam um a um | 48% | uns 68 ms | dois dos três fundos vão **inteiros** pelo caminho lento |
+| Mistura das camadas | 20% | uns 28 ms | sem transparência nesta cena: já é a mistura simples |
+| Polígonos (VDP1) e limpeza | 14% | uns 19 ms | 5.400 a 7.000 linhas, **todas** pelo caminho antigo |
+| Camada dos polígonos e janela | 7% | uns 9 ms | cobre 5 a 14% da tela |
+| Fundo girado | 4% | uns 6 ms | sem os pontos, que estão na primeira linha |
+| Limpar memória e resto | 7% | uns 10 ms | |
+
+- **Por que é lento:** a luta usa 704 x 448, a resolução alta do Saturn. O jogo encolhe os dois fundos maiores (0,87 e uns 0,52), e o caminho rápido só aceita
+  o tamanho normal. E o quadro dos polígonos tem 8 bits por ponto, enquanto o caminho rápido das linhas só aceita 16.
+- **Desenhado e coberto depois:** um fundo cobre a tela inteira e só 24 a 29% dele aparece. Do outro, de 62 a 68%, aparece um terço à metade.
+- **Repetido:** na partida, 83 a 96% dos pontos da imagem são iguais aos de 6 campos antes; na demonstração, com a câmera andando, 35 a 48%.
+
+**Três propostas, todas gerais.** O teto supõe que o desenho é o único limite das imagens.
+
+| | Proposta | Teto por imagem | Imagens novas | Risco à imagem | Tamanho |
+|---|---|---|---|---|---|
+| 1 | Caminho rápido para fundos com zoom, célula por célula | uns 45 ms dos 140 | até 1,5 vez | nenhum: tem de dar os mesmos pontos | médio, um patch no `vidsoft.c` |
+| 2 | Caminho rápido das linhas também com 8 bits por ponto | uns 11 ms | 1,1 vez | o mesmo | pequeno a médio, estende o `0012` |
+| 3 | Mistura simples por linha, e não ponto a ponto por camada | menos que 28 ms, **não medido** | a medir | o mesmo | médio, no `titan.c` |
+
+- **De onde vem o teto da 1:** o mesmo fundo, nos mesmos campos, pelos dois caminhos: o rápido gasta 3,6 a 4,4 vezes menos no PC quando o fundo enche a
+  tela, com imagem, som e RAM iguais em 8000 campos. Aplicado aos uns 61 ms dos dois fundos. Com zoom o ganho deve ser menor, e no console a razão pode ser outra.
+- **O teto da 2** vem do `0012`: a thread dos polígonos gastou de 5 a 6 vezes menos noutro jogo, com 16 bits. Aqui, sobre os 14 ms das linhas.
+- **1 e 2 juntas:** 140 para uns 84 ms, no máximo 1,7 vez as imagens. Uma estimativa prudente é 1,3 vez.
+- **Calor:** o desenho começa outra imagem assim que acaba a anterior. O ganho vira mais imagens, com CPU parecida. Medir mesmo assim.
+- **Quem mais ganha:** todo jogo com fundo ampliado ou reduzido, ou em resolução alta. Corrida, tiro, filme e 2D já usam o caminho rápido, e não devem
+  mudar: a prova deles é não piorar.
+- **Fora, por enquanto:** pular o que fica coberto (a proposta 1 já tira a maior parte desse custo) e uma terceira thread de desenho (calor).
+
+**Prova de cada uma:** cinco jogos e doze discos iguais em imagem, som e RAM; linhas sorteadas pelos dois caminhos, ponto a ponto, como no `0012`; e no GA36,
+imagens novas e velocidade nos mesmos campos. **Falta um roteiro:** o de 3000 campos da luta no PC só chega ao título. O da prova tem de entrar na partida.
+
+**A thread de vídeo do RetroArch na luta:** 23% de um núcleo, uns 23 ms por imagem nova, e ela **redesenha imagem repetida**.
+
+- Quando o core não manda imagem, `video_thread_wrapper.c` acorda a thread do mesmo jeito e entrega a imagem guardada. Ela é mandada de novo à GPU.
+- São uns 49 envios por segundo para 10 imagens novas: uns 80% são repetidos.
+- Uns 70% do tempo da thread estão num trecho só do driver, de 1 KB. Parece a cópia da imagem para a textura; falta o nome da função.
+- **Teto:** não reenviar a repetida tiraria uns 13% de um núcleo, da thread que mais segura o som.
+- O driver `gl` já aceita "sem imagem" e pula o envio; só a thread nunca o avisa.
+- **Risco:** os filtros que misturam o quadro anterior contam com a repetida para avançar. A mudança vale para todos os sistemas, e é da coordenadora.
+
+## Afinidade das threads na luta (GA36, 2026-12-30, plano da medida)
+
+Quem segura o som é, na maior parte, a thread de vídeo do RetroArch: 3,2 e 3,9% do tempo. As duas de vídeo do Saturn somam 1,3 e 0,9%.
+
+| Arranjo | Teto na luta | Preço |
+|---|---|---|
+| **X:** principal e som nos núcleos 2 e 3; vídeo do RetroArch nos 0 e 1; o resto solto | 3,1 e 4,1 pontos | pequeno |
+| **Y:** principal e som nos núcleos 2 e 3; todo o resto nos 0 e 1 | 5,8 e 7,2 pontos | em 32 a 34% do tempo o resto quer mais de dois núcleos |
+
+- **Medida nova:** o tempo dos mesmos 1200 campos depois do save state, e as imagens começadas neles, lidos de fora na memória do core instalado.
+  Nada muda no core.
+- **Regra, fixada antes:** primeiro duas rodadas iguais. Se diferirem mais de 1 ponto, parar.
