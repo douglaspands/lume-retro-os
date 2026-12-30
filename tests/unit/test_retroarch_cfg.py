@@ -1243,6 +1243,50 @@ def test_core_option_in_the_new_defaults_list_wins_once_over_the_users(tmp_path)
     assert 'genesis_plus_gx_ym2612 = "mame (ym2612)"' in opt.read_text().splitlines()
 
 
+GB = ("-L", "/usr/lib/libretro/gambatte_lume_libretro.so", "/storage/roms/gb/x.gb")
+MIX = "gambatte_mix_frames"
+
+
+GB_OPT = {"Gambatte": "gambatte_gb_bootloader = \"enabled\"\n" + MIX + " = \"lcd_ghosting\"\n"}
+
+
+@pytest.mark.parametrize("card, after", [
+    ("mix", "lcd_ghosting"),                            # the default of 2026-12-28, not touched since
+    ("disabled", "disabled"),                           # the player turned it off after that
+    ("lcd_ghosting_fast", "lcd_ghosting_fast"),
+    ("lcd_ghosting", "lcd_ghosting"),                   # the player was there before us
+    (None, "lcd_ghosting"),
+])
+def test_a_card_with_the_old_game_boy_default_gets_the_new_one_unless_the_player_chose(tmp_path, card, after):
+    env = _opt_env(tmp_path, GB_OPT)
+    _frontend(tmp_path, "ga36", "", args=GB, env_extra=env)
+    ledger = tmp_path / "card/factory-applied"
+    ledger.write_text(ledger.read_text().replace(f'{MIX}="lcd_ghosting"', f'{MIX}="mix"'))
+    opt = _user_opt(tmp_path, "Gambatte")
+    opt.write_text('gambatte_gb_bootloader = "enabled"\n' + (f'{MIX} = "{card}"\n' if card else "")
+                   + 'gambatte_gb_colorization = "GBC"\n')
+    _frontend(tmp_path, "ga36", args=GB, env_extra=env)
+    assert f'{MIX} = "{after}"' in opt.read_text().splitlines()
+    assert opt.read_text().count(MIX) == 1
+    assert 'gambatte_gb_colorization = "GBC"' in opt.read_text().splitlines()
+    assert f'opt:Gambatte {MIX}="lcd_ghosting"' in _ledger(tmp_path)
+    # once: what the player picks later stays, the old default too
+    opt.write_text(opt.read_text().replace(f'{MIX} = "{after}"', f'{MIX} = "mix"'))
+    _frontend(tmp_path, "ga36", args=GB, env_extra=env)
+    assert f'{MIX} = "mix"' in opt.read_text().splitlines()
+    assert len(_ledger(tmp_path)) == len(set(_ledger(tmp_path)))
+
+
+def test_a_card_from_before_the_game_boy_default_gets_it_over_the_saved_disabled(tmp_path):
+    # RetroArch saved "disabled", the core's own default: with no older line in the record it is no choice
+    env = _opt_env(tmp_path, GB_OPT)
+    opt = _user_opt(tmp_path, "Gambatte")
+    opt.parent.mkdir(parents=True)
+    opt.write_text(f'{MIX} = "disabled"\n')
+    _frontend(tmp_path, "ga36", "", args=GB, env_extra=env)
+    assert f'{MIX} = "lcd_ghosting"' in opt.read_text().splitlines()
+
+
 def test_core_option_keys_with_a_dash_are_seeded_and_recorded(tmp_path):
     # the options of parallel_n64 are named "parallel-n64-..." (psp-n64-portmaster 2.3): a
     # user file that lacks one gets it, every key is recorded, a later value applies once
