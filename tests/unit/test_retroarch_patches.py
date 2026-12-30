@@ -463,6 +463,16 @@ def test_patches_apply_in_order_to_the_pristine_source(tmp_path: Path):
     assert "memcpy(b->map + (size_t)y * b->pitch," in write
     # the buffers match the GL driver's texture size, so its texture coordinates hold
     assert "drm->lume_res       = video->input_scale * RARCH_SCALE_BASE;" in ctx
+    # all the buffers of the driver's textures are had before it gives up its own upload: one refused
+    # gives the others back and says no, so the screen never stays without a picture
+    init = ctx.split("static bool gfx_ctx_drm_image_buffer_init(", 1)[1].split("\n}\n", 1)[0]
+    loop = init.split("for (i = 0; i < LUME_FRAME_FIRST; i++)", 1)[1]
+    assert loop.index("!lume_frame_alloc(drm, &drm->lume_frames[i], video->rgb32)") < loop.index("lume_frames_free(drm);")
+    assert loop.index("lume_frames_free(drm);") < loop.index("return false;") < loop.index("return true;")
+    assert "#define LUME_FRAME_FIRST   4" in ctx
+    assert re.search(r"gl->textures += 4;", (tmp_path / "gfx/drivers/gl2.c").read_text())
+    # the driver binds an image once, at its first frame
+    assert "fresh    = !b->bound;" in write and "return fresh;" in write
     # freed while the EGL display and the DRM file are still there
     destroy = ctx.split("static void gfx_ctx_drm_destroy_resources(", 1)[1].split("\n}\n", 1)[0]
     assert destroy.index("lume_frames_free(drm);") < destroy.index("egl_destroy(&drm->egl);")
