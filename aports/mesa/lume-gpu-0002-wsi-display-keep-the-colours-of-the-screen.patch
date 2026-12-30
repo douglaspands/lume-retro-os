@@ -3,6 +3,10 @@ VK_KHR_display, Mesa clears GAMMA_LUT, DEGAMMA_LUT and CTM, "previously set by a
 Lume that user is the launcher: the look the player chose (launcher-adjustments 23, D14) is there
 for the menus and for every game, and a Vulkan game (the PSP on the R36S) lost it while it ran.
 
+Written by an AI (biblioklept) for Lume only: never send it upstream.
+
+Generated-by: LLM
+
 --- a/src/vulkan/wsi/wsi_common_display.c
 +++ b/src/vulkan/wsi/wsi_common_display.c
 @@ -2948,15 +2948,8 @@
