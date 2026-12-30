@@ -80,7 +80,7 @@ O driver de vídeo é o programa que entrega os desenhos dos jogos à GPU. O Lum
    - 30 minutos seguidos com cinco jogos (`tests/device/driver_soak.py`): sem travar, sem aviso do kernel, com a memória estável, o menu e os save states funcionando.
 6. **Registrar** em `docs/tuning/<console>.md`, também o que foi recusado, e recompilar a base glibc dos ports com a mesma série.
 
-> **O que ainda falta nos consoles de hoje:** os patches `0004` e `0005`, do GA36, não passaram pela comparação de conformidade. No R36S, o `0003` e o `0006` passaram em 2026-12-30: 24.787 testes de OpenGL ES dos grupos que eles tocam, sem nenhuma diferença. Ficaram fora 2.764 testes de textura do GLES 3.0 (filtro, repetição e unidades), por tempo, e 64 de buffers enormes, que não cabem na memória do console. O Vulkan do R36S só tem a base, com um teste a cada cem.
+> **O que ainda falta nos consoles de hoje:** no GA36, os patches `0004` e `0005` passaram pela comparação de conformidade em 2026-12-30: 7.564 testes de OpenGL ES 2.0, e nenhum piorou. Falta o grupo de shaders inteiro, que só entrou por amostra. 499 testes falham igual com e sem os patches, e o Mesa já conhece todos: 458 são de somar ou subtrair na máscara de stencil gravando só parte dos bits, o que pode afetar algum jogo de PSP. No R36S, o `0003` e o `0006` passaram em 2026-12-30: 24.787 testes de OpenGL ES dos grupos que eles tocam, sem nenhuma diferença. Ficaram fora 2.764 testes de textura do GLES 3.0 (filtro, repetição e unidades), por tempo, e 64 de buffers enormes, que não cabem na memória do console. O Vulkan do R36S só tem a base, com um teste a cada cem.
 
 ## O que não deu certo
 
