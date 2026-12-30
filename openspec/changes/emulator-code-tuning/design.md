@@ -71,6 +71,8 @@ Ajustes já recusados, que não se repetem: opções do PPSSPP (sem buffer effec
 - *Rádio desligado:* escrito no arquivo de estado do NetworkManager antes de ele subir (conferido com o NetworkManager do Alpine 3.25 num container).
 - *Por que não parar ao tirar:* evita a corrida entre parar e iniciar num mau contato. Quem usou o adaptador recupera a memória no próximo boot.
 
+**D14. O autogroup do R36S fica ligado, como o kernel traz** (coordenadora, 2026-12-30). A ideia era desligá-lo, porque com ele o `nice` só vale dentro da própria sessão, e o jogo tem uma só dele. O critério para ficar era ganho com carga atrás do jogo. Medido no R36S com um jogo de N64 (tarefa 7.10 b), ligado contra desligado: com o índice em laço, 98,0 e 98,1% contra 98,1 e 98,1%; com quatro laços disputando os núcleos, 78,2 e 81,0% contra 80,3 e 80,8%. Tudo dentro da variação entre rodadas iguais, e o som e as imagens atrasadas também. Saiu. A pausa do índice durante o jogo e o `nice` 19 com disco ocioso dos serviços ficam: foram pedido do usuário.
+
 ## Risks / Trade-offs
 
 - [O perfil não aponta nada barato de mudar] → a trilha termina com o relatório, sem patch.

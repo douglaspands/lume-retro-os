@@ -50,7 +50,7 @@
 #
 # Environment for the tests: PP_SYS (sysfs root), PW_RUN, PW_SHARE, PW_CARD, PW_TICK,
 # PW_LIBDIR, PW_RA_PORT, PW_POWEROFF, PW_GROUP, PW_TRACE (file that receives one line
-# "<path under PP_SYS> <value>" per sysfs write), PW_CGROOT, PW_PROC, PW_AUTOGROUP, PW_CTL_BIN, PW_CRIT_TICK,
+# "<path under PP_SYS> <value>" per sysfs write), PW_CGROOT, PW_PROC, PW_CTL_BIN, PW_CRIT_TICK,
 # PW_WAKE_TICK, PW_BAT_SHUTDOWN, PW_TASKSET, PW_CHG_STATE, PW_RECAL_DAYS,
 # BOARD_FILE, LOGS_RAM, LOGS_DIR, LOGS_MOUNT, MOUNTS_FILE, LUME_SETTINGS, RA_FACTORY_CFG.
 
@@ -88,7 +88,6 @@ PW_TRACE=${PW_TRACE:-}
 # game priority (D13): cgroup root, /proc, the commands and the step in centiseconds
 PW_CGROOT=${PW_CGROOT:-/sys/fs/cgroup/lume}
 PW_PROC=${PW_PROC:-/proc}
-PW_AUTOGROUP=${PW_AUTOGROUP:-/proc/sys/kernel/sched_autogroup_enabled}
 PW_RENICE=${PW_RENICE:-renice}
 PW_IONICE=${PW_IONICE:-ionice}
 PW_PRIO_STEP=${PW_PRIO_STEP:-200}
@@ -461,14 +460,6 @@ priority_apply() {
 			$PW_IONICE -c 2 -n 2 -p "$tid" >/dev/null 2>&1 3>&-
 		done
 	done <"$cg/cgroup.procs"
-	return 0
-}
-
-# pw_autogroup_off: with the scheduler's autogroup (the R36S kernel has it) a nice value only
-# counts inside its session, and every game has a session of its own: the priority below and the
-# nice 19 of the background would mean nothing between them. A kernel without it has no file.
-pw_autogroup_off() {
-	[ ! -e "$PW_AUTOGROUP" ] || pw_write "$PW_AUTOGROUP" 0
 	return 0
 }
 
@@ -1878,7 +1869,6 @@ pw_uptime() {
 pw_open_fifo() {
 	rm -f "$PW_FIFO"
 	mkfifo -m 0620 "$PW_FIFO" || exit 1
-	pw_autogroup_off
 	chgrp "$PW_GROUP" "$PW_FIFO" 2>/dev/null
 	# read-write: never blocks on open, and the service is always a writer of its own FIFO
 	exec 3<>"$PW_FIFO"
