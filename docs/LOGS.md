@@ -609,7 +609,8 @@ medição: aplica já e mantém até `auto` ou reboot), `lume-power auto`, `lume
 ### Arquivo de perfis
 
 Duas camadas: `/usr/share/lume/power/<console>.conf` (imagem) e, por cima, o
-`ROMS/system/lume/power.conf` (cartão, escrito à mão ou pela interface). Uma entrada por linha;
+`ROMS/system/lume/power.conf` (cartão, escrito à mão ou pela interface; é de um console só: se o cartão vai
+para o outro, o `lume-power` o guarda em `power-<console>.conf` e usa o deste, `second-card` D27). Uma entrada por linha;
 linhas em branco e `#` (inclusive no fim da linha) são ignorados.
 
 ```
