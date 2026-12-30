@@ -52,3 +52,15 @@ def test_the_start_script_changes_only_a_copy(ab):
     text = ab.start_script("B", {"menu_driver": "rgui"}, False)
     assert f"exec {ab.WORK}/bin-B/retroarch " in text
     assert all(f"> {ab.WORK}/config.cfg" in line for line in text.splitlines() if ">" in line)
+
+
+def test_the_common_state_stays_in_ram(ab):
+    text = ab.state_script()
+    assert "/storage" not in text
+    assert text.index("SAVE_STATE") < text.index("common.state")
+
+
+def test_pictures_the_video_thread_refused(ab):
+    line = "[INFO] [Video] Threaded video stats: Frames pushed: 2990, Frames dropped: 10."
+    assert ab.refused([line]) == (2990, 10)
+    assert ab.refused([]) is None
