@@ -24,6 +24,7 @@
 #   0021 MAC.L and MAC.W read the RAM without a call
 #   0022 the sound thread is woken every second line
 #   0023 0018 with a cell hidden by a window or cut by the line scroll
+#   0024 the layers with zoom or mosaic by cells as well
 pkgname=libretro-yabause
 pkgver=0_git20261228
 pkgrel=6
@@ -59,6 +60,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/yabause/archive/$_
 	0021-lume-mac-reads-ram-directly.patch
 	0022-lume-wake-the-sound-every-second-line.patch
 	0023-lume-cells-hidden-or-cut.patch
+	0024-lume-zoomed-layers-by-cells.patch
 	"
 builddir="$srcdir/yabause-$_commit"
 options="!check" # tests/yabause in the project
@@ -127,4 +129,5 @@ b94cac163b809ea9264d27f63889aa1483a8ce0975d92ee809a6a7de8c6521084c722fc64c6c0fb4
 4943957e16d59e731a1342a82fe55534ae6458b0e1b68de2a9f83dc73fe3b380825c5287d9c6675d13d2bc7a036822b920fb8b8b05043d96b69c94b56d68d1af  0021-lume-mac-reads-ram-directly.patch
 f46b6e04ad5c35aea2f2af14cf995487ccd607fb34433574aca0d551a1a90f9c6a712554faed1dd9c290a6724fb846e64224297e11a40d57fdc6a29a16b38b7a  0022-lume-wake-the-sound-every-second-line.patch
 462faffae93d36b9ad54d8b450220866326b7ba28893a37abf3e9eba0bc0c66131ed3836c22d7ba08c57ca3be29f7aaa3710e7ea98a960785e99e33596cd13a2  0023-lume-cells-hidden-or-cut.patch
+27449da716afe1577e43c17c3069c5bf66af92488ba67734111d03ee1f8f186750b6644f826481b822017267db7040efe7343f7f54e977d719357926f5995bf3  0024-lume-zoomed-layers-by-cells.patch
 "

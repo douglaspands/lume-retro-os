@@ -1,0 +1,169 @@
+Lume: the VDP2's layers with zoom or mosaic drawn by cells too (saturn-emulator 5.2).
+
+A scroll layer with zoom, line zoom or mosaic was still worked out for every point: the plane, the
+page, the cell, the window and the color. In high resolution two layers of a fight are like that.
+The column each point shows is now worked out once for all the lines that share it, exactly, because
+the zoom has 8 bits after the point; the points that fall in one cell are drawn together, and a dot
+that is made larger is worked out once. The result is the same dot by dot. Only the layers with the
+late pattern names (bad cycle) still go the old way.
+
+diff --git a/yabause/src/vidsoft.c b/yabause/src/vidsoft.c
+--- a/yabause/src/vidsoft.c
++++ b/yabause/src/vidsoft.c
+@@ -935,11 +935,31 @@
+ #define SCROLL_INLINE static INLINE
+ #endif
+ 
+-/* A line of a scroll layer with no zoom and no mosaic, by the 8 points of a cell: what does not change
+- * inside a cell is worked out once for it. */
++/* The column of the layer each point of a line shows, with its zoom and mosaic. The zoom registers have 8 bits
++ * after the point, so this is exact. 0: a zoom that is not like that. */
++static int Vdp2ScrollColumns(const vdp2draw_struct *info, const screeninfo_struct *sinfo, const int *mosaic_x, int linescrollx, u16 *columns)
++{
++   const int step = (int)(info->coordincx * 256);
++   int i;
++
++   if (step < 0 || step > 0x7FF || step / 256.0f != info->coordincx || info->x < 0 || info->x > 0xFFFF)
++      return 0;
++   for (i = 0; i < vdp2width; i++)
++   {
++      int x = (info->x + ((mosaic_x[i] * step) >> 8)) & sinfo->xmask;
++
++      if (linescrollx)
++         x = (x + linescrollx) & 0x3FF;
++      columns[i] = x;
++   }
++   return 1;
++}
++
++/* A line of a scroll layer, by the points of a cell: what does not change inside a cell is worked out once
++ * for it. columns: from Vdp2ScrollColumns, or NULL with no zoom and no mosaic. */
+ SCROLL_INLINE void Vdp2ScrollLine(vdp2draw_struct *info, screeninfo_struct *sinfo, Vdp2 *regs, u8 *ram,
+                                   clipping_struct *clip, clipping_struct *colorcalcwindow, int linescrollx, int Y, int line, int output_y,
+-                                  const u8 *open, const int windows)
++                                  const u8 *open, const int windows, const u16 *columns)
+ {
+    struct PixelData *out = TitanLayerLine(info->titan_which_layer, output_y);
+    const int calcwctl = regs->WCTLD >> 8;
+@@ -957,16 +977,25 @@
+       u32 dots[8];
+       u32 base, colorbase;
+       int x, y = Y, k, step = 1, alpha;
++      int shown = 0;
+ 
+-      x = (info->x + i) & sinfo->xmask;
+-      if (linescrollx)
+-         x = (x + linescrollx) & 0x3FF;
+-      n = 8 - (x & 7);
+-      if (n > vdp2width - i)
+-         n = vdp2width - i;
+-      // with a line scroll the layer may start again inside a cell
+-      if (linescrollx && n > sinfo->xmask + 1 - ((info->x + i) & sinfo->xmask))
+-         n = sinfo->xmask + 1 - ((info->x + i) & sinfo->xmask);
++      if (columns)
++      {
++         x = columns[i];
++         for (n = 1; i + n < vdp2width && (columns[i + n] ^ x) < 8; n++);
++      }
++      else
++      {
++         x = (info->x + i) & sinfo->xmask;
++         if (linescrollx)
++            x = (x + linescrollx) & 0x3FF;
++         n = 8 - (x & 7);
++         if (n > vdp2width - i)
++            n = vdp2width - i;
++         // with a line scroll the layer may start again inside a cell
++         if (linescrollx && n > sinfo->xmask + 1 - ((info->x + i) & sinfo->xmask))
++            n = sinfo->xmask + 1 - ((info->x + i) & sinfo->xmask);
++      }
+       // a cell the window hides is not read: the cell kept for the next line is the last one shown
+       if (windows)
+       {
+@@ -1050,10 +1079,25 @@
+ 
+          for (j = 0; j < n; j++, k += step)
+          {
+-            const u32 dot = dots[k];
++            u32 dot;
+             u32 color;
+             int a = alpha;
+ 
++            if (columns)
++            {
++               // a dot made larger: the same point again, where no window can make it another
++               if (j && columns[i + j] == columns[i + j - 1] && !windows && !calcwindows)
++               {
++                  if (shown)
++                     out[i + j] = point;
++                  continue;
++               }
++               k = columns[i + j] & 7;
++               if (step < 0)
++                  k = 7 - k;
++               shown = 0;
++            }
++            dot = dots[k];
+             switch (info->colornumber)
+             {
+                case 0:
+@@ -1096,6 +1140,7 @@
+             color = COLSAT2YAB32(a, color);
+             point.pixel = offset ? DoColorOffset(info, color) : color;
+             out[i + j] = point;
++            shown = 1;
+          }
+       }
+    }
+@@ -1107,9 +1152,15 @@
+    const int windows = info->wctl & 0x2a;
+ 
+    if (!windows && !linescrollx)      // the common one, compiled without them
+-      Vdp2ScrollLine(info, sinfo, regs, ram, clip, colorcalcwindow, 0, Y, line, output_y, NULL, 0);
++      Vdp2ScrollLine(info, sinfo, regs, ram, clip, colorcalcwindow, 0, Y, line, output_y, NULL, 0, NULL);
+    else
+-      Vdp2ScrollLine(info, sinfo, regs, ram, clip, colorcalcwindow, linescrollx, Y, line, output_y, open, windows);
++      Vdp2ScrollLine(info, sinfo, regs, ram, clip, colorcalcwindow, linescrollx, Y, line, output_y, open, windows, NULL);
++}
++
++static void Vdp2DrawZoomedLine(vdp2draw_struct *info, screeninfo_struct *sinfo, Vdp2 *regs, u8 *ram,
++                               clipping_struct *clip, clipping_struct *colorcalcwindow, int Y, int line, int output_y, const u8 *open, const u16 *columns)
++{
++   Vdp2ScrollLine(info, sinfo, regs, ram, clip, colorcalcwindow, 0, Y, line, output_y, open, info->wctl & 0x2a, columns);
+ }
+ 
+ static void FASTCALL Vdp2DrawScroll(vdp2draw_struct *info, Vdp2* lines, Vdp2* regs, u8* ram, u8* color_ram, struct CellScrollData * cell_data)
+@@ -1131,6 +1182,9 @@
+    u32 linescrolly_table[512] = { 0 };
+    float lineszoom_table[512] = { 0 };
+    int num_vertical_cell_scroll_enabled = 0;
++   u16 columns[1024];
++   float columns_zoom = -1;      // what they were made from
++   int columns_x = 0, columns_scroll = 0;
+    struct open_points open;
+ 
+    open.lines = 0;
+@@ -1299,6 +1353,23 @@
+          continue;
+       }
+ 
++      if (!bad_cycle)
++      {
++         if (info->coordincx != columns_zoom || info->x != columns_x || linescrollx != columns_scroll)
++         {
++            columns_zoom = Vdp2ScrollColumns(info, &sinfo, mosaic_x, linescrollx, columns) ? info->coordincx : -1;
++            columns_x = info->x;
++            columns_scroll = linescrollx;
++         }
++         if (columns_zoom >= 0)
++         {
++            Vdp2DrawZoomedLine(info, &sinfo, regs, ram, clip, colorcalcwindow, Y, j, output_y,
++                               Vdp2OpenPoints(&open, info->wctl, clip, j), columns);
++            output_y++;
++            continue;
++         }
++      }
++
+       for (i = 0; i < vdp2width; i++)
+       {
+          u32 color, dot;

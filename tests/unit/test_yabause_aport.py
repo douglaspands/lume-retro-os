@@ -36,7 +36,8 @@ PATCHES = ["0001-lume-sh2-dynarec-arm.patch", "0002-lume-libchdr.patch",
            "0020-lume-frame-skipping-after-a-fast-forward.patch",
            "0021-lume-mac-reads-ram-directly.patch",
            "0022-lume-wake-the-sound-every-second-line.patch",
-           "0023-lume-cells-hidden-or-cut.patch"]
+           "0023-lume-cells-hidden-or-cut.patch",
+           "0024-lume-zoomed-layers-by-cells.patch"]
 TOOLS = REPO_ROOT / "tests/yabause"
 PROFILE = "libretro-yabause-armv7.tar.xz"
 
@@ -201,3 +202,10 @@ def test_a_late_picture_is_not_waited_for_and_one_list_draws_at_a_time():
 def test_the_fast_line_is_only_for_layers_without_zoom_or_mosaic():
     added = "\n".join(_added(PATCHES[17]))
     assert "if (info->coordincx == 1.0f && info->mosaicxmask == 1 && !bad_cycle)" in added
+
+
+def test_a_layer_with_zoom_goes_by_cells_only_when_its_columns_are_exact():
+    added = "\n".join(_added(PATCHES[23]))
+    assert "step / 256.0f != info->coordincx" in added
+    # what the cells cannot do is left to the drawing by points
+    assert "      if (!bad_cycle)\n" in added and "         if (columns_zoom >= 0)\n" in added
