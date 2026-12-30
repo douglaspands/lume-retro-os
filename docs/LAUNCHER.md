@@ -1632,8 +1632,9 @@ cartão do sistema.
 
 O que o `card2` faz, sem copiar jogos, saves nem configurações (o cartão é montado do zero):
 1. **área de boot:** zera o setor 0 do cartão 2 e copia do cartão do sistema todos os setores antes
-   da `BOOT` (as cadeias dos dois consoles e a imagem de boot do painel do GA36 no setor 172032: a
-   área é a mesma em todo cartão do Lume). Grava a tabela: o código de boot e a `BOOT` iguais aos do
+   da `BOOT` (as cadeias dos dois consoles, iguais em todo cartão do Lume), menos a imagem de boot do
+   GA36 no setor 172032: ela é montada com o `ga36/zImage` e o device tree da própria `BOOT`
+   (`ga36img.sh`, `second-card` D24), porque um `push` no R36S deixa ali um kernel antigo. Grava a tabela: o código de boot e a `BOOT` iguais aos do
    sistema (mesmo início e tamanho, ativa), a `ROMS` do MiB seguinte até o fim do cartão (tipo 7,
    até o limite do MBR), partições 3 e 4 vazias, e a **assinatura do disco ainda 0**;
 2. **`BOOT`:** `mkfs.vfat -n BOOT` (o do busybox), os setores ocultos iguais ao início da partição
@@ -1657,7 +1658,8 @@ eMMC também seria um `mmcblk`), o próprio cartão do sistema (`system`: o disc
 `/storage`), um cartão com o mesmo CID do sistema (`samecid`) ou com o CID ilegível (`read`), com partição montada fora
 de `/storage2` (`mounted`), em uso (`game`, `copy`, `pc` ou `busy`), trocado entre o pedido e a primeira gravação (`gone`), menor que a área de boot e a `BOOT` do
 sistema mais 64 MiB de `ROMS` (`small`), e uma `/boot` que não é a partição 1 do cartão do sistema,
-está montada para escrita (um `push` em andamento) ou cujo cartão não tem tabela válida (`source`).
+está montada para escrita (um `push` em andamento), não tem o kernel ou o device tree do GA36, ou cujo cartão não tem
+tabela válida (`source`).
 Uma falha ao gravar (`write`) ou na conferência (`verify`) só mexe no cartão 2. O cartão do sistema
 só é lido: toda escrita vai para o cartão do slot 2, que o `s2_identify` (`slot2.sh`) confere pelo que está montado e
 pelo CID, nunca só pelo nome. Eventos `card OK|FAIL card2: ...` (`docs/LOGS.md`).

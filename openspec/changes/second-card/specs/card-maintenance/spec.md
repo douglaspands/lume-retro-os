@@ -25,11 +25,19 @@ Com qualquer cartão SD no slot 2, o painel Cartão MUST oferecer "Formatar cart
 - **THEN** ela é recusada com o motivo, e a cópia continua
 
 ### Requirement: Instalar o Lume num cartão 2 em uso
-"Instalar no cartão 2" MUST funcionar com o cartão 2 já reconhecido: depois da confirmação de que tudo nele será apagado, o sistema o libera, formata e instala. Com um jogo ou uma cópia usando o cartão 2, MUST recusar sem gravar nada.
+"Instalar no cartão 2" MUST funcionar com o cartão 2 já reconhecido: depois da confirmação de que tudo nele será apagado, o sistema o libera, formata e instala. Com um jogo ou uma cópia usando o cartão 2, MUST recusar sem gravar nada. O kernel que o GA36 carrega do cartão novo MUST ser o mesmo da pasta dele na `BOOT` desse cartão; se ele não puder ser montado, a instalação MUST recusar sem gravar nada.
 
 #### Scenario: Cartão 2 com jogos na lista
 - **WHEN** o usuário confirma "Formatar e instalar" com os jogos do cartão 2 na lista
 - **THEN** o Lume é instalado no cartão, e ele volta como um cartão 2 vazio
+
+#### Scenario: Sistema atualizado pelo R36S
+- **WHEN** o cartão em uso tem na área de boot um kernel do GA36 mais antigo que o da `BOOT`, e o usuário instala num cartão 2
+- **THEN** o cartão novo sai com o kernel da `BOOT`
+
+#### Scenario: Falta o kernel do GA36
+- **WHEN** a `BOOT` em uso não tem o kernel ou o device tree do GA36
+- **THEN** a instalação é recusada, com o motivo na tela, e o cartão 2 não muda
 
 #### Scenario: Cancelar
 - **WHEN** o usuário cancela a pergunta

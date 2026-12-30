@@ -2558,7 +2558,7 @@ fn card2_runs_as_a_long_task_then_shows_its_result() {
         ("fail nocard\n", "Card 2 not found"),
         ("fail verify\n", "The check failed"),
         ("fail notsd\n", "Could not install"),
-        ("fail source\n", "Could not install"),
+        ("fail source\n", "The system is incomplete"),
     ] {
         card_state(&c.root.join("cardrun"), &format!("card2 {status}"));
         let mut a = open_card2(&c, "en", None);

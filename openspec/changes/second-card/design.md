@@ -309,6 +309,52 @@ modo comum; se o cartão 2 já está em 1,8 V, um reinício do cartão 1 tenta 3
 - **GA36:** não tem o problema; os slots ficam em 3,3 V fixos, sem regulador de sinal nem UHS-I no device tree.
 - **Árvores convertidas de outras placas:** incluem a nossa e perdem o UHS-I também, mas mantêm a faixa do regulador da placa de origem. Onde ela for só 1,8 V, falta avaliar.
 
+### D24. A imagem de boot do GA36 num cartão feito por "Instalar no cartão 2"
+O GA36 não inicia pela `BOOT`: o U-Boot de fábrica carrega a imagem do setor 172032, que tem uma cópia do `ga36/zImage` e o device
+tree. O `lume push` no R36S atualiza `ga36/` e não esse setor, e a instalação copiava o setor do cartão em uso. O cartão novo saía
+com um kernel do GA36 mais antigo do que os módulos dele, e podia não ligar lá. Visto no cartão 1 do R36S em 2026-12-30.
+- **Decisão (coordenadora, 2026-12-30: é defeito desta change):** a instalação não copia mais esse setor. Ela **monta a imagem** com o
+  `ga36/zImage` da própria `BOOT`, que é a mesma que vai para o cartão novo (`ga36img.sh`). Então ela sempre combina com `ga36/`,
+  qualquer que tenha sido o último `push`.
+- **Painel:** o device tree é o da imagem antiga, se a `BOOT` ainda o tem; senão, o do painel 1, como no build. Se for o errado, o
+  primeiro boot no GA36 troca sozinho.
+- **Recusa antes de apagar o cartão** (`source`): sem o `ga36/zImage`, sem device tree, ou imagem maior que a partição dela.
+- **Conferência:** a imagem é relida do cartão 2 com o resto da área de boot, antes da assinatura. O cartão do sistema só é lido.
+- **Prova no PC:** com o kernel e os device trees do build `20261230-011100`, o resultado é igual byte a byte às duas imagens do build.
+
+### D25. Proposta, ainda sem código: o `lume push` no R36S e a imagem do GA36
+**Hoje:** um `push` completo no R36S deixa `ga36/` novo e o setor 172032 velho. O D24 conserta o cartão que nasce dele, não ele mesmo.
+Com `--own-only`, `ga36/` e o setor ficam velhos juntos: combinam, se já combinavam.
+- **`push` completo:** grava o setor nos dois consoles, pelo caminho que o GA36 já usa, depois do `ga36/zImage` e antes de trocar os
+  conjuntos. Um cartão já defasado se conserta no primeiro `push` completo, mesmo sem outro arquivo para mandar.
+- **Limites antes de gravar:** o disco é o da `/boot`; o setor já tem uma imagem `ANDROID!`; o fim dela fica antes da `BOOT` e dentro
+  dos 65536 setores da partição. Fora disso, não grava e avisa. A cadeia do R36S fica nos setores 64 a 405 e 16384 a 32767, longe dali.
+- **Releitura:** com `iflag=direct`. A de hoje, no GA36, passa pelo cache e pode aprovar uma gravação ruim; muda também.
+- **Se a releitura falhar no R36S:** ele continua ligando. O `push` avisa que o cartão não serve no GA36 e termina com erro.
+- **Queda de energia no meio:** no R36S não impede o boot. O `push` seguinte vê a diferença e grava de novo.
+- **Painel 2:** a imagem do painel 2 do mesmo build passa a contar como certa, para não ser trocada a cada `push`.
+- **`--own-only`:** continua sem tocar no outro console e passa a dizer o build dele: "the GA36 set on this card stays at build X".
+- **Risco:** é gravação na área de boot. O pior caso é o cartão não ligar no GA36, que já é o risco de hoje.
+
+### D26. O que acontece com `system/` quando o cartão muda de console
+Lido no código em 2026-12-30, não provado nos aparelhos. Nada ali impede o outro console de ligar.
+| Vale só para um console | Como |
+|---|---|
+| device tree do painel | um arquivo por aparelho (`etc/dtb-<soc>-<serial>.conf`) |
+| estado da carga da bateria | `lume/charge-<console>.state` |
+| pares do Bluetooth | pasta por adaptador: no outro console é preciso parear de novo |
+| RetroArch (taxa da tela, atalhos) e motor gráfico do PSP | aplicados pelo console a cada abertura |
+
+| Vai junto com o cartão | Efeito no outro console |
+|---|---|
+| brilho e volume | a mesma porcentagem; o volume tem a escala de cada placa, o brilho pode parecer diferente |
+| cor da tela | a mesma, em outro painel: pode precisar de novo ajuste |
+| overclock e Desempenho | **ligado num, fica ligado no outro**, cada um com o seu ponto de fábrica |
+| hora | só anda para a frente: uma hora adiantada no cartão adianta o outro console, até o PC, o Wi-Fi ou a mão acertar |
+| nome, Wi-Fi, código e chave do SSH, idioma, tema | iguais; com dois cartões copiados um do outro, os dois consoles ficam com o mesmo nome e a mesma chave |
+| tempos das barras de progresso | errados no começo; aprendem de novo |
+| opções e botões dos jogos | iguais |
+
 ## Onde cada emulador guarda saves e states (tarefa 1.2)
 
 Níveis de prova: **[T]** testado no PC com os binários das duas imagens (qemu-user, armv7 e aarch64); **[C]** lido no

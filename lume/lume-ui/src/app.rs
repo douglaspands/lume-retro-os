@@ -394,6 +394,7 @@ fn card2_fail_key(code: &str) -> &'static str {
         "busy" => "card2_f_busy",
         "samecid" => "card2_f_samecid",
         "gone" => "card2_f_gone",
+        "source" => "card2_f_source",
         _ => "card2_f_other",
     }
 }

@@ -472,6 +472,7 @@ card2_f_pc = "El PC tiene la tarjeta 2"
 card2_f_busy = "Tarjeta 2 ocupada"
 card2_f_samecid = "Identificador repetido"
 card2_f_gone = "Se sacó la tarjeta 2"
+card2_f_source = "El sistema está incompleto"
 # lume-link 4.2: the USB item of the Settings (prototype usbssh, lkPc, lkAddr, lkOnNote, lkOffNote)
 usb = "USB"
 # shorter than the prototype's "Acceso del PC por cable": with "Desactivado" it was cut at 640x480
