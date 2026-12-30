@@ -642,7 +642,11 @@ Primeiro teste depois de instalar o kernel com o patch `0006` novo. Só vale no 
 Leva uns 15 minutos. As partes 1, 4 e 5 são da sessão, pelo cabo; as partes 2 e 3 precisam de alguém com o console na mão.
 
 **Antes de instalar:** guardar a leitura de hoje no launcher, para comparar:
-`.venv/bin/python tests/device/button_read.py --console ga36`. Esperado: `work`, a cada 30 ms.
+`.venv/bin/python tests/device/button_read.py --console ga36`.
+
+**O antes, medido em 2026-12-30** (kernel de 2026-12-14, launcher parado, 240 MHz no fim, 45 °C no início, duas leituras de 10 s): `work`, a cada
+30,0 e 30,0 ms (99% 33,2 e 40,0; pior 40,0 e 41,5). Cada leitura custa 100 µs, 0,30 e 0,26% de um núcleo. A 10 ms, pela conta,
+fica perto de 1% com esse clock, ou menos, porque não há mais troca de thread.
 
 | # | O que fazer | Certo | Errado |
 |---|---|---|---|
