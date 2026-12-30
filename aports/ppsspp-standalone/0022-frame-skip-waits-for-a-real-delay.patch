@@ -1,0 +1,40 @@
+The automatic frame skip waits for a delay of half a frame (emulator-code-tuning 2.13).
+
+Why: the skip dropped the next picture when a frame was late by any amount, even microseconds. A game close to the limit of
+the console, able to keep its speed with every picture drawn, lost pictures for nothing: on the R36S, an open world went
+from 30 to 18 pictures a second when the character started to walk.
+What: a picture is skipped only when the frame is more than half a frame of the game behind its schedule. The delay is
+counted from the schedule, not from the last frame, so it does not add up, and a game that is always late still skips.
+The limit of skips in a row, the game's clock and the sound are as before.
+Gain (both consoles, automatic skip up to 2, pictures a second): R36S, open world, walking: 26.8 to 29.5, worst second 18 to 20 before and
+22 to 27 after. GA36, heavy football scene: 28.7 to 29.6, worst second 21 to 26. Game speed 100% in all.
+Picture: the code that draws is not touched, only which pictures are skipped; captures were not compared.
+Cost: more pictures are drawn, so more CPU (R36S 83% to 89% of a core) and up to 3 C at the end of a round.
+Sound: no failure at the normal clock on either console. With the GA36 held at 816 MHz on purpose, one failure in each of two
+rounds of 20 s, none in the two without the patch. See docs/tuning/codigo-emuladores.md.
+Origin: written for Lume Retro OS.
+After an upgrade: check that DoFrameTiming() still takes the next frame's time from the last one's, not from the clock.
+
+--- a/Core/HLE/sceDisplay.cpp
++++ b/Core/HLE/sceDisplay.cpp
+@@ -120,6 +120,9 @@
+ static double nextFrameTime;
+ static int numVBlanksSinceFlip;
+ 
++// How late a frame may be, in frames of the game, before the automatic frame skip drops the next picture.
++static constexpr double autoFrameSkipSlack = 0.5;
++
+ const int PSP_DISPLAY_MODE_LCD = 0;
+ 
+ std::vector<WaitVBlankInfo> vblankWaitingThreads;
+@@ -433,7 +436,9 @@
+ 	if (autoFrameSkip) {
+ 		// autoframeskip
+ 		// Argh, we are falling behind! Let's skip a frame and see if we catch up.
+-		if (curFrameTime > nextFrameTime && doFrameSkip) {
++		// A little late is not falling behind: the next frames make it up, and a skip would cost a picture. The delay is
++		// counted from the schedule, not from the last frame, so a game that is always late still skips.
++		if (curFrameTime > nextFrameTime + autoFrameSkipSlack * scaledTimestep && doFrameSkip) {
+ 			*skipFrame = true;
+ 		}
+ 	} else {

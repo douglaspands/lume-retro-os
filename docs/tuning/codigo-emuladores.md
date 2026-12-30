@@ -315,3 +315,41 @@ A queda vem de mais coisa na tela: o desenho responde por cerca de 6 dos 8,8 ms 
 - **Lição:** bytes copiados não são tempo ganho. O buffer antigo é reusado e deve ficar na cache; o de envio é memória nova a cada lote. Hipótese, não medida: a espera pela memória saiu da cópia e foi para a gravação do decodificador.
 - **As quedas do futebol não são espera de cartão:** em cada rodada o jogo leu 5,2 MiB do disco ao todo, contando a abertura, e a emulação ficou ocupada quase o tempo todo.
 - **O cartão tinha páginas fracas nesse dia:** cada disco foi lido duas vezes em blocos de 4 MiB com `iflag=direct`. No futebol, 3 blocos de 392 saíram errados contra a cópia do PC, que passa no `chdman verify`. No leve, 18 blocos de 327 mudaram de conteúdo entre as duas leituras; aqui a cópia do PC não serve de referência, porque também falha no `chdman verify`, e um erro igual nas duas leituras e na cópia não apareceria. As páginas lidas por cada rodada foram gravadas (`mm_filemap_add_to_page_cache`, com o cache esvaziado antes): nenhuma estava num desses blocos, e A e B leram os mesmos dados, então a comparação vale.
+
+## PSP: `ppsspp-standalone`, patch 0022 (tarefa 2.13)
+
+2026-12-30. O pulo automático de quadros de fábrica (`FrameSkip = 2`, `AutoFrameSkip = True`) descartava a próxima imagem com **qualquer** atraso, mesmo de microssegundos. Um jogo no limite do console, que mantém a velocidade desenhando tudo, perdia imagens à toa. As medidas anteriores desta página usam `FrameSkip = 0`, por isso não mostravam o problema.
+
+**O caso relatado:** no R36S, o mundo aberto cai quando o personagem começa a andar. Com os ajustes de fábrica, de 30 para 18 a 20 imagens por segundo; com o pulo desligado, o pior segundo foi 27. Na queda não houve leitura do cartão, a GPU ficou menos ocupada e o disco estava íntegro.
+
+**A mudança:** só pula quando o atraso passa de meio quadro do jogo (`autoFrameSkipSlack`). O atraso é contado contra o horário previsto, não contra o último quadro, então não se acumula, e um jogo sempre atrasado continua pulando. Simulação com a própria `DoFrameTiming` e um relógio falso: a velocidade do jogo muda no máximo 0,1 ponto.
+
+**Medida:** um só build, a folga muda entre as rodadas, ordem intercalada, ajustes de fábrica, som de 512.
+
+| Cena | Folga 0 (antes) | Folga 0,5 |
+|---|---|---|
+| R36S, mundo aberto andando, 3 rodadas de 28 s cada, imagens/s | 26,77 / 26,77 / 26,77 | 29,52 / 29,71 / 29,45 |
+| pior segundo | 20,2 / 20,2 / 18,2 | 22,9 / 27,0 / 21,6 |
+| R36S, futebol, 2 rodadas, imagens/s | 29,59 / 29,73 | 29,99 / 29,99 |
+| R36S, jogo leve, 2 rodadas, imagens/s | 29,54 / 29,72 | 29,71 / 29,75 (empate) |
+| GA36, futebol, cena 4, 4 rodadas, imagens/s | 28,56 / 28,63 / 28,92 / 28,63 | 29,46 / 29,72 / 29,69 / 29,67 |
+| pior segundo | 20,5 a 21,6 | 25,6 a 26,7 |
+| GA36, jogo leve, imagens/s | 28,75 / 29,14 | 29,94 (uma rodada) |
+
+- **Velocidade do jogo:** 100,0% em todas as rodadas da tabela. **Som:** nenhuma falha em nenhuma delas.
+- **Custo:** desenha mais, então usa mais CPU (R36S: de 83% para 89% de um núcleo). No fim da rodada, 74,6 a 75,0 °C contra 72,1 a 74,2, com o mesmo começo de 55 °C.
+- **Folga de 0,25:** fica entre as duas (GA36, futebol: 29,31 a 29,52). **Folga de 1:** igual a 0,5 no GA36, com atraso maior (até 74 ms).
+- **O critério mudou no meio, e por quê:** o primeiro pedia pior segundo de 25 ou mais no mundo aberto. A folga não o cumpriu em 2 de 4 rodadas (24,5 e 21,5), e 11 das 12 rodadas daquela vez pararam em 75 °C antes do fim. O limite de 25 vinha da simulação, e aquele trecho pesa de verdade. O critério seguinte foi fixado antes das 6 rodadas inteiras da tabela: pior segundo sempre acima do melhor de antes, média 29,5 ou ganho de 1 ou mais, som não pior, velocidade 99,5%, até 3 °C a mais. Passou em todos.
+
+**Jogo que fica para trás o tempo todo (clock baixado de propósito):**
+
+| Caso | Folga 0 | Folga 0,5 |
+|---|---|---|
+| R36S, mundo aberto a 816 MHz, imagens/s | 14,79 / 14,78 | 19,58 / 19,65 |
+| falhas de som, 25 s por rodada | 0 / 0 | 0 / 0 |
+| GA36, futebol a 816 MHz, imagens/s | 20,27 / 18,02 | 24,15 / 23,80 |
+| falhas de som, 20 s por rodada | 0 / 0 | **1 / 1** |
+| GA36, futebol a 504 MHz, velocidade, uma rodada curta | 86,4% | 88,1% |
+
+- A falha de som do GA36 a 816 MHz não se repetiu no R36S nem no clock normal, mas apareceu nas duas rodadas. Se um jogo mais pesado estalar no GA36, começar por aqui.
+- **Limite da prova:** não havia um jogo que ficasse atrasado o tempo todo no clock normal; os dois usados são os mais pesados disponíveis.
