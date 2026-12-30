@@ -301,4 +301,17 @@ A queda vem de mais coisa na tela: o desenho responde por cerca de 6 dos 8,8 ms 
 | mundo aberto | 161 KiB | 81 KiB (50%) | 37 KiB (23%) |
 
 - São bytes, não tempo: o custo no A7 depende da cache.
-- **Patch 0021, em prova:** os vértices com ossos são decodificados direto no buffer de envio, só no OpenGL ES. No PC, 1.216 imagens de 7 cenas e o som ficaram iguais, também com o lugar recusado de propósito uma vez a cada cinco. Falta medir no GA36.
+
+**Decodificar direto no buffer de envio, sem a cópia: empate no GA36, fora (2026-12-30).** O patch (0021, no commit 3f5d2e92, só OpenGL ES) deu imagem e som iguais no PC em 1.216 imagens de 7 cenas. No GA36, A = r15, B = r15 mais o patch, 1200 MHz, até 69 °C, em ordem A, B, B, A:
+
+| Medida | A | B | B | A |
+|---|---|---|---|---|
+| cena 4, ms por quadro da emulação | 29,77 | 29,49 | 29,76 | 29,54 |
+| cena 4, os mesmos 9 momentos lentos | 35,93 | 35,56 | 35,72 | 35,29 |
+| cena 4, segundos abaixo de 28 quadros/s, de 46 | 8 | 5 | 5 | 5 |
+| jogo leve, ms por quadro | 28,14 | 28,19 | 28,04 | 28,10 |
+
+- O critério era 0,5 ms a menos no segundo lento nas duas rodadas. A média dos 9 momentos é 35,61 em A e 35,64 em B.
+- **Lição:** bytes copiados não são tempo ganho. O buffer antigo é reusado e deve ficar na cache; o de envio é memória nova a cada lote. Hipótese, não medida: a espera pela memória saiu da cópia e foi para a gravação do decodificador.
+- **As quedas do futebol não são espera de cartão:** em cada rodada o jogo leu 5,2 MiB do disco ao todo, contando a abertura, e a emulação ficou ocupada quase o tempo todo.
+- **O cartão tinha páginas fracas nesse dia:** blocos de 4 MiB lidos duas vezes com `iflag=direct`, contra a cópia do PC, deram 3 blocos errados de 392 no disco do futebol e 18 de 327 no leve. As páginas lidas por cada rodada foram gravadas (`mm_filemap_add_to_page_cache`, com o cache esvaziado antes): nenhuma estava num bloco errado, então a medida vale.
