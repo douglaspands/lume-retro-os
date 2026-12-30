@@ -1,0 +1,213 @@
+lima: a texture that gets the same part again and again becomes linear. lima keeps a texture in tiles of
+16 x 16, slow to write with the CPU, and makes it linear only after 8 writes of the whole texture. A
+program that draws with the CPU (RetroArch) has a texture larger than its picture and sends one corner,
+so that happened only by chance, when the picture changed its size.
+
+Now 8 writes in a row of the same corner count too. The rest of the texture is kept: it is read from the
+tiles once and written back in lines. It stays as it is when it:
+- has mipmaps, layers or samples, is compressed or has depth;
+- was drawn to by the GPU, is shared with another process or was imported;
+- is sampled by more than one context, or by another one than the one that writes it: that context may
+  hold a descriptor that says tiled;
+- was mapped without waiting for the GPU;
+- gets a part smaller than 64 x 64.
+A texture changes once at most and never goes back. LIMA_DEBUG=nostream turns this off.
+
+Written by an AI (biblioklept) at the request of the owner of Lume, for Lume only: never send it
+upstream.
+
+Generated-by: LLM
+
+diff --git a/src/gallium/drivers/lima/lima_job.c b/src/gallium/drivers/lima/lima_job.c
+--- a/src/gallium/drivers/lima/lima_job.c
++++ b/src/gallium/drivers/lima/lima_job.c
+@@ -131,10 +131,12 @@
+    util_dynarray_init(&s->plbu_cmd_head, s);
+ 
+    if (cbuf && cbuf->texture) {
++      lima_resource(cbuf->texture)->rendered = true;
+       pipe_resource_reference(&s->key.cbuf.texture, cbuf->texture);
+       s->key.cbuf = *cbuf;
+    }
+    if (zsbuf && zsbuf->texture) {
++      lima_resource(zsbuf->texture)->rendered = true;
+       pipe_resource_reference(&s->key.zsbuf.texture, zsbuf->texture);
+       s->key.zsbuf = *zsbuf;
+    }
+diff --git a/src/gallium/drivers/lima/lima_resource.c b/src/gallium/drivers/lima/lima_resource.c
+--- a/src/gallium/drivers/lima/lima_resource.c
++++ b/src/gallium/drivers/lima/lima_resource.c
+@@ -27,6 +27,7 @@
+ #include "util/format/u_format.h"
+ #include "util/u_inlines.h"
+ #include "util/u_math.h"
++#include "util/u_atomic.h"
+ #include "util/u_debug.h"
+ #include "util/u_resource.h"
+ #include "util/u_transfer.h"
+@@ -722,6 +723,78 @@
+    return res->full_updates >= LAYOUT_CONVERT_THRESHOLD;
+ }
+ 
++/* A program that draws with the CPU often makes a texture larger than its picture and sends only
++ * the corner in use, so lima_should_convert_linear() never sees a whole write. Count the writes
++ * of the same corner in a row too.
++ */
++static bool
++lima_should_convert_part(struct pipe_context *pctx, struct lima_resource *res,
++                         struct pipe_transfer *ptrans)
++{
++   const struct pipe_resource *pres = &res->base;
++   const struct pipe_box *box = &ptrans->box;
++
++   if (res->modifier_constant || (lima_debug & LIMA_DEBUG_NO_STREAM))
++      return false;
++
++   if (pres->target != PIPE_TEXTURE_2D && pres->target != PIPE_TEXTURE_RECT)
++      return false;
++
++   if (pres->last_level != 0 || pres->array_size != 1 || pres->nr_samples > 1 ||
++       util_format_is_compressed(pres->format) ||
++       util_format_is_depth_or_stencil(pres->format))
++      return false;
++
++   if (box->x != 0 || box->y != 0 || box->z != 0 || box->depth != 1 ||
++       box->width != res->part_width || box->height != res->part_height) {
++      bool corner = box->x == 0 && box->y == 0 && box->z == 0 && box->depth == 1;
++      res->part_width = corner ? box->width : 0;
++      res->part_height = corner ? box->height : 0;
++      res->part_updates = corner ? 1 : 0;
++      return false;
++   }
++
++   if (++res->part_updates < LAYOUT_CONVERT_THRESHOLD ||
++       box->width * box->height < LIMA_STREAM_MIN_AREA)
++      return false;
++
++   /* The map did not wait for the GPU, or writes in more than one step */
++   if (ptrans->usage & (PIPE_MAP_UNSYNCHRONIZED | PIPE_MAP_THREAD_SAFE |
++                        PIPE_MAP_FLUSH_EXPLICIT))
++      return false;
++
++   /* Only this context may hold a descriptor that says tiled */
++   if (res->rendered || p_atomic_read(&res->many_views_ctx))
++      return false;
++   struct pipe_context *view_ctx = p_atomic_read(&res->view_ctx);
++   return !view_ctx || view_ctx == pctx;
++}
++
++/* Make the texture linear in its own BO, with the new part in it and the rest kept. The caller has
++ * waited for the GPU. False when there is no memory: the texture is as it was.
++ */
++static bool
++lima_convert_part(struct lima_resource *res, struct lima_transfer *trans)
++{
++   struct pipe_resource *pres = &res->base;
++   struct pipe_transfer *ptrans = &trans->base;
++   uint8_t *level = (uint8_t *)res->bo->map + res->levels[0].offset;
++   unsigned stride = res->levels[0].stride;
++   uint8_t *whole = malloc((size_t)stride * pres->height0);
++
++   if (!whole)
++      return false;
++
++   pan_load_tiled_image(whole, level, 0, 0, pres->width0, pres->height0,
++                        stride, stride * 16, pres->format, PAN_INTERLEAVE_NONE);
++   util_copy_rect(whole, pres->format, stride, 0, 0,
++                  ptrans->box.width, ptrans->box.height,
++                  trans->staging, ptrans->stride, 0, 0);
++   memcpy(level, whole, (size_t)stride * pres->height0);
++   free(whole);
++   return true;
++}
++
+ static void
+ lima_transfer_flush_region(struct pipe_context *pctx,
+                            struct pipe_transfer *ptrans,
+@@ -756,6 +829,11 @@
+             res->modifier_constant = true;
+             /* Update texture descriptor */
+             ctx->dirty |= LIMA_CONTEXT_DIRTY_TEXTURES;
++         } else if (lima_should_convert_part(pctx, res, ptrans) &&
++                    lima_convert_part(res, trans)) {
++            res->tiled = false;
++            res->modifier_constant = true;
++            ctx->dirty |= LIMA_CONTEXT_DIRTY_TEXTURES;
+          } else {
+             unsigned line_stride = res->levels[ptrans->level].stride;
+             unsigned row_height = util_format_is_compressed(pres->format) ? 4 : 16;
+diff --git a/src/gallium/drivers/lima/lima_resource.h b/src/gallium/drivers/lima/lima_resource.h
+--- a/src/gallium/drivers/lima/lima_resource.h
++++ b/src/gallium/drivers/lima/lima_resource.h
+@@ -30,6 +30,8 @@
+ /* max texture size is 4096x4096 */
+ #define LIMA_MAX_MIP_LEVELS 13
+ #define LAYOUT_CONVERT_THRESHOLD 8
++/* smallest area, in pixels, that makes a texture linear when it is sent again and again */
++#define LIMA_STREAM_MIN_AREA (64 * 64)
+ 
+ struct lima_screen;
+ struct pan_minmax_cache;
+@@ -58,6 +60,16 @@
+    bool tiled;
+    bool modifier_constant;
+    unsigned full_updates;
++
++   /* same part sent again and again: size of the last one and how many in a row */
++   unsigned part_width, part_height;
++   unsigned part_updates;
++   /* the GPU has drawn to it */
++   bool rendered;
++   /* the only context that samples it, and whether there was another one */
++   struct pipe_context *view_ctx;
++   bool many_views_ctx;
++
+    unsigned reload;
+ 
+    struct lima_resource_level levels[LIMA_MAX_MIP_LEVELS];
+diff --git a/src/gallium/drivers/lima/lima_screen.c b/src/gallium/drivers/lima/lima_screen.c
+--- a/src/gallium/drivers/lima/lima_screen.c
++++ b/src/gallium/drivers/lima/lima_screen.c
+@@ -503,6 +503,8 @@
+           "print debug info for shader disk cache" },
+         { "noblit", LIMA_DEBUG_NO_BLIT,
+           "use generic u_blitter instead of lima-specific" },
++        { "nostream", LIMA_DEBUG_NO_STREAM,
++          "keep a texture tiled when the same part of it is sent again and again" },
+         DEBUG_NAMED_VALUE_END
+ };
+ 
+diff --git a/src/gallium/drivers/lima/lima_screen.h b/src/gallium/drivers/lima/lima_screen.h
+--- a/src/gallium/drivers/lima/lima_screen.h
++++ b/src/gallium/drivers/lima/lima_screen.h
+@@ -46,6 +46,7 @@
+ #define LIMA_DEBUG_PRECOMPILE     (1 << 9)
+ #define LIMA_DEBUG_DISK_CACHE     (1 << 10)
+ #define LIMA_DEBUG_NO_BLIT        (1 << 11)
++#define LIMA_DEBUG_NO_STREAM      (1 << 12)
+ 
+ extern uint32_t lima_debug;
+ extern int lima_ctx_num_plb;
+diff --git a/src/gallium/drivers/lima/lima_state.c b/src/gallium/drivers/lima/lima_state.c
+--- a/src/gallium/drivers/lima/lima_state.c
++++ b/src/gallium/drivers/lima/lima_state.c
+@@ -30,6 +30,7 @@
+ #include "util/u_debug.h"
+ #include "util/u_framebuffer.h"
+ #include "util/u_viewport.h"
++#include "util/u_atomic.h"
+ 
+ #include "pipe/p_state.h"
+ 
+@@ -347,6 +348,11 @@
+    so->base.reference.count = 1;
+    so->base.context = pctx;
+ 
++   struct lima_resource *res = lima_resource(prsc);
++   struct pipe_context *first = p_atomic_cmpxchg_ptr(&res->view_ctx, NULL, pctx);
++   if (first && first != pctx)
++      p_atomic_set(&res->many_views_ctx, true);
++
+    uint8_t sampler_swizzle[4] = { cso->swizzle_r, cso->swizzle_g,
+                                   cso->swizzle_b, cso->swizzle_a };
+    const uint8_t *format_swizzle = lima_format_get_texel_swizzle(cso->format);

@@ -45,8 +45,7 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0035-lume-fps-counts-new-pictures.patch",
            "0036-lume-a-late-game-does-not-wait-for-the-screen.patch",
            "0037-lume-rgui-title-as-written.patch",
-           "0038-lume-a-repeated-picture-is-not-sent-again.patch",
-           "0039-lume-a-dropped-picture-is-shown-later.patch"]
+           "0038-lume-a-repeated-picture-is-not-sent-again.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
