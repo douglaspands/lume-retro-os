@@ -48,6 +48,7 @@
 | 8.4 | 8.3 | CPU, ARCH, GA36, R36S | PR (sessão FBNeo) | — | 8 |
 | 8.5 | 8.1 | GA36, R36S, USUARIO | PR (sessão FBNeo) | — | 8 |
 | 8.6 | 8.2, 8.4 | MERGE, CPU, ARCH, GA36, R36S | PR (coordenadora) | — | 9 |
+| 8.7 | 8.6 | USUARIO, MERGE, CPU, ARCH, GA36, R36S | PR (coordenadora) | — | 10 |
 | 9.1 | — | CPU | PR (sessão SNES) | — | 7 |
 | 9.2 | 9.1 | CPU | PR (sessão SNES) | — | 7 |
 | 9.3 | 9.2 | CPU, GA36, R36S | PR (sessão SNES) | — | 8 |
@@ -179,6 +180,11 @@ O usuário quer boa velocidade nos jogos de arcade que só rodam no `fbneo`. Os 
 - [ ] 8.5 Core por placa: tabela com velocidade, imagem, som, botões, saves e states de cada core que abre o jogo. Verificação: a escolha do usuário registrada, com o aviso de que os states de um core não abrem no outro.
   - 2026-12-30, placa M92 no `mame2003_plus` (o core que o usuário escolheu para o jogo), quatro patches gerais: 0001 e 0002 de velocidade, 0003 e 0004 do save state que derrubava o emulador em outra sessão. GA36: de 58 para 60,2 quadros/s e de 25 falhas de som em 40 s para nenhuma (`docs/tuning/ga36.md`). Perfil de PGO do armv7 treinado de novo no PC, com imagem e som iguais aos do core da imagem em 12 jogos. R36S: 14% menos tempo por quadro na M92, igual nas outras duas placas medidas (`docs/tuning/r36s.md`). **Falta:** no GA36, depois da instalação, a velocidade com o perfil novo e o save state provado no console.
 - [ ] 8.6 Merge, build e prova nos dois consoles.
+- [ ] 8.7 Só os builds do Lume na lista de cores de arcade: tirar da imagem o `mame2003_plus` e o `fbneo` sem patches, **se o usuário quiser** (a pergunta é da coordenadora, sem pressa). Hoje a imagem leva os dois builds de cada um, e o save state do `mame2003_plus` sem patches continua podendo derrubar o emulador. Para o jogador não perder nada na troca:
+  - **Escolha gravada:** o launcher não a leva para o build do Lume; ela cai no padrão do catálogo (`fbalpha2012_lume` no arcade). Falta uma regra de core renomeado, por console e por jogo.
+  - **States:** o launcher só oferece os do core em uso. Falta pôr os dois pares em `RENAMED` (`lume-core/src/states.rs`). No `mame2003_plus` o formato é o mesmo nos dois sentidos (armv7 na QEMU, três jogos); no `fbneo` falta conferir.
+  - **CPS-3:** o `fbneo` sem patches é o padrão do sistema; o padrão passa a ser o `fbneo_pgo_lume`, com a velocidade medida antes.
+  - Verificação: teste de que escolha e states antigos abrem no build do Lume, e a prova nos dois consoles.
 
 ## 9. SNES: o jogo da DSP-4 e a hora da interrupção (pedido do usuário, 2026-12-29)
 
