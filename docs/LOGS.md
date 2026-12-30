@@ -519,7 +519,7 @@ maior ritmo dos últimos 30 s, queda = abaixo de 90% dele). Regras: recurso acim
 um degrau; queda de quadros em duas janelas seguidas sem recurso saturado sobe o mais ocupado se ele passa de 50%
 (`pacing`), senão é `sync` (vsync, áudio, painel: não sobe nada); recurso abaixo de 50% por 3 s,
 sem queda por clock e sem subida nos últimos 5 s, desce um; nunca acima do teto térmico.
-Falha de som (`sound`, 2026-12-30): com o RetroArch aberto, uma pergunta `GET_STATUS` por janela lê o contador
+Falha de som (`sound`, 2026-12-30; hoje só no GA36, porque o R36S não usa o controlador): com o RetroArch aberto, uma pergunta `GET_STATUS` por janela lê o contador
 `audio_short` (patch 0017). Se ele sobe, a CPU sobe dois degraus na hora e o degrau que falhou fica abaixo de um piso
 por 2 minutos; uma falha até 1 minuto depois do fim do piso dobra o prazo seguinte, até 16 minutos. Não contam os
 5 s seguintes ao começo do jogo, a uma pausa, a um menu ou ao sono, o avanço rápido, e a janela com a CPU abaixo de
