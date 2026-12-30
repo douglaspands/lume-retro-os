@@ -9,5 +9,5 @@ command_args=watch
 
 depend() {
 	need localmount
-	after lume-persist networkmanager
+	after lume-persist
 }

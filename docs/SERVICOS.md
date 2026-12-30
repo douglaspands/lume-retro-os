@@ -330,6 +330,10 @@ servidor em shell: `svc.sh`. Variáveis: `NETD_DIR`, `NETD_WORK`. Os verbos, os 
 que o usuário vê são os de antes; só o meio mudou (a FIFO `cmd` e o `state`, no lugar de `req.<id>` e `reply.<id>`).
 O `ssh-wifi` é um serviço à parte (`ssh-wifi watch`) e também tem pasta de serviço.
 
+O `netd` também inicia o NetworkManager quando há um adaptador (`emulator-code-tuning` 7.14). A regra do udev
+acorda o serviço com a palavra `plugged` na FIFO `cmd` (`netd hotplug`): não é um pedido e não tem resposta. Sem
+adaptador, o `status` responde `device -` e `state unavailable`, com o rádio do cartão, e nenhum `nmcli` roda.
+
 **O pedido.** Uma linha, até 512 bytes: `<verbo> <chave>=<valor>... id=<n> by=<n>` (`id` e `by` como na seção 7).
 Verbos: `status`, `on`, `off`, `scan`, `connect`, `disconnect`, `forget`, `saved`, `import`, `wps`, `wps-status`,
 `wps-cancel`, `forget-all`. Campos: `ssid=<hex>` (`connect`, `forget`: de 1 a 32 bytes do SSID em hex minúsculo),

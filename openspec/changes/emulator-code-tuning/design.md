@@ -65,6 +65,12 @@ Ajustes já recusados, que não se repetem: opções do PPSSPP (sem buffer effec
 - *Prioridade:* o `nice` 19 e a classe ociosa são do filho da descarga periódica; o `lume-logd` fica como estava.
 - *O que continua como antes:* um `kill -9` no meio da descarga pode cortar ou perder linhas (o arquivo já saiu do buffer e o resto some com ele). O `logd snapshot` e o `logd kick` ainda são esperados: escrevem só na RAM e nos registradores, mas leem o `logs.conf` do cartão, quase sempre já em memória.
 
+**D13. Os serviços do adaptador USB sobem com o adaptador e não param mais** (coordenadora, 2026-12-30). NetworkManager, `bluetoothd` e `dbus` somam perto de 6 MiB no GA36 e só servem a quem tem o adaptador.
+- *Quem inicia:* o `lume-netd` e o `lume-btd`, que já guardam as redes e os pareamentos do cartão; assim a ordem é garantida por construção. O `dbus` sobe por dependência (`need` nos scripts do Alpine 3.25, conferido).
+- *Quando:* no início do serviço, no evento do udev, ou no primeiro pedido, para um adaptador que não deu evento.
+- *Rádio desligado:* escrito no arquivo de estado do NetworkManager antes de ele subir (conferido com o NetworkManager do Alpine 3.25 num container).
+- *Por que não parar ao tirar:* evita a corrida entre parar e iniciar num mau contato. Quem usou o adaptador recupera a memória no próximo boot.
+
 ## Risks / Trade-offs
 
 - [O perfil não aponta nada barato de mudar] → a trilha termina com o relatório, sem patch.

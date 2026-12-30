@@ -40,6 +40,7 @@
 | 7.11 | — | CPU, R36S, GA36 | PR (sessão N64) | — | 6 |
 | 7.12 | — | CPU, R36S, GA36 | PR (sessão N64) | — | 6 |
 | 7.13 | — | CPU, R36S, GA36 | PR (sessão N64) | — | 6 |
+| 7.14 | — | CPU, R36S, GA36, USUARIO | PR (sessão N64) | — | 6 |
 | 8.1 | — | GA36, R36S | PR (sessão FBNeo) | — | 7 |
 | 8.2 | 8.1 | CPU, ARCH, R36S | PR (sessão FBNeo) | — | 7 |
 | 8.3 | 8.1 | CPU, GA36, R36S | PR (sessão FBNeo) | — | 7 |
@@ -151,6 +152,7 @@ As do driver e do sistema (P-89, P-93, P-147 pelo caminho (b), P-159 e a parte d
 - [ ] 7.11 A prioridade do jogo num processo só: `lume-powerctl priority` no lugar de um `renice` e um `ionice` por thread, cerca de 100 processos nos primeiros 4 s de cada jogo. Mesmos valores (`nice` -5, disco 2). Thread que termina no meio não é erro; o que falhar vira um evento por jogo. Verificação: nos dois consoles, as threads do jogo em -5 e disco 2, e os processos criados nos primeiros 6 s, antes e depois; se a disputa na abertura não diminuir, sai.
 - [ ] 7.12 A descarga dos logs não prende mais o `lume-logd` (D12): com o cartão travado, as amostras e o destravamento da tela paravam à espera dela. Verificação: no PC, uma descarga que nunca termina, com as amostras, a recuperação e o desligamento seguindo; no console, um dia de uso normal sem linha perdida nem repetida no `events.log` e nas métricas.
 - [ ] 7.13 O `lume-logd` lê o `/dev/dri` uma vez por amostra, e não uma vez por arquivo aberto do jogo. Verificação: `dri_fds` igual antes e depois no rastreio, e a CPU do `lume-logd` num jogo (GA36, 2026-12-30: 0,41% de um núcleo, mais 0,51% nos filhos).
+- [ ] 7.14 Wi-Fi e Bluetooth só com o adaptador (D13): o NetworkManager, o `bluetoothd` e o `dbus` saem do início e sobem quando um adaptador aparece. Verificação com o usuário, nos dois consoles, com os adaptadores dele: (1) ligar sem adaptador: Configurações sem as duas linhas, os três serviços parados; (2) pôr com o menu aberto: conecta na rede salva, no fone ou no controle pareado, anotar os segundos; (3) tirar e pôr de novo; (4) ligar com ele já posto: conecta sozinho, tempo até o menu igual; (5) pôr no meio de um jogo: medir os quadros lentos e o som; (6) Wi-Fi desligado na tela continua desligado depois de reiniciar. Medir a memória antes e depois.
 
 ## 8. Arcade no FBNeo (pedido do usuário, 2026-12-29)
 

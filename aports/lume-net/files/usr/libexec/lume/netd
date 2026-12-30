@@ -14,6 +14,12 @@
 #                                  then the requests of cmd, one at a time (blocked in read on
 #                                  the FIFO: no loop, no CPU while idle)
 #   netd restore                   only the restore of the card
+#   netd hotplug                   a Wi-Fi adapter appeared (udev): wakes the daemon
+#
+# NetworkManager (and dbus with it) starts here, when a Wi-Fi adapter is there, and stays up until
+# the power off (emulator-code-tuning 7.14): at the start of the daemon, by the word "plugged" that
+# hotplug writes into cmd, or by any request, for an adapter that gave no event. Always after the
+# networks of the card are in place, with the radio already off when the card says so.
 #
 # A request is one line of /run/lume/net/cmd (a FIFO, root:game 0620; the launcher only writes
 # it, never creates it), at most 512 bytes: "<verb> <key>=<value>... id=<n> by=<n>":
@@ -65,7 +71,8 @@
 # Events in the category "wifi" (docs/LOGS.md): never a password nor an SSID.
 #
 # Environment for the tests: NETD_LIBDIR, NMCLI, GDBUS, NETD_DIR, NETD_WORK, NETD_GROUP,
-# NM_CONN, NETD_CARD, NETD_UUID, NETD_WAIT, NETD_NM_TRIES, NETD_WPS_TIME, NETD_README;
+# RC_SERVICE, NET_SYS, NM_CONN, NM_STATE, NETD_CARD, NETD_UUID, NETD_WAIT, NETD_NM_TRIES,
+# NETD_WPS_TIME, NETD_README;
 # LUME_NETD_LIB=1 loads only the functions.
 NETD_LIBDIR=${NETD_LIBDIR:-/usr/libexec/lume}
 . "$NETD_LIBDIR/lib.sh"
@@ -73,6 +80,12 @@ NETD_LIBDIR=${NETD_LIBDIR:-/usr/libexec/lume}
 . "$NETD_LIBDIR/svc.sh"
 
 NMCLI=${NMCLI:-nmcli}
+RC_SERVICE=${RC_SERVICE:-rc-service}
+NET_SYS=${NET_SYS:-/sys/class/net}
+# what NetworkManager reads when it starts: the radio on or off
+NM_STATE=${NM_STATE:-/var/lib/NetworkManager/NetworkManager.state}
+# 1 once NetworkManager answered this daemon
+NM_UP=""
 NETD_DIR=${NETD_DIR:-$LUME_RUN/net}
 NETD_WORK=${NETD_WORK:-$LUME_RUN/net-work}
 NETD_GROUP=${NETD_GROUP:-game}
@@ -308,6 +321,15 @@ EOF
 
 verb_status() {
 	local radio line ip=""
+	if ! wifi_there; then
+		# without an adapter NetworkManager may not be running: the radio of the card
+		card_radio
+		put "radio $RADIO"
+		put "device -"
+		put "state unavailable"
+		status_publish
+		return 0
+	fi
 	radio=$("$NMCLI" radio wifi 2>/dev/null) || { REASON="networkmanager down"; return 1; }
 	case "$radio" in enabled) put "radio on" ;; *) put "radio off" ;; esac
 	if ! wifi_dev; then
@@ -894,7 +916,61 @@ req_serve() {
 
 # ---- restore -------------------------------------------------------------------------------
 
-# nm_ready: NetworkManager answers (it starts after the frontend, as this does)
+# wifi_there: a Wi-Fi adapter is in the system (the launcher looks at the same files)
+wifi_there() {
+	local d
+	for d in "$NET_SYS"/*; do
+		[ -e "$d/wireless" ] || [ -e "$d/phy80211" ] && return 0
+	done
+	return 1
+}
+
+# card_radio: the radio state saved on the card in RADIO (on without one)
+card_radio() {
+	RADIO=""
+	[ -r "$NETD_CARD/radio" ] && read -r RADIO < "$NETD_CARD/radio"
+	[ "$RADIO" = off ] || RADIO=on
+}
+
+# nm_start: NetworkManager up and answering. It connects by itself as soon as it starts, so the
+# radio of the card is written first. One already running (this daemon was restarted) stays.
+nm_start() {
+	[ "$NM_UP" = 1 ] && return 0
+	card_radio
+	if [ "$RADIO" = off ] && mkdir -p "${NM_STATE%/*}"; then
+		printf '[main]\nWirelessEnabled=false\n' > "$NM_STATE"
+	fi
+	"$RC_SERVICE" networkmanager start >/dev/null 2>&1
+	nm_ready || return 1
+	NM_UP=1
+}
+
+# nm_follow: before each request, and when an adapter is plugged: NetworkManager for an adapter
+# that was not there when the daemon started
+nm_follow() {
+	[ "$NM_UP" = 1 ] && return 0
+	wifi_there || return 0
+	if ! nm_start; then
+		event wifi FAIL "adapter: networkmanager does not answer"
+		return 1
+	fi
+	event wifi OK "adapter plugged: networkmanager started"
+	# the first status with the adapter, for the state
+	DATA="" REASON=""
+	verb_status
+	DATA=""
+	return 0
+}
+
+# hotplug: udev waits for this program, so it only wakes the daemon (the read-write open never
+# blocks). Before the daemon runs nothing is done: its start looks at the adapter.
+hotplug() {
+	[ -p "$NETD_DIR/cmd" ] || return 0
+	{ echo plugged >&4; } 4<>"$NETD_DIR/cmd" 2>/dev/null
+	return 0
+}
+
+# nm_ready: NetworkManager answers
 nm_ready() {
 	local i=0
 	while [ "$i" -lt "$NETD_NM_TRIES" ]; do
@@ -905,9 +981,10 @@ nm_ready() {
 	return 1
 }
 
-# restore: every checked network of the card becomes a profile again; the radio state
+# restore: every checked network of the card becomes a profile again; then, with an adapter,
+# NetworkManager and the radio state
 restore() {
-	local f hex n=0 bad=0 state=""
+	local f hex n=0 bad=0
 	mkdir -p "$NM_CONN"
 	for f in "$NETD_CARD"/*.wifi; do
 		[ -e "$f" ] || continue
@@ -924,14 +1001,19 @@ restore() {
 	done
 	F_PSK=""
 	[ "$bad" -gt 0 ] && event wifi FAIL "restore: $bad saved network(s) refused"
-	if ! nm_ready; then
+	if ! wifi_there; then
+		card_radio
+		event wifi OK "restored networks=$n radio=$RADIO, no adapter"
+		return 0
+	fi
+	if ! nm_start; then
 		event wifi FAIL "restore: networkmanager does not answer"
 		return 1
 	fi
 	[ "$n" -gt 0 ] && "$NMCLI" connection reload >/dev/null 2>&1
-	[ -r "$NETD_CARD/radio" ] && read -r state < "$NETD_CARD/radio"
-	[ "$state" = off ] && "$NMCLI" radio wifi off >/dev/null 2>&1
-	event wifi OK "restored networks=$n radio=${state:-on}"
+	card_radio
+	[ "$RADIO" = off ] && "$NMCLI" radio wifi off >/dev/null 2>&1
+	event wifi OK "restored networks=$n radio=$RADIO"
 	return 0
 }
 
@@ -955,14 +1037,15 @@ req_run() {
 		exit 1
 	}
 	readme_install
-	restore
+	restore 3<&-
 	# the first status of the radio and the device, for the state
 	DATA="" REASON=""
 	verb_status
 	DATA=""
 	while :; do
 		if read -r line <&3; then
-			req_serve "$line" 3<&-
+			nm_follow 3<&-
+			[ "$line" = plugged ] || req_serve "$line" 3<&-
 			line=""
 		else
 			sleep 1
@@ -975,6 +1058,7 @@ req_run() {
 case "${1:-}" in
 run) req_run ;;
 restore) restore ;;
-*) echo "usage: netd run|restore" >&2; exit 2 ;;
+hotplug) hotplug ;;
+*) echo "usage: netd run|restore|hotplug" >&2; exit 2 ;;
 esac
 exit 0
