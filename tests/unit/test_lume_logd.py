@@ -470,6 +470,25 @@ def test_no_answer_hang_snapshot_and_recovery(exe, world):
                         rf"gpu_mhz= vblank=2849 pcm=- tasks= {ra.pid}:[A-Z]:\S*", t[0]), t[0]
 
 
+def test_the_open_devices_of_the_gpu_are_counted(exe, world):
+    # links to character devices of this machine stand for the nodes of /dev/dri
+    (world.dri / "card0").symlink_to("/dev/zero")
+    (world.dri / "renderD128").symlink_to("/dev/full")
+    (world.dri / "by-path").mkdir()
+    (world.dri / "notes").write_text("not a device\n")
+    b = world.tmp / "bin/retroarch"
+    b.parent.mkdir(exist_ok=True)
+    shutil.copy(SLEEP, b)
+    with open("/dev/zero") as one, open("/dev/zero") as two, open("/dev/full") as three, open(world.dri / "notes") as four:
+        p = subprocess.Popen([str(b), "1000"], pass_fds=[x.fileno() for x in (one, two, three, four)],
+                             stdin=subprocess.DEVNULL)
+    world.procs.append(p)
+    (world.scan / str(p.pid)).symlink_to(f"/proc/{p.pid}")
+    world.fake_ra([("GET_STATUS PLAYING core,game,crc32=0,frames=10", None)])
+    world.run(exe, 1)
+    assert any(" dri_fds=3 " in x for x in world.trace()), world.trace()
+
+
 def test_the_newest_retroarch_is_watched_not_its_wrapper(exe, world):
     """the frontend script and the emulator both have the name retroarch: the emulator is
     the newer process (busybox pidof lists it first, as the shell logd used it)"""

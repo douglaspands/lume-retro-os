@@ -1388,41 +1388,47 @@ static void snapshot(pid_t pid)
 	shell("snapshot", a, fe_state);
 }
 
+/* how many files of the process are devices of /dev/dri: that folder is read once, not once per
+ * open file of the game (emulator-code-tuning 7.13) */
 static int dri_fds(pid_t pid)
 {
-	char p[64], q[600];
-	DIR *d, *dd;
-	struct dirent *e, *de;
-	int n = 0;
+	struct { dev_t dev; ino_t ino; } node[16];
+	char p[600];
+	DIR *d;
+	struct dirent *e;
+	int nodes = 0, n = 0, i;
 
-	path(p, sizeof(p), "/proc/%d/fd", (int)pid);
-	if (!(d = opendir(p)))
+	if (!(d = opendir(dri_dir)))
 		return 0;
-	while ((e = readdir(d))) {
-		struct stat fs;
+	while (nodes < 16 && (e = readdir(d))) {
+		struct stat s;
 
 		if (e->d_name[0] == '.')
 			continue;
-		path(q, sizeof(q), "%s/%s", p, e->d_name);
-		if (stat(q, &fs))
+		path(p, sizeof(p), "%s/%s", dri_dir, e->d_name);
+		if (stat(p, &s) || !S_ISCHR(s.st_mode))
 			continue;
-		if (!(dd = opendir(dri_dir)))
-			break;
-		while ((de = readdir(dd))) {
-			char r[600];
-			struct stat ds;
+		node[nodes].dev = s.st_dev;
+		node[nodes++].ino = s.st_ino;
+	}
+	closedir(d);
+	path(p, sizeof(p), "/proc/%d/fd", (int)pid);
+	if (!nodes || !(d = opendir(p)))
+		return 0;
+	while ((e = readdir(d))) {
+		struct stat s;
 
-			if (de->d_name[0] == '.')
-				continue;
-			path(r, sizeof(r), "%s/%s", dri_dir, de->d_name);
-			if (stat(r, &ds) || !S_ISCHR(ds.st_mode))
-				continue;
-			if (ds.st_dev == fs.st_dev && ds.st_ino == fs.st_ino) {
+		if (e->d_name[0] == '.')
+			continue;
+		path(p, sizeof(p), "/proc/%d/fd/%s", (int)pid, e->d_name);
+		if (stat(p, &s))
+			continue;
+		for (i = 0; i < nodes; i++) {
+			if (node[i].dev == s.st_dev && node[i].ino == s.st_ino) {
 				n++;
 				break;
 			}
 		}
-		closedir(dd);
 	}
 	closedir(d);
 	return n;
