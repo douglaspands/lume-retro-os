@@ -170,7 +170,8 @@ O jogo que usa a DSP-4 abria com a imagem quebrada. O maior motivo não era o ch
 - [x] 9.2 Patch 0014: a DSP-4 do Snes9x atual, com o crédito dos autores. Verificação: a corrida de demonstração igual à do Snes9x atual no PC, e states que abrem.
   - Pista, cores, carros e números certos. State antigo do jogo abre, e o chip recomeça do reset: dentro de uma corrida a imagem fica parada até a próxima.
   - **Limite conhecido:** uma faixa de 4 linhas pisca durante a animação da porta do menu de opções. No core de hoje ela já sai errada; no Snes9x atual, não.
-- [ ] 9.3 Binários da receita nos dois consoles. Verificação: imagem e state iguais entre armv7 e aarch64; o jogo da DSP-4 e os dois jogos pesados em A,B,B,A, nenhum pior que o core da imagem; states antigos abrem.
+- [x] 9.3 Binários da receita nos dois consoles. Verificação: imagem e state iguais entre armv7 e aarch64; o jogo da DSP-4 e os dois jogos pesados em A,B,B,A, nenhum pior que o core da imagem; states antigos abrem.
   - armv7 e aarch64 (2026-12-29): mesma imagem e mesmo state em 11 jogos. O roteiro deles parava no menu do jogo da DSP-4; refeito dentro da corrida, 20 de 20 pontos iguais, em tela cheia e em quatro telas.
-  - R36S, feito: nenhum dos dois pesados piorou, e o jogo da DSP-4 corre em velocidade cheia, sem falha de som (`docs/tuning/r36s.md`). Falta o GA36.
+  - R36S, feito: nenhum dos dois pesados piorou, e o jogo da DSP-4 corre em velocidade cheia, sem falha de som (`docs/tuning/r36s.md`).
+  - GA36, feito (2026-12-30): o mesmo resultado (`docs/tuning/ga36.md`). Os states antigos foram abertos só no PC, com os binários dos dois consoles.
 - [ ] 9.4 Merge, build e prova nos dois consoles, com o usuário jogando.
