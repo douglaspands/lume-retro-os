@@ -52,10 +52,25 @@ device_services() {  # board
 	local s
 	for s in lume-zram seatd alsa lume-mixer lume-persist lume-logd lume-usb \
 		lume-savesync lume-input lume-hwsummary frontend lume-playlists \
-		dbus networkmanager lume-ssh-wifi bluetooth; do
+		lume-ssh-wifi lume-netd lume-btd; do
 		echo "$s"
 	done
 	[ "$1" = r36s ] && echo lume-jack
+	adapter_services
+	return 0
+}
+
+# The services of a USB dongle, started by lume-netd and lume-btd only when one is there
+# (emulator-code-tuning 7.14)
+adapter_services() {
+	local d wifi="" bt="" sys="${SYS_CLASS:-/sys/class}"
+	for d in "$sys"/net/*; do
+		[ -e "$d/wireless" ] || [ -e "$d/phy80211" ] && wifi=1
+	done
+	for d in "$sys"/bluetooth/hci*; do [ -e "$d" ] && bt=1; done
+	[ -n "$wifi$bt" ] && echo dbus
+	[ -n "$wifi" ] && echo networkmanager
+	[ -n "$bt" ] && echo bluetooth
 	return 0
 }
 

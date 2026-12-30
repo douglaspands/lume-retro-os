@@ -1,0 +1,4 @@
+# A Wi-Fi adapter appeared, with the console on or at the late coldplug of the boot
+# (emulator-code-tuning 7.14): lume-netd starts NetworkManager. The helper only wakes the daemon.
+# Nothing on remove: NetworkManager follows the adapter by itself.
+ACTION=="add", SUBSYSTEM=="net", ENV{DEVTYPE}=="wlan", RUN+="/usr/libexec/lume/netd hotplug"

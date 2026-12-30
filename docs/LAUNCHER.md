@@ -1718,9 +1718,12 @@ implementa o trait `Wifi`, espelho do `Lume.system.wifi` do protótipo: `status`
 `saved`, `scan`, `connect`, `disconnect`, `forget`; e `Fake`, o backend simulado para os testes
 de tela); nenhum outro programa deve montar esses arquivos à mão.
 
-- **Serviço:** `lume-netd` (`/usr/libexec/lume/netd`), depois do `frontend` e do
-  `networkmanager`, nada no caminho do boot. Ao subir, recria os perfis a partir do cartão e
-  repõe o rádio desligado, se for o caso; depois espera em `read` na FIFO `cmd` (sem laço, sem CPU
+- **Serviço:** `lume-netd` (`/usr/libexec/lume/netd`), depois do `frontend`,
+  nada no caminho do boot. Ao subir, recria os perfis a partir do cartão. O NetworkManager não está
+  em nenhum runlevel (`emulator-code-tuning` 7.14): o `lume-netd` o inicia, com o `dbus`, quando há um
+  adaptador (já posto ao ligar; plugado depois, pelo udev, `93-lume-wifi.rules`; ou visto por um
+  pedido), sempre com os perfis e o rádio desligado já no lugar. Depois disso ele fica até desligar,
+  mesmo sem o adaptador. O serviço então espera em `read` na FIFO `cmd` (sem laço, sem CPU
   parado). A autoconexão é a do próprio NetworkManager: com os perfis carregados, ele conecta
   sozinho quando o dongle aparece (perfis com `autoconnect=true`).
 - **Pasta:** `/run/lume/net/` (a pasta de serviço do contrato, `docs/SERVICOS.md` seções 8 e 19, desde a
@@ -1830,9 +1833,10 @@ tela da 7.3); nenhum outro programa deve montar esses arquivos à mão.
 - **Serviço:** `lume-btd` (`/usr/libexec/lume/btd`), só nos consoles, depois do `frontend` e
   **antes do `bluetooth`**: o `start_pre` repõe os pareamentos do cartão em
   `/var/lib/bluetooth` (cópia de arquivos, sem esperar nada), e o `bluetoothd` sobe depois e os
-  lê. Nada no caminho do boot (o `bluetooth` já era "depois do frontend", P-58). Em seguida o
-  serviço espera o `bluetoothd` responder (só se houver adaptador em
-  `/sys/class/bluetooth`; sem dongle não espera nada), aplica a energia guardada no cartão
+  lê. Nada no caminho do boot. O `bluetooth` não está em nenhum runlevel (`emulator-code-tuning`
+  7.14): havendo adaptador em `/sys/class/bluetooth`, o serviço o inicia, com o `dbus`, e espera
+  que responda (sem dongle não inicia nem espera nada; um que não deu evento sobe no primeiro
+  pedido). Depois disso ele fica até desligar. Em seguida o serviço aplica a energia guardada no cartão
   (desligado continua desligado) e, ligado, começa a reconexão. Um dongle plugado ou tirado com o
   console ligado chega pelo udev (`92-lume-bluetooth.rules`, `btd hotplug add|remove`, 7.5):
   plugado, faz o mesmo do início; tirado, para a busca, a reconexão e a saída do fone. O

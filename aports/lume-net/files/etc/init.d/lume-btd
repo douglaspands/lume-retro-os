@@ -4,8 +4,9 @@
 # starts (start_pre), then applies the power state of the card, reconnects the last headset
 # and the paired controllers, and serves the requests of lume-ui in /run/lume/bt/cmd, waiting
 # in a read on the FIFO (no loop, no CPU while idle); the answers are in /run/lume/bt/state
-# (docs/SERVICOS.md). After the frontend, as bluetooth itself: nothing on
-# the boot path. Enabled on the consoles only (rootfs/configure.sh). See /usr/libexec/lume/btd.
+# (docs/SERVICOS.md). It starts bluetooth, in no runlevel, when a dongle is there. After the
+# frontend: nothing on the boot path. Enabled on the consoles only (rootfs/configure.sh). See
+# /usr/libexec/lume/btd.
 
 description="Bluetooth pairings on the card and the launcher's Bluetooth requests"
 command=/usr/libexec/lume/btd
