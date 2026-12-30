@@ -158,6 +158,12 @@ PGO_IN_LUME: dict[str, tuple[str, ...]] = {
     # (7.21 -> 6.84 ms) (emulator-code-tuning 2.2). Trained again the same way with patches 0009 to
     # 0011, which change the interpreter of the chip (6.4)
     "libretro-snes9x2005-plus": ("armv7", "aarch64"),
+    # R36S, 2026-12-30, trained on the PC under QEMU: random buttons in four Mega Drive, two Game
+    # Gear, one Master System and one Sega CD game, 2400 frames each, and one Mega Drive game with
+    # a chip in the cartridge, 3000. A/B/B/A on the console in seven games, six of them not in the
+    # training: the frame 5.4 to 9.6% faster, 6.4% in the middle, picture and sound the same. The
+    # GA36 waits for its own profile and measure (emulator-code-tuning 7.7)
+    "libretro-genesis-plus-gx": ("aarch64",),
     # both consoles, 2026-12-23, each with its own profile: libretro-picodrive-pgogen-lume in two
     # 3-minute 32X matches (two games; the game of the link suite out of the training). A/B on a
     # third game (staterun bench, 1200 frames, twice each): the frame 3.8% faster on the R36S
@@ -184,6 +190,8 @@ PGO_TRAIN = {
     "libretro-snes9x2005-plus": ("armv7", "aarch64"),
     "libretro-fbneo": ("armv7",),
     "libretro-mame2003-plus": ("armv7",),
+    # Mega Drive, Master System, Game Gear and Sega CD: one core for four systems (2026-12-30)
+    "libretro-genesis-plus-gx": ("armv7", "aarch64"),
     # N64, limited by the CPU on both consoles: each one trains its own profile (2026-12-18)
     "libretro-parallel-n64": ("armv7", "aarch64"),
     # 32X: picodrive alone uses the whole frame on both consoles, so a match cannot keep 50 fps
