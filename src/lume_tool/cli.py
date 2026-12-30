@@ -102,6 +102,9 @@ def _parser() -> argparse.ArgumentParser:
     u.add_argument("--console", choices=("ga36", "r36s"),
                    help="refuse, before sending anything, when the console on the cable is "
                         "the other one")
+    u.add_argument("--ga36-boot", action="store_true",
+                   help="on the R36S: also write the GA36 boot image of this build (sector "
+                        "172032), so that the card starts the GA36 too")
     u.add_argument("--own-only", action="store_true",
                    help="send only the files of the console on the cable: the other console's "
                         "set on its card is left as it is (for a BOOT without room for both)")
@@ -439,7 +442,8 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool.push import main_push
 
             return main_push(args.build, args.yes, wait=not args.no_wait, console=args.console,
-                             dry_run=args.dry_run, host=args.host, own_only=args.own_only)
+                             dry_run=args.dry_run, host=args.host, own_only=args.own_only,
+                             ga36_boot=args.ga36_boot)
         if args.command == "dev":
             from lume_tool.dev import main_dev
 
