@@ -1,0 +1,98 @@
+From: Lume Retro OS
+Subject: [PATCH] gfx: a picture dropped by the video thread is shown later
+
+A new picture that finds the video thread busy is dropped. When the core then
+sends none, the picture before it was shown again, and the player never saw the
+last one until the next change. It is now kept and shown in the place of the
+first repeat. A newer picture takes its place, so nothing goes back in time.
+
+Generated-by: LLM
+
+--- a/gfx/video_thread_wrapper.c
++++ b/gfx/video_thread_wrapper.c
+@@ -653,7 +653,22 @@
+          int i; /* TODO/FIXME - increment counter never meaningfully used */
+          for (i = 0; i < (int)height; i++, src += pitch, dst += copy_stride)
+             memcpy(dst, src, copy_stride);
+-         thr->frame.fresh = true; /* Lume */
++         thr->frame.fresh      = true; /* Lume */
++         thr->frame.late_valid = false;
++      }
++      else if (thr->frame.late_valid)
++      {
++         /* Lume: the core has nothing newer, and its last picture was dropped: the thread was
++          * busy. It is shown now, instead of the one before it. */
++         uint8_t *shown        = thr->frame.buffer;
++         thr->frame.buffer     = thr->frame.late;
++         thr->frame.late       = shown;
++         thr->frame.late_valid = false;
++         thr->frame.fresh      = true;
++         width                 = thr->frame.late_width;
++         height                = thr->frame.late_height;
++         copy_stride           = width *
++            (thr->info.rgb32 ? sizeof(uint32_t) : sizeof(uint16_t));
+       }
+ 
+       thr->frame.updated = true;
+@@ -681,7 +696,28 @@
+       thr->hit_count++;
+    }
+    else
++   {
+       thr->miss_count++;
++
++      /* Lume: keep the dropped picture. Only this function touches the copy. */
++      if (frame_ && thr->frame.late)
++      {
++         unsigned i;
++         size_t stride      = width *
++            (thr->info.rgb32 ? sizeof(uint32_t) : sizeof(uint16_t));
++         const uint8_t *src = (const uint8_t*)frame_;
++         uint8_t       *dst = thr->frame.late;
++
++         slock_unlock(thr->lock);
++         for (i = 0; i < height; i++, src += pitch, dst += stride)
++            memcpy(dst, src, stride);
++         slock_lock(thr->lock);
++
++         thr->frame.late_width  = width;
++         thr->frame.late_height = height;
++         thr->frame.late_valid  = true;
++      }
++   }
+ 
+    slock_unlock(thr->lock);
+ 
+@@ -730,6 +766,10 @@
+ #endif
+       if (!thr->frame.buffer)
+          return false;
++#ifndef _3DS
++      /* Lume: no memory for it is no error, the dropped pictures are just lost, as before */
++      thr->frame.late        = (uint8_t*)malloc(max_size);
++#endif
+ 
+       memset(thr->frame.buffer, 0x80, max_size);
+    }
+@@ -867,6 +907,7 @@
+       linearFree(thr->frame.buffer);
+ #else
+       free(thr->frame.buffer);
++      free(thr->frame.late);
+ #endif
+       free(thr->alpha_mod);
+ 
+--- a/gfx/video_thread_wrapper.h
++++ b/gfx/video_thread_wrapper.h
+@@ -234,6 +234,11 @@
+       bool resend;             /* a command may have changed the textures */
+       unsigned sent_width;
+       unsigned sent_height;
++      /* Lume: the last picture that found the thread busy (see video_thread_frame) */
++      uint8_t *late;
++      unsigned late_width;
++      unsigned late_height;
++      bool late_valid;
+    } frame;
+ 
+    bool apply_state_changes;

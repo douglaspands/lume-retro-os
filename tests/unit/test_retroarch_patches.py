@@ -44,7 +44,9 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0034-lume-border-on-the-black-bars.patch",
            "0035-lume-fps-counts-new-pictures.patch",
            "0036-lume-a-late-game-does-not-wait-for-the-screen.patch",
-           "0037-lume-rgui-title-as-written.patch"]
+           "0037-lume-rgui-title-as-written.patch",
+           "0038-lume-a-repeated-picture-is-not-sent-again.patch",
+           "0039-lume-a-dropped-picture-is-shown-later.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
@@ -141,7 +143,7 @@ TOUCHED = ["menu/cbs/menu_cbs_ok.c", "intl/msg_hash_us.h", "intl/msg_hash_pt_br.
            "gfx/drivers/gl2.c", "gfx/drivers_context/drm_ctx.c",
            "network/netplay/netplay_frontend.c", "network/netplay/netplay_private.h",
            "save.c", "input/input_driver.c", "gfx/video_driver.c",
-           "menu/drivers/rgui.c"]
+           "menu/drivers/rgui.c", "gfx/video_thread_wrapper.c", "gfx/video_thread_wrapper.h"]
 
 
 def test_frame_dmabuf_patch_is_off_unless_asked_and_touches_only_the_frame_path():
