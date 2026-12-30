@@ -29,6 +29,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/mame2003-plus-libr
 	libretro-mame2003-plus-armv7.tar.xz
 	0001-draw-tiles-by-row.patch
 	0002-keep-the-equal-tiles-of-rom.patch
+	0003-ga20-pointers-of-the-session-after-a-load.patch
 	"
 builddir="$srcdir/mame2003-plus-libretro-$_commit"
 options="!check" # No tests
@@ -139,4 +140,5 @@ sha512sums="
 ae4058c63617731307333d9857d65ecdeda1831a4b996862ef18292284a2cc7a33dc541d94eb45a742e72d35519e898d100e21b0aadfeb67b3f345f7f8b31f8a  libretro-mame2003-plus-armv7.tar.xz
 1f385dbe1f90c2eb03b6661127920c7b3e042d4df6c7c0bc1f3d0caffc5882e654c844505821876f0562a56553edcc2e34187c79534ac8ad1812e4c8568c8c28  0001-draw-tiles-by-row.patch
 16f1e60b0d17f740a205205615be9828520ec20dbea198486f3f96c8f4eba674c2db58ef4ba712d0fb5358092fb3e13a62a2c7734bf020cebc4692a085b6cedd  0002-keep-the-equal-tiles-of-rom.patch
+963fa9076d59b6db321ae23d5c8b24463814fbe3f21bd4bc193e313e5345ce1fe22cb23f978dd3f09107be77cccb31087a4d2e4a039e27ffb0baf82fc32aa8b8  0003-ga20-pointers-of-the-session-after-a-load.patch
 "
