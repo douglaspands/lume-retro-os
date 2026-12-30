@@ -49,8 +49,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -297,7 +299,7 @@ static void trace(const char *fmt, ...)
 }
 
 /* the shell logd for the rare work: flush, snapshot, kick. Returns the exit code. */
-static int shell(const char *a1, const char *a2, const char *a3)
+static int shell_at(int behind, const char *a1, const char *a2, const char *a3)
 {
 	pid_t pid = fork();
 	int st;
@@ -305,6 +307,11 @@ static int shell(const char *a1, const char *a2, const char *a3)
 	if (pid < 0)
 		return -1;
 	if (pid == 0) {
+		if (behind) {
+			/* the last of the processor and of the card: IOPRIO_WHO_PROCESS, class idle */
+			setpriority(PRIO_PROCESS, 0, 19);
+			syscall(SYS_ioprio_set, 1, 0, 3 << 13);
+		}
 		execl("/bin/sh", "sh", logd_cmd, a1, a2, a3, (char *)NULL);
 		_exit(127);
 	}
@@ -314,7 +321,12 @@ static int shell(const char *a1, const char *a2, const char *a3)
 	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
+static int shell(const char *a1, const char *a2, const char *a3) { return shell_at(0, a1, a2, a3); }
+
 static void logs_flush(void) { shell("flush", NULL, NULL); }
+/* the batch of every `flush` s, which may come in the middle of a game (emulator-code-tuning
+ * 7.10): behind it. The flush of a failure and the last one before the power off do not wait. */
+static void logs_flush_behind(void) { shell_at(1, "flush", NULL, NULL); }
 
 /* ---------------------------------------------------------------- discover (header) */
 
@@ -1827,7 +1839,7 @@ static int cmd_run(void)
 		}
 		read_uptime();
 		if (up_cs / 100 >= flush_at) {
-			logs_flush();
+			logs_flush_behind();
 			flush_at = up_cs / 100 + log_flush;
 		}
 		if (samples_max >= 0 && ++n >= samples_max)

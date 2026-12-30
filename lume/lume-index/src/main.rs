@@ -1,7 +1,7 @@
 //! lume-index command line (lume-launcher D4; the cards, second-card 2.3):
 //!
 //! ```text
-//! lume-index [--card 1|2|all] [--tile WxH] [--force] [--progress] [SYSTEM...]
+//! lume-index [--card 1|2|all] [--tile WxH] [--force] [--progress] [--wait-game LOCK] [SYSTEM...]
 //!                                                  scan (all systems by default)
 //! lume-index --touch SYSTEM PATH [--card 1|2] [--core CORE --slots 1,auto]  after a game
 //! lume-index --favorite SYSTEM PATH [--card 1|2] on|off
@@ -11,21 +11,25 @@
 //! on another state is an error and nothing is written; `--card all` is card 1, then card 2 when it
 //! is ready.
 //!
+//! `--wait-game LOCK` is the scan of the background (the services, the launcher): it sleeps while a
+//! game is open, by lume-run's lock (lume_core::gamelock), and goes on in the launcher (turn.rs).
+//!
 //! Paths come from LUME_STORAGE, LUME_STORAGE2, LUME_CATALOG, LUME_SHARE and LUME_RUN
 //! (lume_core::paths). The scan ends with one line on stderr and in events.log (category `index`)
 //! with the number of games per system, never a game name (card 2's starts with `card2`):
 //! `index OK scan systems=16 games=52 added=2 failed=0 ms=410 nes=40 snes=12`.
 
+use std::io::Write;
 use std::process::ExitCode;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lume_core::gameid::Card;
 use lume_core::log;
 use lume_index::card2::Card2;
-use lume_index::{thumbs::Tile, Ctx, SystemResult, DEFAULT_TILE, PROG};
+use lume_index::{thumbs::Tile, turn::Turn, Ctx, SystemResult, DEFAULT_TILE, PROG};
 
 fn usage() -> ExitCode {
-    eprintln!("usage: lume-index [--card 1|2|all] [--tile WxH] [--force] [--progress] [SYSTEM...]");
+    eprintln!("usage: lume-index [--card 1|2|all] [--tile WxH] [--force] [--progress] [--wait-game LOCK] [SYSTEM...]");
     eprintln!("       lume-index --touch SYSTEM PATH [--card 1|2] [--core CORE --slots SLOT,...]");
     eprintln!("       lume-index --favorite SYSTEM PATH [--card 1|2] on|off");
     ExitCode::from(2)
@@ -47,11 +51,16 @@ fn main() -> ExitCode {
 
     let (mut one, mut two, mut all) = (true, false, false);
     let (mut tile, mut force, mut progress, mut ids) = (DEFAULT_TILE, false, false, Vec::new());
+    let mut turn = Turn::now();
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--force" => force = true,
             "--progress" => progress = true,
+            "--wait-game" => match it.next() {
+                Some(f) => turn = Turn::behind(f),
+                None => return usage(),
+            },
             "--card" => {
                 (one, two, all) = match it.next().as_deref() {
                     Some("1") => (true, false, false),
@@ -82,19 +91,20 @@ fn main() -> ExitCode {
     let show = |before: usize| {
         move |i: usize, n: usize, id: &str| {
             if progress {
-                println!("progress {} {} {id}", before * n + i, cards * n);
+                // the launcher that reads it may be gone (a game opened): the scan goes on
+                let _ = writeln!(std::io::stdout(), "progress {} {} {id}", before * n + i, cards * n);
             }
         }
     };
     let mut ok = true;
     if one {
         let start = Instant::now();
-        ok &= summary("scan", &lume_index::update_all(&ctx, &ids, force, show(0)), start);
+        ok &= summary("scan", &lume_index::update_all_in_turn(&ctx, &ids, force, &turn, show(0)), start, turn.take_waited());
     }
     if let Some(c) = card2 {
         let start = Instant::now();
-        match c.update(&ids, force, show(cards - 1)) {
-            Ok(results) => ok &= summary("card2 scan", &results, start),
+        match c.update_in_turn(&ids, force, &turn, show(cards - 1)) {
+            Ok(results) => ok &= summary("card2 scan", &results, start, turn.take_waited()),
             Err(e) => {
                 let line = format!("card2 scan stopped: {e}");
                 log::line(PROG, &line);
@@ -161,7 +171,8 @@ fn edit(ctx: Ctx, args: &[String]) -> ExitCode {
 }
 
 /// The closing line of one card, in the log and in events.log; false with a system that failed.
-fn summary(what: &str, results: &[(String, Result<SystemResult, String>)], start: Instant) -> bool {
+/// `waited`: of the time since `start`, what went by with a game open.
+fn summary(what: &str, results: &[(String, Result<SystemResult, String>)], start: Instant, waited: Duration) -> bool {
     let mut counts = Vec::new();
     let (mut total, mut added, mut failed) = (0, 0, 0);
     for (id, r) in results {
@@ -182,7 +193,7 @@ fn summary(what: &str, results: &[(String, Result<SystemResult, String>)], start
     let summary = format!(
         "{what} systems={} games={total} added={added} failed={failed} ms={} {}",
         results.len(),
-        start.elapsed().as_millis(),
+        start.elapsed().saturating_sub(waited).as_millis(),
         counts.join(" ")
     );
     let summary = summary.trim_end();

@@ -9,6 +9,8 @@ from lume_tool.paths import REPO_ROOT
 
 INIT_PATH = REPO_ROOT / "aports/lume-games/files/etc/init.d/lume-index"
 INIT = INIT_PATH.read_text()
+# lume_core::paths::GAME_LOCK in the runtime folder of the session
+GAME_LOCK = "/run/user/1000/lume/game-lock"
 CONFIGURE = (REPO_ROOT / "rootfs/configure.sh").read_text()
 GADGET = (REPO_ROOT / "aports/lume-usb/files/usr/libexec/lume/usb-gadget").read_text()
 
@@ -22,7 +24,8 @@ def test_runs_in_the_background_as_the_game_user():
     start = _func("start")
     assert "start-stop-daemon --start --background" in start
     assert "--user game:game" in start
-    assert "--exec /usr/bin/lume-index" in start
+    assert f"--exec /usr/bin/lume-index -- --wait-game {GAME_LOCK}\n" in start
+    assert "--nicelevel 19 --ionice 3" in start
     assert '--stdout-logger "logger -t lume-index"' in start
     assert INIT_PATH.stat().st_mode & 0o111
 
@@ -90,7 +93,7 @@ def test_card2_scan_runs_behind_as_the_game_user(tmp_path):
     # not lume-card's daemon for OpenRC
     assert call.startswith("none --start --background")
     assert "--user game:game" in call and "--nicelevel 19 --ionice 3" in call
-    assert call.endswith("--exec /usr/bin/lume-index -- --card 2")
+    assert call.endswith(f"--exec /usr/bin/lume-index -- --card 2 --wait-game {GAME_LOCK}")
 
 
 def test_card2_stop_ends_a_scan_and_says_when_it_did_not(tmp_path):

@@ -136,6 +136,7 @@ class Service:
         self.mounts = tmp / "mounts"
         self.set_card_mode("rw")
         self.env = {
+            "PW_AUTOGROUP": str(tmp / "autogroup"),  # never the one of this PC
             **os.environ,
             "PP_SYS": str(self.sys),
             "PW_RUN": str(self.run),
@@ -1140,6 +1141,25 @@ def test_game_priority_reaches_every_pid_and_thread_twice_and_never_realtime(tmp
         assert lines.count(f"ionice -c 2 -n 2 -p {tid}") == 2
     assert not any(" -p 10" in line for line in lines)
     assert not any("-c 1" in line or "-c 3" in line for line in lines)
+
+
+def test_the_autogroup_goes_off_where_the_kernel_has_it(tmp_path, services):
+    # with it on, the nice of a game counts only inside the game's own session
+    s = services(tmp_path, conf=PROFILES)
+    switch = tmp_path / "switch"
+    switch.write_text("1\n")
+    s.env["PW_AUTOGROUP"] = str(switch)
+    s.start()
+    s.wait(lambda: switch.read_text() == "0\n", "the autogroup off")
+
+
+def test_a_kernel_without_autogroup_gets_no_file_and_no_failure(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES)
+    s.start()
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    assert not Path(s.env["PW_AUTOGROUP"]).exists()
+    assert not any("FAIL" in e for e in s.events())
 
 
 def test_game_priority_service_still_reads_messages_while_waiting(tmp_path, services):

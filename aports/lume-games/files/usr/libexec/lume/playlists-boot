@@ -5,6 +5,8 @@
 # WAIT seconds, when the launcher never draws) and runs at the lowest priority. With another
 # frontend, which may read the lists at once, it runs right away.
 #
+# While a game is open the lists wait, between one and the next (GAME_LOCK, lume-playlists).
+#
 # DONE appears when the lists are made. The variables only change for the tests.
 FRONTEND_CONF=${FRONTEND_CONF:-/etc/conf.d/frontend}
 FIRST_FRAME=${FIRST_FRAME:-/run/user/1000/lume/boot-first-frame}
@@ -12,6 +14,7 @@ PLAYLISTS=${PLAYLISTS:-/usr/bin/lume-playlists}
 LISTS_DIR=${LISTS_DIR:-/home/game/.config/retroarch/playlists}
 DONE=${DONE:-/run/lume/playlists.done}
 WAIT=${WAIT:-30}
+export GAME_LOCK="${GAME_LOCK:-/run/user/1000/lume/game-lock}"
 
 rm -f "$DONE"
 FRONTEND=lume

@@ -5,6 +5,8 @@
 # and reloads when this scan bumps cache/index/GEN. lume-index holds a flock on
 # cache/lock, so a restart (usb-gadget, when the PC lets go of the card) never runs two
 # scans at once. Its summary line (games per system, no names) goes to the syslog.
+# Behind everything else, and asleep while a game is open (--wait-game: the lock lume-run holds
+# for the time of a game): the lists go on in the launcher (emulator-code-tuning 7.10).
 # After the frontend (build-speed D20): the scan does not compete with the launcher start.
 #
 # The scan is a one-shot job, not a daemon: started through start-stop-daemon without
@@ -43,8 +45,9 @@ start() {
 	ebegin "Scanning the game lists in the background"
 	env -u RC_SVCNAME start-stop-daemon --start --background \
 		--make-pidfile --pidfile "$pidfile" --user game:game \
+		--nicelevel 19 --ionice 3 \
 		--stdout-logger "logger -t lume-index" --stderr-logger "logger -t lume-index" \
-		--exec /usr/bin/lume-index
+		--exec /usr/bin/lume-index -- --wait-game /run/user/1000/lume/game-lock
 	eend $?
 }
 

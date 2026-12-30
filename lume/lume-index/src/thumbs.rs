@@ -190,15 +190,19 @@ pub struct Built {
     /// Images decoded in this run (the others were copied from the old file)
     pub decoded: usize,
     pub changed: bool,
+    /// `stop` said so before the end: nothing was written
+    pub stopped: bool,
 }
 
 /// Builds the thumbnails of `images` (paths relative to `system_dir`, in game order) into
 /// `bin` and `keys`, reusing every slot whose key did not change.
 pub fn build(system_dir: &Path, images: &[String], tile: Tile, bin: &Path, keys: &Path) -> std::io::Result<Built> {
-    build_on(system_dir, images, tile, bin, keys, Medium::Card1, || Ok(()))
+    build_on(system_dir, images, tile, bin, keys, Medium::Card1, &|| false, || Ok(()))
 }
 
-/// [`build`] on either card; `before` runs before the first write, when there is one.
+/// [`build`] on either card; `before` runs before the first write, when there is one. `stop` is
+/// asked before each image is decoded, the long part.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_on(
     system_dir: &Path,
     images: &[String],
@@ -206,6 +210,7 @@ pub(crate) fn build_on(
     bin: &Path,
     keys: &Path,
     medium: Medium,
+    stop: &dyn Fn() -> bool,
     before: impl FnOnce() -> std::io::Result<()>,
 ) -> std::io::Result<Built> {
     let old = load_old(bin, keys);
@@ -237,6 +242,9 @@ pub(crate) fn build_on(
                 Some(old.bin[at..at + tile.slot_bytes()].to_vec())
             }
             _ => {
+                if stop() {
+                    return Ok(Built { slots, decoded, changed: false, stopped: true });
+                }
                 decoded += 1;
                 render(&full, tile)
             }
@@ -260,7 +268,7 @@ pub(crate) fn build_on(
         medium.write(bin, &out_bin)?;
         medium.write(keys, out_keys.as_bytes())?;
     }
-    Ok(Built { slots, decoded, changed })
+    Ok(Built { slots, decoded, changed, stopped: false })
 }
 
 pub struct Slot<'a> {

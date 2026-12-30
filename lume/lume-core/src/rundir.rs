@@ -7,6 +7,7 @@
 //! launch                lume-ui -> lume-run   key=value lines (lume-ui launch.rs, lume-run launch.rs)
 //! state                 lume-ui -> lume-ui    key=value lines (lume-ui state.rs)
 //! status                lume-run -> lume-logd "ui", "game:<runner>" or "off"
+//! game-lock             lume-run -> lume-index, lume-playlists: locked while a game is open (gamelock.rs)
 //! hud                   lume-run -> lume-run  "1" (the bar shows) or "0"
 //! link-core-options.opt lume-run -> RetroArch the core options of a match
 //! link-bind             lume-run -> RetroArch the address a host in the running game listens on

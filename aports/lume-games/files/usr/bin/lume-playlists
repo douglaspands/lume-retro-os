@@ -5,6 +5,8 @@
 #
 # One list per system with games; empty systems have no list (the old one is removed).
 # Each item pins the core by its path, with the default core of the architecture.
+# With GAME_LOCK (the lock lume-run holds while a game is open) it waits between two lists for
+# the game to end. No file, or no lock: it does not wait.
 set -u
 ROMS=/storage/roms
 OUT=/home/game/.config/retroarch/playlists
@@ -22,7 +24,15 @@ done
 case "$ARCH" in armv7*|armhf) ARCH=armv7 ;; arm64) ARCH=aarch64 ;; esac
 mkdir -p "$OUT"
 
-core_label() {  # nome de exibição do core (arquivo .info), senão o id
+wait_game() {
+	[ -r "${GAME_LOCK:-}" ] || return 0
+	flock -n -x "$GAME_LOCK" true 2>/dev/null && return 0
+	echo "lume: playlists wait: a game is open"
+	flock -x "$GAME_LOCK" true 2>/dev/null
+	return 0
+}
+
+core_label() {  # display name of the core (.info file), else its id
 	local n
 	n=$(sed -n 's/^corename *= *"\(.*\)"/\1/p' "$INFO/${1}_libretro.info" 2>/dev/null | head -n1)
 	echo "${n:-$1}"
@@ -38,6 +48,7 @@ jq -r --arg arch "$ARCH" '
 		| [.id, .name, $core, $cores[$core].file, (.extensions | join(" ")), $bios]
 	| @tsv' "$CATALOG" |
 while IFS="$(printf '\t')" read -r id name core file exts bios; do
+	wait_game
 	# BIOS files that live in the game folder itself (neogeo.zip) are not games
 	bios=$(echo "$bios" | tr 'A-Z' 'a-z')
 	lpl="$OUT/$name.lpl"
