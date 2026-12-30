@@ -210,7 +210,11 @@ def test_factory_tree_of_the_r36s_v5_keeps_the_native_supply():
     p = _power(FACTORY)
     regs, domains = _native_power()
     assert len(regs) == 15 and set(p.regulators) == set(regs)
-    assert {n: (r.min_uv, r.max_uv, r.always_on) for n, r in p.regulators.items()} == regs
+    factory = {n: (r.min_uv, r.max_uv, r.always_on) for n, r in p.regulators.items()}
+    # the one difference: both card slots share LDO5, so Lume holds it at 3.3 V (no 1.8 V card mode)
+    assert factory.pop("LDO_REG5") == (1800000, 3300000, True)
+    assert regs.pop("LDO_REG5") == (3300000, 3300000, True)
+    assert factory == regs
     assert {**p.io_domains, **p.pmu_io_domains} == domains
 
 
