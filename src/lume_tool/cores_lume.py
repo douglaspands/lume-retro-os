@@ -92,6 +92,8 @@ PATCH_MARKERS = {
     "libretro-fceumm": "fceumm_steady_sprites",
     # the check of the wait loop that the deco32 board skips (emulator-code-tuning 8.4)
     "libretro-fbneo": "Lume: no wait loop at",
+    # the tiles of a layer drawn from ROM that are kept (emulator-code-tuning 8.5)
+    "libretro-mame2003-plus": "Lume: the equal tiles of a layer",
 }
 
 # Lines of the info file a core's Lume patches make true, set in the info file of every Lume build
@@ -140,7 +142,9 @@ PGO_DIR = APORTS / "_pgo"
 PGO_PROFILES: dict[str, tuple[str, ...]] = {
     # GA36, 2026-12-07: libretro-fbneo-pgogen-lume on arcade games #1-#3 of the test set
     "libretro-fbneo": ("armv7",),
-    # GA36, 2026-12-11: libretro-mame2003-plus-pgogen-lume on arcade games #5-#7
+    # 2026-12-30, on the PC under QEMU (the counters do not depend on the machine), with patches 0001
+    # to 0004: arcade games #7, #8, #9 and #11 of the test set and one CPS-1 game, 3000 frames each;
+    # #8 and #9 do not take the paths of the tile patches. Until then: GA36, 2026-12-11, #5-#7
     "libretro-mame2003-plus": ("armv7",),
 }
 # Cores whose plain `_lume` build itself takes the profile (no `-pgo-lume` package): the A/B was

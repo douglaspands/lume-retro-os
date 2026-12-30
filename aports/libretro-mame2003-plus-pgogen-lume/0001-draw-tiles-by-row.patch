@@ -1,0 +1,221 @@
+Draw the tiles of a tile map row by row
+
+The two functions that draw a tile with a transparent pen, or with two masks of pens (the games
+with a layer in two halves), took the place of every pixel from a table and divided it into x and
+y. A row of the tile is a row of the pixmap, walked forwards or backwards, so the lines are
+found once per row, and the opaque flags of the 256 pens once per pair of masks.
+The pixels, the transparency bitmap and the return are the same. The packed loop (4 bits) of the
+single pen keeps its table: its second pen does not count for the return, and stays so.
+
+--- a/src/tilemap.c
++++ b/src/tilemap.c
+@@ -63,6 +63,10 @@
+ 	int type;
+ 	int transparent_pen;
+ 	UINT32 fgmask[4], bgmask[4]; /* for TILEMAP_SPLIT */
++	/* the opaque flags of every pen for each pair of masks, made when a tile first needs them */
++	UINT8 split_code[4][256];
++	UINT32 split_fgmask[4], split_bgmask[4];
++	UINT8 split_ready[4];
+ 
+ 	UINT32 *pPenToPixel[4];
+ 
+@@ -685,6 +689,29 @@
+ #endif
+ 
+ /***********************************************************************************/
++
++static const UINT8 *split_codes( struct tilemap *tilemap, int which )
++{
++	UINT32 fgmask = tilemap->fgmask[which];
++	UINT32 bgmask = tilemap->bgmask[which];
++	UINT8 *codes = tilemap->split_code[which];
++
++	if( !tilemap->split_ready[which] || tilemap->split_fgmask[which]!=fgmask || tilemap->split_bgmask[which]!=bgmask )
++	{
++		UINT32 pen;
++		for( pen=0; pen<256; pen++ )
++		{
++			UINT8 code = 0;
++			if( !((1<<pen)&fgmask) ) code |= TILE_FLAG_FG_OPAQUE;
++			if( !((1<<pen)&bgmask) ) code |= TILE_FLAG_BG_OPAQUE;
++			codes[pen] = code;
++		}
++		tilemap->split_fgmask[which] = fgmask;
++		tilemap->split_bgmask[which] = bgmask;
++		tilemap->split_ready[which] = 1;
++	}
++	return codes;
++}
+ 
+ #define PAL_INIT const pen_t *pPalData = tile_info.pal_data
+ #define PAL_GET(pen) pPalData[pen]
+@@ -2813,30 +2840,37 @@
+ 	}
+ 	else
+ 	{
+-		for( ty=tile_height; ty!=0; ty-- )
+-		{
++		int step = (flags&TILE_FLIPX)?-1:1;
++		UINT32 opaque = 0;
++		UINT32 transparent = 0;
++
++		if( flags&TILE_FLIPX ) x0 += tile_width-1;
++		for( ty=0; ty<tile_height; ty++ )
++		{
++			UINT16 *pDest;
++			UINT8 *pCode;
++
++			y = y0+((flags&TILE_FLIPY)?tile_height-1-ty:ty);
++			pDest = x0+(UINT16 *)pixmap->line[y];
++			pCode = x0+(UINT8 *)transparency_bitmap->line[y];
+ 			pSource = pPenData;
+ 			for( tx=tile_width; tx!=0; tx-- )
+ 			{
++				UINT32 is_transparent;
++
+ 				pen = *pSource++;
+-				yx = *pPenToPixel++;
+-				x = x0+(yx%MAX_TILESIZE);
+-				y = y0+(yx/MAX_TILESIZE);
+-				*(x+(UINT16 *)pixmap->line[y]) = PAL_GET(pen);
+-				if( pen==transparent_pen )
+-				{
+-					((UINT8 *)transparency_bitmap->line[y])[x] = code_transparent;
+-					bWhollyOpaque = 0;
+-
+-				}
+-				else
+-				{
+-					((UINT8 *)transparency_bitmap->line[y])[x] = code_opaque;
+-					bWhollyTransparent = 0;
+-				}
++				is_transparent = pen==transparent_pen;
++				*pDest = PAL_GET(pen);
++				*pCode = is_transparent?code_transparent:code_opaque;
++				pDest += step;
++				pCode += step;
++				transparent |= is_transparent;
++				opaque |= !is_transparent;
+ 			}
+ 			pPenData += pitch;
+ 		}
++		bWhollyOpaque = !transparent;
++		bWhollyTransparent = !opaque;
+ 	}
+ 
+ 	return (bWhollyOpaque || bWhollyTransparent)?0:TILE_FLAG_FG_OPAQUE;
+@@ -2930,77 +2964,61 @@
+ 	struct mame_bitmap *transparency_bitmap = tilemap->transparency_bitmap;
+ 	int pitch = tile_width + tile_info.skip;
+ 	PAL_INIT;
+-	UINT32 *pPenToPixel = tilemap->pPenToPixel[flags&(TILE_FLIPY|TILE_FLIPX)];
+ 	const UINT8 *pPenData = tile_info.pen_data;
+-	const UINT8 *pSource;
++	const UINT8 *codes = split_codes( tilemap, (flags>>TILE_SPLIT_OFFSET)&3 );
+ 	UINT32 code_transparent = tile_info.priority;
++	UINT32 and_flags = ~0;
++	UINT32 or_flags = 0;
++	int step = (flags&TILE_FLIPX)?-1:1;
+ 	UINT32 tx;
+ 	UINT32 ty;
+-	UINT32 data;
+-	UINT32 yx;
+-	UINT32 x;
+-	UINT32 y;
+-	UINT32 pen;
+-	UINT32 fgmask = tilemap->fgmask[(flags>>TILE_SPLIT_OFFSET)&3];
+-	UINT32 bgmask = tilemap->bgmask[(flags>>TILE_SPLIT_OFFSET)&3];
+-	UINT32 code;
+-	int and_flags = ~0;
+-	int or_flags = 0;
+-
+-	if( flags&TILE_4BPP )
+-	{
+-		for( ty=tile_height; ty!=0; ty-- )
+-		{
+-			pSource = pPenData;
++
++	/* a row of the tile is a row of the pixmap, walked forwards or backwards: no table per pixel */
++	if( flags&TILE_FLIPX ) x0 += tile_width-1;
++	for( ty=0; ty<tile_height; ty++ )
++	{
++		UINT32 y = y0+((flags&TILE_FLIPY)?tile_height-1-ty:ty);
++		UINT16 *pDest = x0+(UINT16 *)pixmap->line[y];
++		UINT8 *pCode = x0+(UINT8 *)transparency_bitmap->line[y];
++		const UINT8 *pSource = pPenData;
++
++		if( flags&TILE_4BPP )
++		{
+ 			for( tx=tile_width/2; tx!=0; tx-- )
+ 			{
+-				data = *pSource++;
+-
+-				pen = data&0xf;
+-				yx = *pPenToPixel++;
+-				x = x0+(yx%MAX_TILESIZE);
+-				y = y0+(yx/MAX_TILESIZE);
+-				*(x+(UINT16 *)pixmap->line[y]) = PAL_GET(pen);
+-				code = code_transparent;
+-				if( !((1<<pen)&fgmask) ) code |= TILE_FLAG_FG_OPAQUE;
+-				if( !((1<<pen)&bgmask) ) code |= TILE_FLAG_BG_OPAQUE;
++				UINT32 data = *pSource++;
++				UINT32 pen = data&0xf;
++				UINT32 code = code_transparent|codes[pen];
++				*pDest = PAL_GET(pen);
++				*pCode = code;
++				pDest += step;
++				pCode += step;
+ 				and_flags &= code;
+ 				or_flags |= code;
+-				((UINT8 *)transparency_bitmap->line[y])[x] = code;
+ 
+ 				pen = data>>4;
+-				yx = *pPenToPixel++;
+-				x = x0+(yx%MAX_TILESIZE);
+-				y = y0+(yx/MAX_TILESIZE);
+-				*(x+(UINT16 *)pixmap->line[y]) = PAL_GET(pen);
+-				code = code_transparent;
+-				if( !((1<<pen)&fgmask) ) code |= TILE_FLAG_FG_OPAQUE;
+-				if( !((1<<pen)&bgmask) ) code |= TILE_FLAG_BG_OPAQUE;
++				code = code_transparent|codes[pen];
++				*pDest = PAL_GET(pen);
++				*pCode = code;
++				pDest += step;
++				pCode += step;
+ 				and_flags &= code;
+ 				or_flags |= code;
+-				((UINT8 *)transparency_bitmap->line[y])[x] = code;
+ 			}
+ 			pPenData += pitch/2;
+ 		}
+-	}
+-	else
+-	{
+-		for( ty=tile_height; ty!=0; ty-- )
+-		{
+-			pSource = pPenData;
++		else
++		{
+ 			for( tx=tile_width; tx!=0; tx-- )
+ 			{
+-				pen = *pSource++;
+-				yx = *pPenToPixel++;
+-				x = x0+(yx%MAX_TILESIZE);
+-				y = y0+(yx/MAX_TILESIZE);
+-				*(x+(UINT16 *)pixmap->line[y]) = PAL_GET(pen);
+-				code = code_transparent;
+-				if( !((1<<pen)&fgmask) ) code |= TILE_FLAG_FG_OPAQUE;
+-				if( !((1<<pen)&bgmask) ) code |= TILE_FLAG_BG_OPAQUE;
++				UINT32 pen = *pSource++;
++				UINT32 code = code_transparent|codes[pen];
++				*pDest = PAL_GET(pen);
++				*pCode = code;
++				pDest += step;
++				pCode += step;
+ 				and_flags &= code;
+ 				or_flags |= code;
+-				((UINT8 *)transparency_bitmap->line[y])[x] = code;
+ 			}
+ 			pPenData += pitch;
+ 		}
