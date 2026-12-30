@@ -592,3 +592,57 @@ Quem segura o som é, na maior parte, a thread de vídeo do RetroArch: 3,2 e 3,9
 - **Medida nova:** o tempo dos mesmos 1200 campos depois do save state, e as imagens começadas neles, lidos de fora na memória do core instalado.
   Nada muda no core.
 - **Regra, fixada antes:** primeiro duas rodadas iguais. Se diferirem mais de 1 ponto, parar.
+
+### Resultado da afinidade (GA36, 2026-12-30, 13h44 a 13h59, core instalado, 1200 MHz)
+
+| Arranjo | Rodadas | Velocidade | Imagens novas por s | Trechos de silêncio por s |
+|---|---|---|---|---|
+| Hoje | 4 | 80,7 a 81,1% | 9,76 a 9,85 | 13,6 a 14,0 |
+| X | 2 | 73,9 e 73,9% | 8,16 e 8,16 | 18,0 e 18,1 |
+| **Y** | 2 | **88,1 e 88,2%** | 9,59 e 9,64 | **9,1 e 9,1** |
+
+- As rodadas de hoje variam 0,4 ponto: o método distingue. No fim de cada uma, todas as threads estavam nos núcleos certos.
+- **X recusado:** pior em tudo. As duas threads de desenho soltas disputam os núcleos 2 e 3 com a emulação, que não pode mais sair deles.
+- **Y ganha 7 pontos na luta**, com 2% menos imagens novas. É um jogo só: falta saber se perde quem tem mais threads de desenho pesadas.
+- **Próxima visita:** hoje contra Y nos cinco jogos, com o core novo em RAM. Critério da coordenadora: 2 pontos ou mais na luta, nenhum outro perde mais de 1
+  ponto nem ganha falhas de som, e as imagens novas não caem mais de 3%.
+
+## Desenho da luta mais barato: patches 0023 a 0025 (2026-12-30, provado só no PC)
+
+| Patch | O que faz | O que fica no caminho antigo |
+|---|---|---|
+| `0023` | conserta dois pontos do `0018` | |
+| `0024` | camadas com zoom, zoom por linha ou mosaico, célula por célula | só as de "bad cycle" (nomes de padrão atrasados) |
+| `0025` | linhas rápidas do VDP1 com 8 bits por ponto e no quadro entrelaçado | o modo de cor 7 e as contas raras de 16 bits |
+
+- **Os defeitos do `0018`**, achados pelo teste sorteado: com deslocamento por linha, até 7 pontos vinham da célula errada onde a camada recomeça; e uma
+  célula escondida por janela podia mudar a prioridade das linhas seguintes. Os cinco jogos dão a mesma imagem com e sem o conserto.
+- **Prova sorteada:** `tests/yabause/layers.py`, 16.000 camadas com registros sorteados, e `lines.py`, 3.000.000 de linhas: os mesmos pontos.
+- **Prova nos jogos:** os cinco e uma partida da luta, 37.700 campos, com a mesma imagem, som e RAM do core instalado. Nenhuma linha dessas cenas cai no caminho antigo.
+
+Tempo de CPU de uma imagem no PC, as duas cópias lado a lado, duas vezes (parte do que custava antes):
+
+| Cena | Imagem inteira | Fundos |
+|---|---|---|
+| **Partida da luta** | **0,47** | 0,29 |
+| Demonstração da luta | 0,92 e 1,00 | 0,87 e 0,96 |
+| Filme | 0,90 e 0,92 | 0,77 e 0,81 |
+| Corrida | 0,96 e 0,98 | 0,93 e 1,00 |
+| Tiro | 1,00 e 1,02 | 0,98 e 1,03 |
+| 2D leve | 1,01 e 1,02 | 1,03 e 1,03 |
+
+- **O que quase deu errado:** a primeira forma do conserto testava a janela em todos os pontos, e a camada da corrida custava o dobro. Agora os pontos
+  abertos de uma janela retangular ficam guardados de uma linha para a outra.
+- **O 2D leve** não tem janela, zoom nem deslocamento, e o caminho dele é compilado à parte, sem os testes novos. O resto, 0,97 a 1,03 conforme o build,
+  é do tamanho da variação entre rodadas. Quem decide é o GA36, com o perfil novo.
+- **O R36S não ganha:** o emulador de lá desenha pela GPU (OpenGL ES) e não usa o `vidsoft.c`.
+
+**A proposta 3 (mistura por linha), medida num teste à parte:** com a mesma imagem, 1,0 vez sem instruções vetoriais e 1,5 vez com elas, no PC. Dos 28 ms do
+console sairiam uns 9 no melhor caso, e ali a memória deve limitar mais. **Não vale agora.** O teste para o GA36 está pronto e leva segundos.
+
+**Item 4, pular os pontos cobertos (só a conta):** dá para fazer sem mudar o resultado apenas quando a mistura é a simples: sem transparência, sombra, prioridade por
+ponto nem tela de linha. Aí o ponto de cima decide sozinho.
+
+- **Teto:** depois do `0024` os fundos são 40% do custo da imagem no PC. Uns 60% dos pontos deles ficam cobertos, então seriam no máximo uns 20% da imagem.
+- **Preço:** o fundo de trás teria de esperar o da frente. Hoje as duas threads os desenham ao mesmo tempo, e essa espera come boa parte do ganho.
+- **Leitura:** deixar para depois de medir o `0024` e o `0025` no console.
