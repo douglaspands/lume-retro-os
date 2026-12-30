@@ -45,9 +45,12 @@ DEVICE_DIR = "/storage/.lume-gpu/conformance"
 GROUP_PREFIX = "group-"
 DEFAULT_JOBS = 2       # the R36S has 1 GiB: a dEQP-VK process each per core is too much
 DEQP_LIB_DIR = "/run/lume-deqp/lib"  # tmpfs: the unversioned library links dEQP opens
-RESULT_FILES = ("results.csv", "failures.csv", "runner.log", "driver", "opened", "stopped")
+RESULT_FILES = ("paused", "results.csv", "failures.csv", "runner.log", "driver", "opened", "stopped")
 LOWEST_BATTERY = 35    # percent
 HOTTEST = 80           # degrees C
+# above PAUSE_AT the tests are frozen where they are until RESUME_AT: four of them took the R36S from
+# 56 to 80 C in 80 s (2026-12-30). The time of a pause counts in the time of the test under way
+PAUSE_AT, RESUME_AT = 75, 62
 DEFAULT_TIMEOUT = 60.0  # per test, seconds (deqp-runner's default, Mesa CI's)
 
 # the arguments of Mesa CI's GLES suites (deqp-panfrost-g52.toml, deqp-lima-mali450-deqp.toml)
@@ -304,6 +307,8 @@ def run_script(plan: Plan, label: str, base: str = DEVICE_DIR, jobs: int = DEFAU
         f"OUT=\"$B/runs/{label}\"",
         "rm -rf \"$OUT\"",
         "mkdir -p \"$OUT\"",
+        # a test that needs more memory than the console has must not take the launcher with it
+        "echo 900 > /proc/self/oom_score_adj",
         "export EGL_PLATFORM=surfaceless",
         "export MESA_SHADER_CACHE_DISABLE=true",
         # PanVK refuses the R36S's Mali-G31 (Bifrost v7, "not well-tested") unless asked, as
@@ -329,6 +334,8 @@ def run_script(plan: Plan, label: str, base: str = DEVICE_DIR, jobs: int = DEFAU
         f"--output \"$OUT/out\" --jobs {jobs} --timeout {timeout:g}{extra} "
         "> \"$OUT/runner.log\" 2>&1 &",
         "P=$!",
+        "tests() { pidof deqp-gles2 deqp-gles3 deqp-gles31 deqp-vk; }",
+        "heat() { cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0; }",
         "while kill -0 $P 2>/dev/null; do",
         # the driver the tests have open, and whether Mesa draws from a second thread
         "  for p in $(pidof deqp-gles2 deqp-gles3 deqp-gles31); do",
@@ -336,7 +343,17 @@ def run_script(plan: Plan, label: str, base: str = DEVICE_DIR, jobs: int = DEFAU
         "    g=$(cat /proc/$p/task/*/comm 2>/dev/null | grep -c ':gl0$')",
         "    [ -n \"$m\" ] && echo \"$m gl-threads=$g\" >> \"$OUT/opened\"",
         "  done",
-        "  sleep 10",
+        "  for i in 1 2 3 4 5; do",
+        f"    if [ \"$(heat)\" -gt {PAUSE_AT * 1000} ]; then",
+        # the runner first, or it starts another test meanwhile
+        "      kill -STOP $P; kill -STOP $(tests) 2>/dev/null",
+        "      echo \"paused: $(heat) mC\" >> \"$OUT/paused\"",
+        "      n=0",
+        f"      while [ \"$(heat)\" -gt {RESUME_AT * 1000} ] && [ $n -lt 150 ]; do sleep 2; n=$((n + 1)); done",
+        "      kill -CONT $(tests) 2>/dev/null; kill -CONT $P",
+        "    fi",
+        "    sleep 2",
+        "  done",
         "  C=$(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -n 1)",
         "  T=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)",
         f"  if [ \"${{C:-100}}\" -lt {LOWEST_BATTERY} ] || [ \"${{T:-0}}\" -gt {HOTTEST * 1000} ]; then",
@@ -762,7 +779,7 @@ def fetch(board: str, label: str, remote, base: str = DEVICE_DIR,
 
     out = f"{check_dir(base)}/runs/{check_label(label)}"
     cmd = (f"cd {shlex.quote(out)} && test -f exit && set -- && "
-           "for f in runner.log driver opened stopped out/results.csv out/failures.csv; do "
+           "for f in runner.log driver opened stopped paused out/results.csv out/failures.csv; do "
            "if [ -f \"$f\" ]; then set -- \"$@\" \"$f\"; fi; done && tar -czf - \"$@\"")
     r = (run or subprocess.run)([*remote.base, cmd], stdin=subprocess.DEVNULL,
                                 capture_output=True)
