@@ -126,6 +126,26 @@ sleep 1
 check "boot run: with RetroArch as the frontend it does not wait" '[ -e "$W/made" ] && [ -e "$W/done" ]'
 wait
 
+### a game is open (emulator-code-tuning 7.10): the lists wait for its lock, between two of them
+L=$W/game-lock
+rm -rf "$O" && mkdir -p "$O"
+$GEN -c "$CAT" -r "$R" -o "$O" -a x86_64 >/dev/null
+ls "$O" > "$W/all"
+rm -f "$O"/*.lpl
+: > "$L"
+flock -s "$L" sleep 3 &
+sleep 0.5
+GAME_LOCK=$L $GEN -c "$CAT" -r "$R" -o "$O" -a x86_64 > "$W/out" &
+gen=$!
+sleep 1
+check "game open: no list is made, nothing half made" '[ -z "$(ls "$O")" ] && kill -0 $gen'
+wait $gen
+check "game over: every list is made" '[ -s "$W/all" ] && [ "$(ls "$O")" = "$(cat "$W/all")" ] && grep -qx "lume: playlists wait: a game is open" "$W/out"'
+wait
+rm -f "$L" "$O"/*.lpl
+GAME_LOCK=$L $GEN -c "$CAT" -r "$R" -o "$O" -a x86_64 > "$W/out"
+check "no lock file: it does not wait and makes none" '[ "$(ls "$O")" = "$(cat "$W/all")" ] && [ ! -e "$L" ] && ! grep -q wait "$W/out"'
+
 rm -rf "$W"
 echo "failures: $FAILS"
 [ $FAILS -eq 0 ]

@@ -36,6 +36,7 @@
 | 7.7 | 7.4 | R36S, GA36, USUARIO | PR (sessão SNES) | — | 6 |
 | 7.8 | — | R36S, USUARIO | PR (sessão N64) | — | 6 |
 | 7.9 | 2.9 | R36S | PR (sessão N64) | — | 6 |
+| 7.10 | — | CPU, R36S, GA36 | PR (sessão N64) | — | 6 |
 | 8.1 | — | GA36, R36S | PR (sessão FBNeo) | — | 7 |
 | 8.2 | 8.1 | CPU, ARCH, R36S | PR (sessão FBNeo) | — | 7 |
 | 8.3 | 8.1 | CPU, GA36, R36S | PR (sessão FBNeo) | — | 7 |
@@ -143,6 +144,7 @@ As do driver e do sistema (P-89, P-93, P-147 pelo caminho (b), P-159 e a parte d
   - **Imagem:** os mesmos trechos nos dois cores, olhados pelo usuário.
 - [ ] 7.8 Um `resume` perdido não prende mais o console no clock mínimo depois de dormir (`8511c0c3`, `lume-power`). Verificação: num console com a imagem nova, dormir e acordar pelo botão, uma vez no launcher e uma com um jogo aberto; o `scenario` e os limites de clock voltam aos de antes e o `events.log` não tem `resume message lost`. *(2026-12-29: reproduzido e corrigido no PC, 408 testes. No GA36 o console ficou 26 min a 120 MHz; quem consumiu a mensagem não foi provado. Falta a prova no aparelho.)*
 - [ ] 7.9 N64 no R36S com a thread de GL do driver: velocidade dos jogos do cartão numa cena pesada, para listar os que ficam abaixo da velocidade cheia. Verificação: tabela em `docs/tuning/n64-emulacao-e-desenho.md`; perfil só desses, e a divisão em threads só reabre com teto de pelo menos 10% do quadro.
+- [ ] 7.10 O jogo primeiro (pedido do usuário, 2026-12-30): o trabalho de fundo que pode esperar para enquanto há jogo aberto e continua no launcher; o que tem de rodar fica atrás do jogo. O `lume-run` segura a trava `game-lock`; o `lume-index` e o `lume-playlists` dormem nela, sem trava do cache nem arquivo pela metade; a descarga periódica dos logs, o resumo do hardware e o MTP rodam em `nice` 19; o `lume-power` desliga o autogroup do R36S, que anulava o `nice` entre o jogo e os serviços. Verificação, na ordem: (a) no R36S, só o autogroup (1 e 0, A,B,B,A, um jogo pesado e um leve): quadros atrasados e som; se o jogo em -5 atrasar o vídeo, ele volta a `nice` 0; (b) nos dois consoles, o índice disparado no meio do jogo, antes e depois: tempo por quadro, segundos lentos e som, com uma descarga de log em cada rodada. No GA36 o índice do teste grava em RAM (cartão fraco).
 
 ## 8. Arcade no FBNeo (pedido do usuário, 2026-12-29)
 

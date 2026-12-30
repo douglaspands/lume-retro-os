@@ -520,6 +520,13 @@ impl Run {
     /// Runs one game to its end; false when the session asked us to stop.
     fn run_game(&mut self, l: &Launch) -> bool {
         self.games += 1;
+        // the background work that can wait stops while a game is open (emulator-code-tuning 7.10).
+        // RetroArch's own menu is not a game, and it reads the lists the background makes
+        let game_lock = if l.menu {
+            None
+        } else {
+            lume_core::gamelock::GameLock::take(&self.runtime).map_err(|e| log(&format!("no game lock, the background goes on: {e}"))).ok()
+        };
         let cg = proc::GameCgroup::create(&self.cgroup_base, self.games);
         let before = states::snapshot(&l.states);
         let started = Instant::now();
@@ -1035,6 +1042,8 @@ impl Run {
         let secs = started.elapsed().as_secs();
         let ok = matches!(exit, Exit::Code(0)) || matches!(end, End::QuitCombo | End::MenuQuit | End::Relink | End::Invited);
         self.events.game(ok, l, end.as_str(), &exit.describe(), secs);
+        // before --touch: the background gives it a moment to go first
+        drop(game_lock);
         if !l.menu && !l.path.is_empty() && !card_out && answers {
             self.touch(l, &states::changed(&l.states, &before));
         }

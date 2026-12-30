@@ -35,7 +35,7 @@ scan)
 		--make-pidfile --pidfile "$PIDFILE" --user game:game \
 		--nicelevel 19 --ionice 3 \
 		--stdout-logger "logger -t lume-index" --stderr-logger "logger -t lume-index" \
-		--exec "$INDEX" -- --card 2
+		--exec "$INDEX" -- --card 2 --wait-game /run/user/1000/lume/game-lock
 	;;
 stop)
 	stop

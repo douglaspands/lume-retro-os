@@ -17,6 +17,7 @@ pub mod contract;
 pub mod events;
 pub mod fifo;
 pub mod gameid;
+pub mod gamelock;
 pub mod gametext;
 pub mod input;
 pub mod keymap;
