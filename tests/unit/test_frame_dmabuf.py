@@ -135,8 +135,8 @@ def tool(tmp_path_factory):
     return folder / "t"
 
 
-def play(tool, scale=4, point=4, dumb=0, mapped=0, image=0, refuse=""):
-    env = {"LUME_FRAME_DMABUF": "1"} | ({"LUME_FRAME_DMABUF_REFUSE": refuse} if refuse else {})
+def play(tool, scale=4, point=4, dumb=0, mapped=0, image=0, refuse="", on="1"):
+    env = ({"LUME_FRAME_DMABUF": on} if on else {}) | ({"LUME_FRAME_DMABUF_REFUSE": refuse} if refuse else {})
     out = subprocess.run([str(tool), *map(str, (scale, point, dumb, mapped, image))], env=env, capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert "LEFT 0 0 0 0 0 0\n" in out.stdout                    # nothing is kept, whatever happened
@@ -150,6 +150,13 @@ def test_four_buffers_of_the_largest_picture_and_no_more(tool, scale, point, mos
     assert out.count(": linear, buffers 4, maps 4, images 4, fds 0") == 3
     assert out.count("BUFFERS WHILE IT PLAYS 4") == 3            # a new size of the picture asks for nothing
     assert "FRESH 12," in out and f"MOST {most} MB" in out       # bound once each, in each of the three openings
+
+
+@pytest.mark.parametrize("scale,point", [(8, 2), (8, 4), (16, 4)])
+def test_a_very_large_picture_does_not_even_ask(tool, scale, point):
+    out = play(tool, scale, point)
+    assert out.count(": copy, buffers 0") == 3 and "MOST 0 MB" in out and "LOG" not in out
+    assert "WARN [KMS] LUME_FRAME_DMABUF: too large, frames go through glTexSubImage." in out
 
 
 @pytest.mark.parametrize("how", ["dumb", "mapped", "image"])
@@ -170,4 +177,13 @@ def test_the_refusal_of_the_test_takes_the_same_way(tool, n):
 
 def test_the_refusal_is_only_for_a_number_of_a_buffer(tool):
     assert play(tool, refuse="0").count(": linear, buffers 4") == 3
-    assert not re.search("LUME_FRAME_DMABUF_REFUSE", (PATCH.parents[1] / "lume-core/files/usr/libexec/lume/frontends/retroarch").read_text())
+    # nothing in the image sets it, and it is read only after the linear frames were asked for
+    assert not [f for f in PATCH.parents[1].rglob("files/**/*") if f.is_file() and b"LUME_FRAME_DMABUF_REFUSE" in f.read_bytes()]
+    text = PATCH.read_text()
+    assert text.index('!string_is_equal(want, "1")') < text.index('getenv("LUME_FRAME_DMABUF_REFUSE")')
+
+
+@pytest.mark.parametrize("refuse", ["", "1"])
+def test_without_the_switch_nothing_is_asked(tool, refuse):
+    out = play(tool, refuse=refuse, on="")
+    assert out.count(": copy, buffers 0") == 3 and "WARN" not in out and "LOG" not in out and "MOST 0 MB" in out
