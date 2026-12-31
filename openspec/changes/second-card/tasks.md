@@ -134,7 +134,7 @@ Janelas de aparelho:
 
 ## 5. Listas de jogos protegidas (P-111)
 
-- [ ] 5.1 Versão anterior do `gamelist.xml` e volta automática nos dois cartões, com evento no log (D13). Verificação: testes com lixo no arquivo, com e sem versão anterior, e com um corte entre as duas gravações.
+- [x] 5.1 Versão anterior do `gamelist.xml` e volta automática nos dois cartões, com evento no log (D13). Verificação: testes com lixo no arquivo, com e sem versão anterior, e com um corte entre as duas gravações. **Feito em 2026-12-31**, no PC (`lume-index/src/keep.rs`): um arquivo que não parece XML é relido do cartão antes de ser trocado, porque os cartões de hoje erram leituras; um erro de leitura nunca conta como lista estragada. O `gamelist.xml` que sumiu não é refeito da versão anterior: sai uma lista nova, como antes.
 
 ## 6. Build e prova
 

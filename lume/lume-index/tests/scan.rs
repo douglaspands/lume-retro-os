@@ -236,6 +236,155 @@ fn broken_gamelist_is_left_untouched() {
     assert_eq!(index(&ctx).len(), 3);
 }
 
+/// The files of the list and its copies: name and text.
+fn lists(ctx: &Ctx) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = fs::read_dir(snes_dir(ctx))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.is_file() && p.to_string_lossy().contains("gamelist"))
+        .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), String::from_utf8_lossy(&fs::read(&p).unwrap()).into_owned()))
+        .collect();
+    v.sort();
+    v
+}
+
+const ALPHA: &str = "Alpha Quest (USA).sfc";
+const JUNK: &[u8] = b"\x00\xff\x13junk of another file\x00";
+
+#[test]
+fn the_list_of_before_is_kept_by_every_change_and_only_by_a_change() {
+    let ctx = card("prev");
+    let gl = snes_dir(&ctx).join("gamelist.xml");
+    let first = fs::read_to_string(&gl).unwrap();
+    scan(&ctx);
+    // a complete list is not written, so it has no copy
+    assert_eq!(lists(&ctx).len(), 1);
+    fs::write(snes_dir(&ctx).join("New.sfc"), b"x").unwrap();
+    scan(&ctx);
+    let mut now = fs::read_to_string(&gl).unwrap();
+    assert_ne!(now, first);
+    assert_eq!(fs::read_to_string(snes_dir(&ctx).join("gamelist.xml.prev")).unwrap(), first);
+    let steps: [&dyn Fn(); 3] = [
+        &|| lume_index::touch(&ctx, "snes", ALPHA, 1_800_000_000).unwrap(),
+        &|| lume_index::set_favorite(&ctx, "snes", ALPHA, false).unwrap(),
+        &|| lume_index::set_favorite(&ctx, "snes", ALPHA, true).unwrap(),
+    ];
+    for (n, step) in steps.iter().enumerate() {
+        let before = now;
+        step();
+        now = fs::read_to_string(&gl).unwrap();
+        assert_ne!(now, before, "{n}");
+        assert_eq!(lists(&ctx), [("gamelist.xml".to_string(), now.clone()), ("gamelist.xml.prev".to_string(), before)], "{n}");
+    }
+    // no change: the version before is not lost to a copy of the same
+    let same = lists(&ctx);
+    lume_index::set_favorite(&ctx, "snes", ALPHA, true).unwrap();
+    update_all(&ctx, &["snes".to_string()], true, |_, _, _| {});
+    assert_eq!(lists(&ctx), same);
+}
+
+#[test]
+fn a_list_that_is_not_xml_gives_its_place_to_the_one_before() {
+    let ctx = card("restore");
+    let gl = snes_dir(&ctx).join("gamelist.xml");
+    scan(&ctx);
+    lume_index::set_favorite(&ctx, "snes", ALPHA, true).unwrap();
+    lume_index::touch(&ctx, "snes", ALPHA, 1_800_000_000).unwrap();
+    let prev = fs::read_to_string(snes_dir(&ctx).join("gamelist.xml.prev")).unwrap();
+    let names = |ctx: &Ctx| index(ctx).games().into_iter().map(|g| (g.name, g.flags, g.thumb == NO_THUMB)).collect::<Vec<_>>();
+    let shown = names(&ctx);
+    assert!(shown.iter().any(|(_, f, none)| f & FLAG_FAVORITE != 0 && !none));
+    // junk, a list cut in the middle, an empty file: each one is kept in a file of its own
+    let cut = prev[..prev.len() / 2].as_bytes();
+    for (n, bad) in [JUNK, cut, b""].into_iter().enumerate() {
+        fs::write(&gl, bad).unwrap();
+        scan(&ctx);
+        assert_eq!(fs::read_to_string(&gl).unwrap(), prev, "{n}");
+        assert_eq!(names(&ctx), shown, "{n}");
+        let name = if n == 0 { "gamelist.xml.bad".to_string() } else { format!("gamelist.xml.bad{}", n + 1) };
+        assert_eq!(fs::read(snes_dir(&ctx).join(name)).unwrap(), bad, "{n}");
+    }
+    assert_eq!(fs::read(snes_dir(&ctx).join("gamelist.xml.bad")).unwrap(), JUNK);
+    // the end of a game finds it too, with no scan before, and counts on what came back
+    fs::write(&gl, JUNK).unwrap();
+    lume_index::touch(&ctx, "snes", ALPHA, 1_800_000_000).unwrap();
+    let l = Gamelist::load(&gl, &snes_dir(&ctx)).unwrap().unwrap();
+    assert_eq!(l.find(ALPHA).unwrap().field("favorite"), Some("true"));
+    assert_eq!(fs::read_to_string(snes_dir(&ctx).join("gamelist.xml.prev")).unwrap(), prev);
+    // the same junk is not kept twice
+    assert_eq!(lists(&ctx).len(), 5);
+}
+
+#[test]
+fn a_cut_between_the_writes_loses_no_list() {
+    let ctx = card("cuts");
+    let (gl, at) = (snes_dir(&ctx).join("gamelist.xml"), |end: &str| snes_dir(&ctx).join(format!("gamelist.xml.{end}")));
+    scan(&ctx);
+    lume_index::set_favorite(&ctx, "snes", ALPHA, true).unwrap();
+    let (now, prev) = (fs::read_to_string(&gl).unwrap(), fs::read_to_string(at("prev")).unwrap());
+    // a change cut after the copy: both files hold the list of now
+    fs::write(at("prev"), &now).unwrap();
+    lume_index::touch(&ctx, "snes", ALPHA, 1_800_000_000).unwrap();
+    assert_eq!(fs::read_to_string(at("prev")).unwrap(), now);
+    // the recovery cut after the bad file was set aside, before the list came back
+    fs::write(at("prev"), &prev).unwrap();
+    fs::write(at("bad"), JUNK).unwrap();
+    fs::write(&gl, JUNK).unwrap();
+    scan(&ctx);
+    assert_eq!(fs::read_to_string(&gl).unwrap(), prev);
+    assert_eq!(lists(&ctx).len(), 3);
+}
+
+#[test]
+fn with_no_good_version_before_the_bad_list_stays() {
+    let ctx = card("noprev");
+    let gl = snes_dir(&ctx).join("gamelist.xml");
+    fs::write(&gl, JUNK).unwrap();
+    // none, then one that is bad too
+    for n in 1..=2 {
+        scan(&ctx);
+        assert_eq!(index(&ctx).len(), 2);
+        assert!(lume_index::touch(&ctx, "snes", ALPHA, 5).is_err());
+        assert_eq!(fs::read(&gl).unwrap(), JUNK);
+        assert_eq!(lists(&ctx).len(), n);
+        fs::write(snes_dir(&ctx).join("gamelist.xml.prev"), "<gameList><game>").unwrap();
+    }
+    // no room left for bad files: nothing is written over
+    fs::write(snes_dir(&ctx).join("gamelist.xml.prev"), FIXTURE).unwrap();
+    for n in 1..=9 {
+        let end = if n == 1 { String::new() } else { n.to_string() };
+        fs::write(snes_dir(&ctx).join(format!("gamelist.xml.bad{end}")), format!("bad {n}")).unwrap();
+    }
+    let before = lists(&ctx);
+    scan(&ctx);
+    assert_eq!(lists(&ctx), before);
+}
+
+#[test]
+fn a_copy_that_cannot_be_written_stops_the_change() {
+    use std::os::unix::fs::PermissionsExt;
+    let ctx = card("nocopy");
+    scan(&ctx);
+    // a folder has the name of the copy
+    fs::create_dir(snes_dir(&ctx).join("gamelist.xml.prev")).unwrap();
+    let gl = snes_dir(&ctx).join("gamelist.xml");
+    let now = fs::read(&gl).unwrap();
+    assert!(lume_index::touch(&ctx, "snes", ALPHA, 5).is_err());
+    assert_eq!(fs::read(&gl).unwrap(), now);
+    if unsafe { libc::geteuid() } == 0 {
+        return; // root reads everything
+    }
+    // a list that does not read is not a bad one: the version before stays where it is
+    fs::remove_dir(snes_dir(&ctx).join("gamelist.xml.prev")).unwrap();
+    fs::write(snes_dir(&ctx).join("gamelist.xml.prev"), FIXTURE).unwrap();
+    fs::set_permissions(&gl, fs::Permissions::from_mode(0)).unwrap();
+    update_all(&ctx, &["snes".to_string()], true, |_, _, _| {});
+    assert!(lume_index::touch(&ctx, "snes", ALPHA, 5).is_err());
+    fs::set_permissions(&gl, fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(fs::read(&gl).unwrap(), now);
+    assert_eq!(lists(&ctx).len(), 2);
+}
+
 #[test]
 fn a_system_not_offered_on_this_console_is_not_indexed() {
     let guard = TestDir::new("lume-scan-hidden");

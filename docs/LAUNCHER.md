@@ -686,6 +686,10 @@ atualizadas no boot (em segundo plano: a primeira tela usa o índice anterior), 
 do PC é desligado e por "Atualizar listas", no item Games das Configurações.
 
 - Um jogo novo entra com o nome do arquivo, sem a extensão.
+- Antes de cada mudança, a lista boa que estava lá vira `gamelist.xml.prev`. Se a lista deixar de ser XML (um cartão que
+  perdeu gravações), a versão anterior volta sozinha, e o arquivo ruim fica ao lado, como `gamelist.xml.bad` (até nove, nunca
+  um por cima do outro). Perde-se no máximo a última mudança. Sem uma versão anterior boa, o arquivo ruim fica onde está e
+  os jogos aparecem pelo nome do arquivo. Vale nos dois cartões (second-card, D13).
 - No arcade (sistemas com `romset` no catálogo) o arquivo tem o nome curto do romset (`1941.zip`),
   então a tela mostra o título da tabela da imagem (`/usr/share/lume/arcade-titles.tsv`, feita das
   listas dos próprios cores por `python -m lume_tool.arcade_titles`), sem a região e a versão
