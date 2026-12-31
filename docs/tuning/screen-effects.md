@@ -139,7 +139,7 @@ Em 910 cenas no PC a média foi de 83 µs e o pior caso, 228 µs.
 O filtro anterior juntava cada linha sozinha, e o degradê virava faixas claras e escuras. No degradê gerado do teste, a
 diferença que sobe e desce de uma linha para a outra caiu 95%. Letras, tijolo e grade saem iguais aos do jogo.
 
-Tempo no PC, 411 cenas de 137 jogos, o melhor de nove voltas; **falta medir nos consoles**:
+Tempo no PC, 411 cenas de 137 jogos, o melhor de nove voltas; nos consoles, ver o item seguinte:
 
 | Versão | média | trechos | degradê | colunas | pior cena |
 |---|---|---|---|---|---|
@@ -147,6 +147,36 @@ Tempo no PC, 411 cenas de 137 jogos, o melhor de nove voltas; **falta medir nos 
 | nova | 121 µs | 30 | 36 | 54 | 427 µs |
 
 O valor `full` custa o mesmo. Ele também junta desenho feito em colunas fortes de um ponto, como janelas de prédio.
+
+### O filtro em faixas, com três núcleos (2.12)
+
+A versão nova, numa thread só, custava até 8,5 ms num quadro do GA36. Agora a imagem é dividida em faixas de 32 linhas e
+duas threads ajudam a principal. A imagem é a mesma, ponto a ponto (2877 cenas gravadas e 3276 inventadas).
+
+- As ajudantes só são chamadas na primeira etapa se o quadro anterior tinha algo a juntar. Jogo sem malha quase não paga.
+- A principal procura as áreas de colunas enquanto as ajudantes tiram as listras do degradê.
+- Entre as etapas de um mesmo quadro as threads esperam acordadas por até 0,3 ms: acordar um núcleo do R36S leva até
+  0,2 ms. Entre um quadro e outro elas dormem.
+
+Ms por quadro **no R36S, a 1296 MHz**, no ritmo de um jogo, em 2026-12-31 (cenas gravadas, fora do core):
+
+| Cenas | anterior | nova, 1 thread | faixas, 1 | faixas, 2 | faixas, 3 |
+|---|---|---|---|---|---|
+| média de 35 comuns | 1,08 | 2,06 | 1,71 | 1,05 | 0,89 |
+| média das 10 piores de Mega Drive | 2,67 | 5,89 | 5,52 | 3,03 | 2,58 |
+| pior de Mega Drive | 4,57 | 7,40 | 7,21 | 4,21 | 3,84 |
+| média das 10 piores de 32X | 2,11 | 4,87 | 4,59 | 2,55 | 2,09 |
+| pior de 32X | 4,56 | 7,43 | 7,24 | 4,16 | 3,83 |
+
+A régua: o p99 do jogo mais pesado medido, sem filtro, mais a pior cena do mesmo sistema, até 14 ms por quadro. No R36S
+dá 9,2 ms no Mega Drive (5,4 + 3,8) e 13,4 no 32X (9,6 + 3,8). A soma junta dois piores casos que ninguém viu juntos.
+
+**No GA36, a 1200 MHz**, a primeira versão em faixas, sem os dois últimos itens da lista, custava 5,04 ms na pior cena de
+Mega Drive e 5,06 na de 32X; a anterior, 4,87 e 4,85. A versão de agora ainda não foi medida nele.
+
+**Partida a dois:** a volta de estado, de 0 e de 3 quadros, dá o mesmo estado com as threads ligadas (no PC, 8 jogos de
+Mega Drive e 5 de 32X), sem corrida entre threads nos cores inteiros. **Falta:** o core pronto nos consoles, uma partida
+entre eles e o clock médio, que diz o gasto de bateria: o quadro fica mais curto, mas com três núcleos trabalhando.
 
 ### Alternância
 
