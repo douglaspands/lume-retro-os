@@ -121,11 +121,12 @@ new file mode 100644
 index 0000000..8d0b03e
 --- /dev/null
 +++ b/libretro/lume_dither.h
-@@ -0,0 +1,1101 @@
+@@ -0,0 +1,1173 @@
 +#ifndef LUME_DITHER_H
 +#define LUME_DITHER_H
 +#include <pthread.h>
 +#include <signal.h>
++#include <time.h>
 +
 +/* The transparency that Mega Drive games drew for a TV: one pixel yes, one pixel no
 + * (a mesh or columns), which the composite video cable joined into one colour.
@@ -837,6 +838,11 @@ index 0000000..8d0b03e
 +   }
 +   if (!some || !more)
 +      return;
++   /* a peak further away needs the one beside the area first */
++   for (more = 0, i = 0; i < words; i++)
++      more |= (LUME_COLUMNS_BEFORE(area, i, 1) | LUME_COLUMNS_LATER(area, i, words, 1)) & weak[i] & ~area[i];
++   if (!more)
++      return;
 +
 +   memcpy(way, weak, words * sizeof(*way));
 +   for (n = 1; n < 32; n *= 2)
@@ -880,8 +886,18 @@ index 0000000..8d0b03e
 +}
 +
 +/* `lines` lines of the picture, all with peaks side by side, which start at `from` */
++static bool lume_columns_any(const uint32_t *row, unsigned words)
++{
++   uint32_t some = 0;
++
++   while (words--)
++      some |= row[words];
++   return some != 0;
++}
++
 +static bool lume_columns_area(unsigned width, unsigned from, unsigned lines)
 +{
++   static uint8_t ready[LUME_COLUMNS_HEIGHT];
 +   const unsigned words = (width + 31) / 32, size = 4 * words;
 +   uint32_t *sure = lume_columns_sure + from * size, *weak = lume_columns_weak + from * size;
 +   uint32_t *mesh = lume_columns_mesh;
@@ -911,18 +927,24 @@ index 0000000..8d0b03e
 +
 +   lume_columns_down(weak, size, lines, 1, 2);
 +   lume_columns_back(weak, size, lines, 2);
-+   for (y = 0; y < lines; y++)
-+   {
-+      uint32_t *row = weak + y * size;
++   memset(ready, 0, lines);
++   for (i = 0; i < 2; i++)
++      for (y = i ? lines : 0; i ? y-- > 0 : y < lines; y += !i)
++      {
++         uint32_t *row = weak + y * size, *area = sure + y * size;
++         const uint32_t *next = i ? (y + 1 < lines ? area + size : NULL) : y ? area - size : NULL;
 +
-+      lume_columns_along(two, row + 2 * words, words, 3);
-+      lume_columns_along(row, row, words, 3);
-+      lume_columns_or(row, two, words);
-+   }
-+   for (y = 0; y < lines; y++)
-+      lume_columns_grow(sure + y * size, weak + y * size, y ? sure + (y - 1) * size : NULL, words);
-+   for (y = lines; y-- > 0;)
-+      lume_columns_grow(sure + y * size, weak + y * size, y + 1 < lines ? sure + (y + 1) * size : NULL, words);
++         if (!lume_columns_any(area, words) && !(next && lume_columns_any(next, words)))
++            continue;
++         if (!ready[y])
++         {
++            lume_columns_along(two, row + 2 * words, words, 3);
++            lume_columns_along(row, row, words, 3);
++            lume_columns_or(row, two, words);
++            ready[y] = 1;
++         }
++         lume_columns_grow(area, row, next, words);
++      }
 +
 +   return true;
 +}
@@ -956,11 +978,11 @@ index 0000000..8d0b03e
 +}
 +
 +/* Has the line `y` peaks side by side? Then its bits are written */
-+static bool lume_columns_look(const uint16_t *picture, unsigned y, unsigned width, unsigned stride)
++static bool lume_columns_look(const uint16_t *picture, unsigned y, unsigned width, unsigned stride, bool likely)
 +{
 +   const unsigned words = (width + 31) / 32, size = 4 * words;
 +
-+   return lume_columns_maybe(picture + y * stride, width) && lume_columns_line(picture + y * stride, lume_columns_sure + y * size,
++   return (likely || lume_columns_maybe(picture + y * stride, width)) && lume_columns_line(picture + y * stride, lume_columns_sure + y * size,
 +         lume_columns_weak + y * size, width, words, y & 1);
 +}
 +
@@ -974,6 +996,7 @@ index 0000000..8d0b03e
 +static pthread_cond_t lume_start = PTHREAD_COND_INITIALIZER, lume_done = PTHREAD_COND_INITIALIZER;
 +static unsigned lume_turn;             /* under the lock */
 +static int lume_to_take, lume_to_do;   /* bands of this stage, atomic */
++static int lume_more;                  /* another stage of this picture may come, atomic */
 +static bool lume_stop;
 +static struct
 +{
@@ -1006,11 +1029,11 @@ index 0000000..8d0b03e
 +            for (y = from; y < to; y += LUME_MESH_LINES)
 +            {
 +               const unsigned last = y + LUME_MESH_LINES - 1;
-+               const bool here = last < to && lume_columns_look(picture, last, width, stride);
++               const bool here = last < to && lume_columns_look(picture, last, width, stride, before);
 +               unsigned i;
 +
 +               for (i = y; i < last && i < to; i++)
-+                  lume_columns_yes[i] = (before || here) && lume_columns_look(picture, i, width, stride);
++                  lume_columns_yes[i] = (before || here) && lume_columns_look(picture, i, width, stride, true);
 +               if (last < to)
 +                  lume_columns_yes[last] = here;
 +               before = here;
@@ -1032,6 +1055,25 @@ index 0000000..8d0b03e
 +   }
 +}
 +
++/* Waking a core that sleeps takes up to 0.2 ms, as long as a stage of a light picture. So a thread looks for this
++ * long before it sleeps, but only inside a picture: between two of them every helper sleeps. */
++#define LUME_AWAKE_NS 300000
++
++static bool lume_awake(const struct timespec *since)
++{
++   struct timespec now;
++   unsigned i;
++
++   for (i = 0; i < 32; i++)
++#if defined(__aarch64__) || (defined(__ARM_ARCH) && __ARM_ARCH >= 7)
++      __asm__ volatile("yield");
++#else
++      __asm__ volatile("");
++#endif
++   clock_gettime(CLOCK_MONOTONIC, &now);
++   return (now.tv_sec - since->tv_sec) * 1000000000LL + now.tv_nsec - since->tv_nsec < LUME_AWAKE_NS;
++}
++
 +static void lume_bands_take(bool helper)
 +{
 +   int left;
@@ -1051,6 +1093,7 @@ index 0000000..8d0b03e
 +
 +static void *lume_helper_run(void *unused)
 +{
++   struct timespec since;
 +   unsigned seen = 0;
 +
 +   (void)unused;
@@ -1064,6 +1107,10 @@ index 0000000..8d0b03e
 +      seen = lume_turn;
 +      pthread_mutex_unlock(&lume_lock);
 +      lume_bands_take(true);
++      clock_gettime(CLOCK_MONOTONIC, &since);
++      while (__atomic_load_n(&lume_turn, __ATOMIC_ACQUIRE) == seen && __atomic_load_n(&lume_more, __ATOMIC_RELAXED) &&
++            lume_awake(&since))
++         ;
 +      pthread_mutex_lock(&lume_lock);
 +   }
 +   pthread_mutex_unlock(&lume_lock);
@@ -1104,23 +1151,33 @@ index 0000000..8d0b03e
 +   pthread_sigmask(SIG_SETMASK, &before, NULL);
 +}
 +
-+static void lume_stage(unsigned stage, bool help)
++static void lume_stage_start(unsigned stage, bool help)
 +{
 +   if (help)
 +      lume_helpers_begin();
 +   lume_job.stage = stage;
++   __atomic_store_n(&lume_more, stage < 2, __ATOMIC_RELAXED);
 +   __atomic_store_n(&lume_to_do, (int)lume_job.bands, __ATOMIC_RELAXED);
 +   __atomic_store_n(&lume_to_take, (int)lume_job.bands, __ATOMIC_RELEASE);
 +   if (help && lume_helpers)
 +   {
 +      pthread_mutex_lock(&lume_lock);
-+      lume_turn++;
++      __atomic_store_n(&lume_turn, lume_turn + 1, __ATOMIC_RELEASE);
 +      pthread_cond_broadcast(&lume_start);
 +      pthread_mutex_unlock(&lume_lock);
 +   }
++}
++
++static void lume_stage_end(void)
++{
 +   lume_bands_take(false);
-+   if (lume_helpers) /* also without help: one that woke late may have a band */
++   if (lume_helpers) /* also when they were not called: one that woke late may have a band */
 +   {
++      struct timespec since;
++
++      clock_gettime(CLOCK_MONOTONIC, &since);
++      while (__atomic_load_n(&lume_to_do, __ATOMIC_ACQUIRE) > 0 && lume_awake(&since))
++         ;
 +      pthread_mutex_lock(&lume_lock);
 +      while (__atomic_load_n(&lume_to_do, __ATOMIC_ACQUIRE) > 0)
 +         pthread_cond_wait(&lume_done, &lume_lock);
@@ -1128,11 +1185,34 @@ index 0000000..8d0b03e
 +   }
 +}
 +
++/* Returns whether there is an area; its lines are marked in lume_columns_in */
++static bool lume_columns_find(unsigned width, unsigned height)
++{
++   unsigned y, from;
++   bool area = false;
++
++   memset(lume_columns_in, 0, height);
++   lume_columns_yes[height] = 0;
++   for (y = 0; y < height; y++)
++   {
++      if (!lume_columns_yes[y])
++         continue;
++      for (from = y; lume_columns_yes[y]; y++)
++         ;
++      if (y - from >= LUME_MESH_LINES && lume_columns_area(width, from, y - from))
++      {
++         memset(lume_columns_in + from, 1, y - from);
++         area = true;
++      }
++   }
++   return area;
++}
++
 +/* Returns the picture to show */
 +static const uint16_t *lume_filter(const uint16_t *picture, unsigned width, unsigned height, unsigned stride)
 +{
 +   bool some = false, area = false;
-+   unsigned band, y, from;
++   unsigned band, y;
 +
 +   if (stride < width || width < LUME_DITHER_RUN || height > LUME_DITHER_PIXELS / stride || height > LUME_COLUMNS_HEIGHT || !height)
 +      return picture;
@@ -1143,7 +1223,8 @@ index 0000000..8d0b03e
 +   lume_job.bands   = height < LUME_BAND ? 1 : height / LUME_BAND; /* the last one has the rest too */
 +   lume_job.steps   = width >= LUME_STEPS_RUN;
 +   lume_job.columns = width >= LUME_MESH_RUN + 2 && width <= LUME_COLUMNS_WIDTH;
-+   lume_stage(0, lume_found); /* waking a core costs more than most pictures without a pattern */
++   lume_stage_start(0, lume_found); /* waking a core costs more than most pictures without a pattern */
++   lume_stage_end();
 +
 +   for (band = 0; band < lume_job.bands; band++)
 +      some |= lume_job.shown[band];
@@ -1159,27 +1240,18 @@ index 0000000..8d0b03e
 +
 +               memcpy(lume_stripes_edge[band][y], of + at * stride, width * sizeof(*of));
 +            }
-+      lume_stage(1, true);
++      lume_stage_start(1, true);
++      area = lume_job.columns && lume_columns_find(width, height); /* no helper reads or writes these */
++      lume_stage_end();
 +   }
-+   if (lume_job.columns)
++   else
++      area = lume_job.columns && lume_columns_find(width, height);
++   if (area)
 +   {
-+      memset(lume_columns_in, 0, height);
-+      lume_columns_yes[height] = 0;
-+      for (y = 0; y < height; y++)
-+      {
-+         if (!lume_columns_yes[y])
-+            continue;
-+         for (from = y; lume_columns_yes[y]; y++)
-+            ;
-+         if (y - from >= LUME_MESH_LINES && lume_columns_area(width, from, y - from))
-+         {
-+            memset(lume_columns_in + from, 1, y - from);
-+            area = true;
-+         }
-+      }
-+      if (area)
-+         lume_stage(2, true);
++      lume_stage_start(2, true);
++      lume_stage_end();
 +   }
++   __atomic_store_n(&lume_more, 0, __ATOMIC_RELAXED);
 +   lume_found = some || area;
 +   return lume_found ? lume_dither_shown : picture;
 +}
