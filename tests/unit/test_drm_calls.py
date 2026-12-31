@@ -37,7 +37,8 @@ def test_calls_per_frame_without_the_price_of_the_measurement(dc):
 
 def test_the_table_has_the_size_the_counter_asks_for(dc):
     source = (DEVICE.parents[1] / "tools/gpu-driver-ab/drmcalls.c").read_text()
-    assert "MMAP = 256, MUNMAP, EMPTY, ROWS" in source and (dc.EMPTY, dc.ROWS) == (258, 259)
+    assert "LIMA_WAITED = 255, MMAP, MUNMAP, EMPTY, ROWS" in source
+    assert (dc.WAITED, dc.EMPTY, dc.ROWS) == (255, 258, 259)
 
 
 def test_only_the_counted_run_loads_the_counter(dc):
