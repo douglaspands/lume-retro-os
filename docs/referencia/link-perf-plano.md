@@ -227,6 +227,38 @@ R36S de centro; uma partida de 60 s por linha. Nenhuma perda de sincronia.
 - As falhas do GA36 no 32X são espalhadas. Causa provável, não provada: 11 a 13 ms por quadro refeito, em voltas de 2 a 4.
 - O "outro jogo" não tem medida com o core antigo. Os jogos do filtro foram escolhidos pela medida no PC, sem conferir a tela.
 
+## O quadro refeito, sem desenhar, e o estado do arcade (provado só no PC, 31/12)
+
+As falhas de som do GA36 caem nos segundos das voltas. O RetroArch refaz de 2 a 4 quadros de uma vez e avisa que não
+vai mostrá-los, mas o PicoDrive e o FBAlpha2012 desenhavam todos: por quadro, 11 a 13 ms no 32X e 15 a 18 ms no jogo
+de arcade medido.
+
+**O pulo** (`libretro-picodrive` 0004, `libretro-fbalpha2012` 0012). Tempo do quadro refeito no PC:
+
+| onde | antes → depois | estado | imagem mostrada |
+|---|---|---|---|
+| 32X (5 jogos, filtro da trama ligado) | −30 a −48% | 0 diferentes | igual a sem o pulo |
+| Sega System 16B (1 jogo) | −61% | 0 diferentes | igual a sem o pulo |
+| CPS-1 (6 dos 7 jogos) | ~−45% | 0 diferentes | igual a sem o pulo |
+| CPS-2 e Neo Geo | não pulam | 0 diferentes | igual a sem o pulo |
+
+O CPS-2 e o Neo Geo ficam fora porque o filtro que junta o que pisca guarda os dois quadros anteriores. Com o pulo,
+eles seriam os do palpite errado: até meia tela errada por um quadro. As outras placas também desenham tudo: em
+algumas, desenhar escreve na RAM do jogo.
+
+**Provar sempre com o jogo em andamento** (`staterun ... rollback 3600 1800 3 -c -p`). Na demonstração o palpite
+errado nunca aparece na tela, e nem o defeito acima nem os de baixo apareceram.
+
+**Estado incompleto** (`libretro-fbalpha2012` 0013, versão do core `lume2`). Com ficha e botões, 4 jogos davam outro
+estado depois de uma volta (de 679 a 1800 de 1800 quadros). Numa partida isso é o estado inteiro reenviado, com um
+buraco no som. Causas: no CPS-1, o banco de memória do Z80 do som não era remontado; nas placas do `d_tmnt.cpp`, bits
+guardados em variáveis escondidas. Agora são 0 em 32 jogos. O estado tem o mesmo tamanho e os antigos abrem.
+
+**Sem estado:** 2 jogos da placa Irem M72 não têm função de estado neste core (tamanho 0). O RetroArch não prepara a
+partida sem ele, e salvar estado também não funciona. Lido no código, não visto no aparelho.
+
+Falta a medida nos consoles, com e sem o pulo.
+
 ## Melhorias, por ganho provável
 
 | # | O quê | Lido no código | Ganho (estimado) | Risco | Desfazer |
