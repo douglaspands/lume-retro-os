@@ -77,6 +77,19 @@ def test_a_battery_on_the_charger_or_too_low_stops_the_run(tmp_path):
         rt_clock.battery(run_battery(tmp_path))
 
 
+def test_the_reading_from_before_the_measured_frames_does_not_count():
+    assert rt_clock.fresh([9.0, 9.0, 5.0, 5.0, 6.0]) == [5.0, 5.0, 6.0]
+    assert rt_clock.fresh([9.0, 9.0]) == [] and rt_clock.fresh([]) == []
+
+
+def test_a_rounded_number_is_not_a_change_of_the_configuration():
+    old = 'video_refresh_rate = "59.021554"\naudio_volume = "0.000000"\nmenu_driver = "rgui"\n'
+    assert rt_clock.changed_keys(old, old.replace("59.021554", "59.021553")) == set()
+    assert rt_clock.changed_keys(old, old.replace("59.021554", "59.03")) == {"video_refresh_rate"}
+    assert rt_clock.changed_keys(old, old.replace("rgui", "ozone").replace("0.000000", "-3.000000")) == {"menu_driver", "audio_volume"}
+    assert rt_clock.changed_keys(old, "") == {"video_refresh_rate", "audio_volume", "menu_driver"}
+
+
 def test_the_power_is_compared_only_when_every_round_has_it():
     rows = [{"value": v, "mhz": 1.0, "fps": 60.0, "longest": 34.0, "short": 0, "mw": p} for v, p in (("image", 1900.0), ("512", 1800.0))]
     assert "battery 1900 -> 1800 mW" in rt_clock.verdict(rows)[0]

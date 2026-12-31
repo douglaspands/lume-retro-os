@@ -14,8 +14,9 @@ emulator, speed, pictures by number of refreshes, longest time without a new pic
 a trace of --trace seconds, apart so that it costs nothing to the measure: how often each real-time thread
 wakes and how long it waits to run (the answer to an interrupt of the GPU).
 
-With --battery the power that leaves the battery in the same frames is read too, once a second. The console
-must be off the charger (the R36S does not charge from the cable of the PC) and above --least %.
+With --battery the power that leaves the battery in the same frames is read too. The driver of the R36S has a
+new reading each 8 s (rk817_charging_monitor), so ask for 90 s of frames: --frames 5400. The console must
+be off the charger (the R36S does not charge from the cable of the PC) and above --least %.
 
 The value is of the running system: it goes back in the end, and a reboot undoes it too. Saves and states go
 to a folder in RAM, and the retroarch.cfg files are kept, compared and put back. Games are positions in the
@@ -44,6 +45,7 @@ GOVERNOR = "/sys/devices/system/cpu/cpufreq/policy0/scaling_governor"
 CONFIGS = "find /home/*/.config/retroarch /storage/system -maxdepth 3 -name 'retroarch*.cfg' -type f 2>/dev/null | sort"
 IDLE_S = 5
 TRIES = 4           # games of a system to open until one runs on schedutil
+UPDATES = 4         # different readings of the battery a round needs, for its mean to say something
 BUSY = 25.0         # % of one core in the launcher: more is something left of another test
 SUPPLIES = "/sys/class/power_supply"
 BATTERY = r"""
@@ -106,6 +108,27 @@ def battery(text: str) -> tuple[str, int, list[float]]:
     return m[1], int(m[2]), [abs(int(v) * int(i)) / 1e9 for v, i in re.findall(r"^power (\d+) (-?\d+)$", text, re.M)]
 
 
+def fresh(mw: list[float]) -> list[float]:
+    """The readings of the measured frames: the first value is from before them, up to its change."""
+    n = next((i for i, x in enumerate(mw) if x != mw[0]), len(mw))
+    return mw[n:]
+
+
+def changed_keys(old: str, new: str) -> set[str]:
+    """The keys of a retroarch.cfg that changed; not a number RetroArch rounded when it saved (59.021554 to 59.021553)."""
+    def keys(text: str) -> dict[str, str]:
+        return {k.strip(): v.strip().strip('"') for k, eq, v in (x.partition("=") for x in text.splitlines()) if eq}
+
+    def same(x: str | None, y: str | None) -> bool:
+        try:
+            return x == y or abs(float(x) - float(y)) <= 1e-7 * max(abs(float(x)), abs(float(y)))
+        except (TypeError, ValueError):
+            return False
+
+    a, b = keys(old), keys(new)
+    return {k for k in a.keys() | b.keys() if not same(a.get(k), b.get(k))}
+
+
 def off_the_charger(status: str, charge: int, least: int) -> None:
     if status != "Discharging" or charge < least:
         raise RuntimeError(f"the battery is {status} at {charge}%: it must be discharging, at {least}% or more")
@@ -159,9 +182,21 @@ class RtBench(DriverBench):
         self.sh(f"mkdir -p {WORK}/cfg ; n=0 ; for f in $({CONFIGS}) ; do n=$((n+1)) ; cp -p $f {WORK}/cfg/$n ; echo $f > {WORK}/cfg/$n.path ; done")
 
     def configs_back(self) -> None:
-        changed = self.sh(f"for p in {WORK}/cfg/*.path ; do [ -e $p ] || continue ; f=$(cat $p) ; cmp -s ${{p%.path}} $f || "
-                          f"{{ cp -p ${{p%.path}} $f ; echo $f ; }} ; done").split()
-        print(f"retroarch.cfg: {len(changed)} changed by the test and put back" if changed else "retroarch.cfg: the same as before", flush=True)
+        """Puts back what the test changed; a number RetroArch only rounded stays as it is."""
+        put, rounded = set(), False
+        for path in self.sh(f"ls {WORK}/cfg/*.path 2>/dev/null || true").split():
+            kept, live = path.removesuffix(".path"), self.sh(f"cat {path}").strip()
+            old, new = self.sh(f"cat {kept}"), self.sh(f"cat {live} 2>/dev/null || true")
+            if old == new or not old:        # an empty copy never goes over the user's file
+                continue
+            if keys := changed_keys(old, new):
+                self.sh(f"cp -p {kept} {live}")
+                put |= keys
+            else:
+                rounded = True
+        # the names of the keys only: a value may tell a game
+        print(f"retroarch.cfg: changed during the test and put back, keys: {' '.join(sorted(put))}" if put
+              else f"retroarch.cfg: the same as before{', but for a rounded number' if rounded else ''}", flush=True)
 
     def power(self, command: str = "") -> str:
         """The battery, and its power each second while `command` runs."""
@@ -195,10 +230,12 @@ class RtBench(DriverBench):
         if self.least:
             status, charge, mw = battery(text)
             off_the_charger(*battery(self.power())[:2], self.least)      # the charger may have come in the middle
-            if not mw:
-                raise RuntimeError("no reading of the battery in the measured frames")
+            mw = fresh(mw)
+            updates = 1 + sum(x != y for x, y in zip(mw, mw[1:])) if mw else 0
+            if updates < UPDATES:
+                raise RuntimeError(f"only {updates} new readings of the battery in the measured frames: ask for more frames")
             row["mw"] = sum(mw) / len(mw)
-            drawn = f", battery {row['mw']:.0f} mW ({min(mw):.0f} to {max(mw):.0f}, {len(mw)} readings, {charge}%)"
+            drawn = f", battery {row['mw']:.0f} mW ({min(mw):.0f} to {max(mw):.0f}, {updates} readings, {charge}%)"
         print(f"   {core or 'core not seen'}, rt asks {self.sh(f'cat {VALUE}').strip()}: mean {mhz:.0f} MHz, {changes:.0f} clock changes/s, sugov {sugov:.1f}%, "
               f"emulator {sum(t[0] for t in r['threads'].values()) / 1e7 / r['wall']:.1f}% of a core, {row['fps']:.2f} fps, pictures by refreshes "
               f"{'/'.join(f'{100 * n / total:.1f}' for n in r.get('pace', []))}%, longest {row['longest']:.0f} ms, "
