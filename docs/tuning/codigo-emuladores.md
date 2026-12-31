@@ -446,8 +446,41 @@ explicação provável é código e dados espalhados demais para as caches do Co
   driver está no kernel, mas a árvore de dispositivos não declara a PMU do Cortex-A7, nem a nossa nem a `sun8i-a33` do kernel
   7.3.9 (conferido nos dois dtb do build). Declarar muda um arquivo de boot: só com a decisão do usuário (P-162).
 - **No R36S a PMU está declarada** (Cortex-A35), mas a medida ali vale só para o recompilador de 64 bits, não para o GA36.
+  Resultado na seção seguinte: lá é a cache, não a TLB.
 - **Se for a TLB:** o remédio são páginas grandes, e o kernel do GA36 não as oferece sem `ARM_LPAE`, que está desligado. Trocar
   isso muda o kernel inteiro e pode impedir o console de ligar: só o usuário decide.
 - **Se forem as caches:** não há hoje uma mudança pronta com ganho previsto.
 
 **Conclusão:** nada pronto para fazer com ganho provável acima de 3%.
+
+## PSP no R36S: o processador espera a memória, e é a cache, não a TLB (2026-12-31)
+
+Contadores do Cortex-A35 com o PPSSPP da imagem, 1296 MHz, uma rodada de 20 s por cena, até 72,5 °C. Dois grupos de contadores
+se alternaram, então cada número vem de cerca de 10 s. Faltas por mil instruções:
+
+| Thread e parte | Ciclos por instrução | Código fora da L1 | Dados fora da L1 | Fora da L2 | TLB (código e dados) |
+|---|---|---|---|---|---|
+| futebol, emulação inteira | 3,70 | 16,0 | 9,4 | 10,0 | 1,0 |
+| futebol, código recompilado (39% da thread) | 3,54 | 15,9 | 6,9 | 10,0 | 0,6 |
+| mundo aberto, emulação inteira | 3,94 | 15,9 | 7,3 | 10,0 | 1,1 |
+| mundo aberto, código recompilado (38%) | 3,55 | 11,5 | 3,4 | 9,2 | 0,5 |
+| futebol, thread de desenho | 16,5 | 86,4 | 23,9 | 54,6 | 3,8 |
+| mundo aberto, thread de desenho | 21,4 | 84,1 | 24,7 | 61,5 | 4,6 |
+
+**Custo de cada falta, medido no mesmo console:** ler da L2 custa 20 ciclos; ler da memória, 328 a 353 (257 a 277 ns); uma
+falta de TLB, cerca de 55 com a tabela de páginas na cache. Os contadores acusaram perto de 1 falta por leitura onde devia haver uma.
+
+- **L2:** 10 faltas × cerca de 310 ciclos dão até 3.100 dos 3.700 ciclos de cada mil instruções. É teto, porque parte dessas
+  faltas não para o processador (gravações, leitura antecipada). Mesmo assim, é de longe a maior parcela.
+- **TLB:** cerca de 1,5% do tempo da emulação e 1% do código recompilado. Só se toda busca de página fosse até a memória
+  chegaria a 9% e 6%. O kernel já usa páginas grandes na memória comum do programa (51 e 80 MB); a memória do PSP, que é
+  compartilhada, fica em páginas pequenas.
+- **Código ou dados:** a L2 é comum aos dois e o contador não separa. Na L1, o código falta de 2 a 3 vezes mais no recompilado.
+
+**O que dá para fazer:** nada pronto. Páginas grandes na memória do PSP teriam ganho provável de cerca de 1%, abaixo do critério.
+O caminho de verdade seria código recompilado menor ou mais junto, obra grande e sem ganho medido. O clock da memória é definido
+pelo bootloader de fábrica, e mexer ali pode impedir o console de ligar. A cache L2 é dividida pelos núcleos: pôr mais trabalho
+em outra thread pode aumentar essa espera.
+
+**Não vale para o GA36** (outro processador, ARMv7). Lá segue a P-162; este resultado só deixa a hipótese da cache mais provável
+que a da TLB, e o kernel com `ARM_LPAE` menos promissor.
