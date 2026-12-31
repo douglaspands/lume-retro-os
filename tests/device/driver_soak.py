@@ -32,6 +32,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from config_watch import ConfigWatch
 from driver_ab import READ, RETROARCH, WORK, DriverBench, kept_saves, parse_memory, start_script
 from msx_check import HOSTS
 
@@ -248,6 +249,7 @@ def main(argv: list[str] | None = None) -> int:
     said = len(c.sh("dmesg").splitlines())
     for s in (signal.SIGTERM, signal.SIGHUP):       # these end in the finally below too
         signal.signal(s, stop)
+    config = ConfigWatch(lambda x: c.dev.ssh_argv(c.host, x), args.console)
     try:
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states {WORK}/bin-image ; chmod 777 {WORK} {WORK}/saves {WORK}/states ; "
              f"cp {RETROARCH} {WORK}/bin-image/retroarch")
@@ -285,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
         c.clean()
         kept_saves.fetch_ram(lambda x: c.dev.ssh_argv(c.host, x), WORK, args.console, REPO / "cache/kept-saves")
         c.sh(f"rm -rf {WORK}")
+        c.result("the configuration of the user is untouched", config.end(c.running()))
     new = [x for x in c.sh("dmesg").splitlines()[said:]
            if re.search(r"lima|panfrost|gpu|mmu|oops|segfault|fault|hung|panic|oom|out of memory|warning", x, re.I)]
     c.result("the kernel said nothing about the GPU or a fault", not new, " | ".join(new[:5]))

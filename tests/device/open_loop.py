@@ -26,6 +26,7 @@ import time
 from pathlib import Path
 
 from button_read import FIND
+from config_watch import ConfigWatch
 from driver_ab import RETROARCH, WORK, kept_saves, start_script
 from driver_soak import ALIVE, HOT, LOWEST, REPO, Soak, guard_script, stop
 from msx_check import HOSTS
@@ -282,6 +283,7 @@ def main(argv: list[str] | None = None) -> int:
 
     for s in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, stop)
+    config = ConfigWatch(lambda x: c.dev.ssh_argv(c.host, x), args.console)
     try:
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states ; chmod 777 {WORK} {WORK}/saves {WORK}/states")
         keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states"}
@@ -372,6 +374,7 @@ def main(argv: list[str] | None = None) -> int:
             c.clean()
         kept_saves.fetch_ram(lambda x: c.dev.ssh_argv(c.host, x), WORK, args.console, REPO / "cache/kept-saves")
         c.sh(f"rm -rf {WORK}")
+        c.result("the configuration of the user is untouched", config.end(plays or c.running()))
     gone = c.before[system] - c.written(system)
     c.result("every save of the start is on the card", not gone, str(len(gone)))
     print(f"{args.console}: {c.passed} passed, {c.failed} failed")
