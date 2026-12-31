@@ -388,6 +388,7 @@ def unmount_program(host: str) -> None:
 
 def cmd_run(args) -> int:
     """The suite, with the RetroArch under test in RAM when there is one."""
+    nobody_watches()
     if not args.retroarch_bin:
         return run_suite(args)
     from lume_link_proxy import lume
@@ -408,6 +409,18 @@ def card_state(host: str) -> dict[str, str]:
     from lume_tool.dev import run_capture
 
     return link_guard.card_files(run_capture(host, link_guard.CARD_FILES))
+
+
+def nobody_watches() -> None:
+    """No console on a cable has the watcher of another test."""
+    from lume_link_proxy import lume
+    from lume_tool.dev import run_capture
+
+    for e in lume.consoles():
+        try:
+            link_guard.nobody_watches(e.model.upper(), lambda cmd, host=e.address: run_capture(host, cmd))
+        except link_guard.Watched as w:
+            raise SystemExit(f"{w}: not started")
 
 
 def suite_cards() -> dict[str, dict[str, str]]:

@@ -52,6 +52,18 @@ melhoria 1 (A, B, B, A) e devolve o valor original.
 
 ## Resultado da visita (31/12/2026, 2h27 a 3h27)
 
+> **⚠ Números sob suspeita.** Cada partida da suíte deixava um vigia vivo em cada console, e eles se acumularam: de 1
+> às ~2h30 a 27 no GA36 e 29 no R36S às ~3h25. Com 29, o R36S parado gastava 31% dos quatro núcleos; sem eles, 1,1%.
+>
+> - **Não valem, medir de novo:** velocidade, som e calor do N64 (~17 vigias a mais no R36S), do Game Boy (~20) e do
+>   PS1 (~22), e a comparação de velocidade e som entre o r143 e o r144.
+> - **Repetir para confirmar:** as falhas de som com a conferência ligada e desligada, e as do SNES no GA36. Elas não
+>   cresceram com os vigias (Mega Drive 78 e 71, arcade 40 e 39, SNES 23 e 20 no GA36, na primeira e na segunda rodada).
+> - **Continuam valendo:** a memória livre do PS1, a sincronia e o que foi achado no PC.
+>
+> Corrigido: o vigia se encerra com a partida e com a conexão, é um só por console, e a suíte não começa se houver outro
+> vivo. Provado no PC e no busybox do Alpine; falta a prova no aparelho.
+
 Tudo pelo cabo do PC: vale para comparar as versões entre si, não como velocidade do cabo direto. Uma rodada de cada.
 
 **Base, r143 nos dois:** 12 de 14 sistemas passaram. O N64 ficou em 46 de 50 quadros no R36S (o limite dele é 85%), com
@@ -65,7 +77,7 @@ instaladas (r142 e r143).
 - PS1, memória livre mínima no R36S (centro): 144 MB com o r142, 555 MB com o r144. GA36 com o r144: 238 MB.
 - Só no GA36, com o R36S no r142: a partida de PS1 abriu e ficou em sincronia por 49 s, com 5 estados reenviados.
 - PS1 com r144 nos dois, 5 min: em sincronia, mas 54,5 de 60 quadros, mais de 3000 falhas de som em cada console, trava
-  a cada 10 s, 2687 quadros de espera com a fila cheia no GA36 e 78 C no R36S. **Continua pausado.**
+  a cada 10 s, 2687 quadros de espera com a fila cheia no GA36 e 78 C no R36S. **Continua pausado** até uma medida sem os vigias.
 
 **Falhas de som na partida, causa principal:** a cada 600 quadros (`netplay_check_frames`) o membro compara o estado com o
 do centro. Nesses cores alguns bytes sempre diferem; isso conta como dessincronia, o centro reenvia o estado inteiro e o
