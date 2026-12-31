@@ -14,10 +14,10 @@ impl<S: SystemAdapter> App<S> {
     /// Something on the screen a request must not jump over: a dialog or a sheet, a long task,
     /// the lists being made, a game being opened.
     fn control_busy(&self) -> Option<&'static str> {
-        if self.overlay.is_some() || self.system.is_some() {
+        if self.overlay.is_some() || self.system.is_some() || self.storage_asking() {
             return Some("a dialog is open");
         }
-        if self.long_task.is_some() || self.updating.is_some() {
+        if self.busy() {
             return Some("a task is running");
         }
         if self.leaving.is_some() || self.exit.is_some() {
@@ -27,7 +27,7 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// The Dock on the console `id` (its id in the catalog), or on one of its own items
-    /// (`favorites`, `recent`, `settings`): the Dock screen, no list open.
+    /// (`favorites`, `recent`, `storage`, `settings`): the Dock screen, no list open.
     pub fn focus_system(&mut self, id: &str) -> Result<(), &'static str> {
         if let Some(why) = self.control_busy() {
             return Err(why);
@@ -36,6 +36,7 @@ impl<S: SystemAdapter> App<S> {
             "favorites" => DockItem::Favorites,
             "recent" => DockItem::Recent,
             "settings" => DockItem::Settings,
+            "storage" => DockItem::Storage,
             _ => DockItem::System(self.lib.system_index(id).ok_or("no such console on the list")?),
         };
         let i = self.dock.iter().position(|d| *d == item).ok_or("no such console on the list")?;

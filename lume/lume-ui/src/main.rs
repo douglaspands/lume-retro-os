@@ -284,6 +284,15 @@ fn main() -> ExitCode {
     }
     let mut ui_written: Option<lume_core::contract::State> = None;
     let live = lume_ui::live::Live::new(lume_ui::live::BIN.into(), lume_core::paths::storage(), lume_ui::live::SETTLE);
+    // the Storage app (second-card 4.3): its reading and its copies in threads
+    let t = std::sync::Mutex::new(tx.clone());
+    let pets = live.clone();
+    app.storage_apart(
+        move |a| {
+            let _ = t.lock().unwrap_or_else(|e| e.into_inner()).send(Ev::Storage(a));
+        },
+        move || pets.stop_and_wait(Duration::from_secs(10)),
+    );
 
     const IDLE: Duration = Duration::from_secs(1);
     marks.mark("ready", monotonic_us());
@@ -344,6 +353,8 @@ fn main() -> ExitCode {
                     let _ = t.send(Ev::Shots(lume_core::shots::scan(&read)));
                 })
             });
+            // a copy between the cards that a power cut left in the middle
+            app.storage_recover();
             // the boot and every return from a game come through here
             app.start_live = true;
         }

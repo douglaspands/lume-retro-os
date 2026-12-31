@@ -193,6 +193,14 @@ impl Slots {
         matches!(self.naming, Naming::RetroArch(_)).then_some(self.ra)
     }
 
+    /// How the emulator named this game's files (second-card 4.2), for the app that copies them.
+    pub fn code(&self) -> Option<lume_core::gamefiles::Code> {
+        match &self.naming {
+            Naming::RetroArch(_) => None,
+            Naming::External { info, .. } => lume_core::gamefiles::Code::of_info(&std::fs::read_to_string(info).ok()?),
+        }
+    }
+
     fn picture_if_any(&self, slot: u32) -> Option<PathBuf> {
         let p = self.picture(slot);
         p.is_file().then_some(p)

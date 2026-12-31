@@ -6,7 +6,7 @@ Durante un juego, **Fn + Y** toma una foto de la pantalla del juego, sin la barr
 
 ## Ver las capturas
 
-En el Dock, la entrada **Capturas** está entre la última consola y los Ajustes, y solo aparece cuando hay al menos una. Debajo, cuántas hay.
+En el Dock, la entrada **Capturas** está entre la última consola y el Almacenamiento, y solo aparece cuando hay al menos una. Debajo, cuántas hay.
 
 ![Capturas en el Dock](images/es/photos-dock.png)
 

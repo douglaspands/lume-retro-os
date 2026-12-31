@@ -99,7 +99,7 @@ fn near(v: i32, want: f32) -> bool {
 }
 
 #[test]
-fn photos_item_only_with_a_picture_right_before_settings() {
+fn photos_item_only_with_a_picture_right_after_recent() {
     let c = card("item");
     let mut a = app(&c, "en");
     let before = a.dock.clone();
@@ -110,13 +110,14 @@ fn photos_item_only_with_a_picture_right_before_settings() {
     fs::write(c.shots().join("notes.txt"), b"x").unwrap();
     assert!(!read_folder(&mut a, &c));
     assert_eq!(a.dock, before);
-    // one picture: the item between Recent and Settings, the focus kept on its item
+    // one picture: the item between Recent and Storage, the focus kept on its item
     a.dock_focus = a.dock.len() - 1;
     c.picture("Alpha-261221-143502.nes.png", 64, 48, [10, 200, 30]);
     assert!(read_folder(&mut a, &c));
     let n = a.dock.len();
-    assert_eq!(&a.dock[n - 3..], [DockItem::Recent, DockItem::Shots, DockItem::Settings]);
+    assert_eq!(&a.dock[n - 4..], [DockItem::Recent, DockItem::Shots, DockItem::Storage, DockItem::Settings]);
     assert_eq!(a.dock[a.dock_focus], DockItem::Settings);
+    press(&mut a, Action::Left);
     press(&mut a, Action::Left);
     let cv = drawn(&mut a);
     assert!(cv.has_text("Screenshots") && cv.has_text("1 screenshot"), "{:?}", cv.texts);
@@ -311,7 +312,7 @@ fn delete_asks_with_cancel_focused_and_the_last_one_takes_the_item_away() {
     assert!(cv.has_text("Screenshot deleted") && cv.has_text("1 / 1") && cv.has_text("Alpha · NES"));
     // the watcher sees the same folder: nothing changes
     assert!(!read_folder(&mut a, &c));
-    // the last one, from the full view: back to the Dock, without the item, on Settings
+    // the last one, from the full view: back to the Dock, without the item, on the one after it
     press(&mut a, Action::A);
     press(&mut a, Action::X);
     press(&mut a, Action::Up);
@@ -319,8 +320,8 @@ fn delete_asks_with_cancel_focused_and_the_last_one_takes_the_item_away() {
     assert!(!old.exists());
     assert_eq!(a.screen, Screen::Dock);
     assert!(!a.dock.contains(&DockItem::Shots));
-    assert_eq!(a.dock[a.dock_focus], DockItem::Settings);
-    assert!(drawn(&mut a).has_text("Settings"));
+    assert_eq!(a.dock[a.dock_focus], DockItem::Storage);
+    assert!(drawn(&mut a).has_text("Storage"));
 }
 
 #[test]

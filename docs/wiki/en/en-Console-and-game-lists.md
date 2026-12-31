@@ -11,6 +11,7 @@ The order is:
 - **Favorites** (the star), always first;
 - the **consoles that have games** on the card, in alphabetical order (a console without games does not show). Each console has its color and its short name; the "Lume Brands" theme shows the brand color and the logos you put on the card;
 - **Screenshots**, with the pictures taken in games, only when there is at least one (see [Photos](en-Photos));
+- **Storage** (the card), to copy, move and delete games and saves (see [Storage](en-Storage));
 - **Settings** (the gear), last.
 
 ![Favorites in the Dock](images/en/dock-favorites.png)

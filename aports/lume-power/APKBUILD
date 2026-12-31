@@ -9,7 +9,7 @@
 # architecture (lume build, packages.build_noarch). No ELF file may be added to files/.
 pkgname=lume-power
 pkgver=1.0
-pkgrel=13
+pkgrel=14
 pkgdesc="Power and memory settings: power profiles, suspend, ZRAM swap, sysctl, backlight rule"
 url="https://example.invalid"
 arch="noarch"

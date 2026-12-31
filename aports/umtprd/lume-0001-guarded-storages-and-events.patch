@@ -5,7 +5,8 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
 - -cmd: never starts the daemon, never waits for a full queue, and a new daemon drops the commands
   left for the one before;
 - a storage with guard=<file> is used only while it is mounted and with a shared lock on the file; a
-  file from the PC is received under another name and renamed when it is whole, and a write
+  file from the PC is received under another name and renamed when it is whole (the name is on
+  the card before the PC gets its answer), and a write
   error, a cut transfer or a wrong size is an error for the PC. A storage without guard= is
   received as before, but a write error (a full card) is told to the PC too: it was taken for a
   copy that went well.
@@ -530,7 +531,7 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
  
 --- a/src/storage_guard.c
 +++ b/src/storage_guard.c
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,308 @@
 +/*
 + * uMTP Responder - guarded storages (Lume Retro OS)
 + *
@@ -675,6 +676,41 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
 +}
 +
 +/*
++ * A file that got its name with a rename. On FAT the entry gets the size and the place of the data
++ * only when the file itself is written, the name it had goes with the folder, and a folder the PC
++ * has just made is there only when the one above it is written: without them, a power cut leaves
++ * the name with nothing in it, or takes the folder. Up to the root of the card.
++ */
++static int settle_name( int file, const char * path )
++{
++	char * dir = strdup( path );
++	char * slash;
++	struct stat64 card, st;
++	int fd, err = 0;
++
++	if( !dir )
++		return ENOMEM;
++	if( fsync( file ) || fstat64( file, &card ) )
++		err = errno;
++	while( !err && ( slash = strrchr( dir, '/' ) ) && slash != dir )
++	{
++		*slash = 0;
++		fd = open( dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC );
++		if( fd == -1 || fstat64( fd, &st ) )
++			err = errno;
++		else if( st.st_dev != card.st_dev )
++			*dir = 0;
++		else if( fsync( fd ) )
++			err = errno;
++		if( fd != -1 )
++			close( fd );
++	}
++	free( dir );
++
++	return err;
++}
++
++/*
 + * The data of a SendObject to a guarded storage. Called with inotify_mutex locked, and returns with
 + * it locked; it is free while the rest of a failed transfer is read, which may take minutes.
 + */
@@ -743,13 +779,8 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
 +
 +	cancelled = ctx->cancel_req;
 +
-+	if( file != -1 )
-+	{
-+		if( !err && !lost && !cancelled && fsync( file ) )
-+			err = errno;
-+		if( close( file ) && !err )
-+			err = errno;
-+	}
++	if( file != -1 && !err && !lost && !cancelled && fsync( file ) )
++		err = errno;
 +
 +	if( err )
 +		response = posix_to_mtp_errcode( err );
@@ -758,10 +789,11 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
 +
 +	if( part && !set_storage_giduid( ctx, storage_id ) )
 +	{
-+		if( response == MTP_RESPONSE_OK && rename( part, path ) )
++		if( response == MTP_RESPONSE_OK )
 +		{
-+			err = errno;
-+			response = posix_to_mtp_errcode( err );
++			err = rename( part, path ) ? errno : settle_name( file, path );
++			if( err )
++				response = posix_to_mtp_errcode( err );
 +		}
 +		if( response != MTP_RESPONSE_OK )
 +			unlink( part );
@@ -769,6 +801,8 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
 +	else if( response == MTP_RESPONSE_OK )
 +		response = MTP_RESPONSE_ACCESS_DENIED;
 +	restore_giduid( ctx );
++	if( file != -1 )
++		close( file );
 +
 +	if( response == MTP_RESPONSE_OK )
 +		entry->size = received;

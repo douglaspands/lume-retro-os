@@ -12,6 +12,7 @@
     "effects": {"pt": "pt-Efeitos-que-os-jogos-usavam", "en": "en-Effects-the-games-counted-on", "es": "es-Efectos-que-usaban-los-juegos"},
     "saves": {"pt": "pt-Save-states-e-copias-do-save", "en": "en-Save-states-and-save-copies", "es": "es-Estados-guardados-y-copias-de-la-partida"},
     "photos": {"pt": "pt-Fotos", "en": "en-Photos", "es": "es-Fotos"},
+    "storage": {"pt": "pt-Armazenamento", "en": "en-Storage", "es": "es-Almacenamiento"},
     "settings": {"pt": "pt-Configuracoes", "en": "en-Settings", "es": "es-Ajustes"},
     "link": {"pt": "pt-Jogar-com-outro-console", "en": "en-Play-with-another-console", "es": "es-Jugar-con-otra-consola"},
     "proxy": {"pt": "pt-Jogar-com-outro-console-pelo-PC", "en": "en-Play-with-another-console-through-the-PC", "es": "es-Jugar-con-otra-consola-por-el-PC"},

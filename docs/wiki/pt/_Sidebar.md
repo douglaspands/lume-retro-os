@@ -10,6 +10,7 @@
 - [Efeitos que os jogos usavam](pt-Efeitos-que-os-jogos-usavam)
 - [Save states e cópias do save](pt-Save-states-e-copias-do-save)
 - [Fotos](pt-Fotos)
+- [Armazenamento](pt-Armazenamento)
 - [Configurações](pt-Configuracoes)
 - [Jogar com outro console](pt-Jogar-com-outro-console)
 - [Jogar com outro console pelo PC](pt-Jogar-com-outro-console-pelo-PC)

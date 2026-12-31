@@ -14,6 +14,8 @@ atomic_copy() {
 	cp "$src" "$tmp" || { rm -f "$tmp"; return 1; }
 	fsync "$tmp" 2>/dev/null
 	mv -f "$tmp" "$dst" || { rm -f "$tmp"; return 1; }
+	# FAT: the renamed entry gets its size with the file itself
+	fsync "$dst" 2>/dev/null
 	fsync "$(dirname "$dst")" 2>/dev/null
 	return 0
 }

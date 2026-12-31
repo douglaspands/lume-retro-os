@@ -3,7 +3,7 @@
 //! ```text
 //! lume-index [--card 1|2|all] [--tile WxH] [--force] [--progress] [--wait-game LOCK] [SYSTEM...]
 //!                                                  scan (all systems by default)
-//! lume-index --touch SYSTEM PATH [--card 1|2] [--core CORE --slots 1,auto]  after a game
+//! lume-index --touch SYSTEM PATH [--card 1|2] [--code CODE --code-slots N] [--core CORE --slots 1,auto]  after a game
 //! lume-index --favorite SYSTEM PATH [--card 1|2] on|off
 //! ```
 //!
@@ -24,13 +24,14 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lume_core::gameid::Card;
+use lume_core::paths::Root;
 use lume_core::log;
 use lume_index::card2::Card2;
 use lume_index::{thumbs::Tile, turn::Turn, Ctx, SystemResult, DEFAULT_TILE, PROG};
 
 fn usage() -> ExitCode {
     eprintln!("usage: lume-index [--card 1|2|all] [--tile WxH] [--force] [--progress] [--wait-game LOCK] [SYSTEM...]");
-    eprintln!("       lume-index --touch SYSTEM PATH [--card 1|2] [--core CORE --slots SLOT,...]");
+    eprintln!("       lume-index --touch SYSTEM PATH [--card 1|2] [--code CODE --code-slots N] [--core CORE --slots SLOT,...]");
     eprintln!("       lume-index --favorite SYSTEM PATH [--card 1|2] on|off");
     ExitCode::from(2)
 }
@@ -135,6 +136,13 @@ fn edit(ctx: Ctx, args: &[String]) -> ExitCode {
         },
         rest => (Card::One, rest),
     };
+    let (code, rest) = match (*what, rest) {
+        ("--touch", ["--code", code, "--code-slots", n, rest @ ..]) => match n.parse() {
+            Ok(slots) => (Some(lume_core::gamefiles::Code { states: code.to_string(), slots }), rest),
+            Err(_) => return usage(),
+        },
+        _ => (None, rest),
+    };
     let slots = match (*what, rest) {
         ("--touch", []) | ("--favorite", ["on" | "off"]) => None,
         ("--touch", ["--core", core, "--slots", slots]) => Some((*core, *slots)),
@@ -155,6 +163,14 @@ fn edit(ctx: Ctx, args: &[String]) -> ExitCode {
         });
     }
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if let Some(code) = code {
+        // how the emulator names the files of this game, for the app that copies them
+        let of = card2.as_ref().map(Card2::ctx).unwrap_or(&ctx);
+        let key = lume_index::gamelist::normalize(path, &of.roms().join(system));
+        if let Err(e) = lume_core::gamefiles::record_code(&Root::at(card, of.storage.clone()), system, &key, &code) {
+            log::line(PROG, &format!("code of the game not recorded: {e}"));
+        }
+    }
     if let Some((core, slots)) = slots {
         // the save state slots this game changed, with the core that wrote them
         let of = card2.as_ref().map(Card2::ctx).unwrap_or(&ctx);

@@ -819,6 +819,65 @@ check "the job ends after it: the console does not sleep" '[ ! -e "$DIR/suspend"
 BY=button card2_request
 check "a tap with nothing waiting: the console sleeps" 'has_event "OK suspend freeze"'
 
+# the launcher copies files: the same, with or without a card 2
+for st in ready absent; do
+	card2_fresh $st
+	mkdir -p "$W/run/card/use"
+	: >"$W/run/card/use/copy"
+	card2_request
+	check "card 2 $st, nobody copies: the console sleeps" 'has_event "OK suspend freeze"'
+	card2_fresh $st
+	( exec 8<"$W/run/card/use/copy"; flock -s 8; exec sleep 2 ) &
+	JOB=$!
+	wait_for '! flock -xn "$W/run/card/use/copy" true'
+	card2_request
+	check "card 2 $st, a copy: the request is kept, the clients are told, the console stays on" \
+		'grep -q "suspend request kept: files are being copied" "$W/kmsg" && grep -qE "^wait [1-9][0-9]*$" "$DIR/phase" && [ -z "$(c2_calls)" ] && [ "$(cat "$W/run/sleep.status")" = awake ] && [ ! -e "$DIR/suspend" ]'
+	check "card 2 $st, a copy goes on: nothing asked yet" '[ ! -e "$DIR/suspend" ]'
+	check "card 2 $st, a copy goes on: lume-power is not told, its profile (rt_min) stays" '[ -z "$(fifo_lines)" ]'
+	wait "$JOB"
+	wait_for '[ -e "$DIR/suspend" ]'
+	check "card 2 $st, the copy ends: the suspension is asked for again" '[ -e "$DIR/suspend" ]'
+	card2_request
+	check "card 2 $st, after the copy: the console sleeps" 'has_event "OK suspend freeze" && [ ! -e "$W/run/sleep.copy-busy" ]'
+	check "card 2 $st, after the copy: lume-power gets suspend and resume, once" '[ "$(fifo_lines)" = "suspend|resume|" ]'
+done
+card2_fresh ready
+( exec 8<"$W/run/card/use/copy"; flock -s 8; exec sleep 60 ) &
+JOB=$!
+wait_for '! flock -xn "$W/run/card/use/copy" true'
+SL_COPY_JOB=0 card2_request
+check "a copy that never ends: asleep all the same" 'has_event "OK suspend freeze"'
+kill "$JOB"; wait "$JOB" 2>/dev/null
+# the limit counts from the last time the copy advanced
+card2_fresh ready
+rm -f "$W/run/sleep.copy-busy"
+( exec 8<"$W/run/card/use/copy"; flock -s 8; exec sleep 60 ) &
+JOB=$!
+wait_for '! flock -xn "$W/run/card/use/copy" true'
+read -r up _ </proc/uptime
+echo "$(stat -c %Y "$W/run/card/use/copy") $((${up%.*} * 100 - 200000))" >"$W/run/sleep.copy-busy"
+touch -d @1700000000 "$W/run/card/use/copy"
+card2_request
+check "a long copy that advanced: the request is kept" 'grep -q "suspend request kept: files are being copied" "$W/kmsg" && ! has_event "OK suspend freeze"'
+card2_fresh ready
+echo "1700000000 $((${up%.*} * 100 - 200000))" >"$W/run/sleep.copy-busy"
+card2_request
+check "a copy that stopped advancing: asleep" 'has_event "OK suspend freeze"'
+# the power button held for 2 s does not wait for it
+card2_fresh ready
+rm -f "$W/run/sleep.copy-busy"
+card2_request
+check "a copy goes on and a sleep waits" 'grep -qE "^wait [1-9][0-9]*$" "$DIR/phase"'
+rm -f "$W/run/frontend.pid"
+t0=$(date +%s)
+request poweroff
+check "a power off in the middle of a copy: at once" 'grep -qx poweroff "$CALLS" && [ $(($(date +%s) - t0)) -le 2 ]'
+kill "$JOB"; wait "$JOB" 2>/dev/null
+sleep 1.5
+rm -f "$DIR/suspend"
+rm -rf "$W/run/card/use" "$W/run/sleep.copy-busy"
+
 # the power goes first: a job on card 2 holds back no power off
 card2_fresh ready
 ( exec 9>>"$C2/lock"; flock -x 9; exec sleep 60 ) &

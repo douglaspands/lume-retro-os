@@ -60,11 +60,17 @@ impl Card {
     }
 }
 
+/// What the Storage app does not copy nor delete (second-card D7): a port is a script and folders with
+/// any name, and its saves may be in the home of the ports.
+pub fn is_port(system: &str) -> bool {
+    system == "ports"
+}
+
 /// A program that opens from card 1 only (second-card D19): a port has the paths of card 1 written
 /// in it, so the copy on card 2 would play and save with the one on card 1. `sh` and `port` run a
 /// script as it is, in whatever system.
 pub fn card_1_only(system: &str, runner: &str) -> bool {
-    system == "ports" || matches!(runner, "port" | "sh")
+    is_port(system) || matches!(runner, "port" | "sh")
 }
 
 /// One game: its card, its system's id and its path in the system's folder (the gamelist key).

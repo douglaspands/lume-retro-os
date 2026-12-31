@@ -136,6 +136,13 @@ pub struct Card2Key {
     gen: u64,
 }
 
+impl Card2Key {
+    /// The same card in the same mount, whatever its lists.
+    pub fn same_card(&self, o: &Card2Key) -> bool {
+        self.mark.is_some() && self.mark == o.mark
+    }
+}
+
 /// The lists of the card in slot 2, whole in memory. Made off the interface's thread.
 pub struct Card2Lists {
     root: PathBuf,

@@ -131,12 +131,15 @@ CARD2_STATE = f"grep -E '^slot2(-id|-fs)? ' {CARD2_SERVICE}/state 2>/dev/null; t
 def card2_guard(mark: str, service: str = CARD2_SERVICE,
                 mounted: str = f"mountpoint -q {CARD2_ROOT}") -> str:
     """Goes before a script that uses card 2: the lock `copy` first (held until the script ends),
-    then the state, the same card in the same mount. NOT_READY, with nothing done, otherwise."""
+    then the state, the same card in the same mount. NOT_READY, with nothing done, otherwise. The lock
+    is touched each minute while the script runs: lume-sleep lets one that stands still go."""
     s = shlex.quote(service)
     return (f"[ -e {s}/use/copy ] || exit {NOT_READY}; exec 9<> {s}/use/copy; "
             f"flock -sn 9 || exit {NOT_READY}; grep -qx 'slot2 ready' {s}/state 2>/dev/null && "
             f'[ "$(grep "^slot2-id " {s}/state)" = {shlex.quote(mark)} ] && {mounted} '
-            f"|| exit {NOT_READY}; ")
+            f"|| exit {NOT_READY}; "
+            f"( while kill -0 $$; do touch {s}/use/copy; sleep 60; done ) 9>&- < /dev/null > /dev/null 2>&1 & "
+            "beat=$!; trap 'kill $beat 2>/dev/null' EXIT; ")
 
 
 def write_list_script(system_dir: str, new_sha: str, old_sha: str | None) -> str:
