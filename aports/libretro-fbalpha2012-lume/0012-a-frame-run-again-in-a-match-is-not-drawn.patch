@@ -11,7 +11,11 @@ boards the drawing writes to the RAM of the game, so only the ones that were pro
 CPS-2 and Neo Geo all of it, and the System 16B all but its sprites, whose chip writes back where each
 one ended. The sound stays: its chips go on with it.
 
-After an upgrade, or for one more board: `staterun ... rollback 900 1200 3` (tools/core-ab-harness)
+While the option that joins what alternates every frame is on (patch 0008, the default), the CPS-2 and
+the Neo Geo draw them all as before: it mixes the next picture with the two before it, and those would
+be the wrong guesses, up to a flash on half of the screen.
+
+After an upgrade, or for one more board: `staterun ... rollback 3600 1800 3 -c -p` (tools/core-ab-harness)
 finds no different state, and the pictures it shows differ no more than without this patch.
 
 --- a/src/burn/drv/sega/sys16.h
@@ -59,14 +63,16 @@ finds no different state, and the pictures it shows differ no more than without 
  	return 0;
 --- a/src/burner/libretro/libretro.cpp
 +++ b/src/burner/libretro/libretro.cpp
-@@ -827,11 +827,33 @@
+@@ -827,11 +827,36 @@
  
  #include "lume_alternate.h"
  
 +// lume-link: a frame that RetroArch runs again in a netplay match is not shown, so it is not drawn, on
 +// the boards whose drawing leaves the state as it is (CPS-1, CPS-2, Neo Geo), and on the System 16B,
 +// which still goes over its sprites. The other boards draw it: on some of them the drawing writes to the
-+// RAM of the game. The sound is always mixed: its chips go on with it, and that is part of the state
++// RAM of the game. And lume_alternate_mix() needs the two frames before the next one that is shown: with
++// it on, its boards draw them all. The sound is always mixed: its chips go on with it, and that is part of
++// the state
 +static bool lume_skip_board = false;
 +
 +static bool lume_board_can_skip()
@@ -80,7 +86,8 @@ finds no different state, and the pictures it shows differ no more than without 
 +static bool lume_frame_shown()
 +{
 +   int av_enable = 0;
-+   return !lume_skip_board || !environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av_enable) ||
++   return !lume_skip_board || (bLumeAlternate && lume_alternate_board) ||
++         !environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av_enable) ||
 +         (av_enable & 1);
 +}
 +
@@ -94,7 +101,7 @@ finds no different state, and the pictures it shows differ no more than without 
  
     InputMake();
  
-@@ -854,7 +876,9 @@
+@@ -854,7 +879,9 @@
           nBurnPitch = width * pitch_size;
     }
  
@@ -105,7 +112,7 @@ finds no different state, and the pictures it shows differ no more than without 
        video_cb(lume_alternate_mix((const uint16_t*)g_fba_frame, (size_t)height * nBurnPitch / 2),
              width, height, nBurnPitch);
     else
-@@ -1245,6 +1269,7 @@
+@@ -1245,6 +1272,7 @@
  
        driver_inited = true;
  
