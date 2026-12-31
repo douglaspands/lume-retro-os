@@ -32,7 +32,8 @@
  *    "bluetooth" (a headset, launcher-adjustments 7.2) the level is level-bluetooth and
  *    "btaudio volume <pct>" applies it to the headset; no control of the board changes;
  *  - Fn+volume keys change the screen backlight in steps of 5% instead (never below 5%), and
- *    "brightness <pct>" goes to the clients;
+ *    "brightness <pct>" goes to the clients; each change of the user, from here or from the
+ *    launcher's Settings, is one line of the events log (P-95);
  *  - after either, "LUME_LEVEL" asks RetroArch (127.0.0.1:55355, patch 0011) to draw the
  *    launcher's level line over a running game; with "backlight_warn" in the profile the
  *    brightness line also carries its risk zone (patch 0019, launcher-adjustments 2.4);
@@ -114,7 +115,9 @@
  * LUME_INPUT_BACKLIGHT replaces /sys/class/backlight, LUME_SLEEP_DIR replaces the sleep
  * folder /run/lume/sleep, LUME_INPUT_LEVEL_DIR the level folder /storage/system/audio and
  * LUME_INPUT_AUDIO_OUTPUT the audio state /run/lume/audio/state (its key "output") and
- * LUME_INPUT_BTAUDIO the headset's level program /usr/libexec/lume/btaudio.
+ * LUME_INPUT_BTAUDIO the headset's level program /usr/libexec/lume/btaudio. LUME_INPUT_SYS
+ * replaces /sys for the temperature and the battery of the brightness event, LUME_INPUT_LOGS the
+ * folder of the events, /run/lume/logs.
  */
 #define _GNU_SOURCE
 #include <ctype.h>
@@ -2246,11 +2249,200 @@ static void sleep_watch(void)
 		ino_retry_at = now_ms() + WATCH_RETRY_MS;
 }
 
+/* ---- the brightness changes in the events log (P-95) ----
+ *
+ * The Fn + volume keys and the launcher's Settings save the brightness by renaming a file over
+ * brightness_file(), and nothing else does (the idle dimming saves nothing): the renames are the
+ * user's changes, wherever they come from. The steps of one gesture make one line, written
+ * BRIGHT_QUIET_MS after the last one: the level before and after it, and the temperature, the
+ * battery and the time since the start at its first step, when the user saw what made them
+ * change it. The line goes to the RAM buffer of the events (docs/LOGS.md), never to the card. */
+#define BRIGHT_QUIET_MS 3000
+
+static int bright_wd = -1;
+static long bright_level = -1;		/* the raw level the user has now */
+static long bright_from, bright_low, bright_high;	/* of the open gesture */
+static long long bright_due;		/* when the open gesture ends (0: none is open) */
+static char bright_state[160];		/* the console at its first step */
+
+/* The raw level of the saved brightness, and the level that is 100%; -1 without one. */
+static long bright_saved(const struct profile *p, long *top)
+{
+	char dir[400];
+	int pct = brightness_read();
+
+	if (pct < 0 || find_backlight(dir, sizeof(dir)) < 0)
+		return -1;
+	*top = read_long(dir, "max_brightness");
+	if (p->backlight_max > 0 && p->backlight_max < *top)
+		*top = p->backlight_max;
+	return *top > 0 ? backlight_raw(*top, pct) : -1;
+}
+
+static void read_word(const char *dir, const char *name, char *out, size_t size)
+{
+	char path[600];
+	FILE *f;
+
+	out[0] = 0;
+	snprintf(path, sizeof(path), "%s/%s", dir, name);
+	f = fopen(path, "re");
+	if (!f)
+		return;
+	if (fgets(out, (int)size, f))
+		out[strcspn(out, " \n")] = 0;
+	else
+		out[0] = 0;
+	fclose(f);
+}
+
+/* "cpu=66.2C battery=3.98V current=-410mA charger=off up=42min"; what cannot be read is "?". */
+static void bright_console(char *out, size_t size)
+{
+	const char *sys = getenv("LUME_INPUT_SYS");
+	char root[300], dir[600], word[32], temp[24] = "?", volt[24] = "?", cur[24] = "?";
+	const char *charger = "?";
+	struct timespec up;
+	struct dirent *e;
+	long v;
+	DIR *d;
+
+	snprintf(root, sizeof(root), "%s/class/thermal", sys ? sys : "/sys");
+	d = opendir(root);
+	while (d && (e = readdir(d))) {
+		if (strncmp(e->d_name, "thermal_zone", 12))
+			continue;
+		snprintf(dir, sizeof(dir), "%s/%s", root, e->d_name);
+		read_word(dir, "type", word, sizeof(word));
+		/* cpu-thermal (GA36), soc-thermal (R36S) */
+		v = strstr(word, "cpu") || strstr(word, "soc") ? read_long(dir, "temp") : -1;
+		if (v >= 0)
+			snprintf(temp, sizeof(temp), "%.1fC", (double)v / 1000);
+	}
+	if (d)
+		closedir(d);
+	snprintf(root, sizeof(root), "%s/class/power_supply", sys ? sys : "/sys");
+	d = opendir(root);
+	while (d && (e = readdir(d))) {
+		if (e->d_name[0] == '.')
+			continue;
+		snprintf(dir, sizeof(dir), "%s/%s", root, e->d_name);
+		read_word(dir, "type", word, sizeof(word));
+		if (strcmp(word, "Battery")) {
+			v = read_long(dir, "online");
+			if (v > 0)
+				charger = "on";
+			else if (v == 0 && *charger == '?')
+				charger = "off";
+			continue;
+		}
+		/* the RK817 of the R36S has only the averages */
+		read_word(dir, "voltage_now", word, sizeof(word));
+		if (!*word)
+			read_word(dir, "voltage_avg", word, sizeof(word));
+		if (*word)
+			snprintf(volt, sizeof(volt), "%.2fV", (double)strtol(word, NULL, 10) / 1e6);
+		read_word(dir, "current_now", word, sizeof(word));
+		if (!*word)
+			read_word(dir, "current_avg", word, sizeof(word));
+		if (*word)
+			snprintf(cur, sizeof(cur), "%ldmA", strtol(word, NULL, 10) / 1000);
+	}
+	if (d)
+		closedir(d);
+	clock_gettime(CLOCK_BOOTTIME, &up);
+	snprintf(out, size, "cpu=%s battery=%s current=%s charger=%s up=%ldmin", temp, volt, cur, charger,
+		 (long)(up.tv_sec / 60));
+}
+
+/* One line of the events log, as `event` of logs.sh writes it. */
+static void event_line(const char *category, const char *detail)
+{
+	const char *logs = getenv("LUME_INPUT_LOGS");
+	char path[600], boot[32], when[32], line[400];
+	time_t now = time(NULL);
+	struct tm tm;
+	mode_t mask;
+	int fd, len;
+
+	if (!logs)
+		logs = "/run/lume/logs";
+	read_word(logs, "boot-n", boot, sizeof(boot));
+	localtime_r(&now, &tm);
+	strftime(when, sizeof(when), "%Y-%m-%dT%H:%M:%S", &tm);
+	len = snprintf(line, sizeof(line), "%s %s %s OK %s\n", when, *boot ? boot : "0", category, detail);
+	snprintf(path, sizeof(path), "%s/events.pending", logs);
+	/* the programs of the game user append to it too */
+	mask = umask(0);
+	fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0666);
+	umask(mask);
+	if (fd < 0)
+		return;
+	if (write(fd, line, (size_t)len) != len)
+		logline("event not written: %s", strerror(errno));
+	close(fd);
+}
+
+/* Follows the saved brightness from the level of now on. A new card has no folder yet. */
+static void bright_watch(const struct profile *p)
+{
+	char dir[512], *slash;
+	long top;
+
+	bright_level = bright_saved(p, &top);
+	if (bright_level < 0 && find_backlight(dir, sizeof(dir)) == 0)
+		bright_level = read_long(dir, "brightness");
+	snprintf(dir, sizeof(dir), "%s", brightness_file());
+	slash = strrchr(dir, '/');
+	if (ino_fd < 0 || !slash)
+		return;
+	*slash = 0;
+	mkdir(dir, 0755);
+	bright_wd = inotify_add_watch(ino_fd, dir, IN_MOVED_TO | IN_ONLYDIR);
+}
+
+/* The saved brightness was written again: a step of a gesture, when the level is another. */
+static void bright_step(const struct profile *p)
+{
+	long top, v = bright_saved(p, &top);
+
+	if (v < 0 || (v == bright_level && !bright_due))
+		return;
+	if (!bright_due) {
+		bright_from = bright_low = bright_high = bright_level;
+		bright_console(bright_state, sizeof(bright_state));
+	}
+	if (v < bright_low)
+		bright_low = v;
+	if (v > bright_high)
+		bright_high = v;
+	bright_level = v;
+	bright_due = now_ms() + BRIGHT_QUIET_MS;
+}
+
+/* The gesture is over: its line. The lowest and the highest level when it went past both ends. */
+static void bright_end(const struct profile *p)
+{
+	char detail[320], past[64] = "";
+	long top = 0, low = bright_from < bright_level ? bright_from : bright_level;
+	long high = bright_from < bright_level ? bright_level : bright_from;
+
+	bright_due = 0;
+	bright_saved(p, &top);
+	if (bright_low < low)
+		snprintf(past, sizeof(past), " low=%ld", bright_low);
+	if (bright_high > high)
+		snprintf(past + strlen(past), sizeof(past) - strlen(past), " high=%ld", bright_high);
+	snprintf(detail, sizeof(detail), "brightness %ld -> %ld of %ld%s %s", bright_from, bright_level, top, past,
+		 bright_state);
+	event_line("display", detail);
+}
+
 static void sleep_events(const struct profile *p, struct chord *c, int out)
 {
 	char buf[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
 	const char *base = strrchr(sleep_dir, '/');
-	int phase = 0, appeared = 0, gone = 0;
+	int phase = 0, appeared = 0, gone = 0, bright = 0;
 	ssize_t n;
 
 	base = base ? base + 1 : sleep_dir;
@@ -2267,9 +2459,14 @@ static void sleep_events(const struct profile *p, struct chord *c, int out)
 			} else if (ino_parent_wd >= 0 && ev->wd == ino_parent_wd && ev->len &&
 				   !strcmp(ev->name, base)) {
 				appeared = 1;
+			} else if (bright_wd >= 0 && ev->wd == bright_wd && ev->len &&
+				   !strcmp(ev->name, strrchr(brightness_file(), '/') + 1)) {
+				bright = 1;
 			}
 		}
 	}
+	if (bright)
+		bright_step(p);
 	if (gone) {
 		inotify_rm_watch(ino_fd, ino_dir_wd);
 		ino_dir_wd = -1;
@@ -3394,7 +3591,7 @@ static void client_message(const struct profile *p, int fd, char *msg, int out)
 
 /* The timers of the loop: fn_hold, the power hold, the release of a tap, the idle end of a
  * capture, the deadline of the clients' answers, a suspension without resume, the watch of
- * the sleep folder. */
+ * the sleep folder, the end of a brightness gesture. */
 static void timers(const struct profile *p, struct chord *c, int out)
 {
 	long long now = now_ms();
@@ -3413,6 +3610,8 @@ static void timers(const struct profile *p, struct chord *c, int out)
 	}
 	if (ino_dir_wd < 0 && ino_parent_wd < 0 && now >= ino_retry_at)
 		sleep_watch();
+	if (bright_due && now >= bright_due)
+		bright_end(p);
 	if (tap_code >= 0 && now >= tap_at) {
 		if (tap_keys)
 			keys_emit((unsigned short)tap_code, 0);
@@ -3471,6 +3670,11 @@ static int next_timer(const struct profile *p, const struct chord *c, int base)
 	}
 	if (ino_dir_wd < 0 && ino_parent_wd < 0) {
 		d = ino_retry_at > now ? ino_retry_at - now : 0;
+		if (t < 0 || d < t)
+			t = d;
+	}
+	if (bright_due) {
+		d = bright_due > now ? bright_due - now : 0;
 		if (t < 0 || d < t)
 			t = d;
 	}
@@ -4048,6 +4252,7 @@ int main(int argc, char **argv)
 		sleep_dir = getenv("LUME_SLEEP_DIR");
 	sleep_watch();
 	restore_backlight(&p);
+	bright_watch(&p);
 	cal_start(&p);
 	{
 		int found = 0;
@@ -4169,6 +4374,8 @@ int main(int argc, char **argv)
 		if (lfd >= 0 && (fds[live].revents & POLLIN))
 			accept_client(lfd);
 	}
+	if (bright_due)
+		bright_end(&p);
 	for (int i = 0; i < MAX_EXTERNALS; i++)
 		if (ext[i].fd >= 0)
 			ext_close(&ext[i], "let go (lume-input ends)");
