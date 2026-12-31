@@ -66,11 +66,11 @@ pub fn is_port(system: &str) -> bool {
     system == "ports"
 }
 
-/// A program that opens from card 1 only (second-card D19): `sh` runs a script as it is, and one with
-/// the paths of card 1 written in it would play and save with the copy there. `port` gives the script
-/// everything of its card (2.12).
+/// A program that opens from card 1 only (second-card D19): a port has the paths of card 1 written
+/// in it, so the copy on card 2 would play and save with the one on card 1. `sh` and `port` run a
+/// script as it is, in whatever system.
 pub fn card_1_only(system: &str, runner: &str) -> bool {
-    runner == "sh" || (is_port(system) && runner != "port")
+    is_port(system) || matches!(runner, "port" | "sh")
 }
 
 /// One game: its card, its system's id and its path in the system's folder (the gamelist key).
@@ -197,10 +197,10 @@ mod tests {
 
     #[test]
     fn ports_and_scripts_are_of_card_1_only() {
-        for (system, runner) in [("ports", "sh"), ("ports", "love"), ("snes", "sh")] {
+        for (system, runner) in [("ports", "port"), ("ports", "sh"), ("ports", "love"), ("snes", "sh"), ("love", "port")] {
             assert!(card_1_only(system, runner), "{system} {runner}");
         }
-        for (system, runner) in [("ports", "port"), ("snes", "retroarch"), ("psp", "ppsspp"), ("saturn", "saturn"), ("love", "love")] {
+        for (system, runner) in [("snes", "retroarch"), ("psp", "ppsspp"), ("saturn", "saturn"), ("love", "love")] {
             assert!(!card_1_only(system, runner), "{system} {runner}");
         }
     }
