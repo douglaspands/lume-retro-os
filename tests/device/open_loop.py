@@ -231,6 +231,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--bin", type=Path, help="a second RetroArch, that takes turns with the installed one")
     ap.add_argument("--times", type=int, default=30, help="openings of each RetroArch")
     ap.add_argument("--seconds", type=float, default=30, help="how long each one stays open")
+    ap.add_argument("--hours", type=float, default=2.5, help="no opening starts after this long")
     args = ap.parse_args(argv)
     system, position = args.game.split(":")
     core, name = args.core.read_bytes(), args.core.name
@@ -276,7 +277,11 @@ def main(argv: list[str] | None = None) -> int:
             raise RuntimeError("the gamepad of lume-input is not there")
         c.touch = Touch(c.dev.ssh_argv(c.host, f"timeout 21600 cat /dev/input/{event}"), 32 if args.console == "ga36" else 64)
         c.touch.start()
+        limit = time.monotonic() + args.hours * 3600
         for n in range(args.times * len(sides)):
+            if time.monotonic() > limit:
+                print("the time is over", flush=True)
+                break
             side = sides[n % len(sides)]
             c.umount()
             c.mount(f"{WORK}/start-{side}", RETROARCH)
