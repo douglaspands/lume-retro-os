@@ -1,0 +1,22 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] serial: a look at the port in a transfer loses no bits
+
+While a transfer runs, each read of the port and each check of the interrupts
+moves the bits that came so far into SB. They were always taken from the top of
+the byte, so after one look the first bits came again and the last ones never:
+01 arrived as 00, 80 as FF. A game that only waits for the serial interrupt
+could still meet it, when another interrupt fell in the transfer.
+
+Checked with tests/gambatte/link_test.c.
+
+--- a/libgambatte/src/gambatte-memory.cpp
++++ b/libgambatte/src/gambatte-memory.cpp
+@@ -201,6 +201,8 @@
+ 			                                    serialize_is_fastcgb_);
+ 			ioamhram_[0x101] = ((ioamhram_[0x101] << (serialCnt_ - targetCnt)) |
+ 					    (serialize_value_ >> (8 - (serialCnt_ - targetCnt)))) & 0xFF;
++			/* Lume: the next bits come after these */
++			serialize_value_ = (serialize_value_ << (serialCnt_ - targetCnt)) & 0xFF;
+ #else
+                                              ioamhram_[0x102] & isCgb() * 2);
+          ioamhram_[0x101] = (((ioamhram_[0x101] + 1) << (serialCnt_ - targetCnt)) - 1) & 0xFF;

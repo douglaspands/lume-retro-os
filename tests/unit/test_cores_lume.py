@@ -474,7 +474,7 @@ LINK_PATCHES = {
     "libretro-fbalpha2012": "46ec052b70b6b947",
     "libretro-fbneo": "c5dd99d0100e3977",
     "libretro-fceumm": "48114fe9314f6550",
-    "libretro-gambatte": "2c4cdb7d7da983a1",
+    "libretro-gambatte": "cd681de6199d0aef",
     "libretro-genesis-plus-gx": "c12a06040a91d90c",
     "libretro-gpsp": "2978415ebd3aeef1",
     "libretro-parallel-n64": "d28dc57c737d8505",
