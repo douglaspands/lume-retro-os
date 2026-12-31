@@ -25,6 +25,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/Genesis-Plus-GX/ar
 	0001-state-one-save-state-layout-on-32-and-64-bit.patch
 	0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch
 	0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch
+	0004-state-a-fast-load-keeps-the-sound-timing-of-the-state.patch
 	"
 builddir="$srcdir/Genesis-Plus-GX-$_commit"
 options="!check" # No tests
@@ -110,4 +111,5 @@ a9bd97df57a96ccaec5acdd47f304499d128b300e19578826f0af48c51886133a4579fbaf1128be3
 66283ed022eae808f8d0c938638765611a06a38c80e701583e1f22757cf8db074fd1f3767b6df87e972f1693bb8e44b13e64fc342c657588e228a2b60b9ec058  0001-state-one-save-state-layout-on-32-and-64-bit.patch
 245b8fe25afd96319017fa767b256ceac3d1ea19a7fd6fc41c2ec82294093502239063346c3569ddec2be866a254cfb9ea1948b27824fc2d937476a644c16491  0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch
 4ee6a3c439c725b3c49f2cc6b794feac61b0155623fe7ce0cc9fc522542990e654c13c9dec5b7193d4ab23ac4c4b6c3edb590902b9071d9db1b6e7a58ca5918d  0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch
+4e02575642031866310a03b6d489bf81f477eaf42c75d8da402c9d46f1ab7685a698efd7ca2a29028bd3ad99d2e02aef020253b63e8151c8c6727b322e148748  0004-state-a-fast-load-keeps-the-sound-timing-of-the-state.patch
 "
