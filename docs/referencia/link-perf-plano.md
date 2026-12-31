@@ -34,9 +34,29 @@ melhoria 1 (A, B, B, A) e devolve o valor original.
 | 1 | Console que dá energia manda o pacote na hora: `cdc_ncm/tx_timer_usecs` em 0, no `usb-gadget` | pacote sozinho espera 3 × 400 µs | ida e volta de ~1,7 para ~0,5 ms; ajuda GBA e Game Boy, que esperam uma por transferência | mais pacotes USB e interrupções: medir CPU | uma linha; volta ao tirar o cabo |
 | 2 | O outro lado também: `f_ncm`, espera de 300 µs | constante sem ajuste, embutida no kernel | mais ~0,3 ms | **kernel novo: decisão do usuário** | tirar o patch |
 | 3 | Fila de estados do netplay menor quando o estado é grande (PS1) | 62 estados, 124 no centro | libera ~200 MB no membro e o dobro no centro; abre o PS1 no GA36 | espera menor antes de parar numa falha longa do cabo | tirar o patch |
+| 3b | Estado do centro recebido enquanto o membro espera: o quadro avança (patch 0042) | o membro ficava um quadro deslocado do centro | acaba com a dessincronia logo na entrada, nos estados grandes | baixo; muda só esse caso | tirar o patch |
 | 4 | Não zerar a memória do estado antes de gravá-lo no quadro refeito | `memset` do estado inteiro a cada quadro refeito | pequeno; PS1 e arcade | core que não preenche tudo daria falsa dessincronia | tirar o patch |
 | 5 | Esperar o pacote com `poll()` no lugar de dormir 50 a 200 µs (GBA, N64, MSX) | `usleep` + leitura | até ~0,1 ms por espera | baixo | tirar o patch |
 | 6 | Convite compara também o formato do estado | só a versão do `.info` | nenhum em velocidade; evita dessincronia | contrato do `lume-link` muda | voltar o campo |
+
+**Decisões da coordenadora (30/12):** 1 aprovada se a medida no cabo direto confirmar; 2 vai ao usuário depois dela;
+3 e 6 aprovadas para o PC; 4 recusada.
+
+**3 e 3b, feitas e provadas só no PC** (`tests/retroarch/netplay.py`: dois RetroArch, estado de 4,25 MB, cabo que
+atrasa 40 ms ou para 0,7 s a cada 4 s):
+
+- Memória do processo: centro de 540 para 81 MB, membro de 276 para 81 MB. Com estado de 256 KB, nada muda.
+- Diferença entre os dois logo após a entrada: 8 de 8 partidas antes, 0 de 8 depois. Sem o 0042, uma partida inteira
+  chegou a correr diferente. Com o membro atualizado, todas as conferências deram igual, também com o centro antigo.
+- O preço: numa parada longa do cabo, o jogo espera depois de 14 quadros (0,23 s), e não de 60. Com as paradas acima,
+  o centro rodou ~1330 quadros em 25 s, contra ~1480 antes.
+- Membro **sem** o 0042 com centro novo pode ficar diferente: atualizar os dois consoles juntos.
+- Falta no aparelho: memória livre do GA36, velocidade e som. O PS1 continua pausado.
+
+**6, feita de outro jeito:** o projeto já marca a mudança de emulação na versão do core (`-lumeN`, que o convite
+compara). Um campo novo preenchido à mão seria a mesma coisa, e um automático recusaria partidas boas a cada build. O
+que faltava era não esquecer: um teste agora falha quando um patch de core de partida muda, até alguém decidir se o
+número sobe. O convite não muda.
 
 Já está bom, não mexer: `TCP_NODELAY` ligado nos dois lados, botões enviados na hora. O atraso dos sistemas por botões
 é escolhido (1 a 2 quadros, 17 a 33 ms), dez vezes a ida e volta: a melhoria 1 quase não muda esses jogos.
