@@ -397,6 +397,11 @@ int main(int argc, char **argv) {
     for (cur_frame = 0; cur_frame < n; cur_frame++) p_retro_run();
     centre[0] = malloc(size);
     STATE_OUT(centre[0]);
+    /* the save RAM is not in the state: without this the second pass starts with what the game
+       wrote in the first one, K frames ahead, which no match does */
+    unsigned char *sram = p_retro_get_memory_data(RETRO_MEMORY_SAVE_RAM), *sram_then = NULL;
+    size_t sram_size = p_retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+    if (sram && sram_size) { sram_then = malloc(sram_size); memcpy(sram_then, sram, sram_size); }
     for (long i = 1; i <= k; i++) {
       p_retro_run(); cur_frame++;
       STATE_OUT(st);       /* netplay takes one after each frame */
@@ -406,6 +411,8 @@ int main(int argc, char **argv) {
     }
     cur_frame = n;
     STATE_IN(centre[0]);
+    if (sram_then) memcpy(sram, sram_then, sram_size);
+    else if (sram) memset(sram, 0, p_retro_get_memory_size(RETRO_MEMORY_SAVE_RAM)); /* PicoDrive: size 0 while it is all 0 */
     for (long i = 1; i <= k; i++) {
       if (back && i % 7 == 0 && i + back <= k) {
         long now = cur_frame;

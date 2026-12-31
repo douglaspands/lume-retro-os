@@ -235,7 +235,9 @@ def test_lume_patches_go_to_the_lume_builds_only():
             # lume-link 11.12: a load gives back the same FM timers and palette flag
             assert cl.lume_patches(v) == [
                 "0001-optional-mega-drive-tmss-boot-rom.patch",
-                "0002-state-a-load-gives-back-the-same-fm-timers-and-palette-flag.patch"]
+                "0002-state-a-load-gives-back-the-same-fm-timers-and-palette-flag.patch",
+                # a 32X match goes on after a rollback with no byte of the state different
+                "0003-state-a-load-goes-on-as-the-game-it-came-from.patch"]
             assert "0001-optional-mega-drive-tmss-boot-rom.patch" in cl.target_path(v).read_text()
     # the upstream picodrive stays without it
     assert "tmss" not in cl.upstream_path("libretro-picodrive").read_text().lower()
@@ -475,7 +477,7 @@ LINK_PATCHES = {
     "libretro-genesis-plus-gx": "d17fe10ed12505d5",
     "libretro-gpsp": "2978415ebd3aeef1",
     "libretro-parallel-n64": "d28dc57c737d8505",
-    "libretro-picodrive": "59cdfabbc3abc59a",
+    "libretro-picodrive": "a566681b8103ce28",
     "libretro-snes9x2005-plus": "7ce8c4a9dd24ff6d",
 }
 
@@ -940,7 +942,10 @@ def _package(tmp_path, v, carch, info_text=INFO, readelf=None):
     pkgdir, infodir = tmp_path / "pkg", tmp_path / "info"
     infodir.mkdir()
     core = re.search(r'^_lume_core="(\w+)"$', cl.target_path(v).read_text(), re.M).group(1)
-    (infodir / f"{core}_libretro.info").write_text(info_text)
+    # the lines that the build replaces, as in libretro-core-info
+    known = "".join(f'{key} = "of upstream"\n' for key, _ in cl.INFO_OVERRIDES.get(v.upstream, ())
+                    if f"{key} = " not in info_text) if v in REC else ""
+    (infodir / f"{core}_libretro.info").write_text(info_text + known)
     script = (
         'error() { echo "error: $*" >&2; }\n'
         f'pkgdir="{pkgdir}"\n'
