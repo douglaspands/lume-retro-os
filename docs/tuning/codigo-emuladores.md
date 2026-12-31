@@ -464,8 +464,12 @@ se alternaram, então cada número vem de cerca de 10 s. Faltas por mil instruç
 | futebol, código recompilado (39% da thread) | 3,54 | 15,9 | 6,9 | 10,0 | 0,6 |
 | mundo aberto, emulação inteira | 3,94 | 15,9 | 7,3 | 10,0 | 1,1 |
 | mundo aberto, código recompilado (38%) | 3,55 | 11,5 | 3,4 | 9,2 | 0,5 |
-| futebol, thread de desenho | 16,5 | 86,4 | 23,9 | 54,6 | 3,8 |
-| mundo aberto, thread de desenho | 21,4 | 84,1 | 24,7 | 61,5 | 4,6 |
+| futebol, thread principal (`PPSSPPSDL`) | 16,5 | 86,4 | 23,9 | 54,6 | 3,8 |
+| mundo aberto, thread principal (`PPSSPPSDL`) | 21,4 | 84,1 | 24,7 | 61,5 | 4,6 |
+
+**Correção (achado da sessão gpu-driver):** a primeira versão desta tabela chamava a thread principal de "thread de desenho". No
+Vulkan ela só recebe eventos (`SDL/SDLMain.cpp`), e quem desenha é a `VulkanRenderMan`, que ficou fora da contagem. O código do
+SDL mostra que, no KMSDRM, a principal acorda a cada 1 ms para procurar botões. O teste com outra espera está na tarefa 2.15.
 
 **Custo de cada falta, medido no mesmo console:** ler da L2 custa 20 ciclos; ler da memória, 328 a 353 (257 a 277 ns); uma
 falta de TLB, cerca de 55 com a tabela de páginas na cache. Os contadores acusaram perto de 1 falta por leitura onde devia haver uma.
