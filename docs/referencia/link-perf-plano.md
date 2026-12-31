@@ -50,6 +50,44 @@ GA36 no centro só depois desse resultado.
 **Cabo direto (~10 min, com o usuário):** `tests/device/link_direct.sh` no R36S mede a ida e volta com e sem a espera da
 melhoria 1 (A, B, B, A) e devolve o valor original.
 
+## Resultado da visita (31/12/2026, 2h27 a 3h27)
+
+Tudo pelo cabo do PC: vale para comparar as versões entre si, não como velocidade do cabo direto. Uma rodada de cada.
+
+**Base, r143 nos dois:** 12 de 14 sistemas passaram. O N64 ficou em 46 de 50 quadros no R36S (o limite dele é 85%), com
+centenas de falhas de som. Reprovados: Game Boy Color, por erro do teste (o cabo do core se religa no mesmo segundo do
+corte, e o teste não vê os dois desligados), e arcade, no limite de bytes diferentes. NES também passou com as versões
+instaladas (r142 e r143).
+
+**r144 (0041 e 0042):**
+
+- SNES, Mega Drive e arcade: velocidade, sincronia e som iguais aos do r143.
+- PS1, memória livre mínima no R36S (centro): 144 MB com o r142, 555 MB com o r144. GA36 com o r144: 238 MB.
+- Só no GA36, com o R36S no r142: a partida de PS1 abriu e ficou em sincronia por 49 s, com 5 estados reenviados.
+- PS1 com r144 nos dois, 5 min: em sincronia, mas 54,5 de 60 quadros, mais de 3000 falhas de som em cada console, trava
+  a cada 10 s, 2687 quadros de espera com a fila cheia no GA36 e 78 C no R36S. **Continua pausado.**
+
+**Falhas de som na partida, causa principal:** a cada 600 quadros (`netplay_check_frames`) o membro compara o estado com o
+do centro. Nesses cores alguns bytes sempre diferem; isso conta como dessincronia, o centro reenvia o estado inteiro e o
+membro refaz 11 a 39 quadros de uma vez (130 a 270 ms no GA36). Falhas em 45 s, com a conferência ligada e desligada:
+
+| Sistema | GA36 ligada | GA36 desligada | R36S ligada | R36S desligada |
+|---|---|---|---|---|
+| Mega Drive | 46 | 3 | 23 | 6 |
+| Arcade | 39 | 6 | 3 | 1 |
+
+NES, PC Engine e Atari, em que os estados batem, têm zero. O SNES também bate e teve 20 a 23 no GA36: outra causa, não
+achada. Desligar a conferência não serve como conserto, porque ela também corrige dessincronia de verdade: o caminho é
+achar esses bytes e tirá-los da comparação, ou corrigir o core.
+
+**Em aberto:** Game Boy a 55 de 60 quadros e 160 falhas de som no R36S com o r144, sem medida com o r143 (o cabo dele é
+do core; ida e volta de 11 ms pelo PC); GBA não rodou (o texto da configuração acha dois jogos); o jogo sozinho não foi
+medido para comparar o som.
+
+**Erro do teste, corrigido:** o launcher mostra os dois cartões numa lista só e o teste contava só o cartão 1. Duas vezes
+o jogo vizinho abriu no R36S com as configurações do usuário; nenhum save mudou por isso. Agora a posição conta os dois
+cartões, e um jogo diferente do pedido nem começa (provado só no PC). A parada por botão funcionou no aparelho.
+
 ## Melhorias, por ganho provável
 
 | # | O quê | Lido no código | Ganho (estimado) | Risco | Desfazer |
@@ -74,7 +112,7 @@ atrasa 40 ms ou para 0,7 s a cada 4 s):
 - O preço: numa parada longa do cabo, o jogo espera depois de 14 quadros (0,23 s), e não de 60. Com as paradas acima,
   o centro rodou ~1330 quadros em 25 s, contra ~1480 antes.
 - Membro **sem** o 0042 com centro novo pode ficar diferente: atualizar os dois consoles juntos.
-- Falta no aparelho: memória livre do GA36, velocidade e som. O PS1 continua pausado.
+- No aparelho: ver o resultado da visita, acima. O PS1 continua pausado.
 
 **6, feita de outro jeito:** o projeto já marca a mudança de emulação na versão do core (`-lumeN`, que o convite
 compara). Um campo novo preenchido à mão seria a mesma coisa, e um automático recusaria partidas boas a cada build. O
