@@ -1,0 +1,115 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] netplay: a frame that is run again is not drawn
+
+RetroArch's netplay runs some frames again when the buttons of the other console come late, 2 to 4 at
+once, and shows none of them. It says so in RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, which this core
+did not read: it drew them all, 15 to 18 ms for each frame on the GA36, longer in all than the sound
+waits.
+
+pBurnDraw = NULL is the way of FB Alpha to skip a picture, and every board looks at it. But on some
+boards the drawing writes to the RAM of the game, so only the ones that were proved skip it: CPS-1,
+CPS-2 and Neo Geo all of it, and the System 16B all but its sprites, whose chip writes back where each
+one ended. The sound stays: its chips go on with it.
+
+After an upgrade, or for one more board: `staterun ... rollback 900 1200 3` (tools/core-ab-harness)
+finds no different state, and the pictures it shows differ no more than without this patch.
+
+--- a/src/burn/drv/sega/sys16.h
++++ b/src/burn/drv/sega/sys16.h
+@@ -268,6 +268,7 @@
+ void System16TileMapsExit();
+ void System16ARender();
+ void System16BRender();
++void System16BNotShown();
+ void System16BootlegRender();
+ void System16BAltRender();
+ void System16ATileByteWrite(UINT32 Offset, UINT8 d);
+--- a/src/burn/drv/sega/sys16_gfx.cpp
++++ b/src/burn/drv/sega/sys16_gfx.cpp
+@@ -3109,6 +3109,19 @@
+ 	BurnTransferCopy(System16Palette);
+ }
+ 
++// lume-link: a frame that is not shown. The sprite chip writes to its RAM where each sprite ended, and the
++// scroll and the pages of the next frames come from here: the rest of the drawing is only the picture
++void System16BNotShown()
++{
++	if (!System16VideoEnable && (System16BTileAlt || bSystem16BootlegRender || !System16IgnoreVideoEnable)) return;
++
++	if (!bSystem16BootlegRender || System16BTileAlt) System16BUpdateTileValues();
++	System16BRenderSpriteLayer(1);
++	System16BRenderSpriteLayer(2);
++	System16BRenderSpriteLayer(4);
++	System16BRenderSpriteLayer(8);
++}
++
+ void System16BAltRender()
+ {
+ 	if (!System16VideoEnable) {
+--- a/src/burn/drv/sega/sys16_run.cpp
++++ b/src/burn/drv/sega/sys16_run.cpp
+@@ -2790,6 +2790,8 @@
+ 				System16BRender();
+ 			}
+ 		}
++	} else {
++		System16BNotShown();	// lume-link
+ 	}
+ 
+ 	return 0;
+--- a/src/burner/libretro/libretro.cpp
++++ b/src/burner/libretro/libretro.cpp
+@@ -827,11 +827,33 @@
+ 
+ #include "lume_alternate.h"
+ 
++// lume-link: a frame that RetroArch runs again in a netplay match is not shown, so it is not drawn, on
++// the boards whose drawing leaves the state as it is (CPS-1, CPS-2, Neo Geo), and on the System 16B,
++// which still goes over its sprites. The other boards draw it: on some of them the drawing writes to the
++// RAM of the game. The sound is always mixed: its chips go on with it, and that is part of the state
++static bool lume_skip_board = false;
++
++static bool lume_board_can_skip()
++{
++   UINT32 board = BurnDrvGetHardwareCode() & HARDWARE_PUBLIC_MASK;
++   return is_neogeo_game || board == HARDWARE_CAPCOM_CPS1 || board == HARDWARE_CAPCOM_CPS1_QSOUND ||
++         board == HARDWARE_CAPCOM_CPS1_GENERIC || board == HARDWARE_CAPCOM_CPSCHANGER ||
++         board == HARDWARE_CAPCOM_CPS2 || board == HARDWARE_SEGA_SYSTEM16B;
++}
++
++static bool lume_frame_shown()
++{
++   int av_enable = 0;
++   return !lume_skip_board || !environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av_enable) ||
++         (av_enable & 1);
++}
++
+ void retro_run()
+ {
+    int width, height;
+    BurnDrvGetVisibleSize(&width, &height);
+-   pBurnDraw = (uint8_t*)g_fba_frame;
++   const bool shown = lume_frame_shown();
++   pBurnDraw = shown ? (uint8_t*)g_fba_frame : NULL;
+ 
+    InputMake();
+ 
+@@ -854,7 +876,9 @@
+          nBurnPitch = width * pitch_size;
+    }
+ 
+-   if (bLumeAlternate && lume_alternate_board && nBurnBpp == 2)
++   if (!shown)
++      video_cb(NULL, width, height, nBurnPitch);
++   else if (bLumeAlternate && lume_alternate_board && nBurnBpp == 2)
+       video_cb(lume_alternate_mix((const uint16_t*)g_fba_frame, (size_t)height * nBurnPitch / 2),
+             width, height, nBurnPitch);
+    else
+@@ -1245,6 +1269,7 @@
+ 
+       driver_inited = true;
+ 
++      lume_skip_board = lume_board_can_skip();
+       lume_alternate_board = is_neogeo_game ||
+             (BurnDrvGetHardwareCode() & HARDWARE_PUBLIC_MASK) == HARDWARE_CAPCOM_CPS2;
+ 

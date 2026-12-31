@@ -29,7 +29,9 @@
  *       sound and picture. States are asked for as netplay does (fast savestates, the rollback
  *       context). Every STEP frames (default 10) both states are compared; prints
  *       "ROLLBACK compared=<n> different=<n> first=<frame> bytes=<ranges>" and ends with 1 when
- *       one differs. B = 0: only the state taken at the start. -v writes the two states
+ *       one differs. The pictures of the member's frames that are shown and not run again are compared
+ *       too: "PICTURE shown=<n> different=<n> first=<frame>", for information (a core that draws
+ *       over the picture before may differ). B = 0: only the state taken at the start. -v writes the two states
  *       of the first different frame to PREFIX.centre and PREFIX.member.
  * Build: gcc -O2 -Wall -o staterun staterun.c -I<core>/libretro-common/include -ldl
  */
@@ -402,8 +404,12 @@ int main(int argc, char **argv) {
     if (sram_len > sizeof sram_now) sram_len = sizeof sram_now;
     double again_us = 0;
     long again = 0;
+    uint64_t *drawn = calloc(k + 1, sizeof *drawn);   /* the picture of each frame of the centre */
+    const uint64_t hash_start = hash_video;
+    long shown = 0, other = 0, other_first = -1;
     in_match = 1;
     for (cur_frame = 0; cur_frame < n; cur_frame++) p_retro_run();
+    hashing = 1;
     centre[0] = malloc(size);
     STATE_OUT(centre[0]);
     /* the save RAM is not in the state: without this the second pass starts with what the game
@@ -412,7 +418,9 @@ int main(int argc, char **argv) {
     size_t sram_size = p_retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
     if (sram && sram_size) { sram_then = malloc(sram_size); memcpy(sram_then, sram, sram_size); }
     for (long i = 1; i <= k; i++) {
+      hash_video = hash_start;
       p_retro_run(); cur_frame++;
+      drawn[i] = hash_video;
       STATE_OUT(st);       /* netplay takes one after each frame */
       if (i % step) continue;
       centre[i / step] = malloc(size);
@@ -449,7 +457,10 @@ int main(int argc, char **argv) {
         i += back - 1;
         continue;
       }
+      hash_video = hash_start;
       p_retro_run(); cur_frame++;
+      shown++;
+      if (hash_video != drawn[i]) { other++; if (other_first < 0) other_first = i; }
       STATE_OUT(st);
       if (i % step) continue;
       int d = 0;
@@ -461,6 +472,7 @@ int main(int argc, char **argv) {
     printf("ROLLBACK size=%zu compared=%ld different=%ld first=%ld bytes=", size, compared, different, first);
     if (!print_ranges(map, size)) printf("none");
     printf("\n");
+    printf("PICTURE shown=%ld different=%ld first=%ld\n", shown, other, other_first);
     if (again) printf("AGAIN frames=%ld mean=%.0f us\n", again, again_us / again);
     p_retro_unload_game();
     p_retro_deinit();

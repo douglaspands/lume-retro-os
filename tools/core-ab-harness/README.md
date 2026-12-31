@@ -68,7 +68,8 @@ staterun <core.so> <rom> <pasta de sistema> rollback <N> <K> <B> [-s PASSO] [-v 
 quadro, volta B e refaz (B = 0: só o estado do começo). Compara os dois estados a cada PASSO quadros (padrão 10) e
 termina com 1 se um deles diferir, com o primeiro quadro e as faixas de bytes. `-v` grava os dois estados desse primeiro
 quadro em `PREFIXO.centre` e `PREFIXO.member`. A linha `AGAIN` dá o tempo de um quadro refeito, sem
-imagem. A RAM de gravação (SRAM) não vai no estado: se o jogo a grava nos quadros desfeitos, os lados diferem; `-r` a
+imagem. A linha `PICTURE` compara a imagem dos quadros que o membro mostra depois das voltas com a do centro; ela só
+informa, não muda o resultado (o primeiro quadro costuma diferir: o centro já tinha desenhado o anterior). A RAM de gravação (SRAM) não vai no estado: se o jogo a grava nos quadros desfeitos, os lados diferem; `-r` a
 repõe junto, para saber se é só isso. Um core que passa aqui não faz o netplay reenviar o estado à toa.
 
 O `staterun` entrega o arquivo como está, sem descompactar: `.zip` só para o core que o abre sozinho (arcade, PicoDrive).
