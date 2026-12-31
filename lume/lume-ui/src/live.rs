@@ -65,6 +65,7 @@ struct Inner {
     changed: Condvar,
 }
 
+#[derive(Clone)]
 pub struct Live(Arc<Inner>);
 
 impl Live {
@@ -97,6 +98,16 @@ impl Live {
             unsafe { libc::kill(pid, libc::SIGTERM) };
         }
         self.0.changed.notify_all();
+    }
+
+    /// [`Self::stop`], and until it saved and left: before the saves are copied or moved. Not from the
+    /// interface's thread.
+    pub fn stop_and_wait(&self, most: Duration) {
+        self.stop();
+        let until = Instant::now() + most;
+        while self.busy() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// Work is waiting or running.

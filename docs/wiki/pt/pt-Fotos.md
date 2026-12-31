@@ -6,7 +6,7 @@ Durante um jogo, **Fn + Y** tira uma foto da tela do jogo, sem a barra de status
 
 ## Ver as fotos
 
-No Dock, a entrada **Fotos** fica entre o último console e as Configurações, e só aparece quando há ao menos uma foto. Embaixo dela, quantas fotos existem.
+No Dock, a entrada **Fotos** fica entre o último console e o Armazenamento, e só aparece quando há ao menos uma foto. Embaixo dela, quantas fotos existem.
 
 ![Fotos no Dock](images/pt/photos-dock.png)
 

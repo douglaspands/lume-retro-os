@@ -11,6 +11,7 @@ El orden es:
 - **Favoritos** (la estrella), siempre primero;
 - las **consolas que tienen juegos** en la tarjeta, en orden alfabético (una consola sin juegos no aparece). Cada consola tiene su color y su sigla; el tema "Lume Marcas" muestra el color de la marca y los logos que pongas en la tarjeta;
 - **Capturas**, con las fotos tomadas en los juegos, solo cuando hay al menos una (ver [Fotos](es-Fotos));
+- **Almacenamiento** (la tarjeta), para copiar, mover y borrar juegos y partidas (ver [Almacenamiento](es-Almacenamiento));
 - **Ajustes** (el engranaje), al final.
 
 ![Favoritos en el Dock](images/es/dock-favorites.png)

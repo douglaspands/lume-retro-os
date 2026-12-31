@@ -189,7 +189,8 @@ fn dock_rotates_and_skips_empty_systems() {
     assert_eq!(names, ["nes", "ports", "snes"]);
     assert_eq!(a.dock.first(), Some(&DockItem::Favorites));
     assert_eq!(a.dock.last(), Some(&DockItem::Settings));
-    assert_eq!(a.dock[a.dock.len() - 2], DockItem::Recent);
+    assert_eq!(a.dock[a.dock.len() - 2], DockItem::Storage);
+    assert_eq!(a.dock[a.dock.len() - 3], DockItem::Recent);
     go_dock(&mut a, DockItem::Settings);
     press(&mut a, Action::Right);
     assert_eq!(a.dock[a.dock_focus], DockItem::Favorites);

@@ -33,6 +33,7 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 
 ### System
 
+- 2026-12-31 · **Storage**, a new entry in the Dock: copy, move and delete games, saves and save states, between the two cards or on one. A move deletes the original only after the copy was read back and matched **(being tested)**
 - 2026-12-29 · **Games of both cards in one list**: a game that is on both shows twice, marked **SD1** and **SD2**, each with its own save and favorite **(being tested)**
 - 2026-12-27 · The game's save also reaches the card while you play, and is replaced whole, so a battery running out does not take it **(being tested)**
 - 2026-12-24 · **Faster boot**: the console list in about 8 s on the GA36 and 10 s on the R36S, from the start of the system

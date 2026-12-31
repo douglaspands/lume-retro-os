@@ -6,7 +6,7 @@ During a game, **Fn + Y** takes a picture of the game screen, without the status
 
 ## See the screenshots
 
-In the Dock, the **Screenshots** entry sits between the last console and Settings, and only shows when there is at least one picture. Below it, how many there are.
+In the Dock, the **Screenshots** entry sits between the last console and Storage, and only shows when there is at least one picture. Below it, how many there are.
 
 ![Screenshots in the Dock](images/en/photos-dock.png)
 

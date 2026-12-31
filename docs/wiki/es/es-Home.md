@@ -47,15 +47,16 @@ La **misma tarjeta** arranca en cualquiera de ellas: puedes pasar la tarjeta de 
 7. [Efectos que usaban los juegos](es-Efectos-que-usaban-los-juegos): transparencias y pantallas lentas, y cómo desactivarlas.
 8. [Estados guardados y copias de la partida](es-Estados-guardados-y-copias-de-la-partida): los slots y las copias guardadas antes de cada partida.
 9. [Fotos](es-Fotos): las fotos tomadas con Fn+Y.
-10. [Ajustes](es-Ajustes): cada opción, de Wi-Fi a Games.
-11. [Jugar con otra consola](es-Jugar-con-otra-consola): dos consolas en un cable USB-C.
-12. [Jugar con otra consola por el PC](es-Jugar-con-otra-consola-por-el-PC): las dos consolas en los cables de un PC.
-13. [Actualizar por el cable del PC](es-Actualizar-por-el-cable-del-PC): una versión nueva sin sacar la tarjeta.
-14. [Changelog](Changelog) (en inglés): lo que ya se hizo, mes a mes.
+10. [Almacenamiento](es-Almacenamiento): copiar, mover y borrar juegos, partidas y estados guardados.
+11. [Ajustes](es-Ajustes): cada opción, de Wi-Fi a Games.
+12. [Jugar con otra consola](es-Jugar-con-otra-consola): dos consolas en un cable USB-C.
+13. [Jugar con otra consola por el PC](es-Jugar-con-otra-consola-por-el-PC): las dos consolas en los cables de un PC.
+14. [Actualizar por el cable del PC](es-Actualizar-por-el-cable-del-PC): una versión nueva sin sacar la tarjeta.
+15. [Changelog](Changelog) (en inglés): lo que ya se hizo, mes a mes.
 
 ## Para quien desarrolla
 
-15. [Desarrollo](es-Desarrollo): cómo generar la imagen, qué contiene y todos los comandos `lume`.
-16. [Controladores de video](es-Controladores-de-video): lo que necesita el controlador de una consola nueva, y cómo comprobarlo.
+16. [Desarrollo](es-Desarrollo): cómo generar la imagen, qué contiene y todos los comandos `lume`.
+17. [Controladores de video](es-Controladores-de-video): lo que necesita el controlador de una consola nueva, y cómo comprobarlo.
 
 Otros idiomas: [Português](pt-Home) · [English](en-Home)

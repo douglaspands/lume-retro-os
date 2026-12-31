@@ -161,6 +161,10 @@ impl<S: SystemAdapter> App<S> {
             return false;
         }
         let arrived = lists.is_some();
+        let same = match (self.lib.card2(), &lists) {
+            (Some(a), Some(b)) => a.key().same_card(b.key()),
+            _ => false,
+        };
         // a question about the cards as they were is not answered for others
         if self.clear_for.take().is_some() {
             self.system = None;
@@ -179,6 +183,16 @@ impl<S: SystemAdapter> App<S> {
             }
         }
         self.arrival_tick(std::time::Instant::now());
+        if !same {
+            self.storage_card2_changed();
+            if arrived {
+                // a job that waited for this card
+                self.storage_recover();
+            }
+        }
+        if !self.storage_working() {
+            self.storage_refresh();
+        }
         true
     }
 

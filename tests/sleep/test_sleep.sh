@@ -819,6 +819,36 @@ check "the job ends after it: the console does not sleep" '[ ! -e "$DIR/suspend"
 BY=button card2_request
 check "a tap with nothing waiting: the console sleeps" 'has_event "OK suspend freeze"'
 
+# the launcher copies files: the same, with or without a card 2
+for st in ready absent; do
+	card2_fresh $st
+	mkdir -p "$W/run/card/use"
+	: >"$W/run/card/use/copy"
+	card2_request
+	check "card 2 $st, nobody copies: the console sleeps" 'has_event "OK suspend freeze"'
+	card2_fresh $st
+	( exec 8<"$W/run/card/use/copy"; flock -s 8; exec sleep 2 ) &
+	JOB=$!
+	wait_for '! flock -xn "$W/run/card/use/copy" true'
+	card2_request
+	check "card 2 $st, a copy: the request is kept, the clients are told, the console stays on" \
+		'grep -q "suspend request kept: files are being copied" "$W/kmsg" && grep -qE "^wait [1-9][0-9]*$" "$DIR/phase" && [ -z "$(c2_calls)" ] && [ "$(cat "$W/run/sleep.status")" = awake ] && [ ! -e "$DIR/suspend" ]'
+	check "card 2 $st, a copy goes on: nothing asked yet" '[ ! -e "$DIR/suspend" ]'
+	wait "$JOB"
+	wait_for '[ -e "$DIR/suspend" ]'
+	check "card 2 $st, the copy ends: the suspension is asked for again" '[ -e "$DIR/suspend" ]'
+	card2_request
+	check "card 2 $st, after the copy: the console sleeps" 'has_event "OK suspend freeze" && [ ! -e "$W/run/sleep.copy-busy" ]'
+done
+card2_fresh ready
+( exec 8<"$W/run/card/use/copy"; flock -s 8; exec sleep 60 ) &
+JOB=$!
+wait_for '! flock -xn "$W/run/card/use/copy" true'
+SL_COPY_JOB=0 card2_request
+check "a copy that never ends: asleep all the same" 'has_event "OK suspend freeze"'
+kill "$JOB"; wait "$JOB" 2>/dev/null
+rm -rf "$W/run/card/use" "$W/run/sleep.copy-busy"
+
 # the power goes first: a job on card 2 holds back no power off
 card2_fresh ready
 ( exec 9>>"$C2/lock"; flock -x 9; exec sleep 60 ) &

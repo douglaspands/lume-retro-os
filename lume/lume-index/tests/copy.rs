@@ -637,7 +637,7 @@ fn a_save_goes_alone_in_every_system() {
         let Some(p) = gamefiles::plan_save(&t.one, &t.two, &g, false).unwrap() else {
             // only in a file of many games, or not by this system
             assert!(mine.is_empty(), "{} {}", c.id, c.arch);
-            assert_eq!(gamefiles::removal_save(&t.one.root, &g).unwrap(), Vec::<String>::new());
+            assert_eq!(gamefiles::removal_save(&t.one.root, None, &g).unwrap(), Vec::<String>::new());
             continue;
         };
         assert_eq!(p.notes, [], "{}", c.id);
@@ -657,7 +657,7 @@ fn a_save_goes_alone_in_every_system() {
         assert!(mine.iter().all(|f| two[f] == before[f] && !t.d.join("1").join(f).exists()), "{}", c.id);
         assert!(t.d.join("1").join(c.own[0].0).is_file(), "{}: the game stays", c.id);
         for want in ["of card 2".as_bytes().to_vec(), Vec::new()] {
-            let (set, old) = gamefiles::old_save(&t.two.root, &g).unwrap().unwrap_or_else(|| panic!("{}: no old save", c.id));
+            let (set, old) = gamefiles::old_save(&t.two.root, Some(&t.one.root), &g).unwrap().unwrap_or_else(|| panic!("{}: no old save", c.id));
             set.restore(&old, "20261231-120000").unwrap();
             let two = t.tree(2);
             for f in &mine {
@@ -665,7 +665,7 @@ fn a_save_goes_alone_in_every_system() {
             }
         }
         // deleted, with nothing else
-        cardjob::remove(&t.two.root, &gamefiles::removal_save(&t.two.root, &g).unwrap(), &Cards).unwrap();
+        cardjob::remove(&t.two.root, &gamefiles::removal_save(&t.two.root, Some(&t.one.root), &g).unwrap(), &Cards).unwrap();
         let left: Vec<String> = new_files(&Tree::new(), &t.tree(2)).into_keys().filter(|f| !f.contains(".link-copies")).collect();
         assert_eq!(left, Vec::<String>::new(), "{}", c.id);
     }
@@ -713,7 +713,7 @@ fn a_state_goes_alone_to_a_free_slot() {
             assert_eq!(fs::read_to_string(t.d.join("2").join(&p.job.items[0].to)).unwrap(), s.file);
             assert!(!t.d.join("1").join(&s.file).exists() && !states::cores(&t.one.root.lume(), c.id, &game).contains_key(&s.key));
             // deleted with its picture
-            cardjob::remove(&t.two.root, &gamefiles::removal_state(&t.two.root, &t.game(2, c.id, c.arch, &game, &said), &to), &Cards).unwrap();
+            cardjob::remove(&t.two.root, &gamefiles::removal_state(&t.two.root, Some(&t.one.root), &t.game(2, c.id, c.arch, &game, &said), &to), &Cards).unwrap();
             assert!(p.job.items.iter().all(|i| !t.d.join("2").join(&i.to).exists()));
         }
         assert!(t.d.join("1").join(c.own[0].0).is_file());

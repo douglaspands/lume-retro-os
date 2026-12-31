@@ -10,6 +10,7 @@
 - [Efectos que usaban los juegos](es-Efectos-que-usaban-los-juegos)
 - [Estados guardados y copias de la partida](es-Estados-guardados-y-copias-de-la-partida)
 - [Fotos](es-Fotos)
+- [Almacenamiento](es-Almacenamiento)
 - [Ajustes](es-Ajustes)
 - [Jugar con otra consola](es-Jugar-con-otra-consola)
 - [Jugar con otra consola por el PC](es-Jugar-con-otra-consola-por-el-PC)

@@ -374,8 +374,26 @@ fn save_names(known: &Root, g: &Game, set: &[String]) -> (Vec<String>, Vec<Strin
 }
 
 pub fn saves(root: &Root, g: &Game) -> io::Result<Saves> {
+    saves_beside(root, None, g)
+}
+
+/// [`saves`] of a card that may have the save and not the game, which is then on the card `other`.
+pub fn saves_beside(root: &Root, other: Option<&Root>, g: &Game) -> io::Result<Saves> {
+    let k = other.map_or(root, |o| known(root, o, g));
+    let set = rom_files(&k.roms().join(&g.system.id), g.path).unwrap_or_else(|_| vec![g.path.into()]);
+    saves_of(root, k, g, &set)
+}
+
+/// What the files of a game take on its card.
+pub fn rom_size(root: &Root, g: &Game) -> u64 {
     let set = rom_files(&root.roms().join(&g.system.id), g.path).unwrap_or_else(|_| vec![g.path.into()]);
-    saves_of(root, root, g, &set)
+    set.iter().filter_map(|f| size(root, &format!("roms/{}/{f}", g.system.id)).ok()).sum()
+}
+
+/// The names of the save and of the states of the game all begin with the name of its file, so a look
+/// at the names of the card says whether there is one.
+pub fn named_by_file(g: &Game) -> bool {
+    !by_code(&g.system.id, g.arch) && !msx_zip(&g.system.id, g.path) && !LISTS.contains(&ext(g.path).as_str())
 }
 
 /// The save of the game on the card `root`; `known` is the card that has the game, for its code and
@@ -507,7 +525,20 @@ impl Naming {
 
 /// The states of a game on a card; none when they are named by a code not known yet.
 pub fn states(root: &Root, g: &Game) -> Vec<State> {
-    Naming::of(root, g).map(|n| n.existing(root)).unwrap_or_default()
+    states_beside(root, None, g)
+}
+
+/// [`states`] of a card that may have them and not the game, which is then on the card `other`.
+pub fn states_beside(root: &Root, other: Option<&Root>, g: &Game) -> Vec<State> {
+    let k = other.map_or(root, |o| known(root, o, g));
+    Naming::of(k, g).map(|n| n.existing(root)).unwrap_or_default()
+}
+
+/// The card has a save or states that may be of the game: which, only its code says, and it was never
+/// opened with this version.
+pub fn unknown(root: &Root, g: &Game) -> bool {
+    let id = g.system.id.as_str();
+    by_code(id, g.arch) && !codes(root, id).contains_key(g.path) && (has_states(root, id) || saves(root, g).is_ok_and(|s| s.unknown))
 }
 
 // ---- a second copy ----
@@ -703,7 +734,7 @@ pub fn plan(from: &Place, to: &Place, g: &Game, moving: bool, systems: &[String]
     }
 
     let states = states(a, g);
-    if states.is_empty() && by_code(id, g.arch) && !here.unknown && codes(a, id).get(g.path).is_none() && has_states(a, id) {
+    if !here.unknown && unknown(a, g) {
         p.notes.push(Note::SaveUnknown);
     }
     p.states(a, g, &states, &rename)?;
@@ -883,19 +914,19 @@ pub fn plan_state(from: &Place, to: &Place, g: &Game, key: &str, moving: bool) -
 }
 
 /// The files of the save alone, or of one state, to delete them.
-pub fn removal_save(root: &Root, g: &Game) -> io::Result<Vec<String>> {
-    let s = saves(root, g)?;
+pub fn removal_save(root: &Root, other: Option<&Root>, g: &Game) -> io::Result<Vec<String>> {
+    let s = saves_beside(root, other, g)?;
     Ok(s.own.into_iter().chain(s.spare).collect())
 }
 
-pub fn removal_state(root: &Root, g: &Game, key: &str) -> Vec<String> {
-    states(root, g).into_iter().filter(|s| s.key == key).flat_map(|s| std::iter::once(s.file).chain(s.picture)).collect()
+pub fn removal_state(root: &Root, other: Option<&Root>, g: &Game, key: &str) -> Vec<String> {
+    states_beside(root, other, g).into_iter().filter(|s| s.key == key).flat_map(|s| std::iter::once(s.file).chain(s.picture)).collect()
 }
 
 /// The last save of the game that was kept when another one took its place, and how to go back to it:
 /// the two change places.
-pub fn old_save(root: &Root, g: &Game) -> io::Result<Option<(SaveSet, savecopy::Copy)>> {
-    let set = save_set(root, g, &saves(root, g)?.own);
+pub fn old_save(root: &Root, other: Option<&Root>, g: &Game) -> io::Result<Option<(SaveSet, savecopy::Copy)>> {
+    let set = save_set(root, g, &saves_beside(root, other, g)?.own);
     Ok(set.list().into_iter().next().map(|c| (set, c)))
 }
 

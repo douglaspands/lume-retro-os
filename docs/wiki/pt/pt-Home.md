@@ -47,15 +47,16 @@ O **mesmo cartão** liga em qualquer um deles: dá para tirar o cartão de um co
 7. [Efeitos que os jogos usavam](pt-Efeitos-que-os-jogos-usavam): transparências e telas lentas, e como desligar.
 8. [Save states e cópias do save](pt-Save-states-e-copias-do-save): os slots e as cópias guardadas antes de cada partida.
 9. [Fotos](pt-Fotos): as fotos tiradas com Fn+Y.
-10. [Configurações](pt-Configuracoes): cada item, de Wi-Fi a Games.
-11. [Jogar com outro console](pt-Jogar-com-outro-console): dois consoles num cabo USB-C.
-12. [Jogar com outro console pelo PC](pt-Jogar-com-outro-console-pelo-PC): os dois consoles nos cabos de um PC.
-13. [Atualizar pelo cabo do PC](pt-Atualizar-pelo-cabo-do-PC): uma versão nova sem tirar o cartão.
-14. [Changelog](Changelog) (em inglês): o que já foi feito, mês a mês.
+10. [Armazenamento](pt-Armazenamento): copiar, mudar de cartão e apagar jogos, saves e save states.
+11. [Configurações](pt-Configuracoes): cada item, de Wi-Fi a Games.
+12. [Jogar com outro console](pt-Jogar-com-outro-console): dois consoles num cabo USB-C.
+13. [Jogar com outro console pelo PC](pt-Jogar-com-outro-console-pelo-PC): os dois consoles nos cabos de um PC.
+14. [Atualizar pelo cabo do PC](pt-Atualizar-pelo-cabo-do-PC): uma versão nova sem tirar o cartão.
+15. [Changelog](Changelog) (em inglês): o que já foi feito, mês a mês.
 
 ## Para quem desenvolve
 
-15. [Desenvolvimento](pt-Desenvolvimento): como gerar a imagem, o que ela contém e todos os comandos `lume`.
-16. [Drivers de vídeo](pt-Drivers-de-video): o que o driver de um console novo precisa ter, e como conferir.
+16. [Desenvolvimento](pt-Desenvolvimento): como gerar a imagem, o que ela contém e todos os comandos `lume`.
+17. [Drivers de vídeo](pt-Drivers-de-video): o que o driver de um console novo precisa ter, e como conferir.
 
 Outros idiomas: [English](en-Home) · [Español](es-Home)

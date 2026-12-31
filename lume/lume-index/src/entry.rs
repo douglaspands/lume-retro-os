@@ -70,6 +70,14 @@ impl<'a> Lists<'a> {
         })
     }
 
+    /// Every game the list has: its path and its name. One whose file is gone keeps its entry, and may
+    /// have a save.
+    pub fn games(self, id: &str) -> Result<Vec<(String, String)>, String> {
+        let Some(list) = self.load(id)? else { return Ok(Vec::new()) };
+        let name = |e: &Entry| e.field("name").map(str::trim).filter(|n| !n.is_empty()).map_or_else(|| crate::default_name(&e.key), str::to_string);
+        Ok(list.entries.iter().map(|e| (e.key.clone(), name(e))).collect())
+    }
+
     /// The pictures of a game that no other game of the list uses.
     pub fn media_alone(self, id: &str, path: &str) -> Result<Vec<String>, String> {
         let Some(list) = self.load(id)? else { return Ok(Vec::new()) };

@@ -150,7 +150,7 @@
         <div class="screen" id="s-games"><div class="ghead"></div><div id="grid"></div><div id="gtitle"></div><div id="gcount"></div><div class="hints"></div></div>
         <div class="screen" id="s-set"><div class="ghead"></div><div class="settings"><div class="slist"></div><div class="spanel"></div></div><div class="hints"></div></div>
         <div class="screen" id="s-shots"><div class="ghead"></div><div id="sgrid"></div><div id="stitle"></div><div id="scount"></div><div class="hints"></div></div>
-        <div class="screen" id="s-store"><div class="ghead"></div><div id="slist"></div><div class="hints"></div></div>
+        <div class="screen" id="s-store"><div class="ghead"></div><div id="slist"></div><div id="sfoot"></div><div class="hints"></div></div>
         <div class="screen" id="s-files"><div class="ghead"></div><div id="flist"></div><div class="hints"></div></div>
         <div id="o-view"></div>
         <div id="o-text"></div>
@@ -648,8 +648,8 @@
   function openStore() { Lume.storage.open(); show('store'); renderStore(); }
   function renderStore() {
     const v = Lume.storage.html(t, P.lang), up = Lume.storage.over(t);
-    $('#s-store .ghead').innerHTML = `${CLK_B}<span class="fpath">${v.head}</span>${CLK_C}<span class="r">${v.count}${CLK_A}<span class="batt"></span></span>`;
-    $('#slist').innerHTML = v.body; hints($('#s-store .hints'), v.hints);
+    $('#s-store .ghead').innerHTML = `${CLK_B}<span class="hl">${v.head}</span>${CLK_C}<span class="r">${CLK_A}<span class="batt"></span></span>`;
+    $('#sfoot').innerHTML = v.count; $('#slist').innerHTML = v.body; hints($('#s-store .hints'), v.hints);
     if (up) $('#o-menu .sheet').innerHTML = up;
     $('#o-menu').classList.toggle('on', !!up); status();
     if (Lume.storage.state.work && !storeT) storeT = setInterval(() => { const r = Lume.storage.tick(t); if (r !== true) { clearInterval(storeT); storeT = null; } renderStore(); if (r && r.toast) toast(r.toast); }, 120);

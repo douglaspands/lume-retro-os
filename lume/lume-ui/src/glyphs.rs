@@ -233,6 +233,14 @@ pub fn photo(n: u32) -> Vec<u8> {
     })
 }
 
+/// The Storage item of the Dock (second-card 4.3), the prototype's ICON of storage.js (viewBox 24 x 24, a 1.8
+/// stroke with round ends): a card with its corner cut and three contacts. An `n` x `n` mask.
+pub fn card(n: u32) -> Vec<u8> {
+    let edge = [(7.0, 3.0), (15.2, 3.0), (19.0, 6.8), (19.0, 19.5), (18.56, 20.56), (17.5, 21.0), (6.5, 21.0), (5.44, 20.56), (5.0, 19.5), (5.0, 5.0), (5.59, 3.59), (7.0, 3.0)];
+    let contacts = [((9.0, 6.5), (9.0, 9.5)), ((12.0, 6.5), (12.0, 9.5)), ((15.0, 7.5), (15.0, 9.5))];
+    mask_view(n, n, 24.0, 24.0, |x, y| to_polyline(x, y, &edge) <= 0.9 || contacts.iter().any(|(a, b)| to_segment(x, y, *a, *b) <= 0.9))
+}
+
 /// The prototype's charge mark (its SVG path in the 30 x 14 battery viewBox):
 /// M15.6 2.6 10.4 7.6 h3.1 l-1 3.8 l5.2-5.2 h-3.2 z. Spans x 10.4..17.7, y 2.6..11.4.
 const BOLT: [(f32, f32); 6] = [(15.6, 2.6), (10.4, 7.6), (13.5, 7.6), (12.5, 11.4), (17.7, 6.2), (14.5, 6.2)];
@@ -269,7 +277,7 @@ mod tests {
 
     #[test]
     fn masks_are_square_and_have_shape() {
-        for (m, name) in [(star(64), "star"), (gear(64), "gear"), (clock(64), "clock"), (check(64), "check")] {
+        for (m, name) in [(star(64), "star"), (gear(64), "gear"), (clock(64), "clock"), (check(64), "check"), (card(64), "card")] {
             assert_eq!(m.len(), 64 * 64, "{name}");
             let on = m.iter().filter(|a| **a > 128).count();
             assert!(on > 64 * 64 / 10 && on < 64 * 64 * 3 / 4, "{name}: {on}");
