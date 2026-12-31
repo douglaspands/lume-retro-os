@@ -69,7 +69,8 @@ O pacote armv7 de verdade, com a GPU simulada, contra o driver da imagem de hoje
 - **LÖVE da imagem:** o pedido de sombra responde "Depth comparison sampling in shaders is not supported on this system";
   o resto (formatos, limites, telas, shaders) é igual, sem erro novo.
 - **RetroArch, PPSSPP e SDL:** nenhum decide nada por essa extensão. O nome só aparece neles em bibliotecas de tradução.
-- **Só no armv7.** O R36S e a base glibc dos ports ficam como estavam. A base tem a mesma fonte e segue anunciando; o LÖVE dos
+- **Só no armv7.** O R36S e a base glibc dos ports ficam como estavam. A base tem a mesma fonte e segue anunciando,
+  por decisão da coordenadora (2026-12-31): nenhum port conhecido em glibc usa sombra. O LÖVE dos
   ports é o do sistema e recebe a correção.
 
 ## O perigo de anunciar uma extensão
