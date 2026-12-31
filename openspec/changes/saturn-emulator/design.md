@@ -782,7 +782,10 @@ Com as seis, o tiro ficou 0,21 abaixo e os silêncios subiram 0,23: passou dos d
    core da imagem sem pulo de quadros, com e sem threads, campo a campo.
 6. **Limites do ensaio (coordenadora, 2026-12-31):** quem acabou a tempo aparece no mesmo campo de hoje; nunca mais de um campo de atraso, nenhuma imagem perdida ou fora de ordem; o relatório traz os campos atrasados por
    segundo e os intervalos entre imagens novas nos cinco trechos. Para entrar: ganho fora do ruído no tiro e nenhum trecho pior em velocidade, som ou regularidade.
-7. **Cai se** a espera do `Vdp2VBlankIN` for menos da metade dos 12%.
+7. **Contado por lugar no GA36 (2026-12-31, 10h59 a 11h05, 2 rodadas do tiro):** a emulação dorme 8,5 e 8,7% do tempo no `Vdp2VBlankIN`, 3,9 e 3,5% no `Vdp2VBlankOUT`, e nada pela lista do VDP1 ou por quem precisa do
+   buffer. Passa da metade combinada, então segue; o terceiro buffer fica descartado.
+8. **Teto:** são ~15 esperas por segundo no começo do intervalo, de ~5,7 ms, e o intervalo tem ~2,5 ms: no máximo ~3,7% do tempo da principal. O resto só muda para o fim do intervalo, e a principal deixa de ajudar no
+   desenho enquanto espera ali (~2,6%), o que o faz acabar um pouco depois.
 
 **De que é feito o filme (2026-12-30, contado no PC na sequência que o GA36 mede):** é um vídeo pré-gravado em Cinepak com som ADPCM, pela biblioteca CPK 1.20 da SEGA, lido do disco durante a cena a ~150
 setores por segundo. O segundo SH-2 só espera. Tempo do SH-2 principal, em tempo do Saturn e não do GA36:
