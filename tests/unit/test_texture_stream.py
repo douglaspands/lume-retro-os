@@ -28,7 +28,7 @@ def test_a_different_or_missing_picture_is_a_problem():
 
 
 def test_the_patch_can_be_turned_off_and_keeps_its_limits():
-    text = next((ROOT / "aports/mesa").glob("lume-gpu-0007-*.patch")).read_text()
+    text = next((ROOT / "openspec/changes/gpu-driver-tuning/patches").glob("lume-gpu-0007-*.patch")).read_text()
     assert "Generated-by: LLM" in text and "never send it\nupstream" in text
     code = "\n".join(re.findall(r"^\+(?!\+\+)(.*)", text, re.M))
     for limit in ("LIMA_DEBUG_NO_STREAM", "res->rendered", "many_views_ctx", "last_level != 0", "PIPE_MAP_UNSYNCHRONIZED",

@@ -26,7 +26,7 @@
 # LLVM follows Alpine's choice for this Mesa (llvm23 in v3.25); the consoles install none of it.
 pkgname=mesa
 pkgver=26.3.1
-pkgrel=107
+pkgrel=105
 pkgdesc="Mesa DRI OpenGL library (Lume Retro OS: lima, panfrost and PanVK, virgl on the vm)"
 url="https://www.mesa3d.org"
 arch="x86_64 armv7 aarch64"
@@ -89,7 +89,6 @@ source="https://mesa.freedesktop.org/archive/mesa-${pkgver/_/-}.tar.xz
 	lume-gpu-0004-lima-find-a-buffer-of-a-job-without-a-search.patch
 	lume-gpu-0005-lima-let-mesa-draw-from-a-second-thread.patch
 	lume-gpu-0006-panfrost-let-mesa-draw-from-a-second-thread.patch
-	lume-gpu-0007-lima-make-a-texture-sent-in-part-linear.patch
 	"
 builddir="$srcdir/mesa-${pkgver/_/-}"
 options="!check"
@@ -236,5 +235,4 @@ ce1887fb7d425b94c375a0547bee40c308809c01f5ce1bcddabcc69a7fcb445efb9d5f5c7bac49b2
 ce098ed8b5db174663a14fd0ee58d0c117b9964ee9c0b4a3299bceae431173c0dd3e567d1234804411a850b8529c6544be8816c0fea640e318667f5e7ecf4738  lume-gpu-0004-lima-find-a-buffer-of-a-job-without-a-search.patch
 ec31e9b6c6e50903de39f4ee53bc0e2e24ae57d3bf66deb9c02f982107548dc4b413ffc84acbaa866676fc04f6325cf3e5df6fe6cb87454378938feeae21e158  lume-gpu-0005-lima-let-mesa-draw-from-a-second-thread.patch
 1e24a2dda18c5ef451116c8b56d407a20679183834c3899847c507f42a1cbe5ce4a72c741d55098b91882148a36c0985cf42c204bb19971e0f988514a62565ac  lume-gpu-0006-panfrost-let-mesa-draw-from-a-second-thread.patch
-c9af359fac305bdc372c5cb835aed57f49b778b900f17ebb59f47063d8d1fbfdd58ae308cbdaab8dbee3083522539b4536811f8a7faee98a50b21a1835b26bac  lume-gpu-0007-lima-make-a-texture-sent-in-part-linear.patch
 "
