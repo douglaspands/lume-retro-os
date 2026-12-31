@@ -1,0 +1,22 @@
+Lume: a small delay is not forgotten, so a game with time to spare reaches its full speed (saturn-emulator 5.2).
+
+The frame skipping of 0017 and 0020 forgets a sixteenth of the delay at every field. What is forgotten is never made up for: the
+delay settled where a sixteenth of it is what each field loses, and a light game stayed at 96% of its speed, with holes in the
+sound, while the spare time went into more pictures. Below a field and a half of delay only 1/128 is forgotten. Above it the
+game cannot catch up, and a sixteenth as before keeps its pictures coming.
+
+--- a/yabause/src/vdp2.c
++++ b/yabause/src/vdp2.c
+@@ -437,7 +437,11 @@
+       u64 now = YabauseGetTicks();
+       if (lastfield == 0) lastfield = now;
+       late += (s64)(now - lastfield) - (s64)yabsys.OneFrameTime;
+-      late -= late / 16;
++      /* What is forgotten a field is time the game never gets back. Little late, almost nothing:
++         forgetting a sixteenth held a game with time to spare at 96% of its speed, with the
++         spare time spent on more pictures. Later than a field and a half the game cannot catch
++         up: then a sixteenth, or the pictures would stop. */
++      late -= late / (late * 2 < 3 * (s64)yabsys.OneFrameTime ? 128 : 16);
+       if (late < 0) late = 0;
+       if (late > 8 * (s64)yabsys.OneFrameTime) late = 8 * (s64)yabsys.OneFrameTime;
+       lastfield = now;

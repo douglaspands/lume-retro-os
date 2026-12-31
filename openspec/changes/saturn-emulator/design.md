@@ -677,15 +677,18 @@ e o resto com o perfil antigo.
 - **É a regra que pula imagens (patches 0017 e 0020):** o core soma o atraso e esquece 1/16 dele por campo. Refeita a conta nos rastros, as decisões batem: com mais de 20 ms de atraso, 5% dos campos têm
   imagem e o campo seguinte leva 11 ms; com menos de 3 ms, 95% têm imagem e ele leva 29 ms. O atraso para em uns 12 ms, e 1/16 disso são os 0,75 ms por campo que faltam para os 100%.
 - **Consequência:** num jogo com folga, código mais rápido vira imagem, nunca velocidade.
-- **Proposta (só modelo, falta o console):** esquecer 1/128 enquanto o atraso é menor que um campo e meio, e 1/16 acima disso. O modelo sorteia campos dos rastros e simula a fila do som. No 2D ele acerta
+- **Decisão (patch 0026):** esquecer 1/128 enquanto o atraso é menor que um campo e meio, e 1/16 acima disso. O modelo sorteia campos dos rastros e simula a fila do som. No 2D ele acerta
   a regra de hoje (96,4%, 31,8 imagens e 6,0 silêncios por segundo).
 
-| Jogo | Velocidade prevista, hoje e com a proposta | Imagens começadas por segundo |
+| Jogo | Velocidade prevista, antes e depois | Medida no GA36, antes e depois |
 |---|---|---|
-| 2D europeu | 96,4 e 99,7% | 31,8 e 32,4 |
-| Tiro | 92,9 e 95,8% | 20,0 e 20,8 |
-| Filme | 89,6 e 90,2% | 25,6 e 25,7 |
-| Luta | 80,8 e 80,9% | 9,6 e 9,5 |
+| 2D europeu | 96,4 e 99,7% | 96,6 e 99,7% |
+| Tiro | 92,9 e 95,8% | 92,8 e 96,3% |
+| Filme | 89,6 e 90,2% | 91,0 e 91,9% |
+| Luta | 80,8 e 80,9% | 85,4 e 85,7% |
+| Corrida | sem previsão | 93,1 e 96,2% |
 
-- **Corrida:** o modelo erra a regra de hoje (87% contra 90% medidos no mesmo trecho). Para ela só vale o console.
+A previsão partiu dos rastros do core anterior; a medida é com os patches 0023 a 0025 e o RetroArch r143. As imagens novas ficam a menos de 2% das de antes (`docs/tuning/ga36.md`).
+
+- **Corrida:** o modelo erra a regra de hoje (87% contra 90% medidos no mesmo trecho). Para ela só valeu o console.
 - **Recusado no modelo:** esquecer menos em qualquer atraso. O filme cairia de 25,6 para 17,7 imagens por segundo ou menos, sem ganhar velocidade.
