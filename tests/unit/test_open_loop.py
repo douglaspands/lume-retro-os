@@ -115,6 +115,14 @@ def test_only_the_buttons_of_somebody_else_stop_it():
     assert touch(False) == (2, True) and touch(True) == (0, True)
 
 
+def test_an_error_of_the_card_is_seen():
+    bad = ["[ 9.1] mmc0: Timeout waiting for hardware interrupt.", "[ 9.2] mmcblk0: error -84 transferring data, sector 9",
+           "[ 9.3] I/O error, dev mmcblk0, sector 9 op 0x0:(READ)", "[ 9.4] SQUASHFS error: unable to read page"]
+    good = ["[ 1.0] mmc0: new high speed SDXC card at address 0001", "[ 1.1] mmcblk0: mmc0:0001 SD 119 GiB",
+            "[ 1.2] EXT4-fs (mmcblk0p2): mounted filesystem", "[ 1.3] usb 1-1: error -71"]
+    assert open_loop.card_errors("\n".join(bad + good)) == bad
+
+
 def test_the_loop_only_opens_and_closes():
     text = Path(open_loop.__file__).read_text()
     assert ".keys(" not in text and "cmd_shot" not in text and "core_pattern" not in text

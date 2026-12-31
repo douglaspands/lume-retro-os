@@ -8,7 +8,7 @@ PC: the console's copy is compared with it at the start and at a crash, as it is
 card again, and so is the code that was running. With --test-core the openings run that core from RAM, in the
 place of the installed one, which stays for the games of the user. The openings stop at the first crash. It only opens and
 closes: no key of the game is pressed, and saves and states go to RAM. No picture is taken.
-It stops with the charger off, at any button pressed on the console, and when somebody opens a game: that one
+It stops at a new error of the card in the kernel's messages, with the charger off, at any button pressed on the console, and when somebody opens a game: that one
 runs as always, with its saves on the card, and is never closed from here. That is proved on the console before
 the first opening, with a program that only says what it was given.
 """
@@ -74,6 +74,14 @@ class Touch(threading.Thread):
     def stop(self) -> None:
         self.reader.terminate()
         self.reader.wait()
+
+
+CARD_ERROR = re.compile(r"mmc(blk)?\d.*(error|timeout|timed out|crc|failed)|I/O error|(SQUASHFS|EXT4-fs|F2FS-fs|exFAT-fs).*error", re.I)
+
+
+def card_errors(messages: str) -> list[str]:
+    """The lines of dmesg that tell of a card that fails."""
+    return [x for x in messages.splitlines() if CARD_ERROR.search(x)]
 
 
 def read_note(text: str) -> dict:
@@ -289,6 +297,8 @@ def main(argv: list[str] | None = None) -> int:
         held, card = c.sums(installed)
         c.result("the core of the console is the one of the package", held == card == want,
                  f"in memory {right(held)}, from the card {right(card)}")
+        old = set(card_errors(c.sh("dmesg")))
+        print(f"errors of the card in the kernel's messages before the start: {len(old)}", flush=True)
         c.driver.wait_ready()
         event = c.sh(FIND).strip()
         if not event.startswith("event"):
@@ -308,6 +318,14 @@ def main(argv: list[str] | None = None) -> int:
             heat, battery = c.temperature(), c.battery()
             done[side] += not wrong
             print(f"{time.strftime('%H:%M:%S')} {n + 1}: {side} {wrong or 'ok'}, {heat:.0f} C", flush=True)
+            messages = c.sh("dmesg")
+            card_bad = [x for x in card_errors(messages) if x not in old]
+            if wrong or card_bad:
+                kept = REPO / f"cache/tmp/crash-note/{args.console}-{int(time.time())}.dmesg"
+                kept.write_text(messages)
+                print(f"  the kernel's messages: {kept}", flush=True)
+            if card_bad:
+                raise RuntimeError(f"the card gave {len(card_bad)} new errors: stopped\n  " + "\n  ".join(card_bad[:5]))
             if wrong:
                 c.result(f"opening {n + 1} ({side})", False, wrong)
                 text = c.note()
