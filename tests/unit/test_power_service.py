@@ -1908,6 +1908,30 @@ def test_a_killed_service_does_not_leave_the_value_of_the_game(tmp_path, service
     assert f.read_text().strip() == "1024" and not (s.run / "powersched.saved").exists()
 
 
+def test_a_value_kept_wrong_goes_back_to_the_kernels(tmp_path, services):
+    """The first version of the key kept 1024 as 1 and wrote 1 after the game (R36S, 2026-12-31)."""
+    s = services(tmp_path, conf=RT_PROFILES)
+    f = rt_setup(s, "1\n")                    # what it left in the kernel
+    s.start()
+    s.send("game snes snes9x")
+    s.wait_event("profile: game -> light")
+    assert f.read_text().strip() == "0" and (s.run / "powersched.saved").read_text() == "rt min 1024\n"
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+    assert f.read_text().strip() == "1024"
+    # and what it kept, when the service dies in the game and a new one starts
+    for n, (kept, back) in enumerate((("rt min 1", "1024"), ("rt min", "1024"), ("rt min x", "1024"), ("rt min 4096", "1024"),
+                                      ("rt min 99999999999999999999", "1024"), ("rt min 0", "0"), ("rt min 300", "300")), 2):
+        s.proc.kill()
+        s.proc.wait()
+        f.write_text("512\n")
+        (s.run / "powersched.saved").write_text(kept + "\n")
+        s.start()
+        s.wait_event("sched: restored 1 settings, 0 gone", count=n)
+        assert f.read_text().strip() == back, kept
+    assert not any("FAIL" in e for e in s.events()), s.events()
+
+
 def test_r36s_conf_asks_less_clock_only_where_it_was_measured(tmp_path, services):
     s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", card="performance_system saturn off\n")
     f = rt_setup(s)
