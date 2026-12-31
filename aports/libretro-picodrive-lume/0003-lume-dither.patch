@@ -158,7 +158,7 @@ new file mode 100644
 index 0000000..8d0b03e
 --- /dev/null
 +++ b/platform/libretro/lume_dither.h
-@@ -0,0 +1,886 @@
+@@ -0,0 +1,894 @@
 +#ifndef LUME_DITHER_H
 +#define LUME_DITHER_H
 +
@@ -970,35 +970,43 @@ index 0000000..8d0b03e
 +   }
 +}
 +
++/* Has the line `y` peaks side by side? Then its bits are written */
++static bool lume_columns_look(const uint16_t *picture, unsigned y, unsigned width, unsigned stride)
++{
++   const unsigned words = (width + 31) / 32, size = 4 * words;
++
++   return lume_columns_line(picture + y * stride, lume_columns_sure + y * size,
++         lume_columns_weak + y * size, width, words, y & 1);
++}
++
 +/* After the two above, which gave `shown` for `picture`. The areas are looked for in what the game
 + * drew: the few lines of a mesh that lume_dither() left would be alone in `shown`. Returns the
 + * picture to show. */
 +static const uint16_t *lume_columns(const uint16_t *shown, const uint16_t *picture, unsigned width,
 +      unsigned height, unsigned stride)
 +{
-+   const unsigned words = (width + 31) / 32, size = 4 * words;
-+   unsigned y, tall = 0; /* lines in a row with peaks side by side */
++   unsigned y, done = 0; /* no area starts before this line */
 +
 +   if (stride < width || width < LUME_MESH_RUN + 2 || width > LUME_COLUMNS_WIDTH ||
 +         height > LUME_COLUMNS_HEIGHT || height > LUME_DITHER_PIXELS / stride)
 +      return shown;
 +
-+   for (y = 0; y < height; y++)
++   /* an area has LUME_MESH_LINES lines or more in a row, so looking at one line in as many finds
++    * them all; the lines beside it are looked at only then */
++   for (y = LUME_MESH_LINES - 1; y < height; y += LUME_MESH_LINES)
 +   {
-+      if (lume_columns_line(picture + y * stride, lume_columns_sure + y * size,
-+               lume_columns_weak + y * size, width, words, y & 1))
-+      {
-+         tall++;
-+      }
-+      else
-+      {
-+         if (tall >= LUME_MESH_LINES)
-+            lume_columns_band(&shown, picture, width, height, stride, y - tall, tall);
-+         tall = 0;
-+      }
++      unsigned from = y;
++
++      if (!lume_columns_look(picture, y, width, stride))
++         continue;
++      while (from > done && lume_columns_look(picture, from - 1, width, stride))
++         from--;
++      for (y++; y < height && lume_columns_look(picture, y, width, stride); y++)
++         ;
++      if (y - from >= LUME_MESH_LINES)
++         lume_columns_band(&shown, picture, width, height, stride, from, y - from);
++      done = y; /* this line has none */
 +   }
-+   if (tall >= LUME_MESH_LINES)
-+      lume_columns_band(&shown, picture, width, height, stride, y - tall, tall);
 +   return shown;
 +}
 +
