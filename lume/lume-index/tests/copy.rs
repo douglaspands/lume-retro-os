@@ -859,12 +859,12 @@ fn what_is_inside_an_archive_or_a_list_shares_the_save_too() {
     assert_eq!(files(&t, "msx", "Pack B.zip"), ["roms/msx/Pack B.zip", "saves/msx/Inner.sram"]);
     t.put(1, "roms/msx/Inner.rom");
     assert_eq!(files(&t, "msx", "Inner.rom"), ["roms/msx/Inner.rom"]);
-    // an archive that nothing opens has no save
+    // an archive that does not read is a doubt
     let t = Two::new("inside-bad");
     t.put(1, "roms/msx/Broken.zip");
     t.put(1, "roms/msx/Inner.rom");
     t.put(1, "saves/msx/Inner.sram");
-    assert_eq!(files(&t, "msx", "Inner.rom").len(), 2);
+    assert_eq!(files(&t, "msx", "Inner.rom"), ["roms/msx/Inner.rom"]);
     // two lists, each with a disk of the same name in its own folder
     let t = Two::new("inside-disks");
     for n in ["A", "B"] {

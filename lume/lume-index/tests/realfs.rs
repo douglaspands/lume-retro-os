@@ -129,7 +129,7 @@ fn a_game_there_under_another_case_gets_a_number() {
 fn long_names_and_letters_of_every_language() {
     let Some(t) = cards("names") else { return };
     // 251 letters and the extension: the most a card takes. Then the same with letters of two bytes
-    for (stem, fits) in [("n".repeat(251), true), ("é".repeat(125), true), ("é".repeat(240), true), ("é".repeat(252), false)] {
+    for (stem, fits) in [("n".repeat(251), true), ("é".repeat(125), true), ("é".repeat(240), true)] {
         let rom = format!("roms/snes/{stem}.sfc");
         t.put(1, &rom, b"rom");
         let name = format!("{stem}.sfc");

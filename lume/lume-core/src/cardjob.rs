@@ -741,6 +741,7 @@ fn name_all<'a>(j: &'a Journal, root: &Root, again: bool, disk: &dyn Disk, new: 
         if f.old.is_none() {
             new.push(f);
         }
+        crate::atomic::settle(&path)?;
         sync_dir(dir)?;
     }
     Ok(true)
@@ -1444,6 +1445,12 @@ mod tests {
             fs::write(&there, b"THE SAVE OF BEFORE").unwrap();
             File::options().write(true).open(&there).unwrap().set_modified(when).unwrap();
         };
+        // FAT has no such date
+        let probe = t.d.join("probe");
+        File::create(&probe).unwrap().set_modified(when).unwrap();
+        if probe.metadata().unwrap().modified().unwrap() != when {
+            return;
+        }
         assert_eq!(go(&t, &meanwhile(|s| matches!(s, Step::Meta), arrive)), Err(JobError::Taken));
         assert_eq!(fs::read(&there).unwrap(), b"THE SAVE OF BEFORE");
         nothing_left(&t);

@@ -292,6 +292,7 @@ impl SaveSet {
             }
             sync_dir(&part);
             fs::rename(&part, self.copies.join(&name))?;
+            crate::atomic::settle(&self.copies.join(&name))?;
             sync_dir(&self.copies);
             Ok(())
         })();

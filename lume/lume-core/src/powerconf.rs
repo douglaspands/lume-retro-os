@@ -599,7 +599,8 @@ impl PowerConf {
             f.write_all(self.to_text().as_bytes())?;
             f.sync_all()?;
             drop(f);
-            std::fs::rename(&tmp, path)
+            std::fs::rename(&tmp, path)?;
+            crate::atomic::settle(path)
         })();
         if res.is_err() {
             let _ = std::fs::remove_file(&tmp);

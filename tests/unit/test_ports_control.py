@@ -71,10 +71,11 @@ def test_get_controls_is_keyed_on_the_by_path_link_like_portmasters():
     assert 'DEVICE="190000004b4800000011000000010000"' in control
     assert 'param_device="ogs"' in control
     # the user's own controller database, as upstream looks for it
-    assert '${HOME:-/home/game}/.config/SDL-GameControllerDB/gamecontrollerdb.txt' in control
+    # (the home of the console, also for a port of card 2, which has another one)
+    assert '${LUME_GAME_HOME:-${HOME:-/home/game}}/.config/SDL-GameControllerDB/gamecontrollerdb.txt' in control
     # RetroArch of Lume (C4)
     assert 'raloc="/usr/bin"' in control
-    assert "--config ${HOME:-/home/game}/.config/retroarch/retroarch.cfg" in control
+    assert "--config ${LUME_GAME_HOME:-${HOME:-/home/game}}/.config/retroarch/retroarch.cfg" in control
     assert "LUME_PAD_GUID" not in (CONTROL / "device_info.txt").read_text()
 
 
@@ -94,7 +95,7 @@ def test_control_folder_files_credit_portmaster_and_stay_honest():
     # the base's version inside the namespace of a glibc port (D7), 0.0.0 elsewhere
     assert '"${LUME_GLIBC_BASE:-/opt/lume-glibc}/VERSION"' in info
     control = (CONTROL / "control.txt").read_text()
-    assert 'export directory="storage/roms"' in control and 'export ESUDO=""' in control
+    assert 'export directory="${LUME_PORT_ROMS:-storage/roms}"' in control and 'export ESUDO=""' in control
     # no chmod of /dev/tty* or /dev/uinput as PortMaster's does with sudo
     code = [line for line in control.splitlines() if not line.lstrip().startswith("#")]
     assert not any("chmod" in line or "uinput" in line for line in code)
@@ -150,7 +151,7 @@ def test_port_runner_and_its_script():
     # the notice speaks the system's languages, with a text for each reason port-run gives
     notice = (GAMES / "usr/share/lume/ports/notice/main.lua").read_text()
     reasons = set(re.findall(r'echo "refuse (\w+)"', port_run))
-    assert reasons == {"arch", "base", "runtime"}
+    assert reasons == {"arch", "base", "runtime", "card"}
     for lang in ("en", "pt", "es"):
         block = re.search(rf"^\t{lang} = {{\n(.*?)^\t}},", notice, re.M | re.S)
         assert block, lang
@@ -181,7 +182,7 @@ def test_portmaster_app_runs_with_the_system_python_and_sdl():
     text = (CONTROL / "utils/pm_launch.txt").read_text()
     for part in ('export PYSDL2_DLL_PATH="/usr/lib"', 'export HM_TOOLS_DIR="${PM_DIR%/*}"',
                  'export HM_PORTS_DIR="/$directory/ports"', 'export HM_SCRIPTS_DIR="/$directory/ports"',
-                 "python3 ./pugwash", ".pugwash-reboot", 'PM_DIR="${PM_DIR:-/storage/roms/ports/PortMaster}"'):
+                 "python3 ./pugwash", ".pugwash-reboot", 'PM_DIR="${PM_DIR:-/${LUME_PORT_ROMS:-storage/roms}/ports/PortMaster}"'):
         assert part in text, part
     # no sudo, no systemctl, no tty of other systems
     assert "systemctl" not in text and "ESUDO" not in text and "/dev/tty" not in text

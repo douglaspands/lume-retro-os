@@ -551,7 +551,8 @@ fn sharers(root: &Root, known: &Root, g: &Game, set: &[String]) -> io::Result<Ve
             let disk = |d: &str| disks.iter().any(|x| same_name(x, d));
             let file = root.roms().join(&path);
             disk(n) || match ext(n).as_str() {
-                "zip" => crate::zipnames::entries(&file).unwrap_or_default().iter().map(|e| base(&e.name)).any(|e| disk(e) || mine(e.rsplit_once('.').map_or(e, |(s, _)| s))),
+                // one that does not read is a doubt
+                "zip" => crate::zipnames::entries(&file).is_none_or(|v| v.iter().map(|e| base(&e.name)).any(|e| disk(e) || mine(e.rsplit_once('.').map_or(e, |(s, _)| s)))),
                 // not looked into
                 "7z" => true,
                 e if LISTS.contains(&e) => cited(&file)?.iter().any(|c| disk(base(&c.replace('\\', "/")))),
