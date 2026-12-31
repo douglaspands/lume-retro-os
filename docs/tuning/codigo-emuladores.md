@@ -534,8 +534,29 @@ que a atual em 8 rodadas de cada. Um terceiro modo proíbe o sono profundo dos n
   thread de som; em 2 não havia nenhum deles por perto.
 
 **Achado que vale para qualquer espera:** a thread de som do SDL chega a esperar de 5 a 9 ms por um núcleo, também no modo atual. As threads
-de tempo real do kernel, nas mesmas rodadas, esperaram no máximo 1,3 ms. O SDL pede prioridade para essa thread, mas pelo código o usuário
-do jogo não a recebe (a conferir no console), e o `lume-power` põe todas as threads do jogo no mesmo nice -5.
+de tempo real do kernel, nas mesmas rodadas, esperaram no máximo 1,3 ms. O SDL pede prioridade para essa thread, mas ela não a recebe.
+Conferido no console: som, emulação, desenho e principal estão todas em nice -5, sem tempo real. O som usa 3,3% de um núcleo.
+
+## PSP no R36S: a thread de som em nice -8 (2026-12-31, RECUSADO)
+
+Imagem 20261231-104055, espera atual, mundo aberto, 4 + 4 rodadas intercaladas. Critério fixado antes: a mediana do pior atraso por rodada
+cai pelo menos à metade.
+
+| Thread de som | Mediana do pior atraso | 99% | Imagens/s | Velocidade | Rodadas com falha de som |
+|---|---|---|---|---|---|
+| nice -5 (atual) | 7,0 ms | 2,8 ms | 29,0 | 100% | 1 de 4 |
+| nice -8 | 5,9 ms | 2,6 ms | 28,9 | 100% | 0 de 4 |
+
+Só 15% a menos: recusado, sem mudança no `lume-power`. A falha na rodada atual mostra que ela também acontece sem mudança nenhuma.
+
+**Por que a prioridade não ajuda:** nos kernels de hoje o nice dá mais parte do processador, não resposta mais rápida. Quem acorda espera a
+fatia de quem está rodando, a não ser que peça uma fatia mais curta (`sched_setattr` com `sched_runtime`; no código do 7.3.9, a regra
+`PREEMPT_SHORT`). A política e o nice continuam os mesmos, sem tempo real. No PC, com duas threads ocupando um núcleo e uma que acorda a cada
+10 ms, em duas séries: ajuste comum, 99% dos despertares em até 3,3 ms; as outras com 3 pontos a menos de prioridade, 3,5; fatia de 0,1 ms, de
+0,27 a 0,35. Falta medir no R36S.
+
+**Em aberto:** em 2 das 8 rodadas uma thread de tempo real do kernel esperou 14 e 15 ms, o que não apareceu nas 20 da manhã, na imagem anterior.
+O nome dela não foi guardado; a repetição com todas as trocas de thread está preparada.
 
 O ganho medido, 7 a 10 pontos de um núcleo, ficou abaixo dos 14% a 18% que os contadores davam à thread. O console estava no carregador:
 o consumo não foi medido.
