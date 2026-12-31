@@ -150,6 +150,11 @@ console mostra a grade. Pela regra "Integridade dos games", o Lume entrega a tra
   do core da imagem em 6 trechos de jogo e 12 discos, com e sem threads. Ligada, só a imagem muda. O teste `tests/yabause/mesh.py` cobre malha sobre malha e a alta resolução de 8 bits do VDP1.
 - **Falta no GA36:** o custo no console e o usuário ver a imagem. Regra fixada antes da medida: em cada trecho, no máximo 0,15 ponto abaixo e 0,2 silêncio por segundo a mais; quatro rodadas de cada lado, seis perto do limite.
 - **R36S:** só leitura do código. O byte de alfa do buffer do VDP1 está cheio; os bits baixos do azul estão livres, mas o sombreamento gouraud os suja. A mistura pede mais uma passada na GPU.
+- **R36S, caminho proposto (2026-12-31, só leitura do código, nada escrito ainda):** o framebuffer do VDP1 já tem um stencil, desligado durante a lista. Ligado com "sempre, substituir", ele guarda quem desenhou por último em cada
+  ponto: 1 nos programas de malha, 0 nos outros, e sem mudança na sombra e na meia transparência. Os programas do VDP1 não mudam e nenhum lê o fundo. A mistura fica na composição, que já lê esse framebuffer:
+  no ponto marcado e no buraco entre marcados ela sai com metade da cor da malha e metade do vizinho do VDP1 ou, se ele estiver vazio, do VDP2, pela transparência que a GPU já faz. Não há passada a mais.
+- **R36S, custo e risco a provar no protótipo:** até quatro leituras a mais por ponto na composição, só nos quadros com malha; um stencil por buffer, em textura (hoje os dois buffers dividem um só, que não pode ser lido); ler o stencil como textura pede GLES 3.1;
+  e os quadros em que o VDP2 já usa a transparência para outra conta (soma, cor de linha) precisam de caso próprio.
 
 ### D9. Otimização medida e geral
 Só depois da prova, e só nos jogos-alvo abaixo da meta. Ordem: flags e LTO, PGO, threads e afinidade,
