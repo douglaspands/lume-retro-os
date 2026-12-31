@@ -35,6 +35,12 @@ def test_a_key_of_the_test_is_told_without_its_value():
     assert said == ["in RAM: retroarch.cfg: fps_show", "on the card: retroarch.cfg: fps_show"]
 
 
+def test_a_number_that_retroarch_rounded_is_the_same():
+    assert cw.compare(both(b'r = "59.021553"\n'), both(b'r = "59.021554"\n')) == []
+    assert cw.compare(both(b'r = "59.02"\n'), both(b'r = "59.03"\n'))
+    assert cw.compare(both(b'r = "0"\n'), both(b'r = "1"\n')) and cw.compare(both(b'r = "a"\n'), both(b'r = "1"\n'))
+
+
 def test_only_on_one_side():
     after = both()
     after[f"{cw.CARD}/retroarch.cfg"] = b'a = "2"\nvideo_vsync = "true"\n'

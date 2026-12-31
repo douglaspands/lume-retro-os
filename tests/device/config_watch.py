@@ -69,6 +69,17 @@ def side(found: dict[str, bytes], root: str) -> dict[str, dict[str, str] | bytes
     return out
 
 
+def same(x: str | None, y: str | None) -> bool:
+    """RetroArch rounds a number when it saves: the frontend writes 59.021554 and it leaves 59.021553."""
+    if x == y or x is None or y is None:
+        return x == y
+    try:
+        a, b = (float(v.strip('"')) for v in (x, y))
+    except ValueError:
+        return False
+    return abs(a - b) <= 1e-7 * max(abs(a), abs(b))
+
+
 def differences(a: dict, b: dict) -> set[str]:
     out = set()
     for name in a.keys() | b.keys():
@@ -76,8 +87,9 @@ def differences(a: dict, b: dict) -> set[str]:
         if x == y:
             continue
         if isinstance(x, dict) and isinstance(y, dict):
-            changed = sorted(k for k in x.keys() | y.keys() if x.get(k) != y.get(k))
-            out.add(f"{shown(name)}: {', '.join(changed)}")
+            changed = sorted(k for k in x.keys() | y.keys() if not same(x.get(k), y.get(k)))
+            if changed:
+                out.add(f"{shown(name)}: {', '.join(changed)}")
         else:
             out.add(f"{shown(name)}: " + ("new" if x is None else "gone" if y is None else "changed"))
     return out
