@@ -68,7 +68,8 @@ def test_code_made_while_running_is_told_apart():
     assert "memory without a file (rwxp) + 0x4" in out and "77665544" in out and "nothing to compare" in out
 
 
-def test_a_game_of_the_user_runs_as_always(tmp_path, monkeypatch):
+@pytest.mark.parametrize("core", ["", "x_libretro.so"])
+def test_a_game_of_the_user_runs_as_always(tmp_path, monkeypatch, core):
     work = tmp_path / "work"
     (work / "bin-image").mkdir(parents=True)
     real = work / "bin-image/retroarch"
@@ -78,16 +79,17 @@ def test_a_game_of_the_user_runs_as_always(tmp_path, monkeypatch):
     config.write_text('savefile_directory = "/card"\nother = "1"\n')
     for name in ("WORK", "NOTE", "MINE", "USER"):
         monkeypatch.setattr(open_loop, name, getattr(open_loop, name).replace("/run/lume-driver-ab", str(work)))
-    text = open_loop.launch_script("image", {"savefile_directory": "/ram"}).replace("/run/lume-driver-ab", str(work))
+    text = open_loop.launch_script("image", {"savefile_directory": "/ram"}, core).replace("/run/lume-driver-ab", str(work))
     # the library is not there in this test
     script = work / "start"
     script.write_text(text.replace("export LD_PRELOAD=", "NO_PRELOAD="))
     script.chmod(0o755)
 
     def start():
-        return subprocess.run([script, "--config", config, "/roms/a b.chd"], check=True, capture_output=True, text=True).stdout.strip()
+        return subprocess.run([script, "--config", config, "-L", "/usr/lib/x_libretro.so", "/roms/a b.chd"], check=True, capture_output=True, text=True).stdout.strip()
+    run = f"{work}/core/{core}" if core else "/usr/lib/x_libretro.so"
     (work / "mine").write_text("a b.chd\n")
-    assert start() == f"note={work}/crash-note preload= args=--config {config} /roms/a b.chd --config {work}/config.cfg"
+    assert start() == f"note={work}/crash-note preload= args=--config {config} -L {run} /roms/a b.chd --config {work}/config.cfg"
     assert (work / "config.cfg").read_text() == 'other = "1"\nsavefile_directory = "/ram"\n'
     assert not (work / "mine").exists() and not (work / "user").exists()
     # nobody left the mark, or it is of another game: the user opened it
@@ -95,7 +97,7 @@ def test_a_game_of_the_user_runs_as_always(tmp_path, monkeypatch):
         (work / "user").unlink(missing_ok=True)
         if mark:
             (work / "mine").write_text(mark + "\n")
-        assert start() == f"note= preload= args=--config {config} /roms/a b.chd", mark
+        assert start() == f"note= preload= args=--config {config} -L /usr/lib/x_libretro.so /roms/a b.chd", mark
         assert (work / "user").exists() and not (work / "mine").exists()
 
 

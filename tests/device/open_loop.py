@@ -5,7 +5,8 @@
 A rare crash (gpu-driver-tuning 8.12). With --bin the openings take turns: the installed RetroArch, then FILE.
 crash_note.c keeps a few KB in RAM at a crash; no core dump is made. --core is the core of the package on the
 PC: the console's copy is compared with it at the start and at a crash, as it is in memory and read from the
-card again, and so is the code that was running. The openings stop at the first crash. It only opens and
+card again, and so is the code that was running. With --test-core the openings run that core from RAM, in the
+place of the installed one, which stays for the games of the user. The openings stop at the first crash. It only opens and
 closes: no key of the game is pressed, and saves and states go to RAM. No picture is taken.
 It stops with the charger off, at any button pressed on the console, and when somebody opens a game: that one
 runs as always, with its saves on the card, and is never closed from here. That is proved on the console before
@@ -40,9 +41,12 @@ class SomebodyPlays(RuntimeError):
     """A game that was not opened from here, or a button pressed on the console."""
 
 
-def launch_script(side: str, keys: dict[str, str]) -> str:
+def launch_script(side: str, keys: dict[str, str], core: str = "") -> str:
     """Only the opening of the game named in MINE has the test's settings, and once; any other is of the user, as always."""
     ours = start_script(side, keys, False, f"{WORK}/crash_note.so", {"CRASH_NOTE": NOTE})
+    if core:        # only the argument of this opening changes: nothing is mounted over the installed core
+        ours = ours.replace("#!/bin/sh\n", "#!/bin/sh\n" + f'for a in "$@" ; do shift ; case "$a" in */{core}) a={WORK}/core/{core} ;; esac ; '
+                            'set -- "$@" "$a" ; done\n', 1)
     return ("#!/bin/sh\n"
             f"want= ; ours=\n[ -e {MINE} ] && read -r want < {MINE}\nrm -f {MINE}\n"
             'for a in "$@" ; do case "$a" in */"$want") [ -n "$want" ] && ours=1 ;; esac ; done\n'
@@ -135,6 +139,7 @@ def build(console: str, out: Path) -> bytes:
 
 class Loop(Soak):
     touch: Touch | None = None
+    test_core = ""
     proved = False
 
     def sums(self, path: str) -> tuple[str, str]:
@@ -207,12 +212,16 @@ class Loop(Soak):
             self.sh(f"rm -f {MINE}")
             return "did not open"
         end = time.monotonic() + seconds
+        seen = not self.test_core
         while time.monotonic() < end:
             time.sleep(3)
             self.alone()
             if self.note() or not self.running():
                 return "crashed" if self.note() else "ended by itself"
+            seen = seen or self.sh(f"grep -q ' {self.test_core}$' /proc/{self.pid()}/maps && echo yes || true").strip() == "yes"
         self.alone()
+        if not seen:
+            raise RuntimeError("the game did not run the core of the test: stopped")
         if not self.proved:
             folder = self.card_folder()
             self.proved = self.result("the frontend gives every game the saves of the card", folder.startswith("/storage/"), folder)
@@ -229,6 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--game", required=True, metavar="SYSTEM:POSITION")
     ap.add_argument("--core", type=Path, required=True, help="the core of the package, on the PC")
     ap.add_argument("--bin", type=Path, help="a second RetroArch, that takes turns with the installed one")
+    ap.add_argument("--test-core", type=Path, help="run this core, from RAM, in the place of the installed one")
     ap.add_argument("--times", type=int, default=30, help="openings of each RetroArch")
     ap.add_argument("--seconds", type=float, default=30, help="how long each one stays open")
     ap.add_argument("--hours", type=float, default=2.5, help="no opening starts after this long")
@@ -237,6 +247,9 @@ def main(argv: list[str] | None = None) -> int:
     core, name = args.core.read_bytes(), args.core.name
     installed = f"/usr/lib/libretro/{name}"
     want = hashlib.sha256(core).hexdigest()
+    new = args.test_core.read_bytes() if args.test_core else b""
+    if new and args.test_core.name != name:
+        raise SystemExit("--core and --test-core have different names: nothing was done")
     Loop.systems = (system,)
     c = Loop(args.console, HOSTS[args.console], None)
     if c.running():
@@ -258,9 +271,14 @@ def main(argv: list[str] | None = None) -> int:
         c.send(lib, f"{WORK}/crash_note.so", "755")
         for side in sides:
             c.sh(f"mkdir -p {WORK}/bin-{side}")
-            c.send(launch_script(side, keys).encode(), f"{WORK}/start-{side}", "755")
+            c.send(launch_script(side, keys, name if new else "").encode(), f"{WORK}/start-{side}", "755")
         for side in sides:
             c.proof(f"{WORK}/start-{side}")
+        if new:
+            c.sh(f"mkdir -p {WORK}/core")
+            c.send(new, f"{WORK}/core/{name}", "755")
+            c.test_core = f"{WORK}/core/{name}"
+            print(f"the core of the test: {hashlib.sha256(new).hexdigest()[:16]}, from RAM", flush=True)
         for side in sides:
             c.sh(f"cp {RETROARCH} {WORK}/bin-{side}/retroarch")
         if args.bin:
@@ -296,9 +314,12 @@ def main(argv: list[str] | None = None) -> int:
                 if text:
                     kept = REPO / f"cache/tmp/crash-note/{args.console}-{int(time.time())}.txt"
                     kept.write_text(text)
-                    print("  " + "\n  ".join(report(text, core, name)) + f"\n  {kept}", flush=True)
+                    print("  " + "\n  ".join(report(text, new or core, name)) + f"\n  {kept}", flush=True)
                 held, card = c.sums(installed)
-                print(f"  the core in memory is {right(held)}, from the card {right(card)}", flush=True)
+                print(f"  the installed core in memory is {right(held)}, from the card {right(card)}", flush=True)
+                if new:
+                    held = c.sh(f"sha256sum {c.test_core}").split()[0]
+                    print(f"  the core of the test is {'right' if held == hashlib.sha256(new).hexdigest() else 'WRONG'}", flush=True)
                 break
             if heat > HOT or battery < LOWEST:
                 raise RuntimeError(f"{heat:.0f} C, battery {battery}%: stopped")
