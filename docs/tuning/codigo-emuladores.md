@@ -675,3 +675,101 @@ A queda vem de mais coisa na tela: o desenho responde por cerca de 6 dos 8,8 ms 
 
 - A falha de som do GA36 a 816 MHz não se repetiu no R36S nem no clock normal, mas apareceu nas duas rodadas. Se um jogo mais pesado estalar no GA36, começar por aqui.
 - **Limite da prova:** não havia um jogo que ficasse atrasado o tempo todo no clock normal; os dois usados são os mais pesados disponíveis.
+
+## PSP: cópias da tela e profundidade no fim da passada (estudo de 2026-12-31, sem patch)
+
+Contagem no PC, caminho OpenGL ES 2, com o que o lima oferece (sem leitura do ponto já desenhado, sem cópia direta entre
+telas). Seis cenas gravadas, 9.899 quadros: futebol (4 cenas), mundo aberto e jogo leve. Nada foi medido em console.
+
+**Cópias da tela para mistura no shader: zero em todas as cenas**, e zero pontos copiados. Também não houve cópia por o jogo
+usar a própria tela como textura. Por isso, ler o ponto já desenhado no lima saiu da lista (coordenadora, 2026-12-31).
+**Limite: são só três jogos**; outro jogo que use essa mistura faria cópias, e a contagem teria de ser refeita com ele.
+
+**Descartar a profundidade no fim da passada: não dá para saber na hora.**
+
+| Cena | Passadas por quadro que gravam profundidade | Sem leitor depois | Dá para saber na hora |
+|---|---|---|---|
+| futebol, 4 cenas | 1 | 1 | 0 |
+| mundo aberto | 2 | 1 (a segunda) | 0 |
+| jogo leve | 1 (outra passada a lê no mesmo quadro) | 1, depois dessa leitura | 0 |
+
+- A prova de que ninguém lê é o jogo limpar a profundidade antes de usá-la, e isso só acontece **no quadro seguinte**,
+  quando a passada já foi para a GPU.
+- Quem pode ler depois: o teste de profundidade do próximo desenho na mesma tela, a profundidade usada como textura, a cópia
+  para outra tela com o mesmo endereço de profundidade (só no Vulkan; no lima não há como copiar) e a leitura pelo processador.
+- O stencil mora na mesma memória e guarda o alfa do PSP: descartar só a profundidade pode não poupar a gravação.
+- Adivinhar pelo quadro anterior erra: em cada cena do futebol houve quadros em que a profundidade foi lida no quadro seguinte.
+- O teto é pequeno: 480 × 272 × 4 bytes são 510 KB por passada, cerca de 16 MB/s a 30 quadros/s.
+- O Vulkan do PPSSPP já tem o comando de descarte e só o usa em telas auxiliares. No OpenGL ES ele é vazio.
+
+**Achado no caminho:** a limpeza de profundidade do mundo aberto não vira limpeza de verdade. O jogo pede um recorte de
+513 × 321 e desenha 512 × 320, a tela inteira; `IsReallyAClear` compara com o recorte e recusa por 1 ponto. A GPU então carrega
+a profundidade antiga e desenha a limpeza como geometria, uma vez por quadro.
+
+## PSP: `ppsspp-standalone`, patch 0023 (tarefa 2.14)
+
+**Recusado.** Corrigia o achado acima, só no OpenGL ES (GA36), para todos os jogos. O recorte que passa do alvo conta até o tamanho do alvo, e
+o desenho vira limpeza de verdade se cobrir o alvo inteiro. Continuam desenhados: recorte que não começa em 0,0, retângulo
+curto, stencil com máscara, alvo deslocado e profundidade que não seja 0 nem 1.
+
+- **Prova no PC:** cor, profundidade e stencil do alvo, no fim de cada passada, iguais com e sem o patch: 19.385 passadas,
+  as 6 cenas sem mudança e 12 variações forçadas da limpeza em 3 delas (recorte parcial, só alfa e stencil, só profundidade,
+  só cor, retângulo curto, máscara; alvos de 480 × 272, 512 × 320 e 127 × 127). Um erro de 1 no stencil, posto de propósito, foi visto.
+- **O que a prova achou:** com profundidade 0,5, a limpeza e o desenho arredondavam diferente. Por isso a regra só aceita 0 e 1.
+- **Efeito contado:** no mundo aberto, 569 de 569 limpezas passaram a ser de verdade. Futebol e jogo leve já eram assim: nada muda.
+
+**Medido no GA36 e recusado (2026-12-31).** O mundo aberto não está no cartão do GA36. O teste forçou no futebol (cena 4) um
+recorte que passa do alvo; ali o jogo limpa também a cor, então o resultado é só um teto. 1200 MHz, até 64 °C, 28 s por rodada:
+
+| Medida | A forçado | B forçado | B forçado | A forçado | A sem forçar | B sem forçar |
+|---|---|---|---|---|---|---|
+| imagens/s | 29,46 | 29,52 | 29,49 | 29,39 | 29,63 | 29,68 |
+| pior segundo | 24,6 | 25,6 | 24,8 | 24,6 | 24,4 | 25,6 |
+| GPU por imagem | 10,88 ms | 9,67 ms | 9,70 ms | 10,96 ms | 10,21 ms | 9,48 ms |
+| falhas de som | 1 | 0 | 0 | 0 | 0 | 1 |
+
+- **Sem ganho nas imagens.** A GPU gasta cerca de 1,2 ms a menos, mas já fica livre cerca de 70% do tempo. Sem forçar, onde a
+  regra não muda nada, duas rodadas já diferem em 0,7 ms.
+- **Não medido:** o mundo aberto no GA36 e o Vulkan (R36S), onde o PPSSPP também recusa limpar alfa sem cor.
+- O patch saiu do branch e o pacote voltou ao pkgrel 16; ele está no commit c732e7a1.
+
+## PSP no GA36: o que ainda sobra no processador (2026-12-31)
+
+Base: o perfil de 2026-12-29 (seção "o que cada thread faz nos segundos lentos"), que é de antes do 0022. No segundo lento a
+thread de emulação gasta 36,4 ms por quadro, para um limite de 33,3; a de desenho, 20,1 ms, cabe. Faltam cerca de 3 ms (9%).
+
+| Onde a emulação gasta | ms | O que ainda dá para fazer | Teto |
+|---|---|---|---|
+| código do jogo, recompilado | 13,4 | ver abaixo | desconhecido |
+| comandos de desenho e estado | 6,4 | espalhado em 90 funções; lista em outra thread foi recusada (risco alto) | — |
+| vértices | 5,1 | 0017 e 0020 já entraram; ajudante recusado; sem cópia (0021), empate | — |
+| índices, teste fora da tela e texturas | 3,7 | nada evidente | — |
+| áudio ATRAC | 1,1 | outra thread | 2,9%; o real é menor |
+| conta vetorial em C++ | 1,0 | seno, 0,63 ms: a memória de resultados não deu ganho no R36S | 1,7% |
+| biblioteca C, kernel e resto | 5,9 | espalhado | — |
+| ligação de blocos sem busca (0015) | dentro do código novo | saiu por dúvida numa queda, sem ganho medido | 1 a 2%, estimado, só ao entrar código novo |
+
+**Conta vetorial em NEON: descartada.** Contagem no PC, com o interpretador, de tudo o que o jogo executa em 60 quadros:
+
+| Cena | Instruções do PSP por quadro | Vetoriais | Só ler e gravar vetor |
+|---|---|---|---|
+| futebol, cena 4 | 935 mil | 9,7% | 4,8% |
+| futebol, cena 1 | 986 mil | 11,6% | 5,7% |
+| outro mundo aberto | 1.075 mil | 5,0% | 2,6% |
+| jogo leve | 1.800 mil | 16,3% | cerca de 7% |
+
+No futebol, a conta de verdade (sem ler, gravar e mover) é cerca de 4% das instruções. Isto encerra a segunda ideia da D9.
+
+**A pista que sobra: espera pela memória.** 13,4 ms a 1200 MHz para cerca de 935 mil instruções dão perto de 15 ciclos por
+instrução do PSP, muito para código recompilado. É uma conta grosseira: o tempo é de um momento e a contagem é de outro. A
+explicação provável é código e dados espalhados demais para as caches do Cortex-A7; não foi medida.
+
+- **Hoje não dá para medir no GA36:** faltam os contadores do processador (ciclos, instruções, faltas nas caches e na TLB). O
+  driver está no kernel, mas a árvore de dispositivos não declara a PMU do Cortex-A7, nem a nossa nem a `sun8i-a33` do kernel
+  7.3.9 (conferido nos dois dtb do build). Declarar muda um arquivo de boot: só com a decisão do usuário (P-162).
+- **No R36S a PMU está declarada** (Cortex-A35), mas a medida ali vale só para o recompilador de 64 bits, não para o GA36.
+- **Se for a TLB:** o remédio são páginas grandes, e o kernel do GA36 não as oferece sem `ARM_LPAE`, que está desligado. Trocar
+  isso muda o kernel inteiro e pode impedir o console de ligar: só o usuário decide.
+- **Se forem as caches:** não há hoje uma mudança pronta com ganho previsto.
+
+**Conclusão:** nada pronto para fazer com ganho provável acima de 3%.
