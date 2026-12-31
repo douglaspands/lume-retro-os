@@ -166,6 +166,10 @@ def test_the_test_disc_is_the_same_for_the_same_seed(tmp_path):
     changes = make("d.iso", "--seed", "3", "--changes")
     assert changes == make("e.iso", "--seed", "3", "--changes") != make("f.iso", "--seed", "4", "--changes")
     assert changes != one
+    # the disc of the loops that wait with a limit
+    waits = make("g.iso", "--seed", "3", "--waits")
+    assert waits == make("h.iso", "--seed", "3", "--waits") != make("i.iso", "--seed", "4", "--waits")
+    assert waits not in (one, changes)
 
 
 def test_frame_skipping_is_on_by_default():

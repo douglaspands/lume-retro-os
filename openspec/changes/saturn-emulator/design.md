@@ -710,3 +710,21 @@ Contado no PC, por campo, na janela com mais buscas de cada jogo:
 - **Depende da cena:** em boa parte da mesma partida da luta quase não há busca perdida.
 - **Igual ao core da imagem** em imagem, som e RAM, campo a campo: cinco jogos, a partida de 8000 campos e doze discos com e sem threads. O perfil de compilação não muda, porque nenhuma função em C mudou.
 - **O ganho no console não foi medido.** No perfil do GA36 de 2026-12-29 o `get_addr` levava 4,9% da thread da emulação na luta.
+
+**De que é feito o filme (2026-12-30, contado no PC na sequência que o GA36 mede):** é um vídeo pré-gravado em Cinepak com som ADPCM, pela biblioteca CPK 1.20 da SEGA, lido do disco durante a cena a ~150
+setores por segundo. O segundo SH-2 só espera. Tempo do SH-2 principal, em tempo do Saturn e não do GA36:
+
+| Parte | Do tempo |
+|---|---|
+| Biblioteca de CD e arquivos | 29% |
+| Perguntas de estado ao leitor de CD | 22% |
+| Descompressão do vídeo | 19% |
+| Descompressão do som | 14% |
+| Resto das bibliotecas do filme | 8% |
+| Outros | 8% |
+
+- **Trocar o Cinepak por código nosso não foi feito:** só serviria aos vídeos dessa biblioteca, e reconhecer a rotina errada estraga imagem ou RAM. O ganho em ms no GA36 não foi medido.
+
+**Recusado: pular também os laços de espera com limite de voltas (2026-12-31).** O patch 0016 recusa um laço que compara o contador com um limite, e a ideia era pular as voltas até o limite. O código deu
+imagem, som e RAM iguais nos cinco jogos, na partida da luta, nos doze discos e em sete discos novos de laços assim (`make_disc.py --waits`), com o limite estourando ~130 mil vezes. Não entrou porque quase
+não há o que pular: ~10 vezes por campo na partida da luta e menos de 5 nos outros jogos e no filme. As perguntas ao leitor de CD no filme não são espera: ele já responde na primeira.
