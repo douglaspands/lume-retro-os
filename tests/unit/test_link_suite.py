@@ -563,3 +563,68 @@ def test_keys_reach_the_match_for_the_console_that_has_them():
 def test_bad_keys_are_refused(line):
     with pytest.raises(link_suite.ConfigError):
         link_suite.parse_config(KEYS.replace('keys = "down,start"', line), BASE)
+
+
+def test_a_paused_system_is_in_the_suite_only_on_request():
+    assert "psx" not in link_suite.link_systems(link_suite.link_catalog(argparse.Namespace(include_paused=False)))
+    assert "psx" in link_suite.link_systems(link_suite.link_catalog(argparse.Namespace(include_paused=True)))
+    suite = link_suite.parse_config(GOOD, BASE)
+    args = link_suite.match_args(suite, suite.plans["snes"], None)
+    assert (args.include_paused, args.min_free, args.hold) == (False, None, 45)
+    args = link_suite.match_args(suite, suite.plans["snes"], None, True, 60, 300)
+    assert (args.include_paused, args.min_free, args.hold) == (True, 60, 300)
+
+
+@pytest.mark.parametrize("on, mounted", [(None, ["10.0.0.1", "10.0.0.2"]), ("ga36", ["10.0.0.2"])])
+def test_the_retroarch_under_test_goes_to_both_consoles_or_to_one(monkeypatch, on, mounted):
+    from lume_link_proxy import lume
+
+    consoles = [argparse.Namespace(address="10.0.0.1", model="r36s"), argparse.Namespace(address="10.0.0.2", model="ga36")]
+    seen = []
+    monkeypatch.setattr(lume, "consoles", lambda: consoles)
+    monkeypatch.setattr(link_suite, "mount_program", lambda host, folder: seen.append(host))
+    monkeypatch.setattr(link_suite, "unmount_program", lambda host: seen.append("-" + host))
+    monkeypatch.setattr(link_suite, "run_suite", lambda args: 0)
+    assert link_suite.cmd_run(argparse.Namespace(retroarch_bin=Path("x"), retroarch_on=on)) == 0
+    assert seen == mounted + ["-" + h for h in mounted]
+
+
+def test_one_console_needs_a_retroarch_under_test():
+    with pytest.raises(SystemExit):
+        link_suite.main(["run", "--config", "x", "--retroarch-on", "ga36"])
+
+
+def test_the_frames_waited_with_the_states_full():
+    line = "Lume stats: 281 frames, 2 rollbacks replaying 16 frames in 24 ms, stalled 19 (latency 1, server 2, fast {}), input"
+    assert link_match.full_waits([line.format(16), "other", line.format(3)]) == 19
+
+
+@pytest.mark.parametrize("free, note, ended", [(59, None, True), (59, "user", False), (60, None, False)])
+def test_low_memory_ends_the_match_and_never_a_game_of_the_user(tmp_path, free, note, ended):
+    import subprocess
+
+    import link_guard
+
+    work, tools = tmp_path / "work", tmp_path / "bin"
+    work.mkdir()
+    tools.mkdir()
+    if note:
+        (work / note).write_text("")
+    game = subprocess.Popen(["sleep", "30"])
+    try:
+        (tmp_path / "meminfo").write_text(f"MemTotal: 999999 kB\nMemAvailable: {free * 1024} kB\n")
+        (tools / "pidof").write_text(f"#!/bin/sh\necho {game.pid}\n")
+        (tools / "pidof").chmod(0o755)
+        text = link_guard.memory_loop(str(work), 60).replace("/proc/meminfo", str(tmp_path / "meminfo")).replace("7200", "1")
+        watch = link_guard.Memory(["sh", "-c", f"PATH={tools}:$PATH ; {text}"])
+        watch.start()
+        watch.join(10)
+        watch.stop()
+        assert watch.lowest == free
+        if ended:
+            assert game.wait(5) != 0
+        else:
+            assert game.poll() is None
+    finally:
+        game.kill()
+        game.wait()

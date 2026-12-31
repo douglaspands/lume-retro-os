@@ -75,6 +75,34 @@ class Touch(threading.Thread):
         self.reader.wait()
 
 
+def memory_loop(work: str, least: int) -> str:
+    """The free memory (MB) of a console each second; under `least` it ends the game of the match there and
+    then, without waiting for the PC. A game of the user is never ended."""
+    return ("n=0 ; while [ $n -lt 7200 ] ; do n=$((n+1)) ; "
+            "f=$(awk '/^MemAvailable/ {print int($2/1024)}' /proc/meminfo) ; echo $f ; "
+            f"if [ $f -lt {least} ] ; then "
+            f"[ ! -d {work} ] || [ -e {work}/user ] || [ -e {work}/mine ] || kill $(pidof retroarch) ; exit ; fi ; "
+            "sleep 1 ; done")
+
+
+class Memory(threading.Thread):
+    """The least free memory (MB) of a console in the match (memory_loop); None before the first reading."""
+
+    def __init__(self, argv: list[str]):
+        super().__init__(daemon=True)
+        self.lowest: int | None = None
+        self.reader = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+
+    def run(self) -> None:
+        for line in self.reader.stdout:
+            if line.strip().isdigit():
+                self.lowest = min(int(line), self.lowest if self.lowest is not None else int(line))
+
+    def stop(self) -> None:
+        self.reader.terminate()
+        self.reader.wait()
+
+
 # size and time of every save and state of both cards: enough to see that a run changed none, and light on a
 # card with weak pages (their contents are not read)
 CARD_FILES = ("for d in /storage /storage2 ; do for k in saves states ; do [ ! -d $d/$k ] || "

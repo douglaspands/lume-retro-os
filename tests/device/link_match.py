@@ -70,7 +70,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from link_guard import CARD_FILES, SomebodyPlays, Touch, card_files, dispatcher, folder_keys, in_ram
+from link_guard import (CARD_FILES, Memory, SomebodyPlays, Touch, card_files, dispatcher, folder_keys, in_ram,
+                        memory_loop)
 
 PORT = 55435
 SCRIPT = "/usr/libexec/lume/frontends/retroarch"
@@ -323,6 +324,11 @@ def netplay_stats(lines: list[str]) -> NetplayStats | None:
         return None
     each = [sum(r[i] for r in rows) / len(rows) / STATS_S for i in range(5)]
     return NetplayStats(each[0], each[1], each[3], each[4], rows[-1][5])
+
+
+def full_waits(lines: list[str]) -> int:
+    """The frames a console waited because it was as far ahead of the other as its states allow (`fast`)."""
+    return sum(int(m[1]) for s in lines if (m := re.search(r"Lume stats: .*, fast (\d+)\)", s)))
 
 
 def by_lockstep(core: str | None) -> bool:
@@ -619,6 +625,7 @@ class Check:
 
 class Console:
     touch: Touch | None = None
+    memory: Memory | None = None
     prepared = False
     not_ours = False
 
@@ -690,6 +697,10 @@ class Console:
             raise SystemExit(f"{self.name}: the gamepad of lume-input is not there")
         self.touch = Touch(self._ssh(f"timeout 21600 cat /dev/input/{event}"), 32 if self.arch() == "armv7" else 64)
         self.touch.start()
+
+    def watch_memory(self, least: int) -> None:
+        self.memory = Memory(self._ssh(memory_loop(WORK, least)))
+        self.memory.start()
 
     @contextlib.contextmanager
     def sending(self):
@@ -962,6 +973,9 @@ class Console:
         if self.touch:
             self.touch.stop()
             self.touch = None
+        if self.memory:
+            self.memory.stop()
+            self.memory = None
         self.sh(f"for m in $(grep -o ' {CORES}/[^ ]*_libretro.so ' /proc/mounts) ; do umount -l $m ; done ; "
                 f"for m in $(grep -o ' {INFO}/[^ ]*_libretro.info ' /proc/mounts) ; do umount -l $m ; done ; "
                 f"while grep -q ' {SCRIPT} ' /proc/mounts ; do umount -l {SCRIPT} || break ; done ; rm -rf {WORK}")
@@ -1016,7 +1030,7 @@ def run_match(args: argparse.Namespace) -> Outcome:
     at the end whatever happens, and the mode seen in effect), `open_timeout` (seconds the open
     step waits for the game, default the dev tool's 60) and `cut_by_proxy` (the proxy cuts the
     connections when the hold ends, so their traffic is known, and each game alone must keep its
-    speed)."""
+    speed) and `min_free` (the match ends when a console has less free memory than this, in MB)."""
     import threading
 
     from lume_tool.dev import cmd_shot
@@ -1031,6 +1045,7 @@ def run_match(args: argparse.Namespace) -> Outcome:
     want_match_on = bool(getattr(args, "match_on", False))
     by_proxy = bool(args.cut and getattr(args, "cut_by_proxy", False))
     open_timeout = float(getattr(args, "open_timeout", None) or OPEN_TIMEOUT)
+    min_free = getattr(args, "min_free", None)
     global INCLUDE_PAUSED, RETROARCH_OVERRIDES
     INCLUDE_PAUSED = bool(getattr(args, "include_paused", False))
     RETROARCH_OVERRIDES = retroarch_overrides(getattr(args, "retroarch", None) or [])
@@ -1109,6 +1124,8 @@ def run_match(args: argparse.Namespace) -> Outcome:
                 print(f"  {c.name}: core under test over {', '.join(c.mount_core(args.core))}")
             if not args.keep_open:
                 c.watch_buttons()
+            if min_free:
+                c.watch_memory(min_free)
         opened(center, "the centre opens the game")
         start_replay(center)
         check("the centre listens", wait(lambda: f":{port} " in center.sh(f"netstat -tln | grep ':{port} ' || true"), 20),
@@ -1155,6 +1172,10 @@ def run_match(args: argparse.Namespace) -> Outcome:
         result.shorts = {c.name: (short[c.name], c.short_periods()) for c in both}
         check(f"still connected after {held:.0f} s", all(c.linked(port) and c.running() for c in both),
               kind="connect")
+        for c in both if min_free else ():
+            low = c.memory.lowest
+            check(f"{c.name}: at least {min_free} MB of free memory", low is not None and low >= min_free,
+                  f"the least was {low} MB", kind="run")
         result.speed = match_speed(result.speeds[center.name], result.speeds[member.name])
         for c in both:
             fps, nominal = mean_speed(result.speeds[c.name])
@@ -1177,6 +1198,7 @@ def run_match(args: argparse.Namespace) -> Outcome:
             else:
                 log = c.netplay_log()
                 print("\n".join("    " + s for s in log if "Lume check: same" not in s))
+                print(f"  {c.name}: waited {full_waits(log)} frames with its states full", flush=True)
                 check(f"{c.name}: netplay reports no unsupported core and no desync", not trouble(log),
                       kind="desync")
                 if c is member and (mode or {}).get("how") == "input":
@@ -1292,6 +1314,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="a core option on both consoles for this match only (repeatable)")
     ap.add_argument("--include-paused", action="store_true",
                     help="play a system whose match the catalog pauses (a measurement only)")
+    ap.add_argument("--min-free", type=int, metavar="MB",
+                    help="end the match when a console has less free memory than this")
     ap.add_argument("--retroarch", action="append", default=[], metavar="KEY=VALUE",
                     help="a RetroArch setting of the link mode replaced for this match (repeatable)")
     try:
