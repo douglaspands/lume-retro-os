@@ -43,11 +43,13 @@ COLORS = {
     "gba": ("#5a52a8", "#4a4394", "#15151a"),
     "ngp": ("#b4bac3", "#9299a4", "#2a2c33"),
     "ngpc": ("#2f63a8", "#25508c", "#1b1d23"),
-    "wonderswan": ("#dfe4ea", "#c3cad4", "#1f2229"),
-    "wonderswan-up": ("#dfe4ea", "#c3cad4", "#1f2229"),
+    "wonderswan": ("#c9d3e0", "#a9b6c8", "#14161b"),
+    "wonderswan-up": ("#c9d3e0", "#a9b6c8", "#14161b"),
     "tamagotchi": ("#f29ac0", "#e27fab", "#fff3c4"),
     "psp": ("#101114", "#08080a", "#d6d9df"),
 }
+
+KEY, INK = "#5c6675", "#3f4958"      # the buttons and the labels of the WonderSwan
 
 
 def rgb(c):
@@ -167,6 +169,23 @@ class Art:
                 d.arc([(cx - r) * S, (cy - r) * S, (cx + r) * S, (cy + r) * S], -42, 42, fill=255, width=round(1.3 * S))
         self.paint(draw, color)
 
+    def sheen(self, x0, y0, x1, y1):
+        """The metal look of the body: one soft bright band."""
+        self.paint(rrect(x0, y0, x1, y1, 0), "#ffffff", 9, alpha=0.38)
+
+    def key(self, x, y, w, h, color=KEY):
+        r = min(w, h) / 2
+        self.sunk(rrect(x - 2, y - 2, x + w + 2, y + h + 2, r + 2), dark(self.shell, 0.28))
+        self.raised(rrect(x, y, x + w, y + h, r), color, 1.0)
+        self.paint(rrect(x + 2, y + 1, x + w - 2, y + h * 0.42, r * 0.6), "#ffffff", 1, alpha=0.22)
+
+    def holes(self, x, y, nx, ny, step, r):
+        for i in range(nx):
+            for j in range(ny):
+                cx, cy = x + i * step, y + j * step
+                self.paint(disc(cx, cy + 0.7, r + 0.3), light(self.shell, 0.6))
+                self.paint(disc(cx, cy, r), dark(self.shell, 0.78))
+
     def done(self, sid):
         x0, y0, x1, y1 = picture(sid)
         # a thin dark step into the picture, softened outwards
@@ -217,26 +236,53 @@ def art(sid: str) -> Image.Image:
         a.lamp(cl, 60, "#ff2a1f", 3)
         a.text("POWER", cl, 73, 7.2, dark(shell, 0.55) if sid == "ngp" else light(shell, 0.65))
     elif sid == "wonderswan":
-        a.glass(-FAR, y0 - 14, W + FAR, y1 + 14, glass)
-        for x, n in ((60, "SOUND"), (130, "START")):
-            a.pill(x - 14, H - 14.5, 28, 8, "#8a94a1")
-            a.text(n, x + 34, H - 10.5, 7.2, dark(shell, 0.55))
-        a.slots(W - 110, H - 16, 8, 9, 4, 11)
-        a.lamp(30, 10, "#ff2a1f", 3)
+        a.sheen(-20, 3, W + 20, 9)
+        a.sheen(-20, H - 17, W + 20, H - 12)
+        # the cartridge, that goes in from above
+        a.paint(rrect(W / 2 - 118, -20, W / 2 + 118, 11, 4), "#000000", 1.6, (0, 1), 0.45)
+        a.paint(rrect(W / 2 - 118, -20, W / 2 + 118, 10, 4), "#4b5361")
+        for i in range(15):
+            a.paint(rrect(W / 2 - 100 + i * 14, 1.5, W / 2 - 96 + i * 14, 7, 1), "#343b47")
+        a.glass(-FAR, y0 - 15, W + FAR, y1 + 15, glass)
+        cy = H - 10
+        a.lamp(26, cy, "#ff2a1f", 3.2)
+        a.text("POWER", 56, cy, 9, INK)
+        a.key(112, cy - 5, 34, 10)
+        a.text("SOUND", 175, cy, 9, INK)
+        a.key(W / 2 - 24, cy - 5, 48, 10)
+        a.text("START", W / 2 + 50, cy, 9, INK)
+        a.holes(W - 128, cy - 4, 14, 2, 8, 2)
     elif sid == "wonderswan-up":
-        a.sides(6)
-        a.glass(x0 - 18, -FAR, x1 + 18, H + FAR, glass)
-        cl, cr = (x0 - 18) / 2, W - (x0 - 18) / 2
-        for name, cy in (("Y", 140), ("X", 340)):    # the two groups of four separate buttons
+        a.sides(7)
+        g = 40
+        a.sheen(26, -FAR, 40, H + FAR)
+        a.sheen(W - 60, -FAR, W - 46, H + FAR)
+        a.glass(x0 - g, -FAR, x1 + g, H + FAR, glass)
+        # the fixed signs of the glass, beside the picture
+        sign, gl = "#8e97a6", x1 + g / 2
+        for i, cy in enumerate((52, 82, 112)):
+            a.paint(lambda d, cy=cy: d.ellipse([(gl - 6) * S, (cy - 6) * S, (gl + 6) * S, (cy + 6) * S], outline=255, width=round(1.4 * S)), sign)
+            a.paint(disc(gl, cy, 1.4 + i * 1.2), sign)
+        a.paint(rrect(gl - 8, 142, gl + 6, 150, 1.5), sign)
+        a.paint(rrect(gl + 6, 144, gl + 8, 148, 0.5), sign)
+        a.paint(rrect(gl - 6.4, 143.6, gl - 1, 148.4, 0.5), glass)
+        cl, cr = (x0 - g) / 2, W - (x0 - g) / 2
+        # the buttons brought beside the screen
+        for name, cy in (("Y", 132), ("X", 330)):
+            a.sunk(disc(cl, cy, 53), mix(shell, edge, 0.75))
             for i, (dx, dy) in enumerate(((0, -1), (1, 0), (0, 1), (-1, 0))):
-                a.button(cl + dx * 30, cy + dy * 30, 14.5, "#8a94a1")
-                a.text(f"{name}{i + 1}", cl + dx * 30, cy + dy * 30, 9, "#eef1f5")
-        for n, dx, dy in (("A", 24, 318), ("B", -24, 356)):
-            a.button(cr + dx, dy, 19, "#8a94a1")
-            a.text(n, cr + dx, dy, 13, "#eef1f5")
-        for i in range(8):
-            a.slots(cr - 34, 70 + i * 12, 1, 1, 68, 5)
-        a.lamp(cl, 34, "#ff2a1f", 3.4)
+                a.button(cl + dx * 31, cy + dy * 31, 15.5, KEY)
+                a.text(f"{name}{i + 1}", cl + dx * 31, cy + dy * 31, 10.5, "#f2f5f9")
+        a.lamp(cl, 34, "#ff2a1f", 3.6)
+        a.text("POWER", cl, 50, 9, INK)
+        for n, dx, cy in (("A", 25, 306), ("B", -25, 344)):
+            a.button(cr + dx, cy, 21, KEY)
+            a.text(n, cr + dx, cy, 15, "#f2f5f9")
+        a.key(cr - 30, 214, 60, 13)
+        a.text("START", cr, 240, 9.5, INK)
+        a.key(cr - 18, 414, 36, 11)
+        a.text("SOUND", cr, 438, 9.5, INK)
+        a.holes(cr - 32, 60, 9, 12, 8, 2.1)
     elif sid == "tamagotchi":
         a.sides(10)
         a.glass(x0 - 20, -FAR, x1 + 20, H + FAR, glass)
