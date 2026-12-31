@@ -132,6 +132,23 @@ console mostra a grade. Pela regra "Integridade dos games", o Lume entrega a tra
 - O resto da imagem não muda. A opção desligada devolve exatamente a imagem do emulador.
 - Não pode custar quadros: se custar num console, o usuário decide com a medida.
 
+**Estudo no PC (2026-12-31), com um protótipo no core do GA36.** Quanto a malha aparece nos trechos de teste, com todos os quadros desenhados:
+
+| Trecho | Quadros com malha | Pontos, média e máximo | O que é |
+|---|---|---|---|
+| Corrida | 61,7% | 210 e 1006 | sombra dos carros, painel animado |
+| Tiro | 57,8% | 568 e 574 | cone do radar |
+| Partida da luta | 15,2% | 432 e 777 | sombra no chão |
+| Filme | 1,5% | 2339 e 3192 | brilho translúcido |
+| 2D europeu | nenhum | | |
+
+- **O protótipo:** um mapa ao lado de cada buffer do VDP1 guarda os pontos desenhados com o bit de malha. Na imagem pronta, o ponto marcado, e o buraco entre dois marcados, viram metade ele e metade os dois
+  vizinhos da linha. Como a mistura vem depois da composição, tanto faz se o fundo é do VDP1 ou do VDP2.
+- **Só entra ponto à vista:** se uma camada do VDP2 cobre o ponto, ele fica de fora. Sem isso, as letras por cima de uma sombra saíam listradas.
+- **Limites conhecidos:** na borda encostada em desenho sólido sobra um pontilhado de um ponto, e o fundo atrás da malha perde um pouco de detalhe na horizontal.
+- **Falta no GA36:** a opção para desligar, malha sobre malha, a alta resolução do VDP1 em disco de teste e o custo no console, ainda não medido.
+- **R36S:** só leitura do código. O byte de alfa do buffer do VDP1 está cheio; os bits baixos do azul estão livres, mas o sombreamento gouraud os suja. A mistura pede mais uma passada na GPU.
+
 ### D9. Otimização medida e geral
 Só depois da prova, e só nos jogos-alvo abaixo da meta. Ordem: flags e LTO, PGO, threads e afinidade,
 depois o que o perfil mostrar (JIT, som, desenho). Cada passo é um A/B (A,B,A); fica o que ganha acima do
@@ -714,6 +731,10 @@ Contado no PC, por campo, na janela com mais buscas de cada jogo:
 **Recusado: conferir a espera com menos registradores (0028, 2026-12-31).** Num laço de espera conhecido, só os registradores que ele usa eram copiados e comparados. Igual ao core da imagem no PC em
 tudo, com o perfil treinado de novo, mas no GA36 não somou nada ao 0027 na luta: 92,0 contra 92,3% na comparação direta, e o critério era 1 ponto.
 O patch está em `refused-cheaper-wait.patch`, para aplicar sobre o 0027.
+
+**Em aberto: menos trabalho por fatia (0030, 2026-12-31).** Um campo tem 2630 fatias, e em cada uma o core chamava temporizadores, DMA, CD e SMPC mesmo sem nada a vencer, e copiava 88 valores de rolagem por
+linha para usar 2. O patch confere antes de chamar e copia só o que a linha usa. No PC é igual ao core da imagem em imagem, som e RAM. No GA36 o filme ganha 1,2 ponto e a luta 0,6; o tiro ficou 0,27 abaixo,
+com duas rodadas de cada. Regra fixada antes da repetição: na média de seis rodadas de cada lado, entra se o tiro ficar no máximo 0,15 ponto abaixo e os silêncios não subirem mais de 0,2 por segundo.
 
 **De que é feito o filme (2026-12-30, contado no PC na sequência que o GA36 mede):** é um vídeo pré-gravado em Cinepak com som ADPCM, pela biblioteca CPK 1.20 da SEGA, lido do disco durante a cena a ~150
 setores por segundo. O segundo SH-2 só espera. Tempo do SH-2 principal, em tempo do Saturn e não do GA36:
