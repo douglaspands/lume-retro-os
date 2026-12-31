@@ -1,6 +1,7 @@
 -- The notice of port-run (game-experience-tuning D18, task 18.3a; psp-n64-portmaster D7): the
 -- port cannot run on this console, and why: no program for its processor (arch), no glibc
--- base on the card (base), or a PortMaster runtime that is missing or not supported (runtime).
+-- base on the card (base), a PortMaster runtime that is missing or not supported (runtime), or a
+-- script on card 2 with a path of card 1 written in it (card).
 -- Shown in the language of the system (en, pt, es) until a button is pressed or 10 s pass.
 
 local TEXT = {
@@ -9,6 +10,7 @@ local TEXT = {
 		arch = "It has no program for the processor of this console.",
 		base = "It needs the glibc environment of Lume, which is not installed on this card.",
 		runtime = "It needs a PortMaster runtime that is missing or not supported.",
+		card = "It only works from card 1. Copy it there.",
 		hint = "Press any button",
 	},
 	pt = {
@@ -16,6 +18,7 @@ local TEXT = {
 		arch = "Ele não tem programa para o processador deste console.",
 		base = "Ele precisa do ambiente glibc do Lume, que não está instalado neste cartão.",
 		runtime = "Ele precisa de um runtime do PortMaster que falta ou não é suportado.",
+		card = "Ele só funciona no cartão 1. Copie-o para lá.",
 		hint = "Aperte qualquer botão",
 	},
 	es = {
@@ -23,11 +26,12 @@ local TEXT = {
 		arch = "No tiene programa para el procesador de esta consola.",
 		base = "Necesita el entorno glibc de Lume, que no está instalado en esta tarjeta.",
 		runtime = "Necesita un runtime de PortMaster que falta o no es compatible.",
+		card = "Solo funciona desde la tarjeta 1. Cópialo allí.",
 		hint = "Pulsa cualquier botón",
 	},
 }
 
-local REASONS = { arch = true, base = true, runtime = true }
+local REASONS = { arch = true, base = true, runtime = true, card = true }
 
 local text, reason, big, small
 local started = 0

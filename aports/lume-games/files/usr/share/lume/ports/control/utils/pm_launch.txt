@@ -19,7 +19,8 @@
 # shows a notice instead of starting one that needs glibc (D18).
 
 PM_LAUNCH_CFW="${1:-}"
-PM_DIR="${PM_DIR:-/storage/roms/ports/PortMaster}"
+# of the card it was opened from
+PM_DIR="${PM_DIR:-/${LUME_PORT_ROMS:-storage/roms}/ports/PortMaster}"
 
 source "$controlfolder/control.txt"
 [ -f "$controlfolder/mod_${CFW_NAME}.txt" ] && source "$controlfolder/mod_${CFW_NAME}.txt"

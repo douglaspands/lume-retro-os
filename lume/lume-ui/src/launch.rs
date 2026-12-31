@@ -523,7 +523,8 @@ mod tests {
 
     #[test]
     fn a_port_or_a_path_out_of_card_2_is_refused() {
-        for runner in ["port", "sh", "love"] {
+        assert_eq!(refused(Card::Two, "port", "ports", "Game X.sh"), None, "port-run keeps it on card 2");
+        for runner in ["sh", "love"] {
             assert_eq!(refused(Card::Two, runner, "ports", "Game X.sh"), Some(Refused::Port));
             assert_eq!(refused(Card::One, runner, "ports", "Game X.sh"), None);
         }

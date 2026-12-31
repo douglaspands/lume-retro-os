@@ -85,6 +85,11 @@ inner() {
 	expect 68 "relative port folder" "$BIN" run storage/roms/ports/someport -- /bin/true
 	expect 68 "port folder with .." "$BIN" run "$PORT/../someport" -- /bin/true
 	expect 68 "port folder through a symlink out of ports" "$BIN" run "$ROOT/storage/roms/ports/escape" -- /bin/true
+	expect 0 "a port of card 2" "$BIN" run "$ROOT/storage2/roms/ports/someport" -- /bin/true
+	expect 68 "card 2: the ports folder itself" "$BIN" run "$ROOT/storage2/roms/ports" -- /bin/true
+	expect 68 "card 2: another folder of it" "$BIN" run "$ROOT/storage2/roms/snes/x" -- /bin/true
+	expect 68 "card 2: a link to a port of card 1" "$BIN" run "$ROOT/storage2/roms/ports/other" -- /bin/true
+	expect 68 "a folder with the name of the ports folder in front" "$BIN" run "$ROOT/storage2/roms/ports-x/y" -- /bin/true
 	expect 68 "port folder is a file" "$BIN" run "$ROOT/storage/roms/ports/file.sh" -- /bin/true
 	expect 68 "port folder is the ports folder itself" "$BIN" run "$ROOT/storage/roms/ports" -- /bin/true
 	expect 68 "port folder outside ports" "$BIN" run "$W/outside" -- /bin/true
@@ -273,6 +278,8 @@ outer() {
 	: >"$ROOT/usr/lib/notalib.txt"
 	: >"$ROOT/storage/roms/ports/file.sh"
 	ln -s "$W/outside" "$ROOT/storage/roms/ports/escape"
+	mkdir -p "$ROOT/storage2/roms/ports/someport" "$ROOT/storage2/roms/snes/x" "$ROOT/storage2/roms/ports-x/y"
+	ln -s "$ROOT/storage/roms/ports/someport" "$ROOT/storage2/roms/ports/other"
 
 	# the glibc base (merged /usr Debian layout) and a runtime, as real squashfs files
 	mkdir -p "$W/base/usr/lib/x86_64-linux-gnu" "$W/base/etc" "$W/frt"

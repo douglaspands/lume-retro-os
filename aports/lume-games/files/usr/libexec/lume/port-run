@@ -24,6 +24,10 @@
 #      * no glibc slot on BOOT (or no lume-glibc), only programs of the other ARM architecture,
 #        a runtime lume-glibc does not know or one missing from the card: nothing is run, a
 #        notice says why on the screen (en/pt/es), the reason goes to the log, exit 3;
+#  - a port of card 2 (second-card D19) gets everything of its card: `directory` of control.txt
+#    (LUME_PORT_ROMS), the runtimes of its PortMaster folder first, and a home of its own, which
+#    port-home keeps in system/home/ of card 2. A script with a path of card 1 written in it is
+#    refused: it would play and save with the copy there;
 #  - exec bash on the script, through lume-persona (the ArkOS pad while the port runs): the
 #    shebang is not followed, so #!/bin/bash and #!/usr/bin/env bash work alike (a POSIX sh
 #    script runs the same under bash).
@@ -32,8 +36,8 @@
 # LUME_PORTS_CONTROL (the control folder), LUME_BASH (the shell), LUME_PERSONA (lume-persona),
 # LUME_PORT_HOME (port-home), LUME_PORT_SYNC (port-sync), LUME_LOVE (the LOVE binary of the
 # notice), LUME_LIB (lib.sh), LUME_GLIBC (lume-glibc), LUME_BOOT (/boot), LUME_BOARD (the
-# content of /etc/lume/board), LUME_PORTS_ROOT (/storage/roms/ports), LUME_STORAGE2 (/storage2)
-# and LUME_UNAME_M change for the tests.
+# content of /etc/lume/board), LUME_PORTS_ROOT (/storage/roms/ports), LUME_STORAGE2 (/storage2),
+# LUME_HOME2 (the home of the ports of card 2) and LUME_UNAME_M change for the tests.
 set -u
 
 # The runtimes lume-glibc mounts (RUNTIMES in lume-glibc.c; a unit test keeps both equal).
@@ -50,13 +54,21 @@ if [ -z "$rom" ] || [ ! -f "$rom" ]; then
 	echo "usage: port-run SCRIPT (a .sh file)" >&2
 	exit 2
 fi
-# a port opens from card 1 only (second-card D19): the launcher and lume-run refuse it already;
-# here, before anything is made or mounted, whatever way the script is named
+# which card the script is on, whatever way it is named
 STORAGE2="${LUME_STORAGE2:-/storage2}"
-case "$rom/$(cd "$(dirname -- "$rom")" 2>/dev/null && pwd -P)/" in
-"$STORAGE2"/*|*"/$STORAGE2"/*)
-	echo "port-run: ports open from card 1: copy this one there" >&2
-	exit 3
+PORTS1="${LUME_PORTS_ROOT:-/storage/roms/ports}"
+CARD=1
+LIBS="$PORTS1/PortMaster/libs"
+real=$(cd "$(dirname -- "$rom")" 2>/dev/null && pwd -P)
+case "$real/" in
+"$STORAGE2"/roms/*)
+	CARD=2
+	rom="$real/$(basename -- "$rom")"
+	LIBS="$STORAGE2/roms/ports/PortMaster/libs $LIBS"
+	;;
+"$STORAGE2"/*)
+	echo "port-run: not a port of card 2" >&2
+	exit 2
 	;;
 esac
 CONTROL="${LUME_PORTS_CONTROL:-/usr/share/lume/ports/control}"
@@ -69,9 +81,17 @@ rom="$PWD/$name"
 
 export PORT_RUNNER=lume
 export HOME="${HOME:-/home/game}"
+# the home of the console: RetroArch's settings and the user's controller database
+export LUME_GAME_HOME="$HOME"
+unset LUME_PORT_ROMS
+if [ "$CARD" = 2 ]; then
+	export LUME_PORT_ROMS="${STORAGE2#/}/roms"
+	export HOME="${LUME_HOME2:-$HOME/.cache/lume-card2}"
+	export XDG_DATA_HOME="$HOME/.local/share"
+fi
 export XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 # the user's own controller database when there is one, as PortMaster's control.txt does
-export SDL_GAMECONTROLLERCONFIG_FILE="$HOME/.config/SDL-GameControllerDB/gamecontrollerdb.txt"
+export SDL_GAMECONTROLLERCONFIG_FILE="$LUME_GAME_HOME/.config/SDL-GameControllerDB/gamecontrollerdb.txt"
 [ -f "$SDL_GAMECONTROLLERCONFIG_FILE" ] || SDL_GAMECONTROLLERCONFIG_FILE="$CONTROL/gamecontrollerdb.txt"
 SDL_GAMECONTROLLERCONFIG=$(grep -v '^#' "$SDL_GAMECONTROLLERCONFIG_FILE" 2>/dev/null)
 export SDL_GAMECONTROLLERCONFIG
@@ -143,10 +163,15 @@ glibc_base() {
 # How a PortMaster-installed port runs here, one line on stdout:
 #   (nothing)                    straight on the system
 #   glibc [RUNTIME]...           through lume-glibc run; PORT_DIR on the second line
-#   refuse arch|base|runtime     not at all (the reason is logged here, on stderr)
+#   refuse arch|base|runtime|card  not at all (the reason is logged here, on stderr)
 # The port's name stays out of the log (it may name a commercial game).
 port_check() {
-	local pj portdir mach found rt rts need
+	local pj portdir mach found rt rts need lib have
+	if [ "$CARD" = 2 ] && grep -v '^[[:space:]]*#' "$rom" | grep -q '/storage/'; then
+		echo "port-run: this script has a path of card 1 written in it: not started from card 2" >&2
+		echo "refuse card"
+		return 0
+	fi
 	mach=$(machine)
 	for pj in ./*/port.json; do
 		[ -f "$pj" ] || continue
@@ -167,8 +192,11 @@ port_check() {
 				return 0
 				;;
 			esac
-			if [ ! -f "$CONTROL/libs/$rt.squashfs" ] &&
-				[ ! -f "${LUME_PORTS_ROOT:-/storage/roms/ports}/PortMaster/libs/$rt.squashfs" ]; then
+			have=
+			for lib in "$CONTROL/libs" $LIBS; do
+				[ -f "$lib/$rt.squashfs" ] && have=1
+			done
+			if [ -z "$have" ]; then
 				echo "port-run: runtime $rt is not on the card (ports/PortMaster/libs): not started" >&2
 				echo "refuse runtime"
 				return 0
@@ -253,8 +281,16 @@ fi
 # game-end hook, outside the cgroup (port-home has the details).
 HOMESYNC="${LUME_PORT_HOME:-/usr/libexec/lume/port-home}"
 if [ -x "$HOMESYNC" ]; then
-	"$HOMESYNC" restore
-	"$HOMESYNC" watch </dev/null >/dev/null 2>&1 &
+	"$HOMESYNC" restore "$CARD"
+	"$HOMESYNC" watch "$CARD" </dev/null >/dev/null 2>&1 &
+fi
+if [ "$CARD" = 2 ]; then
+	# what the image has in the home of the console: the control folder of the scripts, and the
+	# place where lume-glibc mounts a Godot runtime
+	mkdir -p "$XDG_DATA_HOME" "$HOME/.config"
+	ln -sfn "$CONTROL" "$XDG_DATA_HOME/PortMaster"
+	mkdir -p "$LUME_GAME_HOME/godot"
+	ln -sfn "$LUME_GAME_HOME/godot" "$HOME/godot"
 fi
 
 # The port's own folder ($GAMEDIR of a PortMaster script, which port-run cannot read before

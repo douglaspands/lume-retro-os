@@ -23,6 +23,10 @@
 # watcher dies with the port, so the last write-back is made outside the game's cgroup: by
 # lume-run's game-end hook once the cgroup is empty, and by the session at power off.
 #
+# A port of card 2 (second-card 2.12): the same with a last argument 2. Its home is another folder
+# of the RAM, kept in system/home/ of that card, and is of one insertion of one card (`slot2-id` of
+# lume-card): with another one there, what is in RAM is dropped and never written.
+#
 # Nothing runs at boot (P-58): the restore is made by the first port of the boot. A flush
 # before that restore does nothing (the RAM home would otherwise empty the card). ROMS
 # read-only (lume-sleep, D11): the flush waits, with the dirty mark kept. No ROMS: the home
@@ -38,6 +42,14 @@ export LUME_RUN
 
 HOMEDIR=${PORTHOME_HOME:-/home/game}
 MOUNT=${PORTHOME_MOUNT:-/storage}
+WHICH=${2:-1}
+if [ "$WHICH" = 2 ]; then
+	HOMEDIR=${PORTHOME_HOME2:-$HOMEDIR/.cache/lume-card2}
+	MOUNT=${PORTHOME_MOUNT2:-/storage2}
+	PORTHOME_CARD=${PORTHOME_CARD2:-}
+	LUME_RUN=$LUME_RUN/card2
+	CARD_STATE=${PORTHOME_STATE:-/run/lume/card/state}
+fi
 CARD=${PORTHOME_CARD:-$MOUNT/system/home}
 MAX_KB=${PORTHOME_MAX_KB:-8192}
 DEBOUNCE=${PORTHOME_DEBOUNCE:-2}
@@ -46,7 +58,10 @@ DIRTY=$LUME_RUN/porthome.dirty
 # the mirrored trees, relative to the home
 TREES=".local/share .config"
 
-storage_ok() { mountpoint -q "$MOUNT"; }
+storage_ok() { mountpoint -q "$MOUNT" && { [ "$WHICH" != 2 ] || [ -n "$(card_id)" ]; }; }
+# the card 2 that is in use now, and which time it was put in; nothing without one
+card_id() { grep -qx 'slot2 ready' "$CARD_STATE" 2>/dev/null && sed -n 's/^slot2-id //p' "$CARD_STATE" 2>/dev/null; }
+same_card() { [ "$WHICH" != 2 ] || [ "$(card_id)" = "$(cat "$LUME_RUN/porthome.id" 2>/dev/null)" ]; }
 # ROMS writable (the same test as lume-persist: read-only while the console sleeps, D11)
 storage_rw() {
 	local dev mnt type opts rest
@@ -104,6 +119,14 @@ warn_once() {  # key count message
 
 restore() {
 	local t big=0 fail=0
+	if [ "$WHICH" = 2 ]; then
+		mkdir -p "$LUME_RUN" || return 1
+		if ! same_card || [ ! -e "$LUME_RUN/porthome.id" ]; then
+			rm -f "$RESTORED" "$DIRTY"
+			rm -rf "$HOMEDIR"
+			card_id > "$LUME_RUN/porthome.id"
+		fi
+	fi
 	[ -e "$RESTORED" ] && return 0
 	if ! storage_ok; then
 		: > "$RESTORED"
@@ -133,7 +156,7 @@ flush() {
 	local t big=0 fail=0 other
 	# never before the restore of this boot: the RAM home would empty the card
 	[ -e "$RESTORED" ] || return 0
-	storage_ok || return 0
+	storage_ok && same_card || return 0
 	if ! storage_rw; then
 		: > "$DIRTY"
 		return 1
@@ -157,7 +180,7 @@ flush() {
 	warn_once big "$big" "$big file(s) over ${MAX_KB} KiB stay in RAM only"
 	# the known limit: what a port writes to the home outside the two trees is not kept
 	other=$(cd "$HOMEDIR" 2>/dev/null && find . -mindepth 1 -maxdepth 1 ! -name .local ! -name .config \
-		! -name .cache ! -name '.ash_history' ! -name '.bash_history' | wc -l)
+		! -type l ! -name .cache ! -name '.ash_history' ! -name '.bash_history' | wc -l)
 	warn_once other "${other:-0}" "${other:-0} entr(y/ies) of the home outside .local/share and .config are not kept"
 	sync -f "$CARD" 2>/dev/null
 	[ "$fail" = 0 ]
@@ -196,5 +219,5 @@ watch)
 	done
 	watch_tree "$LIBEXEC/port-home-event" wymnd "$@"
 	;;
-*) echo "usage: $0 restore|watch|flush" >&2; exit 2 ;;
+*) echo "usage: $0 restore|watch|flush [2]" >&2; exit 2 ;;
 esac

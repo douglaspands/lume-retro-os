@@ -17,7 +17,7 @@ lume-glibc runtime NOME
 `run`, chamado pelo `port-run` como `game`:
 
 - `PASTA_DO_PORT`: caminho absoluto, sem componente `.` ou `..`, que resolvido (links seguidos)
-  fica **dentro** de `/storage/roms/ports/` (a própria `ports/` é recusada). Só é conferida; nada
+  fica **dentro** de `/storage/roms/ports/` ou de `/storage2/roms/ports/`, o cartão 2 (a própria `ports/` é recusada). Só é conferida; nada
   é montado nela e o diretório atual não muda.
 - Abre um namespace de montagem privado e nele: a base (slot `glibc` do
   `BOOT/<console>/SLOTS`, ou do `SLOTS.old` quando o `SLOTS` não tem uma linha `glibc` válida)
@@ -37,7 +37,7 @@ lume-glibc runtime NOME
 - `NOME` de uma lista fixa no código (hoje só `frt_3.5.2`, montado em `/home/game/godot`, onde
   os scripts Godot do PortMaster o procuram).
 - Arquivo: `/usr/share/lume/ports/control/libs/NOME.squashfs`, senão
-  `/storage/roms/ports/PortMaster/libs/NOME.squashfs` (o cartão).
+  `PortMaster/libs/NOME.squashfs` na pasta `ports/` do cartão do port, senão na do cartão 1.
 - Dentro do port (sem root, por causa do `NO_NEW_PRIVS`): sai com 0 se o runtime já está
   montado (pelo `run --runtime`), senão 79. Com root (setuid valendo) dentro de um namespace
   aberto pelo `run`: monta e sai com 0. Fora de um namespace do `run`: 76.

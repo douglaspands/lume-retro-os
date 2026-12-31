@@ -8,7 +8,7 @@
  *
  *   lume-glibc run [--runtime NAME]... PORT_DIR -- COMMAND [ARG]...
  *       PORT_DIR must resolve (symlinks followed) to a directory strictly under
- *       /storage/roms/ports/, given as an absolute path with no "." or ".." component.
+ *       /storage/roms/ports/ or /storage2/roms/ports/ (card 2), given as an absolute path with no "." or ".." component.
  *       Opens a private mount namespace in which the glibc base of the console (the `glibc`
  *       slot of BOOT/<console>/SLOTS) is mounted read-only at /opt/lume-glibc, the glibc
  *       loader appears at /lib/<loader>, the base's ld.so.cache at /etc/ld.so.cache and the
@@ -28,7 +28,7 @@
  *
  * Runtime squashfs files are looked for in the control folder
  * (/usr/share/lume/ports/control/libs/NAME.squashfs) and then on the card
- * (/storage/roms/ports/PortMaster/libs/NAME.squashfs).
+ * (/storage/roms/ports/PortMaster/libs/NAME.squashfs), the card of the port first.
  *
  * Exit codes: 0 done; 64 usage; 65 not running as root; 66 caller is not game nor root;
  * 67 the game user is unknown; 68 bad port folder; 69 already inside a lume-glibc
@@ -104,6 +104,7 @@
 #define P_BOARD ROOT "/etc/lume/board"
 #define P_BOOT ROOT "/boot"
 #define P_PORTS ROOT "/storage/roms/ports"
+#define P_PORTS2 ROOT "/storage2/roms/ports"
 #define P_PASSWD ROOT "/etc/passwd"
 #define P_GROUP ROOT "/etc/group"
 #define P_BASE ROOT "/opt/lume-glibc"
@@ -112,7 +113,7 @@
 #define P_ETC ROOT "/etc"
 #define P_MARKER ROOT "/etc/.lume-glibc-ns"
 #define P_RT_SYSTEM ROOT "/usr/share/lume/ports/control/libs"
-#define P_RT_CARD ROOT "/storage/roms/ports/PortMaster/libs"
+#define RT_CARD "/PortMaster/libs"
 #define P_GAME_HOME ROOT "/home/game"
 #define P_USRLOCALLIB ROOT "/usr/local/lib"
 #define P_MUSL_LIB ROOT "/opt/lume-musl/lib"
@@ -441,11 +442,14 @@ static int in_our_ns(void)
 
 /* ---- Port folder ------------------------------------------------------------------------ */
 
+/* The ports folder of the card that has the port (P_PORTS or P_PORTS2, nothing else). */
+static const char *ports_dir = P_PORTS;
+
 static void check_port_dir(const char *arg)
 {
 	char proc[64], real[PATH_MAX];
 	const char *p = arg;
-	size_t pl = strlen(P_PORTS);
+	size_t pl;
 	ssize_t n;
 	int fd;
 
@@ -461,7 +465,10 @@ static void check_port_dir(const char *arg)
 			p++;
 	}
 	/* lexically under the ports folder before root opens anything (no existence oracle) */
-	if (strncmp(arg, P_PORTS "/", pl + 1) || arg[pl + 1] == '\0')
+	if (!strncmp(arg, P_PORTS2 "/", strlen(P_PORTS2 "/")))
+		ports_dir = P_PORTS2;
+	pl = strlen(ports_dir);
+	if (strncmp(arg, ports_dir, pl) || arg[pl] != '/' || arg[pl + 1] == '\0')
 		die(E_PORTDIR, "refused: the port folder is not under " P_PORTS "/");
 	fd = open(arg, O_PATH | O_DIRECTORY | O_CLOEXEC);
 	if (fd < 0)
@@ -472,7 +479,7 @@ static void check_port_dir(const char *arg)
 	if (n < 0)
 		die(E_PORTDIR, "refused: cannot resolve the port folder (%s)", strerror(errno));
 	real[n] = '\0';
-	if ((size_t)n <= pl + 1 || strncmp(real, P_PORTS, pl) || real[pl] != '/')
+	if ((size_t)n <= pl + 1 || strncmp(real, ports_dir, pl) || real[pl] != '/')
 		die(E_PORTDIR, "refused: the port folder is not under " P_PORTS "/");
 }
 
@@ -1154,7 +1161,11 @@ static void mount_runtime(const struct runtime *rt, const struct user *u)
 	fmt(src, sizeof(src), P_RT_SYSTEM "/%s.squashfs", rt->name);
 	sfd = open_squashfs(src, 0, 0);
 	if (sfd < 0) {
-		fmt(src, sizeof(src), P_RT_CARD "/%s.squashfs", rt->name);
+		fmt(src, sizeof(src), "%s" RT_CARD "/%s.squashfs", ports_dir, rt->name);
+		sfd = open_squashfs(src, 0, 0);
+	}
+	if (sfd < 0 && strcmp(ports_dir, P_PORTS)) {
+		fmt(src, sizeof(src), P_PORTS RT_CARD "/%s.squashfs", rt->name);
 		sfd = open_squashfs(src, 0, 0);
 	}
 	if (sfd < 0)

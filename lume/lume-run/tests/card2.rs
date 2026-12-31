@@ -134,7 +134,7 @@ fn a_game_of_card_2_that_may_not_open_writes_and_starts_nothing() {
     }
     let game = game_x(&e, 2, &fe);
     let (one, two) = (e.dir.join("storage"), e.dir.join("storage2"));
-    let port = game.replace("system=snes", "system=ports").replace("runner=retroarch", "runner=port").replace("roms/snes/Game X.sfc", "roms/ports/Port X.sh").replace("path=Game X.sfc", "path=Port X.sh");
+    let port = game.replace("system=snes", "system=ports").replace("runner=retroarch", "runner=sh").replace("roms/snes/Game X.sfc", "roms/ports/Port X.sh").replace("path=Game X.sfc", "path=Port X.sh");
     let to_card_1 = game.replace(&format!("savefile_directory={}", two.display()), &format!("savefile_directory={}", one.display()));
     let before = (tree(&one), tree(&two));
     let check =|what: &str, request: &str, word: &str| {
@@ -151,7 +151,7 @@ fn a_game_of_card_2_that_may_not_open_writes_and_starts_nothing() {
         let ev = e.events();
         assert!(ev.contains("end=refused") && !ev.contains(" start") && !ev.contains("Game X"), "{what}: {ev}");
     };
-    check("a port", &port, "card2_port");
+    check("a plain script", &port, "card2_port");
     check("a save folder of card 1", &to_card_1, "card2_not_ready");
     {
         let eject = exclusive(&e);

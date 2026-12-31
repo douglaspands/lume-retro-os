@@ -155,7 +155,7 @@ pr() {
 	HOME=$PR_HOME XDG_DATA_HOME= LUME_PORTS_CONTROL=$CONTROL LUME_PORTS_NOTICE=$W/notice \
 		LUME_BASH=$W/port-shell LUME_PERSONA=$PERSONA_BIN LUME_PORT_HOME=$PORTHOME_BIN \
 		LUME_PORT_SYNC=$PORTSYNC_BIN LUME_GLIBC=$GLIBC_BIN LUME_BOOT=$W/boot \
-		LUME_PORTS_ROOT=$P __EGL_VENDOR_LIBRARY_DIRS= VK_DRIVER_FILES= PAN_I_WANT_A_BROKEN_VULKAN_DRIVER= \
+		LUME_PORTS_ROOT=${LUME_PORTS_ROOT_T:-$P} __EGL_VENDOR_LIBRARY_DIRS= VK_DRIVER_FILES= PAN_I_WANT_A_BROKEN_VULKAN_DRIVER= \
 		LUME_LOVE=$W/love LUME_LIB=$W/none LUME_UNAME_M=$UNAME_M LUME_BOARD=$BOARD \
 		LUME_PORT_GLIBC_MARK=$W/glibc.mark FRONTEND_LOG=$W/frontend.log \
 		LUME_MEMINFO=$W/meminfo-r36s busybox sh "$PR" "$@"
@@ -434,29 +434,58 @@ pr 2> "$W/err7"
 rc=$?
 check "port-run without a script: usage, exit 2" '[ "$rc" = 2 ] && grep -q "usage: port-run" "$W/err7"'
 
-# second-card 2.4 (D19): the same port on both cards, opened from card 2: refused before anything
-# is made, however the script is named; from card 1 it runs
+# second-card 2.12 (D19): the same port on both cards. Each one plays and saves on its own card,
+# however the script is named, and the other card stays as it was byte for byte
 C1=$W/two/storage
 C2=$W/two/storage2
-mkdir -p "$C1/roms/ports/portx" "$C2/roms/ports/portx"
+H2=$W/two/home2
+mkdir -p "$C1/roms/ports/portx" "$C2/roms/ports/portx" "$C2/roms/snes"
 for c in "$C1" "$C2"; do
-	printf '#!/bin/sh\necho ran > portx/save\necho ran > "$HOME/ran"\n' > "$c/roms/ports/Port X.sh"
+	cat > "$c/roms/ports/Port X.sh" <<'EOF'
+#!/bin/bash
+XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
+controlfolder="$XDG_DATA_HOME/PortMaster"
+source $controlfolder/control.txt 2>/dev/null || . $controlfolder/control.txt
+GAMEDIR=/$directory/ports/portx
+cd "$GAMEDIR" || exit 7
+echo "$directory $raconf" > save
+pwd >> save
+mkdir -p ~/.config/PortX
+echo "home of ${GAMEDIR%/roms/*}" > ~/.config/PortX/save
+EOF
 	echo old > "$c/roms/ports/portx/save"
 done
 ln -s "$C2/roms/ports" "$W/two/link"
-sums() { find "$C1" "$C2" "$W/home" -type f -exec sha256sum {} + | sort; find "$C1" "$C2" "$W/home" | sort; }
-sums > "$W/two/before"
-: > "$PERSONA_LOG"
+sums_of() { find "$@" -type f -exec sha256sum {} + | sort; find "$@" | sort; }
+pr2() { LUME_STORAGE2=$C2 LUME_HOME2=$H2 LUME_PORTS_ROOT_T=$C1/roms/ports pr "$@"; }
 for s in "$C2/roms/ports/Port X.sh" "$W/two/link/Port X.sh" "$C1/../storage2/roms/ports/Port X.sh"; do
-	LUME_STORAGE2=$C2 pr "$s" 2> "$W/err8"
+	echo old > "$C2/roms/ports/portx/save"
+	rm -rf "$H2"
+	sums_of "$C1" "$W/home" > "$W/two/before"
+	pr2 "$s" 2> "$W/err8"
 	rc=$?
-	sums > "$W/two/after"
-	check "card 2: the port of ${s#"$W/two/"} is refused, both cards and the home as they were" \
-		'[ "$rc" = 3 ] && grep -q "ports open from card 1" "$W/err8" && [ ! -s "$PERSONA_LOG" ] && cmp -s "$W/two/before" "$W/two/after"'
+	sums_of "$C1" "$W/home" > "$W/two/after"
+	check "card 2: the port of ${s#"$W/two/"} plays from its folder" \
+		'[ "$rc" = 0 ] && [ "$(sed -n 2p "$C2/roms/ports/portx/save")" = "$C2/roms/ports/portx" ] && grep -q "^${C2#/}/roms --config $W/home/" "$C2/roms/ports/portx/save"'
+	check "card 2: the port of ${s#"$W/two/"} has the home of card 2, and card 1 is as it was" \
+		'[ "$(cat "$H2/.config/PortX/save")" = "home of $C2" ] && [ ! -e "$W/home/.config/PortX" ] && diff "$W/two/before" "$W/two/after" | grep -v godot | grep -c "^[<>]" | grep -qx 0'
 done
-LUME_STORAGE2=$C2 pr "$C1/roms/ports/Port X.sh" 2> /dev/null
-check "card 2: the same port of card 1 runs, card 2 as it was" '[ "$(cat "$C1/roms/ports/portx/save")" = ran ] && [ "$(cat "$C2/roms/ports/portx/save")" = old ]'
-rm -f "$W/home/ran"
+sed -i 's|/$directory/ports|/${directory}/ports|' "$C1/roms/ports/Port X.sh"
+sums_of "$C2" "$H2" > "$W/two/before"
+sed "s|storage/roms|${C1#/}/roms|" "$CONTROL/control.txt" > "$W/two/control1.txt"
+check "card 2: without a word of port-run the scripts read card 1" 'grep -q "directory=.*:-storage/roms}" "$CONTROL/control.txt"'
+LUME_STORAGE2=$C2 LUME_HOME2=$H2 pr "$C1/roms/ports/Port X.sh" 2> /dev/null
+sums_of "$C2" "$H2" > "$W/two/after"
+check "card 1: the same port leaves card 2 and its home as they were" 'cmp -s "$W/two/before" "$W/two/after"'
+rm -rf "$W/home/.config/PortX"
+
+# a script with a path of card 1 written in it would save there: refused, and said on the screen
+printf '#!/bin/sh\n# not /storage/roms here\ncd /storage/roms/ports/portx && echo bad > save\n' > "$C2/roms/ports/Fixed.sh"
+: > "$LOVE_LOG"
+: > "$PERSONA_LOG"
+pr2 "$C2/roms/ports/Fixed.sh" 2> "$W/err9"
+rc=$?
+check "card 2: a script with a path of card 1 is refused" '[ "$rc" = 3 ] && [ ! -s "$PERSONA_LOG" ] && [ "$(cat "$LOVE_LOG")" = "$W/notice en card" ] && ! grep -q Fixed "$W/err9"'
 
 # --- the port home on the card (task 18.8) ---
 # ~/.local/share and ~/.config mirrored in ROMS/system/home: restored by port-run before the
@@ -474,7 +503,8 @@ cat > "$W/port-home" <<EOF
 #!/bin/sh
 export LUME_LIBSH=$REPO/aports/lume-core/files/usr/libexec/lume/lib.sh PORTHOME_LIBEXEC=$LIBEXEC \
 	PORTHOME_RUN=\${T_RUN:-$RUNH} PORTHOME_HOME=$H PORTHOME_MOUNT=\${T_MOUNT:-/proc} \
-	PORTHOME_CARD=$CARDH PORTHOME_DEBOUNCE=0.3 WATCH_IDLE=0.2 PORTHOME_MAX_KB=4
+	PORTHOME_CARD=$CARDH PORTHOME_DEBOUNCE=0.3 WATCH_IDLE=0.2 PORTHOME_MAX_KB=4 \\
+	PORTHOME_HOME2=$W/ph/home2 PORTHOME_MOUNT2=/proc PORTHOME_CARD2=$W/ph/card2 PORTHOME_STATE=$W/ph/state
 exec busybox sh $LIBEXEC/port-home "\$@"
 EOF
 chmod +x "$W/port-home"
@@ -568,6 +598,36 @@ stop_watch
 T_RUN=$W/ph/run-nocard T_MOUNT=$W/ph/not-mounted "$W/port-home" restore > "$W/ph4.out" 2>&1
 check "no ROMS: home in RAM only, said in the log" 'grep -q "no ROMS, the home of the ports stays in RAM only" "$W/ph4.out"'
 check "port home: no game name in the log lines" '! grep -qi "rawgame\|stdgame\|kept" "$W/ph.out" "$W/ph3.out" "$W/ph4.out"'
+
+# --- the home of the ports of card 2 (second-card 2.12): of one insertion of one card ---
+HOME2=$W/ph/home2
+CARD2=$W/ph/card2
+state2() { printf 'version 1\nslot2 %s\nslot2-id %s\npid 1\n' "$1" "$2" > "$W/ph/state"; }
+mkdir -p "$CARD2/.config/Two"
+echo two > "$CARD2/.config/Two/save"
+state2 ready "aaaa 1"
+sums_of "$CARDH" > "$W/ph/before"
+"$W/port-home" restore 2 > /dev/null 2>&1
+check "home of card 2: restored apart from the one of card 1" '[ "$(cat "$HOME2/.config/Two/save")" = two ] && [ ! -e "$H/.config/Two" ]'
+echo two-b > "$HOME2/.config/Two/save"
+GAMEEND_LIBEXEC=$W busybox sh "$LIBEXEC/game-end" port 1
+check "home of card 2: the end of a port of card 1 does not write it" '[ "$(cat "$CARD2/.config/Two/save")" = two ]'
+GAMEEND_LIBEXEC=$W busybox sh "$LIBEXEC/game-end" port 2
+sums_of "$CARDH" > "$W/ph/after"
+check "home of card 2: written at the end of its port, card 1 as it was" '[ "$(cat "$CARD2/.config/Two/save")" = two-b ] && cmp -s "$W/ph/before" "$W/ph/after"'
+# another card, or the same one after it was out: nothing of the RAM goes to it
+echo late > "$HOME2/.config/Two/save"
+for id in "bbbb 1" "aaaa 2"; do
+	state2 ready "$id"
+	"$W/port-home" flush 2
+	check "home of card 2: nothing is written on the card of id $id" '[ "$(cat "$CARD2/.config/Two/save")" = two-b ]'
+done
+state2 gone "aaaa 1"
+"$W/port-home" flush 2
+check "home of card 2: nothing is written without the card" '[ "$(cat "$CARD2/.config/Two/save")" = two-b ]'
+state2 ready "aaaa 2"
+"$W/port-home" restore 2 > /dev/null 2>&1
+check "home of card 2: a card that is put in is read again" '[ "$(cat "$HOME2/.config/Two/save")" = two-b ]'
 
 # --- the saves in the port's folder go to the card at once (task 18.9) ---
 # port-sync runs `sync -f` on each closed file of the port's own folder, 3 levels deep; a

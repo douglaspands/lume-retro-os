@@ -913,6 +913,9 @@ persiste, como `/home/ark` no ArkOS; no Lume a `/home/game` é RAM. Por isso o c
   no log, para não encher a RAM do GA36);
 - com o cartão **só leitura** (o console dormindo, D11) a gravação espera, com a marca de sujo
   mantida; **sem cartão** a home fica só na RAM, com uma linha no log;
+- **port do cartão 2** (`second-card` 2.12): tem uma home só dele na RAM, `~/.cache/lume-card2`, espelhada em `system/home/` do
+  cartão 2 (`port-home ... 2`, `game-end port 2`). Ela vale para o cartão posto agora (`slot2-id`): se ele saiu, o que está na
+  RAM é descartado na próxima abertura e nunca gravado em outro cartão;
 - **limite conhecido:** o que um port grava na home fora dessas duas pastas (por exemplo
   `~/.jogo`) não persiste; o log diz quantos itens ficaram de fora, sem nomes.
 
@@ -1436,8 +1439,9 @@ cartão 1 nada muda, nem um argumento nem uma variável.
   `O_DIRECT`. Ler uma pasta provaria pouco: ela sai da memória muito depois de o cartão sair. A leitura roda num
   processo à parte e tem 10 s para responder. Sem um desses, vale o mesmo que o cartão ter saído. O serviço de volta
   com o mesmo `slot2-id` e `ready` encerra essa vigia; qualquer outra resposta encerra o jogo.
-- **Ports só abrem do cartão 1** (sistema `ports`, runners `port` e `sh`): recusados no `lume-ui`, no `lume-run` e no
-  `port-run` (saída 3), antes de criar qualquer coisa. Aviso: "Ports abrem do cartão 1. Copie este para lá".
+- **Ports do cartão 2** (2.12): o `port-run` vê pelo caminho real do script em que cartão ele está e dá ao port a pasta de jogos
+  (`$directory`), os runtimes e a home daquele cartão. Um script com `/storage/` escrito dentro é recusado (saída 3), com aviso na
+  tela, porque gravaria no cartão 1. Um script simples (runner `sh`) só abre do cartão 1: recusado no `lume-ui` e no `lume-run`.
 - **Fotos (Fn+Y)** continuam no cartão 1, onde a tela Fotos as lê.
 
 O motivo de uma recusa ou do fim do jogo chega ao launcher pelo `link-notice` ([`SERVICOS.md`](SERVICOS.md), 6).
