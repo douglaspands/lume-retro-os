@@ -138,13 +138,11 @@ VARIANT = "/run/lume-psp-variant"       # a number a test build reads at its sta
 
 
 def put(host: str, file: Path, tag: str) -> None:
-    """Copies a test binary to the console's RAM, next to a copy of the image's own binary, which
-    every run links back at its end."""
+    """Copies a test binary to the console's RAM; a run mounts it over the image's own binary."""
     if not pb.BUILD_RE.fullmatch(tag or "") or tag == "image":
         raise SystemExit("put needs --file and --to TAG")
     d = pb.BUILDS_DIR
-    run_capture(host, f"mkdir -p {d} && {{ [ -f {d}/PPSSPPSDL.image ] || "
-                      f"cp {pb.APP_DIR}/PPSSPPSDL {d}/PPSSPPSDL.image; }}")
+    run_capture(host, f"mkdir -p {d}")
     data = file.read_bytes()
     r = subprocess.run(ssh_argv(host, f"cat > {d}/PPSSPPSDL.{tag} && chmod 755 {d}/PPSSPPSDL.{tag} && "
                                       f"sha256sum {d}/PPSSPPSDL.{tag}"), input=data, capture_output=True)
@@ -256,10 +254,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.action == "put":
         put(host, Path(args.file), args.to)
         return 0
-    if args.action == "clean":      # the image's own binary comes back with the next boot
+    if args.action == "clean":
+        pb.restore_build(host)
         print(run_capture(host, f"rm -rf {STATE_COPY}; rm -f {PERF_LOG} {VARIANT}; "
-                                f"cd {pb.BUILDS_DIR} 2>/dev/null && for f in PPSSPPSDL.*; do "
-                                f"[ $f = PPSSPPSDL.image ] || rm -f $f; done; sync; echo removed"))
+                                f"rm -f {pb.BUILDS_DIR}/PPSSPPSDL.*; sync; echo removed"))
         return 0
 
     for item in args.put:
@@ -328,14 +326,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {e}", file=sys.stderr)
         return 1
     finally:
-        pb._close_app(host)
-        run_capture(host, pb.RESTORE_BACKEND_COMMAND)
-        run_capture(host, f"mv -f '{pb.BACKUP}' '{pb.INI}' && sync")
-        if builds[0] is not None:
-            run_capture(host, f"rm -f {VARIANT}; if [ -x {pb.BUILDS_DIR}/PPSSPPSDL.image ]; then "
-                              + pb.select_build_command("image") + "; fi")
-        if not args.free_clocks:
-            print(run_capture(host, POWER_OFF).strip())
+        try:
+            pb._close_app(host)
+            run_capture(host, pb.RESTORE_BACKEND_COMMAND)
+            run_capture(host, f"mv -f '{pb.BACKUP}' '{pb.INI}' && sync; rm -f {VARIANT}")
+        finally:        # also when the app did not close
+            try:
+                pb.restore_build(host)
+                print("PPSSPP on the console: the image's own file, checked")
+            finally:
+                if not args.free_clocks:
+                    print(run_capture(host, POWER_OFF).strip())
     print(f"saved: {path}")
     return 0
 

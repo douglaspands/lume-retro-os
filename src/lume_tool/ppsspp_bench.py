@@ -19,8 +19,8 @@ compare. With --load-state the runs start from the game's save state in the syst
 (Fn+L1 after `load_after` seconds), so a scene deep in the game compares too. With --builds the
 PPSSPP builds placed on the console as /run/ppsspp-builds/<tag>/PPSSPPSDL with their own
 assets, or as /run/ppsspp-builds/PPSSPPSDL.<tag> with the image's assets (see BUILDS_DIR; the
-app's binary becomes a link to the chosen one) take turns, A, B, A... for --rounds rounds; the first tag is put
-back at the end. The results go to cache/bench/ as JSON, and a table is printed; neither has a
+chosen one is mounted over the app's binary) take turns, A, B, A... for --rounds rounds; the
+image's own binary is back at the end, which is checked. The results go to cache/bench/ as JSON, and a table is printed; neither has a
 game name or a ROM path (the project's privacy rule).
 
 usage: .venv/bin/python -m lume_tool.ppsspp_bench [--games 1,2] [--backends gl,vulkan]
@@ -205,28 +205,72 @@ def open_script(position: int, load_after: float | None = None) -> str:
 
 
 APP_DIR = "/usr/lib/ppsspp-standalone"
-# The builds under test (the 32 MiB RAM layer of / holds one binary at most); the app's binary
-# becomes a link to the chosen one. PPSSPP finds assets/ next to the file its /proc/self/exe
-# names. Two layouts:
-# - BUILDS_DIR/<tag>/PPSSPPSDL with that version's own assets/ beside it (psp-n64-portmaster
-#   8.2: an old version may not open with the 1.20.4 assets). BUILDS_DIR may be a link to a
-#   folder on the card, since 14 versions do not fit in the 100 MB of /run;
-# - BUILDS_DIR/PPSSPPSDL.<tag>, which gets the image's assets through BUILDS_DIR/assets.
+# The builds under test: the chosen one is bind-mounted over the app's binary, so the image's own
+# file is never changed and comes back with an unmount. (Until 2026-12-31 the binary became a link:
+# the image's file stayed hidden in the RAM layer of / until the next boot.) PPSSPP finds assets/
+# next to the file its /proc/self/exe names, which stays APP_DIR. Two layouts:
+# - BUILDS_DIR/<tag>/PPSSPPSDL with that version's own assets/ beside it, mounted too
+#   (psp-n64-portmaster 8.2: an old version may not open with the 1.20.4 assets). BUILDS_DIR may be
+#   a link to a folder on the card, since 14 versions do not fit in the 100 MB of /run;
+# - BUILDS_DIR/PPSSPPSDL.<tag>, which uses the image's assets.
 BUILDS_DIR = "/run/ppsspp-builds"
 BUILD_RE = re.compile(r"[0-9A-Za-z._-]+")
+NOTES_DIR = "/run/ppsspp-bench"     # the hash of the image's app and the guard: gone with a boot
+GUARD_MINUTES = 30      # without a new run for this long, the console puts the image's app back alone
+
+
+def _unmount_command() -> str:
+    return (f"for p in {APP_DIR}/PPSSPPSDL {APP_DIR}/assets ; do "
+            f"while grep -q \" $p \" /proc/mounts ; do umount -l \"$p\" || exit 1 ; done ; done")
+
+
+def restore_build_command() -> str:
+    """The console command that puts the image's own PPSSPP back and proves it: no mount over it, a
+    file and not a link, and the hash it had before the first build. It prints `image` then, and
+    what is wrong otherwise."""
+    app = f"{APP_DIR}/PPSSPPSDL"
+    return (f"{_unmount_command()} ; "
+            f"if [ -L {app} ] ; then echo 'a link of an old bench is in its place: restart the console' ; "
+            f"elif [ ! -f {app} ] ; then echo 'the file is missing' ; "
+            f"elif [ -f {NOTES_DIR}/image.sha256 ] && ! sha256sum -c {NOTES_DIR}/image.sha256 >/dev/null 2>&1 ; "
+            f"then echo 'the file is not the one of before the bench' ; else echo image ; fi")
+
+
+def guard_command() -> str:
+    """A loop on the console for a bench that dies with a build mounted (the PC or the cable went
+    away). It ends by itself once nothing is mounted, and never acts while PPSSPP is open."""
+    loop = (f"while sleep 30 ; do grep -q \" {APP_DIR}/PPSSPPSDL \" /proc/mounts || exit 0 ; "
+            f"pidof PPSSPPSDL >/dev/null && continue ; "
+            f"[ -n \"$(find {NOTES_DIR}/lease -mmin -{GUARD_MINUTES} 2>/dev/null)\" ] && continue ; "
+            f"{_unmount_command()} ; exit 0 ; done")
+    pid = f"{NOTES_DIR}/guard.pid"
+    return (f"touch {NOTES_DIR}/lease && {{ {{ [ -s {pid} ] && kill -0 \"$(cat {pid})\" 2>/dev/null ; }} || "
+            f"{{ setsid sh -c '{loop}' </dev/null >/dev/null 2>&1 & echo $! > {pid} ; }} ; }}")
 
 
 def select_build_command(tag: str) -> str:
-    """The console command that makes the build <tag> the app's binary (a link renamed over it,
-    so a running app keeps its own file); it fails when that build is not there."""
+    """The console command that puts the build <tag> over the app's binary; it fails, with the
+    image's own binary in place, when that build is not there. `image` is the image's own."""
     if not BUILD_RE.fullmatch(tag):
         raise ValueError(f"bad build tag: {tag!r}")
-    return (f"if [ -x {BUILDS_DIR}/{tag}/PPSSPPSDL ] ; then t={BUILDS_DIR}/{tag}/PPSSPPSDL ; "
-            f"elif [ -x {BUILDS_DIR}/PPSSPPSDL.{tag} ] ; then t={BUILDS_DIR}/PPSSPPSDL.{tag} ; "
-            f"ln -sfn {APP_DIR}/assets {BUILDS_DIR}/assets || exit 1 ; "
-            f"else exit 1 ; fi && "
-            f"ln -sfn \"$t\" {APP_DIR}/PPSSPPSDL.new && "
-            f"mv -f {APP_DIR}/PPSSPPSDL.new {APP_DIR}/PPSSPPSDL")
+    if tag == "image":
+        return f"[ \"$({restore_build_command()})\" = image ]"
+    app = f"{APP_DIR}/PPSSPPSDL"
+    return (f"[ \"$({restore_build_command()})\" = image ] || exit 1 ; "
+            f"mkdir -p {NOTES_DIR} ; [ -f {NOTES_DIR}/image.sha256 ] || sha256sum {app} > {NOTES_DIR}/image.sha256 || exit 1 ; "
+            f"if [ -x {BUILDS_DIR}/{tag}/PPSSPPSDL ] ; then "
+            f"mount --bind {BUILDS_DIR}/{tag}/assets {APP_DIR}/assets && "
+            f"mount --bind {BUILDS_DIR}/{tag}/PPSSPPSDL {app} ; "
+            f"elif [ -x {BUILDS_DIR}/PPSSPPSDL.{tag} ] ; then "
+            f"mount --bind {BUILDS_DIR}/PPSSPPSDL.{tag} {app} ; "
+            f"else exit 1 ; fi && {guard_command()}")
+
+
+def restore_build(host: str) -> None:
+    """Puts the image's own PPSSPP back; raises when the console does not prove it."""
+    got = run_capture(host, restore_build_command()).strip()
+    if got != "image":
+        raise DevError(f"PPSSPP on the console is not the image's own: {got or 'no answer'}")
 
 
 def plan(games: list[int], builds: list[str | None], backends: list[str],
@@ -411,13 +455,14 @@ def main(argv: list[str] | None = None) -> int:
                                             "results": results}, indent=2) + "\n")
                 print(table(results[-1:]).splitlines()[-1], flush=True)
         finally:
-            _close_app(args.host)
-            run_capture(args.host, RESTORE_BACKEND_COMMAND)
-            run_capture(args.host, f"mv -f '{BACKUP}' '{INI}' && sync")
-            print("PPSSPP settings on the card and ppsspp-run: put back as they were")
-            if builds[0] is not None:
-                run_capture(args.host, select_build_command(builds[0]))
-                print(f"PPSSPP build on the console: {builds[0]} again")
+            try:
+                _close_app(args.host)
+                run_capture(args.host, RESTORE_BACKEND_COMMAND)
+                run_capture(args.host, f"mv -f '{BACKUP}' '{INI}' && sync")
+                print("PPSSPP settings on the card and ppsspp-run: put back as they were")
+            finally:        # also when the app did not close
+                restore_build(args.host)
+                print("PPSSPP on the console: the image's own file, checked")
     except DevError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
