@@ -670,6 +670,20 @@ def test_a_system_turned_on_for_the_ga36_only_and_then_both():
         assert len(catalog.emulators(s, arch)) == 1, arch
 
 
+def test_a_cartridge_with_a_chip_has_its_core_only_where_it_was_measured():
+    assert {s["id"]: s["chip_cores"] for s in CAT["systems"] if "chip_cores" in s} == {
+        "megadrive": {"svp": {"aarch64": "picodrive_lume"}}}
+    cat = copy.deepcopy(CAT)
+    md = next(s for s in cat["systems"] if s["id"] == "megadrive")
+    for bad in ({}, [], {"dsp": {"aarch64": "picodrive_lume"}}, {"svp": {}}, {"svp": "picodrive_lume"},
+                {"svp": {"mips": "picodrive_lume"}}, {"svp": {"aarch64": "nope"}}):
+        md["chip_cores"] = bad
+        assert any(e.startswith("megadrive:") and "chip_cores" in e for e in catalog.validate(cat)), bad
+    cat["cores"]["standin"] = {"package": "libretro-standin", "file": "standin_libretro.so"}
+    md["chip_cores"] = {"svp": {"aarch64": "standin"}}
+    assert "libretro-standin" in catalog.referenced_packages(cat)
+
+
 def test_validator_checks_the_emulators_by_arch():
     for bad, why in (({"mips": [{"runner": "love"}]}, "emulators_by_arch"),
                      ([{"runner": "love"}], "emulators_by_arch"),

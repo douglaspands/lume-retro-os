@@ -10,6 +10,7 @@ pub mod audio;
 pub mod bluetooth;
 pub mod cardmark;
 pub mod cardreq;
+pub mod cartchip;
 pub mod catalog;
 pub mod clock;
 pub mod colors;

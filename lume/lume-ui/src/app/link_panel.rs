@@ -913,7 +913,8 @@ impl<S: SystemAdapter> App<S> {
             for g in all {
                 let games = if self.lib.card(g) == Card::One { &one } else { &two };
                 let layer = games.get(self.lib.path(g)).cloned().unwrap_or_default();
-                let own = self.system_for(sys, Some(g));
+                // (the core of a chip has no match, and asking would read every game of the list)
+                let own = self.system_with(sys, Some(g), s.chip_cores.is_empty());
                 let eff = lume_core::options::Options::resolve_layers(&own, &self.arch, &console, &layer);
                 // the game's own core when it links, else the system's (link_effective)
                 let core = self.linking_core(&s.id, &eff).or_else(|| match own {

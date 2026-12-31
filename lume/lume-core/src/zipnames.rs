@@ -67,14 +67,7 @@ pub fn read(path: &Path, e: &Entry) -> Option<Vec<u8>> {
     if e.size > MAX_FILE || e.packed as u64 > MAX_FILE {
         return None;
     }
-    let mut f = File::open(path).ok()?;
-    let mut head = [0u8; LOCAL];
-    f.seek(SeekFrom::Start(e.at as u64)).ok()?;
-    f.read_exact(&mut head).ok()?;
-    if !head.starts_with(b"PK\x03\x04") {
-        return None;
-    }
-    f.seek(SeekFrom::Current((u16_at(&head, 26) + u16_at(&head, 28)) as i64)).ok()?;
+    let f = data_of(path, e)?;
     let mut data = Vec::new();
     f.take(e.packed as u64).read_to_end(&mut data).ok()?;
     if e.method == 8 {
@@ -83,6 +76,35 @@ pub fn read(path: &Path, e: &Entry) -> Option<Vec<u8>> {
         return None;
     }
     (data.len() as u64 == e.size && crate::linkfit::crc32(&data) == e.crc).then_some(data)
+}
+
+/// The first bytes of a file of the archive, `n` at most, reading little more than them. They are not
+/// checked against the CRC, which is of the whole file.
+pub fn head(path: &Path, e: &Entry, n: usize) -> Option<Vec<u8>> {
+    let mut f = data_of(path, e)?;
+    let mut data = Vec::new();
+    // a deflated start is never much longer than the bytes it gives
+    f.by_ref().take(e.packed.min(2 * n + 1024) as u64).read_to_end(&mut data).ok()?;
+    if e.method == 8 {
+        data = miniz_oxide::inflate::decompress_to_vec_with_limit(&data, n).unwrap_or_else(|cut| cut.output);
+    } else if e.method != 0 {
+        return None;
+    }
+    data.truncate(n);
+    Some(data)
+}
+
+/// The archive open where the data of `e` begins.
+fn data_of(path: &Path, e: &Entry) -> Option<File> {
+    let mut f = File::open(path).ok()?;
+    let mut head = [0u8; LOCAL];
+    f.seek(SeekFrom::Start(e.at as u64)).ok()?;
+    f.read_exact(&mut head).ok()?;
+    if !head.starts_with(b"PK\x03\x04") {
+        return None;
+    }
+    f.seek(SeekFrom::Current((u16_at(&head, 26) + u16_at(&head, 28)) as i64)).ok()?;
+    Some(f)
 }
 
 /// [`list`], with what the directory says of each file.
