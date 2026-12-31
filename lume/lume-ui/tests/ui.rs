@@ -1069,6 +1069,7 @@ fn fn_volume_keys_show_a_white_line_on_the_left() {
     let c = card("brightbar", 3, false);
     let mut a = app(&c, FakeSystem { vol: 50, bri: 60, ..Default::default() });
     // on the Dock: the left edge, white, filled from the bottom; no number
+    let shown = Instant::now();
     assert!(a.handle(Ev::Brightness(65)));
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
@@ -1083,7 +1084,7 @@ fn fn_volume_keys_show_a_white_line_on_the_left() {
     assert!(!icons.is_empty() && icons.iter().all(|r| r.x >= 13), "{icons:?}");
     // it goes away after its time, like the volume's
     let wait = a.wait().unwrap();
-    assert!(wait <= lume_ui::app::VOLUME_BAR && wait > Duration::from_millis(1000));
+    assert!(wait <= lume_ui::app::VOLUME_BAR && wait + shown.elapsed() >= lume_ui::app::VOLUME_BAR);
     a.brightness_bar = a.brightness_bar.map(|(v, _)| (v, Instant::now()));
     assert!(a.handle(Ev::Tick));
     assert_eq!((a.brightness_bar, a.wait()), (None, None));
