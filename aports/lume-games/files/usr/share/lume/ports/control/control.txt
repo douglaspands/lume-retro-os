@@ -17,9 +17,8 @@
 # Lume draws through KMS: no virtual terminal to clear
 CUR_TTY=/dev/null
 
-# the ROMS folder of the card of the port: GAMEDIR=/$directory/ports/<port>, the real path, no link at
-# the root. port-run says which one for a port of card 2
-export directory="${LUME_PORT_ROMS:-storage/roms}"
+# the card's ROMS folder: GAMEDIR=/$directory/ports/<port>, the real path, no link at the root
+export directory="storage/roms"
 
 [ -n "${controlfolder:-}" ] || controlfolder="/usr/share/lume/ports/control"
 export controlfolder
@@ -38,12 +37,12 @@ export SDL_GAMECONTROLLERCONFIG_FILE="$controlfolder/gamecontrollerdb.txt"
 # RetroArch, for the ports that start it (D19, task 18.7b): Lume's binary and the config the
 # launcher keeps (frontends/retroarch), where ArkOS's control.txt sets its own.
 raloc="/usr/bin"
-raconf="--config ${LUME_GAME_HOME:-${HOME:-/home/game}}/.config/retroarch/retroarch.cfg"
+raconf="--config ${HOME:-/home/game}/.config/retroarch/retroarch.cfg"
 
 SDLDBFILE="${SDL_GAMECONTROLLERCONFIG_FILE}"
 [ -z "${SDLDBFILE}" ] && SDLDBFILE="${controlfolder}/gamecontrollerdb.txt"
 # the user's own controller database, as PortMaster looks for it
-SDLDBUSERFILE="${LUME_GAME_HOME:-${HOME:-/home/game}}/.config/SDL-GameControllerDB/gamecontrollerdb.txt"
+SDLDBUSERFILE="${HOME:-/home/game}/.config/SDL-GameControllerDB/gamecontrollerdb.txt"
 [ ! -f "${SDLDBUSERFILE}" ] && SDLDBUSERFILE="${controlfolder}/gamecontrollerdb.txt"
 
 # The controls of the pad, keyed on the by-path link as PortMaster's control.txt is. While a

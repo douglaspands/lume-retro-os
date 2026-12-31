@@ -648,7 +648,7 @@ O `lume-sleep` chama o `slot2`, que faz tudo o que toca no cartão. Os dois trab
 `lume-sleep` pega (descritor 9) antes de pedir aos clientes e solta logo depois do `wake`. Com ela presa, a conferência de
 10 s do `lume-card` não toma o cartão só leitura por um cartão com defeito.
 
-**Com uma cópia em andamento** (a trava `use/copy` presa, com ou sem cartão 2; o app e o `lume push` tocam o arquivo dela enquanto trabalham), o `lume-sleep` não suspende: guarda o pedido
+**Com uma cópia em andamento** (a trava `use/copy` presa, com ou sem cartão 2), o `lume-sleep` não suspende: guarda o pedido
 (evento `suspend request kept: files are being copied`), espera o fim e aí suspende. O launcher renova a data do
 arquivo da trava enquanto a cópia avança; 10 min sem avanço, e ela deixa de segurar o sono. **Só o sono espera:** o botão
 segurado por 2 s e o desligamento por bateria crítica (`lume-power`) não olham a trava, e o aviso de bateria baixa aparece
@@ -879,8 +879,6 @@ mantém arquivo aberto nem pasta como diretório atual no cartão, e um vigia do
 | `/run/user/1000/lume/portsync.pid`, `watch.portsync`, `watch.porthome` | arquivo e FIFOs | `port-sync` (`portsync.pid`), `watch_tree` | idem | `3802`; uma linha | não tem | enquanto o port roda (o `port-sync` fica no cgroup do jogo) |
 | `/run/user/1000/lume/pet.lock` | trava vazia (`flock`) | `lume-pet-live`, que vive o tempo do bichinho com o jogo fechado | o próprio, para não rodar duas vezes | vazio | não tem | até desligar |
 | `/run/user/1000/lume/rescan.porthome`, `rescan.portsync` | arquivos vazios | `note_new_dir` (de `lib.sh`), chamado por `port-home-event` e `port-sync-event` | `watch_tree` | vazio | não tem | até a próxima volta do vigia |
-| `/run/user/1000/lume/porthome.id` | arquivo | `port-home` (`restore 2`) | `port-home` | `3f9c0a17be52d846 42` (o `slot2-id`) | não tem | só na pasta `card2/` (abaixo), do primeiro port do cartão 2 até outro cartão ser posto |
-| `/run/user/1000/lume/card2/porthome.dirty` | arquivo vazio | `port-home-event` | `port-home`, sessão (no desligamento) | vazio | não tem | a home dos ports do cartão 2 tem na pasta `card2/` os mesmos arquivos `porthome.*`, `watch.*` e `rescan.*` da home do cartão 1 |
 
 ## 15. Ferramentas do PC e autoteste
 

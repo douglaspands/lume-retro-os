@@ -211,8 +211,6 @@ end_clean() {
 	"$LIBEXEC/persist" flush
 	# the home of the ports (game-experience-tuning 18.8): nothing when no port ran this boot
 	[ -x "$LIBEXEC/port-home" ] && "$LIBEXEC/port-home" flush
-	# the ones of card 2 were written when each of them ended: only what was left for later
-	[ -e /run/user/1000/lume/card2/porthome.dirty ] && timeout -k 1 5 "$LIBEXEC/port-home" flush 2
 	command -v lume-clock >/dev/null 2>&1 && lume-clock save
 	sync -f "$STORAGE"
 	progress power steps 3 3 ld_p3 "$POWER_TITLE"

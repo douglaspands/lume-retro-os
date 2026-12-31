@@ -239,12 +239,12 @@ impl Use {
     }
 }
 
-/// The request of a game of card 2, before anything else: a plain script is refused (D19), and so is one
+/// The request of a game of card 2, before anything else: a port is refused (D19), and so is one
 /// whose game, saves or states are not on `root`. The launcher writes it right; this is the second
 /// lock on the same door.
 pub fn check(l: &Launch, root: &Root) -> Result<(), Refusal> {
     if card_1_only(&l.system, &l.runner) {
-        return Err(Refusal { word: signals::NOTICE_CARD2_PORT, why: "a plain script opens from card 1 only".into() });
+        return Err(Refusal { word: signals::NOTICE_CARD2_PORT, why: "a port opens from card 1 only".into() });
     }
     GameId::new(Card::Two, &l.system, &l.path).map_err(refusal)?;
     let rom = root.rom(&l.system, &l.path);
@@ -402,11 +402,7 @@ mod tests {
             assert_eq!(word(&own.replace(from, "")), Some("card2_not_ready"), "without {from}");
             assert_eq!(word(&own.replace(from, &from.replace("storage2", "storage"))), Some("card2_not_ready"), "card 1 in {from}");
         }
-        // port-run gives a port everything of its card (2.12); another program of `ports` does not
-        let port = own.replace("love", "ports").replace("runner=ports", "runner=port");
-        assert_eq!(word(&port), None);
-        assert_eq!(word(&port.replace("env=LUME_SAVES=/storage2/saves\n", "")), Some("card2_not_ready"));
-        for port in [own.replace("system=love", "system=ports"), own.replace("runner=love", "runner=sh")] {
+        for port in [own.replace("system=love", "system=ports"), own.replace("runner=love", "runner=port"), own.replace("runner=love", "runner=sh")] {
             assert_eq!(word(&port), Some("card2_port"));
         }
     }

@@ -1335,7 +1335,7 @@ impl Run {
     }
 
     /// The game-end hook (game-experience-tuning 18.8): LUME_GAME_END, else
-    /// /usr/libexec/lume/game-end, with the runner id and the card (1 or 2), after any end of a game (a kill
+    /// /usr/libexec/lume/game-end, with the runner id, after any end of a game (a kill
     /// included), outside the game's cgroup, which is empty by now. It writes back what the
     /// game left in RAM (the port home). Waited for up to GAME_END_WAIT, then reaped in the
     /// background; nothing when it is not installed.
@@ -1347,7 +1347,7 @@ impl Run {
         if !hook.exists() {
             return;
         }
-        match proc::spawn(&[hook.to_string_lossy().into_owned(), l.runner.clone(), l.card.name().to_string()]) {
+        match proc::spawn(&[hook.to_string_lossy().into_owned(), l.runner.clone()]) {
             Ok(c) => {
                 if proc::poll(&[c.pidfd.as_raw_fd()], Some(GAME_END_WAIT))[0] {
                     proc::reap(c.pid);
