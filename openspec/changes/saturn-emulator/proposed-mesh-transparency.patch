@@ -48,7 +48,7 @@
 +{
 +   if (mesh)
 +      marks->dot[pos & 0x3FFFF] = marks->line[line & 0x1FF] = 1;
-+   else if (!keep)
++   else if (!keep && marks->line[line & 0x1FF])       // most lines have none: their marks are not even read
 +      marks->dot[pos & 0x3FFFF] = 0;
 +}
 +
