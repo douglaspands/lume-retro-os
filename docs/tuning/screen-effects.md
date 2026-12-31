@@ -620,8 +620,8 @@ configuração de fábrica; **P** palpite, sem fonte achada. "Hoje" é sempre C,
 | Ponto que não é quadrado | consoles de mesa | sim, F: [o caso do CPS-1][sf2]; o valor exato é [discutido][par] | `screen_aspect` 4:3 nos sistemas de mesa; a proporção do jogo nas placas | nada |
 | Entrelaçado de altura dobrada | Mega Drive (raro), F: [tela de dois jogadores][sonic2] | sim, poucos | `render` em "single field": metade das linhas por quadro | comparar com "double field" por imagem |
 | Entrelaçado | PlayStation, Super Nintendo | no PlayStation, parte da amostra joga em 480 linhas, M; no Super Nintendo nenhum quadro, M | automático no PlayStation | nada |
-| Cor exagerada para LCD escuro | Game Boy Advance | sim, F: [emulação de cor][near] | `gpsp_color_correction` existe e está **desligado** | mostrar fotos ao usuário e deixar que ele escolha: a correção escurece a imagem |
-| A mesma coisa | Game Boy Color | a tela misturava os tons, F: [emulação de cor][near] | `gambatte_gbc_color_correction` desligado de fábrica desde 2026-12-31 | nada: escolha do usuário, que comparou as duas; alguns jogos podem ficar com cor forte demais |
+| Cor exagerada para LCD escuro | Game Boy Advance | sim, F: [emulação de cor][near] | `gpsp_color_correction` desligado, porque troca o tom; `gpsp_soft_colors` em `light` de fábrica desde 2026-12-31 | nada: escolha do usuário entre três níveis (D17 da `game-integrity-effects`) |
+| A mesma coisa | Game Boy Color | a tela misturava os tons, F: [emulação de cor][near] | `gambatte_gbc_color_correction` desligado e `gambatte_gbc_soft_colors` em `light` de fábrica desde 2026-12-31 | nada: a mesma escolha (D17) |
 | A mesma coisa | Neo Geo Pocket Color, WonderSwan Color e Game Gear | P: a [mesma fonte][near] diz que não há filtro bom para os dois primeiros | nada | nada |
 | Troca rápida de cores que contava com tela lenta | todos | não achado, P | a mistura, onde existe, já suaviza | nada |
 | LCD lento | PSP | não achado, P | nada | nada |

@@ -223,6 +223,19 @@ Simple no menu do core. O Fast só entraria se faltasse velocidade no GA36: ele 
 Nos cartões que já têm o `mix` anotado, o valor novo entra uma vez, e só se o valor do cartão veio da fábrica; a
 escolha do jogador fica (`docs/FRONTEND.md`).
 
+### D17. Game Boy Color e GBA: cores mais suaves, no mesmo tom (usuário, 2026-12-31)
+Os jogos foram desenhados para telas escuras que lavavam a cor, e num LCD claro ficam fortes demais. A correção dos
+cores imita aquela tela e troca o tom: o vermelho vira rosa e o verde vira oliva. O usuário viu as amostras e escolheu
+tirar só um pouco da força, sem mexer no tom: menos croma no OKLab, `croma x (1 - k x raiz(min(croma / 0,25; 1)))`, com
+k de 0,2 (`light`, o de fábrica), 0,35 (`medium`) e 0,5 (`calm`). Brilho, tom, cinzas e branco ficam.
+
+- **Game Boy Color** (`gambatte_gbc_soft_colors`): na conversão da paleta, só com jogo de Color. O Game Boy fica com a
+  tela verde. Cada cor é calculada uma vez e guardada, porque um jogo pode trocar a paleta a cada linha.
+- **GBA** (`gpsp_soft_colors`): uma tabela por ponto, montada ao escolher o nível, depois da mistura de quadros. Tem uma
+  entrada para cada valor de 16 bits, e não de 15 como a do core, para não perder o sexto bit do verde que a mistura cria.
+- Com a Color Correction do core ligada, ela vence e a nova não soma.
+- O cabeçalho `lume_soft_colors.h` é o mesmo nos dois patches (teste de unidade).
+
 ### D7. Partida a dois e save state
 O efeito trabalha numa cópia da imagem e nunca escreve na memória do jogo. No Game Gear o filtro lê o buffer
 de imagem, que não entra no estado; o teste confere que o estado é igual com e sem o efeito.

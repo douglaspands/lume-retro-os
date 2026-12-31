@@ -36,6 +36,7 @@ USER_CHOICE_FACTORY_OPTIONS = {
     ("Gambatte", "gambatte_gb_colorization"), ("Gambatte", "gambatte_gb_internal_palette"),
     ("Gambatte", "gambatte_gb_palette_twb64_1"),
     ("Gambatte", "gambatte_gbc_color_correction"),  # vivid colors, the user, 2026-12-31
+    ("Gambatte", "gambatte_gbc_soft_colors"), ("gpSP", "gpsp_soft_colors"),  # a little softer, the user, 2026-12-31
     ("gpSP", "gpsp_frame_mixing"),  # launcher-adjustments 15.1: the GBA LCD ghosting, 2026-12-01
     # game-integrity-effects 2.1: the slow screen of the Game Gear, which its games counted on
     ("Genesis Plus GX", "genesis_plus_gx_lcd_filter"),
