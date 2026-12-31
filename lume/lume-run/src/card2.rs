@@ -350,8 +350,12 @@ mod tests {
         // another key of the state changed: an event, and the game goes on
         state(&d, "slot2 ready\nslot2-id 3f9c0a17be52d846 42\ntrim running\n");
         assert!(crate::proc::poll(&[u.fds()[0]], Some(std::time::Duration::from_secs(5)))[0]);
-        u.drain();
-        assert!(!crate::proc::poll(&[u.fds()[0]], Some(std::time::Duration::ZERO))[0]);
+        // a program started by another test may hold the file for a moment: its close is one more event
+        let quiet = (0..100).any(|_| {
+            u.drain();
+            !crate::proc::poll(&[u.fds()[0]], Some(std::time::Duration::from_millis(20)))[0]
+        });
+        assert!(quiet);
         assert_eq!(u.look(no), Look::Ready);
         for (lines, want) in [("slot2 ready\nslot2-id 3f9c0a17be52d846 43\n", Look::Out), ("slot2 gone\n", Look::Out), ("", Look::Out)] {
             state(&d, lines);
