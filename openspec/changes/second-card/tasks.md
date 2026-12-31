@@ -95,7 +95,7 @@ Janelas de aparelho:
 
 - [x] 1.1 Protótipo do cartão 2 em 640x480, nos três idiomas: o sufixo SD1/SD2 na grade e na folha do jogo, os avisos, e o painel Cartão com o espaço, o motivo da recusa e "Remover cartão 2 com segurança" (D6, D11, D15). Verificação: imagens aprovadas (pela coordenadora, por delegação do usuário em 2026-12-29), e `docs/lume-launcher/design-das-telas.md` com as medidas.
 - [x] 1.2 Estudo de onde cada emulador guarda saves e states e do que acontece na cópia numerada de arcade, CPS, Neo Geo, PSP, Saturn e ports; se dá para extrair do `backup.bin` do Saturn só os saves de um jogo; se um port abre a partir do cartão 2 (D7, D8). Verificação: uma tabela por sistema no `design.md`, com arquivos, regra e teste feito no PC, sem nomes de jogos.
-- [ ] 1.3 Protótipo do app (lista, seleção, destino, progresso, perguntas e erros), o nome e o ícone dele, e "Formatar cartão 2" com a pergunta (D15, D16). Verificação: o usuário aprova as imagens, e `design-das-telas.md` tem as medidas.
+- [x] 1.3 Protótipo do app (lista, seleção, destino, progresso, perguntas e erros), o nome e o ícone dele, e "Formatar cartão 2" com a pergunta (D15, D16). Verificação: o usuário aprova as imagens, e `design-das-telas.md` tem as medidas. **Feito em 2026-12-31:** o app se chama "Armazenamento"; aprovação provisória da coordenadora, e o usuário confirma no aparelho.
 - [ ] 1.4 Provar no PC a cópia numerada nos sistemas que a 1.2 deixou em aberto: N64, 32X, PC Engine CD, ColecoVision, disquete de MSX e Saturn do GA36. Verificação: cada linha da tabela passa a permitir ou recusar com teste, ou diz por que só o console prova.
 
 ## 2. Cartão 2 no sistema

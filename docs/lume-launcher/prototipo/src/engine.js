@@ -81,6 +81,10 @@
   /* second-card 1.1a: card 2 in use. st = '' (no card 2: the panel of today), 'use', 'safe', 'format', 'damaged', 'twin'.
      Simulated: on the device it is the state of lume-card. A game with .sd ('SD1' | 'SD2') is on both cards. */
   const SD2 = { st: '', free: '21,4 GB' };
+  /* second-card 1.3 (D16): "Formatar cartão 2". on = the row is there (any card in slot 2 that is not the system's twin);
+     games/saves = what the card has, null when it cannot be read; res = '' | 'ok' | 'fail', why = as CARD2's.
+     Simulated: lume-card does it (format-card2) with the long-task screen (carregamento.html?tela=task&tarefa=format2) */
+  const FMT = { on: false, games: 128, saves: 43, free: '31,7 GB', res: '', why: 'write' };
   const sdOf = g => (g.sd ? ` <span class="sd">(${g.sd})</span>` : '');
   /* launcher-adjustments 8.1 · "Modo avançado" (P-101): off from the factory; on = the full RetroArch menu during a game
      (lume_menu_lock off), from the next game. EXTRA = what else the mode unlocks, still to be decided with the user:
@@ -97,7 +101,7 @@
   const savesElse = (g, core) => data.consoleOf(g.cid).cores.map(data.coreName).filter(c => c !== core).reduce((n, c) => n + savesOf(g, c).length, 0);
   /* Dock: Favoritos, consoles, Arquivos, Fotos (the pictures of Fn+Y; only with at least one, 21.1) e, por último, Configurações */
   const dockItems = () => [{ id: 'fav', kind: 'fav' }, ...CONSOLES.map(c => ({ id: c.id, kind: 'console', c })),
-    ...(files.available ? [{ id: 'files', kind: 'files' }] : []), ...(data.shots.length ? [{ id: 'shots', kind: 'shots' }] : []), { id: 'set', kind: 'set' }];
+    ...(files.available ? [{ id: 'files', kind: 'files' }] : []), ...(data.shots.length ? [{ id: 'shots', kind: 'shots' }] : []), { id: 'store', kind: 'store' }, { id: 'set', kind: 'set' }];
 
   /* ------------------------------------------------------------ DOM base */
   /* simulated; on the device it comes from /sys/class/power_supply (capacity + status).
@@ -146,6 +150,7 @@
         <div class="screen" id="s-games"><div class="ghead"></div><div id="grid"></div><div id="gtitle"></div><div id="gcount"></div><div class="hints"></div></div>
         <div class="screen" id="s-set"><div class="ghead"></div><div class="settings"><div class="slist"></div><div class="spanel"></div></div><div class="hints"></div></div>
         <div class="screen" id="s-shots"><div class="ghead"></div><div id="sgrid"></div><div id="stitle"></div><div id="scount"></div><div class="hints"></div></div>
+        <div class="screen" id="s-store"><div class="ghead"></div><div id="slist"></div><div class="hints"></div></div>
         <div class="screen" id="s-files"><div class="ghead"></div><div id="flist"></div><div class="hints"></div></div>
         <div id="o-view"></div>
         <div id="o-text"></div>
@@ -238,7 +243,7 @@
   function toast(msg, ms) { const e = $('#toast'); e.textContent = msg; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), ms || 1600); }
   function show(name) {
     S.screen = name;
-    ['dock', 'games', 'set', 'shots', 'files'].forEach(n => $('#s-' + n).classList.toggle('on', n === name));
+    ['dock', 'games', 'set', 'shots', 'files', 'store'].forEach(n => $('#s-' + n).classList.toggle('on', n === name));
     if (name !== 'set') stopSys();
     status();
   }
@@ -247,6 +252,7 @@
     if (S.screen === 'games') renderGames();
     if (S.screen === 'shots') renderShots();
     if (S.screen === 'files') renderFiles();
+    if (S.screen === 'store') renderStore();
     if (S.screen === 'set') renderSettings();
     if (S.menu) renderMenu();
   }
@@ -261,6 +267,7 @@
       else if (it.kind === 'set') el.innerHTML = '<div><span class="glyph">⚙</span></div>';
       else if (it.kind === 'shots') el.innerHTML = `<div>${ICON_SHOTS}</div>`;
       else if (it.kind === 'files') el.innerHTML = `<div>${ICON_FOLDER}</div>`;
+      else if (it.kind === 'store') el.innerHTML = `<div>${Lume.storage.ICON}</div>`;
       else {
         // logo oficial da marca (SVG copiado do tema de ES do usuário); sem logo, cai na sigla
         el.innerHTML = it.c.logo ? `<div class="lg"><img class="logo" alt="${it.c.abbr}" src="assets/logos/${set}/${it.c.id}.svg"></div>` : `<div>${it.c.abbr}</div>`;
@@ -302,6 +309,7 @@
     else if (it.kind === 'set') { name = t('set'); sub = t('setsub'); }
     else if (it.kind === 'shots') { name = t('shots'); sub = data.shots.length + ' ' + t(data.shots.length === 1 ? 'img1' : 'imgs'); }
     else if (it.kind === 'files') { name = t('files'); sub = '/' + files.rootName; }
+    else if (it.kind === 'store') { name = t('st_title'); sub = t('st_sub'); }
     else { name = it.c.sub; sub = nGames(gamesOf(it.id).length); }
     $('#dock-label h1').textContent = name; $('#dock-label p').textContent = sub;
     hints($('#s-dock .hints'), [['◀▶', t('move')], ['A', t('sel')], ['Fn', t('menuHint')]]);   // D19: the Fn hint in the Dock footer
@@ -469,10 +477,10 @@
     }
     if (m.kind === 'link') { $('#o-menu .sheet').innerHTML = Lume.link.html(m, t, art); return; }   // lume-link 5.1 (src/link.js)
     if (m.kind === 'bios') { $('#o-menu .sheet').innerHTML = Lume.bios.html(m, t); return; }   // msx-core 2.3 (src/bios.js)
-    if (m.kind === 'power' || m.kind === 'reset' || m.kind === 'settime' || m.kind === 'optimize' || m.kind === 'expand' || m.kind === 'card2') {   // regra de toda confirmação (2026-11-17): a afirmativa em cima, Cancelar embaixo e com o foco; D8: só cima/baixo movem o foco
-      const rs = m.kind === 'reset', st = m.kind === 'settime', op = m.kind === 'optimize', ex = m.kind === 'expand', c2 = m.kind === 'card2';   // 'reset' = Recomeçar o aprendizado (4.1, D12); 'settime' = Acertar a hora (3.1); 'optimize' = Otimizar agora (15.3); 'expand' = Expandir até o fim do cartão (15.10); 'card2' = Instalar no cartão 2 (20.1)
-      m.opts = [{ k: 'yes', l: t(c2 ? 'c2Yes' : ex ? 'expandYes' : op ? 'optimizeYes' : st ? 'apply' : rs ? 'yesNo' : 'yes') }, { k: 'no', l: t('no') }];
-      $('#o-menu .sheet').innerHTML = `<div class="sbody"><h2>${t(c2 ? 'c2Row' : ex ? 'expand' : op ? 'trimNow' : st ? 'settime' : rs ? 'resetLearn' : 'power')}</h2><div class="sub">${st ? fmtDT(m.dt) : c2 ? t('c2Ask').replace('{x}', CARD2.size) : t(ex ? 'expandAsk' : op ? 'optimizeAsk' : rs ? 'resetAsk' : 'powerAsk')}</div>` +
+    if (m.kind === 'power' || m.kind === 'reset' || m.kind === 'settime' || m.kind === 'optimize' || m.kind === 'expand' || m.kind === 'card2' || m.kind === 'format2') {   // regra de toda confirmação (2026-11-17): a afirmativa em cima, Cancelar embaixo e com o foco; D8: só cima/baixo movem o foco
+      const rs = m.kind === 'reset', st = m.kind === 'settime', op = m.kind === 'optimize', ex = m.kind === 'expand', c2 = m.kind === 'card2', f2 = m.kind === 'format2';   // 'format2' = Formatar cartão 2 (second-card 1.3); 'reset' = Recomeçar o aprendizado (4.1, D12); 'settime' = Acertar a hora (3.1); 'optimize' = Otimizar agora (15.3); 'expand' = Expandir até o fim do cartão (15.10); 'card2' = Instalar no cartão 2 (20.1)
+      m.opts = [{ k: 'yes', l: t(f2 ? 'f2Yes' : c2 ? 'c2Yes' : ex ? 'expandYes' : op ? 'optimizeYes' : st ? 'apply' : rs ? 'yesNo' : 'yes') }, { k: 'no', l: t('no') }];
+      $('#o-menu .sheet').innerHTML = `<div class="sbody"><h2>${t(f2 ? 'f2Title' : c2 ? 'c2Row' : ex ? 'expand' : op ? 'trimNow' : st ? 'settime' : rs ? 'resetLearn' : 'power')}</h2><div class="sub">${st ? fmtDT(m.dt) : f2 ? t(FMT.games === null ? 'f2AskBlind' : 'f2Ask').replace('{x}', CARD2.size).replace('{g}', FMT.games).replace('{s}', FMT.saves) : c2 ? t('c2Ask').replace('{x}', CARD2.size) : t(ex ? 'expandAsk' : op ? 'optimizeAsk' : rs ? 'resetAsk' : 'powerAsk')}</div>` +
         m.opts.map((o, i) => `<div class="opt${i === m.i ? ' sel' : ''}"><span class="l">${o.l}</span></div>`).join('') + '</div>';
       return;
     }
@@ -542,6 +550,7 @@
       if (m.kind === 'optimize') { closeMenu(); if (o.k === 'yes') shutdown('reboot'); return; }   // 15.3: the optimization runs at the next boot
       if (m.kind === 'expand') { closeMenu(); if (o.k === 'yes') { expandDone(); shutdown('reboot'); } return; }   // 15.10: the expansion runs at the next boot
       if (m.kind === 'card2') { closeMenu(); if (o.k === 'yes') { card2Done(QS.get('motivo') || ''); renderSettings(); toast(t('ld_tcard2') + '… (carregamento.html?tela=task&tarefa=card2)'); } return; }   // 20.1: runs now, with the long-task screen
+      if (m.kind === 'format2') { closeMenu(); if (o.k === 'yes') { FMT.res = 'ok'; SD2.st = 'use'; SD2.free = FMT.free; renderSettings(); toast(t('ld_tformat2') + '… (carregamento.html?tela=task&tarefa=format2)'); } return; }   // second-card 1.3: runs now
       if (m.kind === 'settime') { const dt = m.dt; closeMenu(); if (o.k === 'yes') applyTime(dt); return; }   // Cancelar returns to the fields, as they were
       if (m.kind === 'adv') { const to = m.to; closeMenu(); if (o.k === 'yes') setAdv(to); return; }   // 8.1: Cancelar keeps the mode as it was
       if (o.cyc) { cycleOpt(m, o.k, 1); renderMenu(); return; }
@@ -633,6 +642,22 @@
       else { toast(t('unsup')); return; }                                       // outros tipos aparecem, mas não abrem
     }
     renderFiles();
+  }
+  /* ------------------------------------------------------------ Storage (second-card 1.3, src/storage.js) */
+  let storeT = null;
+  function openStore() { Lume.storage.open(); show('store'); renderStore(); }
+  function renderStore() {
+    const v = Lume.storage.html(t, P.lang), up = Lume.storage.over(t);
+    $('#s-store .ghead').innerHTML = `${CLK_B}<span class="fpath">${v.head}</span>${CLK_C}<span class="r">${v.count}${CLK_A}<span class="batt"></span></span>`;
+    $('#slist').innerHTML = v.body; hints($('#s-store .hints'), v.hints);
+    if (up) $('#o-menu .sheet').innerHTML = up;
+    $('#o-menu').classList.toggle('on', !!up); status();
+    if (Lume.storage.state.work && !storeT) storeT = setInterval(() => { const r = Lume.storage.tick(t); if (r !== true) { clearInterval(storeT); storeT = null; } renderStore(); if (r && r.toast) toast(r.toast); }, 120);
+  }
+  function storeKey(k) {
+    const r = Lume.storage.key(k, t);
+    if (r === 'exit') { show('dock'); renderDock(); return; }
+    renderStore(); if (r && r.toast) toast(r.toast);
   }
   /* leitor de texto: ▲▼ rolam por linha, PgUp/PgDn (L1/R1) por página, A ou B fecham */
   function openText(e) {
@@ -772,6 +797,9 @@
       : `<div class="row"><span class="muted">${t('s2_row')}</span><span class="st${SD2.st === 'safe' ? '' : ' bad'}">${t(sd2Why)}</span></div>`;
     const sd2Act = SD2.st === 'use' || SD2.st === 'safe' ? `<div class="row act${sel('eject')}"><span>${t(SD2.st === 'use' ? 's2_eject' : 's2_again')}</span></div>` : '';
     const sd2Note = i >= 0 && acts[i] === 'eject' && SD2.st === 'use' ? t('s2_ejectNote') : onC2 ? '' : { format: t('s2_rFormatNote'), damaged: t('s2_rDamagedNote'), twin: t('s2_rTwinNote') }[SD2.st] || '';
+    const onF2 = i >= 0 && acts[i] === 'format2', f2Note = FMT.res === 'fail' ? t('f2FailNote') : t('f2Note');
+    const f2Rows = FMT.on ? `<div class="row act${sel('format2')}"><span>${t('f2Row')}</span><span class="st">${CARD2.size}</span></div>` +
+      (FMT.res ? `<div class="row"><span></span><span class="st${FMT.res === 'fail' ? ' bad' : ''}">${FMT.res === 'ok' ? '✓ ' + t('f2Ok').replace('{x}', FMT.free) : t(FMT.why === 'other' ? 'f2F_other' : 'c2F_' + FMT.why)}</span></div>` : '') : '';
     return `<h3>${t('card')}</h3>
       <div class="row"><span class="muted">${t('free')}</span><span>${CARD.free}</span></div>${sd2Row}
       <div class="row"><span class="muted">${t('lastTrim')}</span><span>${bootTxt(CARD.trim)}</span></div>` +
@@ -785,13 +813,14 @@
       (CARD.spare ? `<div class="row"><span class="muted">${t('spare')}</span><span>${CARD.spare}</span></div>` +
         (CARD.grow ? `<div class="row act${sel('expand')}"><span>${t('expand')}</span></div>` : '') : '') +
       // 20.1: the card of slot 2, with its size; the result of this boot's run on a line of its own
-      sd2Act + (CARD2.size ? `<div class="row act${sel('card2')}"><span>${t('c2Row')}</span><span class="st">${CARD2.size}</span></div>` +
+      sd2Act + f2Rows + (CARD2.size ? `<div class="row act${sel('card2')}"><span>${t('c2Row')}</span><span class="st">${CARD2.size}</span></div>` +
         (CARD2.res ? `<div class="row"><span></span><span class="st${CARD2.res === 'fail' ? ' bad' : ''}">${CARD2.res === 'ok' ? '✓ ' + t('c2Ok').replace('{x}', CARD2.roms) : t('c2F_' + CARD2.why)}</span></div>` : '') : '') +
-      (sd2Note ? `<p class="note">${sd2Note}</p>` : onC2 ? `<p class="note">${c2Note}</p>`
+      (onF2 ? `<p class="note">${f2Note}</p>` : sd2Note ? `<p class="note">${sd2Note}</p>` : onC2 ? `<p class="note">${c2Note}</p>`
         : CARD.spare ? `<p class="note">${CARD.grow ? (CARD.grow === CARD.spare ? t('expNote') : t('expPartNote').replace('{x}', CARD.grow)) : t('spareNote')}</p>` : '');
   }
   // the panel's actions, in order: Otimizar agora, Expandir (15.10), Instalar no cartão 2 (20.1)
-  const cardActs = () => ['trim'].concat(CARD.spare && CARD.grow ? ['expand'] : [], SD2.st === 'use' || SD2.st === 'safe' ? ['eject'] : [], CARD2.size ? ['card2'] : []);
+  const cardActs = () => ['trim'].concat(CARD.spare && CARD.grow ? ['expand'] : [], SD2.st === 'use' || SD2.st === 'safe' ? ['eject'] : [], FMT.on ? ['format2'] : [], CARD2.size ? ['card2'] : []);
+  function format2Now() { S.menu = { kind: 'format2', i: 1 }; renderMenu(); $('#o-menu').classList.add('on'); }   // the focus on Cancelar
   function card2Now() {
     S.menu = { kind: 'card2', i: 1 }; renderMenu(); $('#o-menu').classList.add('on');
   }
@@ -1131,7 +1160,7 @@
       else if (S.sub.k === 'energy' && (k === 'A' || k === 'L' || k === 'R')) { energyAdjust(S.sub.i, k === 'L' ? -1 : 1); S.sub.i = Math.min(S.sub.i, energyRows().length - 1); }
       else if (S.sub.k === 'lite' && (k === 'A' || k === 'L' || k === 'R')) { telaToggle(S.sub.i); if (S.sub.i === 0) return; }   // 15.6
       else if (S.sub.k === 'usbssh' && (k === 'A' || k === 'L' || k === 'R')) { LINK.ssh = !LINK.ssh; save('usbssh', LINK.ssh); }   // lume-link 5.1: at once, no confirmation
-      else if (k === 'A' && S.sub.k === 'card') { const a = cardActs()[S.sub.i]; if (a === 'expand') expandNow(); else if (a === 'card2') card2Now(); else if (a === 'eject') { const out = SD2.st === 'use'; SD2.st = out ? 'safe' : 'use'; renderSettings(); toast(out ? t('s2_safe') : t('s2_in').replace('{n}', 5), 4000); } else trimNow(); return; }   // 15.3, 15.10, 20.1: each action asks first
+      else if (k === 'A' && S.sub.k === 'card') { const a = cardActs()[S.sub.i]; if (a === 'expand') expandNow(); else if (a === 'card2') card2Now(); else if (a === 'format2') format2Now(); else if (a === 'eject') { const out = SD2.st === 'use'; SD2.st = out ? 'safe' : 'use'; renderSettings(); toast(out ? t('s2_safe') : t('s2_in').replace('{n}', 5), 4000); } else trimNow(); return; }   // 15.3, 15.10, 20.1: each action asks first
       else if (k === 'A' && S.sub.k === 'bri') { askReset(); return; }
       else if (list && k === 'U') S.sub.i = (S.sub.i + list.length - 1) % list.length;
       else if (list && k === 'D') S.sub.i = (S.sub.i + 1) % list.length;
@@ -1176,7 +1205,7 @@
       else if (k === 'R') { S.dock = (S.dock + 1) % N; renderDock(); }
       else if (k === 'A') {
         const kind = dockItems()[S.dock].kind;
-        if (kind === 'set') openSettings(); else if (kind === 'shots') openShots(); else if (kind === 'files') openFiles(); else openGames();
+        if (kind === 'set') openSettings(); else if (kind === 'shots') openShots(); else if (kind === 'files') openFiles(); else if (kind === 'store') openStore(); else openGames();
       }
     } else if (S.screen === 'games') {
       const n = curGames().length;
@@ -1197,6 +1226,7 @@
       renderGames();
     } else if (S.screen === 'shots') shotsKey(k);
     else if (S.screen === 'files') filesKey(k);
+    else if (S.screen === 'store') storeKey(k);
     else if (S.screen === 'set') settingsKey(k);
   }
   const KEYS = { ArrowLeft: 'L', ArrowRight: 'R', ArrowUp: 'U', ArrowDown: 'D', Enter: 'A', z: 'A', Z: 'A', Escape: 'B', Backspace: 'B', x: 'B', X: 'B', PageUp: 'PL', PageDown: 'PR', '[': 'PL', ']': 'PR', y: 'Y', Y: 'Y', '/': 'X', Delete: 'X' };
@@ -1289,6 +1319,24 @@
       openGames(); S.g = one.sd ? 2 : 1; renderGames();
       if (k === 'menu') press('A');
       if (note) toast(t(note[0]).replace('{n}', note[1]), 3600000);
+      return;
+    }
+    /* second-card 1.3 (demo data only): arm-dock = the Dock on Storage; arm-<name> = a screen of src/storage.js;
+       fmt2 | fmt2-pergunta | fmt2-ilegivel | fmt2-ilegivel-pergunta | fmt2-ok | fmt2-falha (&motivo=) = Formatar cartão 2 */
+    if (/^arm-/.test(n || '')) {
+      S.dock = dockItems().findIndex(x => x.kind === 'store'); renderDock();
+      if (n === 'arm-dock') return;
+      openStore(); const r = Lume.storage.demo(n.slice(4), t); renderStore();
+      if (r && r.toast) toast(r.toast, 3600000);
+      return;
+    }
+    if (/^fmt2/.test(n || '')) {
+      const bad = n.includes('ilegivel');
+      Object.assign(FMT, { on: true, res: n === 'fmt2-ok' ? 'ok' : n === 'fmt2-falha' ? 'fail' : '', why: QS.get('motivo') || 'write' }, bad ? { games: null, saves: null } : {});
+      SD2.st = bad ? 'format' : n === 'fmt2-falha' ? 'damaged' : 'use'; if (n === 'fmt2-ok') SD2.free = FMT.free;
+      CARD.spare = ''; CARD.grow = ''; CARD2.size = '31,9 GB';
+      go('card', { i: cardActs().indexOf('format2') });
+      if (n.includes('pergunta')) format2Now();
       return;
     }
     if (n === 'card') go('card');
