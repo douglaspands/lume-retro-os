@@ -146,7 +146,9 @@ console mostra a grade. Pela regra "Integridade dos games", o Lume entrega a tra
   vizinhos da linha. Como a mistura vem depois da composição, tanto faz se o fundo é do VDP1 ou do VDP2.
 - **Só entra ponto à vista:** se uma camada do VDP2 cobre o ponto, ele fica de fora. Sem isso, as letras por cima de uma sombra saíam listradas.
 - **Limites conhecidos:** na borda encostada em desenho sólido sobra um pontilhado de um ponto, e o fundo atrás da malha perde um pouco de detalhe na horizontal.
-- **Falta no GA36:** a opção para desligar, malha sobre malha, a alta resolução do VDP1 em disco de teste e o custo no console, ainda não medido.
+- **Pronto no PC para o GA36 (2026-12-31):** `proposed-mesh-transparency.patch`, fora da série até ser medido. A opção `yabause_mesh_transparency` vem ligada de fábrica. Desligada, imagem, som e RAM são iguais aos
+  do core da imagem em 6 trechos de jogo e 12 discos, com e sem threads. Ligada, só a imagem muda. O teste `tests/yabause/mesh.py` cobre malha sobre malha e a alta resolução de 8 bits do VDP1.
+- **Falta no GA36:** o custo no console e o usuário ver a imagem. Regra fixada antes da medida: em cada trecho, no máximo 0,15 ponto abaixo e 0,2 silêncio por segundo a mais; quatro rodadas de cada lado, seis perto do limite.
 - **R36S:** só leitura do código. O byte de alfa do buffer do VDP1 está cheio; os bits baixos do azul estão livres, mas o sombreamento gouraud os suja. A mistura pede mais uma passada na GPU.
 
 ### D9. Otimização medida e geral
