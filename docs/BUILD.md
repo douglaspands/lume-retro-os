@@ -98,6 +98,23 @@ os pacotes de medida ficam de fora, e o `lume build` recusa o nome deles. Para c
 `lume pkg <console> <pacote>`. Para um pacote passar a ser compilado sempre, basta pôr o nome dele
 na lista da imagem.
 
+### Perfil de uso de um core (PGO): treinar com o mesmo código do pacote
+
+O perfil só vale para uma função se ela for **igual** no treino e no pacote. O `gcc` não para o build
+quando não é: avisa (`coverage-mismatch`) e compila a função sem o perfil.
+
+- **Como treinar:** com o pacote `-pgogen-lume` do `lume pkg <console> <pacote>`. Ele pode rodar no PC, na
+  QEMU: os contadores não dependem da máquina. O perfil entra com `lume cores-lume --pack-profile`.
+- **A armadilha (2026-12-30):** o Alpine põe os cabeçalhos *fortify* (`/usr/include/fortify`) na frente dos do
+  sistema, e eles acrescentam testes a `memcpy`, `memset` e `memmove`. O sysroot de `.cache/lume-cross/<arch>/`
+  não tem essa pasta. Um core treinado com o compilador cruzado e esse sysroot tem outro código nessas funções, e
+  o pacote perde o perfil delas: o `genesis_plus_gx` perdeu o desenho das linhas, e o MAME 2003-Plus, 328
+  funções. O build de teste não avisa, porque o treino e o uso saem do mesmo ambiente.
+- **Com o compilador cruzado,** só com uma cópia dessa pasta do `lume-builder:<versão>-<arch>`, em
+  `-isystem <cópia>`.
+- **A prova é o log do pacote de verdade:** `lume profile-check --log <log do lume pkg>`, sem função que rode
+  durante o jogo na lista `LOST`. A velocidade também se mede no core do pacote, nunca no de teste.
+
 ### Só o kernel de um console (`lume build --console ga36 kernel`)
 
 Para mudar um driver, um patch de `kernel/patches/` ou um device tree sem refazer a imagem:
