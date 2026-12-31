@@ -786,6 +786,8 @@ Com as seis, o tiro ficou 0,21 abaixo e os silêncios subiram 0,23: passou dos d
    buffer. Passa da metade combinada, então segue; o terceiro buffer fica descartado.
 8. **Teto:** são ~15 esperas por segundo no começo do intervalo, de ~5,7 ms, e o intervalo tem ~2,5 ms: no máximo ~3,7% do tempo da principal. O resto só muda para o fim do intervalo, e a principal deixa de ajudar no
    desenho enquanto espera ali (~2,6%), o que o faz acabar um pouco depois.
+9. **Medido no tiro (2026-12-31, 4+4):** 96,07 → 97,98%, silêncios 4,3 → 2,4 por segundo, imagens novas 21,6 → 23,8, intervalo mais regular (tabela em `docs/tuning/ga36.md`). Faltam corrida, filme, luta e 2D; depois,
+   treinar o perfil de novo e só então medir com a 0030.
 
 **De que é feito o filme (2026-12-30, contado no PC na sequência que o GA36 mede):** é um vídeo pré-gravado em Cinepak com som ADPCM, pela biblioteca CPK 1.20 da SEGA, lido do disco durante a cena a ~150
 setores por segundo. O segundo SH-2 só espera. Tempo do SH-2 principal, em tempo do Saturn e não do GA36:
