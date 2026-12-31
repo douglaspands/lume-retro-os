@@ -199,6 +199,17 @@ impl End {
     }
 }
 
+impl Overlay {
+    /// A pause just made or found; one found after a resume that did not work is ours to undo.
+    fn whose(&mut self, p: actions::Paused) -> actions::Paused {
+        let ours = std::mem::take(&mut self.left_paused);
+        if ours && p == actions::Paused::Already {
+            return actions::Paused::Toggle;
+        }
+        p
+    }
+}
+
 /// What is on the screen over the game: the Lume menu, the chord hint, the status bar.
 struct Overlay {
     menu: menu::Menu,
@@ -223,6 +234,8 @@ struct Overlay {
     stopped_for_menu: bool,
     /// how the suspension paused the game (None: not paused by a suspension)
     sleep_paused: Option<actions::Paused>,
+    /// our last resume did not work: a pause found now is still ours, not the user's
+    left_paused: bool,
     /// the save state slots (12.3): only for a runner whose save and load are RetroArch's
     /// network commands and whose state files lume-run knows (`states=`); None otherwise
     slots: Option<slots::Slots>,
@@ -635,6 +648,7 @@ impl Run {
             menu_drawn: false,
             stopped_for_menu: false,
             sleep_paused: None,
+            left_paused: false,
             slots: game_slots(l, &external),
             queue: slots::Queue::default(),
             save_wait: None,
@@ -1171,14 +1185,15 @@ impl Run {
                 // the Lume menu open: the game is paused already, keep it as is; a repeated
                 // suspend keeps the first pause
                 if !ov.menu.is_open() && ov.sleep_paused.is_none() {
-                    ov.sleep_paused = Some(actions::pause(l.action("pause"), self.ra_port, pid, &log).paused);
+                    let r = actions::pause(l.action("pause"), self.ra_port, pid, &log);
+                    ov.sleep_paused = Some(ov.whose(r.paused));
                 }
                 actions::to_daemon(input, &lume_core::sleep::suspend_ok(seq));
             }
             Message::Sleep(lume_core::sleep::Notice::Resume(_)) => {
                 // only the pause made here is undone: a game the user had paused stays paused
                 if let Some(p) = ov.sleep_paused.take() {
-                    actions::resume(p, self.ra_port, pid);
+                    ov.left_paused = !actions::resume(p, self.ra_port, pid, &log);
                 }
                 ov.invite_look = true;
             }
@@ -1219,7 +1234,7 @@ impl Run {
                     return;
                 }
                 let r = actions::pause(l.action("pause"), self.ra_port, pid, &log);
-                ov.paused = Some(r.paused);
+                ov.paused = Some(ov.whose(r.paused));
                 if r.unresponsive {
                     ov.menu.set_unresponsive();
                 }
@@ -1229,7 +1244,7 @@ impl Run {
                     log(&format!("menu not shown: {why} and runner {} draws no overlay", l.runner));
                     ov.menu.state = menu::State::Closed;
                     if let Some(p) = ov.paused.take() {
-                        actions::resume(p, self.ra_port, pid);
+                        ov.left_paused = !actions::resume(p, self.ra_port, pid, &log);
                     }
                     return;
                 }
@@ -1247,7 +1262,7 @@ impl Run {
                     self.draw_menu(ov);
                 }
                 if let Some(p) = ov.paused.take() {
-                    actions::resume(p, self.ra_port, pid);
+                    ov.left_paused = !actions::resume(p, self.ra_port, pid, &log);
                 }
                 // the unpause reaches RetroArch before any slot command
                 ov.queue.hold_until(Instant::now() + slots::GAP);
@@ -1265,7 +1280,7 @@ impl Run {
                     let paused = ov.paused.take();
                     self.menu_effect(Effect::Close, l, pid, input, ov);
                     if paused == Some(actions::Paused::Stopped) {
-                        actions::resume(actions::Paused::Stopped, self.ra_port, pid);
+                        actions::resume(actions::Paused::Stopped, self.ra_port, pid, &log);
                     }
                     actions::reset_retroarch(self.ra_port, cmd, paused == Some(actions::Paused::Toggle), &log);
                     return;
