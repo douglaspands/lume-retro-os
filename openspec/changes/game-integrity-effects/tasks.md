@@ -23,10 +23,11 @@ não divide a janela com as provas dele.
 | 2.7 | 2.6 | — | PR | — | 3 |
 | 2.9 | 4.1 | — | PR | — | 3 |
 | 2.10 | — | GA36, R36S | PR | — | 3 |
+| 2.12 | 2.7 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO | PR | — | 3 |
 | 3.1 | 2.1, 2.2, 2.3 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR | — | 3 |
 | 3.2 | 3.1 | GA36, R36S | PR | — | 4 |
 | 4.1 | 1.1 | USUARIO | PR | — | 2 |
-| 3.3 | 2.4, 2.5, 2.6, 2.7, 2.9, 2.10, 3.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 5 |
+| 3.3 | 2.4, 2.5, 2.6, 2.7, 2.9, 2.10, 2.12, 3.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 5 |
 | 4.2 | 3.2, 3.3 | GA36, R36S, USUARIO | PR | — | 6 |
 
 Modelos aprovados pelo usuário em 2026-12-26.
@@ -72,6 +73,7 @@ Janelas de aparelho:
 - [ ] 2.8 Arcade (D14): Neo Geo e CPS2 no `fbalpha2012`, mistura só do ponto que se alterna a cada quadro. Verificação: teste em C (`tests/alternate/`) com sombra alternada sai firme e igual em todos os quadros, o que se move não deixa rastro, o que pisca mais devagar continua a piscar; o core com o patch compila; custo e velocidade cheia nos dois consoles; se custar quadros, fica desligado naquele console.
 - [ ] 2.9 NES (D15): rodízio de sprites no `fceumm`, pelo desenho dos sprites e não pela imagem pronta. Verificação: teste em C (`tests/effects/run_nes_sprites.sh`) com o sprite cortado pelo limite firme, o escondido de propósito escondido, o alternado a meio tom sem rastro, o piscar lento igual e o estado igual com e sem; medição no acervo; custo e velocidade cheia nos dois consoles; o usuário confere a imagem.
 - [x] 2.10 Game Boy e Color (D16, o usuário, 2026-12-30): `gambatte_mix_frames` passa de `mix` para `lcd_ghosting` de fábrica, uma vez por cartão e sem passar por cima da escolha do jogador. Verificação: testes dos padrões de fábrica passam; piscar e rastro de cada valor medidos no PC; velocidade e som nos dois consoles não pioram em relação ao `mix`. **Feito em 2026-12-30:** PC medido; R36S a 99% nos dois sistemas, sem falha de som, igual ao `mix`; GA36 medido (Game Boy a 100,5% sem falha de som; num jogo de Color, 98% e umas 40 falhas de som com os três valores, o `mix` incluído, tarefa 7.16 da `emulator-code-tuning`) e a regra dos cartões provada nele com cópias em RAM.
+- [ ] 2.12 Mega Drive, Sega CD e 32X (D18, o usuário, 2026-12-31): degradê sem faixa horizontal e valor `full` na opção, no `lume_dither.h`. Verificação: teste em C igual à referência lenta (degradê sem faixa; letra, tijolo e grade iguais), imagem e estado certos nos dois cores; custo e velocidade cheia, sem falha de som a mais, nos dois consoles; o usuário escolhe metade ou inteira. **Feito no PC em 2026-12-31:** testes sem falha; falta medir nos consoles e a escolha.
 
 ## 3. Build e prova
 

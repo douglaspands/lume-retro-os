@@ -134,6 +134,20 @@ dispõe de 16,7 ms):
 A primeira versão das colunas levava 7 ms na cachoeira; com um bit por ponto, 32 pontos por palavra, caiu para 3,7.
 Em 910 cenas no PC a média foi de 83 µs e o pior caso, 228 µs.
 
+### Degradê sem faixa e junção inteira (2.12)
+
+O filtro anterior juntava cada linha sozinha, e o degradê virava faixas claras e escuras. No degradê gerado do teste, a
+diferença que sobe e desce de uma linha para a outra caiu 95%. Letras, tijolo e grade saem iguais aos do jogo.
+
+Tempo no PC, 411 cenas de 137 jogos, o melhor de nove voltas; **falta medir nos consoles**:
+
+| Versão | média | trechos | degradê | colunas | pior cena |
+|---|---|---|---|---|---|
+| anterior | 68 µs | 25 | — | 43 | 287 µs |
+| nova | 121 µs | 30 | 36 | 54 | 427 µs |
+
+O valor `full` custa o mesmo. Ele também junta desenho feito em colunas fortes de um ponto, como janelas de prédio.
+
 ### Alternância
 
 19,5% dos quadros têm alternância de 16 pontos ou mais. O número é um teto: na revisão dos maiores

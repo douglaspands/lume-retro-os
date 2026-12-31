@@ -1,4 +1,4 @@
-/* The rules of lume_dither.h (game-integrity-effects D4, D12, D13) written again, as slowly and as close to the
+/* The rules of lume_dither.h (game-integrity-effects D4, D12, D13, D18) written again, as slowly and as close to the
  * text as it can be: what the tests compare the filter with. Pixels of RGB565, or 0RGB1555 with
  * USE_15BPP_RENDERING. */
 #ifndef LUME_DITHER_REFERENCE_H
@@ -49,11 +49,15 @@ static int difference(uint16_t a, uint16_t b)
 	return sum;
 }
 
-/* What a pixel becomes when half of the pattern stays */
+/* What a pixel becomes when half of the pattern stays, or none of it (the value "full") */
+static bool whole;
 static uint16_t halfway(uint16_t p, uint16_t flat)
 {
-	return average(p, flat);
+	return whole ? flat : average(p, flat);
 }
+
+/* The lines where close colours were joined */
+static bool joined_line[720 * 576 / 256];
 
 /* Is first..last of the line A B A B? */
 static bool alternates(const uint16_t *line, int first, int last)
@@ -106,6 +110,7 @@ static unsigned reference_sparse(const uint16_t *in, unsigned stride, int w, int
 					mix = average(line[spot + 1], mix);
 				for (int i = first; i <= last; i++, changed++)
 					out[i] = mix;
+				joined_line[y] = true;
 			}
 	return changed;
 }
@@ -119,6 +124,7 @@ static unsigned reference(const uint16_t *in, unsigned stride, int w, int h, uin
 
 	if (long_runs)
 		*long_runs = 0;
+	memset(joined_line, 0, sizeof(joined_line));
 	for (int y = 0; y < h; y++) {
 		const uint16_t *line = in + y * stride;
 		int done = 0, last;
@@ -151,10 +157,147 @@ static unsigned reference(const uint16_t *in, unsigned stride, int w, int h, uin
 				out[y * w + i] = strong ? halfway(line[i], flat) : flat;
 			}
 			done = last + 1;
+			joined_line[y] |= !strong;
 		}
 		changed += reference_sparse(in, stride, w, h, y, out + y * w);
 	}
 	return changed;
+}
+
+/* --- the other steps of a gradient --- */
+
+/* 8 pixels: 0 plain, 1 to 4 pixels of the other colour, never side by side (the last one is beside the
+ * first one, as they repeat), or -1 for anything else. `mix` gets their average. */
+static int step_of(const uint16_t *p, uint16_t *mix)
+{
+	uint16_t other = p[0];
+	int n = 0, first = 1;
+	bool is[8];
+
+	for (int i = 0; i < 8; i++)
+		if (p[i] != p[0])
+			other = p[i];
+	for (int i = 0; i < 8; i++) {
+		if (p[i] != p[0] && p[i] != other)
+			return -1;
+		is[i] = p[i] != p[0];
+		n += is[i];
+	}
+	*mix = p[0];
+	if (!n)
+		return 0;
+	if (n > 4) {
+		n = 8 - n;
+		first = 0;
+	}
+	for (int i = 0; i < 8; i++)
+		if (is[i] == first && is[(i + 1) % 8] == first)
+			return -1;
+	if (difference(p[0], other) >= 192)
+		return -1;
+	struct colour a = split(p[0]), b = split(other);
+	int other_n = first ? n : 8 - n;
+
+	for (int i = 0; i < 3; i++)
+		a.part[i] = (a.part[i] * (8 - other_n) + b.part[i] * other_n) / 8;
+	*mix = join(a);
+	return n;
+}
+
+static bool goes_with(const uint16_t *beside, const uint16_t *p)
+{
+	uint16_t mix;
+	int n = step_of(beside, &mix);
+
+	return n >= 0 && (!n || memcmp(beside, p, 16)) && difference(beside[0], p[0]) < 192 && difference(beside[1], p[1]) < 192;
+}
+
+/* `shown` without gaps between the lines. Returns how many pixels it wrote. */
+static unsigned reference_steps(uint16_t *shown, const uint16_t *in, unsigned stride, int w, int h)
+{
+	unsigned changed = 0;
+
+	for (int y = 0; y < h; y++) {
+		const uint16_t *line = in + y * stride;
+
+		for (int x = 0; x + 16 <= w;) {
+			int from = x, to, first, last, good = 0, all = 0;
+			uint16_t mix;
+
+			x += 8;
+			if (memcmp(line + from, line + from + 8, 16) || step_of(line + from, &mix) < 1)
+				continue;
+			for (to = from + 8; to + 8 <= w && !memcmp(line + to, line + from, 16); to += 8)
+				;
+			x = to;
+			for (last = to; last < w && line[last] == line[last - 8]; last++)
+				;
+			for (first = from; first > 0 && line[first - 1] == line[first + 7]; first--)
+				;
+			if (last - first < 24 || alternates(line, from, from + 7))
+				continue;
+			for (int i = from; i + 8 <= last; i += 8, all++)
+				good += (!y || goes_with(line + i - (int)stride, line + from)) &&
+					(y == h - 1 || goes_with(line + i + (int)stride, line + from));
+			if (good * 2 < all)
+				continue;
+			for (int i = first; i < last; i++, changed++)
+				shown[y * w + i] = mix;
+			joined_line[y] = true;
+		}
+	}
+	return changed;
+}
+
+static int brightness(uint16_t p)
+{
+	return difference(p, 0);
+}
+
+/* Is the line `y` lighter, or darker, than both of the lines beside it at `x`, and not by much? */
+static bool stripe(const uint16_t *was, int w, int h, int x, int y)
+{
+	if (y < 1 || y > h - 2)
+		return false;
+	int up = brightness(was[y * w + x]) - brightness(was[(y - 1) * w + x]);
+	int down = brightness(was[y * w + x]) - brightness(was[(y + 1) * w + x]);
+
+	return abs(up) < 100 && abs(down) < 100 && ((up > 0 && down > 0) || (up < 0 && down < 0));
+}
+
+static unsigned reference_stripes(uint16_t *shown, const uint16_t *in, unsigned stride, int w, int h)
+{
+	uint16_t *was = malloc(w * h * 2 + 1);
+	unsigned changed = 0;
+
+	memcpy(was, shown, w * h * 2);
+	for (int y = 2; y < h - 2; y++) {
+		if (!joined_line[y - 1] && !joined_line[y] && !joined_line[y + 1])
+			continue;
+		for (int x = 1; x < w - 1; x++) {
+			const uint16_t *p = was + y * w + x;
+			bool joined = false;
+
+			for (int n = -1; n <= 1; n++)
+				joined |= p[n * w] != in[(y + n) * (int)stride + x];
+			if (!joined || p[0] != p[-1] || p[0] != p[1] || !stripe(was, w, h, x, y) ||
+			    (!stripe(was, w, h, x, y - 1) && !stripe(was, w, h, x, y + 1)))
+				continue;
+			shown[y * w + x] = average(p[0], average(p[-w], p[w]));
+			changed++;
+		}
+	}
+	free(was);
+	return changed;
+}
+
+static unsigned reference_gradient(uint16_t *shown, const uint16_t *in, unsigned stride, int w, int h)
+{
+	if (w < 24)
+		return 0;
+	unsigned changed = reference_steps(shown, in, stride, w, h);
+
+	return changed + reference_stripes(shown, in, stride, w, h);
 }
 
 /* --- the columns --- */
@@ -221,8 +364,8 @@ static void grow(bool *area, const bool *weak, const bool *next, int w)
 	}
 }
 
-/* `shown` is what the dithering left of `in`; both without gaps for the first, with `stride` for the
- * second. Changes `shown` and returns how many pixels it touched. */
+/* `shown` is what the rules above left of `in`, without gaps between the lines. The areas are looked for
+ * in `in`. Changes `shown` and returns how many pixels it touched. */
 static unsigned reference_columns(uint16_t *shown, const uint16_t *in, unsigned stride, int w, int h)
 {
 	bool *area = calloc(w * h, 1), *weak = calloc(w * h, 1);
@@ -234,16 +377,16 @@ static unsigned reference_columns(uint16_t *shown, const uint16_t *in, unsigned 
 			int most = 0;
 
 			for (int x = 0, n = 0; x < w; x++) {
-				n = peak(shown + end * w, w, x, 6) ? n + 1 : 0;
+				n = peak(in + end * (int)stride, w, x, 6) ? n + 1 : 0;
 				most = n > most ? n : most;
 			}
 			if (most < 5)
 				break;
 		}
-		peaks_that_last(shown, w, w, from, end, 6, 10, 7, false, area);
-		peaks_that_last(shown, w, w, from, end, 6, 4, 5, true, area);
-		peaks_that_last(shown, w, w, from, end, 2, 2, 3, false, weak);
-		peaks_that_last(shown, w, w, from, end, 2, 2, 3, true, weak);
+		peaks_that_last(in, stride, w, from, end, 6, 10, 7, false, area);
+		peaks_that_last(in, stride, w, from, end, 6, 4, 5, true, area);
+		peaks_that_last(in, stride, w, from, end, 2, 2, 3, false, weak);
+		peaks_that_last(in, stride, w, from, end, 2, 2, 3, true, weak);
 		for (int y = from; y < end; y++)
 			grow(area + y * w, weak + y * w, y > from ? area + (y - 1) * w : NULL, w);
 		for (int y = end - 1; y >= from; y--)

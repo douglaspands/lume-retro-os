@@ -227,6 +227,19 @@ escolha do jogador fica (`docs/FRONTEND.md`).
 O efeito trabalha numa cópia da imagem e nunca escreve na memória do jogo. No Game Gear o filtro lê o buffer
 de imagem, que não entra no estado; o teste confere que o estado é igual com e sem o efeito.
 
+### D18. Mega Drive, Sega CD e 32X: a cor do degradê sai da região, não de cada linha (2026-12-31)
+O usuário viu a imagem riscada num jogo. A causa é do nosso filtro: num degradê pontilhado uma linha tem mais pontos
+da outra cor do que a seguinte, e juntar cada linha sozinha produz faixas claras e escuras na horizontal.
+
+- **Degraus:** 8 pontos que se repetem por 24 ou mais, com um a quatro da outra cor, nunca lado a lado, e cores próximas.
+  As linhas de cima e de baixo têm de ser lisas ou outro degrau, e não iguais: tijolo, grade e textura ficam.
+- **Faixas:** só em volta das linhas em que cores próximas foram juntadas, e só onde a linha é lisa e o claro e o
+  escuro se alternam de uma linha para a outra. O ponto fica com a média dele e das duas linhas vizinhas.
+- **Colunas e malhas** são procuradas na imagem do jogo, e não na já juntada: a segunda forma deixava linhas soltas.
+- **Metade ou inteira:** `enabled` mantém a metade da D12. O valor novo `full` ("Inteiro") junta tudo também nas cores
+  fortes. Troca do `full`: janelas de prédio e grades desenhadas em colunas fortes de um ponto também se juntam.
+  O padrão continua `enabled` até o usuário escolher.
+
 ## Risks / Trade-offs
 
 - **[Rastro nos jogos rápidos]** → a mistura é a menor que ainda junta dois quadros; o usuário confere.
