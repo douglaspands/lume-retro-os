@@ -7,7 +7,9 @@ core por jogo fica só no cartão ([`aprendizado-cores.md`](aprendizado-cores.md
 troca de core com medidas no PC antes do console: [`picodrive-ab.md`](picodrive-ab.md) (um core
 para os Sega de 8 e 16 bits, P-149). Patches no código dos emuladores de N64, PSP e SNES, com o
 ganho medido: [`codigo-emuladores.md`](codigo-emuladores.md). O que os jogos desenham contando com a tela da época:
-[`screen-effects.md`](screen-effects.md).
+[`screen-effects.md`](screen-effects.md). O que o driver do GA36 oferece
+em OpenGL e o que falta: [`gles-lima.md`](gles-lima.md); o Vulkan e o OpenGL do R36S:
+[`vulkan-panvk.md`](vulkan-panvk.md).
 
 ## Como rodar
 
