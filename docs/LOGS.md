@@ -751,7 +751,9 @@ limit game_min=<khz>            piso de jogo; só no arquivo da imagem
   - `rt_min=<0..1024>`: quanto do clock o `schedutil` dá enquanto uma thread de tempo real está
     pronta para rodar (`kernel.sched_util_clamp_min_rt_default`; 1024, o máximo, no kernel). Só faz
     diferença num perfil com `schedutil`. É um valor do kernel inteiro: entra ao abrir o jogo e
-    volta no fim, na suspensão e depois de uma queda do serviço (`emulator-code-tuning` 7.17).
+    volta no fim, na suspensão e depois de uma queda do serviço (`emulator-code-tuning` 7.17). No modo
+    desempenho (escolha do usuário, partida ou tela de carregamento) ele não é aplicado. O R36S usa:
+    512 no perfil `game`, 0 no `light` (GBA e SNES) e nada no `full` (Saturn) e no `heavy`.
   - `irq=<nome>@<cpus>`, repetível: `smp_affinity_list` de cada IRQ cuja linha em
     `/proc/interrupts` tem esse nome de ação (ex. `mmc0`, `1c40000.gpu`).
   - `background=<comm>[,<comm>...]` com `background_cpus=<cpus>` (as duas juntas): todas as
@@ -760,7 +762,7 @@ limit game_min=<khz>            piso de jogo; só no arquivo da imagem
   - O ajuste do `schedutil` é o `rate_limit_us` (o único parâmetro dele no kernel 7.3), que já
     é uma chave de perfil e vale em todo cenário.
 
-  Os perfis da imagem **não** usam essas chaves: os valores saem das medições (nó 5.10). Exemplo
+  Fora o `rt_min` do R36S, os perfis da imagem **não** usam essas chaves: os valores saem das medições (nó 5.10). Exemplo
   para o GA36 (4 núcleos), num `power.conf` de teste:
 
   ```

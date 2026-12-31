@@ -745,7 +745,8 @@ sched_apply() {
 		background_cpus=*) bgc=${kv#*=} ;;
 		esac
 	done
-	[ -z "$rt" ] || sched_rt "$rt"
+	# the performance mode (the user's, a match, a loading screen) has the clock at the top: nothing to ask
+	[ -z "$rt" ] || [ "$PW_PERF_ON" = 1 ] || sched_rt "$rt"
 	for kv in $irqs; do
 		sched_irq "${kv%@*}" "${kv##*@}"
 	done
