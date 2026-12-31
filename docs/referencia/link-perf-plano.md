@@ -176,10 +176,39 @@ quando). R36S de centro; números do GA36, salvo onde diz:
 
 Médias sem os 5 s da entrada. O registro não guarda a volta mais longa sozinha, só a soma de cada 5 s.
 
-- **As 12 falhas do R36S:** causa não achada. O ajuste dele estava em 0,00% em todas as leituras daquela partida.
+- **As 12 falhas do R36S:** não vêm do 0043; ver a seção seguinte.
 - **Sozinho (SNES, 40 s, 2 vezes cada):** empate. GA36 60,15 qps nos quatro; R36S 59,23 com o r144 e 59,20 com o r145; 0 falhas.
 - **GA36 de centro (SNES, 1 vez cada):** sem falhas, sem volta e sem espera depois da entrada, nos dois. O r144 mantinha os dois
   a 60,1; o r145 os leva a 59,1, o ritmo do painel do R36S.
+
+Outros sistemas (31/12, 9h29 a 9h49, um jogo e uma partida de 60 s por versão), falhas de som:
+
+| | GA36 r144 | GA36 r145 | R36S r144 | R36S r145 |
+|---|---|---|---|---|
+| NES | 72 | 0 | 0 | 0 |
+| PC Engine | 67 | 2 | 16 | 16 |
+| Arcade | 79 | 9 | 0 | 0 |
+| 32X | 108 | 123 | 70 | 77 |
+
+No 32X as falhas são dos reenvios do estado: o PicoDrive da imagem perde a sincronia em toda verificação (cada 600 quadros).
+O conserto dele (0003-state) ainda não rodou num console.
+
+## A parada quando o outro console entra (RetroArch 0044, r146)
+
+Em todas as 8 partidas de SNES com o r145, o R36S teve 12 ou 13 falhas de som num bloco só, no quadro em que manda o estado
+do jogo a quem entrou. A contagem do teste às vezes começava depois: daí o "0 ou 12". No PC Engine o r144 tem o mesmo bloco.
+
+O RetroArch comprimia o estado no nível 9 do zlib, com o jogo parado. No nível 1, em 16 estados reais no PC, leva um quinto
+do tempo ou menos, por até 8 KB a mais. Nos consoles, com o r146 (uma partida cada):
+
+| | Falhas na entrada, antes | com o r146 | Tempo para comprimir |
+|---|---|---|---|
+| SNES (565 KB) | 12 ou 13 | 0 | 33 e 38 ms |
+| PC Engine (81 KB) | 16 | 0 | 10 ms |
+
+- O r144 e o r146 leem o estado um do outro (no PC, nos dois sentidos, com 256 KB e 4,25 MB).
+- Um estado que não comprime ocupa metade do espaço reservado. O N64 não usa este caminho.
+- O log mostra tamanho e tempo: "Lume: a state of ... bytes packed in ...".
 
 ## Melhorias, por ganho provável
 

@@ -48,7 +48,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0038-lume-a-repeated-picture-is-not-sent-again.patch",
            "0041-netplay-fewer-states-when-they-are-big.patch",
            "0042-netplay-a-state-taken-during-a-stall.patch",
-           "0043-netplay-the-console-ahead-slows-down-by-its-sound.patch"]
+           "0043-netplay-the-console-ahead-slows-down-by-its-sound.patch",
+           "0044-netplay-a-state-for-the-other-console-is-packed-fast.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
@@ -669,6 +670,13 @@ def test_the_console_ahead_slows_down_only_in_a_match():
     most = float(re.search(r"LUME_PACE_MAX +([\d.]+)", text)[1])
     skew = re.search(r'^audio_max_timing_skew = "([\d.]+)"', (APORT.parent / "lume-retroarch-cfg/files/usr/share/lume/retroarch-r36s.cfg").read_text(), re.M)[1]
     assert most == float(skew)
+
+
+def test_the_state_for_the_other_console_is_packed_at_level_1():
+    text = (APORT / "0044-netplay-a-state-for-the-other-console-is-packed-fast.patch").read_text()
+    # only zlib has a level: the stream that does not pack has no define()
+    assert "+      if (ctrans->compression_stream && ret == NETPLAY_COMPRESSION_ZLIB)\n" in text
+    assert '->define(ctrans->compression_stream, "level", 1);' in text
 
 
 LATE = r"""
