@@ -45,7 +45,9 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0035-lume-fps-counts-new-pictures.patch",
            "0036-lume-a-late-game-does-not-wait-for-the-screen.patch",
            "0037-lume-rgui-title-as-written.patch",
-           "0038-lume-a-repeated-picture-is-not-sent-again.patch"]
+           "0038-lume-a-repeated-picture-is-not-sent-again.patch",
+           "0041-netplay-fewer-states-when-they-are-big.patch",
+           "0042-netplay-a-state-taken-during-a-stall.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
@@ -619,6 +621,39 @@ def test_the_fps_on_the_screen_counts_new_pictures():
     assert re.findall(r"^\+\+\+ b/(\S+)", text, re.M) == ["gfx/video_driver.c"]
     assert "+   if (data)\n+      new_pictures++;" in text
     assert "+         last_fps     = TIME_TO_FPS(curr_time, new_time, new_pictures);" in text
+
+
+def test_fewer_netplay_states_only_when_they_are_big(tmp_path):
+    # 0041: the function of the patch, run with the sizes of the states; a match: tests/retroarch/netplay.py
+    text = (APORT / "0041-netplay-fewer-states-when-they-are-big.patch").read_text()
+    assert re.findall(r"^\+\+\+ b/(\S+)", text, re.M) == ["network/netplay/netplay_frontend.c",
+                                                          "network/netplay/netplay_private.h"]
+    added = [ln[1:] for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    start = next(i for i, ln in enumerate(added) if ln.startswith("static size_t netplay_lume_state_slots"))
+    code = "\n".join(added[start:added.index("}", start) + 1])
+    defines = "\n".join(ln for ln in added if ln.startswith("#define NETPLAY_LUME"))
+    (tmp_path / "t.c").write_text(
+        "#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#define NETPLAY_MAX_STALL_FRAMES 60\n"
+        "#define MAX(a, b) ((a) > (b) ? (a) : (b))\n"
+        f"{defines}\n{code}\nint main(int n, char **v)\n{{\n   int i;\n   for (i = 1; i < n; i++)\n"
+        '      printf("%u ", (unsigned)netplay_lume_state_slots(strtoul(v[i], NULL, 10) * 1024, 124));\n   return 0;\n}\n')
+    subprocess.run(["cc", "-Wall", "-Werror", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
+    sizes = ["0", "1", "1024", "2048", "4352", "16384"]      # KB; 0 is a size not known yet
+    out = subprocess.run([str(tmp_path / "t"), *sizes], capture_output=True, text=True, check=True).stdout.split()
+    assert out == ["124", "124", "124", "32", "16", "16"]
+    # every place that counted on the 60 frames of upstream takes the new number (the packet buffer keeps it)
+    assert text.count("-") and len(re.findall(r"^-.*NETPLAY_MAX_STALL_FRAMES", text, re.M)) == 3
+    assert "!(netplay->quirks & NETPLAY_QUIRK_INITIALIZATION))" in text
+    # a shared state is freed once
+    assert "+      for (i = netplay->state_slots; i < netplay->buffer_size; i++)\n+         netplay->buffer[i].state = NULL;" in text
+
+
+def test_a_state_taken_during_a_stall_advances_the_frame():
+    # 0042: the match that shows it is tests/retroarch/netplay.py
+    text = (APORT / "0042-netplay-a-state-taken-during-a-stall.patch").read_text()
+    assert re.findall(r"^\+\+\+ b/(\S+)", text, re.M) == ["network/netplay/netplay_frontend.c"]
+    assert "+   if (!stalled || lume_jumped)" in text
+    assert "+       || netplay->self_frame_count < netplay->run_frame_count)" in text
 
 
 LATE = r"""

@@ -11,21 +11,82 @@ pacote difere (Mega Drive, MSX, N64, 32X), os dois foram compilados depois do ú
 **Risco para depois:** o convite compara a versão do core escrita no `.info`, não a do pacote; dois consoles com imagens
 de dias diferentes e estados diferentes passariam pelo convite. Fica como melhoria 6.
 
-## Visita aos dois no cabo do PC: ~45 min (estimado: 19 min de partida e ~1,5 min por troca de jogo)
+## Visita aos dois no cabo do PC: ~90 min (estimado: ~31 min de partida e ~1,5 min por troca de jogo)
 
-1. 2 min: nenhum jogo aberto, cartões conferidos, temperatura.
-2. ~40 min: `link_suite.py run` com a configuração de 23/12, **sem o PS1**. Sai por sistema: velocidade real dos dois
-   (quadros do jogo, não os repetidos), quadros refeitos, paradas, ida e volta e falhas de som. Comparar com 9.7 e 11.12.
-3. 3 min: repetir o que ficar abaixo de 98% e conferir que nenhum save ou estado mudou.
+Ordem da coordenadora (30/12). O r144 roda da RAM (`--retroarch-bin`); nada é gravado nos consoles.
+
+1. ~3 min: copiar os registros do GA36 (ele guarda só 30 partidas), nenhum jogo aberto, cartões conferidos, temperatura.
+2. ~5 min: um sistema leve sozinho (`--only`); conferir que nenhum arquivo do cartão mudou e que um botão para tudo.
+3. ~45 min: a suíte com as imagens instaladas e a configuração de 23/12, sem o PS1. É a base; repetir o que ficar
+   abaixo de 98%. Sai por sistema: velocidade dos dois, quadros refeitos, paradas, ida e volta e falhas de som.
+4. ~8 min: três sistemas com o r144 nos dois, um deles com estado grande (o tamanho sai no registro do passo 3).
+5. ~3 min: o sistema de estado grande com o r144 só no GA36 (`--retroarch-on ga36`) e o instalado no R36S: a
+   partida abre e os dois jogos ficam iguais? É o caso de quem atualiza um console só.
+   ~12 min: o R36S sozinho, sem partida, num dos três sistemas: r142 (instalado), r143 e r144 na ordem A, B, C, C, B, A,
+   os mesmos quadros (`driver_ab.py --watch`, começando a 58 C). A imagem do R36S tem o r142, e o r143 mudou o caminho do
+   quadro até a tela: assim essa mudança não se mistura com a do netplay. O r143 usado é a compilação da sessão do
+   driver, de antes do limite de 24 MB por quadros muito grandes.
+6. ~8 min: PS1 com o r144, R36S no centro: `--only psx --include-paused --min-free 60 --hold 300`. O próprio console
+   fecha o jogo do teste se a memória livre ficar abaixo de 60 MB (lida a cada segundo). Contar "waited N frames with
+   its states full" com o cabo bom: o esperado é zero ou quase.
+7. ~3 min: saves e estados iguais aos de antes, nada do teste montado nos consoles.
+
+**O que para tudo:** 80 C no sensor mais quente, um erro novo de cartão no registro do kernel, um botão apertado, um
+jogo aberto por alguém ou o console sem resposta. Com calor, cartão ou pouca memória, o próprio console fecha o jogo do
+teste, sem esperar o PC; um jogo do usuário nunca é fechado. Pouca memória acaba só com aquela partida.
+
+**O que esta visita mede:** velocidade, processador, memória, som, quadros refeitos e se os dois jogos ficam iguais.
+**O que ela não mede:** o cabo direto. Aqui cada pacote vai de um console ao PC e do PC ao outro, por dois cabos e um
+programa no meio, e nenhum console faz o papel de quem dá energia. A ida e volta, as paradas do cabo e o ganho da
+melhoria 1 só saem com o cabo direto; os números de espera daqui não valem para ele.
 
 A suíte foi corrigida antes: a partida usa cópias na RAM (o cartão só é lido), nunca fecha jogo do usuário, e para tudo
 se alguém abrir um jogo ou apertar um botão. Provado só no PC, com o script de abertura real e um RetroArch de mentira.
 
-**PS1: não medir com o GA36**, nem como membro. Sobram ~298 MB com um jogo de PS1 aberto (4 amostras dos registros)
-e o netplay reserva 62 estados de 4,25 MB, 264 MB: ficam ~34 MB. Só depois da melhoria 3.
+**PS1 com a imagem instalada: não medir com o GA36**, nem como membro. Sobram ~298 MB com um jogo de PS1 aberto (4 amostras dos registros)
+e o netplay instalado reserva 62 estados de 4,25 MB, 264 MB: ficam ~34 MB. Só com o r144 (passo 6).
+GA36 no centro só depois desse resultado.
 
 **Cabo direto (~10 min, com o usuário):** `tests/device/link_direct.sh` no R36S mede a ida e volta com e sem a espera da
 melhoria 1 (A, B, B, A) e devolve o valor original.
+
+## Resultado da visita (31/12/2026, 2h27 a 3h27)
+
+Tudo pelo cabo do PC: vale para comparar as versões entre si, não como velocidade do cabo direto. Uma rodada de cada.
+
+**Base, r143 nos dois:** 12 de 14 sistemas passaram. O N64 ficou em 46 de 50 quadros no R36S (o limite dele é 85%), com
+centenas de falhas de som. Reprovados: Game Boy Color, por erro do teste (o cabo do core se religa no mesmo segundo do
+corte, e o teste não vê os dois desligados), e arcade, no limite de bytes diferentes. NES também passou com as versões
+instaladas (r142 e r143).
+
+**r144 (0041 e 0042):**
+
+- SNES, Mega Drive e arcade: velocidade, sincronia e som iguais aos do r143.
+- PS1, memória livre mínima no R36S (centro): 144 MB com o r142, 555 MB com o r144. GA36 com o r144: 238 MB.
+- Só no GA36, com o R36S no r142: a partida de PS1 abriu e ficou em sincronia por 49 s, com 5 estados reenviados.
+- PS1 com r144 nos dois, 5 min: em sincronia, mas 54,5 de 60 quadros, mais de 3000 falhas de som em cada console, trava
+  a cada 10 s, 2687 quadros de espera com a fila cheia no GA36 e 78 C no R36S. **Continua pausado.**
+
+**Falhas de som na partida, causa principal:** a cada 600 quadros (`netplay_check_frames`) o membro compara o estado com o
+do centro. Nesses cores alguns bytes sempre diferem; isso conta como dessincronia, o centro reenvia o estado inteiro e o
+membro refaz 11 a 39 quadros de uma vez (130 a 270 ms no GA36). Falhas em 45 s, com a conferência ligada e desligada:
+
+| Sistema | GA36 ligada | GA36 desligada | R36S ligada | R36S desligada |
+|---|---|---|---|---|
+| Mega Drive | 46 | 3 | 23 | 6 |
+| Arcade | 39 | 6 | 3 | 1 |
+
+NES, PC Engine e Atari, em que os estados batem, têm zero. O SNES também bate e teve 20 a 23 no GA36: outra causa, não
+achada. Desligar a conferência não serve como conserto, porque ela também corrige dessincronia de verdade: o caminho é
+achar esses bytes e tirá-los da comparação, ou corrigir o core.
+
+**Em aberto:** Game Boy a 55 de 60 quadros e 160 falhas de som no R36S com o r144, sem medida com o r143 (o cabo dele é
+do core; ida e volta de 11 ms pelo PC); GBA não rodou (o texto da configuração acha dois jogos); o jogo sozinho não foi
+medido para comparar o som.
+
+**Erro do teste, corrigido:** o launcher mostra os dois cartões numa lista só e o teste contava só o cartão 1. Duas vezes
+o jogo vizinho abriu no R36S com as configurações do usuário; nenhum save mudou por isso. Agora a posição conta os dois
+cartões, e um jogo diferente do pedido nem começa (provado só no PC). A parada por botão funcionou no aparelho.
 
 ## Melhorias, por ganho provável
 
@@ -34,9 +95,29 @@ melhoria 1 (A, B, B, A) e devolve o valor original.
 | 1 | Console que dá energia manda o pacote na hora: `cdc_ncm/tx_timer_usecs` em 0, no `usb-gadget` | pacote sozinho espera 3 × 400 µs | ida e volta de ~1,7 para ~0,5 ms; ajuda GBA e Game Boy, que esperam uma por transferência | mais pacotes USB e interrupções: medir CPU | uma linha; volta ao tirar o cabo |
 | 2 | O outro lado também: `f_ncm`, espera de 300 µs | constante sem ajuste, embutida no kernel | mais ~0,3 ms | **kernel novo: decisão do usuário** | tirar o patch |
 | 3 | Fila de estados do netplay menor quando o estado é grande (PS1) | 62 estados, 124 no centro | libera ~200 MB no membro e o dobro no centro; abre o PS1 no GA36 | espera menor antes de parar numa falha longa do cabo | tirar o patch |
+| 3b | Estado do centro recebido enquanto o membro espera: o quadro avança (patch 0042) | o membro ficava um quadro deslocado do centro | acaba com a dessincronia logo na entrada, nos estados grandes | baixo; muda só esse caso | tirar o patch |
 | 4 | Não zerar a memória do estado antes de gravá-lo no quadro refeito | `memset` do estado inteiro a cada quadro refeito | pequeno; PS1 e arcade | core que não preenche tudo daria falsa dessincronia | tirar o patch |
 | 5 | Esperar o pacote com `poll()` no lugar de dormir 50 a 200 µs (GBA, N64, MSX) | `usleep` + leitura | até ~0,1 ms por espera | baixo | tirar o patch |
 | 6 | Convite compara também o formato do estado | só a versão do `.info` | nenhum em velocidade; evita dessincronia | contrato do `lume-link` muda | voltar o campo |
+
+**Decisões da coordenadora (30/12):** 1 aprovada se a medida no cabo direto confirmar; 2 vai ao usuário depois dela;
+3 e 6 aprovadas para o PC; 4 recusada.
+
+**3 e 3b, feitas e provadas só no PC** (`tests/retroarch/netplay.py`: dois RetroArch, estado de 4,25 MB, cabo que
+atrasa 40 ms ou para 0,7 s a cada 4 s):
+
+- Memória do processo: centro de 540 para 81 MB, membro de 276 para 81 MB. Com estado de 256 KB, nada muda.
+- Diferença entre os dois logo após a entrada: 8 de 8 partidas antes, 0 de 8 depois. Sem o 0042, uma partida inteira
+  chegou a correr diferente. Com o membro atualizado, todas as conferências deram igual, também com o centro antigo.
+- O preço: numa parada longa do cabo, o jogo espera depois de 14 quadros (0,23 s), e não de 60. Com as paradas acima,
+  o centro rodou ~1330 quadros em 25 s, contra ~1480 antes.
+- Membro **sem** o 0042 com centro novo pode ficar diferente: atualizar os dois consoles juntos.
+- No aparelho: ver o resultado da visita, acima. O PS1 continua pausado.
+
+**6, feita de outro jeito:** o projeto já marca a mudança de emulação na versão do core (`-lumeN`, que o convite
+compara). Um campo novo preenchido à mão seria a mesma coisa, e um automático recusaria partidas boas a cada build. O
+que faltava era não esquecer: um teste agora falha quando um patch de core de partida muda, até alguém decidir se o
+número sobe. O convite não muda.
 
 Já está bom, não mexer: `TCP_NODELAY` ligado nos dois lados, botões enviados na hora. O atraso dos sistemas por botões
 é escolhido (1 a 2 quadros, 17 a 33 ms), dez vezes a ida e volta: a melhoria 1 quase não muda esses jogos.

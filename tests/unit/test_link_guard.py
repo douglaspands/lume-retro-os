@@ -101,7 +101,7 @@ def test_a_match_plays_on_copies_and_leaves_the_card_and_the_settings_as_they_we
     assert not c.work.exists() and _tree(c.root / "card") == card and _tree(c.ra) == settings
 
 
-@pytest.mark.parametrize("mark", ["", "Another.sfc\n", "\n"])
+@pytest.mark.parametrize("mark", ["", "\n"])
 def test_a_game_of_the_user_runs_as_always_and_stops_the_match(console, mark):
     c = console
     given = ("-L", "/x/some_libretro.so", f"/storage/roms/snes/{GAME}")
@@ -116,6 +116,20 @@ def test_a_game_of_the_user_runs_as_always_and_stops_the_match(console, mark):
     with pytest.raises(link_match.SomebodyPlays, match="somebody opened a game"):
         c.alone()
     assert not c.ours()
+
+
+def test_another_game_than_the_one_asked_for_does_not_start(console):
+    c = console
+    c.prepare("--host --port 55435 --nick R36S")
+    (c.work / "mine").write_text("Another.sfc\n")
+    with pytest.raises(subprocess.CalledProcessError) as e:
+        c.launch("-L", "/x/some_libretro.so", f"/storage/roms/snes/{GAME}")
+    assert not e.value.stdout
+    assert not (c.work / "user").exists() and not (c.work / "mine").exists()
+    with pytest.raises(link_match.WrongGame, match="another game"):
+        c.alone()
+    # the next opening, of the user, is as always
+    assert "--host" not in c.launch("-L", "/x/some_libretro.so", f"/storage/roms/snes/{GAME}")
 
 
 def test_the_mark_is_of_one_opening(console, monkeypatch):
@@ -220,3 +234,56 @@ def test_the_suite_ends_when_somebody_plays(tmp_path, monkeypatch, capsys):
                             "--report", str(tmp_path / "report.txt")])
     assert code == 1 and len(played) == 1
     assert "all as they were" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("free, heat, error, note, why", [
+    (60, 79, False, None, ""), (59, 50, False, None, "memory"), (900, 80, False, None, "heat"),
+    (900, 50, True, None, "card"), (59, 80, False, "user", "heat"), (900, 80, False, "mine", "heat")])
+def test_a_console_unwell_ends_the_match_and_never_a_game_of_the_user(tmp_path, free, heat, error, note, why):
+    work, tools = tmp_path / "work", tmp_path / "bin"
+    work.mkdir()
+    tools.mkdir()
+    if note:
+        (work / note).write_text("")
+    old = "[1.0] mmc1: error -110 whilst initialising SDIO card"       # there from the boot: not counted
+    game = subprocess.Popen(["sleep", "30"])
+    try:
+        (tmp_path / "meminfo").write_text(f"MemTotal: 999999 kB\nMemAvailable: {free * 1024} kB\n")
+        for n, t in enumerate((40000, heat * 1000)):
+            (tmp_path / f"thermal_zone{n}").mkdir()
+            (tmp_path / f"thermal_zone{n}/temp").write_text(f"{t}\n")
+        new = "echo '[9.0] I/O error, dev mmcblk0, sector 8'" if error else ":"
+        for name, text in {"pidof": f"echo {game.pid}",
+                           "dmesg": f"echo '{old}' ; if [ -e {tmp_path}/asked ] ; then {new} ; fi ; : > {tmp_path}/asked"}.items():
+            (tools / name).write_text(f"#!/bin/sh\n{text}\n")
+            (tools / name).chmod(0o755)
+        text = (link_guard.health_loop(str(work), 60).replace("/proc/meminfo", str(tmp_path / "meminfo"))
+                .replace("/sys/class/thermal", str(tmp_path)).replace("7200", "1"))
+        health = link_guard.Health(["sh", "-c", f"PATH={tools}:$PATH ; {text}"])
+        health.start()
+        health.join(10)
+        health.stop()
+        assert (health.lowest, health.hottest, health.why) == (free, heat, why)
+        assert bool(health.trouble()) == (why != "memory")      # "": the loop of this test has an end
+        if why and not note:
+            assert game.wait(5) != 0
+        else:
+            assert game.poll() is None
+    finally:
+        game.kill()
+        game.wait()
+
+
+def test_heat_or_a_card_error_stops_all_and_little_memory_the_match_only(console):
+    health = link_guard.Health(["true"])
+    health.join(0) if health.ident else None
+    health.stop()
+    console.health = health
+    console.alone()
+    health.why = "memory"
+    health.ended = True
+    console.alone()
+    for why, text in (("heat", "80 C"), ("card", "card error"), ("", "cannot be read")):
+        health.why = why
+        with pytest.raises(link_match.SomebodyPlays, match=text):
+            console.alone()
