@@ -353,3 +353,34 @@ A queda vem de mais coisa na tela: o desenho responde por cerca de 6 dos 8,8 ms 
 
 - A falha de som do GA36 a 816 MHz não se repetiu no R36S nem no clock normal, mas apareceu nas duas rodadas. Se um jogo mais pesado estalar no GA36, começar por aqui.
 - **Limite da prova:** não havia um jogo que ficasse atrasado o tempo todo no clock normal; os dois usados são os mais pesados disponíveis.
+
+## PSP: cópias da tela e profundidade no fim da passada (estudo de 2026-12-31, sem patch)
+
+Contagem no PC, caminho OpenGL ES 2, com o que o lima oferece (sem leitura do ponto já desenhado, sem cópia direta entre
+telas). Seis cenas gravadas, 9.899 quadros: futebol (4 cenas), mundo aberto e jogo leve. Nada foi medido em console.
+
+**Cópias da tela para mistura no shader: zero em todas as cenas**, e zero pontos copiados. Também não houve cópia por o jogo
+usar a própria tela como textura. Para estes jogos, ler o ponto já desenhado no lima não traria ganho.
+
+**Descartar a profundidade no fim da passada: não dá para saber na hora.**
+
+| Cena | Passadas por quadro que gravam profundidade | Sem leitor depois | Dá para saber na hora |
+|---|---|---|---|
+| futebol, 4 cenas | 1 | 1 | 0 |
+| mundo aberto | 2 | 1 (a segunda) | 0 |
+| jogo leve | 1 (outra passada a lê no mesmo quadro) | 1, depois dessa leitura | 0 |
+
+- A prova de que ninguém lê é o jogo limpar a profundidade antes de usá-la, e isso só acontece **no quadro seguinte**,
+  quando a passada já foi para a GPU.
+- Quem pode ler depois: o teste de profundidade do próximo desenho na mesma tela, a profundidade usada como textura, a cópia
+  para outra tela com o mesmo endereço de profundidade (só no Vulkan; no lima não há como copiar) e a leitura pelo processador.
+- O stencil mora na mesma memória e guarda o alfa do PSP: descartar só a profundidade pode não poupar a gravação.
+- Adivinhar pelo quadro anterior erra: em cada cena do futebol houve quadros em que a profundidade foi lida no quadro seguinte.
+- O teto é pequeno: 480 × 272 × 4 bytes são 510 KB por passada, cerca de 16 MB/s a 30 quadros/s.
+- O Vulkan do PPSSPP já tem o comando de descarte e só o usa em telas auxiliares. No OpenGL ES ele é vazio.
+
+**Achado no caminho:** a limpeza de profundidade do mundo aberto não vira limpeza de verdade. O jogo pede um recorte de
+513 × 321 e desenha 512 × 320, a tela inteira; `IsReallyAClear` compara com o recorte e recusa por 1 ponto. A GPU então carrega
+a profundidade antiga e desenha a limpeza como geometria, uma vez por quadro. Limitar o recorte ao tamanho da tela serviria a
+todos os jogos no OpenGL ES. No Vulkan (R36S) não basta: o jogo limpa alfa sem limpar cor, e o Vulkan recusa esse caso à parte.
+O ganho não foi medido.
