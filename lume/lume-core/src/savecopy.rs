@@ -109,9 +109,26 @@ impl Copy {
 
     /// The files of the copy (names of the save's files).
     pub fn files(&self) -> io::Result<Vec<PathBuf>> {
-        let mut v: Vec<PathBuf> = fs::read_dir(&self.dir)?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_file()).collect();
+        fn walk(dir: &Path, v: &mut Vec<PathBuf>) -> io::Result<()> {
+            for e in fs::read_dir(dir)? {
+                let p = e?.path();
+                if p.is_dir() {
+                    walk(&p, v)?;
+                } else {
+                    v.push(p);
+                }
+            }
+            Ok(())
+        }
+        let mut v = Vec::new();
+        walk(&self.dir, &mut v)?;
         v.sort();
         Ok(v)
+    }
+
+    /// A file of [`Copy::files`] as it is named in the folder of the save.
+    fn name_of(&self, file: &Path) -> PathBuf {
+        file.strip_prefix(&self.dir).unwrap_or(file).to_path_buf()
     }
 }
 
@@ -136,6 +153,9 @@ pub struct SaveSet {
     pub stem: String,
     /// the folder of this game's copies
     pub copies: PathBuf,
+    /// the files of the save, in `dir`, when their names are known already (gamefiles.rs): the disc's
+    /// code, a folder of the game. Empty: the names of [`EXTENSIONS`]
+    pub own: Vec<PathBuf>,
 }
 
 /// How a file is written: [`write_synced`] on the console; a test puts a failure in its place.
@@ -173,12 +193,20 @@ impl SaveSet {
     }
 
     pub fn of_content(saves_root: &Path, folder: &str, stem: &str) -> SaveSet {
-        SaveSet { dir: saves_root.join(folder), stem: stem.into(), copies: saves_root.join(DIR_NAME).join(folder).join(stem) }
+        SaveSet { dir: saves_root.join(folder), stem: stem.into(), copies: saves_root.join(DIR_NAME).join(folder).join(stem), own: Vec::new() }
+    }
+
+    /// The save of a game whose files are `own`, in `saves/<folder>`.
+    pub fn of_files(saves_root: &Path, folder: &str, stem: &str, own: Vec<PathBuf>) -> SaveSet {
+        SaveSet { own, ..SaveSet::of_content(saves_root, folder, stem) }
     }
 
     /// The save's files that exist: the ones named after the game, then the ones blueMSX shares
     /// between the games of a folder.
     pub fn files(&self) -> Vec<PathBuf> {
+        if !self.own.is_empty() {
+            return self.own.iter().map(|f| self.dir.join(f)).filter(|p| p.is_file()).collect();
+        }
         let mut v: Vec<PathBuf> = EXTENSIONS.iter().map(|e| self.dir.join(format!("{}.{e}", self.stem))).filter(|p| p.is_file()).collect();
         let mut more: Vec<PathBuf> = fs::read_dir(&self.dir)
             .map(|rd| rd.filter_map(|e| e.ok()).filter(|e| e.file_name().to_str().is_some_and(|n| self.other_name(n))).map(|e| e.path()).filter(|p| p.is_file()).collect())
@@ -236,14 +264,14 @@ impl SaveSet {
         }
         let mut data = Vec::new();
         for f in &files {
-            data.push((f.file_name().unwrap_or_default().to_owned(), fs::read(f)?));
+            data.push((f.strip_prefix(&self.dir).unwrap_or(f).to_path_buf(), fs::read(f)?));
         }
         let copy = self.write_copy(stamp, &data, write)?;
         self.prune();
         Ok(Backup::Copied(copy))
     }
 
-    fn write_copy(&self, stamp: &str, data: &[(std::ffi::OsString, Vec<u8>)], write: Writer) -> Result<Copy, CopyError> {
+    fn write_copy(&self, stamp: &str, data: &[(PathBuf, Vec<u8>)], write: Writer) -> Result<Copy, CopyError> {
         self.clean_parts();
         fs::create_dir_all(&self.copies)?;
         let n = self.list().first().map_or(1, |c| c.n + 1);
@@ -252,7 +280,9 @@ impl SaveSet {
         let result = (|| -> Result<(), CopyError> {
             fs::create_dir(&part)?;
             for (file, bytes) in data {
-                write(&part.join(file), bytes)?;
+                let to = part.join(file);
+                fs::create_dir_all(to.parent().unwrap_or(&part))?;
+                write(&to, bytes)?;
             }
             // confirmed only by what the card gives back
             for (file, bytes) in data {
@@ -287,7 +317,7 @@ impl SaveSet {
     pub fn restore(&self, copy: &Copy, stamp: &str) -> Result<(), CopyError> {
         let mut data = Vec::new();
         for f in copy.files()? {
-            data.push((f.file_name().unwrap_or_default().to_owned(), fs::read(&f)?));
+            data.push((copy.name_of(&f), fs::read(&f)?));
         }
         if data.is_empty() {
             return Err(CopyError::Io(io::ErrorKind::NotFound));
@@ -322,6 +352,25 @@ mod tests {
         let s = SaveSet::of_rom(&root.join("saves"), Path::new("/storage/roms/gba/Some Game (USA).gba"));
         fs::create_dir_all(&s.dir).unwrap();
         s
+    }
+
+    #[test]
+    fn a_save_that_is_a_folder_is_copied_and_put_back() {
+        let d = tmp("folder");
+        let own = ["Game X/deep/a.dsg", "Game X/default.cfg"].map(PathBuf::from);
+        let s = SaveSet::of_files(&d.join("saves"), "doom", "Game X", own.to_vec());
+        for f in &own {
+            crate::atomic::write(&s.dir.join(f), b"before").unwrap();
+        }
+        fs::write(s.dir.join("Other.srm"), b"other").unwrap();
+        let Backup::Copied(c) = s.backup(&stamp(1)).unwrap() else { panic!() };
+        assert_eq!(c.files().unwrap(), own.each_ref().map(|f| c.dir.join(f)));
+        for f in &own {
+            fs::write(s.dir.join(f), b"after").unwrap();
+        }
+        s.restore(&c, &stamp(2)).unwrap();
+        assert!(own.iter().all(|f| fs::read(s.dir.join(f)).unwrap() == b"before"));
+        assert!(s.list()[0].files().unwrap().iter().all(|f| fs::read(f).unwrap() == b"after"));
     }
 
     fn stamp(i: u32) -> String {

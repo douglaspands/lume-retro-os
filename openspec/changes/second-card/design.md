@@ -106,6 +106,21 @@ saves do jogo: tecnicamente dá, mas o save não diz de qual jogo é, então o a
 Um diário em `system/lume/` guarda o trabalho em andamento. Depois de um corte, o launcher apaga os temporários ou
 termina a remoção do que já foi conferido. Durante o trabalho, o console não suspende (como no `card2`), e B cancela.
 
+**Como ficou na 4.1** (`lume-core/src/cardjob.rs` e `gamefiles.rs`, `lume-index/src/entry.rs`):
+- Os temporários ficam em `system/lume/work/` do destino, e o diário (`work-journal`) também. Os dois lados são relidos do cartão,
+  com o cache solto, e comparados byte a byte, com uma segunda leitura se diferirem. Ficam sempre livres 16 MB.
+- Ao mover, a origem guarda o número do trabalho (`work-origin`). O destino pode voltar em outro console: sem o mesmo número na
+  origem, nada é apagado lá. Depois de um corte, a origem é comparada de novo antes de ser apagada.
+- As opções do jogo e a entrada do `gamelist.xml` são gravadas entre a conferência e os nomes: sem a ROM, elas não aparecem.
+- **Destino sem o jogo, mas com um save dele:** o save de lá vai para a pasta de cópias (`saves/.link-copies/`) e é trocado; o app
+  avisa. Um state nunca é trocado: vai para o primeiro slot livre.
+- **Destino com o jogo**, ou com outro arquivo do mesmo nome (que usaria o mesmo save): cópia numerada, ou a recusa da D7.
+- **Disco citado por uma lista (`m3u`):** não pode ser movido nem excluído sozinho; o app diz qual lista o usa. Uma lista que cita um
+  arquivo fora da pasta é recusada.
+- **PSP e Saturn do R36S:** o código do disco só é conhecido depois que o jogo foi aberto uma vez (`system/lume/codes/`). Antes disso
+  o jogo vai sem o save, e o app avisa.
+- Um overclock ligado no cartão 2 não vai para o cartão 1 (D19). A cópia numerada começa sem estrela e sem tempo de jogo.
+
 ### D10. O motor fica no `lume-core`, e o trabalho no `lume-ui`
 O usuário `game` já é dono dos arquivos dos dois cartões, então o app não precisa de root nem de serviço novo. O motor é
 uma biblioteca testável sem tela; o `lume-ui` o roda numa thread e mostra o progresso com a tela que já existe.

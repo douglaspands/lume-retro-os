@@ -492,6 +492,32 @@ impl PowerConf {
         }
     }
 
+    /// The two lines of a game for its copy: the ones of `from`, or none. `overclock_on`: whether a
+    /// choice that turns the overclock on goes too. False when nothing changed.
+    pub fn copy_game(&mut self, from: &PowerConf, from_key: &str, to_key: &str, overclock_on: bool) -> bool {
+        let choices = [
+            ("overclock_game", from.game_overclock(from_key).filter(|on| overclock_on || !on), self.game_overclock(to_key)),
+            ("performance_game", from.game_performance(from_key), self.game_performance(to_key)),
+        ];
+        let mut changed = false;
+        for (kind, new, old) in choices {
+            if new == old {
+                continue;
+            }
+            changed = true;
+            let key = format!("{kind} {to_key}");
+            self.lines.retain(|l| Self::line_key(l).as_deref() != Some(key.as_str()));
+            if let Some(on) = new {
+                let at = self.lines.len() - usize::from(self.lines.last().is_some_and(|l| l.is_empty()));
+                self.lines.insert(at, format!("{key} {}", if on { "on" } else { "off" }));
+                if self.lines.last().is_some_and(|l| !l.is_empty()) {
+                    self.lines.push(String::new());
+                }
+            }
+        }
+        changed
+    }
+
     /// Validates, then replaces the line with the same key (keeping its trailing comment) or
     /// appends a new line at the end. Nothing changes on error.
     pub fn set(&mut self, setting: &Setting, state: Option<&PowerState>) -> Result<(), ConfError> {

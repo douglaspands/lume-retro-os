@@ -1342,7 +1342,9 @@ outro). A partir da raiz, os caminhos são os mesmos nos dois. No código, `path
 | `keys()` | `system/lume/keys/` | teclas de cada jogo do MSX e do ColecoVision |
 | `power_conf()` | `system/lume/power.conf` | Overclock e Desempenho de cada jogo (no cartão 2 só essas linhas valem) |
 | `cache()` | `system/lume/cache/` | índice e miniaturas |
-| `journal()` | `system/lume/work-journal` | diário da cópia em andamento (D9) |
+| `journal()` | `system/lume/work-journal` | diário da cópia em andamento, no cartão de destino (D9) |
+| | `system/lume/work/`, `system/lume/work-origin` | os arquivos da cópia antes da conferência, e o número do trabalho no cartão de origem; somem no fim ou na recuperação |
+| | `system/lume/codes/` | código do disco de cada jogo do PSP e do Saturn (R36S), que dá nome ao save e aos states |
 | `retroarch_config()`, `retroarch_remaps()` | `system/retroarch/config/`, `system/retroarch/config/remaps/` | opções dos cores e mapeamentos (no cartão 1 o RetroArch usa a cópia em RAM do `lume-persist`) |
 | `mark()` | `.lume-card` | identidade, só no cartão 2 ([`SERVICOS.md`](SERVICOS.md), 9.2) |
 

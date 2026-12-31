@@ -1,0 +1,982 @@
+//! Copying, moving and removing files between the two cards without losing one (openspec second-card,
+//! D9). What goes with a game is decided elsewhere ([`crate::gamefiles`]); here there are only files.
+//!
+//! ```text
+//! <destination>/system/lume/work-journal   what is being done, one JSON object
+//! <destination>/system/lume/work/<n>       the copies, until all of them are verified
+//! <origin>/system/lume/work-origin         the number of the job that may delete files of this card
+//! ```
+//!
+//! 1. The journal says `copy`; each file is copied to `work/<n>` and synced.
+//! 2. Each copy and its original are read again, from the cards (their pages are dropped from the
+//!    memory first), and compared. Until here a failure, a cancel or a cut deletes `work/` and nothing
+//!    else: the origin was only read.
+//! 3. The journal says `commit`: the copies get their names, in the order given (the ROM last, so a
+//!    list never shows a game that is not whole). From here on a cut is finished, not undone.
+//! 4. Only when moving, and only with every file of the destination in its place: the files of the
+//!    origin go, in the order given (the ROM first).
+//!
+//! The journal is on the destination, so it goes with the card that has the leftovers. The origin of a
+//! move is known by the number in `work-origin`: a card 2 that is put in another console never deletes
+//! a file of the card 1 it finds there.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
+use std::path::{Component, Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::paths::Root;
+
+/// Read, written and compared at a time. A cancel waits for one of these.
+const CHUNK: usize = 1 << 20;
+/// Left free on the card after a copy: a save state must still fit.
+const RESERVE: u64 = 16 << 20;
+/// The largest allocation unit of the cards in use (exFAT up to 128 GB), what a small file takes.
+const UNIT: u64 = 128 << 10;
+/// The largest file of FAT32.
+pub const FAT32_MAX: u64 = u32::MAX as u64;
+
+const VERSION: u32 = 1;
+
+/// The room of a card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Room {
+    pub free: u64,
+    pub fat32: bool,
+}
+
+/// What is about to change on a card. A test stops the job at one of them, as a power cut does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step<'a> {
+    /// a small file of the job (journal, number of the origin)
+    Note(&'a Path),
+    /// one more piece of a copy
+    Write(&'a Path),
+    /// a copy is about to be read back
+    Check(&'a Path),
+    /// what the caller writes between the check and the names
+    Meta,
+    Rename(&'a Path),
+    Remove(&'a Path),
+}
+
+/// The cards, as the tests replace them.
+pub trait Disk {
+    fn room(&self, root: &Path) -> io::Result<Room> {
+        room_of(root)
+    }
+    fn step(&self, _step: Step) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The real ones.
+pub struct Cards;
+impl Disk for Cards {}
+
+fn room_of(root: &Path) -> io::Result<Room> {
+    let f = File::open(root)?;
+    unsafe {
+        let (mut v, mut s): (libc::statvfs, libc::statfs) = (std::mem::zeroed(), std::mem::zeroed());
+        if libc::fstatvfs(f.as_raw_fd(), &mut v) != 0 || libc::fstatfs(f.as_raw_fd(), &mut s) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        #[allow(clippy::unnecessary_cast)] // the widths differ on armv7
+        Ok(Room { free: v.f_bavail as u64 * v.f_frsize as u64, fat32: s.f_type as i64 == 0x4d44 })
+    }
+}
+
+/// One file to copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    /// relative to the root of the origin
+    pub from: String,
+    /// relative to the root of the destination
+    pub to: String,
+    pub size: u64,
+    /// a file of this name may be there and gives its place (the save of before, kept elsewhere)
+    pub over: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Job {
+    pub from: Root,
+    pub to: Root,
+    /// in the order they get their names
+    pub items: Vec<Item>,
+    /// files of the destination that go with the replaced ones
+    pub drop: Vec<String>,
+    /// files of the origin deleted at the end (a move), in this order. One that is not among `items`
+    /// is never deleted
+    pub remove: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Copying,
+    Checking,
+}
+
+/// Bytes of the phase, of the total.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    pub phase: Phase,
+    pub done: u64,
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JobError {
+    /// what is missing, in bytes. Nothing was written
+    NoRoom(u64),
+    /// a file over 4 GB for a FAT32 card. Nothing was written
+    TooBig,
+    Cancelled,
+    /// what was read back is not the original
+    Differs,
+    /// the origin did not read
+    From(io::ErrorKind),
+    /// the destination did not take it
+    To(io::ErrorKind),
+    /// a name of the destination was taken meanwhile
+    Taken,
+    /// verified, but not everything is in its place yet: [`recover`] goes on. Nothing was lost
+    Unfinished(io::ErrorKind),
+}
+
+impl std::fmt::Display for JobError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            JobError::NoRoom(n) => write!(f, "no room on the card, {n} bytes missing"),
+            JobError::TooBig => write!(f, "a file over 4 GB for a FAT32 card"),
+            JobError::Cancelled => write!(f, "cancelled"),
+            JobError::Differs => write!(f, "the copy read back differs from the original"),
+            JobError::From(k) => write!(f, "the origin does not read: {k}"),
+            JobError::To(k) => write!(f, "the destination does not take it: {k}"),
+            JobError::Taken => write!(f, "a name of the destination was taken meanwhile"),
+            JobError::Unfinished(k) => write!(f, "verified, not finished: {k}"),
+        }
+    }
+}
+
+fn to(e: io::Error) -> JobError {
+    JobError::To(e.kind())
+}
+
+fn from(e: io::Error) -> JobError {
+    JobError::From(e.kind())
+}
+
+// ---- the journal ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum State {
+    Copy,
+    Commit,
+}
+
+/// A file of the origin to delete; `to` is its verified copy, None when it is only deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Gone {
+    path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    to: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Journal {
+    v: u32,
+    /// the number of the job, also in `work-origin` of the card that loses files
+    job: String,
+    state: State,
+    /// the names of `work/0`, `work/1`...
+    files: Vec<String>,
+    #[serde(default)]
+    drop: Vec<String>,
+    #[serde(default)]
+    remove: Vec<Gone>,
+    /// the files of `remove` are of another card
+    #[serde(default)]
+    other: bool,
+}
+
+/// A path of the journal stays inside its card: anyone may have written that file.
+fn inside(p: &str) -> bool {
+    !p.is_empty() && Path::new(p).components().all(|c| matches!(c, Component::Normal(_)))
+}
+
+impl Journal {
+    fn read(root: &Root) -> Option<Journal> {
+        let j: Journal = serde_json::from_slice(&fs::read(root.journal()).ok()?).ok()?;
+        let paths = j.files.iter().chain(&j.drop).chain(j.remove.iter().flat_map(|g| std::iter::once(&g.path).chain(&g.to)));
+        (j.v == VERSION && paths.into_iter().all(|p| inside(p))).then_some(j)
+    }
+
+    fn write(&self, root: &Root, disk: &dyn Disk) -> io::Result<()> {
+        let path = root.journal();
+        disk.step(Step::Note(&path))?;
+        crate::atomic::write(&path, &serde_json::to_vec(self).expect("journal serializes"))
+    }
+}
+
+fn work(root: &Root) -> PathBuf {
+    root.lume().join("work")
+}
+
+fn origin_mark(root: &Root) -> PathBuf {
+    root.lume().join("work-origin")
+}
+
+fn staged(root: &Root, n: usize) -> PathBuf {
+    work(root).join(n.to_string())
+}
+
+fn new_number() -> String {
+    let mut b = [0u8; 8];
+    let random = File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b));
+    if random.is_err() {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+        b = (t ^ u64::from(std::process::id()) << 48).to_le_bytes();
+    }
+    b.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+// ---- the small steps ----
+
+fn sync_dir(dir: &Path) {
+    // exFAT and vfat take it; one that refuses still has the rename
+    if let Ok(d) = File::open(dir) {
+        let _ = d.sync_all();
+    }
+}
+
+/// Everything of the card is on it. The error of a write lost on the way is told here.
+fn sync_card(root: &Root) -> io::Result<()> {
+    let f = File::open(&root.dir)?;
+    if unsafe { libc::syncfs(f.as_raw_fd()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// The next reads of the file come from the card.
+fn forget_pages(f: &File) {
+    unsafe { libc::posix_fadvise(f.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) };
+}
+
+fn read_full(f: &mut File, buf: &mut [u8]) -> io::Result<usize> {
+    let mut n = 0;
+    while n < buf.len() {
+        match f.read(&mut buf[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(n)
+}
+
+fn remove_file(path: &Path, disk: &dyn Disk) -> io::Result<()> {
+    disk.step(Step::Remove(path))?;
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Deletes the copies that have no name yet: the files `work/<n>` only.
+fn clear_work(root: &Root, disk: &dyn Disk) -> io::Result<()> {
+    let dir = work(root);
+    let entries = match fs::read_dir(&dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    for e in entries {
+        let e = e?;
+        if e.file_name().to_str().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())) {
+            remove_file(&e.path(), disk)?;
+        }
+    }
+    // stays when something else is in it
+    let _ = fs::remove_dir(&dir);
+    Ok(())
+}
+
+/// Whether `card` is the one that loses files in the job `number`.
+fn is_origin(card: &Root, number: &str) -> bool {
+    fs::read_to_string(origin_mark(card)).is_ok_and(|n| n == number)
+}
+
+/// Leaves the destination as it was before the job, and its number off the origin.
+fn undo(root: &Root, origin: Option<(&Root, &str)>, disk: &dyn Disk) -> io::Result<()> {
+    if let Some((o, number)) = origin {
+        if is_origin(o, number) {
+            remove_file(&origin_mark(o), disk)?;
+        }
+    }
+    clear_work(root, disk)?;
+    remove_file(&root.journal(), disk)?;
+    sync_dir(&root.lume());
+    Ok(())
+}
+
+struct Run<'a> {
+    disk: &'a dyn Disk,
+    /// false cancels
+    tell: &'a mut dyn FnMut(Progress) -> bool,
+    done: u64,
+    total: u64,
+    phase: Phase,
+    a: Vec<u8>,
+    b: Vec<u8>,
+}
+
+impl Run<'_> {
+    fn say(&mut self, more: u64) -> Result<(), JobError> {
+        self.done += more;
+        if (self.tell)(Progress { phase: self.phase, done: self.done.min(self.total), total: self.total }) {
+            Ok(())
+        } else {
+            Err(JobError::Cancelled)
+        }
+    }
+
+    fn copy(&mut self, src: &Path, dst: &Path) -> Result<(), JobError> {
+        let mut i = File::open(src).map_err(from)?;
+        let meta = i.metadata().map_err(from)?;
+        self.disk.step(Step::Write(dst)).map_err(to)?;
+        let mut o = OpenOptions::new().write(true).create_new(true).open(dst).map_err(to)?;
+        loop {
+            let n = read_full(&mut i, &mut self.a).map_err(from)?;
+            if n == 0 {
+                break;
+            }
+            self.disk.step(Step::Write(dst)).map_err(to)?;
+            o.write_all(&self.a[..n]).map_err(to)?;
+            self.say(n as u64)?;
+        }
+        // the date of a save state is on the screen
+        if let Ok(t) = meta.modified() {
+            let _ = o.set_modified(t);
+        }
+        o.sync_all().map_err(to)
+    }
+
+    /// Both files, read from the cards.
+    fn same(&mut self, src: &Path, dst: &Path) -> Result<bool, JobError> {
+        let (mut i, mut o) = (File::open(src).map_err(from)?, File::open(dst).map_err(to)?);
+        forget_pages(&i);
+        forget_pages(&o);
+        loop {
+            let n = read_full(&mut i, &mut self.a).map_err(from)?;
+            let m = read_full(&mut o, &mut self.b).map_err(to)?;
+            if self.a[..n] != self.b[..m] {
+                return Ok(false);
+            }
+            if n == 0 {
+                return Ok(true);
+            }
+            self.say(n as u64)?;
+        }
+    }
+
+    /// A worn card may give a wrong page once: a difference is looked at again.
+    fn verify(&mut self, src: &Path, dst: &Path) -> Result<(), JobError> {
+        self.disk.step(Step::Check(dst)).map_err(to)?;
+        let before = self.done;
+        for _ in 0..2 {
+            self.done = before;
+            if self.same(src, dst)? {
+                return Ok(());
+            }
+        }
+        Err(JobError::Differs)
+    }
+}
+
+/// What the files take on the card.
+fn needed(items: &[Item]) -> u64 {
+    items.iter().map(|i| i.size.div_ceil(UNIT) * UNIT).sum::<u64>() + RESERVE
+}
+
+/// Whether the files fit. Nothing is written.
+pub fn check_room(to_root: &Root, items: &[Item], disk: &dyn Disk) -> Result<Room, JobError> {
+    let room = disk.room(&to_root.dir).map_err(to)?;
+    if room.fat32 && items.iter().any(|i| i.size > FAT32_MAX) {
+        return Err(JobError::TooBig);
+    }
+    match needed(items).checked_sub(room.free) {
+        Some(n) if n > 0 => Err(JobError::NoRoom(n)),
+        _ => Ok(room),
+    }
+}
+
+/// Copies, or moves. `meta` runs with every copy verified and before any has its name: what it writes
+/// must be harmless without the files. `tell` gets the progress; false cancels, until the names.
+pub fn run(job: &Job, disk: &dyn Disk, tell: &mut dyn FnMut(Progress) -> bool, meta: &mut dyn FnMut() -> io::Result<()>) -> Result<(), JobError> {
+    let (a, b) = (&job.from, &job.to);
+    // a job of before that is not finished yet: its files are not touched
+    if b.journal().exists() || work(b).exists() {
+        recover(&[a.clone(), b.clone()], disk);
+        if b.journal().exists() || work(b).exists() {
+            return Err(JobError::To(io::ErrorKind::ResourceBusy));
+        }
+    }
+    check_room(b, &job.items, disk)?;
+    let gone: Vec<Gone> = job
+        .remove
+        .iter()
+        .filter_map(|p| job.items.iter().find(|i| i.from == *p).map(|i| Gone { path: p.clone(), to: Some(i.to.clone()) }))
+        .collect();
+    let mut journal = Journal {
+        v: VERSION,
+        job: new_number(),
+        state: State::Copy,
+        files: job.items.iter().map(|i| i.to.clone()).collect(),
+        drop: job.drop.clone(),
+        other: a.dir != b.dir,
+        remove: gone,
+    };
+    match staged_and_verified(job, &mut journal, disk, tell, meta) {
+        Ok(()) => {}
+        Err(e) => {
+            // what cannot be deleted now (the card left) is deleted when the card is back
+            let _ = undo(b, Some((a, &journal.job)), disk);
+            return Err(e);
+        }
+    }
+    finish(&journal, b, Some(a), false, disk).map_err(|e| JobError::Unfinished(e.kind()))
+}
+
+/// Everything until the names, the journal at `commit` included.
+fn staged_and_verified(job: &Job, journal: &mut Journal, disk: &dyn Disk, tell: &mut dyn FnMut(Progress) -> bool, meta: &mut dyn FnMut() -> io::Result<()>) -> Result<(), JobError> {
+    let (a, b) = (&job.from, &job.to);
+    journal.write(b, disk).map_err(to)?;
+    fs::create_dir_all(work(b)).map_err(to)?;
+    let total = job.items.iter().map(|i| i.size).sum();
+    let mut r = Run { disk, tell, done: 0, total, phase: Phase::Copying, a: vec![0; CHUNK], b: vec![0; CHUNK] };
+    r.say(0)?;
+    for (n, i) in job.items.iter().enumerate() {
+        r.copy(&a.dir.join(&i.from), &staged(b, n))?;
+    }
+    sync_dir(&work(b));
+    sync_card(b).map_err(to)?;
+    (r.phase, r.done) = (Phase::Checking, 0);
+    for (n, i) in job.items.iter().enumerate() {
+        r.verify(&a.dir.join(&i.from), &staged(b, n))?;
+    }
+    r.say(0)?;
+    if job.items.iter().any(|i| !i.over && b.dir.join(&i.to).symlink_metadata().is_ok()) {
+        return Err(JobError::Taken);
+    }
+    disk.step(Step::Meta).map_err(to)?;
+    meta().map_err(to)?;
+    if !journal.remove.is_empty() && journal.other {
+        let mark = origin_mark(a);
+        disk.step(Step::Note(&mark)).map_err(from)?;
+        crate::atomic::write(&mark, journal.job.as_bytes()).map_err(from)?;
+    }
+    journal.state = State::Commit;
+    if let Err(e) = journal.write(b, disk) {
+        // the rename may have happened: then it is a commit, and `undo` must not see it as a copy
+        return match Journal::read(b) {
+            Some(j) if j.state == State::Commit => Ok(()),
+            _ => Err(to(e)),
+        };
+    }
+    Ok(())
+}
+
+/// From the journal at `commit` to the end. Doing it again after a cut goes on from where it was.
+/// `check` compares each file of the origin with its copy once more before it is deleted: after a cut
+/// a card may not have what it said it had.
+fn finish(j: &Journal, root: &Root, origin: Option<&Root>, check: bool, disk: &dyn Disk) -> io::Result<()> {
+    for (n, name) in j.files.iter().enumerate() {
+        let (tmp, path) = (staged(root, n), root.dir.join(name));
+        if tmp.symlink_metadata().is_ok() {
+            let dir = path.parent().unwrap_or(&root.dir);
+            fs::create_dir_all(dir)?;
+            disk.step(Step::Rename(&path))?;
+            fs::rename(&tmp, &path)?;
+            sync_dir(dir);
+        } else if !path.is_file() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "a verified copy is not there any more"));
+        }
+    }
+    for name in &j.drop {
+        if !j.files.contains(name) {
+            remove_file(&root.dir.join(name), disk)?;
+        }
+    }
+    sync_card(root)?;
+    let origin = if j.other { origin.filter(|o| is_origin(o, &j.job)) } else { Some(root) };
+    if let (Some(o), false) = (origin, j.remove.is_empty()) {
+        if !check || copies_hold(j, root, o)? {
+            for g in &j.remove {
+                let path = o.dir.join(&g.path);
+                remove_file(&path, disk)?;
+                leave_empty_folder(o, &path);
+            }
+        }
+        sync_card(o)?;
+    }
+    undo(root, origin.map(|o| (o, j.job.as_str())), disk)
+}
+
+/// Every file still at the origin is equal to its copy.
+fn copies_hold(j: &Journal, root: &Root, origin: &Root) -> io::Result<bool> {
+    let mut r = Run { disk: &Cards, tell: &mut |_| true, done: 0, total: 0, phase: Phase::Checking, a: vec![0; CHUNK], b: vec![0; CHUNK] };
+    for g in &j.remove {
+        let (Some(copy), path) = (&g.to, origin.dir.join(&g.path)) else { continue };
+        if path.is_file() {
+            match r.verify(&path, &root.dir.join(copy)) {
+                Ok(()) => {}
+                Err(JobError::Differs) => return Ok(false),
+                Err(JobError::From(k) | JobError::To(k)) => return Err(k.into()),
+                Err(_) => return Ok(false),
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// A folder of a game that lost its last file goes; the folder of a system never.
+fn leave_empty_folder(root: &Root, file: &Path) {
+    let roms = root.roms();
+    let mut dir = file.parent();
+    while let Some(d) = dir {
+        // roms/<system>/<folder>/...
+        if d.strip_prefix(&roms).map_or(0, |r| r.components().count()) < 2 || fs::remove_dir(d).is_err() {
+            return;
+        }
+        dir = d.parent();
+    }
+}
+
+/// Deletes files of one card, in this order. A cut is finished by [`recover`]: the player said yes.
+pub fn remove(root: &Root, files: &[String], disk: &dyn Disk) -> Result<(), JobError> {
+    if root.journal().exists() {
+        recover(std::slice::from_ref(root), disk);
+        if root.journal().exists() {
+            return Err(JobError::To(io::ErrorKind::ResourceBusy));
+        }
+    }
+    let j = Journal {
+        v: VERSION,
+        job: new_number(),
+        state: State::Commit,
+        files: Vec::new(),
+        drop: Vec::new(),
+        remove: files.iter().map(|p| Gone { path: p.clone(), to: None }).collect(),
+        other: false,
+    };
+    j.write(root, disk).map_err(to)?;
+    finish(&j, root, None, false, disk).map_err(|e| JobError::Unfinished(e.kind()))
+}
+
+/// A job of before is still on the card.
+pub fn pending(root: &Root) -> bool {
+    root.journal().exists() || work(root).exists()
+}
+
+/// What [`recover`] found on a card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Found {
+    /// a copy without all its files verified: deleted, the origin is whole
+    Undone,
+    /// a verified copy, or a removal: finished
+    Finished,
+    /// not now: tried again the next time
+    Later(io::ErrorKind),
+}
+
+/// After a cut, or a card that left and came back: `roots` are the cards in use. The launcher calls it
+/// before it lists games and when card 2 comes in, never with a job running.
+pub fn recover(roots: &[Root], disk: &dyn Disk) -> Vec<Found> {
+    roots
+        .iter()
+        .filter(|r| pending(r))
+        .map(|r| {
+            let j = Journal::read(r);
+            let origin = roots.iter().find(|o| o.dir != r.dir);
+            let number = origin.zip(j.as_ref().map(|j| j.job.as_str()));
+            let j = j.as_ref().filter(|j| j.state == State::Commit);
+            let result = match j {
+                Some(j) => match finish(j, r, origin, true, disk) {
+                    // somebody took a verified file away: the origin was not touched, and stays
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => undo(r, number, disk),
+                    x => x,
+                },
+                None => undo(r, number, disk),
+            };
+            match (result, j) {
+                (Ok(()), Some(_)) => Found::Finished,
+                (Ok(()), None) => Found::Undone,
+                (Err(e), _) => Found::Later(e.kind()),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gameid::Card;
+    use crate::testdir::TestDir;
+    use std::cell::{Cell, RefCell};
+
+    const ROM: &str = "roms/psx/Game X/Game X.cue";
+    const BIN: &str = "roms/psx/Game X/Game X.bin";
+    const SAVE: &str = "saves/Game X/Game X.srm";
+    const STATE: &str = "states/Game X/Game X.state1";
+    const ALL: [&str; 4] = [SAVE, STATE, BIN, ROM];
+
+    fn bytes(name: &str) -> Vec<u8> {
+        // the disc takes more than one piece
+        let n = if name == BIN { CHUNK * 2 + 77 } else { 300 };
+        name.bytes().cycle().take(n).collect()
+    }
+
+    struct Two {
+        d: TestDir,
+        job: Job,
+    }
+
+    fn put(root: &Root, name: &str, data: &[u8]) {
+        let p = root.dir.join(name);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, data).unwrap();
+    }
+
+    /// Card 1 with a game and another one; card 2 with a save of before when `over`.
+    fn two(name: &str, moving: bool, over: bool) -> Two {
+        let d = TestDir::create(&format!("lume-cardjob-{name}"));
+        let (a, b) = (Root::at(Card::One, d.join("1")), Root::at(Card::Two, d.join("2")));
+        fs::create_dir_all(&b.dir).unwrap();
+        for f in ALL {
+            put(&a, f, &bytes(f));
+        }
+        put(&a, "roms/psx/Other.chd", b"another game");
+        put(&b, "saves/psx/Other.srm", b"another save");
+        if over {
+            put(&b, SAVE, b"the save of before");
+            put(&b, "saves/Game X/Game X.rtc", b"its clock");
+        }
+        let items = ALL.iter().map(|f| Item { from: f.to_string(), to: f.to_string(), size: bytes(f).len() as u64, over: over && *f == SAVE }).collect();
+        let remove = if moving { ALL.iter().rev().map(|f| f.to_string()).collect() } else { Vec::new() };
+        let drop = if over { vec!["saves/Game X/Game X.rtc".to_string()] } else { Vec::new() };
+        Two { job: Job { from: a, to: b, items, drop, remove }, d }
+    }
+
+    /// Fails from the change number `at` on: nothing else reaches the cards, as in a power cut.
+    struct Cut {
+        at: usize,
+        n: Cell<usize>,
+        last: RefCell<String>,
+    }
+
+    impl Cut {
+        fn at(at: usize) -> Cut {
+            Cut { at, n: Cell::new(0), last: RefCell::default() }
+        }
+    }
+
+    impl Disk for Cut {
+        fn room(&self, _: &Path) -> io::Result<Room> {
+            Ok(Room { free: 1 << 40, fat32: false })
+        }
+        fn step(&self, s: Step) -> io::Result<()> {
+            let n = self.n.get();
+            self.n.set(n + 1);
+            if n >= self.at {
+                if n == self.at {
+                    *self.last.borrow_mut() = format!("{s:?}");
+                }
+                return Err(io::Error::other("cut"));
+            }
+            Ok(())
+        }
+    }
+
+    fn whole(root: &Root) -> bool {
+        ALL.iter().all(|f| fs::read(root.dir.join(f)).is_ok_and(|b| b == bytes(f)))
+    }
+
+    fn nothing_left(t: &Two) {
+        for r in [&t.job.from, &t.job.to] {
+            assert!(!r.journal().exists() && !work(r).exists() && !origin_mark(r).exists(), "{}", r.dir.display());
+        }
+        assert_eq!(fs::read(t.d.join("1/roms/psx/Other.chd")).unwrap(), b"another game");
+        assert_eq!(fs::read(t.d.join("2/saves/psx/Other.srm")).unwrap(), b"another save");
+    }
+
+    fn go(t: &Two, disk: &dyn Disk) -> Result<(), JobError> {
+        run(&t.job, disk, &mut |_| true, &mut || Ok(()))
+    }
+
+    #[test]
+    fn a_copy_is_whole_and_the_origin_is_the_same() {
+        let t = two("copy", false, false);
+        let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        File::options().write(true).open(t.job.from.dir.join(STATE)).unwrap().set_modified(when).unwrap();
+        let mut seen: Vec<Progress> = Vec::new();
+        run(&t.job, &Cut::at(usize::MAX), &mut |p| { seen.push(p); true }, &mut || Ok(())).unwrap();
+        assert!(whole(&t.job.from) && whole(&t.job.to));
+        nothing_left(&t);
+        assert_eq!(t.job.to.dir.join(STATE).metadata().unwrap().modified().unwrap(), when, "the date of the state");
+        // the bar goes once through each phase, never back
+        let total: u64 = t.job.items.iter().map(|i| i.size).sum();
+        for phase in [Phase::Copying, Phase::Checking] {
+            let v: Vec<u64> = seen.iter().filter(|p| p.phase == phase).map(|p| p.done).collect();
+            assert!(v.windows(2).all(|w| w[0] <= w[1]), "{v:?}");
+            assert_eq!(v.last(), Some(&total));
+        }
+    }
+
+    #[test]
+    fn a_move_leaves_one_and_its_folder_goes() {
+        let t = two("move", true, true);
+        go(&t, &Cut::at(usize::MAX)).unwrap();
+        assert!(whole(&t.job.to));
+        assert!(ALL.iter().all(|f| !t.job.from.dir.join(f).exists()));
+        assert!(!t.d.join("1/roms/psx/Game X").exists() && t.d.join("1/roms/psx").is_dir());
+        assert!(!t.d.join("2/saves/Game X/Game X.rtc").exists(), "the clock of the replaced save");
+        nothing_left(&t);
+    }
+
+    /// The heart of it: stopped at every change, one after the other, and put right on the next boot.
+    #[test]
+    fn a_cut_at_any_step_loses_nothing() {
+        for (moving, over) in [(false, false), (true, false), (true, true)] {
+            let mut at = 0;
+            loop {
+                let t = two(&format!("cut-{moving}-{over}-{at}"), moving, over);
+                let cut = Cut::at(at);
+                let r = go(&t, &cut);
+                let what = format!("moving {moving} over {over} step {at} {}: {r:?}", cut.last.borrow());
+                // the moment of the cut: one card has everything, and no list shows half a game
+                let (a, b) = (&t.job.from, &t.job.to);
+                assert!(whole(a) || whole(b), "{what}");
+                if b.dir.join(ROM).exists() {
+                    assert!(whole(b), "{what}");
+                }
+                // the save of before is there until the new one takes its place
+                if over {
+                    let s = fs::read(b.dir.join(SAVE)).unwrap();
+                    assert!(s == b"the save of before" || s == bytes(SAVE), "{what}");
+                }
+                if r.is_ok() {
+                    assert!(at > 10, "too few steps");
+                    break;
+                }
+                // a second cut while it is put right
+                recover(&[a.clone(), b.clone()], &Cut::at(1));
+                assert!(whole(a) || whole(b), "{what}, second cut");
+                recover(&[a.clone(), b.clone()], &Cards);
+                nothing_left(&t);
+                if whole(b) {
+                    assert_eq!(moving, !a.dir.join(ROM).exists(), "{what}");
+                    assert_eq!(moving, !a.dir.join(SAVE).exists(), "{what}");
+                } else {
+                    assert!(whole(a), "{what}");
+                    assert!([ROM, BIN, STATE].iter().all(|f| !b.dir.join(f).exists()), "{what}");
+                    if over {
+                        assert_eq!(fs::read(b.dir.join(SAVE)).unwrap(), b"the save of before", "{what}");
+                        assert!(b.dir.join("saves/Game X/Game X.rtc").exists(), "{what}");
+                    }
+                }
+                assert!(recover(&[a.clone(), b.clone()], &Cards).is_empty());
+                at += 1;
+            }
+        }
+    }
+
+    #[test]
+    fn a_copy_that_reads_back_different_is_deleted_and_the_origin_stays() {
+        struct Fake;
+        impl Disk for Fake {
+            fn step(&self, s: Step) -> io::Result<()> {
+                if let Step::Check(p) = s {
+                    // a card that lost one byte
+                    let mut b = fs::read(p).unwrap();
+                    let last = b.len() - 1;
+                    b[last] ^= 1;
+                    fs::write(p, b).unwrap();
+                }
+                Ok(())
+            }
+        }
+        let t = two("differs", true, true);
+        assert_eq!(go(&t, &Fake), Err(JobError::Differs));
+        assert!(whole(&t.job.from));
+        assert_eq!(fs::read(t.job.to.dir.join(SAVE)).unwrap(), b"the save of before");
+        assert!(!t.job.to.dir.join(ROM).exists());
+        nothing_left(&t);
+        // a copy that ends too early
+        struct Short;
+        impl Disk for Short {
+            fn step(&self, s: Step) -> io::Result<()> {
+                if let Step::Check(p) = s {
+                    File::options().write(true).open(p).unwrap().set_len(10).unwrap();
+                }
+                Ok(())
+            }
+        }
+        assert_eq!(go(&t, &Short), Err(JobError::Differs));
+        assert!(whole(&t.job.from));
+    }
+
+    #[test]
+    fn a_cancel_in_each_phase_leaves_all_as_it_was() {
+        for (phase, name) in [(Phase::Copying, "cancel-w"), (Phase::Checking, "cancel-c")] {
+            let t = two(name, true, true);
+            let r = run(&t.job, &Cards, &mut |p| !(p.phase == phase && p.done > CHUNK as u64), &mut || panic!("no meta"));
+            assert_eq!(r, Err(JobError::Cancelled));
+            assert!(whole(&t.job.from) && !t.job.to.dir.join(ROM).exists() && !t.job.to.dir.join(BIN).exists());
+            assert_eq!(fs::read(t.job.to.dir.join(SAVE)).unwrap(), b"the save of before");
+            nothing_left(&t);
+        }
+    }
+
+    #[test]
+    fn room_and_the_limit_of_fat32_are_looked_at_first() {
+        struct Small(Room);
+        impl Disk for Small {
+            fn room(&self, _: &Path) -> io::Result<Room> {
+                Ok(self.0)
+            }
+            fn step(&self, s: Step) -> io::Result<()> {
+                panic!("{s:?}")
+            }
+        }
+        let mut t = two("room", true, false);
+        let need = needed(&t.job.items);
+        assert_eq!(go(&t, &Small(Room { free: need - 5, fat32: false })), Err(JobError::NoRoom(5)));
+        t.job.items[2].size = FAT32_MAX + 1;
+        assert_eq!(go(&t, &Small(Room { free: 1 << 40, fat32: true })), Err(JobError::TooBig));
+        assert_eq!(check_room(&t.job.to, &t.job.items[..2], &Small(Room { free: 1 << 40, fat32: true })).map(|r| r.fat32), Ok(true));
+        t.job.items[2].size = FAT32_MAX;
+        assert!(check_room(&t.job.to, &t.job.items, &Small(Room { free: 1 << 40, fat32: true })).is_ok());
+        assert_eq!(fs::read_dir(&t.job.to.dir).unwrap().count(), 1, "nothing was written");
+        // the real card says something
+        assert!(Cards.room(&t.job.to.dir).unwrap().free > 0);
+    }
+
+    #[test]
+    fn a_name_taken_meanwhile_is_never_replaced() {
+        let t = two("taken", true, false);
+        put(&t.job.to, ROM, b"came by the cable");
+        assert_eq!(go(&t, &Cards), Err(JobError::Taken));
+        assert_eq!(fs::read(t.job.to.dir.join(ROM)).unwrap(), b"came by the cable");
+        assert!(whole(&t.job.from));
+        nothing_left(&t);
+    }
+
+    #[test]
+    fn a_card_in_another_console_deletes_nothing_there() {
+        // the cut is after the names and before the removal
+        let t = two("other-console", true, false);
+        let mut at = 0;
+        loop {
+            let _ = fs::remove_dir_all(&t.job.to.dir);
+            fs::create_dir_all(&t.job.to.dir).unwrap();
+            let cut = Cut::at(at);
+            assert!(go(&t, &cut).is_err());
+            if cut.last.borrow().starts_with("Remove") && whole(&t.job.to) {
+                break;
+            }
+            at += 1;
+        }
+        // the same game, the same bytes, on the card 1 of the other console, with or without a mark
+        let other = Root::at(Card::One, t.d.join("3"));
+        for f in ALL {
+            put(&other, f, &bytes(f));
+        }
+        put(&other, "system/lume/work-origin", b"0000000000000000");
+        assert_eq!(recover(&[other.clone(), t.job.to.clone()], &Cards), [Found::Finished]);
+        assert!(whole(&other) && whole(&t.job.to) && whole(&t.job.from));
+        assert!(!pending(&t.job.to));
+    }
+
+    #[test]
+    fn after_a_cut_the_origin_goes_only_if_the_copy_still_holds() {
+        let cut_with_the_names = |at: usize| {
+            let t = two(&format!("holds-{at}"), true, false);
+            let _ = go(&t, &Cut::at(at));
+            t.job.to.dir.join(ROM).exists().then_some(t)
+        };
+        let t = (0..).find_map(cut_with_the_names).unwrap();
+        let (a, b) = (&t.job.from, &t.job.to);
+        assert!(whole(a) && b.journal().exists());
+        fs::write(b.dir.join(BIN), b"the card lost it").unwrap();
+        assert_eq!(recover(&[a.clone(), b.clone()], &Cards), [Found::Finished]);
+        assert!(whole(a), "nothing of the origin was deleted");
+        nothing_left(&t);
+    }
+
+    #[test]
+    fn a_journal_written_by_somebody_else_leaves_the_card_alone() {
+        let t = two("journal", true, false);
+        let b = &t.job.to;
+        for (n, text) in [
+            r#"{"v":1,"job":"x","state":"commit","files":[],"remove":[{"path":"../1/roms/psx/Other.chd"}]}"#,
+            r#"{"v":1,"job":"x","state":"commit","files":[],"drop":["/etc/passwd"]}"#,
+            r#"{"v":2,"job":"x","state":"commit","files":[],"remove":[{"path":"saves/psx/Other.srm"}]}"#,
+            "half a jour",
+        ]
+        .iter()
+        .enumerate()
+        {
+            put(b, "system/lume/work-journal", text.as_bytes());
+            put(b, "system/lume/work/0", b"a leftover");
+            put(b, "system/lume/work/notes.txt", b"not of the job");
+            assert_eq!(recover(&[t.job.from.clone(), b.clone()], &Cards), [Found::Undone], "{n}");
+            assert!(!b.journal().exists() && !b.lume().join("work/0").exists());
+            assert!(b.lume().join("work/notes.txt").exists());
+            fs::remove_file(b.lume().join("work/notes.txt")).unwrap();
+            fs::remove_dir(work(b)).unwrap();
+            nothing_left(&t);
+        }
+    }
+
+    #[test]
+    fn a_removal_cut_in_the_middle_is_finished() {
+        let files: Vec<String> = [ROM, BIN].map(String::from).into();
+        let mut at = 0;
+        loop {
+            let t = two(&format!("remove-{at}"), false, false);
+            let a = &t.job.from;
+            let r = remove(a, &files, &Cut::at(at));
+            assert!(a.dir.join(SAVE).exists() && a.dir.join(STATE).exists());
+            if at == 0 {
+                assert!(whole(a), "the journal is first");
+            }
+            recover(std::slice::from_ref(a), &Cards);
+            assert_eq!(a.dir.join(ROM).exists(), at == 0, "step {at}");
+            assert_eq!(a.dir.join(BIN).exists(), at == 0, "step {at}");
+            assert!(a.dir.join(SAVE).exists());
+            nothing_left(&t);
+            if r.is_ok() {
+                break;
+            }
+            at += 1;
+        }
+    }
+
+    #[test]
+    fn what_the_caller_writes_comes_after_the_check_and_may_stop_it() {
+        let t = two("meta", true, false);
+        let r = run(&t.job, &Cards, &mut |_| true, &mut || {
+            assert!(!t.job.to.dir.join(ROM).exists() && staged(&t.job.to, 3).exists());
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        });
+        assert_eq!(r, Err(JobError::To(io::ErrorKind::PermissionDenied)));
+        assert!(whole(&t.job.from));
+        nothing_left(&t);
+    }
+}
