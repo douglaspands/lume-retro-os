@@ -101,7 +101,7 @@ def test_a_match_plays_on_copies_and_leaves_the_card_and_the_settings_as_they_we
     assert not c.work.exists() and _tree(c.root / "card") == card and _tree(c.ra) == settings
 
 
-@pytest.mark.parametrize("mark", ["", "Another.sfc\n", "\n"])
+@pytest.mark.parametrize("mark", ["", "\n"])
 def test_a_game_of_the_user_runs_as_always_and_stops_the_match(console, mark):
     c = console
     given = ("-L", "/x/some_libretro.so", f"/storage/roms/snes/{GAME}")
@@ -116,6 +116,20 @@ def test_a_game_of_the_user_runs_as_always_and_stops_the_match(console, mark):
     with pytest.raises(link_match.SomebodyPlays, match="somebody opened a game"):
         c.alone()
     assert not c.ours()
+
+
+def test_another_game_than_the_one_asked_for_does_not_start(console):
+    c = console
+    c.prepare("--host --port 55435 --nick R36S")
+    (c.work / "mine").write_text("Another.sfc\n")
+    with pytest.raises(subprocess.CalledProcessError) as e:
+        c.launch("-L", "/x/some_libretro.so", f"/storage/roms/snes/{GAME}")
+    assert not e.value.stdout
+    assert not (c.work / "user").exists() and not (c.work / "mine").exists()
+    with pytest.raises(link_match.WrongGame, match="another game"):
+        c.alone()
+    # the next opening, of the user, is as always
+    assert "--host" not in c.launch("-L", "/x/some_libretro.so", f"/storage/roms/snes/{GAME}")
 
 
 def test_the_mark_is_of_one_opening(console, monkeypatch):

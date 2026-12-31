@@ -383,7 +383,7 @@ def mount_program(host: str, folder: Path) -> None:
 def unmount_program(host: str) -> None:
     from lume_tool.dev import run_capture
 
-    run_capture(host, f"! grep -q ' {PROGRAM} ' /proc/mounts || umount {PROGRAM} ; rm -f {PROGRAM_RAM}")
+    run_capture(host, f"! grep -q ' {PROGRAM} ' /proc/mounts || umount -l {PROGRAM} ; rm -f {PROGRAM_RAM}")
 
 
 def cmd_run(args) -> int:

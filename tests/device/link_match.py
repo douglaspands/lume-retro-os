@@ -70,7 +70,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from link_guard import (CARD_FILES, Health, SomebodyPlays, Touch, Unwell, card_files, dispatcher, folder_keys,
+from link_guard import (CARD_FILES, Health, SomebodyPlays, Touch, Unwell, WrongGame, card_files, dispatcher, folder_keys,
                         health_loop, in_ram)
 
 PORT = 55435
@@ -720,6 +720,8 @@ class Console:
 
     def alone(self) -> None:
         """SomebodyPlays when the console is not only of this test any more."""
+        if self.sh(f"[ -e {WORK}/wrong ] && echo yes || true").strip():
+            raise WrongGame(f"{self.name}: the launcher chose another game than the one asked for: not started")
         if self.sh(f"[ -e {WORK}/user ] && echo yes || true").strip():
             raise SomebodyPlays(f"{self.name}: somebody opened a game")
         if self.touch and self.touch.pressed:

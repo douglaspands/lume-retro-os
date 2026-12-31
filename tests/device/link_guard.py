@@ -18,6 +18,10 @@ class SomebodyPlays(RuntimeError):
     """A game that was not opened from here, or a button pressed on a console."""
 
 
+class WrongGame(SomebodyPlays):
+    """Our opening reached another game: the place in the grid is not the one this program counted."""
+
+
 class Unwell(SomebodyPlays):
     """A console too hot, with a card error, or that cannot be watched: nothing more is played either."""
 
@@ -49,10 +53,13 @@ def folder_keys(work: str) -> str:
 
 
 def dispatcher(work: str) -> str:
-    """What stands over the frontend script: the match's copy for our opening, the image's for any other."""
+    """What stands over the frontend script: the match's copy for our opening, the image's for any other.
+    A game that is not the one our opening asked for does not start: it would run with the user's
+    settings and folders (2026-12-31, the neighbour in the grid)."""
     return ("#!/bin/sh\n"
             f"want= ; ours=\n[ -e {work}/mine ] && IFS= read -r want < {work}/mine\nrm -f {work}/mine\n"
             'for a in "$@" ; do case "$a" in */"$want") [ -n "$want" ] && ours=1 ;; esac ; done\n'
+            f'if [ -n "$want" ] && [ -z "$ours" ] ; then : > {work}/wrong ; exit 1 ; fi\n'
             f'if [ -z "$ours" ] ; then : > {work}/user ; exec {work}/frontend-image "$@" ; fi\n'
             f"export LUME_EXTRA_CFG={work}/extra LUME_RESTORE={work}/restore LUME_FACTORY_APPLIED={work}/applied\n"
             f'exec {work}/frontend-match "$@"\n')
