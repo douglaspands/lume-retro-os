@@ -145,6 +145,8 @@ class RtBench(DriverBench):
         governor = self.sh(f"cat {GOVERNOR}").strip()
         if governor != "schedutil":
             raise OtherGovernor(f"this game runs on {governor}: the value changes nothing in it")
+        # a position moves when the card or the list changes: the core tells another game was opened, with no name
+        core = self.sh(f"grep -o '[^/]*_libretro.so' /proc/{pid}/maps | head -n 1").strip()
         a, spent = self.sh(SAMPLE), self.sh(f"cat {TIMES}")
         r = parse(self.sh(f"{WORK}/framecost {pid} {f1} {f2} 180 -w"))
         changes, sugov = between(a, self.sh(SAMPLE))
@@ -153,7 +155,7 @@ class RtBench(DriverBench):
         found, lost = waits(self.sh(TRACE.replace("@SECONDS@", str(seconds))))
         total = sum(r.get("pace", [])) or 1
         row = {"value": value, "mhz": mhz, "fps": r["frames"] / r["wall"], "longest": r.get("screen", (0, 0.0))[1], "short": r.get("short", 0)}
-        print(f"   rt asks {self.sh(f'cat {VALUE}').strip()}: mean {mhz:.0f} MHz, {changes:.0f} clock changes/s, sugov {sugov:.1f}%, "
+        print(f"   {core or 'core not seen'}, rt asks {self.sh(f'cat {VALUE}').strip()}: mean {mhz:.0f} MHz, {changes:.0f} clock changes/s, sugov {sugov:.1f}%, "
               f"emulator {sum(t[0] for t in r['threads'].values()) / 1e7 / r['wall']:.1f}% of a core, {row['fps']:.2f} fps, pictures by refreshes "
               f"{'/'.join(f'{100 * n / total:.1f}' for n in r.get('pace', []))}%, longest {row['longest']:.0f} ms, "
               f"sound failures {r.get('short', 'not counted')}, {seen['temp']:.0f} C\n"
