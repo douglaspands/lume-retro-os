@@ -137,13 +137,40 @@ pub fn reset_retroarch(port: u16, cmd: &str, menu_paused: bool, log: &dyn Fn(&st
     log("reset: the game stays paused after the RESET");
 }
 
-/// Undoes the menu's pause.
-pub fn resume(how: Paused, port: u16, pgid: libc::pid_t) {
+/// How long a resume waits for each answer, and how many times it may send the toggle
+const RESUME_WAIT: Duration = Duration::from_millis(300);
+const RESUME_TRIES: usize = 3;
+
+/// Undoes our own pause; false when RetroArch still says PAUSED at the end. RetroArch takes a toggle
+/// only when its frame before had none, and two in one frame are one: a toggle can be lost, and the
+/// game stayed paused with the menu closed (the user, 2026-12-30). So it is sent again, but only after
+/// three answers of PAUSED: each one is asked for after the one before came, so the toggle was read by
+/// then and a second one cannot undo a late first.
+pub fn resume(how: Paused, port: u16, pgid: libc::pid_t, log: &dyn Fn(&str)) -> bool {
     match how {
-        Paused::Already => {}
-        Paused::Toggle => ra_send(port, "PAUSE_TOGGLE"),
-        Paused::Stopped => stop_group(pgid, false),
+        Paused::Already => return true,
+        Paused::Stopped => {
+            stop_group(pgid, false);
+            return true;
+        }
+        Paused::Toggle => {}
     }
+    for n in 0..RESUME_TRIES {
+        ra_send(port, "PAUSE_TOGGLE");
+        let paused = (0..3).all(|_| {
+            std::thread::sleep(PAUSE_CHECK_GAP);
+            ra_status(port, RESUME_WAIT) == Some(Status::Paused)
+        });
+        // PLAYING, or no answer: a toggle sent blindly could pause the game
+        if !paused {
+            if n > 0 {
+                log(&format!("resume: the game went on after {} PAUSE_TOGGLE", n + 1));
+            }
+            return true;
+        }
+    }
+    log("resume: the game stays paused");
+    false
 }
 
 fn stop_group(pgid: libc::pid_t, stop: bool) {
