@@ -191,7 +191,7 @@ Outros sistemas (31/12, 9h29 a 9h49, um jogo e uma partida de 60 s por versão),
 | 32X | 108 | 123 | 70 | 77 |
 
 No 32X as falhas são dos reenvios do estado: o PicoDrive da imagem perde a sincronia em toda verificação (cada 600 quadros).
-O conserto dele (0003-state) ainda não rodou num console.
+O conserto dele (0003-state) foi provado na seção "Os cores novos numa partida".
 
 ## A parada quando o outro console entra (RetroArch 0044, r146)
 
@@ -209,6 +209,23 @@ do tempo ou menos, por até 8 KB a mais. Nos consoles, com o r146 (uma partida c
 - O r144 e o r146 leem o estado um do outro (no PC, nos dois sentidos, com 256 KB e 4,25 MB).
 - Um estado que não comprime ocupa metade do espaço reservado. O N64 não usa este caminho.
 - O log mostra tamanho e tempo: "Lume: a state of ... bytes packed in ...".
+
+## Os cores novos numa partida (31/12, 10h19 a 10h32)
+
+Genesis Plus GX e PicoDrive com os consertos do estado, o filtro de pontos em faixas e o perfil treinado; RetroArch r146;
+R36S de centro; uma partida de 60 s por linha. Nenhuma perda de sincronia.
+
+| | Filtro | Falhas R36S | Falhas GA36 | GA36 refazendo quadros |
+|---|---|---|---|---|
+| Mega Drive | ligado | 0 | 0 | 5 ms por segundo |
+| Mega Drive | desligado | 0 | 0 | 6 ms por segundo |
+| 32X, jogo das medidas anteriores | ligado | 0 (r144: 70) | 0 (r144: 108) | 0 |
+| 32X, outro jogo | ligado | 0 | 5 | 7 ms por segundo |
+| 32X, outro jogo | desligado | 0 | 6 | 8 ms por segundo |
+
+- O filtro não pesa na partida.
+- As falhas do GA36 no 32X são espalhadas. Causa provável, não provada: 11 a 13 ms por quadro refeito, em voltas de 2 a 4.
+- O "outro jogo" não tem medida com o core antigo. Os jogos do filtro foram escolhidos pela medida no PC, sem conferir a tela.
 
 ## Melhorias, por ganho provável
 
