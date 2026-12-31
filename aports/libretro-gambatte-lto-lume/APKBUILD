@@ -26,6 +26,8 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/gambatte-libretro/
 	0001-libretro-network-link-cable-that-never-freezes-the-game.patch
 	0002-libretro-link-want-and-the-cable-set-while-the-game-runs.patch
 	0003-libretro-soft-colors-for-the-game-boy-color.patch
+	0004-serial-a-look-at-the-port-in-a-transfer-loses-no-bits.patch
+	0005-libretro-the-cable-answers-while-the-game-sleeps.patch
 	"
 builddir="$srcdir/gambatte-libretro-$_commit"
 options="!check" # No tests
@@ -108,4 +110,6 @@ sha512sums="
 3691357829aae4f0ed1a7bf4d5c7acecc03b2118a6aa24435b7de6b3f683c719258db3e3f50178f2404ab6c2c527527c06121d51d8cc2dfe7c575cb6eafdf395  0001-libretro-network-link-cable-that-never-freezes-the-game.patch
 7542877501e1a45d1a6b7f3169234f1df30fd3d15effe732af2baab220dc6b5a561d6e965e6d4fea54acb47ff4f5d578234dc45202a7a187e32e2c4c464cdd0e  0002-libretro-link-want-and-the-cable-set-while-the-game-runs.patch
 21065a7057147618989a0eb87096b645aa950d25cfc1b085f85ffeb939f6d787c6119fa066d562d68ac886a815737daebeda5add4cf723f9563599f22524e422  0003-libretro-soft-colors-for-the-game-boy-color.patch
+c671d0ce2d1869d35d457e4a85801a193bb0da911f1368dfba0813e4fdb70e485be1c0a4318564162ce3fee2da39849506e6981ab179bc19aaca713eaeff2bed  0004-serial-a-look-at-the-port-in-a-transfer-loses-no-bits.patch
+324e8f0afef3f3104a843d06eac5c655ddfdab170aa9623d05a38ed0e248c8e0b87a8e81f2faeafb465fe42876b4bd4516660d823a6d6799e5c7ae587b5e3e07  0005-libretro-the-cable-answers-while-the-game-sleeps.patch
 "
