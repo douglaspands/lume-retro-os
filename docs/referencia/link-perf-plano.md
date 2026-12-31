@@ -26,6 +26,15 @@ Ordem da coordenadora (30/12). O r144 roda da RAM (`--retroarch-bin`); nada é g
    its states full" com o cabo bom: o esperado é zero ou quase.
 7. ~3 min: saves e estados iguais aos de antes, nada do teste montado nos consoles.
 
+**O que para tudo:** 80 C no sensor mais quente, um erro novo de cartão no registro do kernel, um botão apertado, um
+jogo aberto por alguém ou o console sem resposta. Com calor, cartão ou pouca memória, o próprio console fecha o jogo do
+teste, sem esperar o PC; um jogo do usuário nunca é fechado. Pouca memória acaba só com aquela partida.
+
+**O que esta visita mede:** velocidade, processador, memória, som, quadros refeitos e se os dois jogos ficam iguais.
+**O que ela não mede:** o cabo direto. Aqui cada pacote vai de um console ao PC e do PC ao outro, por dois cabos e um
+programa no meio, e nenhum console faz o papel de quem dá energia. A ida e volta, as paradas do cabo e o ganho da
+melhoria 1 só saem com o cabo direto; os números de espera daqui não valem para ele.
+
 A suíte foi corrigida antes: a partida usa cópias na RAM (o cartão só é lido), nunca fecha jogo do usuário, e para tudo
 se alguém abrir um jogo ou apertar um botão. Provado só no PC, com o script de abertura real e um RetroArch de mentira.
 
