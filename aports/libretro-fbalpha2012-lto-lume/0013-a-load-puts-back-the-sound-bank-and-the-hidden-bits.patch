@@ -1,0 +1,242 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] state: a load also puts back what the driver kept for itself
+
+After a load these stayed as the frames before it had left them, and the game went on another way:
+
+- CPS-1: the number of the bank of the sound Z80 is in the state, the memory map is not, and nothing made
+  it again. With another bank mapped, the Z80 read other data and the music went another way.
+- the boards of d_tmnt.cpp and the K051937: static variables inside the functions of the memory map, for
+  the last value written to a port and for the bit that every read flips.
+
+In a match RetroArch loads a state for every wrong guess, so the two consoles did not agree any more and
+one sent the whole state again, with a hole in the sound. Outside a match, a state that the player loads
+had the same fault.
+
+The bits go in free bits of fields that are already in the state: it keeps its size, and the states saved
+before this patch load as they did.
+
+After an upgrade: `staterun ... rollback 3600 1800 3 -c -s 1` (tools/core-ab-harness) finds no different
+state.
+
+--- a/src/burn/drv/capcom/ps_z.cpp
++++ b/src/burn/drv/capcom/ps_z.cpp
+@@ -194,6 +194,12 @@
+ 
+ 	SCAN_VAR(nPsndZBank);
+ 
++	if (nAction & ACB_WRITE) {				// lume-link: the memory map is not in the state
++		ZetOpen(0);
++		PsndZBankMap();
++		ZetClose();
++	}
++
+ 	// Scan Ram
+ 	memset(&ba, 0, sizeof(ba));
+ 	ba.szName = "Z80 RAM";
+--- a/src/burn/drv/konami/d_tmnt.cpp
++++ b/src/burn/drv/konami/d_tmnt.cpp
+@@ -44,6 +44,9 @@
+ static INT32 nCyclesSegment;
+ 
+ static UINT8 bIrqEnable;
++// lume-link: the last bits that the board wrote, and the bit that every read of a port flips. They are
++// in the state, in the free bits of bIrqEnable: it keeps its size
++static UINT8 DrvLatch;
+ static INT32 LayerColourBase[3];
+ static INT32 SpriteColourBase;
+ static INT32 LayerPri[3];
+@@ -2471,13 +2474,12 @@
+ 
+ 	switch (a) {
+ 		case 0x0a0001: {
+-			static INT32 Last;
+-			if (Last == 0x08 && (d & 0x08) == 0) {
++			if ((DrvLatch & 0x08) && (d & 0x08) == 0) {
+ 				ZetOpen(0);
+ 				ZetSetIRQLine(0, ZET_IRQSTATUS_ACK);
+ 				ZetClose();
+ 			}
+-			Last = d & 0x08;
++			DrvLatch = (DrvLatch & ~0x08) | (d & 0x08);
+ 			
+ 			bIrqEnable = (d & 0x20) ? 1 : 0;
+ 			
+@@ -2580,13 +2582,12 @@
+ 	
+ 	switch (a) {
+ 		case 0x0a0001: {
+-			static INT32 Last;
+-			if (Last == 0x08 && (d & 0x08) == 0) {
++			if ((DrvLatch & 0x08) && (d & 0x08) == 0) {
+ 				ZetOpen(0);
+ 				ZetSetIRQLine(0, ZET_IRQSTATUS_ACK);
+ 				ZetClose();
+ 			}
+-			Last = d & 0x08;
++			DrvLatch = (DrvLatch & ~0x08) | (d & 0x08);
+ 			
+ 			bIrqEnable = (d & 0x20) ? 1 : 0;
+ 			
+@@ -2818,7 +2819,6 @@
+ 		
+ 		case 0x700005: {
+ 			UINT8 Res;
+-			static INT32 Toggle;
+ 
+ 			Res = 0xff - DrvInput[0];
+ 			
+@@ -2827,9 +2827,9 @@
+ 				Res &= 0xf7;
+ 			}
+ 			
+-			Toggle ^= 0x40;
++			DrvLatch ^= 0x40;
+ 			
+-			return Res ^ Toggle;
++			return Res ^ (DrvLatch & 0x40);
+ 		}
+ 		
+ 		case 0x700007: {
+@@ -3243,7 +3243,6 @@
+ 		
+ 		case 0x1c0103: {
+ 			UINT8 Res;
+-			static INT32 Toggle;
+ 
+ 			Res = DrvInput[5];
+ 			if (DrvVBlank) Res |= 0x08;
+@@ -3254,9 +3253,9 @@
+ 				Res &= 0x7f;
+ 			}
+ 			
+-			Toggle ^= 0x04;
++			DrvLatch ^= 0x04;
+ 			
+-			return Res ^ Toggle;
++			return Res ^ (DrvLatch & 0x04);
+ 		}
+ 		
+ 		case 0x1c0401: {
+@@ -3492,11 +3491,10 @@
+ 
+ 		case 0x500202:
+ 		{
+-			static INT32 toggle;
+-			toggle ^= 0x08;
++			DrvLatch ^= 0x08;
+ 			INT32 ret = 0xfe;
+ 			ret |= (EEPROMRead() & 1);
+-			ret ^= toggle;
++			ret ^= DrvLatch & 0x08;
+ 
+ 			return ret;
+ 		}
+@@ -3553,12 +3551,11 @@
+ 
+ 		//	EEPROMWrite(d & 0x04, d & 0x02, d & 0x01);
+ 
+-			static INT32 last;
+-			if (last == 0 && (d & 0x20) != 0) {
++			if ((DrvLatch & 0x20) == 0 && (d & 0x20) != 0) {
+ 				ZetSetVector(0xff);
+ 				ZetSetIRQLine(0, ZET_IRQSTATUS_ACK);
+ 			}
+-			last = d & 0x20;
++			DrvLatch = (DrvLatch & ~0x20) | (d & 0x20);
+ 
+ 			K052109RMRDLine = d & 0x40;
+ 		}
+@@ -3697,12 +3694,11 @@
+ 	{
+ 		case 0xa0019:
+ 		{
+-			static INT32 last;
+-			if (last == 0 && (d & 0x4) != 0) {
++			if ((DrvLatch & 0x4) == 0 && (d & 0x4) != 0) {
+ 				ZetSetVector(0xff);
+ 				ZetSetIRQLine(0, ZET_IRQSTATUS_ACK);
+ 			}
+-			last = d & 0x4;
++			DrvLatch = (DrvLatch & ~0x4) | (d & 0x4);
+ 
+ 			K052109RMRDLine = d & 0x8;
+ 		}
+@@ -3803,15 +3799,14 @@
+ 		case 0x0a0020:
+ 		case 0x0a0021:
+ 		{
+-			static INT32 last;
+ 			K052109RMRDLine = d & 0x08;
+ 
+-			if (last == 0x04 && (d & 0x04) == 0x00) {
++			if ((DrvLatch & 0x04) && (d & 0x04) == 0x00) {
+ 				ZetSetVector(0xff);
+ 				ZetSetIRQLine(0, ZET_IRQSTATUS_ACK);
+ 			}
+ 
+-			last = d & 0x04; 
++			DrvLatch = (DrvLatch & ~0x04) | (d & 0x04); 
+ 		}
+ 		return;
+ 
+@@ -6160,7 +6155,10 @@
+ 		SCAN_VAR(nCyclesSegment);
+ 		SCAN_VAR(DrvDip);
+ 		SCAN_VAR(DrvInput);
++		bIrqEnable |= DrvLatch;
+ 		SCAN_VAR(bIrqEnable);
++		DrvLatch = bIrqEnable & ~1;
++		bIrqEnable &= 1;
+ 		SCAN_VAR(DrvSoundLatch);
+ 		SCAN_VAR(TitleSoundLatch);
+ 		SCAN_VAR(PlayTitleSample);
+--- a/src/burn/drv/konami/k051960.cpp
++++ b/src/burn/drv/konami/k051960.cpp
+@@ -10,6 +10,7 @@
+ static UINT8 *K051960Ram = NULL;
+ static UINT8 K051960SpriteRomBank[3];
+ INT32 K051960ReadRoms;
++UINT8 K051937Counter;		// lume-link: in the state, in the free bit 0 of K051960_spriteflip
+ static INT32 K051960RomOffset;
+ static UINT32 K051960RomMask;
+ static UINT8 *K051960Rom;
+@@ -248,7 +249,10 @@
+ 		SCAN_VAR(K051960RomOffset);
+ 		SCAN_VAR(K051960_irq_enabled);
+ 		SCAN_VAR(K051960_nmi_enabled);
++		K051960_spriteflip |= K051937Counter & 1;
+ 		SCAN_VAR(K051960_spriteflip);
++		K051937Counter = K051960_spriteflip & 1;
++		K051960_spriteflip &= ~1;
+ 	}
+ }
+ 
+@@ -278,8 +282,7 @@
+ 	{
+ 		if (Offset == 0)
+ 		{
+-			static INT32 counter;
+-			return (counter++) & 1;
++			return (K051937Counter++) & 1;
+ 		}
+ 
+ 		return 0;
+--- a/src/burn/drv/konami/konamiic.h
++++ b/src/burn/drv/konami/konamiic.h
+@@ -82,13 +82,14 @@
+ 	return;									\
+ }
+ 
++extern UINT8 K051937Counter;
++
+ #define K051937ByteRead(nStartAddress)						\
+ if (a >= nStartAddress && a <= nStartAddress + 7) {				\
+ 	INT32 Offset = (a - nStartAddress);					\
+ 										\
+ 	if (Offset == 0) {							\
+-		static INT32 Counter;						\
+-		return (Counter++) & 1;						\
++		return (K051937Counter++) & 1;					\
+ 	}									\
+ 										\
+ 	if (K051960ReadRoms && (Offset >= 0x04 && Offset <= 0x07)) {		\

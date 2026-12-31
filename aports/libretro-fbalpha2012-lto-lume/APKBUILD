@@ -38,6 +38,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/fbalpha2012/archiv
 	0010-ym2610-the-release-keeps-the-type-of-the-chip.patch
 	0011-the-state-has-all-that-the-next-frames-need.patch
 	0012-a-frame-run-again-in-a-match-is-not-drawn.patch
+	0013-a-load-puts-back-the-sound-bank-and-the-hidden-bits.patch
 	"
 builddir="$srcdir/fbalpha2012-$_commit/svn-current/trunk"
 options="!check" # No tests
@@ -105,13 +106,13 @@ package() {
 	sed -e "s/^\(corename *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
 		-e "s/^\(display_name *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
 		-e 's/^savestate_features *=.*/savestate_features = "deterministic"/' \
-		-e 's/^display_version *=.*/display_version = "v0.2.97.29-lume1"/' \
+		-e 's/^display_version *=.*/display_version = "v0.2.97.29-lume2"/' \
 		"$_info" > "$_out"
 	grep -q "^corename *= *\".*(${_lume_label})\"" "$_out" \
 		|| { error "no corename in $_info"; return 1; }
 	grep -q '^savestate_features = "deterministic"$' "$_out" \
 		|| { error "no savestate_features line in $_info"; return 1; }
-	grep -q '^display_version = "v0.2.97.29-lume1"$' "$_out" \
+	grep -q '^display_version = "v0.2.97.29-lume2"$' "$_out" \
 		|| { error "no display_version line in $_info"; return 1; }
 	# armv7: the flags reached the compiler (the FPU default of the distro is vfpv3-d16, no NEON)
 	if [ "$CARCH" = armv7 ]; then
@@ -139,4 +140,5 @@ e5fd49c596fb8e741a2616a1a8954f83cbe74b8a31d7a75894071e76d2a1bf94739de73c45887515
 6fceaa7df77815a2ee0f2ce9b279afbaaea4eb1e73383bff4428e00341045335a54868ac5b03c2a7f9930f2079c940203c995d2d60eab8d3fcab6efe8e8f9ac6  0010-ym2610-the-release-keeps-the-type-of-the-chip.patch
 51f3db126350df98898560fc434b078c05c80b9c44e87eaa1305d317be53dc1e287b3b4962dfc9b7ee230c8ff2e48e20a36e8d515b4be7469cd84d71f3e8ffad  0011-the-state-has-all-that-the-next-frames-need.patch
 7a3426441032708aefaccbccde30956b27936e1d1e87caa680e1bb1079e13c12f88797b2df0de455dcce0deb87b4a3e509c04e8258e85879f3a2b05d05d540fb  0012-a-frame-run-again-in-a-match-is-not-drawn.patch
+a105a64b80771b496be4247d6556162ee713b5968a108513a5af3b58a7569d3a2c9ef063e76a4010d03d08c1281649ac86fbac3b99cb2021bb4ac49f33a58c53  0013-a-load-puts-back-the-sound-bank-and-the-hidden-bits.patch
 "

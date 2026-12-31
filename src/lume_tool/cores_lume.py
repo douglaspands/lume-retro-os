@@ -106,7 +106,8 @@ INFO_OVERRIDES: dict[str, tuple[tuple[str, str], ...]] = {
     # 64 bit, so RetroArch's netplay may run the core in a match (lume-link)
     # The number goes up with each patch that changes the emulation or the state: patches 0010 and 0011
     # do both, and a console without them must not join a match
-    "libretro-fbalpha2012": (("savestate_features", "deterministic"), ("display_version", "v0.2.97.29-lume1")),
+    # (lume2: patch 0013 puts bits in the state that a console without it would not put back)
+    "libretro-fbalpha2012": (("savestate_features", "deterministic"), ("display_version", "v0.2.97.29-lume2")),
     # patch 0005 changes what the games see in the frames a match runs again: both consoles or none
     "libretro-genesis-plus-gx": (("display_version", "v1.7.4-lume1"),),
     # patch 0003 makes the state bigger: a console without it cannot take the state of the other.
