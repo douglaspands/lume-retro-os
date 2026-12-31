@@ -105,7 +105,15 @@ build() {
 		ls "$srcdir/pgo-profile-$CARCH"/*.gcda >/dev/null 2>&1 \
 			|| { error "no profile in $srcdir/pgo-profile-$CARCH"; return 1; } ;;
 	esac
-	_upstream_build
+	# a function that is not the one of the training is built without its profile, and GCC only
+	# warns: stop there (PGO_STRICT). "source locations have changed" is not a loss
+	_log="$srcdir/profile-build.log"
+	_upstream_build > "$_log" 2>&1 || { cat "$_log"; return 1; }
+	cat "$_log"
+	if grep -E "(control flow of function|number of counters in profile data for function) .* does not match" "$_log"; then
+		error "the functions above lost their profile: train it again (docs/BUILD.md)"
+		return 1
+	fi
 }
 
 package() {

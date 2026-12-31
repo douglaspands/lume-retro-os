@@ -640,6 +640,29 @@ def test_pgo_build_reads_the_profile_from_any_build_folder(tmp_path, v):
     assert bad.returncode != 0 and "no profile" in bad.stderr
 
 
+@pytest.mark.parametrize("v", [v for v in PROFILED if v.upstream in cl.PGO_STRICT],
+                         ids=lambda v: v.package)
+@pytest.mark.parametrize("message, stops", [
+    ("number of counters in profile data for function 'f' does not match its profile data", True),
+    ("the control flow of function 'f' does not match its profile data", True),
+    ("source locations for function 'f' have changed, the profile data may be out of date", False)])
+def test_a_strict_build_stops_when_a_function_lost_its_profile(tmp_path, v, message, stops):
+    from lume_tool import profile_check
+    arch = v.profile_arches[0]
+    line = f"a.c:1:2: warning: {message} [-Wcoverage-mismatch]"
+    assert bool(profile_check.parse(line).lost) == stops      # the recipe and the tool agree
+    src = tmp_path / "src"
+    (src / f"pgo-profile-{arch}").mkdir(parents=True)
+    (src / f"pgo-profile-{arch}" / "a.gcda").write_bytes(b"x")
+    script = ('error() { echo "$@" >&2; }\nsrcdir="$2"\n. "$1"\n'
+              '_upstream_build() { echo "$LINE"; }\nbuild\n')
+    run = subprocess.run(["sh", "-c", script, "sh", str(cl.target_path(v)), str(src)],
+                         env={"CARCH": arch, "LINE": line, "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+    assert (run.returncode != 0) == stops, run.stderr
+    assert line in run.stdout and ("lost their profile" in run.stderr) == stops
+    assert (src / profile_check.LOG_NAME).is_file()
+
+
 def test_pgo_training_builds_write_the_profile_named_for_any_build_folder(tmp_path):
     assert [v.upstream for v in PGO_GEN] == list(cl.PGO_TRAIN)
     from lume_tool.packages import is_test_only
