@@ -18,6 +18,12 @@
 #define H 224
 #define PAPER 0x1082
 
+/* What lume_dither_frame() does */
+static const uint16_t *filter(const uint16_t *picture, unsigned w, unsigned h, unsigned stride)
+{
+	return lume_columns(lume_gradient(lume_dither(picture, w, h, stride), picture, w, h, stride), picture, w, h, stride);
+}
+
 static uint16_t in[720 * 576 + 1], before[720 * 576 + 1], expected[720 * 576];
 static int failures;
 
@@ -48,7 +54,7 @@ static bool agrees(unsigned stride, int w, int h, unsigned *changed)
 	return true;
 }
 
-/* The same for both filters, one after the other. `touched` gets the pixels of the columns. */
+/* The same for all of the filters, one after the other. `touched` gets the pixels of the columns. */
 static bool both_agree(unsigned stride, int w, int h, unsigned *touched)
 {
 	const uint16_t *out;
@@ -56,10 +62,11 @@ static bool both_agree(unsigned stride, int w, int h, unsigned *touched)
 
 	if (!agrees(stride, w, h, NULL))
 		return false;
+	reference_gradient(expected, in, stride, w, h);
 	n = reference_columns(expected, in, stride, w, h);
 	if (touched)
 		*touched = n;
-	out = lume_columns(lume_dither(in, w, h, stride), in, w, h, stride);
+	out = filter(in, w, h, stride);
 	if (memcmp(before, in, stride * h * sizeof(*in)))
 		return false;
 	for (int y = 0; y < h; y++)
@@ -325,7 +332,7 @@ static void columns(void)
 
 	water(64, 40, 10, 8, 40, 20, false);
 	check(both_agree(64, 64, 40, &touched) && touched > 38 * 19, "water over a background: all of it");
-	out = lume_columns(lume_dither(in, 64, 40, 64), in, 64, 40, 64);
+	out = filter(in, 64, 40, 64);
 	for (int i = 0; i < 64 * 40; i++)
 		if (i % 64 < 9 || i % 64 > 50 || i / 64 < 8 || i / 64 > 27)
 			outside += out[i] != in[i];
@@ -375,6 +382,144 @@ static void random_columns(void)
 	}
 	printf("     %u of 20000 pictures change, %u wrong\n", some, wrong);
 	check(!wrong && some > 4000 && some < 19000, "random water and meshes: the same as the reference");
+}
+
+/* --- the gradients --- */
+
+/* The order in which the pixels of 8 x 8 take the other colour */
+static int order(int x, int y)
+{
+	int n = 0;
+
+	for (int bit = 0; bit < 3; bit++)
+		n |= (((x ^ y) >> bit & 1) << 1 | (y >> bit & 1)) << (4 - 2 * bit);
+	return n;
+}
+
+/* Four Mega Drive colours from top to bottom, in 64 steps between each two */
+static void sky(int w, int h)
+{
+	for (int i = 0; i < w * h; i++) {
+		int level = i / w * 3 * 64 / h, part = level / 64;
+
+		part += level % 64 > order(i % w & 7, i / w & 7);
+		in[i] = md_colour((uint16_t)(0x200 + part * 0x222));
+	}
+}
+
+/* How much the lines of a picture go up and down in turn */
+static unsigned stripes(const uint16_t *p, int w, int h)
+{
+	unsigned sum = 0;
+
+	for (int i = w; i < w * (h - 1); i++) {
+		int up = brightness(p[i]) - brightness(p[i - w]), down = brightness(p[i]) - brightness(p[i + w]);
+
+		if ((up > 0 && down > 0) || (up < 0 && down < 0))
+			sum += abs(up) < abs(down) ? abs(up) : abs(down);
+	}
+	return sum;
+}
+
+static void gradients(void)
+{
+	static uint16_t each_line[W * H];
+	unsigned touched, before_it, after_it, uneven = 0, wrong = 0, near_pattern = 0;
+	const uint16_t *out;
+
+	sky(W, H);
+	check(both_agree(W, W, H, &touched), "a sky in steps: the picture is the one of the reference");
+	memcpy(each_line, lume_dither(in, W, H, W), sizeof(each_line));
+	before_it = stripes(each_line, W, H);
+	out = filter(in, W, H, W);
+	after_it = stripes(out, W, H);
+	for (int i = 0; i < W * H; i++)
+		uneven += i % W && out[i] != out[i - 1];
+	printf("     stripes: %u when each line is joined on its own, %u now; %u pixels unlike the one before\n",
+	       before_it, after_it, uneven);
+	check(before_it > 10000 && after_it < 2 * W * H, "no stripes from line to line: less than a level is left");
+	check(uneven < W * H / 100, "every line of it is plain");
+
+	/* a wall: the mortar is as regular as a step, but the lines beside it are not */
+	for (int i = 0; i < W * H; i++) {
+		int x = i % W + (i / W / 4 & 1) * 4, y = i / W;
+
+		in[i] = y % 4 == 3 ? md_colour(0x222) : (x & 7) == 0 ? md_colour(0x222) : (x & 7) < 4 ? md_colour(0x246) : md_colour(0x468);
+	}
+	check(both_agree(W, W, H, NULL) && !memcmp(filter(in, W, H, W), in, W * H * 2), "a wall: untouched");
+	/* a grille: the same bars on every line */
+	for (int i = 0; i < W * H; i++)
+		in[i] = i % W % 8 == 2 || i % W % 8 == 5 ? md_colour(0x444) : md_colour(0x222);
+	check(both_agree(W, W, H, NULL) && filter(in, W, H, W) == in, "a grille: untouched");
+	/* one line of steps with nothing like it around */
+	for (int i = 0; i < W * H; i++)
+		in[i] = i / W == 20 ? (i & 1 ? md_colour(0x444) : md_colour(0x666)) : i / W == 21 ? md_colour(0x666) : md_colour(0x222);
+	check(both_agree(W, W, H, NULL) && filter(in, W, H, W)[20 * W + 9] == average(md_colour(0x444), md_colour(0x666)),
+	      "one line of the game is no stripe");
+
+	for (int n = 0; n < 20000; n++) {
+		int w = 20 + next() % 90, h = 1 + next() % 30, stride = w + n % 3, noise = next() % 6;
+		uint16_t colours[3], c = md_colour(next() & 0x666);
+
+		for (int i = 0; i < 3; i++)
+			colours[i] = md_colour((next() & 0x222) + 0x222 * (i + next() % 2));
+		for (int y = 0; y < h; y++) {
+			int level = y * 128 / h;
+
+			for (int x = 0; x < stride; x++)
+				in[y * stride + x] = next() % 200 < (unsigned)noise ? c :
+					colours[level / 64 + (level % 64 > order(x & 7, y & 7))];
+		}
+		if (n & 1) {	/* a sprite over it */
+			int left = next() % w, top = next() % h;
+
+			for (int y = top; y < h && y < top + 9; y++)
+				for (int x = left; x < w && x < left + 20; x++)
+					in[y * stride + x] = c;
+		}
+		whole = lume_dither_full = n & 2;
+		/* the reference of the sparse runs is not exact next to another pattern */
+		if (!agrees(stride, w, h, NULL))
+			near_pattern++;
+		else
+			wrong += !both_agree(stride, w, h, NULL);
+	}
+	whole = lume_dither_full = false;
+	printf("     %u of 20000 wrong, %u not compared\n", wrong, near_pattern);
+	check(!wrong && near_pattern < 200, "random gradients, with sprites and noise: the same as the reference");
+}
+
+/* The value "full": nothing is left of a mesh or of columns */
+static void full(void)
+{
+	const uint16_t *out;
+	unsigned left = 0;
+
+	whole = lume_dither_full = true;
+	for (int i = 0; i < W * H; i++)
+		in[i] = (i + i / W) & 1 ? 0 : rgb(255, 255, 255);
+	check(both_agree(W, W, H, NULL), "full, a mesh of black and white: as the reference");
+	out = filter(in, W, H, W);
+	for (int i = 0; i < W * H; i++)
+		left += out[i] != average(in[0], in[1]);
+	check(!left, "and one colour is left");
+	water(64, 40, 10, 8, 40, 20, false);
+	check(both_agree(64, 64, 40, NULL), "full, water over a background: as the reference");
+	out = filter(in, 64, 40, 64);
+	check(out[20 * 64 + 20] == average(in[20 * 64 + 20], average(in[20 * 64 + 19], in[20 * 64 + 21])), "none of the pattern stays");
+	draw();
+	check(both_agree(W, W, H, NULL), "full, the areas: as the reference");
+	/* the columns stand right over the letters there, and an area goes on along what touches it */
+	for (int i = AREA_COLUMNS_HIGH * AREA_LINES * W; i < (AREA_COLUMNS_HIGH + 1) * AREA_LINES * W; i++)
+		in[i] = PAPER;
+	out = filter(in, W, H, W);
+	check(!memcmp(out + AREA_THIN_TEXT * AREA_LINES * W, in + AREA_THIN_TEXT * AREA_LINES * W, 2 * AREA_LINES * W * 2),
+	      "letters: untouched");
+	whole = lume_dither_full = false;
+	random_pictures();
+	whole = lume_dither_full = true;
+	random_columns();
+	whole = lume_dither_full = false;
 }
 
 /* --- the frame function --- */
@@ -431,7 +576,13 @@ static void frames(void)
 	check(given(in, true) == in, "off: the picture itself");
 	option = "enabled";
 	lume_dither_option(environment, "x");
-	check(given(in, true) == lume_dither_shown, "on again");
+	check(given(in, true) == lume_dither_shown && !lume_dither_full, "on again");
+	option = "full";
+	lume_dither_option(environment, "x");
+	check(given(in, true) == lume_dither_shown && lume_dither_full, "full");
+	option = "enabled";
+	lume_dither_option(environment, "x");
+	check(!lume_dither_full, "and back");
 	check(lume_dither(in, 720, 577, 720) == in && lume_dither(in, 0, 0, 0) == in && lume_dither(in, 9, 9, 8) == in,
 	      "a size that does not fit: the picture itself");
 	for (int i = 0; i < 720 * 576; i++)
@@ -447,6 +598,7 @@ static const char *const bench_names[] = {
 	"scene: the areas of the test", "mesh, whole screen", "columns of close colours, whole screen",
 	"strong columns, whole screen (nothing changes)", "strong runs of 6", "strong runs of 7",
 	"close runs of 7", "mesh of runs of 7", "water over a background, whole screen",
+	"a sky in steps, whole screen",
 };
 #define PICTURES (sizeof(bench_names) / sizeof(*bench_names))
 
@@ -457,6 +609,10 @@ static void bench_picture(unsigned kind)
 
 	if (kind == 4) {
 		draw();
+		return;
+	}
+	if (kind == 13) {
+		sky(W, H);
 		return;
 	}
 	for (int i = 0; i < W * H; i++) {
@@ -492,7 +648,7 @@ static void bench(void)
 
 			clock_gettime(CLOCK_MONOTONIC, &a);
 			for (int n = 0; n < 50; n++) {
-				lume_columns(lume_dither(in, W, H, W), in, W, H, W);
+				filter(in, W, H, W);
 				__asm__ volatile("" ::: "memory");
 			}
 			clock_gettime(CLOCK_MONOTONIC, &b);
@@ -516,7 +672,7 @@ int main(int argc, char **argv)
 			return 1;
 		bench_picture(kind);
 		for (int n = atoi(argv[3]); n; n--)
-			lume_columns(lume_dither(in, W, H, W), in, W, H, W);
+			filter(in, W, H, W);
 		return 0;
 	}
 	areas();
@@ -528,6 +684,8 @@ int main(int argc, char **argv)
 	random_pictures();
 	columns();
 	random_columns();
+	gradients();
+	full();
 	frames();
 	printf("%d failures\n", failures);
 	return failures != 0;

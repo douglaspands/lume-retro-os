@@ -134,11 +134,32 @@ dispõe de 16,7 ms):
 A primeira versão das colunas levava 7 ms na cachoeira; com um bit por ponto, 32 pontos por palavra, caiu para 3,7.
 Em 910 cenas no PC a média foi de 83 µs e o pior caso, 228 µs.
 
+### Degradê sem faixa e junção inteira (2.12)
+
+O filtro anterior juntava cada linha sozinha, e o degradê virava faixas claras e escuras. No degradê gerado do teste, a
+diferença que sobe e desce de uma linha para a outra caiu 95%. Letras, tijolo e grade saem iguais aos do jogo.
+
+Tempo no PC, 411 cenas de 137 jogos, o melhor de nove voltas; **falta medir nos consoles**:
+
+| Versão | média | trechos | degradê | colunas | pior cena |
+|---|---|---|---|---|---|
+| anterior | 68 µs | 25 | — | 43 | 287 µs |
+| nova | 121 µs | 30 | 36 | 54 | 427 µs |
+
+O valor `full` custa o mesmo. Ele também junta desenho feito em colunas fortes de um ponto, como janelas de prédio.
+
 ### Alternância
 
 19,5% dos quadros têm alternância de 16 pontos ou mais. O número é um teto: na revisão dos maiores
 casos, vários eram rolagem ou animação de fundo que a exclusão de movimento não pegou, ao lado de
 personagens que piscam de verdade. O filtro da 2.3 não trata disso.
+
+**Revisão de 2026-12-31** (137 jogos de Mega Drive, 32X e Sega CD, 42 cenas ou mais de cada, quatro quadros seguidos por cena):
+83 jogos têm algo que alterna A B A B em pelo menos uma cena. Vista a cena mais forte de 54 deles, quase tudo é o fundo
+que vai e volta um ponto (tremor de tela ou rolagem). O que pisca como efeito aparece em poucos: sombra de avião,
+clarão de explosão, fumaça, personagem invencível. Decisão: **sem mistura comum de quadros**
+nesses sistemas, porque ela borraria o fundo que treme. A mistura seletiva do Neo Geo e do CPS-2 (2.8), que só junta o
+ponto que alterna e descarta tremor e rolagem, ainda será testada nessas cenas (2.13).
 
 ## NES
 
@@ -599,8 +620,8 @@ configuração de fábrica; **P** palpite, sem fonte achada. "Hoje" é sempre C,
 | Ponto que não é quadrado | consoles de mesa | sim, F: [o caso do CPS-1][sf2]; o valor exato é [discutido][par] | `screen_aspect` 4:3 nos sistemas de mesa; a proporção do jogo nas placas | nada |
 | Entrelaçado de altura dobrada | Mega Drive (raro), F: [tela de dois jogadores][sonic2] | sim, poucos | `render` em "single field": metade das linhas por quadro | comparar com "double field" por imagem |
 | Entrelaçado | PlayStation, Super Nintendo | no PlayStation, parte da amostra joga em 480 linhas, M; no Super Nintendo nenhum quadro, M | automático no PlayStation | nada |
-| Cor exagerada para LCD escuro | Game Boy Advance | sim, F: [emulação de cor][near] | `gpsp_color_correction` existe e está **desligado** | mostrar fotos ao usuário e deixar que ele escolha: a correção escurece a imagem |
-| A mesma coisa | Game Boy Color | a tela misturava os tons, F: [emulação de cor][near] | `gambatte_gbc_color_correction` desligado de fábrica desde 2026-12-31 | nada: escolha do usuário, que comparou as duas; alguns jogos podem ficar com cor forte demais |
+| Cor exagerada para LCD escuro | Game Boy Advance | sim, F: [emulação de cor][near] | `gpsp_color_correction` desligado, porque troca o tom; `gpsp_soft_colors` em `light` de fábrica desde 2026-12-31 | nada: escolha do usuário entre três níveis (D17 da `game-integrity-effects`) |
+| A mesma coisa | Game Boy Color | a tela misturava os tons, F: [emulação de cor][near] | `gambatte_gbc_color_correction` desligado e `gambatte_gbc_soft_colors` em `light` de fábrica desde 2026-12-31 | nada: a mesma escolha (D17) |
 | A mesma coisa | Neo Geo Pocket Color, WonderSwan Color e Game Gear | P: a [mesma fonte][near] diz que não há filtro bom para os dois primeiros | nada | nada |
 | Troca rápida de cores que contava com tela lenta | todos | não achado, P | a mistura, onde existe, já suaviza | nada |
 | LCD lento | PSP | não achado, P | nada | nada |

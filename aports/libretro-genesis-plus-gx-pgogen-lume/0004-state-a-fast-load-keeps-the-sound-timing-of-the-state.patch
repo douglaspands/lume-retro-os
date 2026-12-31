@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Thu, 31 Dec 2026 03:30:00 -0300
+Subject: [PATCH] state: a fast load keeps the sound timing of the state
+
+With fast savestates (what RetroArch asks for in a netplay match and in run
+ahead) retro_unserialize puts the sound buffers back as they were when this
+console last made a state. Their time position went with them, over the one
+that patch 0003 had just read from the state (LUMETIME). In run ahead both are
+of the same frame. In a match they are not: the member takes the state of the
+centre, or goes some frames back, and from then on its position is never the
+one of the centre again.
+
+It is 7 bytes of the state, and nothing a cartridge game can see, but the
+check of the state every 600 frames failed each time: the centre sent its
+whole state and the member ran up to 39 frames again at once (a quarter of a
+second without sound). On a Sega CD the position also says how many clocks the
+PCM chip and the CD audio run in a frame.
+
+The buffers are read to the end in every frame, so the position is only the
+fraction of the next sample: the samples put back still are in their place.
+
+The line gives its place to a comment: no other line moves and no function
+changes its flow, for the PGO profile.
+
+Lume patch: only the _lume builds of Genesis Plus GX carry it. Checked with
+`staterun rollback` (tools/core-ab-harness).
+---
+ core/sound/blip_buf.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/core/sound/blip_buf.c b/core/sound/blip_buf.c
+--- a/core/sound/blip_buf.c
++++ b/core/sound/blip_buf.c
+@@ -760,7 +760,7 @@ void blip_load_buffer_state(blip_t *buf, const blip_buffer_state_t *state)
+ 		}
+ 	}
+ #endif
+-	buf->offset = (fixed_t)state->offset;
++	/* Lume: not the offset, state_load gave the one of the state (LUMETIME) */
+ }
+
+ blip_buffer_state_t* blip_new_buffer_state()

@@ -250,7 +250,8 @@ def test_lume_patches_go_to_the_lume_builds_only():
         # state carries the timing of the sound buffers and of the 68000 bus refresh
         assert cl.lume_patches(v) == ["0001-state-one-save-state-layout-on-32-and-64-bit.patch",
                                       "0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch",
-                                      "0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch"]
+                                      "0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch",
+                                      "0004-state-a-fast-load-keeps-the-sound-timing-of-the-state.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
         # game-integrity-effects 2.1: the Game Gear screen is a patch of the upstream aport, so
         # the Lume builds take it too, before their own
@@ -471,7 +472,7 @@ LINK_PATCHES = {
     "libretro-fbneo": "c5dd99d0100e3977",
     "libretro-fceumm": "48114fe9314f6550",
     "libretro-gambatte": "b6b779e931e45f38",
-    "libretro-genesis-plus-gx": "45c0d7cd6f2862af",
+    "libretro-genesis-plus-gx": "d17fe10ed12505d5",
     "libretro-gpsp": "bf9e95bc670dec7a",
     "libretro-parallel-n64": "d28dc57c737d8505",
     "libretro-picodrive": "59cdfabbc3abc59a",
