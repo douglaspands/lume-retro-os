@@ -28,10 +28,9 @@
 #   0025 0012 in the framebuffers of 8 bits and the interlaced ones
 #   0026 a small delay is made up for, not forgotten
 #   0027 the second SH-2 looks its blocks up in the right bin of the hash table
-#   0030 no call for what is not due in a slice of time (0028 and 0029 were refused)
 pkgname=libretro-yabause
 pkgver=0_git20261228
-pkgrel=10
+pkgrel=9
 _commit="80f30ebb54f5799b5eab577cef4fffb94c9f5ece"
 _libchdr_ver="0.3.0"
 pkgdesc="Sega Saturn emulator, with a 32-bit ARM recompiler and threads"
@@ -68,7 +67,6 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/yabause/archive/$_
 	0025-lume-fast-lines-for-8-bit-framebuffers.patch
 	0026-lume-little-lateness-is-kept.patch
 	0027-lume-second-sh2-finds-its-blocks.patch
-	0030-lume-less-work-for-each-slice.patch
 	"
 builddir="$srcdir/yabause-$_commit"
 options="!check" # tests/yabause in the project
@@ -113,7 +111,7 @@ package() {
 sha512sums="
 41d9c87609242b9509839d6f31285bcb1de55fd47e5a80a9e13aaaf442b62b0f926ff59b82514b8b7e70051f1a99c299001642d01e909ff66b5efb75b3496d8c  libretro-yabause-80f30ebb54f5799b5eab577cef4fffb94c9f5ece.tar.gz
 db86bd9d604bc8623231cfed7f6eb21b035f70c7a8748a4f80ce7e9a3610f8898f7db5fb75a707a357857970a2104d0e6e71d6953bf359001eb763851e248ac4  libchdr-0.3.0.tar.gz
-f564a22be503d5000afe216563e7a11e10fe72667353871dce2f6e9bd1fa97e0a9bcb4c1d6aa3dbad5879db205bdd0fba8c40c93d9695811ac54d5e4cc48eec2  libretro-yabause-armv7.tar.xz
+e4dd22d043b4b9e2d821b2bbd9166cf8171905d2087bfb1fce35f1f5e02e4b6cb54dbd69d0f166899c17956f20af5fbe6bf56aedf07e64423c0fc8c1fdea92bc  libretro-yabause-armv7.tar.xz
 08026e0cf0c5cd24bbb8f62573ea9e7f4b5c4d40f067d2e49e36fbece8696a97864ad0f943823608e7379e66002c097cb6ec8599737e926a9a97a523608c1dca  0001-lume-sh2-dynarec-arm.patch
 9421834b7358e5939fb1ae04730f805e39ffffa1ed0a088cf65be869e0edbd01e7e38f79338f8258fcff76c92ce1e4ca479bb0a12c6a8a0edc6377adfc43c327  0002-lume-libchdr.patch
 32784d1fc85655a7cf6301e7c1abda656df9f8dfd36e7da1338e35fa29ade7fbfd208b55acdb447ac134c7d9421cbd83d28affbda3fc5770562925b577809568  0003-lume-video-threads.patch
@@ -141,5 +139,4 @@ f46b6e04ad5c35aea2f2af14cf995487ccd607fb34433574aca0d551a1a90f9c6a712554faed1dd9
 58d634aa1f8bab04ca0ea8d25a0df221f94fe110e9f1b3a30bcd7e2359787091bdc08c20888cee403040534296250a910b78885d906e019283061e8654e07467  0025-lume-fast-lines-for-8-bit-framebuffers.patch
 a703cf868948bf4c8bc05cfb69dce2e534d802b2b3cf57e6880ce2606039647b8bd04c87fc4992e8b2e597f1d848d93091e14d0aa65fad27c05779f274b1c90d  0026-lume-little-lateness-is-kept.patch
 5d37fdc289d59e47c3d414b77264529918f3cfad836b1f756d85ce69c5293e0ebd6364623e237c95b1e8165f4867f68d67ea80d26ae73b8d4d199976617b0509  0027-lume-second-sh2-finds-its-blocks.patch
-2411433ece23c470593923dbc18436bf51695ad48c5972b20686191f27e590592564a4913924da3129a81755b3db0b589d4a545426c590b7092de37e7df762de  0030-lume-less-work-for-each-slice.patch
 "

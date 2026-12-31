@@ -40,8 +40,7 @@ PATCHES = ["0001-lume-sh2-dynarec-arm.patch", "0002-lume-libchdr.patch",
            "0024-lume-zoomed-layers-by-cells.patch",
            "0025-lume-fast-lines-for-8-bit-framebuffers.patch",
            "0026-lume-little-lateness-is-kept.patch",
-           "0027-lume-second-sh2-finds-its-blocks.patch",
-           "0030-lume-less-work-for-each-slice.patch"]
+           "0027-lume-second-sh2-finds-its-blocks.patch"]
 TOOLS = REPO_ROOT / "tests/yabause"
 PROFILE = "libretro-yabause-armv7.tar.xz"
 

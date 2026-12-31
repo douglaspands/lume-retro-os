@@ -732,9 +732,10 @@ Contado no PC, por campo, na janela com mais buscas de cada jogo:
 tudo, com o perfil treinado de novo, mas no GA36 não somou nada ao 0027 na luta: 92,0 contra 92,3% na comparação direta, e o critério era 1 ponto.
 O patch está em `refused-cheaper-wait.patch`, para aplicar sobre o 0027.
 
-**Em aberto: menos trabalho por fatia (0030, 2026-12-31).** Um campo tem 2630 fatias, e em cada uma o core chamava temporizadores, DMA, CD e SMPC mesmo sem nada a vencer, e copiava 88 valores de rolagem por
+**Recusado: menos trabalho por fatia (0030, 2026-12-31).** Um campo tem 2630 fatias, e em cada uma o core chamava temporizadores, DMA, CD e SMPC mesmo sem nada a vencer, e copiava 88 valores de rolagem por
 linha para usar 2. O patch confere antes de chamar e copia só o que a linha usa. No PC é igual ao core da imagem em imagem, som e RAM. No GA36 o filme ganha 1,2 ponto e a luta 0,6; o tiro ficou 0,27 abaixo,
 com duas rodadas de cada. Regra fixada antes da repetição: na média de seis rodadas de cada lado, entra se o tiro ficar no máximo 0,15 ponto abaixo e os silêncios não subirem mais de 0,2 por segundo.
+Com as seis, o tiro ficou 0,21 abaixo e os silêncios subiram 0,23: passou dos dois limites. O patch está em `refused-less-work-per-slice.patch`, para aplicar sobre o 0027.
 
 **De que é feito o filme (2026-12-30, contado no PC na sequência que o GA36 mede):** é um vídeo pré-gravado em Cinepak com som ADPCM, pela biblioteca CPK 1.20 da SEGA, lido do disco durante a cena a ~150
 setores por segundo. O segundo SH-2 só espera. Tempo do SH-2 principal, em tempo do Saturn e não do GA36:
