@@ -20,6 +20,7 @@ A move deletes the original only after the copy was read back and matched. If an
 
 - **The game is on the other card already:** the copy gets a number in its name and a save of its own.
 - **Make another copy on card 1:** the same game twice on one card, each with its own save. Arcade games do not have it, because they only open with the original name.
+- **Two games with the same file name** use the same save. It stays on the card while one of them is there.
 - **Ports** are copied and deleted from the PC.
 
 ## Copy or move a save
@@ -45,6 +46,7 @@ Meanwhile no game opens, and the console only sleeps at the end. If the battery 
 | It does not fit on the card | free the space the message says |
 | The card is in use | close the game and try again |
 | Not finished yet | leave both cards in the console: the rest ends by itself |
+| Copied, but not moved | the original changed during the copy; check which one you want and delete the other |
 | Another copy is unfinished | put back the two cards of that copy |
 
 To prepare a card 2 and take it out safely, see [Settings](en-Settings).

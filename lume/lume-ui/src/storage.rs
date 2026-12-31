@@ -66,6 +66,10 @@ pub struct Details {
     pub states: usize,
     /// a save that another one replaced is kept
     pub old: bool,
+    /// another game of the card uses the same save and states: they stay when this one is deleted
+    pub others: bool,
+    /// the card did not say what the game has
+    pub unread: bool,
 }
 
 /// A copy or a move ready to be asked about.
@@ -313,8 +317,17 @@ pub fn details(src: &Source, item: &Item, kind: Kind, two: bool) -> Details {
     if kind == Kind::Saves {
         return Details { save: true, old: gamefiles::old_save(&root, other.as_ref(), &g).is_ok_and(|o| o.is_some()), ..Default::default() };
     }
-    let saves = gamefiles::saves_beside(&root, None, &g).unwrap_or_default();
-    Details { save: !saves.own.is_empty(), shared: !saves.shared.is_empty(), unknown: gamefiles::unknown(&root, &g), states: gamefiles::states(&root, &g).len(), old: false }
+    let (Ok(saves), Ok(with)) = (gamefiles::saves_beside(&root, None, &g), gamefiles::shared_with(&root, None, &g)) else {
+        return Details { unread: true, ..Default::default() };
+    };
+    Details {
+        save: !saves.own.is_empty(),
+        shared: !saves.shared.is_empty(),
+        unknown: gamefiles::unknown(&root, &g),
+        states: gamefiles::states(&root, &g).len(),
+        others: with.is_some(),
+        ..Default::default()
+    }
 }
 
 /// What copying or moving `item` to `to` would do. Reads only.
@@ -441,6 +454,10 @@ pub fn run(src: &Source, work: &Work, two: Option<&Card2Key>, stop: &AtomicBool,
     };
     if let Err(e) = &result {
         log(&format!("not done: {e:?}"));
+        // the copy is there: the lists have one more game
+        if *e == Fail::Job(JobError::Kept) {
+            cards.iter().for_each(|c| rescan(src, *c, std::slice::from_ref(&item.system)));
+        }
         let of_card = matches!(e, Fail::Job(JobError::From(_) | JobError::To(_)) | Fail::Refused(Refused::Read(_)) | Fail::Other(_));
         if of_card && uses_two && !src.same_two(two) {
             return Err(Fail::Gone);
@@ -474,7 +491,6 @@ fn copy(src: &Source, p: &Planned, stop: &AtomicBool, tell: &mut dyn FnMut(Progr
 fn delete(src: &Source, item: &Item, kind: Kind, all: bool, two: bool) -> Result<(), Fail> {
     let s = src.system(&item.system)?;
     let (root, g) = (src.root(item.card), src.game(s, item));
-    let read = |e: std::io::Error| Fail::Refused(Refused::Read(e.kind()));
     let mut slots: Vec<String> = Vec::new();
     let files = match kind {
         Kind::Games => {
@@ -482,12 +498,18 @@ fn delete(src: &Source, item: &Item, kind: Kind, all: bool, two: bool) -> Result
             if all {
                 slots = gamefiles::states(&root, &g).into_iter().map(|s| s.key).collect();
             }
-            gamefiles::removal(&root, &g, all, &media).map_err(Fail::Refused)?
+            let files = gamefiles::removal(&root, &g, all, &media).map_err(Fail::Refused)?;
+            // the ones of another game stay
+            if all && !gamefiles::shared_with(&root, None, &g).is_ok_and(|o| o.is_none()) {
+                slots.clear();
+            }
+            files
         }
-        Kind::Saves => gamefiles::removal_save(&root, src.other(item.card, two).as_ref(), &g).map_err(read)?,
+        Kind::Saves => gamefiles::removal_save(&root, src.other(item.card, two).as_ref(), &g).map_err(Fail::Refused)?,
         Kind::States => {
             slots.extend(item.state.as_ref().map(|s| s.0.clone()));
-            slots.iter().flat_map(|k| gamefiles::removal_state(&root, src.other(item.card, two).as_ref(), &g, k)).collect()
+            let key = slots.first().map(String::as_str).unwrap_or_default();
+            gamefiles::removal_state(&root, src.other(item.card, two).as_ref(), &g, key).map_err(Fail::Refused)?
         }
     };
     if files.is_empty() {
@@ -537,15 +559,15 @@ type Tell = Arc<dyn Fn(Answer) + Send + Sync>;
 #[derive(Default)]
 pub struct Hands {
     tell: Option<Tell>,
-    /// stops what writes saves by itself, and waits for it
-    before: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// stops what writes saves by itself, and waits for it; false: it still runs
+    before: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     pub ready: Vec<Answer>,
     /// one job at a time, the recovery included
     turn: Arc<Mutex<()>>,
 }
 
 impl Hands {
-    pub fn apart(tell: impl Fn(Answer) + Send + Sync + 'static, before: impl Fn() + Send + Sync + 'static) -> Hands {
+    pub fn apart(tell: impl Fn(Answer) + Send + Sync + 'static, before: impl Fn() -> bool + Send + Sync + 'static) -> Hands {
         Hands { tell: Some(Arc::new(tell)), before: Some(Arc::new(before)), ..Default::default() }
     }
 
@@ -564,13 +586,13 @@ impl Hands {
     }
 
     /// The same for what changes the cards: never two at once. `quiet`: the games that live by the clock
-    /// stop first, as they write their saves.
+    /// stop first, as they write their saves; with one that does not stop, the answer is [`Fail::Busy`].
     pub fn job(&mut self, quiet: bool, f: impl FnOnce(&dyn Fn(Answer)) + Send + 'static) {
         let (turn, before) = (self.turn.clone(), self.before.clone());
         self.ask(move |tell| {
             let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(b) = before.filter(|_| quiet) {
-                b();
+            if before.filter(|_| quiet).is_some_and(|b| !b()) {
+                return tell(Answer::Done(Err(Fail::Busy)));
             }
             f(tell);
         });

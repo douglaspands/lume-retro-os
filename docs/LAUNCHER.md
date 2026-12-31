@@ -529,6 +529,8 @@ Configurações, sempre. Um item por vez.
 - **Toda pergunta** tem a ação em cima e Cancelar embaixo, com o foco.
 - **Mover só apaga o original depois de a cópia ser lida de volta e conferida.** O motor é o `lume_core::cardjob`, com um
   diário no cartão: um corte de energia é desfeito ou terminado no começo seguinte do launcher, depois da primeira tela.
+  Se o original mudou durante a cópia, ele fica. Uma remoção cortada nunca apaga saves nem states depois.
+- **Dois jogos com o mesmo save** (mesmo nome de arquivo, ou o mesmo disco): o save e os states nunca saem de quem fica.
 
 **Durante uma cópia** (para quem programa: `lume-ui/src/storage.rs` e `app/storage_panel.rs`):
 

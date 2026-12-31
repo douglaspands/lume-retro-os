@@ -713,7 +713,7 @@ fn a_state_goes_alone_to_a_free_slot() {
             assert_eq!(fs::read_to_string(t.d.join("2").join(&p.job.items[0].to)).unwrap(), s.file);
             assert!(!t.d.join("1").join(&s.file).exists() && !states::cores(&t.one.root.lume(), c.id, &game).contains_key(&s.key));
             // deleted with its picture
-            cardjob::remove(&t.two.root, &gamefiles::removal_state(&t.two.root, Some(&t.one.root), &t.game(2, c.id, c.arch, &game, &said), &to), &Cards).unwrap();
+            cardjob::remove(&t.two.root, &gamefiles::removal_state(&t.two.root, Some(&t.one.root), &t.game(2, c.id, c.arch, &game, &said), &to).unwrap(), &Cards).unwrap();
             assert!(p.job.items.iter().all(|i| !t.d.join("2").join(&i.to).exists()));
         }
         assert!(t.d.join("1").join(c.own[0].0).is_file());
@@ -731,4 +731,113 @@ fn an_emulator_with_every_slot_used_takes_no_state() {
     let said = entry::Said::default();
     let p = gamefiles::plan_state(&t.one, &t.two, &t.game(1, "psp", "aarch64", &game, &said), "2", true).unwrap().unwrap();
     assert!(p.notes == [Note::StatesLeft(1)] && p.job.items.is_empty() && p.job.remove.is_empty(), "{p:?}");
+}
+
+// ---- games that share a save (review 6.9) ----
+
+/// Another game of the same name (its extension, or the system of a folder of the same name) uses the
+/// same save and states: it never loses them.
+#[test]
+fn a_save_of_two_games_is_never_taken_from_the_other() {
+    let said = entry::Said::default();
+    for (n, (mine, other, folder)) in [("snes/Game.sfc", "snes/Game.smc", "snes"), ("snes/RPG/Game.sfc", "gba/RPG/GAME.gba", "RPG")].into_iter().enumerate() {
+        let (save, state) = (format!("saves/{folder}/Game.srm"), format!("states/{folder}/Game.state1"));
+        let path = mine.strip_prefix("snes/").unwrap();
+        let start = |name: &str| {
+            let t = Two::new(&format!("share-{name}-{n}"));
+            for f in [&format!("roms/{mine}"), &format!("roms/{other}"), &save, &state] {
+                t.put(1, f);
+            }
+            t
+        };
+        let has = |t: &Two, n: u8, f: &str| t.d.join(n.to_string()).join(f).is_file();
+        // moved: copied, and the originals stay
+        let t = start("move");
+        let p = t.copy(1, 2, "snes", path, true);
+        assert_eq!(p.notes, [Note::SaveStays]);
+        assert!(!has(&t, 1, &format!("roms/{mine}")) && has(&t, 1, &format!("roms/{other}")) && has(&t, 1, &save) && has(&t, 1, &state));
+        assert!(has(&t, 2, &save) && has(&t, 2, &state));
+        // deleted with everything, or its save or state alone
+        let t = start("delete");
+        let g = t.game(1, "snes", "aarch64", path, &said);
+        assert_eq!(gamefiles::shared_with(&t.one.root, None, &g).unwrap().as_deref(), Some(other));
+        assert_eq!(gamefiles::removal(&t.one.root, &g, true, &[]).unwrap(), [format!("roms/{mine}")]);
+        let refused = Refused::SharedWith(other.to_string());
+        assert_eq!(gamefiles::removal_save(&t.one.root, None, &g).unwrap_err(), refused);
+        assert_eq!(gamefiles::removal_state(&t.one.root, None, &g, "1").unwrap_err(), refused);
+        assert_eq!(gamefiles::plan_save(&t.one, &t.two, &g, true).unwrap_err(), refused);
+        assert_eq!(gamefiles::plan_state(&t.one, &t.two, &g, "1", true).unwrap_err(), refused);
+        assert!(gamefiles::plan_save(&t.one, &t.two, &g, false).unwrap().is_some(), "a copy takes nothing");
+        // the destination has the other game, with a save of its own: a number, and that save stays
+        let t = start("there");
+        t.put(2, &format!("roms/{other}"));
+        t.write(2, &save, b"of the other game");
+        let g = t.game(1, "snes", "aarch64", path, &said);
+        assert_eq!(gamefiles::plan_save(&t.one, &t.two, &g, false).unwrap_err(), refused);
+        let p = t.copy(1, 2, "snes", path, false);
+        assert!(p.numbered && p.notes.is_empty(), "{:?}", p.notes);
+        assert_eq!(fs::read(t.d.join("2").join(&save)).unwrap(), b"of the other game");
+        assert!(has(&t, 2, &save.replace("Game", "Game 2")) && has(&t, 2, &state.replace("Game", "Game 2")));
+    }
+}
+
+/// What lies beside a game with its name is no other game.
+#[test]
+fn a_picture_or_a_text_of_the_same_name_is_no_other_game() {
+    let t = Two::new("beside");
+    for f in ["roms/snes/Game.sfc", "roms/snes/Game.txt", "roms/snes/Game.png", "roms/gba/Game.gba", "saves/snes/Game.srm"] {
+        t.put(1, f);
+    }
+    assert_eq!(t.plan(1, 2, "snes", "aarch64", "Game.sfc", true).unwrap().notes, []);
+}
+
+/// Two copies of one disc have one save, by the code of the disc.
+#[test]
+fn two_games_of_one_disc_code_share_the_save() {
+    let c = TABLE.iter().find(|c| c.id == "psp").unwrap();
+    let (t, game) = table_card("one-code", c);
+    t.put(1, "roms/psp/Other name.chd");
+    gamefiles::record_code(&t.one.root, "psp", "Other name.chd", &Code { states: "ABCD00001_1.01".into(), slots: 5 }).unwrap();
+    let files = gamefiles::removal(&t.one.root, &t.game(1, "psp", "aarch64", &game, &entry::Said::default()), true, &[]).unwrap();
+    assert!(files.iter().all(|f| f.starts_with("roms/")), "{files:?}");
+}
+
+#[test]
+fn a_disc_that_a_list_cites_from_anywhere_is_part_of_it() {
+    for (n, cited) in ["../Disc 1.chd", "..\\Disc 1.chd", "../../psx/Disc 1.chd", "/storage/roms/psx/Disc 1.chd"].iter().enumerate() {
+        let t = Two::new(&format!("cited-{n}"));
+        t.put(1, "roms/psx/Disc 1.chd");
+        t.write(1, "roms/psx/Lists/Game.m3u", format!("{cited}\n").as_bytes());
+        let part = Refused::PartOf("Lists/Game.m3u".into());
+        let g_said = entry::Said::default();
+        assert_eq!(gamefiles::removal(&t.one.root, &t.game(1, "psx", "aarch64", "Disc 1.chd", &g_said), false, &[]), Err(part.clone()), "{cited}");
+        assert_eq!(t.plan(1, 2, "psx", "aarch64", "Disc 1.chd", true).unwrap_err(), part, "{cited}");
+    }
+}
+
+/// A picture that lost its state gives its place.
+#[test]
+fn a_picture_without_its_state_stops_no_copy() {
+    let t = Two::new("alone");
+    for f in ["roms/snes/Game.sfc", "states/snes/Game.state1", "states/snes/Game.state1.png"] {
+        t.put(1, f);
+    }
+    t.write(2, "states/snes/Game.state1.png", b"left alone");
+    t.copy(1, 2, "snes", "Game.sfc", true);
+    assert_eq!(fs::read(t.d.join("2/states/snes/Game.state1.png")).unwrap(), b"states/snes/Game.state1.png");
+    assert_eq!(new_files(&Tree::new(), &t.tree(1)), BTreeMap::new());
+}
+
+/// The cards make one file of two names that differ by case only: going back to a save does not delete it.
+#[test]
+fn going_back_deletes_no_name_that_differs_by_case() {
+    let t = Two::new("case");
+    let saves = t.d.join("1/saves");
+    t.write(1, "saves/snes/game.srm", b"old");
+    let set = |f: &str| savecopy::SaveSet::of_files(&saves, "snes", "Game", vec![f.into()]);
+    let savecopy::Backup::Copied(old) = set("game.srm").backup("20261231-120000").unwrap() else { panic!() };
+    t.write(1, "saves/snes/Game.srm", b"new");
+    set("Game.srm").restore(&old, "20261231-120001").unwrap();
+    // here they are two files: neither was deleted
+    assert!(saves.join("snes/Game.srm").exists() && fs::read(saves.join("snes/game.srm")).unwrap() == b"old");
 }

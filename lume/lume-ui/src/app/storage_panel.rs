@@ -141,9 +141,9 @@ fn short(name: &str) -> String {
 
 impl<S: SystemAdapter> App<S> {
     /// The work goes to threads from now on; `tell` gets the answers ([`super::Ev::Storage`]) and
-    /// `before` runs in the thread of a job, first. Without this call (the tests, a screenshot) it is
+    /// `before` runs in the thread of a job, first: false, and nothing is done. Without this call (the tests, a screenshot) it is
     /// done where it is asked.
-    pub fn storage_apart(&mut self, tell: impl Fn(Answer) + Send + Sync + 'static, before: impl Fn() + Send + Sync + 'static) {
+    pub fn storage_apart(&mut self, tell: impl Fn(Answer) + Send + Sync + 'static, before: impl Fn() -> bool + Send + Sync + 'static) {
         self.storage.hands = Hands::apart(tell, before);
     }
 
@@ -301,7 +301,9 @@ impl<S: SystemAdapter> App<S> {
                 }
                 self.storage.details = details;
                 if let Some(item) = self.focused_item() {
-                    self.storage.sheet = Some(self.actions(&item));
+                    // a question about it would leave out what the card did not tell
+                    let sheet = if self.storage.details.unread { self.failure(&Fail::Refused(Refused::Read(std::io::ErrorKind::Other)), true, item.card) } else { self.actions(&item) };
+                    self.storage.sheet = Some(sheet);
                 }
                 true
             }
@@ -686,12 +688,15 @@ impl<S: SystemAdapter> App<S> {
         let title = match kind {
             Kind::Games => {
                 let (more, d) = (self.belongings(), &self.storage.details);
-                let gone: Vec<String> = std::iter::once(self.tr("st_wGame")).chain(more.iter().filter(|_| all).cloned()).collect();
+                let goes = all && !d.others;
+                let gone: Vec<String> = std::iter::once(self.tr("st_wGame")).chain(more.iter().filter(|_| goes).cloned()).collect();
                 text.push(self.with_card("st_delGone", item.card).replace("{w}", &gone.join(", ")));
-                if !all && !more.is_empty() {
+                if !goes && !more.is_empty() {
                     text.push(self.tr("st_delStay").replace("{w}", &more.join(", ")));
                 }
-                if all && d.unknown {
+                if all && d.others {
+                    warn.push(self.tr("st_delOther"));
+                } else if all && d.unknown {
                     warn.push(self.tr("st_delUnknown"));
                 } else if all && d.shared {
                     warn.push(self.tr("st_delShared"));
@@ -731,9 +736,10 @@ impl<S: SystemAdapter> App<S> {
             Note::SaveUnknown => 1,
             Note::SaveElsewhere => 2,
             Note::StatesLeft(_) => 3,
-            Note::SaveKept => 4,
-            Note::Parent => 5,
-            Note::SharedExtra => 6,
+            Note::SaveStays => 4,
+            Note::SaveKept => 5,
+            Note::Parent => 6,
+            Note::SharedExtra => 7,
         };
         let mut notes: Vec<&Note> = p.plan.notes.iter().collect();
         notes.sort_by_key(|n| rank(n));
@@ -745,6 +751,7 @@ impl<S: SystemAdapter> App<S> {
                 Note::SaveElsewhere => self.tr("st_nElse"),
                 Note::StatesLeft(1) => self.tr("st_nState"),
                 Note::StatesLeft(n) => self.texts.n("st_nStates", n),
+                Note::SaveStays => self.with_card("st_nStays", p.item.card),
                 Note::SaveKept => self.with_card("st_over", p.to),
                 Note::Parent => self.tr("st_nParent"),
                 Note::SharedExtra => self.tr("st_nExtra"),
@@ -771,6 +778,9 @@ impl<S: SystemAdapter> App<S> {
             Fail::Job(JobError::NoRoom(n)) => ("st_fRoom", self.tr("st_fRoomT").replace("{x}", &self.size(*n))),
             Fail::Job(JobError::TooBig) => ("st_fFat", self.tr("st_fFatT")),
             Fail::Job(JobError::Differs) => ("st_fVerify", self.tr("st_fVerifyT")),
+            Fail::Job(JobError::Kept) => ("st_fKept", self.tr("st_fKeptT")),
+            Fail::Job(JobError::Taken) if copy => ("st_fTaken", self.tr("st_fTakenT")),
+            Fail::Job(JobError::Unfinished(_)) if !copy => ("st_fDel", self.tr("st_fDelT")),
             Fail::Job(JobError::Unfinished(_)) => ("st_fEnd", self.tr("st_fEndT")),
             Fail::Unfinished | Fail::Job(JobError::To(std::io::ErrorKind::ResourceBusy)) => ("st_fBefore", self.tr("st_fBeforeT")),
             Fail::Gone => {
@@ -784,6 +794,7 @@ impl<S: SystemAdapter> App<S> {
             Fail::Refused(Refused::Port) => ("st_fPort", self.tr("st_fPortT")),
             Fail::Refused(Refused::Outside) => ("st_fOutside", self.tr("st_fOutsideT")),
             Fail::Refused(Refused::PartOf(x)) => ("st_fPart", self.tr("st_fPartT").replace("{x}", &short(&lume_index::default_name(x)))),
+            Fail::Refused(Refused::SharedWith(x)) => ("st_fShared", self.tr("st_fSharedT").replace("{x}", &short(&lume_index::default_name(x)))),
             Fail::Refused(Refused::Read(_)) | Fail::Job(JobError::From(_)) => ("st_fRead", self.tr("st_fReadT")),
             _ if !copy => ("st_fDel", self.tr("st_fDelT")),
             Fail::Job(_) | Fail::Other(_) => ("st_fWrite", self.tr("st_fWriteT")),

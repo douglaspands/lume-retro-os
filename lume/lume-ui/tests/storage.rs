@@ -484,6 +484,61 @@ fn deleting_asks_what_and_then_again() {
     assert!(!c.there("storage/saves/snes/Game Y.srm"));
 }
 
+/// Two files of the same name are two games with one save: it stays with the one that stays.
+#[test]
+fn a_save_that_another_game_uses_stays() {
+    let c = Cards::new("both");
+    c.write("storage/roms/snes/Game Y.smc", b"another");
+    c.index();
+    for lang in LANGS {
+        let mut a = c.list(lang, GAMES);
+        to(&mut a, "Game Y");
+        press(&mut a, A);
+        let del = a.texts.get("st_del").to_string();
+        to(&mut a, &del);
+        presses(&mut a, &[A, Up, Up, A]);
+        let cv = shows_key(&mut a, "st_delOther", 0, lang);
+        assert!(says(&cv, &t(&a, "st_delGone", 1).replace("{w}", a.texts.get("st_wGame"))), "{:?}", cv.texts);
+        presses(&mut a, &[B, Down, A]);
+        shows_key(&mut a, "st_nStays", 1, lang);
+        // the save alone is not taken from it either
+        let mut a = c.list(lang, SAVES);
+        press(&mut a, A);
+        to(&mut a, &del);
+        press(&mut a, A);
+        say_yes(&mut a, &del);
+        let text = a.texts.get("st_fSharedT").replace("{x}", "Game Y");
+        shows(&mut a, &text, lang);
+    }
+    let mut a = c.list("en", GAMES);
+    to(&mut a, "Game Y");
+    press(&mut a, A);
+    to(&mut a, "Delete");
+    presses(&mut a, &[A, Up, Up, A]);
+    say_yes(&mut a, "Delete");
+    let left = ["sfc", "smc"].iter().filter(|e| c.there(&format!("storage/roms/snes/Game Y.{e}"))).count();
+    assert!(left == 1 && c.there("storage/saves/snes/Game Y.srm") && c.there("storage/states/snes/Game Y.state3"));
+}
+
+/// A game that lives by the clock and does not stop could write its save under the copy.
+#[test]
+fn nothing_is_done_while_a_program_still_writes_saves() {
+    let c = Cards::new("stuck");
+    let mut a = c.app("en", true);
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    a.storage_apart(
+        move |x| {
+            let _ = tx.lock().unwrap().send(x);
+        },
+        || false,
+    );
+    begin(&mut a, &rx);
+    until(&mut a, &rx, |x| matches!(x, Answer::Done(Err(Fail::Busy))));
+    shows(&mut a, "The card is in use", "stuck");
+    assert!(!c.there("storage2/roms/snes/Game Y.sfc"));
+}
+
 #[test]
 fn all_of_a_game_is_deleted_from_its_card_only() {
     let c = Cards::new("all");
@@ -603,6 +658,7 @@ fn apart(c: &Cards, lang: &str) -> (App<FakeSystem>, Receiver<Answer>, Sender<()
         },
         move || {
             let _ = wait.lock().unwrap().recv();
+            true
         },
     );
     (a, rx, go)
@@ -714,7 +770,9 @@ fn every_failure_has_its_reason_in_the_three_languages() {
         (Fail::Job(JobError::Differs), "st_fVerifyT"),
         (Fail::Job(JobError::From(Other)), "st_fReadT"),
         (Fail::Job(JobError::To(Other)), "st_fWriteT"),
-        (Fail::Job(JobError::Taken), "st_fWriteT"),
+        (Fail::Job(JobError::Taken), "st_fTakenT"),
+        (Fail::Job(JobError::Kept), "st_fKeptT"),
+        (Fail::Refused(Refused::SharedWith("snes/Some Other Game (Europe) (Disc 1).smc".into())), "st_fSharedT"),
         (Fail::Job(JobError::To(ResourceBusy)), "st_fBeforeT"),
         (Fail::Job(JobError::Unfinished(Other)), "st_fEndT"),
         (Fail::Unfinished, "st_fBeforeT"),
@@ -753,7 +811,7 @@ fn a_slow_card_is_waited_for_with_a_word() {
     let c = Cards::new("slow");
     let mut a = c.app("en", true);
     // a thread that never answers
-    a.storage_apart(|_| {}, || {});
+    a.storage_apart(|_| {}, || true);
     open(&mut a);
     draw(&mut a); // the fonts are ready
     presses(&mut a, &[Down, A]);

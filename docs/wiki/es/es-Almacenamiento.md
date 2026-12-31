@@ -20,6 +20,7 @@ Al mover, el original solo se borra después de leer y comprobar la copia. Si al
 
 - **El juego ya está en la otra tarjeta:** la copia recibe un número en el nombre y su propia partida.
 - **Hacer otra copia en la tarjeta 1:** el mismo juego dos veces en una tarjeta, cada uno con su partida. Los juegos de arcade no la tienen, porque solo se abren con el nombre original.
+- **Dos juegos con el mismo nombre de archivo** usan la misma partida. Se queda en la tarjeta mientras uno de los dos esté allí.
 - **Los ports** se copian y se borran desde el PC.
 
 ## Copiar o mover una partida
@@ -45,6 +46,7 @@ Mientras tanto no se abre ningún juego, y la consola solo se suspende al final.
 | No cabe en la tarjeta | libera el espacio que dice el mensaje |
 | La tarjeta está en uso | cierra el juego e inténtalo de nuevo |
 | Falta terminar | deja las dos tarjetas en la consola: el resto termina solo |
+| Copiado, pero no movido | el original cambió durante la copia; comprueba cuál quieres y borra el otro |
 | Otra copia quedó a medias | vuelve a poner las dos tarjetas de esa copia |
 
 Para preparar una tarjeta 2 y sacarla de forma segura, ve a [Ajustes](es-Ajustes).

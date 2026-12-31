@@ -20,6 +20,7 @@ Ao mover, o original só é apagado depois que a cópia é lida de volta e confe
 
 - **O jogo já está no outro cartão:** a cópia ganha um número no nome e um save só dela.
 - **Fazer outra cópia no cartão 1:** o mesmo jogo duas vezes no mesmo cartão, cada um com o seu save. Jogos de arcade não têm essa opção, porque só abrem com o nome original.
+- **Dois jogos com o mesmo nome de arquivo** usam o mesmo save. Ele fica no cartão enquanto um dos dois estiver lá.
 - **Ports** se copiam e se apagam pelo PC.
 
 ## Copiar ou mover um save
@@ -45,6 +46,7 @@ Enquanto isso nenhum jogo abre, e o console só dorme no fim. Se a bateria acaba
 | Não cabe no cartão | libere o espaço que a mensagem diz |
 | O cartão está em uso | feche o jogo e tente de novo |
 | Falta terminar | deixe os dois cartões no console: o resto termina sozinho |
+| Copiado, mas não movido | o original mudou durante a cópia; confira qual você quer e apague o outro |
 | Outra cópia ficou pela metade | ponha de volta os dois cartões daquela cópia |
 
 Para preparar um cartão 2 e tirá-lo com segurança, veja [Configurações](pt-Configuracoes).

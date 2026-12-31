@@ -119,7 +119,8 @@
     return ask(k, x, h, [goes, free, move ? t('st_moveSafe') : ''].filter(Boolean).join('<br>'), why === 'over' || (st.kind === 'saves' && x.two) ? t('st_replace') : yes, t, { warn });
   }
   function fail(why, x, t) {
-    const o = other(x), v = { room: ['st_fRoom', 'st_fRoomT'], fat: ['st_fFat', 'st_fFatT'], twin: ['st_fTwin', 'st_fTwinT'], verify: ['st_fVerify', 'st_fVerifyT'], out: ['st_fOut', 'st_fOutT'], write: ['st_fWrite', 'st_fWriteT'] }[why];
+    const o = other(x), v = { room: ['st_fRoom', 'st_fRoomT'], fat: ['st_fFat', 'st_fFatT'], twin: ['st_fTwin', 'st_fTwinT'], verify: ['st_fVerify', 'st_fVerifyT'], out: ['st_fOut', 'st_fOutT'], write: ['st_fWrite', 'st_fWriteT'],
+      kept: ['st_fKept', 'st_fKeptT'], taken: ['st_fTaken', 'st_fTakenT'], shared: ['st_fShared', 'st_fSharedT'] }[why];
     return note(x, t(v[0]).replace('{n}', o), t(v[1]).replace('{x}', size(412)).replace('{n}', o), t);
   }
   function sheetHtml(t) {

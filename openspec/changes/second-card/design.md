@@ -121,6 +121,20 @@ termina a remoção do que já foi conferido. Durante o trabalho, o console não
   o jogo vai sem o save, e o app avisa.
 - Um overclock ligado no cartão 2 não vai para o cartão 1 (D19). A cópia numerada começa sem estrela e sem tempo de jogo.
 
+**Depois da 1ª leitura da 6.9:**
+- **Save de dois jogos.** O nome do save vem só da última pasta e do nome do jogo (ou do código do disco), então dois arquivos com
+  o mesmo nome dividem o save. O motor procura o outro jogo nas ROMs do cartão. Achou: ao mover, o save é copiado e fica também
+  na origem; ao apagar tudo, fica; no destino, a cópia ganha um número; o save ou state sozinho é recusado, com o nome do outro.
+- **Original que mudou durante a cópia:** nenhum original é apagado. Antes dos nomes, a cópia é desfeita; depois deles, ela fica e o
+  app diz "Copiado, mas não movido". Até 4 MB o arquivo é relido inteiro; acima disso valem o tamanho e a data.
+- **Remoção cortada:** a recuperação só termina os arquivos do jogo (`roms/`), e só se nada voltou ao lugar. Save e state nunca
+  são apagados por uma recuperação.
+- **Nome tomado no meio do trabalho:** um arquivo que chegou depois da pergunta nunca é trocado (`RENAME_NOREPLACE`), e a cópia é
+  desfeita. Um nome que o cartão não aceita também desfaz, em vez de travar o cartão.
+- **Gravação perdida:** o cartão fica aberto do começo ao fim, para o erro do `syncfs` chegar a quem copia, e a montagem é conferida.
+- **Bichinho virtual que não para em 10 s:** o trabalho não começa.
+- **Limite aceito:** se a origem não está no console na recuperação, o que faltava apagar nela fica lá. Sobra, nunca falta.
+
 ### D10. O motor fica no `lume-core`, e o trabalho no `lume-ui`
 O usuário `game` já é dono dos arquivos dos dois cartões, então o app não precisa de root nem de serviço novo. O motor é
 uma biblioteca testável sem tela; o `lume-ui` o roda numa thread e mostra o progresso com a tela que já existe.

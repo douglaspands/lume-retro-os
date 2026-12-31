@@ -264,7 +264,7 @@ impl SaveSet {
         }
         let mut data = Vec::new();
         for f in &files {
-            data.push((f.strip_prefix(&self.dir).unwrap_or(f).to_path_buf(), fs::read(f)?));
+            data.push((f.strip_prefix(&self.dir).unwrap_or(f).to_path_buf(), read_twice(f)?));
         }
         let copy = self.write_copy(stamp, &data, write)?;
         self.prune();
@@ -286,7 +286,7 @@ impl SaveSet {
             }
             // confirmed only by what the card gives back
             for (file, bytes) in data {
-                if fs::read(part.join(file))? != *bytes {
+                if read_card(&part.join(file))? != *bytes {
                     return Err(CopyError::Mismatch);
                 }
             }
@@ -317,7 +317,7 @@ impl SaveSet {
     pub fn restore(&self, copy: &Copy, stamp: &str) -> Result<(), CopyError> {
         let mut data = Vec::new();
         for f in copy.files()? {
-            data.push((copy.name_of(&f), fs::read(&f)?));
+            data.push((copy.name_of(&f), read_twice(&f)?));
         }
         if data.is_empty() {
             return Err(CopyError::Io(io::ErrorKind::NotFound));
@@ -326,17 +326,41 @@ impl SaveSet {
         for (file, bytes) in &data {
             let to = self.dir.join(file);
             crate::atomic::write(&to, bytes)?;
-            if fs::read(&to)? != *bytes {
+            if read_card(&to)? != *bytes {
                 return Err(CopyError::Mismatch);
             }
         }
         // a file of the save of now that the old one did not have would be read with it; it is in the
         // copy that was just made
-        for file in self.own.iter().filter(|f| !data.iter().any(|(d, _)| d == *f)) {
+        let name = |p: &Path| p.to_string_lossy().to_lowercase(); // one file for the cards
+        for file in self.own.iter().filter(|f| !data.iter().any(|(d, _)| name(d) == name(f))) {
             crate::atomic::remove(&self.dir.join(file))?;
         }
         Ok(())
     }
+}
+
+/// A file as the card gives it back, not as the memory still has it.
+fn read_card(path: &Path) -> io::Result<Vec<u8>> {
+    let mut f = fs::File::open(path)?;
+    // SAFETY: a descriptor of ours. What was not written yet stays in the memory: the caller synced it
+    unsafe { libc::posix_fadvise(std::os::fd::AsRawFd::as_raw_fd(&f), 0, 0, libc::POSIX_FADV_DONTNEED) };
+    let mut v = Vec::new();
+    io::Read::read_to_end(&mut f, &mut v)?;
+    Ok(v)
+}
+
+/// The same bytes twice in a row: a worn card may give a wrong page once.
+fn read_twice(path: &Path) -> Result<Vec<u8>, CopyError> {
+    let mut last = read_card(path)?;
+    for _ in 0..2 {
+        let again = read_card(path)?;
+        if again == last {
+            return Ok(last);
+        }
+        last = again;
+    }
+    Err(CopyError::Mismatch)
 }
 
 /// The local time as `YYYYMMDD-HHMMSS`.

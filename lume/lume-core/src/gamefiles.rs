@@ -70,6 +70,8 @@ pub enum Refused {
     Outside,
     /// the file belongs to this other game of the list, which would not open without it
     PartOf(String),
+    /// this other game uses the same save and the same states: they are not taken from it, nor replaced
+    SharedWith(String),
     /// the card did not read
     Read(io::ErrorKind),
 }
@@ -81,6 +83,8 @@ pub enum Note {
     SharedSave,
     /// the same for an extra file (the second memory card, the clock of the MSX): the save itself goes
     SharedExtra,
+    /// another game of the origin uses the same save and states: they are copied, and stay there too
+    SaveStays,
     /// the destination had a save: it is kept, and the player can go back to it
     SaveKept,
     /// the save cannot be told apart yet: the game was never opened since this version
@@ -107,6 +111,8 @@ pub struct Plan {
     pub notes: Vec<Note>,
     /// the slot of each state before and after
     pub slots: Vec<(String, String)>,
+    /// the save and the states leave the origin
+    pub leaves: bool,
     /// the save of the destination to be kept before it is replaced
     old_save: Option<SaveSet>,
     /// for the settings of the game
@@ -218,6 +224,29 @@ fn cited(list: &Path) -> io::Result<Vec<String>> {
         .collect())
 }
 
+/// Whether the list `from` cites the file `file`, both in the folder of the system. A path that leaves
+/// that folder may come back to it, and one from the root of a card is known by its end only: here a
+/// doubt is a yes.
+fn cites(from: &str, cited: &str, file: &str) -> bool {
+    let cited = cited.replace('\\', "/");
+    if cited.starts_with('/') || cited.contains(':') {
+        return same_name(base(&cited), base(file));
+    }
+    let mut parts: Vec<&str> = from.split('/').collect();
+    parts.pop();
+    for c in cited.split('/') {
+        match c {
+            "" | "." => {}
+            ".." if parts.is_empty() => return same_name(base(&cited), base(file)),
+            ".." => {
+                parts.pop();
+            }
+            n => parts.push(n),
+        }
+    }
+    same_name(&parts.join("/"), file)
+}
+
 /// `cited` of the list `from`, both in the folder of the system. None when it leaves it.
 fn cited_path(from: &str, cited: &str) -> Option<String> {
     let cited = cited.replace('\\', "/");
@@ -266,10 +295,8 @@ fn cited_by_others(dir: &Path, set: &[String]) -> io::Result<Vec<(String, String
     let mut v = Vec::new();
     for f in files_under(dir)? {
         if LISTS.contains(&ext(&f).as_str()) && !f.starts_with('.') && !set.iter().any(|s| same_name(s, &f)) {
-            for c in cited(&dir.join(&f))?.iter().filter_map(|c| cited_path(&f, c)) {
-                if let Some(s) = set.iter().find(|s| same_name(s, &c)) {
-                    v.push((f.clone(), s.clone()));
-                }
+            for c in cited(&dir.join(&f))? {
+                v.extend(set.iter().filter(|s| cites(&f, &c, s)).map(|s| (f.clone(), s.clone())));
             }
         }
     }
@@ -306,12 +333,12 @@ fn codes_file(root: &Root, system: &str) -> PathBuf {
 }
 
 fn codes(root: &Root, system: &str) -> BTreeMap<String, Code> {
-    std::fs::read_to_string(codes_file(root, system)).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
+    states::read_kept(&codes_file(root, system)).unwrap_or_default()
 }
 
 /// Keeps the code of a game that was just played. The same code is not written again.
 pub fn record_code(root: &Root, system: &str, path: &str, code: &Code) -> io::Result<()> {
-    let mut all = codes(root, system);
+    let mut all: BTreeMap<String, Code> = states::read_kept(&codes_file(root, system))?;
     if all.get(path) == Some(code) {
         return Ok(());
     }
@@ -453,6 +480,73 @@ fn saves_of(root: &Root, known: &Root, g: &Game, set: &[String]) -> io::Result<S
         }
     }
     Ok(s)
+}
+
+// ---- whose save it is ----
+
+/// Files that are no game, whatever the system: what may lie beside a game with its name.
+const NO_GAME: &[&str] = &["txt", "nfo", "xml", "png", "jpg", "jpeg", "gif", "webp", "bmp", "pdf", "mp4", "avi", "mkv", "dat", "sbi", "lsd", "ips", "bps", "ups", "key", "srm", "sav", "sub", "cht", "opt", "cfg", "md5", "sha1", "bak"];
+
+/// The other games of the card `root` that use the save and the states of `g`: the emulators name them
+/// by the last folder and the name of the game, whatever the system and the extension, or by the code of
+/// the disc. `set` are the files of `g`; `known` is the card that has it. As `<system>/<path>`.
+fn sharers(root: &Root, known: &Root, g: &Game, set: &[String]) -> io::Result<Vec<String>> {
+    let id = g.system.id.as_str();
+    let mut v = Vec::new();
+    if by_code(id, g.arch) {
+        if let Some(mine) = codes(known, id).get(g.path) {
+            let same = |c: &Code| if id == "psp" { c.disc() == mine.disc() } else { c.states == mine.states };
+            v.extend(codes(root, id).into_iter().filter(|(p, c)| !same_name(p, g.path) && same(c) && root.rom(id, p).is_file()).map(|(p, _)| format!("{id}/{p}")));
+        }
+        if id == "psp" {
+            return Ok(v);
+        }
+    }
+    let (folder, _) = folder_and_stem(id, g.path);
+    let (stems, _) = save_names(known, g, set);
+    let roms = root.roms();
+    // folders still to look in, relative to `roms`; what is in a port is not a game
+    let mut todo: Vec<String> = names_in(&roms)?.into_iter().filter(|(n, d)| *d && !n.starts_with('.') && !crate::gameid::card_1_only(n, "")).map(|(n, _)| n).collect();
+    while let Some(dir) = todo.pop() {
+        let here = same_name(base(&dir), &folder);
+        for (n, is_dir) in names_in(&roms.join(&dir))? {
+            if n.starts_with('.') {
+                continue;
+            }
+            let path = format!("{dir}/{n}");
+            if is_dir {
+                if path.matches('/').count() < 9 {
+                    todo.push(path);
+                }
+                continue;
+            }
+            let Some((stem, e)) = n.rsplit_once('.').filter(|_| here) else { continue };
+            if !stems.iter().any(|s| same_name(s, stem)) || NO_GAME.contains(&e.to_lowercase().as_str()) {
+                continue;
+            }
+            let own = path.strip_prefix(id).and_then(|p| p.strip_prefix('/'));
+            if !own.is_some_and(|p| set.iter().any(|f| same_name(f, p)) || !g.system.accepts(&n)) {
+                v.push(path);
+            }
+        }
+    }
+    v.sort();
+    Ok(v)
+}
+
+/// The other game that uses the save and the states of `g` on its card, if any.
+pub fn shared_with(root: &Root, other: Option<&Root>, g: &Game) -> io::Result<Option<String>> {
+    let k = other.map_or(root, |o| known(root, o, g));
+    let set = rom_files(&k.roms().join(&g.system.id), g.path).unwrap_or_else(|_| vec![g.path.into()]);
+    Ok(sharers(root, k, g, &set)?.into_iter().next())
+}
+
+/// Refuses what would take the save or the states from another game of the card.
+fn alone_there(root: &Root, k: &Root, g: &Game, set: &[String]) -> Result<(), Refused> {
+    match sharers(root, k, g, set).map_err(|e| Refused::Read(e.kind()))?.into_iter().next() {
+        Some(other) => Err(Refused::SharedWith(other)),
+        None => Ok(()),
+    }
 }
 
 // ---- states ----
@@ -689,6 +783,7 @@ pub fn plan(from: &Place, to: &Place, g: &Game, moving: bool, systems: &[String]
     let dir = Path::new(g.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     // the destination has the game, a part of it, or another file that would use its save
     let there = same_card
+        || !sharers(b, a, g, &set).map_err(read)?.is_empty()
         || set.iter().any(|f| to_dir.join(f).exists())
         || names_in(&to_dir.join(&dir)).map_err(read)?.iter().any(|(n, d)| !d && g.system.accepts(n) && same_name(&folder_and_stem(id, n).1, &stem));
     let clean = if g.copied { without_number(&stem) } else { &stem };
@@ -764,6 +859,11 @@ pub fn plan(from: &Place, to: &Place, g: &Game, moving: bool, systems: &[String]
     }
 
     let mut remove = Vec::new();
+    let stays = moving && !p.leaves.is_empty() && !sharers(a, a, g, &set).map_err(read)?.is_empty();
+    if stays {
+        p.notes.push(Note::SaveStays);
+        p.leaves.clear();
+    }
     if moving {
         remove.extend(set.iter().filter(|f| !others.iter().any(|(_, o)| o == *f)).map(|f| format!("roms/{id}/{f}")));
         remove.append(&mut p.leaves);
@@ -776,7 +876,7 @@ pub fn plan(from: &Place, to: &Place, g: &Game, moving: bool, systems: &[String]
             format!("{} {number}", if g.copied { without_number(g.name) } else { g.name })
         }
     };
-    Ok(Plan { numbered: there, media, ..p.plan(What::Game, id, g.path, path, name, remove) })
+    Ok(Plan { numbered: there, media, leaves: moving && !stays, ..p.plan(What::Game, id, g.path, path, name, remove) })
 }
 
 /// What a plan is of.
@@ -848,7 +948,10 @@ impl<'a> Parts<'a> {
         for (s, key) in moves {
             for (f, t) in [(Some(&s.file), naming.file(&key)), (s.picture.as_ref(), naming.picture(&key))] {
                 if let (Some(f), Some(t)) = (f, t) {
-                    self.items.push(Item { size: size(a, f)?, from: f.clone(), to: rename.save(&t), over: there.iter().any(|s| s.key == key) });
+                    let to = rename.save(&t);
+                    // the state of the same bytes, or a picture that lost its state
+                    let over = there.iter().any(|s| s.key == key) || (Some(f) == s.picture.as_ref() && b.dir.join(&to).is_file());
+                    self.items.push(Item { size: size(a, f)?, from: f.clone(), to, over });
                 }
             }
             self.leaves.extend(std::iter::once(s.file.clone()).chain(s.picture.clone()));
@@ -867,6 +970,7 @@ impl<'a> Parts<'a> {
             media: Vec::new(),
             notes: self.notes,
             slots: self.slots,
+            leaves: false,
             old_save: self.old_save,
             system: system.into(),
             from_path: from_path.into(),
@@ -876,7 +980,7 @@ impl<'a> Parts<'a> {
     /// The plan of the save or of the state alone: the names do not change.
     fn alone(mut self, what: What, g: &Game, moving: bool) -> Plan {
         let remove = if moving { std::mem::take(&mut self.leaves) } else { Vec::new() };
-        self.plan(what, &g.system.id, g.path, g.path.into(), g.name.into(), remove)
+        Plan { leaves: moving, ..self.plan(what, &g.system.id, g.path, g.path.into(), g.name.into(), remove) }
     }
 }
 
@@ -896,6 +1000,12 @@ pub fn plan_save(from: &Place, to: &Place, g: &Game, moving: bool) -> Result<Opt
     let set = rom_files(&k.roms().join(&g.system.id), g.path).unwrap_or_else(|_| vec![g.path.into()]);
     let mut p = Parts::new(a, b);
     p.save(k, g, &set, &Rename::Same)?;
+    if a.dir != b.dir && !p.items.is_empty() {
+        alone_there(b, k, g, &set)?;
+        if moving {
+            alone_there(a, k, g, &set)?;
+        }
+    }
     Ok((a.dir != b.dir && !p.items.is_empty()).then(|| p.alone(What::Save, g, moving)))
 }
 
@@ -909,18 +1019,30 @@ pub fn plan_state(from: &Place, to: &Place, g: &Game, key: &str, moving: bool) -
         return Ok(None);
     }
     let mut p = Parts::new(a, b);
+    let set = rom_files(&k.roms().join(&g.system.id), g.path).unwrap_or_else(|_| vec![g.path.into()]);
+    alone_there(b, k, g, &set)?;
+    if moving {
+        alone_there(a, k, g, &set)?;
+    }
     p.states(k, g, &one, &Rename::Same)?;
     Ok(Some(p.alone(What::State, g, moving)))
 }
 
-/// The files of the save alone, or of one state, to delete them.
-pub fn removal_save(root: &Root, other: Option<&Root>, g: &Game) -> io::Result<Vec<String>> {
-    let s = saves_beside(root, other, g)?;
+/// The files of the save alone, or of one state, to delete them. Refused when another game uses them.
+pub fn removal_save(root: &Root, other: Option<&Root>, g: &Game) -> Result<Vec<String>, Refused> {
+    let read = |e: io::Error| Refused::Read(e.kind());
+    let s = saves_beside(root, other, g).map_err(read)?;
+    if let Some(o) = shared_with(root, other, g).map_err(read)? {
+        return Err(Refused::SharedWith(o));
+    }
     Ok(s.own.into_iter().chain(s.spare).collect())
 }
 
-pub fn removal_state(root: &Root, other: Option<&Root>, g: &Game, key: &str) -> Vec<String> {
-    states_beside(root, other, g).into_iter().filter(|s| s.key == key).flat_map(|s| std::iter::once(s.file).chain(s.picture)).collect()
+pub fn removal_state(root: &Root, other: Option<&Root>, g: &Game, key: &str) -> Result<Vec<String>, Refused> {
+    if let Some(o) = shared_with(root, other, g).map_err(|e| Refused::Read(e.kind()))? {
+        return Err(Refused::SharedWith(o));
+    }
+    Ok(states_beside(root, other, g).into_iter().filter(|s| s.key == key).flat_map(|s| std::iter::once(s.file).chain(s.picture)).collect())
 }
 
 /// The last save of the game that was kept when another one took its place, and how to go back to it:
@@ -1060,6 +1182,9 @@ fn copy_retroarch(from: &Place, to: &Place, p: &Plan) -> io::Result<()> {
 
 /// After a move: the slots of the states that left are not of any core at the origin.
 pub fn after_move(p: &Plan) -> io::Result<()> {
+    if !p.leaves {
+        return Ok(());
+    }
     for (old, _) in &p.slots {
         states::forget(&p.job.from.lume(), &p.system, &p.from_path, old)?;
     }
@@ -1069,7 +1194,7 @@ pub fn after_move(p: &Plan) -> io::Result<()> {
 // ---- removal ----
 
 /// The files that go with a game that is deleted: the game first, then, with `all`, its save and its
-/// states. `media` are the pictures no other game of the list uses; they go with `all` only.
+/// states, unless another game uses the same ones ([`shared_with`]). `media` are the pictures no other game of the list uses; they go with `all` only.
 pub fn removal(root: &Root, g: &Game, all: bool, media: &[String]) -> Result<Vec<String>, Refused> {
     let read = |e: io::Error| Refused::Read(e.kind());
     let id = g.system.id.as_str();
@@ -1084,11 +1209,13 @@ pub fn removal(root: &Root, g: &Game, all: bool, media: &[String]) -> Result<Vec
     }
     let mut v: Vec<String> = set.iter().filter(|f| !others.iter().any(|(_, o)| o == *f)).map(|f| format!("roms/{id}/{f}")).collect();
     if all {
-        let s = saves_of(root, root, g, &set).map_err(read)?;
-        v.extend(s.own);
-        v.extend(s.spare);
-        for s in states(root, g) {
-            v.extend(std::iter::once(s.file).chain(s.picture));
+        if sharers(root, root, g, &set).map_err(read)?.is_empty() {
+            let s = saves_of(root, root, g, &set).map_err(read)?;
+            v.extend(s.own);
+            v.extend(s.spare);
+            for s in states(root, g) {
+                v.extend(std::iter::once(s.file).chain(s.picture));
+            }
         }
         v.extend(media.iter().filter(|m| Path::new(m).components().all(|c| matches!(c, Component::Normal(_)))).map(|m| format!("roms/{id}/{m}")).filter(|m| root.dir.join(m).is_file()));
     }

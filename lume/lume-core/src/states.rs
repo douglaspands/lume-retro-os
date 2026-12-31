@@ -31,7 +31,17 @@ fn file(root: &Path, system: &str) -> PathBuf {
 }
 
 fn read(root: &Path, system: &str) -> Registry {
-    std::fs::read_to_string(file(root, system)).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
+    read_kept(&file(root, system)).unwrap_or_default()
+}
+
+/// A small table of the card, to be written again with one more line: a card that does not read is an
+/// error, so what is in the table is not lost.
+pub(crate) fn read_kept<T: serde::de::DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(std::str::from_utf8(&b).ok().and_then(|t| toml::from_str(t).ok()).unwrap_or_default()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(T::default()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Records `core` as the core of `slots` of one game. `root` is `ROMS/system/lume`.
@@ -39,7 +49,7 @@ pub fn record(root: &Path, system: &str, path: &str, core: &str, slots: &[&str])
     if slots.is_empty() || core.is_empty() {
         return Ok(());
     }
-    let mut reg = read(root, system);
+    let mut reg: Registry = read_kept(&file(root, system))?;
     let game = reg.entry(path.to_string()).or_default();
     for s in slots {
         game.insert(s.to_string(), core.to_string());
@@ -84,7 +94,7 @@ pub fn usable(existing: &[String], recorded: &BTreeMap<String, String>, core: &s
 
 /// Removes the record of one slot (after the slot was deleted).
 pub fn forget(root: &Path, system: &str, path: &str, slot: &str) -> io::Result<()> {
-    let mut reg = read(root, system);
+    let mut reg: Registry = read_kept(&file(root, system))?;
     let Some(game) = reg.get_mut(path) else { return Ok(()) };
     if game.remove(slot).is_none() {
         return Ok(());
@@ -120,7 +130,12 @@ fn base(prefix: &Path) -> Option<&str> {
 /// The slot key of a file name of the states folder, for the game `base`; None for any other
 /// file (pictures, other games, names RetroArch does not write).
 fn key_of(base: &str, name: &str) -> Option<String> {
-    match name.strip_prefix(base)?.strip_prefix(".state")? {
+    // the cards make no difference of case
+    let (mine, rest) = (name.get(..base.len())?, name.get(base.len()..)?);
+    if mine.to_lowercase() != base.to_lowercase() {
+        return None;
+    }
+    match rest.strip_prefix(".state")? {
         "" => Some("0".into()),
         ".auto" => Some("auto".into()),
         n if canonical_number(n) => Some(n.into()),
