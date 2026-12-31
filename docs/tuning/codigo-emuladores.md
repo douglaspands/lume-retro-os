@@ -444,7 +444,7 @@ explicação provável é código e dados espalhados demais para as caches do Co
 
 - **Hoje não dá para medir no GA36:** faltam os contadores do processador (ciclos, instruções, faltas nas caches e na TLB). O
   driver está no kernel, mas a árvore de dispositivos não declara a PMU do Cortex-A7, nem a nossa nem a `sun8i-a33` do kernel
-  7.3.9 (conferido nos dois dtb do build). Declarar muda um arquivo de boot: só com a decisão do usuário.
+  7.3.9 (conferido nos dois dtb do build). Declarar muda um arquivo de boot: só com a decisão do usuário (P-162).
 - **No R36S a PMU está declarada** (Cortex-A35), mas a medida ali vale só para o recompilador de 64 bits, não para o GA36.
 - **Se for a TLB:** o remédio são páginas grandes, e o kernel do GA36 não as oferece sem `ARM_LPAE`, que está desligado. Trocar
   isso muda o kernel inteiro e pode impedir o console de ligar: só o usuário decide.
