@@ -1,7 +1,7 @@
 """Writes a small Saturn disc image (.iso) to test the core with, made only of code of this file.
 
 usage: make_disc.py FILE.iso [--seed N] [--audio] [--trace]
-                    [--blocks N] [--loops N] [--length N] [--changes [KIND]]
+                    [--blocks N] [--loops N] [--length N] [--changes [KIND]] [--waits]
 
 It needs no BIOS: the core's built-in one starts it (yabause_force_hle_bios=enabled).
 With --audio it writes FILE.cue and FILE.bin instead: the same data track and a CD audio track
@@ -23,6 +23,10 @@ interlace, the display off, the VDP1's list, mode and framebuffer changes. A cor
 pictures it takes for the same must show what a core that draws all of them shows. Two kinds aim at
 what the others hide: "vdp1" changes only the VDP1 (for a state loaded over another picture), and
 "cells" only the table of the vertical cell scroll, in the middle of the picture that reads it.
+
+With --waits half of the blocks are loops that wait for a hardware register and give up after a number
+of turns, counted up or down, with the counter near its ends as well. A core that passes over turns must
+leave the same counters, at the same moment, as one that runs them all.
 """
 
 import argparse
@@ -127,6 +131,16 @@ def random_alu(rng):
     return rng.choice((0xC900, 0xCB00, 0xCA00, 0xC800, 0x8800)) | rng.randrange(256)
 
 
+def keep_results(p):
+    """The end of a block: every register into the results at r11."""
+    p.op(0x0C29)  # movt r12
+    for r in range(8):
+        # r12 (T, then the previous result) + rr + old, rotated
+        p.op(nm("add", 12, r), 0x59B0 | r, nm("add", 12, 9), 0x4C04, 0x1BC0 | r)
+    p.op(0x0C0A, 0x1BC8, 0x0C1A, 0x000B, 0x1BC9)  # MACH, MACL; rts, the last store in its slot
+    p.flush()
+
+
 def random_block(p, rng, length=48):
     """r8: data of this CPU, r11: its results. Uses r0-r7, r9, r10 and r12."""
     for r in range(8):
@@ -159,12 +173,73 @@ def random_block(p, rng, length=48):
             skip = rng.randrange(1, 4)
             p.op(rng.choice((0x8D00, 0x8F00, 0xA000)) | skip,
                  *(random_alu(rng) for _ in range(skip + 1)))
-    p.op(0x0C29)  # movt r12
+    keep_results(p)
+
+
+def turns_of(start, step, limit, compare, before, until):
+    """How often a loop runs that adds step to a counter and compares it with limit; None: 800 or more."""
+    def signed(x):
+        return x - (1 << 32) if x >> 31 else x
+
+    value = start
+    for turn in range(1, 800):
+        if before:
+            value = value + step & 0xFFFFFFFF
+        a, b = (value, limit) if compare in ("cmphs", "cmphi") else (signed(value), signed(limit))
+        result = a >= b if compare in ("cmphs", "cmpge") else a > b
+        if not before:
+            value = value + step & 0xFFFFFFFF
+        if result == until:
+            return turn
+    return None
+
+
+def random_wait(p, rng, name):
+    """A loop that waits for a register with a limit of turns: most of them run out of turns, some see the register change.
+    r2 the counter, r3 the limit, r7 also counts. The results are kept as those of random_block."""
+    while True:
+        compare, until = rng.choice(("cmphs", "cmpge", "cmphi", "cmpgt")), rng.random() < 0.8
+        step = rng.choice((1, 1, 1, 2, 3, 7, 100, -1, -1, -5))
+        limit = rng.choice((0, 1, 300, 0x7FFFFFFF, 0x7FFFFFF0, 0x80000000, 0x80000005, 0xFFFFFFFF, 0xFFFFFFF0, rng.getrandbits(32)))
+        start = limit - step * rng.randrange(1, 500) + rng.randrange(-3, 4) & 0xFFFFFFFF
+        before = rng.random() < 0.5
+        turns = turns_of(start, step, limit, compare, before, until)
+        if turns and (turns > 30 or rng.random() < 0.1):
+            break
+    # the screen's status (bit 2: horizontal blank, it changes), its mode, the CD block's flags and data port
+    address, bits = rng.choice(((0x25F80004, 4), (0x25F80004, 4), (0x25F80000, 1), (0x25890008, 0), (0x25890008, 2), (0x25898000, 0)))
     for r in range(8):
-        # r12 (T, then the previous result) + rr + old, rotated
-        p.op(nm("add", 12, r), 0x59B0 | r, nm("add", 12, 9), 0x4C04, 0x1BC0 | r)
-    p.op(0x0C0A, 0x1BC8, 0x0C1A, 0x000B, 0x1BC9)  # MACH, MACL; rts, the last store in its slot
-    p.flush()
+        p.op(0x50B0 | r << 8 | r)
+    p.load(2, start)
+    p.load(3, limit)
+    p.load(5, address)
+    p.op(0xE700)
+    p.label(name)
+    kind = rng.randrange(4)
+    if kind:
+        p.op(0x6051)  # mov.w @r5,r0
+    if kind > 1:
+        p.op(0xC800 | bits)  # tst #bits,r0
+        p.branch(0x8900 if rng.random() < 0.9 else 0x8B00, name + " over")
+        p.branch(0xA000, name + " out")
+        p.op(nm("mov", 6, 0))
+        p.label(name + " over")
+    if rng.random() < 0.3:
+        p.op(0x7701)
+    add = 0x7200 | step & 0xFF
+    test = nm(compare, 2, 3)
+    if before:
+        p.op(add, test)
+        p.branch(0x8B00 if until else 0x8900, name)
+    elif rng.random() < 0.5:
+        p.op(test, add)
+        p.branch(0x8B00 if until else 0x8900, name)
+    else:
+        p.op(test)
+        p.branch(0x8F00 if until else 0x8D00, name)
+        p.op(add)
+    p.label(name + " out")
+    keep_results(p)
 
 
 CHANGES = 1500
@@ -305,7 +380,7 @@ def change_frames(p):
     p.flush()
 
 
-def build_program(seed, blocks=40, loops=3, length=48, play=False, trace=False, changes=None):
+def build_program(seed, blocks=40, loops=3, length=48, play=False, trace=False, changes=None, waits=False):
     rng = random.Random(seed)
     p = Program()
     nop = FIXED["nop"]
@@ -507,7 +582,10 @@ def build_program(seed, blocks=40, loops=3, length=48, play=False, trace=False, 
     p.table([f"block{i}" for i in range(blocks)] + [0])
     for i in range(blocks):
         p.label(f"block{i}")
-        random_block(p, rng, length)
+        if waits and i % 2:
+            random_wait(p, rng, f"wait{i}")
+        else:
+            random_block(p, rng, length)
 
     p.label("commands")
     clip = [0x0009, 0, 0, 0, 0, 0, 0, 0, 0, 0, 319, 223, 0, 0, 0, 0]
@@ -588,10 +666,11 @@ def main():
     parser.add_argument("--loops", type=int, default=3, help="times a frame runs them")
     parser.add_argument("--length", type=int, default=48, help="of a block")
     parser.add_argument("--changes", nargs="?", const="all", choices=("all", "vdp1", "cells"), help="the test of the pictures left out")
+    parser.add_argument("--waits", action="store_true", help="loops with a limit of turns between the blocks")
     parser.add_argument("--area", default="JTUBKAEL", help="codes of the areas; E is 50 Hz")
     args = parser.parse_args()
     data = build_disc(build_program(args.seed, args.blocks, args.loops, args.length, args.audio,
-                                    args.trace, args.changes).bytes(), args.area)
+                                    args.trace, args.changes, args.waits).bytes(), args.area)
     if not args.audio:
         with open(args.file, "wb") as f:
             f.write(data)

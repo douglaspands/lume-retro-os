@@ -1,0 +1,185 @@
+--- a/yabause/src/sh2_dynarec/sh2_dynarec.c
++++ b/yabause/src/sh2_dynarec/sh2_dynarec.c
+@@ -8354,7 +8354,7 @@
+   SH2InterpreterDeInit();
+ }
+ 
+-static void handle_interrupts(SH2_struct *context, int *reg, int *pc, void **ip)
++static __attribute__((noinline)) void handle_interrupts(SH2_struct *context, int *reg, int *pc, void **ip)
+ {
+   interrupt_struct *irq=&context->interrupts[context->NumberOfInterrupts-1];
+   if(irq->level<=((reg[SR]>>4)&0xF)) return;
+@@ -8371,7 +8371,7 @@
+ }
+ 
+ // Interpret until the program is back to where it can be translated
+-static int interpret(SH2_struct *context, int cc)
++static __attribute__((noinline)) int interpret(SH2_struct *context, int cc)
+ {
+   SH2DynarecGetRegisters(context,&context->regs);
+   context->cycles=0;
+@@ -8396,7 +8396,10 @@
+ static u32 slice_end_pc[2];
+ // The loops checked in this frame, by where a slice begins in them: checking one
+ // takes longer than what it saves in a slice
+-static struct { u32 start,first,last; void *ip; int waits; u16 adds,dts; } wait_loops[2][WAIT_LOOPS];
++// touched: the registers 0-15 it names.  system: it may write more than SR of
++// the other registers
++typedef struct { u32 start,first,last; void *ip; int waits; u16 adds,dts,touched,system; } wait_loop;
++static wait_loop wait_loops[2][WAIT_LOOPS];
+ 
+ // Code that is about to be overwritten must be translated again
+ static int entry_expired(void *ip)
+@@ -8423,9 +8426,9 @@
+ // Whether the code from first to the branch back to it, which comes at last or
+ // later, neither writes to memory nor calls anything.  adds and dts: the
+ // registers that only count the turns
+-static int loop_only_reads(SH2_struct *context, u32 first, u32 last, u16 *adds, u16 *dts)
++static int loop_only_reads(SH2_struct *context, u32 first, u32 last, wait_loop *loop)
+ {
+-  u32 pc,used=0,add=0,dt=0;
++  u32 pc,used=0,add=0,dt=0,system=0;
+   int closed=0; // 1: the instruction after the branch also belongs to the loop
+   // the branch that closes the loop, and with it where the loop begins
+   for(pc=last;pc<last+WAIT_LOOP_LENGTH*2;pc+=2) {
+@@ -8467,6 +8470,8 @@
+       case 15: return 0;
+     }
+     if(closed&&branch) return 0;
++    // multiplications, clrmac, lds, ldc
++    if((op>>12)==0||((op>>12)==2&&low>=0xE)||((op>>12)==3&&(low==5||low==0xD))||((op>>12)==4&&low>=5)) system=1;
+     if((op>>12)==7) add|=op_registers(op);
+     else if((op&0xF0FF)==0x4010) {
+       used|=dt&op_registers(op); // twice in a turn
+@@ -8481,26 +8486,74 @@
+       }
+     }
+     if(closed) {
+-      *adds=add&~(dt|used);
+-      *dts=dt&~(add|used);
++      loop->adds=add&~(dt|used);
++      loop->dts=dt&~(add|used);
++      loop->touched=add|dt|used;
++      loop->system=system;
+       return 1;
+     }
+   }
+   return 0;
+ }
+ 
++// The turns of a waiting loop that fit in the cycles left.  A turn takes turn
++// cycles and adds added[] to the registers in counted.
++static int pass_turns(const wait_loop *loop, int *reg, const u32 *added, u32 counted, int cc, int turn)
++{
++  u32 turns=(-cc-1)/turn,left;
++  // a dt that gets to zero ends the loop: that turn is not one of these
++  for(left=counted&loop->dts;left;left&=left-1) {
++    int i=__builtin_ctz(left);
++    if(turns>(u32)reg[i]-1) turns=(u32)reg[i]-1;
++  }
++  for(left=counted;left;left&=left-1) {
++    int i=__builtin_ctz(left);
++    reg[i]+=added[i]*turns;
++  }
++  return cc+(int)turns*turn;
++}
++
++// pass_waiting for a loop that was read in this frame: only the registers that
++// it names can change.  Most slices of most games begin in such a loop.
++static __attribute__((noinline)) int pass_known(wait_loop *loop, int *reg, int *pc, void **ip, int cc)
++{
++  u32 before[16],start=loop->start,counted=0,left;
++  int sr=reg[SR],gbr=reg[GBR],vbr=reg[VBR],mach=reg[MACH],macl=reg[MACL],pr=reg[PR];
++  int i,turn=0;
++  for(left=loop->touched;left;left&=left-1) {
++    i=__builtin_ctz(left);
++    before[i]=reg[i];
++  }
++  for(i=0;;i++) {
++    if(i==WAIT_LOOP_EXITS||!*ip||entry_expired(*ip)) return cc+turn;
++    turn+=sh2_dynarec_run(-1,*ip)+1; // to the next branch
++    if(cc+turn>=0) return cc+turn;
++    if((u32)*pc==start) break;
++    if((u32)*pc<loop->first||(u32)*pc>loop->last) {
++      loop->ip=0; // another way through it: read it again
++      return cc+turn;
++    }
++  }
++  if(reg[SR]!=sr) return cc+turn;
++  if(loop->system&&((reg[GBR]^gbr)|(reg[VBR]^vbr)|(reg[MACH]^mach)|(reg[MACL]^macl)|(reg[PR]^pr))) return cc+turn;
++  for(left=loop->touched;left;left&=left-1) {
++    i=__builtin_ctz(left);
++    before[i]=reg[i]-before[i]; // from here on, what a turn adds
++    if(before[i]) counted|=1<<i;
++  }
++  cc+=turn;
++  if(counted&~(loop->adds|loop->dts)) return cc;
++  return pass_turns(loop,reg,before,counted,cc,turn);
++}
++
+ // Runs one turn of the loop at *pc and passes over the turns that would be equal.
+ // The count that comes back is negative when there is more to run.
+-static int pass_waiting(SH2_struct *context, int *reg, int *pc, void **ip, int cc)
++static __attribute__((noinline)) int pass_waiting(SH2_struct *context, wait_loop *loop, int *reg, int *pc, void **ip, int cc)
+ {
+   u32 before[22],changed=0,counted=0;
+   u32 start=*pc,first=start,last=start;
+   void *entry=*ip;
+-  u32 turns;
+-  int i,turn=0,known;
+-  typeof(&wait_loops[0][0]) loop=&wait_loops[context==SSH2][(start>>1)%WAIT_LOOPS];
+-  known=loop->start==start&&loop->ip==entry&&entry;
+-  if(known&&!loop->waits) return cc;
++  int i,turn=0;
+   for(i=0;i<22;i++) before[i]=reg[i];
+   for(i=0;i<WAIT_LOOP_EXITS;i++) {
+     if(!*ip||entry_expired(*ip)) return cc+turn;
+@@ -8518,26 +8571,15 @@
+     before[i]=reg[i]-before[i]; // from here on, what a turn adds
+     if(before[i]) counted|=1<<i;
+   }
+-  if(known&&(counted&~(loop->adds|loop->dts))) return cc+turn;
+-  if(!known||first<loop->first||last>loop->last) {
+-    loop->start=start;
+-    loop->first=first;
+-    loop->last=last;
+-    loop->ip=entry;
+-    loop->adds=loop->dts=0;
+-    loop->waits=loop_only_reads(context,first,last,&loop->adds,&loop->dts);
+-  }
++  loop->start=start;
++  loop->first=first;
++  loop->last=last;
++  loop->ip=entry;
++  loop->adds=loop->dts=0;
++  loop->waits=loop_only_reads(context,first,last,loop);
+   cc+=turn;
+   if(!loop->waits||(counted&~(loop->adds|loop->dts))) return cc;
+-  turns=(-cc-1)/turn;
+-  if(counted) {
+-    // a dt that gets to zero ends the loop: that turn is not one of these
+-    for(i=0;i<16;i++)
+-      if(((counted&loop->dts)>>i)&1&&turns>(u32)reg[i]-1) turns=(u32)reg[i]-1;
+-    for(i=0;i<16;i++)
+-      if((counted>>i)&1) reg[i]+=before[i]*turns;
+-  }
+-  return cc+(int)turns*turn;
++  return pass_turns(loop,reg,before,counted,cc,turn);
+ }
+ 
+ void FASTCALL SH2DynarecExec(SH2_struct *context, u32 cycles) {
+@@ -8550,7 +8592,13 @@
+   current_sh2=context;
+   if(context->NumberOfInterrupts!=0) handle_interrupts(context,reg,pc,ip);
+ 
+-  if((u32)*pc==slice_end_pc[is_slave]&&cc<-1) cc=pass_waiting(context,reg,pc,ip,cc);
++  if((u32)*pc==slice_end_pc[is_slave]&&cc<-1) {
++    wait_loop *loop=&wait_loops[is_slave][((u32)*pc>>1)%WAIT_LOOPS];
++    if(loop->start==(u32)*pc&&loop->ip==*ip&&*ip) {
++      if(loop->waits) cc=pass_known(loop,reg,pc,ip,cc);
++    }
++    else cc=pass_waiting(context,loop,reg,pc,ip,cc);
++  }
+   while(cc<0) {
+     if(*ip&&entry_expired(*ip)) *ip=0;
+     if(!*ip) {

@@ -14,6 +14,8 @@ s = (Path(sys.argv[1]) / "yabause/src/vidsoft.c").read_bytes().decode("latin-1")
 a = s.index("static INLINE u16  Vdp1ReadPattern16(")
 b = s.index("static INLINE double interpolate(")
 code = s[a:b]
+if "static struct mesh_marks" in s:     # patch 0031: the points drawn with the mesh are marked (tests/yabause/mesh.py)
+    code = "u8 *vdp1framebuffer[2];\n" + s[s.index("static struct mesh_marks"):s.index("static void MeshErase(")] + code
 assert "DrawLineFast(" in code
 HEAD = """
 #include <stdio.h>
