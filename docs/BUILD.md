@@ -629,7 +629,23 @@ Change `game-experience-tuning` (D10). O conjunto de teste padrão fica em `var/
 .venv/bin/lume dev roms push --method tar        # força o tar mesmo com rsync
 ```
 
-Cada arquivo vai para o mesmo caminho relativo em `/storage` no console. O que o comando faz:
+Cada arquivo vai para o mesmo caminho relativo em `/storage` no console. Com `--card 2`, vai para o cartão 2:
+
+```
+.venv/bin/lume dev roms push minha/colecao --card 2 --console r36s
+```
+
+A pasta pode ter também `saves/` e `states/`. Para o cartão 2 vão ainda as configurações dos jogos, quando a pasta as tem:
+`system/retroarch/config/`, `system/lume/{games,states,keys}/` e, do `system/lume/power.conf`, só as linhas de cada jogo. O
+que é do aparelho (idioma, brilho, `retroarch.cfg`, senhas) nunca é copiado (second-card, D18 e D19).
+
+O que o comando faz:
+
+- **Saves, states e configurações:** são conferidos numa pasta à parte do cartão (`.lume-push/`) e só entram se o lugar
+  ainda estiver livre. O que o console gravou nesse meio-tempo fica. A pasta sai no fim.
+- **Cartão 2:** só com ele em uso (`slot2 ready`), sempre o mesmo cartão. Durante cada passo a remoção segura é recusada;
+  se ele sair, o comando para e nada mais é gravado. Usa sempre o tar. Num cartão FAT32, um arquivo de 4 GiB ou mais fica
+  de fora, com aviso, e o resto vai.
 
 - **O que falta:** só é copiado o arquivo cujo caminho não existe no cartão. Um caminho que já
   existe nunca é tocado: mesmo tamanho conta como `kept`; outro tamanho (ou algo que não é
@@ -646,7 +662,8 @@ Cada arquivo vai para o mesmo caminho relativo em `/storage` no console. O que o
   não está na lista do cartão entram antes de `</gameList>`, comparadas pelo mesmo caminho
   normalizado do índice de jogos (`normalize` do `lume-index`: relativo à pasta do sistema,
   sem `./`). Sem lista no cartão, vai a do PC. A escrita é atômica (arquivo temporário
-  conferido por SHA256, `mv` só se a lista do cartão não mudou no meio, depois `sync`). Uma
+  conferido por SHA256, `mv` só se a lista do cartão não mudou no meio, depois `sync`), e a
+  lista de antes fica em `gamelist.xml.prev`, como o `lume-index` faz. Uma
   lista do cartão que não é XML válido fica como está, e o comando termina com código 1. Um
   sistema com arquivo que falhou na conferência não tem a lista mexida.
 - **Índice:** se algo mudou, o `lume-index` é reiniciado no console para o launcher ver os

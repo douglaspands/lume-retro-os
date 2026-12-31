@@ -29,7 +29,8 @@ refuses before running anything when the cable has the other one (build-speed 3.
   anything is sent.
 
 - `roms push [DIR]`: copy the test set (default var/roms_test/) to the card without deleting
-  or overwriting, SHA256 checked, game lists merged; counts per system only
+  or overwriting, SHA256 checked, game lists merged; counts per system only; `--card 2`: to the
+  card in slot 2, with the settings of its games
   (lume_tool.roms_push, game-experience-tuning D10).
 
 - `run <script>`: run a device test script (lume_tool.dev_run, lume_tool.scripts): one line
@@ -772,7 +773,7 @@ def main_dev(args) -> int:
         if args.dev_command == "roms":
             from lume_tool.roms_push import cmd_roms_push
 
-            return cmd_roms_push(host, args.dir, args.method)
+            return cmd_roms_push(host, args.dir, args.method, card=args.card)
         if args.dev_command == "watch":
             from lume_tool.dev_watch import cmd_watch
 
