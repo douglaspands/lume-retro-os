@@ -911,7 +911,7 @@ Um cartão pequeno num canto, por cima do jogo (que continua rodando), desenhado
 | Carregado (Fn+L1) | Estado carregado / Slot 2 · 27/11 19:05 (a data do arquivo) | a do slot | 2 s |
 | Slot trocado (Fn+◀▶) | ◀ Slot 5 ▶ / 22/11 23:58, ou "Vazio" | a do slot, ou moldura tracejada | 1,5 s (cada toque recomeça a contagem; um aviso só, sem fila) |
 | Falha: slot vazio | Nada para carregar / Slot 6 · vazio | "!" num círculo `#ff8a80` | 3 s |
-| Falha: erro de gravação | Não foi possível gravar / Slot 3 · erro no cartão | "!" | 3 s |
+| Falha: erro de gravação | Não foi possível gravar / Slot 3 · erro no cartão (ou "cartão cheio") | "!" | 3 s |
 
 - **Posição:** canto **inferior esquerdo** (recomendação; é onde o RetroArch punha os avisos, e o centro, o topo com a barra de status e a borda esquerda do brilho já são do sistema). Para comparar: `&aviso=bl|br|tl|tr` ou o seletor "Aviso"; no alto, com a barra de status ligada, o cartão desce para baixo dela (y 40).
 - O jogo não pausa e nada escurece; o menu do Lume aberto esconde os avisos (as teclas do Fn de estado não valem com ele aberto; abrir o menu com um aviso na tela apaga o aviso). Runner sem save state (port): nenhum aviso.

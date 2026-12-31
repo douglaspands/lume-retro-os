@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use lume_core::cardreq::{self, Card2Seen, Reason, Repair, Slot2, Status, Verb};
 use lume_core::gameid::Card;
 
-use super::{text_width_arrows, wrap, App, CardAction, CardPanel};
+use super::{text_width_arrows, wrap, App, CardAction, CardPanel, ConfirmKind};
 use crate::canvas::Canvas;
 use crate::system::SystemAdapter;
 
@@ -82,7 +82,7 @@ fn may_retry(r: Reason) -> bool {
     matches!(r, Reason::Busy | Reason::Mounted | Reason::Read | Reason::Gone | Reason::Write | Reason::Other)
 }
 
-/// "Install on card 2" is offered in this state: not while it is being worked on, and never on a
+/// "Format card 2" and "Install on card 2" are offered in this state: not while it is being worked on, and never on a
 /// card that cannot be told from the system's or is not an SD card.
 pub(super) fn may_install(s: Option<Slot2>) -> bool {
     match s {
@@ -90,6 +90,28 @@ pub(super) fn may_install(s: Option<Slot2>) -> bool {
         Some(Slot2::Refused(r)) => !matches!(r, Reason::SameCid | Reason::System | Reason::NotSd),
         Some(s) => !passing(s),
     }
+}
+
+/// How long the count of the saves of card 2 may take before the question is asked without it.
+const COUNT_WAIT: Duration = Duration::from_millis(1500);
+
+/// The files of a folder of saves and of the folders in it, but for the hidden ones; None when a
+/// folder does not answer.
+fn count_files(dir: &std::path::Path) -> Option<usize> {
+    let mut n = 0;
+    for e in std::fs::read_dir(dir).ok()? {
+        let e = e.ok()?;
+        if e.file_name().as_encoded_bytes().starts_with(b".") {
+            continue;
+        }
+        n += if e.file_type().ok()?.is_dir() { count_files(&e.path())? } else { 1 };
+    }
+    Some(n)
+}
+
+/// The end of the last format; `running` is none.
+pub(super) fn format_done(seen: Option<&Card2Seen>) -> Option<Status> {
+    seen.and_then(|s| s.format.clone()).filter(|s| *s != Status::Running)
 }
 
 /// The action of the panel that releases card 2 or takes it back, when there is one.
@@ -356,17 +378,49 @@ impl<S: SystemAdapter> App<S> {
         }
     }
 
+    /// The question before card 2 is formatted: how many games and saves it has, or that it could not
+    /// be read.
+    pub(super) fn format_text(&self) -> String {
+        let Some(ci) = &self.card_info else { return String::new() };
+        let size = ci.card2.map_or_else(String::new, |b| super::gb_text(b, &self.settings.language));
+        let saves = ci.slot2.as_ref().filter(|s| s.answers()).and_then(|_| {
+            // in a thread: a card that fails may take long to answer
+            let (tx, rx) = std::sync::mpsc::channel();
+            let dir = self.dirs.root(Card::Two).saves();
+            std::thread::spawn(move || tx.send(if dir.exists() { count_files(&dir) } else { Some(0) }));
+            rx.recv_timeout(COUNT_WAIT).ok().flatten()
+        });
+        match saves {
+            Some(n) => {
+                let saves = format!("{n} {}", self.tr(if n == 1 { "fmt2_save" } else { "fmt2_saves" }));
+                self.tr("fmt2_ask").replace("{x}", &size).replace("{g}", &self.games_count(self.games_on_card_2())).replace("{s}", &saves)
+            }
+            None => self.tr("fmt2_ask_blind").replace("{x}", &size),
+        }
+    }
+
+    /// A question about erasing card 2 is only answered for the card it was asked about.
+    fn drop_card2_question(&mut self, now: Option<&Card2Seen>) {
+        let asked = self.system.and_then(|m| m.confirm).is_some_and(|c| matches!(c.kind, ConfirmKind::Card2 | ConfirmKind::Format2));
+        let what = |s: &Card2Seen| (s.card.slot, s.card.size, s.card.mark.clone());
+        if asked && self.card_info.as_ref().and_then(|ci| ci.slot2.as_ref()).map(what) != now.map(what) {
+            self.system = None;
+        }
+    }
+
     /// The Card panel on screen follows the card.
     fn panel_slot2(&mut self, seen: Option<Card2Seen>) {
+        self.drop_card2_question(seen.as_ref());
         if self.card_info.is_none() {
             return;
         }
         let card2 = self.sys.card2();
         let free = seen.as_ref().filter(|s| s.answers()).and_then(|_| self.sys.card2_free());
         let done = self.read_card2_done();
+        let format = format_done(seen.as_ref());
         let Some(ci) = &mut self.card_info else { return };
         let held = self.panel_focus.and_then(|f| ci.actions().get(f).copied());
-        (ci.slot2, ci.card2, ci.card2_free, ci.card2_done) = (seen, card2, free, done);
+        (ci.slot2, ci.card2, ci.card2_free, ci.card2_done, ci.format_done) = (seen, card2, free, done, format);
         // the focus stays on the same action; "Remove" and "Use again" are the same line
         let actions = ci.actions();
         let is_release = |a: &CardAction| matches!(a, CardAction::Eject | CardAction::UseAgain);

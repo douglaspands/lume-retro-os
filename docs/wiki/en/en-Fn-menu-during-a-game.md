@@ -82,6 +82,7 @@ After saving, loading or changing slot, a notice shows in the bottom corner, ove
 | **◀ Slot N ▶** · date or "Empty" | changed slot |
 | **Nothing to load** | the slot is empty |
 | **Could not save** · card error | the file did not change |
+| **Could not save** · card full | there is no room left on the card |
 
 ![State saved](images/en/ingame-state-saved.png)
 

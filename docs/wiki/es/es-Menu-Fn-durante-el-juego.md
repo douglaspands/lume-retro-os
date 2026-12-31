@@ -82,6 +82,7 @@ Después de guardar, cargar o cambiar de slot, un aviso aparece en la esquina de
 | **◀ Slot N ▶** · fecha o "Vacío" | cambió de slot |
 | **Nada que cargar** | el slot está vacío |
 | **No se pudo guardar** · error en la tarjeta | el archivo no cambió |
+| **No se pudo guardar** · tarjeta llena | no queda espacio en la tarjeta |
 
 ![Estado guardado](images/es/ingame-state-saved.png)
 
