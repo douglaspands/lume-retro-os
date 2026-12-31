@@ -1699,6 +1699,9 @@ Protótipo: `index.html?res=640x480&tema=lume&idioma=pt-BR&hora=14:35&relogio=b&
   ("3 / 5") ficam na linha do contador, logo acima das dicas, como nas Fotos. No cabeçalho não cabiam com o relógio, a
   rede e a bateria.
 - Na cópia, o botão que interrompe diz "Parar", e a frase é "Não desligue o aparelho.".
+- Depois de "Parar", a linha diz "Parando…" até o cartão gravar o que já recebeu, e **B** não pergunta mais nada
+  (visto no R36S em 2026-12-31: a tela seguia em "Copiando" por alguns segundos).
+- Depois de mover, o foco vai com o item para o outro cartão, com o nome que ele tem lá.
 - Uma leitura que passa de 0,25 s mostra "Lendo…". Antes disso a tela não muda.
 - Um port aparece na lista, e A explica que ele se copia e se apaga pelo PC.
 - Avisos que o protótipo não tinha: state sem slot livre, save que o console ainda não sabe achar, arquivo usado por

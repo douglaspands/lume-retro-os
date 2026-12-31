@@ -132,8 +132,8 @@
   function workHtml(t) {
     const w = st.work, p = w.p, check = p > 50, done = w.mb * (check ? p - 50 : p) / 50;
     return `<div class="sbody sto sto-work"><h2>${t(w.move ? 'st_moving' : 'st_copying').replace('{n}', w.to)}</h2><div class="sub nm">${esc(w.name)}</div><div class="bar"><i style="width:${p}%"></i></div>` +
-      `<div class="sto-cl"><span>${t(check ? 'st_checking' : 'st_writing')}</span><span>${t('st_of').replace('{x}', size(done)).replace('{y}', size(w.mb))}</span></div><p class="note">${t('st_keepOn')}</p>` +
-      `<div class="hints"><span><b>B</b>${t('st_stop')}</span></div></div>`;
+      `<div class="sto-cl"><span>${t(w.stop ? 'st_stopping' : check ? 'st_checking' : 'st_writing')}</span><span>${t('st_of').replace('{x}', size(done)).replace('{y}', size(w.mb))}</span></div><p class="note">${t('st_keepOn')}</p>` +
+      `<div class="hints">${w.stop ? '' : `<span><b>B</b>${t('st_stop')}</span>`}</div></div>`;
   }
   const over = t => (st.sheet ? sheetHtml(t) : st.work ? workHtml(t) : '');
 
@@ -148,7 +148,7 @@
       else if (k === 'A') {
         const id = s.opts[s.i][0];
         if (s.k === 'actions') st.sheet = id === 'twin' && SYS[st.sys][0] === 'arcade' ? fail('twin', s.x, t) : confirm(id, s.x, t);
-        else if (s.k === 'stop') { st.sheet = null; if (id === 'yes') { st.work = null; return { toast: t('st_stopped') }; } }
+        else if (s.k === 'stop') { st.sheet = null; if (id === 'yes') { st.work.stop = 10; st.work.hold = false; } }
         else if (id === 'no') st.sheet = actions(s.x, t);
         else if (id === 'all' || id === 'game') st.sheet = confirm(id, s.x, t);
         else if (s.k === 'note') st.sheet = null;
@@ -161,7 +161,7 @@
       }
       return null;
     }
-    if (st.work) { if (k === 'B') st.sheet = { k: 'stop', h: t('st_stopAsk'), text: t('st_stopNote'), opts: [['yes', t('st_stop')], ['no', t('st_goOn')]], i: 1 }; return null; }
+    if (st.work) { if (k === 'B' && !st.work.stop) st.sheet = { k: 'stop', h: t('st_stopAsk'), text: t('st_stopNote'), opts: [['yes', t('st_stop')], ['no', t('st_goOn')]], i: 1 }; return null; }
     const n = list().length;
     if (k === 'U') st.i = (st.i + n - 1) % n;
     else if (k === 'D') st.i = (st.i + 1) % n;
@@ -183,6 +183,8 @@
   /* one step of the simulated work; true while it goes on */
   function tick(t) {
     if (!st.work || st.work.hold || st.sheet) return st.work ? true : null;
+    // told to stop, it still waits for the card to write what it was given
+    if (st.work.stop) { if (--st.work.stop) return true; st.work = null; return { toast: t('st_stopped') }; }
     st.work.p += 4;
     if (st.work.p < 100) return true;
     const w = st.work; st.work = null;

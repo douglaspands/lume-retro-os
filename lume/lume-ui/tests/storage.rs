@@ -357,6 +357,36 @@ fn a_move_deletes_the_original_and_a_no_does_nothing() {
 }
 
 #[test]
+fn the_focus_goes_with_what_was_moved() {
+    let c = Cards::new("follow");
+    let sd = |a: &mut App<FakeSystem>| {
+        let cv = draw(a);
+        let p = pill(a, &cv);
+        let on = |r: &Rect| r.y >= p.y && r.bottom() <= p.bottom();
+        cv.texts.iter().find(|t| t.0.starts_with("SD") && on(&t.1)).expect("a card").0.clone()
+    };
+    let mut a = c.list("en", GAMES);
+    to(&mut a, "Game Y");
+    // the list of card 1 is read at once, the one of card 2 comes later: each way has its order
+    for (card, back) in [("SD2", false), ("SD1", true)] {
+        presses(&mut a, &[A, Down, A]);
+        say_yes(&mut a, "Move");
+        c.sync(&mut a);
+        assert_eq!((focused(&mut a).as_str(), sd(&mut a).as_str()), ("Game Y", card), "back: {back}");
+    }
+    // a button gives the focus back to the player
+    press(&mut a, Down);
+    c.sync(&mut a);
+    assert_eq!(focused(&mut a), "Game Z");
+    // one that gets a number there is followed by its new name, not to the one that had the name
+    to(&mut a, "Game X");
+    presses(&mut a, &[A, Down, A]);
+    say_yes(&mut a, "Move");
+    c.sync(&mut a);
+    assert_eq!(focused(&mut a), "Game X 2");
+}
+
+#[test]
 fn a_game_that_is_there_gets_a_number() {
     let c = Cards::new("number");
     for lang in LANGS {
@@ -736,6 +766,11 @@ fn the_copy_shows_its_progress_and_stops_only_after_a_question() {
         let cv = draw(&mut a);
         assert!(says(&cv, &t(&a, "st_copying", 2)));
         presses(&mut a, &[B, Up, A]);
+        // the card still writes: the screen says so until the job ends, and B asks nothing more
+        a.handle(part(Phase::Copying, 400_000_000));
+        press(&mut a, B);
+        let cv = shows_key(&mut a, "st_stopping", 0, lang);
+        assert!(!says(&cv, a.texts.get("st_stopNote")) && cv.texts.iter().all(|x| x.0 != a.texts.get("st_writing") && x.0 != a.texts.get("st_stop")),"{:?}", cv.texts);
         go.send(()).unwrap();
         until(&mut a, &rx, |x| matches!(x, Answer::Done(_)));
         shows_key(&mut a, "st_stopped", 0, lang);

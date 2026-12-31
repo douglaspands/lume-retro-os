@@ -115,6 +115,8 @@ pub struct StorageUi {
     details: Details,
     sheet: Option<Sheet>,
     work: Option<Running>,
+    /// what a move took to the other card, as it is there: the focus goes with it, until a button
+    moved: Option<Item>,
 }
 
 /// "412 MB", "1,4 GB", "128 KB".
@@ -253,6 +255,20 @@ impl<S: SystemAdapter> App<S> {
                 Running { title: self.tr("st_wait"), name: item.name.clone(), done, copy: false, to: item.card, cards: vec![item.card], progress: None, stop: Default::default(), ask: None }
             }
         };
+        self.storage.moved = match &work {
+            Work::Copy(p) if p.moving => {
+                let mut m = Item { card: p.to, ..p.item.clone() };
+                // the name and the slot it has there
+                if self.storage.kind == Some(Kind::Games) {
+                    m.path = p.plan.path.clone();
+                }
+                if let (Some(s), Some((_, slot))) = (&mut m.state, p.plan.slots.first()) {
+                    s.0 = slot.clone();
+                }
+                Some(m)
+            }
+            _ => None,
+        };
         let (src, two, stop) = (self.source(), self.two_key(), run.stop.clone());
         self.storage.work = Some(run);
         self.storage.hands.job(true, move |tell| {
@@ -341,6 +357,9 @@ impl<S: SystemAdapter> App<S> {
         // the games that live by the clock were stopped for it
         self.start_live = true;
         self.last_input = Instant::now();
+        if result.is_err() {
+            self.storage.moved = None;
+        }
         match result {
             Ok(()) => {
                 self.toast = Some((w.done, Instant::now() + super::TOAST));
@@ -446,7 +465,9 @@ impl<S: SystemAdapter> App<S> {
             (_, Some(s)) => self.systems().iter().position(|x| x.0 == s.0),
             _ => None,
         };
-        self.storage.focus = at.unwrap_or(self.storage.focus).min(self.rows().saturating_sub(1));
+        // what was moved is followed to its new card, whichever of the two lists comes first
+        let moved = self.storage.moved.as_ref().and_then(|m| self.items().iter().position(|x| same(x, m)));
+        self.storage.focus = moved.or(at).unwrap_or(self.storage.focus).min(self.rows().saturating_sub(1));
         let left = self.storage.items.iter().flat_map(|i| i.iter()).any(|i| i.system == self.storage.system);
         if self.storage.at == At::Items && !left {
             self.back_to_systems();
@@ -486,6 +507,8 @@ impl<S: SystemAdapter> App<S> {
     }
 
     fn storage_key(&mut self, a: Action) {
+        // from here on the focus is the player's
+        self.storage.moved = None;
         // an answer about an item is on its way: B gives it up
         if self.storage.at == At::Items && self.storage.asked.is_some() {
             if a == Action::B {
@@ -602,7 +625,8 @@ impl<S: SystemAdapter> App<S> {
     pub(super) fn storage_work_key(&mut self, a: Action) {
         let Some(w) = &mut self.storage.work else { return };
         match (w.ask, a) {
-            (None, Action::B) if w.copy => w.ask = Some(1),
+            // (told to stop, it ends when the card has written what it was given)
+            (None, Action::B) if w.copy && !w.stop.load(Ordering::Relaxed) => w.ask = Some(1),
             (Some(_), Action::Up) => w.ask = Some(0),
             (Some(_), Action::Down) => w.ask = Some(1),
             (Some(_), Action::B) => w.ask = None,
@@ -1057,10 +1081,13 @@ impl<S: SystemAdapter> App<S> {
             if p.total > 0 {
                 c.text(&of, ix + iw, ty, px, muted, Align::Right, ow + 1);
             }
-            c.text(&self.tr(if checking { "st_checking" } else { "st_writing" }), ix, ty, px, fg, Align::Left, iw - ow - ef(1.0) as i32);
+            let stopping = r.stop.load(Ordering::Relaxed);
+            c.text(&self.tr(if stopping { "st_stopping" } else if checking { "st_checking" } else { "st_writing" }), ix, ty, px, fg, Align::Left, iw - ow - ef(1.0) as i32);
             ny = y + ef(7.45);
             let bottom = y + ef(10.88 + 0.9);
-            self.draw_hints_shifted(c, w, h, &[("B", self.tr("st_stop"))], bottom.round() as i32 - h);
+            if !stopping {
+                self.draw_hints_shifted(c, w, h, &[("B", self.tr("st_stop"))], bottom.round() as i32 - h);
+            }
         }
         c.text(&self.tr("st_keepOn"), ix, ny.round() as i32, ef(0.9), muted, Align::Left, iw);
     }
