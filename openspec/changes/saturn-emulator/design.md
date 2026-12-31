@@ -132,6 +132,23 @@ console mostra a grade. Pela regra "Integridade dos games", o Lume entrega a tra
 - O resto da imagem não muda. A opção desligada devolve exatamente a imagem do emulador.
 - Não pode custar quadros: se custar num console, o usuário decide com a medida.
 
+**Estudo no PC (2026-12-31), com um protótipo no core do GA36.** Quanto a malha aparece nos trechos de teste, com todos os quadros desenhados:
+
+| Trecho | Quadros com malha | Pontos, média e máximo | O que é |
+|---|---|---|---|
+| Corrida | 61,7% | 210 e 1006 | sombra dos carros, painel animado |
+| Tiro | 57,8% | 568 e 574 | cone do radar |
+| Partida da luta | 15,2% | 432 e 777 | sombra no chão |
+| Filme | 1,5% | 2339 e 3192 | brilho translúcido |
+| 2D europeu | nenhum | | |
+
+- **O protótipo:** um mapa ao lado de cada buffer do VDP1 guarda os pontos desenhados com o bit de malha. Na imagem pronta, o ponto marcado, e o buraco entre dois marcados, viram metade ele e metade os dois
+  vizinhos da linha. Como a mistura vem depois da composição, tanto faz se o fundo é do VDP1 ou do VDP2.
+- **Só entra ponto à vista:** se uma camada do VDP2 cobre o ponto, ele fica de fora. Sem isso, as letras por cima de uma sombra saíam listradas.
+- **Limites conhecidos:** na borda encostada em desenho sólido sobra um pontilhado de um ponto, e o fundo atrás da malha perde um pouco de detalhe na horizontal.
+- **Falta no GA36:** a opção para desligar, malha sobre malha, a alta resolução do VDP1 em disco de teste e o custo no console, ainda não medido.
+- **R36S:** só leitura do código. O byte de alfa do buffer do VDP1 está cheio; os bits baixos do azul estão livres, mas o sombreamento gouraud os suja. A mistura pede mais uma passada na GPU.
+
 ### D9. Otimização medida e geral
 Só depois da prova, e só nos jogos-alvo abaixo da meta. Ordem: flags e LTO, PGO, threads e afinidade,
 depois o que o perfil mostrar (JIT, som, desenho). Cada passo é um A/B (A,B,A); fica o que ganha acima do
@@ -693,7 +710,7 @@ A previsão partiu dos rastros do core anterior; a medida é com os patches 0023
 - **Corrida:** o modelo erra a regra de hoje (87% contra 90% medidos no mesmo trecho). Para ela só valeu o console.
 - **Recusado no modelo:** esquecer menos em qualquer atraso. O filme cairia de 25,6 para 17,7 imagens por segundo ou menos, sem ganhar velocidade.
 
-**O segundo SH-2 procurava seus blocos na gaveta errada (patch 0027, 2026-12-30, provado só no PC):** um salto para endereço que só se conhece na hora procura o bloco traduzido numa tabela. O `get_addr`,
+**O segundo SH-2 procurava seus blocos na gaveta errada (patch 0027, 2026-12-30):** um salto para endereço que só se conhece na hora procura o bloco traduzido numa tabela. O `get_addr`,
 em C, escolhe a gaveta com um ou-exclusivo das duas metades do endereço; a parte em assembly do ARM somava o bit que marca o segundo SH-2. Com o bit 16 do endereço ligado a soma vai um, e metade da RAM
 era procurada na gaveta errada. O jogo não errava: a busca falhava e percorria a lista de blocos da página.
 
@@ -709,4 +726,31 @@ Contado no PC, por campo, na janela com mais buscas de cada jogo:
 
 - **Depende da cena:** em boa parte da mesma partida da luta quase não há busca perdida.
 - **Igual ao core da imagem** em imagem, som e RAM, campo a campo: cinco jogos, a partida de 8000 campos e doze discos com e sem threads. O perfil de compilação não muda, porque nenhuma função em C mudou.
-- **O ganho no console não foi medido.** No perfil do GA36 de 2026-12-29 o `get_addr` levava 4,9% da thread da emulação na luta.
+- **No GA36 (2026-12-31):** a luta vai de 85,1 para 91,9% de velocidade, com menos silêncios no som; o tiro fica na mesma velocidade com 11 pontos a menos de um núcleo (`docs/tuning/ga36.md`).
+
+**Recusado: conferir a espera com menos registradores (0028, 2026-12-31).** Num laço de espera conhecido, só os registradores que ele usa eram copiados e comparados. Igual ao core da imagem no PC em
+tudo, com o perfil treinado de novo, mas no GA36 não somou nada ao 0027 na luta: 92,0 contra 92,3% na comparação direta, e o critério era 1 ponto.
+O patch está em `refused-cheaper-wait.patch`, para aplicar sobre o 0027.
+
+**Recusado: menos trabalho por fatia (0030, 2026-12-31).** Um campo tem 2630 fatias, e em cada uma o core chamava temporizadores, DMA, CD e SMPC mesmo sem nada a vencer, e copiava 88 valores de rolagem por
+linha para usar 2. O patch confere antes de chamar e copia só o que a linha usa. No PC é igual ao core da imagem em imagem, som e RAM. No GA36 o filme ganha 1,2 ponto e a luta 0,6; o tiro ficou 0,27 abaixo,
+com duas rodadas de cada. Regra fixada antes da repetição: na média de seis rodadas de cada lado, entra se o tiro ficar no máximo 0,15 ponto abaixo e os silêncios não subirem mais de 0,2 por segundo.
+Com as seis, o tiro ficou 0,21 abaixo e os silêncios subiram 0,23: passou dos dois limites. O patch está em `refused-less-work-per-slice.patch`, para aplicar sobre o 0027.
+
+**De que é feito o filme (2026-12-30, contado no PC na sequência que o GA36 mede):** é um vídeo pré-gravado em Cinepak com som ADPCM, pela biblioteca CPK 1.20 da SEGA, lido do disco durante a cena a ~150
+setores por segundo. O segundo SH-2 só espera. Tempo do SH-2 principal, em tempo do Saturn e não do GA36:
+
+| Parte | Do tempo |
+|---|---|
+| Biblioteca de CD e arquivos | 29% |
+| Perguntas de estado ao leitor de CD | 22% |
+| Descompressão do vídeo | 19% |
+| Descompressão do som | 14% |
+| Resto das bibliotecas do filme | 8% |
+| Outros | 8% |
+
+- **Trocar o Cinepak por código nosso não foi feito:** só serviria aos vídeos dessa biblioteca, e reconhecer a rotina errada estraga imagem ou RAM. O ganho em ms no GA36 não foi medido.
+
+**Recusado: pular também os laços de espera com limite de voltas (2026-12-31).** O patch 0016 recusa um laço que compara o contador com um limite, e a ideia era pular as voltas até o limite. O código deu
+imagem, som e RAM iguais nos cinco jogos, na partida da luta, nos doze discos e em sete discos novos de laços assim (`make_disc.py --waits`), com o limite estourando ~130 mil vezes. Não entrou porque quase
+não há o que pular: ~10 vezes por campo na partida da luta e menos de 5 nos outros jogos e no filme. As perguntas ao leitor de CD no filme não são espera: ele já responde na primeira.

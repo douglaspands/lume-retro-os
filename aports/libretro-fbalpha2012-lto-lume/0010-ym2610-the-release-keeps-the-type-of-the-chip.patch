@@ -1,0 +1,21 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] fm: the release of an SSG-EG note keeps the type of the chip
+
+The test for the chips with an SSG-EG release was written with `=`: it is always true, and it makes
+the YM2610 of the Neo Geo a YM2612 for good, from the first such note on. Its sound is wrong from
+there, and a console that joined a match by a state, which has not the type, still had the right one:
+the two played on with different sound chips.
+
+After an upgrade: drop it if fm.c compares the type with `==`.
+
+--- a/src/burn/snd/fm.c
++++ b/src/burn/snd/fm.c
+@@ -1354,7 +1354,7 @@
+ 				if ( !(OPN->eg_cnt & ((1<<SLOT->eg_sh_rr)-1) ) )
+ 				{
+ 					/* SSG-EG affects Release phase also (Nemesis) */
+-					if ((SLOT->ssg&0x08) && ((OPN->type = TYPE_YM2612) || (OPN->type = TYPE_YM2608)))
++					if ((SLOT->ssg&0x08) && ((OPN->type == TYPE_YM2612) || (OPN->type == TYPE_YM2608)))
+ 					{
+ 						SLOT->volume += 6 * eg_inc[SLOT->eg_sel_rr + ((OPN->eg_cnt>>SLOT->eg_sh_rr)&7)];
+ 					}

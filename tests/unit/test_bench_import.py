@@ -36,7 +36,7 @@ GRIDS = {"n64": ["alpha.z64", "mid.z64", "zeta.z64"], "psx": ["a.chd", "sub/beta
 def fake_run(grids):
     def run(cmd):
         for s, paths in grids.items():
-            if f"/{s}.bin" in cmd:
+            if f"/{s}.bin" in cmd and "/storage2/" not in cmd:
                 return base64.encodebytes(index_blob(paths)).decode()
         return ""
     return run
@@ -48,6 +48,27 @@ def test_index_paths_reads_the_grid_order():
         bi.index_paths(b"nope")
     with pytest.raises(bi.ImportError_, match="sizes"):
         bi.index_paths(index_blob(["x"]) + b"!")
+
+
+def test_the_grid_has_the_games_of_card_2_in_their_place():
+    """A game of card 2 moves the ones after it: the neighbour opened on 2026-12-31."""
+    one, two = [("alpha", "alpha.gb"), ("Zeta", "z.gb")], [("Mid", "mid.gb")]
+    assert bi.merge_cards(one, two, "/c2") == ["alpha.gb", "/c2/mid.gb", "z.gb"]
+    assert bi.merge_cards(one, [], "/c2") == ["alpha.gb", "z.gb"]
+    assert bi.merge_cards([], two, "/c2") == ["/c2/mid.gb"]
+    # on both cards: right after its copy, also from another folder when the name is the same
+    assert bi.merge_cards(one, [("Alpha", "sub/ALPHA.gb"), ("Other", "Z.gb")], "/c2") == \
+        ["alpha.gb", "/c2/sub/ALPHA.gb", "z.gb", "/c2/Z.gb"]
+    assert bi.merge_cards([("Ábaco", "x.gb")], [("abaci", "y.gb")], "/c2") == ["/c2/y.gb", "x.gb"]
+
+
+def test_read_index_asks_both_cards():
+    grids = {"/storage/": ["alpha.gb", "zeta.gb"], "/storage2/": ["mid.gb"]}
+
+    def run(cmd):
+        return base64.encodebytes(index_blob(grids["/storage2/" if "/storage2/" in cmd else "/storage/"])).decode()
+
+    assert bi.read_index(run, "gb") == ["alpha.gb", "/storage2/roms/gb/mid.gb", "zeta.gb"]
 
 
 def test_build_gives_positions_ids_and_demo_segments():

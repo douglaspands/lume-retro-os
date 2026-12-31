@@ -1003,6 +1003,8 @@ def test_new_defaults_list_names_keys_of_the_factory_files():
         ("opt:Gambatte", "gambatte_gb_palette_twb64_1"),
         # the vivid colors of the Game Boy Color (the user, 2026-12-31)
         ("opt:Gambatte", "gambatte_gbc_color_correction"),
+        # the soft colors of the Game Boy Color and of the GBA (the user, 2026-12-31)
+        ("opt:Gambatte", "gambatte_gbc_soft_colors"), ("opt:gpSP", "gpsp_soft_colors"),
         ("opt:Genesis Plus GX", "genesis_plus_gx_bios"),
         ("opt:PCSX-ReARMed", "pcsx_rearmed_bios"),
         ("opt:PCSX-ReARMed", "pcsx_rearmed_show_bios_bootlogo"),
@@ -1297,7 +1299,8 @@ def test_the_game_boy_ships_the_green_screen_and_a_later_choice_stays(tmp_path, 
     text = (FACTORY_OPT_DIR / "Gambatte/Gambatte.opt").read_text()
     green = ['gambatte_gb_colorization = "internal"', 'gambatte_gb_internal_palette = "TWB64 - Pack 1"',
              'gambatte_gb_palette_twb64_1 = "TWB64 022 - Greenscale Ver."',
-             'gambatte_gbc_color_correction = "disabled"']   # the vivid colors of the Color
+             'gambatte_gbc_color_correction = "disabled"',   # the hues of the Color as the games have them
+             'gambatte_gbc_soft_colors = "light"']           # and a little less strong
     assert text.splitlines()[2:] == green
     env = _opt_env(tmp_path, {"Gambatte": text})
     opt = _user_opt(tmp_path, "Gambatte")
@@ -1309,6 +1312,24 @@ def test_the_game_boy_ships_the_green_screen_and_a_later_choice_stays(tmp_path, 
     opt.write_text(opt.read_text().replace(green[0], 'gambatte_gb_colorization = "disabled"'))
     _frontend(tmp_path, "ga36", args=GB, env_extra=env)
     assert 'gambatte_gb_colorization = "disabled"' in opt.read_text().splitlines()
+
+
+def test_the_soft_colors_reach_a_card_once_and_a_later_choice_stays(tmp_path):
+    # the user, 2026-12-31: the GBA, whose card has a record from before the option existed
+    text = (FACTORY_OPT_DIR / "gpSP/gpSP.opt").read_text()
+    soft = 'gpsp_soft_colors = "light"'
+    assert soft in text.splitlines()
+    env = _opt_env(tmp_path, {"gpSP": text.replace(soft + "\n", "")})
+    gba = ["-L", "/usr/lib/libretro/gpsp_lume_libretro.so", "/roms/gba/a.gba"]
+    _frontend(tmp_path, "ga36", "", args=gba, env_extra=env)
+    opt = _user_opt(tmp_path, "gpSP")
+    opt.write_text(opt.read_text() + 'gpsp_soft_colors = "disabled"\n')   # RetroArch saves the core's default
+    env = _opt_env(tmp_path, {"gpSP": text})
+    _frontend(tmp_path, "ga36", args=gba, env_extra=env)
+    assert soft in opt.read_text().splitlines()
+    opt.write_text(opt.read_text().replace(soft, 'gpsp_soft_colors = "calm"'))
+    _frontend(tmp_path, "ga36", args=gba, env_extra=env)
+    assert 'gpsp_soft_colors = "calm"' in opt.read_text().splitlines()
 
 
 def test_a_card_from_before_the_game_boy_default_gets_it_over_the_saved_disabled(tmp_path):

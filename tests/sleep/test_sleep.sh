@@ -834,11 +834,13 @@ for st in ready absent; do
 	check "card 2 $st, a copy: the request is kept, the clients are told, the console stays on" \
 		'grep -q "suspend request kept: files are being copied" "$W/kmsg" && grep -qE "^wait [1-9][0-9]*$" "$DIR/phase" && [ -z "$(c2_calls)" ] && [ "$(cat "$W/run/sleep.status")" = awake ] && [ ! -e "$DIR/suspend" ]'
 	check "card 2 $st, a copy goes on: nothing asked yet" '[ ! -e "$DIR/suspend" ]'
+	check "card 2 $st, a copy goes on: lume-power is not told, its profile (rt_min) stays" '[ -z "$(fifo_lines)" ]'
 	wait "$JOB"
 	wait_for '[ -e "$DIR/suspend" ]'
 	check "card 2 $st, the copy ends: the suspension is asked for again" '[ -e "$DIR/suspend" ]'
 	card2_request
 	check "card 2 $st, after the copy: the console sleeps" 'has_event "OK suspend freeze" && [ ! -e "$W/run/sleep.copy-busy" ]'
+	check "card 2 $st, after the copy: lume-power gets suspend and resume, once" '[ "$(fifo_lines)" = "suspend|resume|" ]'
 done
 card2_fresh ready
 ( exec 8<"$W/run/card/use/copy"; flock -s 8; exec sleep 60 ) &

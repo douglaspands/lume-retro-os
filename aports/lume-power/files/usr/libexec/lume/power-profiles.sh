@@ -15,6 +15,7 @@
 #                                 scheduling keys, optional, only applied in a game (lume-gpu
 #                                 D11 item 5; lume-power, "scheduling"):
 #                                 game_cpus=<cpus> uclamp_min=<0..1024> uclamp_max=<0..1024>
+#                                 rt_min=<0..1024> (the clock a real-time thread asks for)
 #                                 irq=<name>@<cpus> (repeatable) background=<comm>[,<comm>...]
 #                                 background_cpus=<cpus>; <cpus> is a CPU list ("3", "0-2",
 #                                 "0,2"), every CPU below cores= when the profile sets it
@@ -336,6 +337,10 @@ pp_check_profile() {
 			{ pp_is_uint "$_pc_v" && [ "$_pc_v" -le 1024 ]; } ||
 				{ _pp_no "$_pc_k=$_pc_v out of range 0..1024"; return; }
 			if [ "$_pc_k" = uclamp_min ]; then _pc_umin=$_pc_v; else _pc_umax=$_pc_v; fi
+			;;
+		rt_min)
+			{ pp_is_uint "$_pc_v" && [ "$_pc_v" -le 1024 ]; } ||
+				{ _pp_no "$_pc_k=$_pc_v out of range 0..1024"; return; }
 			;;
 		gpu_min | gpu_max | gpu_max_oc)
 			pp_is_uint "$_pc_v" || { _pp_no "$_pc_k=$_pc_v is not a number"; return; }

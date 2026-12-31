@@ -28,6 +28,7 @@ import shlex
 import struct
 import sys
 import tomllib
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +37,8 @@ from lume_tool import bench_run as br
 from lume_tool import dev, dev_game
 
 INDEX_DIR = "/storage/system/lume/cache/index"
+CARD2 = "/storage2"         # card 2 of a console with two slots, while it is in use
+INDEX_DIR2 = f"{CARD2}/system/lume/cache/index"
 INDEX_MAGIC = b"LUMEIDX1"
 DEMO_BOOT_S = 45.0          # title screen, then its demonstration starts
 ID_SALT = "lume-bench-1:"
@@ -110,6 +113,11 @@ def parse_games(data: dict) -> list[Game]:
 
 def index_paths(blob: bytes) -> list[str]:
     """The game paths of a lume-index file, in grid order (lume-index/src/index.rs)."""
+    return [path for _, path in index_games(blob)]
+
+
+def index_games(blob: bytes) -> list[tuple[str, str]]:
+    """(name on the screen, path) of each game of a lume-index file, in grid order."""
     if len(blob) < 32 or blob[:8] != INDEX_MAGIC:
         raise ImportError_("not a launcher index file")
     count, strings = struct.unpack_from("<II", blob, 8)
@@ -119,22 +127,62 @@ def index_paths(blob: bytes) -> list[str]:
     table = blob[at:]
     out = []
     for i in range(count):
-        _, _, off, ln = struct.unpack_from("<IIII", blob, 32 + i * 32)
-        out.append(table[off:off + ln].decode())
+        name, name_ln, off, ln = struct.unpack_from("<IIII", blob, 32 + i * 32)
+        out.append((table[name:name + name_ln].decode(), table[off:off + ln].decode()))
     return out
 
 
-def read_index(run, system: str) -> list[str]:
-    """The grid of `system` on the console (`run(cmd) -> stdout text`; base64 over ssh)."""
-    f = shlex.quote(f"{INDEX_DIR}/{system}.bin")
+def _fold(name: str) -> str:
+    """Lowercase without accents (lume_core::text::fold)."""
+    return "".join(c for c in unicodedata.normalize("NFKD", name.lower()) if not unicodedata.combining(c))
+
+
+def merge_cards(one: list[tuple[str, str]], two: list[tuple[str, str]], root2: str) -> list[str]:
+    """The grid of a console with two cards (lume-index/src/merge.rs): one list by name, then path;
+    a game on both cards has its card 2 copy right after the one of card 1. A game of card 2 comes
+    as its whole path, under `root2`."""
+    def base(path: str) -> str:
+        return path.rsplit("/", 1)[-1].lower()
+
+    twins: dict[int, list[str]] = {}
+    alone = []
+    for name, path in two:
+        same = [i for i, (_, p) in enumerate(one) if p.lower() == path.lower()] or \
+               [i for i, (n, p) in enumerate(one) if base(p) == base(path) and _fold(n) == _fold(name)]
+        if same:
+            twins.setdefault(same[-1], []).append(path)
+        else:
+            alone.append((_fold(name), path))
+    out = []
+    for i, (name, path) in enumerate(one):
+        while alone and alone[0] < (_fold(name), path):
+            out.append(f"{root2}/{alone.pop(0)[1]}")
+        out.append(path)
+        out += [f"{root2}/{p}" for p in twins.get(i, [])]
+    return out + [f"{root2}/{p}" for _, p in alone]
+
+
+def _read_games(run, folder: str, system: str) -> list[tuple[str, str]]:
+    f = shlex.quote(f"{folder}/{system}.bin")
     text = run(f"[ -f {f} ] && base64 < {f} || true")
     if not text.strip():
-        raise ImportError_(f"no launcher index for {system} on the console (open the launcher once)")
+        return []
     try:
         blob = base64.b64decode("".join(text.split()), validate=True)
     except binascii.Error:
         raise ImportError_(f"launcher index of {system}: bad transfer") from None
-    return index_paths(blob)
+    return index_games(blob)
+
+
+def read_index(run, system: str) -> list[str]:
+    """The grid of `system` on the console, card 2 included (`run(cmd) -> stdout text`; base64 over
+    ssh). Without the games of card 2 every game after one of them is a place off in the grid, and
+    its neighbour opens."""
+    one = _read_games(run, INDEX_DIR, system)
+    two = _read_games(run, INDEX_DIR2, system)
+    if not one and not two:
+        raise ImportError_(f"no launcher index for {system} on the console (open the launcher once)")
+    return merge_cards(one, two, f"{CARD2}/roms/{system}")
 
 
 def build(games: list[Game], grids: dict[str, list[str]], old_set: list | None = None,

@@ -3,6 +3,7 @@ import os
 import struct
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -101,7 +102,7 @@ def test_a_match_plays_on_copies_and_leaves_the_card_and_the_settings_as_they_we
     assert not c.work.exists() and _tree(c.root / "card") == card and _tree(c.ra) == settings
 
 
-@pytest.mark.parametrize("mark", ["", "Another.sfc\n", "\n"])
+@pytest.mark.parametrize("mark", ["", "\n"])
 def test_a_game_of_the_user_runs_as_always_and_stops_the_match(console, mark):
     c = console
     given = ("-L", "/x/some_libretro.so", f"/storage/roms/snes/{GAME}")
@@ -116,6 +117,20 @@ def test_a_game_of_the_user_runs_as_always_and_stops_the_match(console, mark):
     with pytest.raises(link_match.SomebodyPlays, match="somebody opened a game"):
         c.alone()
     assert not c.ours()
+
+
+def test_another_game_than_the_one_asked_for_does_not_start(console):
+    c = console
+    c.prepare("--host --port 55435 --nick R36S")
+    (c.work / "mine").write_text("Another.sfc\n")
+    with pytest.raises(subprocess.CalledProcessError) as e:
+        c.launch("-L", "/x/some_libretro.so", f"/storage/roms/snes/{GAME}")
+    assert not e.value.stdout
+    assert not (c.work / "user").exists() and not (c.work / "mine").exists()
+    with pytest.raises(link_match.WrongGame, match="another game"):
+        c.alone()
+    # the next opening, of the user, is as always
+    assert "--host" not in c.launch("-L", "/x/some_libretro.so", f"/storage/roms/snes/{GAME}")
 
 
 def test_the_mark_is_of_one_opening(console, monkeypatch):
@@ -214,9 +229,184 @@ def test_the_suite_ends_when_somebody_plays(tmp_path, monkeypatch, capsys):
         played.append(args.system)
         raise link_match.SomebodyPlays("R36S: somebody opened a game")
     monkeypatch.setattr(link_match, "run_match", match)
+    monkeypatch.setattr(link_suite, "nobody_watches", lambda: None)
     monkeypatch.setattr(link_suite, "suite_cards", lambda: {"10.0.0.1": {"a": "1 1"}})
     monkeypatch.setattr(link_suite, "card_state", lambda host: {"a": "1 1"})
     code = link_suite.main(["run", "--config", str(config), "--only", "nes", "--only", "snes",
                             "--report", str(tmp_path / "report.txt")])
     assert code == 1 and len(played) == 1
     assert "all as they were" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("free, heat, error, note, why", [
+    (60, 79, False, None, ""), (59, 50, False, None, "memory"), (900, 80, False, None, "heat"),
+    (900, 50, True, None, "card"), (59, 80, False, "user", "heat"), (900, 80, False, "mine", "heat")])
+def test_a_console_unwell_ends_the_match_and_never_a_game_of_the_user(tmp_path, free, heat, error, note, why):
+    work, tools = tmp_path / "work", tmp_path / "bin"
+    work.mkdir()
+    tools.mkdir()
+    if note:
+        (work / note).write_text("")
+    old = "[1.0] mmc1: error -110 whilst initialising SDIO card"       # there from the boot: not counted
+    game = subprocess.Popen(["sleep", "30"])
+    try:
+        (tmp_path / "meminfo").write_text(f"MemTotal: 999999 kB\nMemAvailable: {free * 1024} kB\n")
+        for n, t in enumerate((40000, heat * 1000)):
+            (tmp_path / f"thermal_zone{n}").mkdir()
+            (tmp_path / f"thermal_zone{n}/temp").write_text(f"{t}\n")
+        new = "echo '[9.0] I/O error, dev mmcblk0, sector 8'" if error else ":"
+        for name, text in {"pidof": f"echo {game.pid}",
+                           "dmesg": f"echo '{old}' ; if [ -e {tmp_path}/asked ] ; then {new} ; fi ; : > {tmp_path}/asked"}.items():
+            (tools / name).write_text(f"#!/bin/sh\n{text}\n")
+            (tools / name).chmod(0o755)
+        text = (link_guard.health_loop(str(work), 60).replace("/proc/meminfo", str(tmp_path / "meminfo"))
+                .replace("/sys/class/thermal", str(tmp_path)).replace("7200", "1"))
+        health = link_guard.Health(["sh", "-c", f"PATH={tools}:$PATH ; {text}"])
+        health.start()
+        health.join(10)
+        health.stop()
+        assert (health.lowest, health.hottest, health.why) == (free, heat, why)
+        assert bool(health.trouble()) == (why != "memory")      # "": the loop of this test has an end
+        if why and not note:
+            assert game.wait(5) != 0
+        else:
+            assert game.poll() is None
+    finally:
+        game.kill()
+        game.wait()
+
+
+def test_heat_or_a_card_error_stops_all_and_little_memory_the_match_only(console):
+    health = link_guard.Health(["true"])
+    health.join(0) if health.ident else None
+    health.stop()
+    console.health = health
+    health.ended = False
+    console.alone()
+    health.why = "memory"
+    health.ended = True
+    console.alone()
+    for why, text in (("heat", "80 C"), ("card", "card error"), ("", "cannot be read")):
+        health.why = why
+        with pytest.raises(link_match.SomebodyPlays, match=text):
+            console.alone()
+
+
+def _gone(pid: int, seconds: float = 8) -> bool:
+    """The process ends within `seconds` (a zombie has ended)."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            if Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                return True
+        except OSError:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def _alive(marker: str) -> list[int]:
+    out = []
+    for p in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            text = p.read_bytes().decode(errors="replace")
+        except OSError:
+            continue
+        if marker in text and int(p.parent.name) != os.getpid():
+            out.append(int(p.parent.name))
+    return out
+
+
+@pytest.fixture
+def watch(tmp_path, monkeypatch):
+    """The two watchers as they run on a console, on a folder of the match and an endless gamepad."""
+    monkeypatch.setattr(link_guard, "BEAT_LOST", 2)
+    work, pad = tmp_path / "work", tmp_path / "event0"
+    work.mkdir()
+    os.mkfifo(pad)
+    keep = os.open(pad, os.O_RDWR)
+    (tmp_path / "thermal_zone0").mkdir()
+    (tmp_path / "thermal_zone0/temp").write_text("40000\n")
+    texts = {"health": link_guard.health_loop(str(work), 0).replace("/sys/class/thermal", str(tmp_path))
+             .replace("dmesg", "true").replace("$(pidof retroarch)", "$(cat " + str(tmp_path / "game") + ")"),
+             "touch": link_guard.touch_loop("event0", str(work)).replace("/dev/input", str(tmp_path))}
+    game = subprocess.Popen(["sleep", "60"])
+    (tmp_path / "game").write_text(str(game.pid))
+    yield tmp_path, texts, game
+    os.close(keep)
+    game.kill()
+    game.wait()
+
+
+@pytest.mark.parametrize("kind", ["health", "touch"])
+@pytest.mark.parametrize("how", ["stopped", "match over", "connection stays, nobody speaks", "connection closed"])
+def test_a_watcher_ends_with_the_match_and_with_the_pc(watch, kind, how):
+    tmp_path, texts, game = watch
+    if how in ("stopped", "match over"):
+        argv = ["sh", "-c", texts[kind]]
+        w = link_guard.Touch(argv, 64) if kind == "touch" else link_guard.Health(argv)
+        w.start()
+        time.sleep(1.5)
+        assert w.reader.poll() is None and not w.ended and _alive(str(tmp_path))
+        if how == "stopped":
+            w.stop()
+            assert w.reader.returncode == 0      # it ended by itself, not by a signal to the ssh client
+        else:
+            (tmp_path / "work").rmdir()
+            assert _gone(w.reader.pid)
+            w.stop()
+        w.join(5)
+        assert w.ended and game.poll() is None   # the match closes its own game
+    else:
+        # no ssh client to end: the command alone, as the shared connection leaves it
+        p = subprocess.Popen(["sh", "-c", texts[kind]], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        p.stdin.write(b"beat\n")
+        p.stdin.flush()
+        if how == "connection closed":
+            p.stdin.close()
+            p.stdout.close()
+        assert _gone(p.pid)
+        p.wait()
+        if kind == "health":                     # nobody looks at the heat any more: the game of the match ends
+            assert game.wait(5) != 0
+    assert not _alive(str(tmp_path)) and not (tmp_path / "work.watch").exists()
+
+
+def test_one_watcher_per_console(watch):
+    tmp_path, texts, _ = watch
+    (tmp_path / "work.watch").write_text("999999999\n")       # of one that was killed: no obstacle
+    first = link_guard.Health(["sh", "-c", texts["health"]])
+    first.start()
+    time.sleep(1)
+    second = link_guard.Health(["sh", "-c", texts["health"]])
+    second.start()
+    second.join(5)
+    second.stop()
+    assert second.trouble() == "another test watches it" and not first.trouble() and first.lowest is not None
+    first.stop()
+
+
+def test_no_test_starts_beside_a_watcher(watch):
+    tmp_path, texts, _ = watch
+    asked = []
+
+    def sh(cmd):
+        asked.append(cmd)
+        return ""
+    link_guard.nobody_watches("R36S", sh)
+    assert asked == [link_guard.WATCHERS]
+    with pytest.raises(link_match.SomebodyPlays, match="2 watchers"):
+        link_guard.nobody_watches("R36S", lambda cmd: "12\n13\n12\n")
+    # what the command finds: both kinds, the old loop, and not itself
+    old = subprocess.Popen(["sh", "-c", "n=0 ; while [ $n -lt 7200 ] ; do sleep 1 ; done"])
+    new = link_guard.Touch(["sh", "-c", texts["touch"]], 64)
+    try:
+        time.sleep(0.5)
+        r = subprocess.run(["sh", "-c", link_guard.WATCHERS], capture_output=True, text=True)
+        found = {int(p) for p in r.stdout.split()}
+        assert {old.pid, new.reader.pid} <= found
+        assert all(Path(f"/proc/{p}").exists() for p in found)
+    finally:
+        new.stop()
+        old.kill()
+        old.wait()

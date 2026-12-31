@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from pathlib import Path
 
@@ -161,6 +162,16 @@ def test_mesa_source_has_the_patch_series_of_the_aport():
     for name, sha512 in mesa.patches:
         assert f"{sha512}  {name}" in apkbuild
     gb.check_patches(mesa)                       # the files match their checksums
+
+
+def test_the_shadow_patch_of_lima_is_for_armv7_alone():
+    # lume-gpu-0008: not in the glibc base nor in the aarch64 package
+    name = "lume-gpu-0008-lima-hide-the-shadow-samplers-of-es.patch"
+    main, armv7 = (ROOT / "aports/mesa/APKBUILD").read_text().split('case "$CARCH" in\narmv7)\n\tsource=')
+    assert name not in main and name not in dict(gb.mesa_source().patches)
+    text = (ROOT / "aports/mesa" / name).read_text()
+    assert f"{hashlib.sha512(text.encode()).hexdigest()}  {name}" in armv7
+    assert "Generated-by: LLM" in text and "never send it\nupstream" in text
 
 
 def test_mesa_source_refuses_a_patch_without_checksum(tmp_path):

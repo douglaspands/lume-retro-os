@@ -585,7 +585,7 @@ move as IRQs e os serviços de fundo na hora; a afinidade da thread do emulador 
 na hora e de novo em cada rodada da prioridade do jogo (as threads só existem depois do `exec`),
 cada thread uma vez por jogo. Antes do perfil seguinte (fim do jogo, menu, suspensão, modo
 manual) tudo é desfeito: cada valor é guardado antes de mudar em `/run/lume/powersched.saved`
-(`irq <n> <cpus>`, `task <tid> <máscara>`, `uclamp <tid> <min> <max>`) e escrito de volta na
+(`irq <n> <cpus>`, `task <tid> <máscara>`, `uclamp <tid> <min> <max>`, `rt min <valor>`) e escrito de volta na
 ordem inversa; thread que já acabou é pulada (conta como `gone`). O arquivo sobrevive a uma
 queda do serviço, e a próxima partida o desfaz. Na volta da suspensão as chaves são aplicadas
 de novo. Afinidade pelo `taskset -p` (busybox), IRQ pela escrita em
@@ -595,6 +595,7 @@ fica rodando, nada muda no boot, e um perfil sem as chaves não executa nada dis
 (`power`, em inglês):
 
 ```
+power OK sched: rt_min 1024 -> 0
 power OK sched: irq 25 (mmc0) cpus 0-3 -> 0-2
 power OK sched: background logd: 2 threads -> cpus 0-2
 power OK sched: game thread 812 affinity f -> 8 (cpus 3)
@@ -606,7 +607,7 @@ Falhas, uma linha cada, e o jogo segue: `FAIL sched: irq <nome> not found`,
 `FAIL sched: irq <n> (<nome>): no smp_affinity_list`, `FAIL write <caminho> <cpus> failed`,
 `FAIL sched: background <nomes>: <n> threads refused the affinity`,
 `FAIL sched: game thread <tid> affinity failed`, `FAIL sched: uclamp not supported by the kernel`
-(uma por jogo), `FAIL sched: uclamp of thread <tid> failed`,
+(uma por jogo), `FAIL sched: rt_min not supported by the kernel`, `FAIL sched: uclamp of thread <tid> failed`,
 `FAIL sched: restoring the affinity|uclamp of thread <tid> failed`.
 
 Linha de comando (root, pelo cabo): `lume-power set <perfil|default>` (modo manual da
@@ -625,7 +626,7 @@ profile <nome> chave=valor...   governor min max cores gpu_min gpu_max up_thresh
                                 sampling_down_factor rate_limit_us controller=load|auto
                                 max_oc gpu_max_oc (tetos do jogo com o modo overclock)
                                 e as chaves de escalonamento, opcionais (só no jogo):
-                                game_cpus uclamp_min uclamp_max irq (repetível) background
+                                game_cpus uclamp_min uclamp_max rt_min irq (repetível) background
                                 background_cpus
 class <sistema> <perfil>        perfil da classe do sistema
 core <core> <perfil>            exceção por core
@@ -748,6 +749,12 @@ limit game_min=<khz>            piso de jogo; só no arquivo da imagem
     threads do cgroup do jogo, pelo `lume-powerctl uclamp` (`sched_setattr`). Precisa de
     `CONFIG_UCLAMP_TASK` no kernel, que os dois consoles **ainda não têm** (nó 5.5): sem ele
     sai uma linha `FAIL sched: uclamp not supported by the kernel` por jogo e o resto segue.
+  - `rt_min=<0..1024>`: quanto do clock o `schedutil` dá enquanto uma thread de tempo real está
+    pronta para rodar (`kernel.sched_util_clamp_min_rt_default`; 1024, o máximo, no kernel). Só faz
+    diferença num perfil com `schedutil`. É um valor do kernel inteiro: entra ao abrir o jogo e
+    volta no fim, na suspensão e depois de uma queda do serviço (`emulator-code-tuning` 7.17). No modo
+    desempenho (escolha do usuário, partida ou tela de carregamento) ele não é aplicado. O R36S usa:
+    512 no perfil `game`, 0 no `light` (GBA e SNES) e nada no `full` (Saturn) e no `heavy`.
   - `irq=<nome>@<cpus>`, repetível: `smp_affinity_list` de cada IRQ cuja linha em
     `/proc/interrupts` tem esse nome de ação (ex. `mmc0`, `1c40000.gpu`).
   - `background=<comm>[,<comm>...]` com `background_cpus=<cpus>` (as duas juntas): todas as
@@ -756,7 +763,7 @@ limit game_min=<khz>            piso de jogo; só no arquivo da imagem
   - O ajuste do `schedutil` é o `rate_limit_us` (o único parâmetro dele no kernel 7.3), que já
     é uma chave de perfil e vale em todo cenário.
 
-  Os perfis da imagem **não** usam essas chaves: os valores saem das medições (nó 5.10). Exemplo
+  Fora o `rt_min` do R36S, os perfis da imagem **não** usam essas chaves: os valores saem das medições (nó 5.10). Exemplo
   para o GA36 (4 núcleos), num `power.conf` de teste:
 
   ```

@@ -61,7 +61,13 @@ gcc -O2 -Wall -o staterun tools/core-ab-harness/staterun.c \
     -I<fonte de um core>/libretro-common/include -ldl
 staterun <core.so> <rom> <pasta de sistema> save <N> <K> <saida.state> [-o chave=valor] [-e fim.state]
 staterun <core.so> <rom> <pasta de sistema> load <entrada.state> <N> <K> [-o chave=valor] [-e fim.state]
+staterun <core.so> <rom> <pasta de sistema> rollback <N> <K> <B> [-s PASSO] [-v PREFIXO] [-o chave=valor]
 ```
+
+`rollback` faz no PC o papel do membro de uma partida: pega o estado do centro no quadro N, roda K quadros e, a cada
+quadro, volta B e refaz (B = 0: só o estado do começo). Compara os dois estados a cada PASSO quadros (padrão 10) e
+termina com 1 se um deles diferir, com o primeiro quadro e as faixas de bytes. `-v` grava os dois estados desse primeiro
+quadro em `PREFIXO.centre` e `PREFIXO.member`. Um core que passa aqui não faz o netplay reenviar o estado à toa.
 
 - `save` roda N quadros, grava o estado (o buffer inteiro do `retro_serialize`) e roda mais K;
   `load` abre o jogo, carrega um estado feito no quadro N e roda K quadros. Os botões seguem o

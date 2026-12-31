@@ -16,7 +16,8 @@ opens or a button pressed ends the whole suite, and that game is left alone. The
 whether any save or state of the cards changed meanwhile.
 
     uv run python tests/device/link_suite.py run --config <suite.toml> [--only gba] [--only n64]
-        [--report FILE]
+        [--report FILE] [--retroarch-bin DIR [--retroarch-on ga36]] [--include-paused] [--min-free MB]
+        [--hold S]
     uv run python tests/device/link_suite.py record --config <suite.toml> --system gba --console r36s
     uv run python tests/device/link_suite.py list --config <suite.toml>
     uv run python tests/device/link_suite.py clean      # what a run cut off in the middle left in RAM
@@ -186,6 +187,15 @@ def load_config(path: Path) -> Suite:
     return parse_config(path.read_text(), path.resolve().parent)
 
 
+def link_catalog(args) -> dict:
+    """The catalog; with --include-paused, as if no system were paused (a measurement only)."""
+    import link_match
+    from lume_tool import catalog
+
+    cat = catalog.load()
+    return link_match.unpaused(cat) if args.include_paused else cat
+
+
 def link_core(cat: dict, system: dict) -> tuple[bool, str | None]:
     """Whether a system links, and the core a match needs over the default one (None: the
     default links on every arch). The arcade boards link on FinalBurn Neo, not on their default."""
@@ -340,15 +350,17 @@ def exit_code(rows: list[Row]) -> int:
     return 0 if all(r.ok for r in rows) else 1
 
 
-def match_args(suite: Suite, plan: SystemPlan, use_core: str | None) -> argparse.Namespace:
+def match_args(suite: Suite, plan: SystemPlan, use_core: str | None, include_paused: bool = False,
+               min_free: int | None = None, hold: float | None = None) -> argparse.Namespace:
     """The options of link_match.run_match for one system of the suite."""
     member = next(c for c in CONSOLES if c != suite.center)
     return argparse.Namespace(
         game=plan.games[suite.center], member_game=plan.games[member], center=suite.center,
-        system=plan.system, hold=plan.hold, cut=plan.cut, keep_open=False, shots=None,
+        system=plan.system, hold=hold or plan.hold, cut=plan.cut, keep_open=False, shots=None,
         record=None, core=None, use_core=plan.use_core or use_core, home=True,
         replay=dict(plan.replay), keys=dict(plan.keys), replay_delay=plan.replay_delay, min_speed=plan.min_speed,
-        match_on=True, cut_by_proxy=True, open_timeout=plan.open_timeout)
+        match_on=True, cut_by_proxy=True, open_timeout=plan.open_timeout,
+        include_paused=include_paused, min_free=min_free)
 
 
 PROGRAM = "/usr/bin/retroarch"
@@ -371,16 +383,19 @@ def mount_program(host: str, folder: Path) -> None:
 def unmount_program(host: str) -> None:
     from lume_tool.dev import run_capture
 
-    run_capture(host, f"! grep -q ' {PROGRAM} ' /proc/mounts || umount {PROGRAM} ; rm -f {PROGRAM_RAM}")
+    run_capture(host, f"! grep -q ' {PROGRAM} ' /proc/mounts || umount -l {PROGRAM} ; rm -f {PROGRAM_RAM}")
 
 
 def cmd_run(args) -> int:
     """The suite, with the RetroArch under test in RAM when there is one."""
+    nobody_watches()
     if not args.retroarch_bin:
         return run_suite(args)
     from lume_link_proxy import lume
 
-    hosts = [e.address for e in lume.consoles()]
+    hosts = [e.address for e in lume.consoles() if not args.retroarch_on or e.model == args.retroarch_on]
+    if not hosts:
+        raise SystemExit("no console on a cable takes the RetroArch under test")
     try:
         for host in hosts:
             mount_program(host, args.retroarch_bin)
@@ -394,6 +409,18 @@ def card_state(host: str) -> dict[str, str]:
     from lume_tool.dev import run_capture
 
     return link_guard.card_files(run_capture(host, link_guard.CARD_FILES))
+
+
+def nobody_watches() -> None:
+    """No console on a cable has the watcher of another test."""
+    from lume_link_proxy import lume
+    from lume_tool.dev import run_capture
+
+    for e in lume.consoles():
+        try:
+            link_guard.nobody_watches(e.model.upper(), lambda cmd, host=e.address: run_capture(host, cmd))
+        except link_guard.Watched as w:
+            raise SystemExit(f"{w}: not started")
 
 
 def suite_cards() -> dict[str, dict[str, str]]:
@@ -418,10 +445,9 @@ def cmd_clean(args) -> int:
 
 def run_suite(args) -> int:
     import link_match
-    from lume_tool import catalog
 
     suite = load_config(args.config)
-    linking = link_systems(catalog.load())
+    linking = link_systems(link_catalog(args))
     names = select(list(linking), args.only)
     for plan in suite.plans.values():
         if plan.system not in linking:
@@ -438,7 +464,8 @@ def run_suite(args) -> int:
             continue
         print(f"\n== {sid}", flush=True)
         try:
-            outcome = link_match.run_match(match_args(suite, plan, linking[sid]))
+            outcome = link_match.run_match(match_args(suite, plan, linking[sid], args.include_paused,
+                                                      args.min_free, args.hold))
             rows.append(row_of(sid, outcome, plan.skip))
         except SystemExit as e:  # link_match stops a match with a reason; the suite goes on
             print(f"FAIL {sid}: {e}", flush=True)
@@ -531,6 +558,13 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--only", action="append", metavar="SYSTEM", help="only this system (repeatable)")
     r.add_argument("--retroarch-bin", type=Path, metavar="DIR",
                    help="test DIR/<arch>/retroarch (armv7, aarch64) from RAM instead of the installed one")
+    r.add_argument("--retroarch-on", choices=CONSOLES,
+                   help="with --retroarch-bin: only on this console, the other keeps the installed one")
+    r.add_argument("--include-paused", action="store_true",
+                   help="also the systems whose match the catalog pauses (a measurement only: name them with --only)")
+    r.add_argument("--hold", type=float, metavar="S", help="seconds of each match, instead of the config's")
+    r.add_argument("--min-free", type=int, metavar="MB",
+                   help="end a match when a console has less free memory than this")
     r.add_argument("--report", type=Path, help="the summary table (default under cache/tmp/link-suite)")
     rec = sub.add_parser("record", help="record the buttons to a game's link menu, a person at the console")
     rec.add_argument("--config", type=Path, required=True)
@@ -540,6 +574,8 @@ def main(argv: list[str] | None = None) -> int:
     ls.add_argument("--config", type=Path)
     sub.add_parser("clean", help="take away what a run cut off in the middle left on the consoles")
     args = ap.parse_args(argv)
+    if args.command == "run" and args.retroarch_on and not args.retroarch_bin:
+        ap.error("--retroarch-on goes with --retroarch-bin")
     try:
         return {"run": cmd_run, "clean": cmd_clean, "record": cmd_record, "list": cmd_list}[args.command](args)
     except ConfigError as e:

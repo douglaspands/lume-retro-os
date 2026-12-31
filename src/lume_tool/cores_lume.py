@@ -88,6 +88,8 @@ PATCH_MARKERS = {
     "libretro-snes9x2005-plus": "LUME-PTR64-STATE",
     # the QSound state without its bank pointer, the same on 32 and 64 bit (lume-link)
     "libretro-fbalpha2012": "LUME-QSOUND-STATE",
+    # the option of the soft colors (the user, 2026-12-31)
+    "libretro-gpsp": "gpsp_soft_colors",
     # the option of the sprites drawn by turns (game-integrity-effects D15)
     "libretro-fceumm": "fceumm_steady_sprites",
     # the check of the wait loop that the deco32 board skips (emulator-code-tuning 8.4)
@@ -102,7 +104,9 @@ PATCH_MARKERS = {
 INFO_OVERRIDES: dict[str, tuple[tuple[str, str], ...]] = {
     # the QSound state without its bank pointer (patch 0001) makes the state the same on 32 and
     # 64 bit, so RetroArch's netplay may run the core in a match (lume-link)
-    "libretro-fbalpha2012": (("savestate_features", "deterministic"),),
+    # The number goes up with each patch that changes the emulation or the state: patches 0010 and 0011
+    # do both, and a console without them must not join a match
+    "libretro-fbalpha2012": (("savestate_features", "deterministic"), ("display_version", "v0.2.97.29-lume1")),
     # lume-link compares this text before a match, and patches 0013 and 0014 change what the games see:
     # a console without them must not join. The number goes up with each patch that changes the emulation
     "libretro-snes9x2005-plus": (("display_version", "v1.36-lume1"),),
@@ -163,8 +167,8 @@ PGO_IN_LUME: dict[str, tuple[str, ...]] = {
     # in four Mega Drive, two Game Gear, one Master System and one Sega CD game, 2400 frames each,
     # and one Mega Drive game with a chip in the cartridge, 3000. A test core trained the same way,
     # but without the headers of the builder, had the frame 5.4 to 9.6% faster on the console; the
-    # package is still to be measured there. The GA36 waits for its own profile and measure
-    # (emulator-code-tuning 7.7)
+    # package, on 2026-12-31, 5.6 to 8.7% in seven games, same picture and sound. The GA36 waits
+    # for its own measure (emulator-code-tuning 7.7)
     "libretro-genesis-plus-gx": ("aarch64",),
     # both consoles, 2026-12-23, each with its own profile: libretro-picodrive-pgogen-lume in two
     # 3-minute 32X matches (two games; the game of the link suite out of the training). A/B on a

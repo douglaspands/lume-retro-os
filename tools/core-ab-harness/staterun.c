@@ -20,6 +20,17 @@
  *       the netplay centre does every frame), a copy of the state and a retro_unserialize, and
  *       prints "BENCH size=<bytes> run=<mean>/<p95> serialize=... copy=... unserialize=..." in
  *       microseconds, on the console itself (lume-link 11.11: the cost of the centre).
+ *
+ *   staterun <core.so> <rom> <sysdir> rollback <N> <K> <B> [-s STEP] [-v PREFIX] [-o key=value]...
+ *
+ * rollback: the member of a RetroArch netplay match against its centre. The centre runs N + K
+ *       frames. The member takes the centre's state of frame N and runs the same K frames, but
+ *       every 7 frames it runs B frames with other buttons, goes back and runs them again without
+ *       sound and picture. States are asked for as netplay does (fast savestates, the rollback
+ *       context). Every STEP frames (default 10) both states are compared; prints
+ *       "ROLLBACK compared=<n> different=<n> first=<frame> bytes=<ranges>" and ends with 1 when
+ *       one differs. B = 0: only the state taken at the start. -v writes the two states
+ *       of the first different frame to PREFIX.centre and PREFIX.member.
  * Build: gcc -O2 -Wall -o staterun staterun.c -I<core>/libretro-common/include -ldl
  */
 #define _GNU_SOURCE
@@ -59,6 +70,7 @@ static const char *sysdir;
 static enum retro_pixel_format pixfmt = RETRO_PIXEL_FORMAT_0RGB1555;
 static long cur_frame;
 static int hashing;
+static int in_match, fast_state, replaying; /* rollback: netplay on, a state of its own asked for, frames run again */
 static uint64_t hash_video = 1469598103934665603ULL, hash_audio = 1469598103934665603ULL;
 static unsigned long long quirks;
 
@@ -150,6 +162,14 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data) {
   case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
   case RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE:
     return true;
+  case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE & ~RETRO_ENVIRONMENT_EXPERIMENTAL:
+    if (!in_match) return false;
+    *(int *)data = (replaying ? 0 : 3) | (fast_state ? 4 : 0); return true;
+#ifdef RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT
+  case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT & ~RETRO_ENVIRONMENT_EXPERIMENTAL:
+    if (!in_match) return false;
+    *(int *)data = fast_state ? RETRO_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY : RETRO_SAVESTATE_CONTEXT_NORMAL; return true;
+#endif
   case RETRO_ENVIRONMENT_GET_LANGUAGE:
     *(unsigned *)data = RETRO_LANGUAGE_ENGLISH; return true;
   default:
@@ -194,13 +214,41 @@ static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, uns
   return (m >> id) & 1;
 }
 
+/* both states of a frame to PREFIX.centre and PREFIX.member */
+static void write_pair(const char *prefix, const unsigned char *centre, const unsigned char *member, size_t size) {
+  const unsigned char *state[2] = {centre, member};
+  char path[1024];
+  for (int i = 0; i < 2; i++) {
+    snprintf(path, sizeof path, "%s.%s", prefix, i ? "member" : "centre");
+    FILE *f = fopen(path, "wb");
+    if (!f || fwrite(state[i], 1, size, f) != size) perror(path);
+    if (f) fclose(f);
+  }
+}
+
+/* the byte ranges where two states differ, joined when 8 bytes or less apart; false: the same */
+static int print_ranges(const unsigned char *map, size_t size) {
+  int shown = 0;
+  for (size_t i = 0; i < size; i++) {
+    if (!map[i]) continue;
+    size_t first = i, last = i;
+    for (; i < size && i <= last + 8; i++) if (map[i]) last = i;
+    if (shown++ < 24) printf("%s%zu-%zu", shown > 1 ? "," : "", first, last);
+    i = last;
+  }
+  if (shown > 24) printf(",(%d more)", shown - 24);
+  return shown;
+}
+
 #define SYM(name) do { *(void **)&p_##name = dlsym(h, #name); if (!p_##name) { fprintf(stderr, "missing %s\n", #name); return 1; } } while (0)
 
 int main(int argc, char **argv) {
   int bench = argc >= 7 && !strcmp(argv[4], "bench");
   int trace = argc >= 6 && !strcmp(argv[4], "trace");
+  int rollback = argc >= 8 && !strcmp(argv[4], "rollback");
+  long back = 0;
   if (argc < 8 && !bench && !trace) {
-    fprintf(stderr, "usage: staterun core.so rom sysdir save N K out.state | load in.state N K | bench N K"
+    fprintf(stderr, "usage: staterun core.so rom sysdir save N K out.state | load in.state N K | bench N K | rollback N K B [-s STEP] [-v PREFIX]"
                     " | trace N [-l in.state] [-d F out.state]... [-q] [-s STEP] [-o k=v]...\n");
     return 2;
   }
@@ -212,10 +260,14 @@ int main(int argc, char **argv) {
   const char *trace_load = NULL, *dump_path[4];
   long dump_frame[4];
   int ndump = 0, quiet = 0;
+  const char *differ_path = NULL;
   long step = 1;
   if (trace) { n = atol(argv[5]); k = 0; first_opt = 6; }
   else if (bench) { n = atol(argv[5]); k = atol(argv[6]); first_opt = 7; if (k < 1) return 2; }
-  else if (saving) { n = atol(argv[5]); k = atol(argv[6]); state_path = argv[7]; }
+  else if (rollback) {
+    n = atol(argv[5]); k = atol(argv[6]); back = atol(argv[7]); step = 10;
+    if (k < 1 || back < 0 || back > 6) return 2;
+  } else if (saving) { n = atol(argv[5]); k = atol(argv[6]); state_path = argv[7]; }
   else if (!strcmp(mode, "load")) { state_path = argv[5]; n = atol(argv[6]); k = atol(argv[7]); }
   else return 2;
   const char *end_path = NULL;
@@ -229,7 +281,8 @@ int main(int argc, char **argv) {
     else if (trace && !strcmp(argv[i], "-d") && i + 2 < argc && ndump < 4) {
       dump_frame[ndump] = atol(argv[++i]); dump_path[ndump++] = argv[++i];
     } else if (trace && !strcmp(argv[i], "-q")) quiet = 1;
-    else if (trace && !strcmp(argv[i], "-s") && i + 1 < argc) { step = atol(argv[++i]); if (step < 1) return 2; }
+    else if (rollback && !strcmp(argv[i], "-v") && i + 1 < argc) differ_path = argv[++i];
+    else if ((trace || rollback) && !strcmp(argv[i], "-s") && i + 1 < argc) { step = atol(argv[++i]); if (step < 1) return 2; }
     else { fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
   }
 
@@ -332,6 +385,64 @@ int main(int argc, char **argv) {
     p_retro_unload_game();
     p_retro_deinit();
     return 0;
+  }
+  if (rollback) {
+    long count = k / step, compared = 0, different = 0, first = -1;
+    unsigned char **centre = calloc(count + 1, sizeof *centre), *map = calloc(1, size), *point = calloc(1, size);
+#define STATE_OUT(to) do { memset(to, 0, size); fast_state = 1; bool ok_ = p_retro_serialize(to, size); fast_state = 0; \
+    if (!ok_) { fprintf(stderr, "serialize failed\n"); return 1; } } while (0)
+#define STATE_IN(from) do { fast_state = 1; bool ok_ = p_retro_unserialize(from, size); fast_state = 0; \
+    if (!ok_) { fprintf(stderr, "unserialize failed\n"); return 1; } } while (0)
+    in_match = 1;
+    for (cur_frame = 0; cur_frame < n; cur_frame++) p_retro_run();
+    centre[0] = malloc(size);
+    STATE_OUT(centre[0]);
+    for (long i = 1; i <= k; i++) {
+      p_retro_run(); cur_frame++;
+      STATE_OUT(st);       /* netplay takes one after each frame */
+      if (i % step) continue;
+      centre[i / step] = malloc(size);
+      memcpy(centre[i / step], st, size);
+    }
+    cur_frame = n;
+    STATE_IN(centre[0]);
+    for (long i = 1; i <= k; i++) {
+      if (back && i % 7 == 0 && i + back <= k) {
+        long now = cur_frame;
+        STATE_OUT(point);
+        for (long b = 0; b < back; b++) { cur_frame = now + 60 + b; p_retro_run(); STATE_OUT(st); }
+        STATE_IN(point);
+        replaying = 1;
+        for (long b = 0; b < back; b++) {
+          cur_frame = now + b; p_retro_run(); STATE_OUT(st);
+          if ((i + b) % step == 0) {
+            int d = 0;
+            for (size_t j = 0; j < size; j++) if (st[j] != centre[(i + b) / step][j]) d = map[j] = 1;
+            if (d && first < 0 && differ_path) write_pair(differ_path, centre[(i + b) / step], st, size);
+            compared++; different += d;
+            if (d && first < 0) first = i + b;
+          }
+        }
+        replaying = 0;
+        cur_frame = now + back;
+        i += back - 1;
+        continue;
+      }
+      p_retro_run(); cur_frame++;
+      STATE_OUT(st);
+      if (i % step) continue;
+      int d = 0;
+      for (size_t j = 0; j < size; j++) if (st[j] != centre[i / step][j]) d = map[j] = 1;
+      if (d && first < 0 && differ_path) write_pair(differ_path, centre[i / step], st, size);
+      compared++; different += d;
+      if (d && first < 0) first = i;
+    }
+    printf("ROLLBACK size=%zu compared=%ld different=%ld first=%ld bytes=", size, compared, different, first);
+    if (!print_ranges(map, size)) printf("none");
+    printf("\n");
+    p_retro_unload_game();
+    p_retro_deinit();
+    return different != 0;
   }
   if (bench) {
     unsigned char *copy = calloc(1, size);

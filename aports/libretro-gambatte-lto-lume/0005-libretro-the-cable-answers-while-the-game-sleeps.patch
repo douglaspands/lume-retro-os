@@ -1,0 +1,289 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] libretro: the cable answers while the game sleeps
+
+The side that drives the clock stops its game until the answer comes, and the
+other side only looked at the cable while its emulation ran: a few milliseconds
+of each frame, the rest is sleep until the next picture. So a transfer cost up
+to a whole frame of the other console, whatever the cable: two consoles whose
+screens were 8 ms apart measured 8.0 ms for each answer, and far enough apart
+the sending side lost pictures and sound.
+
+When a frame ends with the game waiting for a byte (external clock armed, no
+transfer running) its own byte cannot change until it runs again. A thread now
+gives it at once and keeps the one that came for the first check of the next
+frame, which is when the game took it before. The frames on the wire are the
+same, so a console without this patch plays with one that has it. The thread
+sleeps in poll() and starts with the first wait; nothing changes without a cable.
+
+Checked with tests/gambatte/link_test.c.
+
+--- a/libgambatte/src/gambatte-memory.h
++++ b/libgambatte/src/gambatte-memory.h
+@@ -120,6 +120,13 @@
+ 	void setSerialIO(SerialIO* serial_io) { serial_io_ = serial_io; }
+ 	/* the game used the serial port since the last call: it started a transfer
+ 	 * (either clock), or a transfer on the external clock is still armed */
++	/* a transfer on the external clock is armed and none runs: `out` is the byte
++	 * the other side gets, and stays so until the game runs again */
++	bool serialWaits(unsigned char &out) const {
++		out = ioamhram_[0x101];
++		return serial_io_ != 0 && (ioamhram_[0x102] & 0x81) == 0x80
++		       && intreq_.eventTime(intevent_serial) == disabled_time;
++	}
+ 	bool takeSerialUse() {
+ 		bool used = serialUsed_ || (ioamhram_[0x102] & 0x80);
+ 		serialUsed_ = false;
+--- a/libgambatte/src/cpu.h
++++ b/libgambatte/src/cpu.h
+@@ -70,6 +70,10 @@
+ 		mem_.setSerialIO(serial_io);
+ 	}
+ 
++	bool serialWaits(unsigned char &out) const {
++		return mem_.serialWaits(out);
++	}
++
+ 	bool takeSerialUse() {
+ 		return mem_.takeSerialUse();
+ 	}
+--- a/libgambatte/src/gambatte.cpp
++++ b/libgambatte/src/gambatte.cpp
+@@ -96,6 +96,10 @@
+ 	p_->cpu.setSerialIO(serial_io);
+ }
+ 
++bool GB::serialWaits(unsigned char &out) const {
++	return p_->cpu.serialWaits(out);
++}
++
+ bool GB::takeSerialUse() {
+ 	return p_->cpu.takeSerialUse();
+ }
+--- a/libgambatte/include/gambatte.h
++++ b/libgambatte/include/gambatte.h
+@@ -99,6 +99,10 @@
+ 	/** True when the game used the serial port since the last call: it started
+ 	  * a transfer, or one on the external clock is armed (Lume Retro OS). */
+ 	bool takeSerialUse();
++
++	/** Between two calls of runFor: true when the game waits for a byte on the
++	  * external clock; `out` is the byte it gives in exchange (Lume Retro OS). */
++	bool serialWaits(unsigned char &out) const;
+ #endif
+ 	
+ 	/** Sets the directory used for storing save data. The default is the same directory as the ROM Image file. */
+--- a/libgambatte/libretro/libretro.cpp
++++ b/libgambatte/libretro/libretro.cpp
+@@ -1589,6 +1589,7 @@
+ /* the game unloaded: link-want goes, and a cable of link-cable with it */
+ static void lume_link_clear(void)
+ {
++   gb_net_serial.wake();
+    lume_link.clear();
+    if (lume_cable_on)
+    {
+@@ -2784,6 +2785,9 @@
+    } static sound_buf;
+    unsigned samples = SOUND_SAMPLES_PER_RUN;
+ 
++#ifdef HAVE_NETWORK
++   gb_net_serial.wake();
++#endif
+    while (gb.runFor(video_buf, VIDEO_PITCH, sound_buf.u32, SOUND_BUFF_SIZE, samples) == -1)
+    {
+       if (use_cc_resampler)
+@@ -2800,6 +2804,12 @@
+       samples_count += samples;
+       samples = SOUND_SAMPLES_PER_RUN;
+    }
++#ifdef HAVE_NETWORK
++   /* from here to the next frame the game sleeps (picture, sound): the cable answers for it */
++   unsigned char serial_out;
++   if (gb.serialWaits(serial_out))
++      gb_net_serial.sleep(serial_out);
++#endif
+ #ifdef DUAL_MODE
+    while (gb2.runFor(video_buf + GB_SCREEN_WIDTH, VIDEO_PITCH, sound_buf.u32, samples) == -1) {}
+ #endif
+--- a/libgambatte/libretro/net_serial.h
++++ b/libgambatte/libretro/net_serial.h
+@@ -8,6 +8,7 @@
+ 
+ #include <gambatte.h>
+ #include <time.h>
++#include <pthread.h>
+ #include <string>
+ 
+ /* The Game Link cable over TCP. Each transfer is a frame of two bytes: the
+@@ -25,7 +26,17 @@
+ 		virtual bool check(unsigned char out, unsigned char& in, bool& fastCgb);
+ 		virtual unsigned char send(unsigned char data, bool fastCgb);
+ 
++		/* The game sleeps until the next frame and waits for a byte, with `out` to
++		 * give: until wake() a thread answers the other side at once. Its game waits
++		 * for the answer without running, and without this it waited until this
++		 * console's next frame. The byte is the one check() would give then. */
++		void sleep(unsigned char out);
++		void wake();
++
+ 	private:
++		static void *answerThread(void *self);
++		void answerLoop();
++		void answerNow();
+ 		bool checkAndRestoreConnection(bool throttle);
+ 		bool startServerSocket();
+ 		bool acceptClient();
+@@ -58,6 +69,17 @@
+ 		/* transfers this side started whose answer did not come in time; the
+ 		 * late answer is dropped when it comes */
+ 		unsigned pending_;
++
++		/* the thread of sleep(): it touches this object only with the lock and
++		 * while asleep_ is set, the game only after wake() */
++		pthread_t thread_;
++		pthread_mutex_t lock_;
++		pthread_cond_t cond_;
++		bool threadOn_, threadIdle_, quit_, asleep_;
++		unsigned char sleepOut_;
++		bool taken_;                /* a byte answered in the sleep, for the next check() */
++		unsigned char takenIn_;
++		bool takenFast_;
+ 
+ 		/* the link log, once a second while the cable is in use */
+ 		unsigned sent_, answered_, timeouts_, noPartner_, received_, lateDropped_;
+--- a/libgambatte/libretro/net_serial.cpp
++++ b/libgambatte/libretro/net_serial.cpp
+@@ -116,10 +116,15 @@
+ , statsSince_(0)
+ , lastError_()
+ , pending_(0)
++, threadOn_(false), threadIdle_(false), quit_(false), asleep_(false)
++, sleepOut_(0xFF)
++, taken_(false), takenIn_(0xFF), takenFast_(false)
+ , sent_(0), answered_(0), timeouts_(0), noPartner_(0), received_(0), lateDropped_(0)
+ , rttSum_(0), rttMax_(0)
+ , totalSent_(0), totalReceived_(0), totalTimeouts_(0)
+ {
++	pthread_mutex_init(&lock_, NULL);
++	pthread_cond_init(&cond_, NULL);
+ }
+ 
+ NetSerial::~NetSerial()
+@@ -127,8 +132,86 @@
+ 	stop();
+ }
+ 
++void *NetSerial::answerThread(void *self)
++{
++	static_cast<NetSerial *>(self)->answerLoop();
++	return NULL;
++}
++
++void NetSerial::answerLoop()
++{
++	pthread_mutex_lock(&lock_);
++	while (!quit_) {
++		if (!asleep_ || sockfd_ < 0) {
++			threadIdle_ = true;
++			pthread_cond_wait(&cond_, &lock_);
++			threadIdle_ = false;
++			continue;
++		}
++		struct pollfd pfd;
++		pfd.fd = sockfd_;
++		pfd.events = POLLIN;
++		pfd.revents = 0;
++		pthread_mutex_unlock(&lock_);
++		/* the time is for a socket closed meanwhile */
++		int ready = poll(&pfd, 1, LINK_ANSWER_TIMEOUT_MS);
++		pthread_mutex_lock(&lock_);
++		if (ready != 0 && asleep_ && !quit_)
++			answerNow();
++	}
++	pthread_mutex_unlock(&lock_);
++}
++
++/* Something came in the sleep: one transfer of the other side is answered, and
++ * anything else (a late answer, an error, half a frame) waits for the game. */
++void NetSerial::answerNow()
++{
++	unsigned char frame[2];
++	asleep_ = false;
++	if (pending_ > 0 || sockfd_ < 0 || recv(sockfd_, frame, 2, MSG_PEEK | MSG_DONTWAIT) != 2
++			|| frame[1] == LINK_FRAME_ANSWER)
++		return;
++	if (recv(sockfd_, frame, 2, MSG_DONTWAIT) != 2)
++		return;
++	if (!writeFrame(sleepOut_, LINK_FRAME_ANSWER))
++		return;
++	received_++;
++	totalReceived_++;
++	taken_ = true;
++	takenIn_ = frame[0];
++	takenFast_ = frame[1] != 0;
++}
++
++void NetSerial::sleep(unsigned char out)
++{
++	if (is_stopped_ || sockfd_ < 0 || taken_)
++		return;
++	if (!threadOn_) {
++		quit_ = false;
++		if (pthread_create(&thread_, NULL, answerThread, this) != 0)
++			return;
++		threadOn_ = true;
++	}
++	pthread_mutex_lock(&lock_);
++	sleepOut_ = out;
++	asleep_ = true;
++	if (threadIdle_)
++		pthread_cond_signal(&cond_);
++	pthread_mutex_unlock(&lock_);
++}
++
++void NetSerial::wake()
++{
++	if (!threadOn_)
++		return;
++	pthread_mutex_lock(&lock_);
++	asleep_ = false;
++	pthread_mutex_unlock(&lock_);
++}
++
+ bool NetSerial::start(bool is_server, int port, const std::string& hostname)
+ {
++	wake();
+ 	/* the core starts the link again whenever any of its options changes */
+ 	if (!is_stopped_ && is_server == is_server_ && port == port_ && hostname == hostname_)
+ 		return sockfd_ >= 0;
+@@ -153,6 +236,16 @@
+ 
+ void NetSerial::stop()
+ {
++	wake();
++	if (threadOn_) {
++		pthread_mutex_lock(&lock_);
++		quit_ = true;
++		pthread_cond_signal(&cond_);
++		pthread_mutex_unlock(&lock_);
++		pthread_join(thread_, NULL);
++		threadOn_ = false;
++	}
++	taken_ = false;
+ 	if (is_stopped_)
+ 		return;
+ 	link_log("stopped: %lu transfers sent, %lu received, %lu timeouts",
+@@ -530,6 +623,13 @@
+ 
+ 	if (is_stopped_)
+ 		return false;
++	if (taken_) {
++		/* answered while the game slept */
++		taken_ = false;
++		in = takenIn_;
++		fastCgb = takenFast_;
++		return true;
++	}
+ 	tick();
+ 	if (sockfd_ < 0 && !checkAndRestoreConnection(true))
+ 		return false;
