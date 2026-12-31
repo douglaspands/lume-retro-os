@@ -11,7 +11,7 @@ pacote difere (Mega Drive, MSX, N64, 32X), os dois foram compilados depois do ú
 **Risco para depois:** o convite compara a versão do core escrita no `.info`, não a do pacote; dois consoles com imagens
 de dias diferentes e estados diferentes passariam pelo convite. Fica como melhoria 6.
 
-## Visita aos dois no cabo do PC: ~75 min (estimado: ~31 min de partida e ~1,5 min por troca de jogo)
+## Visita aos dois no cabo do PC: ~90 min (estimado: ~31 min de partida e ~1,5 min por troca de jogo)
 
 Ordem da coordenadora (30/12). O r144 roda da RAM (`--retroarch-bin`); nada é gravado nos consoles.
 
@@ -20,7 +20,12 @@ Ordem da coordenadora (30/12). O r144 roda da RAM (`--retroarch-bin`); nada é g
 3. ~45 min: a suíte com as imagens instaladas e a configuração de 23/12, sem o PS1. É a base; repetir o que ficar
    abaixo de 98%. Sai por sistema: velocidade dos dois, quadros refeitos, paradas, ida e volta e falhas de som.
 4. ~8 min: três sistemas com o r144 nos dois, um deles com estado grande (o tamanho sai no registro do passo 3).
-5. ~3 min: um sistema com o r144 só no GA36 (`--retroarch-on ga36`) e o instalado no R36S.
+5. ~3 min: o sistema de estado grande com o r144 só no GA36 (`--retroarch-on ga36`) e o instalado no R36S: a
+   partida abre e os dois jogos ficam iguais? É o caso de quem atualiza um console só.
+   ~12 min: o R36S sozinho, sem partida, num dos três sistemas: r142 (instalado), r143 e r144 na ordem A, B, C, C, B, A,
+   os mesmos quadros (`driver_ab.py --watch`, começando a 58 C). A imagem do R36S tem o r142, e o r143 mudou o caminho do
+   quadro até a tela: assim essa mudança não se mistura com a do netplay. O r143 usado é a compilação da sessão do
+   driver, de antes do limite de 24 MB por quadros muito grandes.
 6. ~8 min: PS1 com o r144, R36S no centro: `--only psx --include-paused --min-free 60 --hold 300`. O próprio console
    fecha o jogo do teste se a memória livre ficar abaixo de 60 MB (lida a cada segundo). Contar "waited N frames with
    its states full" com o cabo bom: o esperado é zero ou quase.
