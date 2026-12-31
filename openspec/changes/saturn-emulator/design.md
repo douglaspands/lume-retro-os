@@ -758,8 +758,29 @@ Com as seis, o tiro ficou 0,21 abaixo e os silêncios subiram 0,23: passou dos d
 - Isso explica o tiro não ganhar, mas não os 0,2 ponto que ele perde.
 - **Três lugares esperam o desenho:** o fim da imagem (`VIDSoftVdp2DrawEnd`), que segue adiante se o jogo está mais de um terço de campo atrasado; o começo de uma lista do VDP1 no buffer que a imagem ainda lê
   (`VidsoftStartList`); e quem precisa do buffer pronto (`VidsoftNeedFrameBuffer`). Os dois últimos esperam sempre. O contador não separa os três.
-- **Antes de qualquer regra nova, contar por lugar.** Se for o fim da imagem, a regra a mudar é a do atraso, com o preço de entregar a imagem um campo depois. Se for a lista do VDP1, um terceiro buffer tira a
-  espera sem mexer na regra nem na imagem, por 256 KB e uma cópia ou troca por lista.
+- **Antes de qualquer regra nova, contar por lugar.** O teto é pequeno: o tiro está a 96%, então faltam 4 pontos, e com o jogo em dia parte da espera só troca de lugar com a espera do som.
+
+**Proposta, só no papel (2026-12-31): esperar a imagem no fim do intervalo vertical, não no começo.**
+
+1. **O que a emulação pode mudar enquanto o desenho lê.** Do VDP2, nada: a imagem já é feita de uma cópia, tirada no começo do campo (`VidsoftTakeFrame`).
+
+   | Dado | Hoje |
+   |---|---|
+   | VRAM do VDP2, 512 KB | cópia só das páginas de 4 KB escritas |
+   | CRAM, 4 KB, e a paleta pronta | cópia inteira por imagem |
+   | Registros, um conjunto por linha (270) | cópia inteira por imagem, ~78 KB |
+   | Lista e VRAM do VDP1 | cópia por lista, só das páginas escritas |
+   | **Buffer do VDP1 que a imagem mostra** | **sem cópia: quem for desenhar ou escrever nele espera** |
+
+   A cópia é uma só. A imagem seguinte só pode começar quando a anterior acabou; esse é o limite de verdade, e ele cai no começo do campo seguinte (`Vdp2VBlankOUT`).
+2. **A mudança.** O desenho começa no início do campo e a espera vem no `Vdp2VBlankIN`, umas 39 das 263 linhas antes de a cópia fazer falta. Sem essa primeira espera, a emulação segue pelo intervalo vertical, e a
+   conferência que já existe no `Vdp2VBlankOUT` entrega a imagem. O atraso da imagem é de no máximo esse intervalo, ~2,5 ms, mas ela pode cair na chamada seguinte do frontend, isto é, um campo na tela.
+   "Só quando já estiver atrasado" é a regra de hoje: atrasado, o jogo já não espera. A espera medida é a do jogo em dia, e é essa que a proposta muda.
+3. **Preço em L2:** nenhuma cópia nova. Um terceiro buffer do VDP1 (256 KB) só entraria se a contagem mostrar que a espera vem da lista do VDP1; aí ele disputa a L2 com o resto e precisa de medida própria.
+4. **Com a 0030:** se a principal deixar de parar, o tempo que ela poupa vira emulação, e o tiro pode deixar de perder. É só expectativa: medir r15, a proposta e a proposta com a 0030, nos cinco trechos.
+5. **Riscos:** duas imagens na mesma chamada do frontend, com uma perdida; movimento menos regular; e o VDP1 que troca o buffer no intervalo vertical continua esperando. Prova no PC antes: imagem, som e RAM iguais ao
+   core da imagem sem pulo de quadros, com e sem threads, a menos do campo em que cada imagem sai.
+6. **Cai se** a contagem por lugar mostrar que o tempo não está no `Vdp2VBlankIN`.
 
 **De que é feito o filme (2026-12-30, contado no PC na sequência que o GA36 mede):** é um vídeo pré-gravado em Cinepak com som ADPCM, pela biblioteca CPK 1.20 da SEGA, lido do disco durante a cena a ~150
 setores por segundo. O segundo SH-2 só espera. Tempo do SH-2 principal, em tempo do Saturn e não do GA36:
