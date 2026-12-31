@@ -24,6 +24,7 @@ from lume_tool import dev
 from msx_check import HOSTS
 from n64_bench import parse
 from picture_check import untouched
+from quiet import Around
 
 RATE = "/sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us"
 TIMES = "/sys/devices/system/cpu/cpufreq/policy0/stats/time_in_state"
@@ -69,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"{args.console}: a game is open: nothing was done")
     if c.sh(f"[ -e {WORK} ] && echo yes || true").strip():
         raise SystemExit(f"{args.console}: another run left files: use driver_ab.py --recover first")
+    around = Around(c.sh, lambda x: dev.ssh_argv(c.host, x), args.console)
     a = c.sh(SAMPLE)
     time.sleep(10)
     changes, cpu = between(a, c.sh(SAMPLE))
@@ -132,6 +134,7 @@ def main(argv: list[str] | None = None) -> int:
         c.sh(f"rm -rf {WORK}")
         gone = [f for s in positions for f in c.before[s] - c.written(s)]
         print(f"THE CARD LOST {len(gone)} SAVE FILES" if gone else "every save of the start is on the card", flush=True)
+        around.end(c.running())
     return 0
 
 

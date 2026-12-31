@@ -20,6 +20,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from quiet import Watcher, nothing_left, pad_loop
+
 from lume_tool import button_read
 from lume_tool.dev import run_capture, ssh_argv
 from lume_tool.push import cable_host
@@ -35,15 +37,15 @@ def presses(host: str, seconds: int, save: Path | None = None) -> int:
         raise SystemExit("the gamepad of lume-input is not there")
     seen = button_read.Presses(32 if run_capture(host, "uname -m").startswith("armv7") else 64)
     print(f"press each button once, and then tap one as fast as you can ({seconds} s; Ctrl+C ends)", flush=True)
-    # `timeout` ends the reader on the console even if this program or the cable goes away
-    p = subprocess.Popen(ssh_argv(host, f"timeout {seconds} cat /dev/input/{event}"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    pad = Watcher(ssh_argv(host, pad_loop(event)))      # it ends with this program and with the cable
+    out = pad.reader.stdout
     end, wait = time.monotonic() + seconds, selectors.DefaultSelector()
-    wait.register(p.stdout, selectors.EVENT_READ)
+    wait.register(out, selectors.EVENT_READ)
     try:
         while time.monotonic() < end:
             if not wait.select(timeout=1):
                 continue
-            data = os.read(p.stdout.fileno(), 4096)
+            data = os.read(out.fileno(), 4096)
             if not data:
                 break
             for name in seen.feed(data):
@@ -51,8 +53,8 @@ def presses(host: str, seconds: int, save: Path | None = None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        p.terminate()
-        p.wait()
+        pad.stop()
+        nothing_left(lambda x: run_capture(host, x))
     print("\n" + seen.report())
     if save:
         save.write_text(json.dumps(seen.taps))

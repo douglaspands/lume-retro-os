@@ -57,9 +57,9 @@ import kept_saves  # noqa: E402
 from gpu_memory import READ, parse as parse_memory  # noqa: E402
 from lume_tool import dev  # noqa: E402
 from msx_check import HOSTS  # noqa: E402
-from config_watch import ConfigWatch  # noqa: E402
 from n64_bench import parse, summary  # noqa: E402
 from picture_check import PictureCheck, untouched, without_names  # noqa: E402
+from quiet import Around  # noqa: E402
 
 WORK = "/run/lume-driver-ab"
 RETROARCH = "/usr/bin/retroarch"
@@ -518,7 +518,7 @@ def main(argv: list[str] | None = None) -> int:
     sched = {k: c.sh(f"cat {SCHED}/{k}").strip()
              for k in sorted({s.split(":", 1)[1].split("=", 1)[0] for s in args.sched})}
     counted = c.sh(f"cat {GPU_COUNT} 2>/dev/null || true").strip() if args.watch else ""
-    config = ConfigWatch(lambda x: dev.ssh_argv(c.host, x), args.console)
+    around = Around(c.sh, lambda x: dev.ssh_argv(c.host, x), args.console)
     try:
         if counted:
             c.sh(f"for f in {GPU_COUNT} ; do echo 1 > $f ; done")
@@ -596,7 +596,7 @@ def main(argv: list[str] | None = None) -> int:
         c.sh(f"rm -rf {WORK}")
         gone = [f for s in args.systems for f in c.before[s] - c.written(s)]
         print(f"THE CARD LOST {len(gone)} SAVE FILES" if gone else "every save of the start is on the card", flush=True)
-        config.end(c.running())
+        around.end(c.running())
     return 0
 
 

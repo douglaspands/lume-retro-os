@@ -21,6 +21,7 @@ from pathlib import Path
 from driver_ab import RETROARCH, WORK, kept_saves, start_script
 from driver_soak import ALIVE, REPO, Soak, guard_script, speed, stop
 from msx_check import HOSTS
+from quiet import Around
 
 LINEAR, COPY = "frames written into linear dma-buf", "frames go through glTexSubImage"
 
@@ -118,6 +119,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"{args.console}: another run left files: use --recover of driver_ab.py first")
     for s in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, stop)
+    around = Around(c.sh, lambda x: c.dev.ssh_argv(c.host, x), args.console)
     try:
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states {WORK}/bin-image ; chmod 777 {WORK} {WORK}/saves {WORK}/states")
         c.sh(f"cp {RETROARCH} {WORK}/bin-image/retroarch")
@@ -167,6 +169,7 @@ def main(argv: list[str] | None = None) -> int:
         c.clean()
         kept_saves.fetch_ram(lambda x: c.dev.ssh_argv(c.host, x), WORK, args.console, REPO / "cache/kept-saves")
         c.sh(f"rm -rf {WORK}")
+        c.result("nothing is left running and the configuration of the user is untouched", around.end(c.running()))
     gone = [f for s in Memory.systems for f in c.before[s] - c.written(s)]
     c.result("every save of the start is on the card", not gone, str(len(gone)))
     print(f"{args.console}: {c.passed} passed, {c.failed} failed")

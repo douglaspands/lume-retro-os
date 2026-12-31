@@ -21,15 +21,14 @@ import hashlib
 import re
 import signal
 import subprocess
-import threading
 import time
 from pathlib import Path
 
 from button_read import FIND
-from config_watch import ConfigWatch
 from driver_ab import RETROARCH, WORK, kept_saves, start_script
 from driver_soak import ALIVE, HOT, LOWEST, REPO, Soak, guard_script, stop
 from msx_check import HOSTS
+from quiet import Around, Watcher, pad_loop
 
 from lume_tool import button_read
 
@@ -63,13 +62,12 @@ def launch_script(side: str, keys: dict[str, str], core: str = "") -> str:
 STUB = '#!/bin/sh\necho "note=$CRASH_NOTE preload=$LD_PRELOAD args=$*"\n'
 
 
-class Touch(threading.Thread):
+class Touch(Watcher):
     """The buttons pressed on the console while this program sends none."""
 
     def __init__(self, argv: list[str], bits: int):
-        super().__init__(daemon=True)
         self.seen, self.sending, self.pressed, self.ended = button_read.Presses(bits), False, 0, False
-        self.reader = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+        super().__init__(argv)
 
     def run(self) -> None:
         while data := self.reader.stdout.read1(4096):
@@ -77,10 +75,6 @@ class Touch(threading.Thread):
             if not self.sending:
                 self.pressed += len(names)
         self.ended = True
-
-    def stop(self) -> None:
-        self.reader.terminate()
-        self.reader.wait()
 
 
 CARD_ERROR = re.compile(r"mmc(blk)?\d.*(error|timeout|timed out|crc|failed)|I/O error|(SQUASHFS|EXT4-fs|F2FS-fs|exFAT-fs).*error", re.I)
@@ -283,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
 
     for s in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, stop)
-    config = ConfigWatch(lambda x: c.dev.ssh_argv(c.host, x), args.console)
+    around = Around(c.sh, lambda x: c.dev.ssh_argv(c.host, x), args.console)
     try:
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states ; chmod 777 {WORK} {WORK}/saves {WORK}/states")
         keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states"}
@@ -314,7 +308,7 @@ def main(argv: list[str] | None = None) -> int:
         event = c.sh(FIND).strip()
         if not event.startswith("event"):
             raise RuntimeError("the gamepad of lume-input is not there")
-        c.touch = Touch(c.dev.ssh_argv(c.host, f"timeout 21600 cat /dev/input/{event}"), 32 if args.console == "ga36" else 64)
+        c.touch = Touch(c.dev.ssh_argv(c.host, pad_loop(event)), 32 if args.console == "ga36" else 64)
         c.touch.start()
         limit = time.monotonic() + args.hours * 3600
         for n in range(args.times * len(sides)):
@@ -374,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
             c.clean()
         kept_saves.fetch_ram(lambda x: c.dev.ssh_argv(c.host, x), WORK, args.console, REPO / "cache/kept-saves")
         c.sh(f"rm -rf {WORK}")
-        c.result("the configuration of the user is untouched", config.end(plays or c.running()))
+        c.result("nothing is left running and the configuration of the user is untouched", around.end(plays or c.running()))
     gone = c.before[system] - c.written(system)
     c.result("every save of the start is on the card", not gone, str(len(gone)))
     print(f"{args.console}: {c.passed} passed, {c.failed} failed")

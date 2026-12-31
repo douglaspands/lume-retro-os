@@ -28,11 +28,11 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO / "src"), str(REPO / "tests/device")]
 from driver_ab import RETROARCH, WORK, DriverBench, start_script  # noqa: E402
 import kept_saves  # noqa: E402
-from config_watch import ConfigWatch  # noqa: E402
 from lume_tool import dev  # noqa: E402
 from msx_check import HOSTS  # noqa: E402
 from n64_bench import parse  # noqa: E402
 from picture_check import untouched  # noqa: E402
+from quiet import Around  # noqa: E402
 
 PPSSPP_DIR = "/usr/lib/ppsspp-standalone"
 PPSSPP = f"{PPSSPP_DIR}/PPSSPPSDL"
@@ -170,7 +170,7 @@ def main() -> int:
     c.lib = c.sh("ls /usr/lib/libgallium-*.so").strip()
     if c.running() or c.sh(f"[ -e {WORK} ] && echo yes || true").strip():
         raise SystemExit("the console is in use, or a run was cut short: nothing was done")
-    config = ConfigWatch(lambda x: dev.ssh_argv(c.host, x), args.console)
+    around = Around(c.sh, lambda x: dev.ssh_argv(c.host, x), args.console)
     try:
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states {WORK}/bin {WORK}/psp "
              f"{WORK}/psp-config/ppsspp/PSP/SYSTEM ; cp {RETROARCH} {WORK}/bin/")
@@ -223,7 +223,7 @@ def main() -> int:
         c.sh(f"rm -rf {WORK}")
         gone = [f for s in Calls.systems for f in c.before[s] - c.written(s)]
         print(f"THE CARD LOST {len(gone)} SAVE FILES" if gone else "every save of the start is on the card", flush=True)
-        config.end(c.running())
+        around.end(c.running())
     return 0
 
 
