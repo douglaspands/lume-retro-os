@@ -114,16 +114,16 @@ cabo do PC, 30 s por partida, na ordem r143, r144, r144, r143:
 O qps é o do console mais lento. As duas versões empatam; duas partidas por lado não mostram diferença pequena. O Game
 Boy é lento no R36S também sem os vigias. Arcade, N64 e PS1 não foram medidos de novo.
 
-## Consertos nos cores, provados só no PC
+## Consertos nos cores, provados no PC
 
-Provas com `staterun rollback` (volta de 3 quadros, conferência em cada quadro) e com o x86; nada disto rodou num console.
+Provas com `staterun rollback` (volta de 3 quadros, conferência em cada quadro) e com o x86; só o do Game Boy rodou nos consoles.
 
 | Core | O que faltava | Antes | Depois |
 |---|---|---|---|
 | Arcade, CPS-1, CPS-2, Neo Geo | partes do estado, e o tipo do YM2610, trocado por um `=` no lugar de `==` | diferença em todos | 0 em 600 |
 | 32X (PicoDrive) | estado do FM, da fila do VDP e dos dois SH2; a carga jogava fora o código compilado | 600 de 600 | 0, menos um jogo (SRAM) |
 | Mega Drive, Master System | bandeiras de sprite no quadro sem imagem; "ocupado" do YM2612; botão de pausa | 6 de 10 jogos e o Master System | 0 em 1200 |
-| Game Boy (Gambatte) | ver abaixo | | |
+| Game Boy (Gambatte) | ver abaixo; este também medido nos consoles | | |
 
 - **SRAM:** nenhum core a põe no estado. Se o jogo a grava num quadro que é desfeito, os dois lados podem diferir. É raro
   e já era assim.
@@ -134,7 +134,34 @@ Provas com `staterun rollback` (volta de 3 quadros, conferência em cada quadro)
 emulação dele rodava, poucos ms de cada quadro. A espera era a distância entre as duas telas, e não o cabo: com telas a
 8 ms, 8,0 ms por resposta. Agora uma linha à parte responde enquanto o jogo dorme, com o mesmo byte que ele daria no
 quadro seguinte: 0,1 ms. Também foi corrigida a perda de bits quando o jogo lê a porta no meio da transferência. Teste:
-`tests/gambatte/run_tests.sh`. Falta medir no aparelho com um jogo de verdade.
+`tests/gambatte/run_tests.sh`. Nos consoles (31/12, 6h15, um jogo, 30 s por partida, core antigo e novo da RAM, r144):
+
+| Core | qps R36S | Falhas de som R36S | Resposta do cabo |
+|---|---|---|---|
+| antigo | 52,6 e 59,0 | 161 e 161 | 12,8 e 12,5 ms |
+| novo | 58,0 e 59,2 | 2 e 8 | 5,0 e 4,9 ms |
+
+O painel do R36S dá 59,02. GA36: 60,0 e 0 falhas nas quatro. Falta uma troca de verdade jogada por alguém.
+
+## O relógio dos dois consoles (RetroArch 0043, r145)
+
+O R36S segue o painel (59,02 Hz). O painel do GA36 (55,13 Hz) está longe do ritmo dos jogos, então ele segue o som (60,1 no
+SNES). Com o R36S de centro, o GA36 se adiantava ~1 quadro por segundo durante toda a partida. A espera que o centro pede só
+esvaziava o buffer de som, e o jogo corria para enchê-lo. Quanto mais adiantado, mais quadros ele refaz a cada botão do outro:
+no Mega Drive das 5h, 16, 20 e 27 quadros, a última vez com 219 ms parado.
+
+Agora quem está adiantado estica o som pela diferença dos dois, no máximo 2,5%, e o jogo desacelera junto. No PC
+(`tests/retroarch/netplay_pace.py`, relógios de 60,1 e 59,02):
+
+| Caso | Quadros refeitos por volta, sem | com |
+|---|---|---|
+| membro mais rápido | 4 a 41 em 40 s | 5, depois 3 |
+| centro mais rápido | ~4,5, com o membro acelerando em rajadas | 5, depois 3 |
+| relógios iguais | 2 | 2, sem esticar nada |
+
+- **Limite:** depois de uma parada, a volta ao normal é aos poucos: ~15 a 20 s para 150 ms, ~40 s para 300 ms. Antes não vinha.
+- **Tom:** o GA36 fica 1,8% mais grave em partida, igual ao que o R36S já toca.
+- **Falta:** a prova nos consoles, com SNES e Mega Drive, e o jogo sozinho.
 
 ## Melhorias, por ganho provável
 

@@ -1,0 +1,167 @@
+From: Lume Retro OS
+Subject: [PATCH] netplay: the console that is ahead slows down by its sound
+
+Two consoles never run at the same rate. The R36S follows its screen (59.02
+Hz), the GA36, whose screen is far from the rate of the games, its sound (60.1
+for a SNES). The GA36 gained a frame a second for the whole match. The server
+asks for stalls, but a stall only empties the sound buffer a little, and the
+game then runs faster until it is full again: measured on 2026-12-31, 13 stalls
+a second and still 301 frames against 296 in each 5 s. The rollbacks of a match
+went from 16 to 20 to 27 frames deep, the last one a stop of 219 ms.
+
+The side that is ahead now resamples its sound to last longer, by the difference
+of the two and never more than 2.5%, and the sound sets the pace of the game. It
+has no gap, and its pitch is then the one the other console already plays.
+
+"The line of what a match does" also says how far ahead the console is.
+
+Checked with tests/retroarch/netplay_pace.py.
+
+Generated-by: LLM
+
+--- a/audio/audio_driver.h
++++ b/audio/audio_driver.h
+@@ -448,6 +448,10 @@
+ 
+ extern audio_driver_t *audio_drivers[];
+ 
++/* Lume: the sound of the game lasts this many times longer (1.0: as it is). The sound sets the
++ * pace of the game, so this slows it down without a gap (netplay_lume_pace). */
++extern double lume_audio_stretch;
++
+ RETRO_END_DECLS
+ 
+ #endif /* __AUDIO_DRIVER__H */
+--- a/audio/audio_driver.c
++++ b/audio/audio_driver.c
+@@ -86,6 +86,8 @@
+  /* Converts decibels to voltage gain. Returns voltage gain value. */
+ #define DB_TO_GAIN(db) (powf(10.0f, (db) / 20.0f))
+ 
++double lume_audio_stretch = 1.0;
++
+ audio_driver_t audio_null = {
+    NULL, /* init */
+    NULL, /* write */
+@@ -536,7 +538,7 @@
+       }
+    }
+ 
+-   src_data.ratio           = audio_st->src_ratio_curr;
++   src_data.ratio           = audio_st->src_ratio_curr * lume_audio_stretch;
+ 
+    if (is_slowmotion)
+       src_data.ratio       *= slowmotion_ratio;
+--- a/network/netplay/netplay_private.h
++++ b/network/netplay/netplay_private.h
+@@ -503,6 +503,11 @@
+       uint32_t replayed;
+       uint32_t stalled[5];
+    } lume_stats;
++
++   /* Lume: how many frames we are ahead of the other side, over the last half
++    * second, and how much slower that made us (netplay_lume_pace) */
++   double lume_ahead;
++   double lume_slower;
+ 
+    /* When did we start falling behind? */
+    retro_time_t catch_up_time;
+--- a/network/netplay/netplay_frontend.c
++++ b/network/netplay/netplay_frontend.c
+@@ -44,6 +44,7 @@
+ #include <net/net_ifinfo.h>
+ #endif
+ 
++#include "../../audio/audio_driver.h"
+ #include "../../autosave.h"
+ #include "../../configuration.h"
+ #include "../../command.h"
+@@ -9103,7 +9104,7 @@
+       return;
+    if (netplay->self_mode == NETPLAY_CONNECTION_PLAYING
+          && (!netplay->is_server || netplay->connected_players > 1))
+-      RARCH_LOG("[Netplay] Lume stats: %u frames, %u rollbacks replaying %u frames in %u ms, stalled %u (latency %u, server %u, fast %u), input latency %d, frame %u us.\n",
++      RARCH_LOG("[Netplay] Lume stats: %u frames, %u rollbacks replaying %u frames in %u ms, stalled %u (latency %u, server %u, fast %u), input latency %d, frame %u us, ahead %.1f, slowed %.2f%%.\n",
+             netplay->lume_stats.frames, netplay->lume_stats.rollbacks,
+             netplay->lume_stats.replayed,
+             (unsigned)(netplay->lume_stats.replay_us / 1000),
+@@ -9116,9 +9117,61 @@
+             netplay->lume_stats.stalled[NETPLAY_STALL_SERVER_REQUESTED],
+             netplay->lume_stats.stalled[NETPLAY_STALL_RUNNING_FAST],
+             netplay->input_latency_frames,
+-            (unsigned)netplay->frame_run_time_avg);
++            (unsigned)netplay->frame_run_time_avg,
++            netplay->lume_ahead, (lume_audio_stretch - 1.0) * 100.0);
+    memset(&netplay->lume_stats, 0, sizeof(netplay->lume_stats));
+    netplay->lume_stats.since = now;
++}
++
++/* Lume: two consoles never run at the same rate: one follows its screen, the
++ * other its sound. Without this the faster one gained a frame a second, all
++ * the match: a stall asked by the server only empties its sound buffer, and
++ * the game then runs faster to fill it again. The further ahead, the more
++ * frames are done again when a button of the other side comes. The side that
++ * is ahead makes its sound longer, and so its game slower, by just the
++ * difference of the two: it is learned in the first seconds and then stays,
++ * so the pitch does not go up and down. */
++#define LUME_PACE_AHEAD  1.5      /* frames ahead to stay at; less costs nothing */
++#define LUME_PACE_NOW    0.007    /* slower by this for each frame more, */
++#define LUME_PACE_LEARN  0.000011 /* and by this more in every frame it lasts */
++#define LUME_PACE_MAX    0.025    /* what the R36S does alone, to follow its screen */
++#define LUME_PACE_STEP   0.0002   /* the most it changes in a frame */
++#define LUME_PACE_FRAMES 32.0     /* the mean of about these many frames */
++static void netplay_lume_pace(netplay_t *netplay)
++{
++   size_t i;
++   double slow, ahead;
++   int32_t ping   = 0;
++   uint32_t other = netplay->is_server
++         ? netplay->unread_frame_count : netplay->server_frame_count;
++
++   if (     netplay->self_mode != NETPLAY_CONNECTION_PLAYING
++         || (netplay->is_server && netplay->connected_players <= 1)
++         || netplay->catch_up)
++   {
++      netplay->lume_ahead = netplay->lume_slower = 0.0;
++      lume_audio_stretch  = 1.0;
++      return;
++   }
++
++   /* what we know of the other side is as old as the way here */
++   for (i = 0; i < netplay->connections_size; i++)
++      if (     (netplay->connections[i].flags & NETPLAY_CONN_FLAG_ACTIVE)
++            && netplay->connections[i].ping > ping)
++         ping = netplay->connections[i].ping;
++
++   ahead = (double)(int32_t)(netplay->self_frame_count - other)
++         - ping * 60.0 / 2000.0;
++   netplay->lume_ahead += (ahead - netplay->lume_ahead) / LUME_PACE_FRAMES;
++
++   ahead                 = netplay->lume_ahead - LUME_PACE_AHEAD;
++   netplay->lume_slower += ahead * LUME_PACE_LEARN;
++   netplay->lume_slower  = MAX(0.0, MIN(netplay->lume_slower, LUME_PACE_MAX));
++   slow = netplay->lume_slower + ahead * LUME_PACE_NOW;
++   slow = MAX(0.0, MIN(slow, LUME_PACE_MAX));
++   slow = MIN(slow, lume_audio_stretch - 1.0 + LUME_PACE_STEP);
++   slow = MAX(slow, lume_audio_stretch - 1.0 - LUME_PACE_STEP);
++   lume_audio_stretch = 1.0 + slow;
+ }
+ 
+ static bool netplay_pre_frame(netplay_t *netplay)
+@@ -9218,6 +9271,7 @@
+       netplay_sync_input_post_frame(netplay, false);
+       /* Lume: one frame run (netplay_lume_stats) */
+       netplay->lume_stats.frames++;
++      netplay_lume_pace(netplay);
+       netplay_lume_stats(netplay);
+    }
+ 
+@@ -9241,6 +9295,8 @@
+ {
+    net_driver_state_t *net_st  = &networking_driver_st;
+    netplay_t          *netplay = net_st->data;
++
++   lume_audio_stretch = 1.0;
+ 
+    if (netplay)
+    {

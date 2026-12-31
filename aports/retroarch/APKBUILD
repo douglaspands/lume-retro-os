@@ -11,7 +11,7 @@
 # High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=144
+pkgrel=145
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -71,6 +71,7 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0038-lume-a-repeated-picture-is-not-sent-again.patch
 	0041-netplay-fewer-states-when-they-are-big.patch
 	0042-netplay-a-state-taken-during-a-stall.patch
+	0043-netplay-the-console-ahead-slows-down-by-its-sound.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -194,6 +195,9 @@ options="!check" # No tests
 # (for the GA36; still to be measured there). All the buttons stay; states up to 1 MB are as before.
 # 0042: a member that took a state while it waited (input latency) went on one frame off the host.
 # A match of two of them on the PC: tests/retroarch/netplay.py (the link session, 2026-12-30).
+# 0043: the console that is ahead in a match makes its sound last longer, by the difference of the two
+# (1.8% between a GA36 and an R36S). It ran ahead all the match, and each button of the other side
+# made it do more frames again. Only in a match; on the PC: tests/retroarch/netplay_pace.py.
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
@@ -276,4 +280,5 @@ ae3177bbfd69eb4bea8c50c81aad91f43765c38b9214230ae0c5a277a5dcffae614b0a54ef4bbcf0
 ad48cc3674fc633542ea1cee782ce2ae569bc80ddc56b72f0b13ae38acf8798bdaf9c0d399804b5df5e52bb088292f3b061eaccd24a92f49abf090b02dbd061f  0038-lume-a-repeated-picture-is-not-sent-again.patch
 7332af2738468b920a69c76b77f5f619bfd78a08cca9e2a736401f9f955db4d8ec7d3da9c717acbe898d59e0a16334e1975eca2660260475f7818b3fa49ae432  0041-netplay-fewer-states-when-they-are-big.patch
 3050b4066bcdc48f670b650b0e1561c356c96239350ba1e67edfcf5df70c1a83f84ae3382a62e9f221d882b70573ab9ec415000d2d9c186fe14b4da230b03a04  0042-netplay-a-state-taken-during-a-stall.patch
+bb7596215ad4dae50d996d7e75b3991e4f7b4003bf98aee6719fa1a735676401271643db0501f900806535574561cdc5b6bd335a8540b638930df8ef4c02a96b  0043-netplay-the-console-ahead-slows-down-by-its-sound.patch
 "

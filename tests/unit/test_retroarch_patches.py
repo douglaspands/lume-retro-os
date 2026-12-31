@@ -47,7 +47,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0037-lume-rgui-title-as-written.patch",
            "0038-lume-a-repeated-picture-is-not-sent-again.patch",
            "0041-netplay-fewer-states-when-they-are-big.patch",
-           "0042-netplay-a-state-taken-during-a-stall.patch"]
+           "0042-netplay-a-state-taken-during-a-stall.patch",
+           "0043-netplay-the-console-ahead-slows-down-by-its-sound.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
@@ -654,6 +655,20 @@ def test_a_state_taken_during_a_stall_advances_the_frame():
     assert re.findall(r"^\+\+\+ b/(\S+)", text, re.M) == ["network/netplay/netplay_frontend.c"]
     assert "+   if (!stalled || lume_jumped)" in text
     assert "+       || netplay->self_frame_count < netplay->run_frame_count)" in text
+
+
+def test_the_console_ahead_slows_down_only_in_a_match():
+    # 0043: the matches that show it are in tests/retroarch/netplay_pace.py
+    text = (APORT / "0043-netplay-the-console-ahead-slows-down-by-its-sound.patch").read_text()
+    assert "src_data.ratio           = audio_st->src_ratio_curr * lume_audio_stretch;" in text
+    # 1.0 changes nothing: at the start, when nobody else plays, and when the match ends
+    assert "+double lume_audio_stretch = 1.0;" in text
+    assert re.search(r"^\+      lume_audio_stretch  = 1\.0;\n\+      return;", text, re.M)
+    assert "+   lume_audio_stretch = 1.0;\n \n    if (netplay)\n    {\n" in text
+    # never slower than the R36S is by itself, to follow its screen
+    most = float(re.search(r"LUME_PACE_MAX +([\d.]+)", text)[1])
+    skew = re.search(r'^audio_max_timing_skew = "([\d.]+)"', (APORT.parent / "lume-retroarch-cfg/files/usr/share/lume/retroarch-r36s.cfg").read_text(), re.M)[1]
+    assert most == float(skew)
 
 
 LATE = r"""
