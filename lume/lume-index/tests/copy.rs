@@ -841,3 +841,101 @@ fn going_back_deletes_no_name_that_differs_by_case() {
     // here they are two files: neither was deleted
     assert!(saves.join("snes/Game.srm").exists() && fs::read(saves.join("snes/game.srm")).unwrap() == b"old");
 }
+
+// ---- second reading of 6.9 ----
+
+/// blueMSX names a save by the file inside the archive, and by each disk of a list.
+#[test]
+fn what_is_inside_an_archive_or_a_list_shares_the_save_too() {
+    let said = entry::Said::default();
+    let zip = lume_core::zipnames::fake(&["folder/Inner.rom"], "");
+    let t = Two::new("inside");
+    t.write(1, "roms/msx/Pack A.zip", &zip);
+    t.write(1, "roms/msx/Pack B.zip", &zip);
+    t.put(1, "saves/msx/Inner.sram");
+    let files = |t: &Two, id: &str, game: &str| gamefiles::removal(&t.one.root, &t.game(1, id, "aarch64", game, &said), true, &[]).unwrap();
+    assert_eq!(files(&t, "msx", "Pack A.zip"), ["roms/msx/Pack A.zip"]);
+    fs::remove_file(t.d.join("1/roms/msx/Pack A.zip")).unwrap();
+    assert_eq!(files(&t, "msx", "Pack B.zip"), ["roms/msx/Pack B.zip", "saves/msx/Inner.sram"]);
+    t.put(1, "roms/msx/Inner.rom");
+    assert_eq!(files(&t, "msx", "Inner.rom"), ["roms/msx/Inner.rom"]);
+    // an archive that nothing opens has no save
+    let t = Two::new("inside-bad");
+    t.put(1, "roms/msx/Broken.zip");
+    t.put(1, "roms/msx/Inner.rom");
+    t.put(1, "saves/msx/Inner.sram");
+    assert_eq!(files(&t, "msx", "Inner.rom").len(), 2);
+    // two lists, each with a disk of the same name in its own folder
+    let t = Two::new("inside-disks");
+    for n in ["A", "B"] {
+        t.write(1, &format!("roms/msx/{n}.m3u"), format!("{n} disks\\Disk1.dsk\n").as_bytes());
+        t.put(1, &format!("roms/msx/{n} disks/Disk1.dsk"));
+    }
+    t.put(1, "saves/msx/Disk1.dsk.sav");
+    assert!(files(&t, "msx", "A.m3u").iter().all(|f| f.starts_with("roms/")));
+}
+
+/// An image that was played before the codes were recorded may be of the same disc.
+#[test]
+fn a_played_game_without_its_code_is_a_doubt() {
+    let c = TABLE.iter().find(|c| c.id == "psp").unwrap();
+    let said = entry::Said::default();
+    let (t, game) = table_card("doubt", c);
+    t.put(1, "roms/psp/Me & you.cso");
+    let all = |t: &Two| gamefiles::removal(&t.one.root, &t.game(1, "psp", "aarch64", &game, &said), true, &[]).unwrap();
+    assert!(all(&t).iter().any(|f| f.starts_with("saves/")), "never played: it has no save");
+    let list = |n: &str| t.write(1, "roms/psp/gamelist.xml", format!("<?xml version=\"1.0\"?>\n<gameList>\n<game>\n<path>./Me &amp; you.cso</path>\n<playcount>{n}</playcount>\n</game>\n</gameList>\n").as_bytes());
+    list("0");
+    assert!(all(&t).iter().any(|f| f.starts_with("saves/")));
+    list("2");
+    assert!(all(&t).iter().all(|f| f.starts_with("roms/")));
+    let g = t.game(1, "psp", "aarch64", &game, &said);
+    assert_eq!(gamefiles::shared_with(&t.one.root, None, &g).unwrap().as_deref(), Some("psp/Me & you.cso"));
+    assert!(gamefiles::removal_save(&t.one.root, None, &g).is_err());
+    assert!(gamefiles::plan_save(&t.one, &t.two, &g, true).is_err());
+    assert!(gamefiles::plan_save(&t.one, &t.two, &g, false).unwrap().is_some(), "a copy takes nothing");
+    // played once more, it says that it is another disc
+    gamefiles::record_code(&t.one.root, "psp", "Me & you.cso", &Code { states: "WXYZ00009_1.00".into(), slots: 5 }).unwrap();
+    assert!(all(&t).iter().any(|f| f.starts_with("saves/")));
+}
+
+/// A damaged table is kept beside, and the games it named are doubts.
+#[test]
+fn a_damaged_table_is_kept() {
+    let t = Two::new("damaged");
+    let bad = b"[\"A.iso\"]\nstates = \"ABCD00001_1.00\"\nslots = 5\n\n[\"B.iso\"]\nsta\x01\x02";
+    t.write(1, "system/lume/codes/psp.toml", bad);
+    gamefiles::record_code(&t.one.root, "psp", "C.iso", &Code { states: "ABCD00003_1.00".into(), slots: 5 }).unwrap();
+    assert_eq!(fs::read(t.d.join("1/system/lume/codes/psp.toml.bad")).unwrap(), bad);
+    assert!(fs::read_to_string(t.d.join("1/system/lume/codes/psp.toml")).unwrap().contains("C.iso"));
+}
+
+/// The number of a copy is not the one of a game of another system that would share its save.
+#[test]
+fn a_number_is_free_for_every_system() {
+    let t = Two::new("number");
+    t.put(1, "roms/snes/RPG/Game.sfc");
+    t.put(2, "roms/gba/RPG/Game.gba");
+    t.put(2, "roms/gba/RPG/Game 2.gba");
+    assert_eq!(t.plan(1, 2, "snes", "aarch64", "RPG/Game.sfc", false).unwrap().path, "RPG/Game 3.sfc");
+}
+
+/// Both cards had the same save, or state, when the question was asked, and the one there changed before
+/// the answer.
+#[test]
+fn what_changed_since_the_question_is_not_replaced() {
+    let said = entry::Said::default();
+    for f in ["saves/snes/Game.srm", "states/snes/Game.state1"] {
+        let t = Two::new(&format!("since-{}", &f[..5]));
+        for n in [1, 2] {
+            t.put(n, "roms/snes/Game.sfc");
+            t.put(n, f);
+        }
+        let g = t.game(1, "snes", "aarch64", "Game.sfc", &said);
+        let p = if f.starts_with("saves") { gamefiles::plan_save(&t.one, &t.two, &g, false) } else { gamefiles::plan_state(&t.one, &t.two, &g, "1", false) }.unwrap().unwrap();
+        t.write(2, f, b"newer");
+        let r = cardjob::run(&p.job, &Cards, &mut |_| true, &mut || gamefiles::before_names(&p, &t.one, &t.two, "20261231-120000"));
+        assert_eq!(r, Err(JobError::Taken));
+        assert_eq!(fs::read(t.d.join("2").join(f)).unwrap(), b"newer");
+    }
+}

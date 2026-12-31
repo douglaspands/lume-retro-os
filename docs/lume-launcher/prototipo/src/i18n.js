@@ -465,19 +465,19 @@
     'pt-BR': {
       s2_free: 'Livre no cartão 2', s2_row: 'Cartão 2', s2_eject: 'Remover cartão 2 com segurança', s2_again: 'Usar o cartão 2 de novo', s2_ejectNote: 'Grava o que falta e libera o cartão 2. Os jogos dele saem da lista até ele voltar.',
       s2_checking: 'Verificando o cartão 2…', s2_in: 'Cartão 2: {n} jogos na lista', s2_in0: 'Cartão 2 pronto, sem jogos', s2_safe: 'Já pode tirar o cartão 2', s2_out: 'Cartão 2 retirado',
-      s2_outGame: 'O cartão 2 saiu e o jogo foi fechado', s2_port: 'Ports abrem do cartão 1. Copie este para lá', s2_bad: 'Cartão 2 não lido. Veja Configurações > Cartão',
+      s2_outGame: 'O cartão 2 saiu e o jogo foi fechado', s2_port: 'Este só abre do cartão 1. Copie-o para lá', s2_bad: 'Cartão 2 não lido. Veja Configurações > Cartão',
       s2_rSafe: 'Pode tirar', s2_rFormat: 'Formato não aceito', s2_rDamaged: 'Com defeito', s2_rTwin: 'Identificador repetido', s2_rTwinNote: 'O cartão 2 tem o mesmo identificador de fábrica do cartão do sistema. Use outro cartão.', s2_rFormatNote: 'O Lume lê cartões exFAT e FAT32. Nada foi gravado neste cartão.', s2_rDamagedNote: 'O cartão 2 não pôde ser reparado. Copie os arquivos dele num PC.'
     },
     'en': {
       s2_free: 'Free on card 2', s2_row: 'Card 2', s2_eject: 'Remove card 2 safely', s2_again: 'Use card 2 again', s2_ejectNote: 'Writes what is left and releases card 2. Its games leave the list until it is back.',
       s2_checking: 'Checking card 2…', s2_in: 'Card 2: {n} games in the list', s2_in0: 'Card 2 ready, no games', s2_safe: 'You can take card 2 out', s2_out: 'Card 2 removed',
-      s2_outGame: 'Card 2 came out and the game was closed', s2_port: 'Ports open from card 1. Copy this one there', s2_bad: 'Card 2 not read. See Settings > Card',
+      s2_outGame: 'Card 2 came out and the game was closed', s2_port: 'This one only opens from card 1. Copy it there', s2_bad: 'Card 2 not read. See Settings > Card',
       s2_rSafe: 'Can be removed', s2_rFormat: 'Format not supported', s2_rDamaged: 'Damaged', s2_rTwin: 'Repeated identifier', s2_rTwinNote: 'Card 2 has the same factory identifier as the system card. Use another card.', s2_rFormatNote: 'Lume reads exFAT and FAT32 cards. Nothing was written to this card.', s2_rDamagedNote: 'Card 2 could not be repaired. Copy its files on a PC.'
     },
     'es': {
       s2_free: 'Libre en la tarjeta 2', s2_row: 'Tarjeta 2', s2_eject: 'Retirar la tarjeta 2 con seguridad', s2_again: 'Usar otra vez la tarjeta 2', s2_ejectNote: 'Escribe lo pendiente y libera la tarjeta 2. Sus juegos salen de la lista hasta que vuelva.',
       s2_checking: 'Comprobando la tarjeta 2…', s2_in: 'Tarjeta 2: {n} juegos en la lista', s2_in0: 'Tarjeta 2 lista, sin juegos', s2_safe: 'Ya puedes sacar la tarjeta 2', s2_out: 'Tarjeta 2 retirada',
-      s2_outGame: 'La tarjeta 2 salió y el juego se cerró', s2_port: 'Los ports se abren en la tarjeta 1. Cópialo allí', s2_bad: 'Tarjeta 2 no leída. Ve a Ajustes > Tarjeta',
+      s2_outGame: 'La tarjeta 2 salió y el juego se cerró', s2_port: 'Este solo se abre en la tarjeta 1. Cópialo allí', s2_bad: 'Tarjeta 2 no leída. Ve a Ajustes > Tarjeta',
       s2_rSafe: 'Se puede sacar', s2_rFormat: 'Formato no admitido', s2_rDamaged: 'Dañada', s2_rTwin: 'Identificador repetido', s2_rTwinNote: 'La tarjeta 2 tiene el mismo identificador de fábrica que la del sistema. Usa otra tarjeta.', s2_rFormatNote: 'Lume lee tarjetas exFAT y FAT32. No se escribió nada en esta tarjeta.', s2_rDamagedNote: 'No se pudo reparar la tarjeta 2. Copia sus archivos en un PC.'
     }
   };
@@ -628,14 +628,14 @@
       st_fNoneT: "O arquivo mudou de lugar ou foi apagado. Nada foi feito.",
       st_fDel: "Não deu para terminar",
       st_fDelT: "Uma parte pode ter ficado no cartão. Tente de novo.",
-      st_delOther: "O save e os states ficam: outro jogo usa os mesmos.",
-      st_nStays: "O save e os states ficam também no cartão {n}: outro jogo de lá usa os mesmos.",
+      st_delOther: "O save e os states ficam: outro jogo pode usar os mesmos.",
+      st_nStays: "O save e os states ficam também no cartão {n}: outro jogo de lá pode usar os mesmos.",
       st_fKept: "Copiado, mas não movido",
       st_fKeptT: "O original mudou durante a cópia e ficou onde estava. Nada se perdeu.",
       st_fTaken: "Nome já usado no cartão {n}",
       st_fTakenT: "Apareceu um arquivo com o mesmo nome, ou o nome não serve. Nada mudou.",
       st_fShared: "O save é de mais de um jogo",
-      st_fSharedT: "\"{x}\" usa o mesmo save e os mesmos states. Nada mudou.",
+      st_fSharedT: "\"{x}\" pode usar o mesmo save e os mesmos states. Nada mudou.",
     },
     'en': {
       f2Row: "Format card 2",
@@ -762,14 +762,14 @@
       st_fNoneT: "The file was moved or deleted. Nothing was done.",
       st_fDel: "Could not finish",
       st_fDelT: "A part may have stayed on the card. Try again.",
-      st_delOther: "The save and the states stay: another game uses the same ones.",
-      st_nStays: "The save and the states also stay on card {n}: another game there uses the same ones.",
+      st_delOther: "The save and the states stay: another game may use the same ones.",
+      st_nStays: "The save and the states also stay on card {n}: another game there may use the same ones.",
       st_fKept: "Copied, but not moved",
       st_fKeptT: "The original changed during the copy and stayed where it was. Nothing was lost.",
       st_fTaken: "Name already used on card {n}",
       st_fTakenT: "A file with the same name showed up, or the name is not valid. Nothing changed.",
       st_fShared: "The save belongs to more than one game",
-      st_fSharedT: "\"{x}\" uses the same save and the same states. Nothing changed.",
+      st_fSharedT: "\"{x}\" may use the same save and the same states. Nothing changed.",
     },
     'es': {
       f2Row: "Formatear la tarjeta 2",
@@ -896,14 +896,14 @@
       st_fNoneT: "El archivo se movió o se borró. No se hizo nada.",
       st_fDel: "No se pudo terminar",
       st_fDelT: "Una parte puede haber quedado en la tarjeta. Inténtalo de nuevo.",
-      st_delOther: "La partida y los estados se quedan: otro juego usa los mismos.",
-      st_nStays: "La partida y los estados se quedan también en la tarjeta {n}: otro juego de allí usa los mismos.",
+      st_delOther: "La partida y los estados se quedan: otro juego puede usar los mismos.",
+      st_nStays: "La partida y los estados se quedan también en la tarjeta {n}: otro juego de allí puede usar los mismos.",
       st_fKept: "Copiado, pero no movido",
       st_fKeptT: "El original cambió durante la copia y se quedó donde estaba. No se perdió nada.",
       st_fTaken: "Nombre ya usado en la tarjeta {n}",
       st_fTakenT: "Apareció un archivo con el mismo nombre, o el nombre no sirve. No cambió nada.",
       st_fShared: "La partida es de más de un juego",
-      st_fSharedT: "\"{x}\" usa la misma partida y los mismos estados. No cambió nada.",
+      st_fSharedT: "\"{x}\" puede usar la misma partida y los mismos estados. No cambió nada.",
     },
   };
   for (const l in ST) Object.assign(dict[l], ST[l]);

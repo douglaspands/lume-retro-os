@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use lume_core::cardjob::{JobError, Phase, Progress};
 use lume_core::catalog::Catalog;
 use lume_core::gamefiles::{Note, Refused};
-use lume_core::gameid::{card_1_only, Card};
+use lume_core::gameid::{is_port, Card};
 
 use super::{text_arrows, text_width_arrows, wrap, App, Screen, NAV_UD};
 use crate::canvas::{Align, Canvas, Color, Rect};
@@ -545,7 +545,7 @@ impl<S: SystemAdapter> App<S> {
                 }
                 At::Items => {
                     let Some(item) = self.focused_item() else { return };
-                    if card_1_only(&item.system, "") {
+                    if is_port(&item.system) {
                         self.storage.sheet = Some(self.note(self.tr("st_fPort"), self.tr("st_fPortT")));
                     } else {
                         self.ask_details(item);
@@ -861,7 +861,7 @@ impl<S: SystemAdapter> App<S> {
             At::Systems => self.systems().into_iter().map(|(_, name, n)| (name, "", n.to_string())).collect(),
             At::Items => {
                 let known = self.storage.kind != Some(Kind::Games) || self.storage.weighed;
-                let ports = card_1_only(&self.storage.system, "");
+                let ports = is_port(&self.storage.system);
                 let value = |i: &Item| if ports || (!known && i.size == 0) { String::new() } else { size_text(i.size, &lang) };
                 self.items().iter().map(|i| (i.state.as_ref().map_or(i.name.clone(), |s| format!("{} · {}", i.name, self.slot_name(&s.0))), self.mark(i).unwrap_or(""), value(i))).collect()
             }

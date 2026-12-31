@@ -20,7 +20,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::cardjob::{Item, Job};
+use crate::cardjob::{Item, Job, Seen};
 use crate::catalog::System;
 use crate::paths::Root;
 use crate::savecopy::{self, SaveSet};
@@ -336,9 +336,18 @@ fn codes(root: &Root, system: &str) -> BTreeMap<String, Code> {
     states::read_kept(&codes_file(root, system)).unwrap_or_default()
 }
 
+/// [`codes`], for what deletes: a card that does not read is an error. A table that is damaged is an empty
+/// one, and then every game that was played is a doubt ([`doubts`]).
+fn codes_read(root: &Root, system: &str) -> io::Result<BTreeMap<String, Code>> {
+    match states::read_kept(&codes_file(root, system)) {
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => Ok(BTreeMap::new()),
+        r => r,
+    }
+}
+
 /// Keeps the code of a game that was just played. The same code is not written again.
 pub fn record_code(root: &Root, system: &str, path: &str, code: &Code) -> io::Result<()> {
-    let mut all: BTreeMap<String, Code> = states::read_kept(&codes_file(root, system))?;
+    let mut all: BTreeMap<String, Code> = states::read_to_add(&codes_file(root, system))?;
     if all.get(path) == Some(code) {
         return Ok(());
     }
@@ -487,45 +496,24 @@ fn saves_of(root: &Root, known: &Root, g: &Game, set: &[String]) -> io::Result<S
 /// Files that are no game, whatever the system: what may lie beside a game with its name.
 const NO_GAME: &[&str] = &["txt", "nfo", "xml", "png", "jpg", "jpeg", "gif", "webp", "bmp", "pdf", "mp4", "avi", "mkv", "dat", "sbi", "lsd", "ips", "bps", "ups", "key", "srm", "sav", "sub", "cht", "opt", "cfg", "md5", "sha1", "bak"];
 
-/// The other games of the card `root` that use the save and the states of `g`: the emulators name them
-/// by the last folder and the name of the game, whatever the system and the extension, or by the code of
-/// the disc. `set` are the files of `g`; `known` is the card that has it. As `<system>/<path>`.
-fn sharers(root: &Root, known: &Root, g: &Game, set: &[String]) -> io::Result<Vec<String>> {
-    let id = g.system.id.as_str();
-    let mut v = Vec::new();
-    if by_code(id, g.arch) {
-        if let Some(mine) = codes(known, id).get(g.path) {
-            let same = |c: &Code| if id == "psp" { c.disc() == mine.disc() } else { c.states == mine.states };
-            v.extend(codes(root, id).into_iter().filter(|(p, c)| !same_name(p, g.path) && same(c) && root.rom(id, p).is_file()).map(|(p, _)| format!("{id}/{p}")));
-        }
-        if id == "psp" {
-            return Ok(v);
-        }
-    }
-    let (folder, _) = folder_and_stem(id, g.path);
-    let (stems, _) = save_names(known, g, set);
+/// The files of the card in a folder of the name `folder`, of any system, that may be a game, as
+/// `<system>/<path>`: the emulators name a save by the last folder only. What is in a port is none.
+fn beside_everywhere(root: &Root, folder: &str) -> io::Result<Vec<String>> {
     let roms = root.roms();
-    // folders still to look in, relative to `roms`; what is in a port is not a game
-    let mut todo: Vec<String> = names_in(&roms)?.into_iter().filter(|(n, d)| *d && !n.starts_with('.') && !crate::gameid::card_1_only(n, "")).map(|(n, _)| n).collect();
+    let mut v = Vec::new();
+    // folders still to look in, relative to `roms`
+    let mut todo: Vec<String> = names_in(&roms)?.into_iter().filter(|(n, d)| *d && !n.starts_with('.') && !crate::gameid::is_port(n)).map(|(n, _)| n).collect();
     while let Some(dir) = todo.pop() {
-        let here = same_name(base(&dir), &folder);
+        let here = same_name(base(&dir), folder);
         for (n, is_dir) in names_in(&roms.join(&dir))? {
+            let path = format!("{dir}/{n}");
             if n.starts_with('.') {
                 continue;
-            }
-            let path = format!("{dir}/{n}");
-            if is_dir {
+            } else if is_dir {
                 if path.matches('/').count() < 9 {
                     todo.push(path);
                 }
-                continue;
-            }
-            let Some((stem, e)) = n.rsplit_once('.').filter(|_| here) else { continue };
-            if !stems.iter().any(|s| same_name(s, stem)) || NO_GAME.contains(&e.to_lowercase().as_str()) {
-                continue;
-            }
-            let own = path.strip_prefix(id).and_then(|p| p.strip_prefix('/'));
-            if !own.is_some_and(|p| set.iter().any(|f| same_name(f, p)) || !g.system.accepts(&n)) {
+            } else if here && n.contains('.') && !NO_GAME.contains(&ext(&n).as_str()) {
                 v.push(path);
             }
         }
@@ -534,16 +522,103 @@ fn sharers(root: &Root, known: &Root, g: &Game, set: &[String]) -> io::Result<Ve
     Ok(v)
 }
 
-/// The other game that uses the save and the states of `g` on its card, if any.
+/// The other games of the card `root` that use the save and the states of `g`: the emulators name them
+/// by the last folder and the name of the game, whatever the system and the extension, or by the code of
+/// the disc. `set` are the files of `g`; `known` is the card that has it. As `<system>/<path>`.
+fn sharers(root: &Root, known: &Root, g: &Game, set: &[String]) -> io::Result<Vec<String>> {
+    let id = g.system.id.as_str();
+    let mut v = Vec::new();
+    if by_code(id, g.arch) {
+        if let Some(mine) = codes_read(known, id)?.get(g.path) {
+            let same = |c: &Code| if id == "psp" { c.disc() == mine.disc() } else { c.states == mine.states };
+            v.extend(codes_read(root, id)?.into_iter().filter(|(p, c)| !same_name(p, g.path) && same(c) && root.rom(id, p).is_file()).map(|(p, _)| format!("{id}/{p}")));
+        }
+        if id == "psp" {
+            return Ok(v);
+        }
+    }
+    let (folder, _) = folder_and_stem(id, g.path);
+    let (stems, disks) = save_names(known, g, set);
+    let mine = |stem: &str| stems.iter().any(|s| same_name(s, stem));
+    for path in beside_everywhere(root, &folder)? {
+        let n = base(&path);
+        let own = path.strip_prefix(id).and_then(|p| p.strip_prefix('/'));
+        if own.is_some_and(|p| set.iter().any(|f| same_name(f, p)) || !g.system.accepts(n)) {
+            continue;
+        }
+        let same = mine(n.rsplit_once('.').map_or(n, |(s, _)| s)) || matches!(path.split('/').next(), Some("msx" | "msx2" | "colecovision")) && {
+            // blueMSX names a save by the file inside the archive, and by each disk of a list
+            let disk = |d: &str| disks.iter().any(|x| same_name(x, d));
+            let file = root.roms().join(&path);
+            disk(n) || match ext(n).as_str() {
+                "zip" => crate::zipnames::entries(&file).unwrap_or_default().iter().map(|e| base(&e.name)).any(|e| disk(e) || mine(e.rsplit_once('.').map_or(e, |(s, _)| s))),
+                // not looked into
+                "7z" => true,
+                e if LISTS.contains(&e) => cited(&file)?.iter().any(|c| disk(base(&c.replace('\\', "/")))),
+                _ => false,
+            }
+        };
+        if same {
+            v.push(path);
+        }
+    }
+    v.sort();
+    Ok(v)
+}
+
+/// The games of the list of a system that were played, by their paths.
+fn played(root: &Root, id: &str) -> io::Result<Vec<String>> {
+    let bytes = match std::fs::read(root.roms().join(id).join("gamelist.xml")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        r => r?,
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let field = |g: &str, name: &str| {
+        let rest = &g[g.find(&format!("<{name}>"))? + name.len() + 2..];
+        Some(rest[..rest.find('<')?].trim().to_string())
+    };
+    let plain = |s: String| s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&#39;", "'").replace("&amp;", "&");
+    Ok(text
+        .split("<game")
+        .filter(|g| field(g, "playcount").is_some_and(|n| n != "0" && !n.is_empty()) || field(g, "lastplayed").is_some_and(|t| !t.is_empty()))
+        .filter_map(|g| field(g, "path"))
+        .map(|p| plain(p).trim_start_matches("./").to_string())
+        .collect())
+}
+
+/// The games of the card `root` that may use the save of `g`, named by the code of the disc: they were
+/// played, and their code was never recorded. Playing one of them once settles it.
+fn doubts(root: &Root, known: &Root, g: &Game) -> io::Result<Vec<String>> {
+    let id = g.system.id.as_str();
+    if !by_code(id, g.arch) || !codes_read(known, id)?.contains_key(g.path) {
+        return Ok(Vec::new());
+    }
+    let all = codes_read(root, id)?;
+    Ok(played(root, id)?.into_iter().filter(|p| !same_name(p, g.path) && !all.contains_key(p) && root.rom(id, p).is_file()).map(|p| format!("{id}/{p}")).collect())
+}
+
+/// Who may lose something when the save or the states of `g` leave the card `root`.
+fn users(root: &Root, known: &Root, g: &Game, set: &[String]) -> io::Result<Vec<String>> {
+    let mut v = sharers(root, known, g, set)?;
+    v.extend(doubts(root, known, g)?);
+    Ok(v)
+}
+
+/// The other game that uses, or may use, the save and the states of `g` on its card, if any.
 pub fn shared_with(root: &Root, other: Option<&Root>, g: &Game) -> io::Result<Option<String>> {
     let k = other.map_or(root, |o| known(root, o, g));
     let set = rom_files(&k.roms().join(&g.system.id), g.path).unwrap_or_else(|_| vec![g.path.into()]);
-    Ok(sharers(root, k, g, &set)?.into_iter().next())
+    Ok(users(root, k, g, &set)?.into_iter().next())
 }
 
-/// Refuses what would take the save or the states from another game of the card.
-fn alone_there(root: &Root, k: &Root, g: &Game, set: &[String]) -> Result<(), Refused> {
-    match sharers(root, k, g, set).map_err(|e| Refused::Read(e.kind()))?.into_iter().next() {
+/// Refuses what would take the save or the states from another game: of the destination, where they are
+/// replaced, or of the origin, which they leave.
+fn alone_there(a: &Root, b: &Root, k: &Root, g: &Game, set: &[String], moving: bool) -> Result<(), Refused> {
+    let mut all = sharers(b, k, g, set).map_err(|e| Refused::Read(e.kind()))?;
+    if moving {
+        all.extend(users(a, k, g, set).map_err(|e| Refused::Read(e.kind()))?);
+    }
+    match all.into_iter().next() {
         Some(other) => Err(Refused::SharedWith(other)),
         None => Ok(()),
     }
@@ -664,6 +739,12 @@ fn free_stem(place: &Place, system: &str, dir: &str, folder: &str, stem: &str) -
         Ok(())
     };
     add(root.roms().join(system).join(dir))?;
+    // a game of another system in a folder of this name would share the save
+    used.extend(beside_everywhere(root, folder)?.iter().map(|p| base(p).to_lowercase()));
+    let mut add = |p: PathBuf| -> io::Result<()> {
+        used.extend(names_in(&p)?.into_iter().map(|(n, _)| n.to_lowercase()));
+        Ok(())
+    };
     add(root.saves().join(folder))?;
     for sub in ARCADE {
         add(root.saves().join(folder).join(sub))?;
@@ -768,7 +849,7 @@ fn same_bytes(a: &Path, b: &Path) -> bool {
 pub fn plan(from: &Place, to: &Place, g: &Game, moving: bool, systems: &[String]) -> Result<Plan, Refused> {
     let read = |e: io::Error| Refused::Read(e.kind());
     let id = g.system.id.as_str();
-    if crate::gameid::card_1_only(id, "") {
+    if crate::gameid::is_port(id) {
         return Err(Refused::Port);
     }
     let (a, b) = (&from.root, &to.root);
@@ -806,7 +887,7 @@ pub fn plan(from: &Place, to: &Place, g: &Game, moving: bool, systems: &[String]
         _ => f.to_string(),
     };
     let mut p = Parts::new(a, b);
-    let item = |f: &str, t: String| -> Result<Item, Refused> { Ok(Item { from: f.into(), to: t, size: size(a, f)?, over: false }) };
+    let item = |f: &str, t: String| -> Result<Item, Refused> { Ok(Item { from: f.into(), to: t, size: size(a, f)?, over: None }) };
     let here = p.save(a, g, &set, &rename)?;
     if !same_card {
         let main = matches!(id, "segacd" | "saturn");
@@ -859,7 +940,7 @@ pub fn plan(from: &Place, to: &Place, g: &Game, moving: bool, systems: &[String]
     }
 
     let mut remove = Vec::new();
-    let stays = moving && !p.leaves.is_empty() && !sharers(a, a, g, &set).map_err(read)?.is_empty();
+    let stays = moving && !p.leaves.is_empty() && !users(a, a, g, &set).map_err(read)?.is_empty();
     if stays {
         p.notes.push(Note::SaveStays);
         p.leaves.clear();
@@ -914,10 +995,14 @@ impl<'a> Parts<'a> {
             self.notes.push(Note::SaveUnknown);
         }
         let own: Vec<(String, String)> = here.own.iter().map(|f| (f.clone(), rename.save(f))).collect();
-        let mut there = Vec::new();
+        let mut seen = Vec::new();
         if matches!(rename, Rename::Same) && !own.is_empty() {
             // what the game would read there: the same names, or the ones of its code
-            there = saves_of(b, known, g, set).map_err(read)?.own;
+            let there = saves_of(b, known, g, set).map_err(read)?.own;
+            // before they are compared
+            for t in &there {
+                seen.push((t.clone(), Seen::at(&b.dir.join(t)).map_err(read)?));
+            }
             let same = there.len() == own.len() && own.iter().all(|(f, t)| same_bytes(&a.dir.join(f), &b.dir.join(t)));
             if !there.is_empty() && !same {
                 self.notes.push(Note::SaveKept);
@@ -926,7 +1011,7 @@ impl<'a> Parts<'a> {
             }
         }
         for (f, t) in own {
-            let over = there.iter().any(|x| same_name(x, &t));
+            let over = seen.iter().find(|(x, _)| same_name(x, &t)).and_then(|(_, s)| *s);
             self.items.push(Item { size: size(a, &f)?, from: f, to: t, over });
         }
         self.leaves.extend(here.own.iter().cloned());
@@ -938,6 +1023,12 @@ impl<'a> Parts<'a> {
         let (Some(naming), false) = (Naming::of(known, g), states.is_empty()) else { return Ok(()) };
         let (a, b) = (self.a, self.b);
         // one that is there with the same bytes keeps its slot
+        let look = |p: &str| Seen::at(&b.dir.join(p)).map_err(|e| Refused::Read(e.kind()));
+        // before they are compared
+        let mut seen = BTreeMap::new();
+        for f in states.iter().flat_map(|s| [naming.file(&s.key), naming.picture(&s.key)]).flatten() {
+            seen.insert(f.clone(), look(&f)?);
+        }
         let same = |s: &State| naming.file(&s.key).is_some_and(|f| same_bytes(&a.dir.join(&f), &b.dir.join(&f)));
         let there: Vec<State> = if matches!(rename, Rename::Same) { naming.existing(b) } else { Vec::new() };
         let taken: Vec<String> = there.iter().filter(|s| !same(s)).map(|s| s.key.clone()).collect();
@@ -950,7 +1041,12 @@ impl<'a> Parts<'a> {
                 if let (Some(f), Some(t)) = (f, t) {
                     let to = rename.save(&t);
                     // the state of the same bytes, or a picture that lost its state
-                    let over = there.iter().any(|s| s.key == key) || (Some(f) == s.picture.as_ref() && b.dir.join(&to).is_file());
+                    let gives = there.iter().any(|s| s.key == key) || (Some(f) == s.picture.as_ref() && b.dir.join(&to).is_file());
+                    let over = match seen.get(&to) {
+                        _ if !gives => None,
+                        Some(s) => *s,
+                        None => look(&to)?,
+                    };
                     self.items.push(Item { size: size(a, f)?, from: f.clone(), to, over });
                 }
             }
@@ -1001,10 +1097,7 @@ pub fn plan_save(from: &Place, to: &Place, g: &Game, moving: bool) -> Result<Opt
     let mut p = Parts::new(a, b);
     p.save(k, g, &set, &Rename::Same)?;
     if a.dir != b.dir && !p.items.is_empty() {
-        alone_there(b, k, g, &set)?;
-        if moving {
-            alone_there(a, k, g, &set)?;
-        }
+        alone_there(a, b, k, g, &set, moving)?;
     }
     Ok((a.dir != b.dir && !p.items.is_empty()).then(|| p.alone(What::Save, g, moving)))
 }
@@ -1020,10 +1113,7 @@ pub fn plan_state(from: &Place, to: &Place, g: &Game, key: &str, moving: bool) -
     }
     let mut p = Parts::new(a, b);
     let set = rom_files(&k.roms().join(&g.system.id), g.path).unwrap_or_else(|_| vec![g.path.into()]);
-    alone_there(b, k, g, &set)?;
-    if moving {
-        alone_there(a, k, g, &set)?;
-    }
+    alone_there(a, b, k, g, &set, moving)?;
     p.states(k, g, &one, &Rename::Same)?;
     Ok(Some(p.alone(What::State, g, moving)))
 }
@@ -1103,7 +1193,7 @@ fn media_items(a: &Root, b: &Root, id: &str, media: &[(String, String)]) -> Resu
         });
         if let Some((p, copy)) = free {
             if copy {
-                items.push(Item { size: size(a, &from)?, from, to: format!("roms/{id}/{p}"), over: false });
+                items.push(Item { size: size(a, &from)?, from, to: format!("roms/{id}/{p}"), over: None });
             }
             out.push((field.clone(), p));
         }
@@ -1198,7 +1288,7 @@ pub fn after_move(p: &Plan) -> io::Result<()> {
 pub fn removal(root: &Root, g: &Game, all: bool, media: &[String]) -> Result<Vec<String>, Refused> {
     let read = |e: io::Error| Refused::Read(e.kind());
     let id = g.system.id.as_str();
-    if crate::gameid::card_1_only(id, "") {
+    if crate::gameid::is_port(id) {
         return Err(Refused::Port);
     }
     let dir = root.roms().join(id);
@@ -1209,7 +1299,7 @@ pub fn removal(root: &Root, g: &Game, all: bool, media: &[String]) -> Result<Vec
     }
     let mut v: Vec<String> = set.iter().filter(|f| !others.iter().any(|(_, o)| o == *f)).map(|f| format!("roms/{id}/{f}")).collect();
     if all {
-        if sharers(root, root, g, &set).map_err(read)?.is_empty() {
+        if users(root, root, g, &set).map_err(read)?.is_empty() {
             let s = saves_of(root, root, g, &set).map_err(read)?;
             v.extend(s.own);
             v.extend(s.spare);

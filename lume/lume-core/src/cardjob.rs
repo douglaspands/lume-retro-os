@@ -103,8 +103,9 @@ pub struct Item {
     /// relative to the root of the destination
     pub to: String,
     pub size: u64,
-    /// a file of this name may be there and gives its place (the save of before, kept elsewhere)
-    pub over: bool,
+    /// what was there when the plan was made, and gives its place (the save of before, kept elsewhere).
+    /// Another file of this name, or that one changed since, is never replaced
+    pub over: Option<Seen>,
 }
 
 #[derive(Debug, Clone)]
@@ -190,14 +191,14 @@ enum State {
 
 /// A file as it was seen: its size and its date (nanoseconds).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-struct Seen {
+pub struct Seen {
     size: u64,
     time: i64,
 }
 
 impl Seen {
     /// None: nothing of that name.
-    fn at(path: &Path) -> io::Result<Option<Seen>> {
+    pub fn at(path: &Path) -> io::Result<Option<Seen>> {
         match path.symlink_metadata() {
             Ok(m) => Ok(Some(Seen { size: m.len(), time: m.mtime().saturating_mul(1_000_000_000).saturating_add(m.mtime_nsec()) })),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -208,6 +209,11 @@ impl Seen {
     /// The same file after the card was mounted again: FAT keeps the date in steps of 2 s.
     fn close(&self, o: &Seen) -> bool {
         self.size == o.size && self.time.abs_diff(o.time) <= 2_000_000_000
+    }
+
+    /// The same file: exactly, unless the card may have been mounted again (`again`).
+    fn still(&self, o: &Seen, again: bool) -> bool {
+        if again { self.close(o) } else { self == o }
     }
 }
 
@@ -311,6 +317,20 @@ impl Held<'_> {
         Ok(Held { root, dir: File::open(&root.dir)? })
     }
 
+    /// Deletes a file of this very card, also when another one is mounted at its place.
+    fn unlink(&self, file: &str, disk: &dyn Disk) -> io::Result<()> {
+        disk.step(Step::Remove(&self.root.dir.join(file)))?;
+        let name = c_path(Path::new(file))?;
+        // SAFETY: an open folder and a C string that lives through the call
+        if unsafe { libc::unlinkat(self.dir.as_raw_fd(), name.as_ptr(), 0) } == 0 {
+            return Ok(());
+        }
+        match io::Error::last_os_error() {
+            e if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            e => Err(e),
+        }
+    }
+
     /// Everything of the card is on it, and it is still the card that is mounted there.
     fn sync(&self) -> io::Result<()> {
         if unsafe { libc::syncfs(self.dir.as_raw_fd()) } != 0 {
@@ -324,20 +344,23 @@ impl Held<'_> {
     }
 }
 
+fn c_path(p: &Path) -> io::Result<std::ffi::CString> {
+    std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(io::Error::other)
+}
+
 /// A failure that trying again does not mend: the name, or what is in its place.
 fn for_good(e: &io::Error) -> bool {
     matches!(e.raw_os_error(), Some(libc::ENAMETOOLONG | libc::EINVAL | libc::EILSEQ | libc::EISDIR | libc::ENOTDIR | libc::EEXIST | libc::ENOTEMPTY))
 }
 
-/// The cards take 255 characters (UTF-16) in a name, other systems 255 bytes.
+/// The cards take 255 characters (UTF-16) in a name.
 fn name_fits(path: &str) -> bool {
-    path.split('/').all(|n| n.len() <= 255)
+    path.split('/').all(|n| n.encode_utf16().count() <= 255)
 }
 
 /// Gives the copy its name, never over a file that came meanwhile.
 fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(io::Error::other);
-    let (a, b) = (c(from)?, c(to)?);
+    let (a, b) = (c_path(from)?, c_path(to)?);
     // SAFETY: two C strings that live through the call
     if unsafe { libc::syscall(libc::SYS_renameat2, libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), 1 as libc::c_uint) } == 0 {
         return Ok(());
@@ -351,6 +374,9 @@ fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     }
     fs::rename(from, to)
 }
+
+/// Up to this size a file is read again, and not only looked at.
+const SMALL: u64 = 4 << 20;
 
 /// The next reads of the file come from the card.
 fn forget_pages(f: &File) {
@@ -388,7 +414,7 @@ fn clear_work(root: &Root, disk: &dyn Disk) -> io::Result<()> {
     };
     for e in entries {
         let e = e?;
-        if e.file_name().to_str().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())) {
+        if is_copy(&e) {
             remove_file(&e.path(), disk)?;
         }
     }
@@ -397,10 +423,15 @@ fn clear_work(root: &Root, disk: &dyn Disk) -> io::Result<()> {
     Ok(())
 }
 
+/// `work/<n>`: a file with a number for a name.
+fn is_copy(e: &fs::DirEntry) -> bool {
+    e.file_name().to_str().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())) && !e.file_type().is_ok_and(|t| t.is_dir())
+}
+
 /// Copies without a name are on the card. A file somebody else put there does not count.
 fn has_copies(root: &Root) -> bool {
     match fs::read_dir(work(root)) {
-        Ok(mut d) => d.any(|e| e.map_or(true, |e| e.file_name().to_str().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())))),
+        Ok(mut d) => d.any(|e| e.map_or(true, |e| is_copy(&e))),
         Err(e) => e.kind() != io::ErrorKind::NotFound,
     }
 }
@@ -498,7 +529,6 @@ impl Run<'_> {
     /// The original is still what was copied. The date tells of a large file; a small one, as a save is,
     /// is read again, because two writes in 2 s have one date on FAT.
     fn unchanged(&mut self, src: &Path, seen: &Seen, dst: &Path) -> Result<bool, JobError> {
-        const SMALL: u64 = 4 << 20;
         match Seen::at(src).map_err(from)? {
             None => Ok(false),
             Some(now) if now == *seen && now.size > SMALL => Ok(true),
@@ -549,7 +579,7 @@ pub fn run(job: &Job, disk: &dyn Disk, tell: &mut dyn FnMut(Progress) -> bool, m
     for i in &job.items {
         let copy = Seen::at(&a.dir.join(&i.from)).map_err(from)?.ok_or(JobError::From(io::ErrorKind::NotFound))?;
         let old = Seen::at(&b.dir.join(&i.to)).map_err(to)?;
-        if old.is_some() && !i.over {
+        if old.is_some() && old != i.over {
             return Err(JobError::Taken);
         }
         files.push(Placed { to: i.to.clone(), copy, old });
@@ -604,7 +634,7 @@ fn staged_and_verified(job: &Job, journal: &mut Journal, card: &Held, disk: &dyn
         r.verify(&a.dir.join(&i.from), &staged(b, n))?;
     }
     r.say(0)?;
-    if !free_names(journal, b).map_err(to)? {
+    if !free_names(journal, b, false).map_err(to)? {
         return Err(JobError::Taken);
     }
     disk.step(Step::Meta).map_err(to)?;
@@ -643,13 +673,13 @@ enum End {
 }
 
 /// No copy that waits for its name would take the one of a file the plan did not see.
-fn free_names(j: &Journal, root: &Root) -> io::Result<bool> {
+fn free_names(j: &Journal, root: &Root, again: bool) -> io::Result<bool> {
     for (n, f) in j.files.iter().enumerate() {
         if staged(root, n).symlink_metadata().is_err() {
             continue;
         }
         if let Some(now) = Seen::at(&root.dir.join(&f.to))? {
-            if !f.old.is_some_and(|old| old.close(&now)) {
+            if !f.old.is_some_and(|old| old.still(&now, again)) {
                 return Ok(false);
             }
         }
@@ -657,12 +687,37 @@ fn free_names(j: &Journal, root: &Root) -> io::Result<bool> {
     Ok(true)
 }
 
-/// The copies get their names. False: one of them cannot.
-fn place(j: &Journal, root: &Root, disk: &dyn Disk) -> io::Result<bool> {
-    if !free_names(j, root)? {
+/// The copies get their names: the new ones, then the ones that replace a file, and the last of the job,
+/// which is the game in the lists. False: one of them cannot, and the new names are taken back (not
+/// after a cut: the originals may be gone by then).
+fn place(j: &Journal, card: &Held, again: bool, disk: &dyn Disk) -> io::Result<bool> {
+    let mut new = Vec::new();
+    let all = name_all(j, card.root, again, disk, &mut new)?;
+    if !all && !again {
+        for f in new {
+            let path = card.root.dir.join(&f.to);
+            if Seen::at(&path)?.is_some_and(|now| now.close(&f.copy)) {
+                card.unlink(&f.to, disk)?;
+                leave_empty_folder(card.root, &path);
+            }
+        }
+    }
+    Ok(all)
+}
+
+fn name_all<'a>(j: &'a Journal, root: &Root, again: bool, disk: &dyn Disk, new: &mut Vec<&'a Placed>) -> io::Result<bool> {
+    if !free_names(j, root, again)? {
         return Ok(false);
     }
-    for (n, f) in j.files.iter().enumerate() {
+    let last = j.files.len().saturating_sub(1);
+    let mut order: Vec<(usize, &Placed)> = j.files.iter().enumerate().collect();
+    order.sort_by_key(|(n, f)| (*n == last, f.old.is_some()));
+    let mut looked = false;
+    for (n, f) in order {
+        // once more before the first file is replaced
+        if f.old.is_some() && !std::mem::replace(&mut looked, true) && !free_names(j, root, again)? {
+            return Ok(false);
+        }
         let (tmp, path) = (staged(root, n), root.dir.join(&f.to));
         let Some(_) = Seen::at(&tmp)? else {
             // named before a cut: then it is the copy that is there
@@ -674,11 +729,17 @@ fn place(j: &Journal, root: &Root, disk: &dyn Disk) -> io::Result<bool> {
         let dir = path.parent().unwrap_or(&root.dir);
         let named = fs::create_dir_all(dir).and_then(|()| {
             disk.step(Step::Rename(&path))?;
-            if f.old.is_some() { fs::rename(&tmp, &path) } else { rename_new(&tmp, &path) }
+            match (f.old, Seen::at(&path)?) {
+                (Some(old), Some(now)) if old.still(&now, again) => fs::rename(&tmp, &path),
+                _ => rename_new(&tmp, &path),
+            }
         });
         match named {
             Err(e) if for_good(&e) => return Ok(false),
             r => r?,
+        }
+        if f.old.is_none() {
+            new.push(f);
         }
         sync_dir(dir)?;
     }
@@ -693,15 +754,15 @@ fn finish(j: &Journal, card: &Held, origin: Option<&Held>, again: bool, disk: &d
     let mine = |o: &&Held| is_origin(o.root, &j.job);
     let origin = if j.other { origin.filter(mine) } else { Some(card) };
     let number = origin.map(|o| (o.root, j.job.as_str()));
-    if !place(j, root, disk)? {
+    if !place(j, card, again, disk)? {
         undo(root, number, disk)?;
         return Ok(End::Taken);
     }
     for g in &j.drop {
         let path = root.dir.join(&g.path);
         // kept elsewhere as it was; one that is newer is not
-        if !j.files.iter().any(|f| f.to == g.path) && Seen::at(&path)?.is_some_and(|now| now.close(&g.seen)) {
-            remove_file(&path, disk)?;
+        if !j.files.iter().any(|f| f.to == g.path) && Seen::at(&path)?.is_some_and(|now| now.still(&g.seen, again)) {
+            card.unlink(&g.path, disk)?;
         }
     }
     card.sync()?;
@@ -709,7 +770,7 @@ fn finish(j: &Journal, card: &Held, origin: Option<&Held>, again: bool, disk: &d
     if let (Some(o), false) = (origin, j.remove.is_empty()) {
         let gone: Vec<&Gone> = if j.remove.iter().all(|g| g.to.is_none()) {
             if again { left_to_remove(j, o.root)? } else { j.remove.iter().collect() }
-        } else if copies_hold(j, root, o.root, again)? {
+        } else if copies_hold(j, card, o, again)? {
             j.remove.iter().collect()
         } else {
             end = End::Kept;
@@ -717,7 +778,15 @@ fn finish(j: &Journal, card: &Held, origin: Option<&Held>, again: bool, disk: &d
         };
         for g in gone {
             let path = o.root.dir.join(&g.path);
-            remove_file(&path, disk)?;
+            // the disc took its time to go: a save written meanwhile stays
+            if !as_copied(g, root, &path, again)? {
+                end = End::Kept;
+                continue;
+            }
+            match o.unlink(&g.path, disk) {
+                Err(e) if for_good(&e) => end = End::Kept,
+                r => r?,
+            }
             leave_empty_folder(o.root, &path);
         }
         o.sync()?;
@@ -740,13 +809,32 @@ fn left_to_remove<'a>(j: &'a Journal, root: &Root) -> io::Result<Vec<&'a Gone>> 
     Ok(j.remove.iter().zip(now).filter(|(g, n)| g.path.starts_with("roms/") && n.is_some_and(|n| n.close(&g.seen))).map(|(g, _)| g).collect())
 }
 
+/// The file about to be deleted is the one that was copied, or, with no copy, the one that was chosen.
+fn as_copied(g: &Gone, copies: &Root, path: &Path, again: bool) -> io::Result<bool> {
+    let Some(now) = Seen::at(path)? else { return Ok(true) };
+    match &g.to {
+        Some(copy) if now.size == g.seen.size && now.size <= SMALL => {
+            match reader(&mut |_| true).unchanged(path, &g.seen, &copies.dir.join(copy)) {
+                Err(JobError::From(k) | JobError::To(k)) => Err(k.into()),
+                r => Ok(r == Ok(true)),
+            }
+        }
+        _ => Ok(now.still(&g.seen, again)),
+    }
+}
+
+fn reader(tell: &mut dyn FnMut(Progress) -> bool) -> Run<'_> {
+    Run { disk: &Cards, tell, done: 0, total: 0, phase: Phase::Checking, a: vec![0; CHUNK], b: vec![0; CHUNK] }
+}
+
 /// Every file still at the origin is equal to its copy: read whole after a cut, and otherwise looked at
 /// once more ([`Run::unchanged`]).
-fn copies_hold(j: &Journal, root: &Root, origin: &Root, again: bool) -> io::Result<bool> {
-    let mut r = Run { disk: &Cards, tell: &mut |_| true, done: 0, total: 0, phase: Phase::Checking, a: vec![0; CHUNK], b: vec![0; CHUNK] };
+fn copies_hold(j: &Journal, card: &Held, origin: &Held, again: bool) -> io::Result<bool> {
+    let mut yes = |_| true;
+    let mut r = reader(&mut yes);
     for g in &j.remove {
-        let (Some(copy), path) = (&g.to, origin.dir.join(&g.path)) else { return Ok(false) };
-        let copy = root.dir.join(copy);
+        let (Some(copy), path) = (&g.to, origin.root.dir.join(&g.path)) else { return Ok(false) };
+        let copy = card.root.dir.join(copy);
         let holds = match Seen::at(&path)? {
             // deleted before the cut
             None if again => continue,
@@ -757,6 +845,8 @@ fn copies_hold(j: &Journal, root: &Root, origin: &Root, again: bool) -> io::Resu
         match holds {
             Ok(true) => {}
             Ok(false) | Err(JobError::Differs) => return Ok(false),
+            // a bad place of a card that is there reads no better the next time: the originals stay
+            Err(JobError::From(_) | JobError::To(_)) if again && card.sync().is_ok() && origin.sync().is_ok() => return Ok(false),
             Err(JobError::From(k) | JobError::To(k)) => return Err(k.into()),
             Err(_) => return Ok(false),
         }
@@ -781,7 +871,10 @@ fn leave_empty_folder(root: &Root, file: &Path) {
 /// a save or a state that was still there stays.
 pub fn remove(root: &Root, files: &[String], disk: &dyn Disk) -> Result<(), JobError> {
     if pending(root) {
-        recover(std::slice::from_ref(root), disk);
+        // a move that still waits for its other card is not this one's to forget
+        if !Journal::read(root).is_some_and(|j| j.state == State::Commit && j.other && !j.remove.is_empty()) {
+            recover(std::slice::from_ref(root), disk);
+        }
         if pending(root) {
             return Err(JobError::To(io::ErrorKind::ResourceBusy));
         }
@@ -893,7 +986,7 @@ mod tests {
             put(&b, SAVE, b"the save of before");
             put(&b, "saves/Game X/Game X.rtc", b"its clock");
         }
-        let items = ALL.iter().map(|f| Item { from: f.to_string(), to: f.to_string(), size: bytes(f).len() as u64, over: over && *f == SAVE }).collect();
+        let items = ALL.iter().map(|f| Item { from: f.to_string(), to: f.to_string(), size: bytes(f).len() as u64, over: Seen::at(&b.dir.join(f)).unwrap().filter(|_| over) }).collect();
         let remove = if moving { ALL.iter().rev().map(|f| f.to_string()).collect() } else { Vec::new() };
         let drop = if over { vec!["saves/Game X/Game X.rtc".to_string()] } else { Vec::new() };
         Two { job: Job { from: a, to: b, items, drop, remove }, d }
@@ -1309,7 +1402,7 @@ mod tests {
         let mut t = two("names", true, false);
         put(&t.job.to, "system/lume/work/notes.txt", b"of somebody");
         assert!(!pending(&t.job.to));
-        t.job.items[0].to = format!("saves/{}.srm", "n".repeat(252));
+        t.job.items[0].to = format!("saves/{}.srm", "\u{3042}".repeat(252));
         assert_eq!(go(&t, &Cards), Err(JobError::Taken));
         assert!(whole(&t.job.from) && !pending(&t.job.to));
         t.job.items[0].to = SAVE.into();
@@ -1320,6 +1413,104 @@ mod tests {
         put(&t.job.to, "roms/psx/Other.chd", b"a file");
         assert!(go(&t, &Cards).is_err());
         assert!(whole(&t.job.from) && !pending(&t.job.to));
+    }
+
+    #[test]
+    fn a_save_written_while_the_disc_is_deleted_stays() {
+        let t = two("late-delete", true, false);
+        let save = t.job.from.dir.join(SAVE);
+        let new = vec![b'n'; 300];
+        let r = go(&t, &meanwhile(|s| matches!(s, Step::Remove(p) if p.ends_with(ROM)), || fs::write(&save, &new).unwrap()));
+        assert_eq!(r, Err(JobError::Kept));
+        assert_eq!(fs::read(&save).unwrap(), new);
+        assert!(whole(&t.job.to));
+        nothing_left(&t);
+        // and in a removal
+        let t = two("late-removal", false, false);
+        let save = t.job.from.dir.join(SAVE);
+        let files: Vec<String> = [ROM, BIN, SAVE].map(String::from).into();
+        let r = remove(&t.job.from, &files, &meanwhile(|s| matches!(s, Step::Remove(p) if p.ends_with(ROM)), || fs::write(&save, b"new").unwrap()));
+        assert_eq!((r, fs::read(&save).unwrap()), (Ok(()), b"new".to_vec()));
+        assert!(!t.job.from.dir.join(BIN).exists());
+        nothing_left(&t);
+    }
+
+    #[test]
+    fn a_save_of_the_same_size_and_nearly_the_same_date_is_another_one() {
+        let t = two("near-date", true, true);
+        let there = t.job.to.dir.join(SAVE);
+        let when = there.metadata().unwrap().modified().unwrap() + std::time::Duration::from_secs(1);
+        let arrive = || {
+            fs::write(&there, b"THE SAVE OF BEFORE").unwrap();
+            File::options().write(true).open(&there).unwrap().set_modified(when).unwrap();
+        };
+        assert_eq!(go(&t, &meanwhile(|s| matches!(s, Step::Meta), arrive)), Err(JobError::Taken));
+        assert_eq!(fs::read(&there).unwrap(), b"THE SAVE OF BEFORE");
+        nothing_left(&t);
+    }
+
+    #[test]
+    fn a_name_taken_half_way_takes_the_others_back() {
+        let t = two("half-way", true, true);
+        let r = go(&t, &meanwhile(|s| matches!(s, Step::Rename(p) if p.ends_with(BIN)), || put(&t.job.to, ROM, b"came by the cable")));
+        assert_eq!(r, Err(JobError::Taken));
+        let there = |f: &str| fs::read(t.job.to.dir.join(f)).ok();
+        assert_eq!((there(ROM).unwrap(), there(SAVE).unwrap()), (b"came by the cable".to_vec(), b"the save of before".to_vec()));
+        assert_eq!((there(BIN), there(STATE)), (None, None));
+        assert!(whole(&t.job.from));
+        nothing_left(&t);
+    }
+
+    #[test]
+    fn another_card_at_the_same_place_loses_nothing() {
+        let t = two("swapped", false, false);
+        let (a, gone, other) = (&t.job.from, t.d.join("gone"), t.d.join("other"));
+        let twin = Root::at(Card::One, other.clone());
+        for f in ALL {
+            put(&twin, f, &bytes(f));
+        }
+        let files: Vec<String> = [ROM, BIN, SAVE].map(String::from).into();
+        let swap = || {
+            fs::rename(&a.dir, &gone).unwrap();
+            fs::rename(&other, &a.dir).unwrap();
+        };
+        assert!(remove(a, &files, &meanwhile(|s| matches!(s, Step::Remove(p) if p.ends_with(BIN)), swap)).is_err());
+        assert!(whole(a), "the card that came in is whole");
+    }
+
+    #[test]
+    fn an_original_that_does_not_read_after_a_cut_stays_and_blocks_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let named = |at: usize| {
+            let t = two(&format!("no-read-{at}"), true, false);
+            let _ = go(&t, &Cut::at(at));
+            whole(&t.job.to).then_some(t)
+        };
+        let t = (0..).find_map(named).unwrap();
+        let bad = t.job.from.dir.join(BIN);
+        fs::set_permissions(&bad, fs::Permissions::from_mode(0)).unwrap();
+        // the removal of another thing does not forget the move
+        assert_eq!(remove(&t.job.to, &["saves/psx/Other.srm".into()], &Cards), Err(JobError::To(io::ErrorKind::ResourceBusy)));
+        // (root reads it all the same)
+        if File::open(&bad).is_err() {
+            assert_eq!(recover(&[t.job.from.clone(), t.job.to.clone()], &Cards), [Found::Finished]);
+            fs::set_permissions(&bad, fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(whole(&t.job.from) && whole(&t.job.to));
+            nothing_left(&t);
+        }
+    }
+
+    #[test]
+    fn a_folder_with_a_number_and_a_long_name_are_no_trouble() {
+        let mut t = two("number-folder", true, false);
+        fs::create_dir_all(work(&t.job.to).join("3")).unwrap();
+        assert!(!pending(&t.job.to));
+        fs::remove_dir(work(&t.job.to).join("3")).unwrap();
+        // 86 letters of three bytes: a card takes it, the folder of this test may not
+        t.job.items[0].to = format!("saves/{}.srm", "\u{3042}".repeat(86));
+        assert!(name_fits(&t.job.items[0].to));
+        assert!(go(&t, &Cards).is_ok() || whole(&t.job.from));
+        assert!(!pending(&t.job.to));
     }
 
     #[test]

@@ -135,6 +135,23 @@ termina a remoção do que já foi conferido. Durante o trabalho, o console não
 - **Bichinho virtual que não para em 10 s:** o trabalho não começa.
 - **Limite aceito:** se a origem não está no console na recuperação, o que faltava apagar nela fica lá. Sobra, nunca falta.
 
+**Depois da 2ª leitura da 6.9:**
+- **Quem divide o save:** no MSX e no ColecoVision também contam o jogo de dentro do `.zip` e os discos de uma lista. No PSP e no
+  Saturn, uma imagem já jogada mas ainda sem o código gravado é uma dúvida: o save fica até ela ser aberta uma vez.
+- **Antes de apagar cada arquivo** ele é conferido de novo, porque apagar um disco demora: um save gravado nesse meio tempo fica.
+- **O que mudou desde a pergunta não é trocado:** o plano guarda o tamanho e a data exatos do arquivo que vai dar lugar. A folga de
+  2 s do FAT só vale depois de um corte.
+- **Nome tomado no meio:** os nomes novos já dados são desfeitos. O arquivo do jogo é sempre o último a ganhar nome.
+- **Outro cartão no mesmo lugar:** o motor apaga pela pasta do cartão que abriu no começo, nunca pela que está montada agora.
+- **Original que não lê depois de um corte:** fica onde está e não trava mais o outro cartão.
+- **Tabela estragada** (códigos dos discos, cores dos states): é guardada como `.bad`, e uma nova começa.
+
+**Prova em sistemas de arquivos de verdade** (`tests/card/realfs_vm.py`: uma máquina virtual com o exFAT e o FAT32 do kernel do PC,
+em arquivos de imagem, e a energia cortada em cada passo). Vale para o motor, não para os consoles.
+- **Limite do FAT32:** depois de um corte ele é montado sem conserto (D2), e o kernel pode fechá-lo para escrita. Nada se perde: a
+  origem está inteira e o trabalho termina depois que o PC conserta o cartão. O exFAT é conferido pelo `lume-card` antes de montar e
+  não tem esse caso, mais um motivo para ele ser o recomendado.
+
 ### D10. O motor fica no `lume-core`, e o trabalho no `lume-ui`
 O usuário `game` já é dono dos arquivos dos dois cartões, então o app não precisa de root nem de serviço novo. O motor é
 uma biblioteca testável sem tela; o `lume-ui` o roda numa thread e mostra o progresso com a tela que já existe.
@@ -278,6 +295,14 @@ A divisão é entre o que é **do jogo**, que viaja com o cartão, e o que é **
 - **Ports do PortMaster, 1ª entrega: só abrem do cartão 1** (coordenadora, 2026-12-29, pelo achado da 1.2). Hoje os caminhos do
   cartão 1 são fixos neles, e um port do cartão 2 poderia gravar na cópia do cartão 1. Ele aparece na lista e, ao abrir, a
   tela diz para copiá-lo para o cartão 1. A recusa vem antes de qualquer gravação. O suporte é a tarefa 2.12.
+- **Ports do PortMaster, 2ª entrega (2.12):** o port do cartão 2 joga e salva só no cartão 2.
+  - O `port-run` descobre o cartão pelo caminho real do script e diz ao `control.txt` qual é a pasta de jogos (`$directory`). O
+    `pm_launch.txt` e o `lume-glibc` seguem o mesmo cartão. Um runtime que só existe no cartão 1 é lido de lá.
+  - O `~` do port do cartão 2 é outra pasta da memória, guardada em `system/home/` do cartão 2. Ela vale para um cartão posto uma
+    vez (`slot2-id`): com outro cartão no lugar, o que está na memória é descartado, nunca gravado.
+  - **Um script com `/storage/` escrito dentro é recusado**, com aviso na tela, porque gravaria no cartão 1.
+  - Um script simples (`sh`) continua só no cartão 1. O app Armazenamento segue sem copiar nem apagar ports (D7).
+  - O `lume-glibc` roda como root: aceita duas pastas fixas, `/storage/roms/ports/` e `/storage2/roms/ports/`, e nada mais.
 - **Recusado:** guardar isso no cartão 1 com o identificador do cartão 2, porque ao trocar de console tudo se perderia.
 
 ### D20. Qual aparelho é o cartão 2

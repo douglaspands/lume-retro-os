@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use lume_core::cardjob::{self, Cards, Disk, Found, JobError, Phase, Progress};
 use lume_core::catalog::{Catalog, System};
 use lume_core::gamefiles::{self, Game, Place, Plan, Refused};
-use lume_core::gameid::{card_1_only, Card};
+use lume_core::gameid::{is_port, Card};
 use lume_core::paths::Root;
 use lume_core::states::Stamp;
 use lume_index::card2::Card2;
@@ -260,7 +260,7 @@ pub fn saved(src: &Source, kind: Kind, two: bool) -> Vec<Item> {
         })
         .collect();
     let mut out = Vec::new();
-    for s in src.catalog.systems.iter().filter(|s| !card_1_only(&s.id, "")) {
+    for s in src.catalog.systems.iter().filter(|s| !is_port(&s.id)) {
         let list = |l: Lists| l.games(&s.id).unwrap_or_else(|e| {
             log(&format!("list not read: {e}"));
             Vec::new()
