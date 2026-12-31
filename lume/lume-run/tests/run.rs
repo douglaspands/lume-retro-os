@@ -2900,7 +2900,17 @@ fn an_invitation_comes_over_a_game_of_any_runner_and_a_refusal_changes_nothing()
     assert!(alive(pid) && proc_state(pid) != 'T', "the game goes on");
     // the same invitation never asks twice; a new one does, and goes when it is withdrawn
     call_state(&e, "session", 2, None, Some("refused"));
+    // (a game that both cards have, with card 2 in use: the question names the card it opens from)
+    fs::write(e.dir.join("xdg/lume/loading-game"), "name=a\nsystem=x\nboth=Other\nboth=T\n").unwrap();
+    fs::create_dir_all(e.dir.join("run/card")).unwrap();
+    fs::write(e.dir.join("run/card/state"), format!("version 1\nslot2 ready\npid {}\n", std::process::id())).unwrap();
     call_state(&e, "invite", 2, Some((16777218, 1, None)), None);
+    wait_menu(&e, |l| l == ask.replace("opens T.", "opens T (SD1)."));
+    call_state(&e, "session", 2, None, Some("cancelled"));
+    wait_menu(&e, |l| l == "menu -");
+    // card 2 came out during the game: only one copy is left
+    fs::write(e.dir.join("run/card/state"), format!("version 1\nslot2 gone\npid {}\n", std::process::id())).unwrap();
+    call_state(&e, "invite", 2, Some((16777219, 1, None)), None);
     wait_menu(&e, |l| l == ask);
     call_state(&e, "session", 2, None, Some("cancelled"));
     wait_menu(&e, |l| l == "menu -");

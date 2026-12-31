@@ -977,6 +977,8 @@ do_make() {
 			result "$key" "fail $S2_WHY"
 			ev FAIL "refused: $S2_TEXT"
 		else
+			# what an earlier job of the other kind left on the card is no more
+			if [ -n "$mode" ]; then drop card2; else drop format-card2; fi
 			CARD2_SEEN=$seen "$CARD2_BIN" $mode
 			rc=$?
 			{ read -r why < "$CARD_PARTS/$key"; } 2>/dev/null

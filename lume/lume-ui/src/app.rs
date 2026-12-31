@@ -326,6 +326,8 @@ pub struct CardPanel {
     pub card2: Option<u64>,
     /// the result of this boot's run on card 2: ok with the bytes of its ROMS, or fail
     pub card2_done: Option<lume_core::cardreq::Status>,
+    /// the result of the last format of card 2, the same way (second-card D16)
+    pub format_done: Option<lume_core::cardreq::Status>,
     /// what lume-card says of card 2 (second-card D11); None while it says nothing
     pub slot2: Option<lume_core::cardreq::Card2Seen>,
     /// free bytes of card 2 while it is in use
@@ -343,6 +345,8 @@ pub enum CardAction {
     Eject,
     /// "Use card 2 again", after a removal or a refusal that may pass
     UseAgain,
+    /// "Format card 2" (second-card D16)
+    Format2,
     /// install on card 2 (20.2)
     Card2,
 }
@@ -354,7 +358,7 @@ impl CardPanel {
     }
 
     /// The action lines: Optimize now, Expand (15.11), the removal of card 2 or its use again,
-    /// Install on card 2 (20.2).
+    /// Format card 2 (second-card D16), Install on card 2 (20.2).
     pub fn actions(&self) -> Vec<CardAction> {
         let mut a = vec![CardAction::Optimize];
         if self.can_expand() {
@@ -367,12 +371,13 @@ impl CardPanel {
             None => {}
         }
         if self.offers_install() {
+            a.push(CardAction::Format2);
             a.push(CardAction::Card2);
         }
         a
     }
 
-    /// "Install on card 2" is a line of the panel.
+    /// "Format card 2" and "Install on card 2" are lines of the panel.
     fn offers_install(&self) -> bool {
         self.card2.is_some() && slot2::may_install(self.slot2.as_ref().map(|s| s.card.slot))
     }
@@ -395,6 +400,7 @@ fn card2_fail_key(code: &str) -> &'static str {
         "samecid" => "card2_f_samecid",
         "gone" => "card2_f_gone",
         "source" => "card2_f_source",
+        "readonly" => "s2_rReadOnly",
         _ => "card2_f_other",
     }
 }
@@ -623,6 +629,8 @@ enum ConfirmKind {
     /// "Install on card 2" of the same panel (20.2): the request to lume-card, no restart; the
     /// long-task screen follows its progress
     Card2,
+    /// "Format card 2" of the same panel (second-card D16), the same way; `format_question` is its text
+    Format2,
     /// "Set the time" (3.3): the request to the clock service; Cancel and B go back to the
     /// fields as they were
     SetTime,
@@ -739,6 +747,8 @@ pub struct App<S: SystemAdapter> {
     card2_checked: Option<Instant>,
     /// the console whose games' options the open question clears
     clear_for: Option<String>,
+    /// the question of "Format card 2", with what was counted on the card when it was asked
+    format_question: String,
     /// the volume bar outside the Settings: level and when it goes away
     pub volume_bar: Option<(u8, Instant)>,
     /// the brightness line on the left edge outside the Settings: level and when it goes away
@@ -1008,6 +1018,7 @@ impl<S: SystemAdapter> App<S> {
             card2_after_game: None,
             card2_checked: None,
             clear_for: None,
+            format_question: String::new(),
             volume_bar: None,
             brightness_bar: None,
             battery: None,
@@ -1887,6 +1898,7 @@ impl<S: SystemAdapter> App<S> {
             expanded: lume_core::cardreq::read_expand_result(&self.card_markers()),
             card2: self.sys.card2(),
             card2_done: self.read_card2_done(),
+            format_done: slot2::format_done(slot2.as_ref()),
             card2_free: slot2.as_ref().filter(|s| s.answers()).and_then(|_| self.sys.card2_free()),
             slot2,
             release_held: false,
@@ -1899,16 +1911,21 @@ impl<S: SystemAdapter> App<S> {
         self.card_info = Some(c);
     }
 
-    /// "Format and install" confirmed (20.2): the request to lume-card. Its result of an earlier
-    /// run goes from the panel at once; the long-task screen (task `card2`) covers the launcher
+    /// "Format and install" (20.2) or "Format and erase everything" (second-card D16) confirmed: the
+    /// request to lume-card. The result of an earlier
+    /// run goes from the panel at once; the long-task screen (task `card2` or `format2`) covers the launcher
     /// while the service works, and the panel reads the new result when it ends.
-    fn request_card2(&mut self) {
+    fn request_card2(&mut self, format: bool) {
         if let Some(ci) = &mut self.card_info {
-            ci.card2_done = None;
+            (ci.card2_done, ci.format_done) = (None, None);
         }
-        if let Err(e) = lume_core::cardreq::ask_card2(&self.card_run) {
-            lume_core::log::line("lume-ui", &format!("build-card2 request not written: {e}"));
-            self.toast_key("card2_f_other");
+        let (verb, fail) = match format {
+            true => (lume_core::cardreq::Verb::FormatCard2, "fmt2_f_other"),
+            false => (lume_core::cardreq::Verb::BuildCard2, "card2_f_other"),
+        };
+        if let Err(e) = lume_core::cardreq::request_in(&self.card_run, verb) {
+            lume_core::log::line("lume-ui", &format!("{} request not written: {e}", verb.name()));
+            self.toast_key(fail);
         }
     }
 
@@ -1920,9 +1937,10 @@ impl<S: SystemAdapter> App<S> {
         }
         let card2 = self.sys.card2();
         let done = self.read_card2_done();
+        let format = slot2::format_done(lume_core::cardreq::read_card2_seen(&self.card_run).as_ref());
         if let Some(ci) = &mut self.card_info {
             ci.card2 = card2;
-            ci.card2_done = done;
+            (ci.card2_done, ci.format_done) = (done, format);
         }
     }
 
@@ -1957,6 +1975,10 @@ impl<S: SystemAdapter> App<S> {
             Some(CardAction::UseAgain) => return self.ask_slot2(lume_core::cardreq::Verb::MountCard2),
             Some(CardAction::Expand) => ConfirmKind::Expand,
             Some(CardAction::Card2) => ConfirmKind::Card2,
+            Some(CardAction::Format2) => {
+                self.format_question = self.format_text();
+                ConfirmKind::Format2
+            }
             _ => ConfirmKind::Optimize,
         };
         self.system = Some(SystemMenu { focus: 0, confirm: Some(SysConfirm { kind, focus: 1 }) });
@@ -2109,7 +2131,7 @@ impl<S: SystemAdapter> App<S> {
     /// (left and right do nothing, D8) and B goes back to the menu.
     fn system_input(&mut self, mut m: SystemMenu, a: Action) -> Option<SystemMenu> {
         if let Some(mut c) = m.confirm {
-            let alone = matches!(c.kind, ConfirmKind::Optimize | ConfirmKind::Expand | ConfirmKind::Card2 | ConfirmKind::SetTime | ConfirmKind::Advanced | ConfirmKind::ClearGames);
+            let alone = matches!(c.kind, ConfirmKind::Optimize | ConfirmKind::Expand | ConfirmKind::Card2 | ConfirmKind::Format2 | ConfirmKind::SetTime | ConfirmKind::Advanced | ConfirmKind::ClearGames);
             match a {
                 Action::Up => c.focus = 0,
                 Action::Down => c.focus = 1,
@@ -2143,7 +2165,8 @@ impl<S: SystemAdapter> App<S> {
                                     }
                                 }
                             }
-                            ConfirmKind::Card2 => self.request_card2(),
+                            ConfirmKind::Card2 => self.request_card2(false),
+                            ConfirmKind::Format2 => self.request_card2(true),
                             ConfirmKind::SetTime => self.request_time(),
                             ConfirmKind::Advanced => self.set_advanced(true),
                             ConfirmKind::ClearGames => {
@@ -2966,7 +2989,8 @@ impl<S: SystemAdapter> App<S> {
         let system = self.lib.systems[g.sys].name.clone();
         let cover = self.cover_of(g, Instant::now() + COVER_WAIT).map(|s| Cover { w: s.tile.w, h: s.tile.h, content: s.content, pixels: s.pixels.to_vec() });
         let mark = self.lib.repeated(g).then(|| self.lib.card(g));
-        if let Err(e) = (GameInfo { name: name.clone(), system: system.clone(), cover, mark }).save(&self.runtime) {
+        let both = self.lib.repeated_names();
+        if let Err(e) = (GameInfo { name: name.clone(), system: system.clone(), cover, mark, both }).save(&self.runtime) {
             lume_core::log::line("lume-ui", &format!("loading screen's game not saved: {e}"));
         }
         self.leaving = Some((Screen::Game { name, system, mark }, Some(g)));
@@ -4770,6 +4794,7 @@ impl<S: SystemAdapter> App<S> {
                         let size = self.card_info.as_ref().and_then(|ci| ci.card2).map_or_else(String::new, |b| gb_text(b, &self.settings.language));
                         (self.tr("card2_yes"), self.tr("card2_row"), self.tr("card2_ask").replace("{x}", &size))
                     }
+                    ConfirmKind::Format2 => (self.tr("fmt2_yes"), self.tr("fmt2_title"), self.format_question.clone()),
                     ConfirmKind::SetTime => (self.tr("time_apply"), self.tr("set_time"), self.time_edit.map(|t| t.text()).unwrap_or_default()),
                     ConfirmKind::ClearGames => (self.tr("clear_yes"), self.tr("clear_games"), self.clear_question()),
                     ConfirmKind::Advanced => unreachable!("drawn by draw_advanced_confirm"),
@@ -5511,7 +5536,7 @@ impl<S: SystemAdapter> App<S> {
                 // repair or why it is not used
                 let card2_text = if release.is_some() && pf == release {
                     (ci.actions()[release.unwrap_or(0)] == CardAction::Eject).then(|| self.tr("s2_ejectNote"))
-                } else if install && pf == Some(ci.actions().len() - 1) {
+                } else if install && pf.is_some_and(|f| f + 2 >= ci.actions().len()) {
                     None
                 } else {
                     self.slot2_note(&ci)
@@ -5521,7 +5546,7 @@ impl<S: SystemAdapter> App<S> {
                 let rest = 3 + n(matches!(ci.result, Some(Status::Ok(Some(_)) | Status::Fail(_)))) + 2 + 2 * n(ci.expanded.is_some())
                     + ci.spare.map_or(0, |_| 1 + n(ci.can_expand()))
                     + extra
-                    + if install { 1 + n(ci.card2_done.is_some()) } else { 0 };
+                    + if install { 2 + n(ci.format_done.is_some()) + n(ci.card2_done.is_some()) } else { 0 };
                 let note_lines = match &card2_text {
                     Some(t) => slot2::wrap_paths(c, t, px, inner.w - 2 * pad_x).len().max(3),
                     None => 3,
@@ -5647,6 +5672,32 @@ impl<S: SystemAdapter> App<S> {
                 }
                 if let Some(b) = ci.card2.filter(|_| install) {
                     let i = ci.actions().len() - 1;
+                    // "Format card 2" above it (second-card D16), the same way
+                    line(self, c, y, &self.tr("fmt2_row"), Some(&gb_text(b, &lang)), pill(i - 1, false), false, false);
+                    y += pitch;
+                    match &ci.format_done {
+                        Some(Status::Fail(code)) => {
+                            let t = self.tr(match card2_fail_key(code) {
+                                "card2_f_other" => "fmt2_f_other",
+                                k => k,
+                            });
+                            let vw = c.text_width(&t, px);
+                            c.text(&t, inner.right() - pad_x, y.round() as i32 + pad_y, px, Color { r: 0xff, g: 0x8a, b: 0x80, a: 255 }, Align::Right, vw + 1);
+                            y += pitch;
+                        }
+                        Some(Status::Ok(bytes)) => {
+                            let free = size_text(ci.card2_free.or(*bytes).unwrap_or(0), &lang);
+                            line(self, c, y, "", Some(&format!("✓ {}", self.tr("fmt2_ok").replace("{x}", &free))), false, false, true);
+                            y += pitch;
+                        }
+                        _ => {}
+                    }
+                    if pf == Some(i - 1) {
+                        note_x.clear();
+                        // a refusal wrote nothing: only a format that stopped leaves the card unreadable
+                        let broken = matches!(ci.slot2.as_ref().map(|s| s.card.slot), Some(lume_core::cardreq::Slot2::Failed(_)));
+                        note = Some((if broken && matches!(ci.format_done, Some(Status::Fail(_))) { "fmt2_fail_note" } else { "fmt2_note" }, false));
+                    }
                     line(self, c, y, &self.tr("card2_row"), Some(&gb_text(b, &lang)), pill(i, false), false, false);
                     y += pitch;
                     match &ci.card2_done {

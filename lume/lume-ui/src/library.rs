@@ -384,6 +384,12 @@ impl Library {
         row.repeated.then(|| row.card.sd())
     }
 
+    /// The names of the games that are on both cards, once each.
+    pub fn repeated_names(&self) -> Vec<String> {
+        let all = (0..self.systems.len()).flat_map(|s| self.games_of(s));
+        all.filter(|g| self.repeated(*g) && self.card(*g) == Card::One).map(|g| self.name(g).to_string()).collect()
+    }
+
     /// The name with its card, "Name (SD2)", for a text that goes on more lines. Where the name is
     /// cut the two are drawn apart ([`crate::marked`]). Never for another console: it is only of
     /// this one's screens.

@@ -598,6 +598,12 @@ for img in other unfinished; do
 done
 in_use; slot2 eject-card2; slot2 format-card2
 check "format a card that was released: ready, no more safe" 'ready && [ ! -e "$WORK/safe" ]'
+in_use; slot2 build-card2; W1=$(key card2); slot2 format-card2
+check "format after an install: the result of the install goes" '[ "$W1" = "ok 1000" ] && [ "$(fkey | cut -d" " -f1)" = ok ] && [ -z "$(key card2)" ]'
+slot2 build-card2
+check "install after a format: the result of the format goes" '[ "$(key card2)" = "ok 1000" ] && [ -z "$(fkey)" ]'
+in_use; slot2 build-card2; hold game; slot2 format-card2; kill $HOLDER; wait $HOLDER 2>/dev/null
+check "format refused after an install: the card did not change, its result stays" '[ "$(fkey)" = "fail game" ] && [ "$(key card2)" = "ok 1000" ]'
 fresh; slot2 look; echo "exit 1" > "$W/ctl/x"; touch "$W/ctl/check-refuses"; slot2 format-card2
 check "format without a card: the slot stays absent" '[ "$(key slot2)" = absent ]'
 

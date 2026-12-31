@@ -88,7 +88,7 @@ impl Run {
         }
         self.hide_hint(ov);
         let open = ov.menu.is_open();
-        ov.menu.show_invited(&i.other, &i.title);
+        ov.menu.show_invited(&i.other, &self.invited_title(&i.title));
         ov.invited = Some(i.invite);
         if open {
             self.draw_menu(ov);
@@ -99,6 +99,17 @@ impl Run {
             // nothing here can draw the question: as a refusal, never a silent wait
             log("link: the invitation cannot be shown over this game");
             self.invited_refuse(ov);
+        }
+    }
+
+    /// The game of an invitation, with its card when both cards have it: "Accept" opens the copy of
+    /// card 1, as the launcher says in the same question (second-card D6). Only files in RAM are read.
+    fn invited_title(&self, title: &str) -> String {
+        use lume_core::{cardreq, gameid::Card, loading::GameInfo};
+        let two = cardreq::read_card2(&cardreq::request_dir()).is_some_and(|c| c.slot == cardreq::Slot2::Ready);
+        match two && GameInfo::on_both(&self.runtime, title) {
+            true => format!("{title} ({})", Card::One.sd()),
+            false => title.to_string(),
         }
     }
 

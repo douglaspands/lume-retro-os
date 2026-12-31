@@ -139,7 +139,7 @@ fn shown(a: &mut App<FakeSystem>, key: &'static str) -> bool {
 }
 
 fn too_wide_only_for_the_stand_in(t: &str) -> bool {
-    let lines = ["Última optimización", "Última verificación", "Retirar la tarjeta 2 con seguridad", "Instalar en la tarjeta 2"];
+    let lines = ["Última optimización", "Última verificación", "Retirar la tarjeta 2 con seguridad", "Instalar en la tarjeta 2", "Formatear la tarjeta 2"];
     lume_ui::font::Font::bundled().is_none() && lines.contains(&t)
 }
 
@@ -345,7 +345,7 @@ fn a_repair_says_what_changed_and_where_the_copy_is() {
 
 /// The panel: the value beside "Card 2", the action of card 2, whether "Install" is offered and
 /// the note.
-const PANELS: [(&str, &str, Option<&str>, bool, Option<&str>); 18] = [
+const PANELS: [(&str, &str, Option<&str>, bool, Option<&str>); 19] = [
     ("slot2 ready", "s2_free", Some("s2_eject"), true, None),
     ("slot2 mounting", "s2_rMounting", None, false, None),
     ("slot2 checking", "s2_rChecking", None, false, None),
@@ -364,6 +364,7 @@ const PANELS: [(&str, &str, Option<&str>, bool, Option<&str>); 18] = [
     ("slot2 refused other", "s2_rNotRead", Some("s2_again"), true, Some("s2_rNotReadNote")),
     ("slot2 failed write", "s2_rFailed", None, true, Some("s2_rFailedNote")),
     ("slot2 installing", "s2_rInstalling", None, false, None),
+    ("slot2 formatting 1 3", "s2_rFormatting", None, false, None),
 ];
 
 #[test]
@@ -391,7 +392,7 @@ fn the_card_panel_by_state_in_the_three_languages() {
             for k in ["s2_eject", "s2_again"] {
                 assert_eq!(has(k), action == Some(k), "{what} {k}: {}", all(&cv));
             }
-            assert_eq!(has("card2_row"), install, "{what}: {}", all(&cv));
+            assert_eq!((has("fmt2_row"), has("card2_row")), (install, install), "{what}: {}", all(&cv));
             if let Some(k) = note {
                 assert!(says(&cv, a.texts.get(k)), "{what}: {}", all(&cv));
             }
@@ -511,6 +512,198 @@ fn each_reason_of_an_install_has_its_text() {
             let key = format!("card2_f_{code}");
             assert!(cv.has_text(a.texts.get(&key)), "{lang} {code}: {}", all(&cv));
             fits(&cv, &format!("{lang} {code}"));
+        }
+    }
+}
+
+/// On the line "Format card 2" of the panel, the focus on it.
+fn on_format(a: &mut App<FakeSystem>) {
+    press(a, Action::A);
+    let row = a.texts.get("fmt2_row").to_string();
+    for _ in 0..5 {
+        if sel(a, &row) {
+            return;
+        }
+        press(a, Action::Down);
+    }
+    panic!("no line {row}: {}", all(&draw(a)));
+}
+
+/// The focused line has the text `s`.
+fn sel(a: &mut App<FakeSystem>, s: &str) -> bool {
+    let cv = draw(a);
+    let pills = cv.fills.iter().filter(|(_, col)| *col == a.theme.color("sel_bg")).map(|(r, _)| *r);
+    let holds = |p: lume_ui::canvas::Rect| cv.texts.iter().any(|(t, r)| t == s && r.x >= p.x && r.right() <= p.right() && r.y >= p.y && r.bottom() <= p.bottom());
+    pills.into_iter().any(holds)
+}
+
+#[test]
+fn format_card_2_asks_with_what_is_on_it_and_the_focus_on_cancel() {
+    let c = Cards::new("format");
+    let saves = c.dir.join("storage2/saves/snes");
+    fs::create_dir_all(&saves).unwrap();
+    for f in ["Game X.srm", "Game Z.srm", "sub.dat", ".hidden"] {
+        fs::write(saves.join(f), "x").unwrap();
+    }
+    for lang in LANGS {
+        let size = if lang == "en" { "31.9 GB" } else { "31,9 GB" };
+        let mut a = c.panel(lang, READY);
+        a.dismiss_notice();
+        c.requests();
+        on_format(&mut a);
+        let cv = draw(&mut a);
+        assert!(says(&cv, a.texts.get("fmt2_note")), "{lang}: {}", all(&cv));
+        fits(&cv, lang);
+        press(&mut a, Action::A);
+        let cv = draw(&mut a);
+        let words = match lang {
+            "en" => ("2 games", "3 saves"),
+            "pt" => ("2 jogos", "3 saves"),
+            _ => ("2 juegos", "3 partidas"),
+        };
+        let ask = a.texts.get("fmt2_ask").replace("{x}", size).replace("{g}", words.0).replace("{s}", words.1);
+        assert!(says(&cv, &ask) && cv.has_text(a.texts.get("fmt2_title")), "{lang}: {}", all(&cv));
+        fits(&cv, &format!("{lang} question"));
+        // the affirmative on top, the focus on Cancel
+        let (yes, no) = (a.texts.get("fmt2_yes").to_string(), a.texts.get("cancel").to_string());
+        let y = |s: &str| cv.texts.iter().find(|t| t.0 == s).unwrap().1.y;
+        assert!(y(&yes) < y(&no) && sel(&mut a, &no), "{lang}");
+        // Cancel, B, and left or right: nothing is asked of the service
+        press(&mut a, Action::A);
+        let row = a.texts.get("fmt2_row").to_string();
+        assert!(sel(&mut a, &row), "{lang}: back on the line");
+        press(&mut a, Action::A);
+        press(&mut a, Action::Left);
+        assert!(sel(&mut a, &no), "{lang}");
+        press(&mut a, Action::B);
+        assert_eq!(c.requests(), "", "{lang}");
+        press(&mut a, Action::A);
+        press(&mut a, Action::Up);
+        press(&mut a, Action::A);
+        assert_eq!((c.requests().as_str(), a.exit.is_none()), ("format-card2\n", true), "{lang}");
+    }
+    // one of each
+    let c = Cards::with("format-one", &["Game Z"]);
+    fs::create_dir_all(c.dir.join("storage2/saves")).unwrap();
+    fs::write(c.dir.join("storage2/saves/a.srm"), "x").unwrap();
+    let mut a = c.panel("pt", READY);
+    on_format(&mut a);
+    press(&mut a, Action::A);
+    assert!(says(&draw(&mut a), "tem 1 jogo e 1 save."), "{}", all(&draw(&mut a)));
+}
+
+#[test]
+fn a_card_that_was_not_read_can_be_formatted_and_the_question_says_so() {
+    let c = Cards::new("format-blind");
+    for lang in LANGS {
+        for keys in ["slot2 refused badfs", "slot2 refused damaged", "slot2 refused read", "slot2 failed verify", "slot2 safe", "slot2 ready\ncheck-card2 fail read"] {
+            let mut a = c.panel(lang, keys);
+            a.dismiss_notice();
+            on_format(&mut a);
+            press(&mut a, Action::A);
+            let cv = draw(&mut a);
+            let ask = a.texts.get("fmt2_ask_blind").replace("{x}", if lang == "en" { "31.9 GB" } else { "31,9 GB" });
+            assert!(says(&cv, &ask), "{lang} {keys}: {}", all(&cv));
+            fits(&cv, &format!("{lang} {keys}"));
+        }
+    }
+}
+
+/// Another card, or the same one in another state, with a question about erasing it on the screen.
+#[test]
+fn a_question_about_a_card_goes_when_the_card_changes() {
+    let c = Cards::new("format-swap");
+    for (row, verb) in [("fmt2_row", "format-card2\n"), ("card2_row", "build-card2\n")] {
+        for (now, stays) in [(READY, true), ("slot2 gone", false), (ABSENT, false), ("slot2 ready\nslot2-id 7b21e04c99aa1350 1", false), ("slot2 mounting", false), ("slot2 refused read", false)] {
+            let mut a = c.panel("en", READY);
+            a.dismiss_notice();
+            on_format(&mut a);
+            if row == "card2_row" {
+                press(&mut a, Action::Down);
+            }
+            press(&mut a, Action::A);
+            press(&mut a, Action::Up);
+            c.requests();
+            c.says(&mut a, now);
+            assert_eq!(draw(&mut a).has_text("Cancel"), stays, "{row} {now}: {}", all(&draw(&mut a)));
+            if stays {
+                press(&mut a, Action::A);
+                assert_eq!(c.requests(), verb);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_format_ends_with_its_free_space_or_why_not() {
+    let c = Cards::new("format-end");
+    for lang in LANGS {
+        let mut a = c.panel(lang, READY);
+        a.dismiss_notice();
+        // the service's own steps cover the launcher, by their name
+        let p = lume_core::progress::Progress::steps(2, 3, "ld_f2").with_title("ld_tformat2");
+        assert!(a.handle(Ev::LongTask(Some(("format2".into(), p)))));
+        let cv = draw(&mut a);
+        for k in ["ld_tformat2", "ld_f2"] {
+            assert!(cv.has_text(&lume_core::loading::text(lang, k)), "{lang} {k}: {}", all(&cv));
+        }
+        c.state(&format!("{READY}\nformat-card2 ok 31900000000"));
+        a.handle(Ev::LongTask(None));
+        let ok = a.texts.get("fmt2_ok").replace("{x}", if lang == "en" { "21.4 GB" } else { "21,4 GB" });
+        let cv = draw(&mut a);
+        assert!(says(&cv, &ok), "{lang}: {}", all(&cv));
+        fits(&cv, lang);
+        // each reason; the note says the card is unreadable only when the format had begun
+        for (code, slot, key, note) in [
+            ("game", READY, "card2_f_game", "fmt2_note"),
+            ("copy", READY, "card2_f_copy", "fmt2_note"),
+            ("pc", READY, "card2_f_pc", "fmt2_note"),
+            ("busy", READY, "card2_f_busy", "fmt2_note"),
+            ("small", READY, "card2_f_small", "fmt2_note"),
+            ("readonly", "slot2 refused readonly", "s2_rReadOnly", "fmt2_note"),
+            ("other", READY, "fmt2_f_other", "fmt2_note"),
+            ("write", "slot2 failed write", "card2_f_write", "fmt2_fail_note"),
+            ("verify", "slot2 failed verify", "card2_f_verify", "fmt2_fail_note"),
+        ] {
+            let mut a = c.panel(lang, &format!("{slot}\nformat-card2 fail {code}"));
+            a.dismiss_notice();
+            on_format(&mut a);
+            let cv = draw(&mut a);
+            assert!(cv.has_text(a.texts.get(key)) && says(&cv, a.texts.get(note)), "{lang} {code}: {}", all(&cv));
+            fits(&cv, &format!("{lang} {code}"));
+        }
+    }
+}
+
+/// The fullest panel with the format's line and a result, in the image's font (LUME_FONT).
+#[test]
+fn the_format_line_against_the_prototype_ruler() {
+    let near = |a: i32, b: f32| (a as f32 - b).abs() <= 1.0;
+    let c = Cards::new("format-ruler");
+    let m = c.dir.join("storage/system/card");
+    fs::create_dir_all(&m).unwrap();
+    for (f, v) in [("last-trim", "150"), ("last-check", "150"), ("last-trim-result", "ok 1288490188"), ("last-boot-check", "ok 0"), ("last-expand", "160"), ("last-expand-result", "ok 3700000000")] {
+        fs::write(m.join(f), format!("{v}\n")).unwrap();
+    }
+    for lang in LANGS {
+        for keys in ["slot2 ready", "slot2 ready\nformat-card2 ok 31900000000", "slot2 failed write\nformat-card2 fail write", "slot2 refused badfs"] {
+            let what = format!("{lang} {keys}");
+            let mut a = c.panel(lang, keys);
+            a.dismiss_notice();
+            on_format(&mut a);
+            let cv = draw(&mut a);
+            let pill = cv.fills.iter().find(|(r, col)| *col == a.theme.color("sel_bg") && r.x > 280).map(|(r, _)| *r).unwrap();
+            assert!(near(pill.x, 298.5) && near(pill.w, 311.1) && (pill.h as f32 - 25.8).abs() <= 1.5, "{what}: {pill:?}");
+            let y = |k: &'static str| cv.texts.iter().find(|t| t.0 == a.texts.get(k) && t.1.x > 280).map(|t| t.1.y);
+            assert!(y("fmt2_row") < y("card2_row") && y("s2_eject") < y("fmt2_row") && y("card_trim_now") < y("fmt2_row"), "{what}");
+            fits(&cv, &what);
+            let panel = cv.fills.iter().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 300).map(|(r, _)| *r).unwrap();
+            for (t, r) in cv.texts.iter().filter(|(t, r)| r.x > 280 && r.y > panel.y && r.y < panel.bottom() && !too_wide_only_for_the_stand_in(t)) {
+                assert!(r.right() <= panel.right() && r.bottom() <= panel.bottom(), "{what}: {t} {r:?} past {panel:?}");
+            }
+            // the whole note, under the last line
+            let note = a.texts.get(if keys.contains("failed") { "fmt2_fail_note" } else { "fmt2_note" });
+            assert!(says(&cv, note), "{what}: {}", all(&cv));
         }
     }
 }
@@ -843,11 +1036,30 @@ fn the_pictures_to_look_at() {
                 press(&mut a, Action::Down);
                 eye.shot(&mut a, &format!("{lang}-panel-focus-remove"));
                 press(&mut a, Action::Down);
+                eye.shot(&mut a, &format!("{lang}-panel-focus-format"));
+                press(&mut a, Action::A);
+                eye.shot(&mut a, &format!("{lang}-format-question"));
+                press(&mut a, Action::B);
+                press(&mut a, Action::Down);
                 eye.shot(&mut a, &format!("{lang}-panel-focus-install"));
                 press(&mut a, Action::A);
                 eye.shot(&mut a, &format!("{lang}-install-question"));
             }
         }
+        for (keys, name) in [("slot2 ready\nformat-card2 ok 31900000000", "ok"), ("slot2 failed write\nformat-card2 fail write", "failed"), ("slot2 refused badfs", "blind")] {
+            let mut a = c.panel(lang, keys);
+            a.dismiss_notice();
+            on_format(&mut a);
+            let mut eye = common::Eye::new(&dir);
+            eye.shot(&mut a, &format!("{lang}-format-{name}"));
+            if name == "blind" {
+                press(&mut a, Action::A);
+                eye.shot(&mut a, &format!("{lang}-format-blind-question"));
+            }
+        }
+        let mut a = c.panel(lang, READY);
+        a.handle(Ev::LongTask(Some(("format2".into(), lume_core::progress::Progress::steps(2, 3, "ld_f2").with_title("ld_tformat2")))));
+        common::Eye::new(&dir).shot(&mut a, &format!("{lang}-format-running"));
         let o = lume_core::options::Options::new(c.dir.join("storage/system/lume"));
         o.set_game(c.catalog.system("snes").unwrap(), "aarch64", "Game X.sfc", lume_core::options::Layer { aspect: Some("4:3".into()), ..Default::default() }).unwrap();
         for (keys, name) in [(READY, "clear-two-cards"), (ABSENT, "clear-one-card")] {
