@@ -144,7 +144,8 @@ PGO_PROFILES: dict[str, tuple[str, ...]] = {
     "libretro-fbneo": ("armv7",),
     # 2026-12-30, on the PC under QEMU (the counters do not depend on the machine), with patches 0001
     # to 0004: arcade games #7, #8, #9 and #11 of the test set and one CPS-1 game, 3000 frames each;
-    # #8 and #9 do not take the paths of the tile patches. Until then: GA36, 2026-12-11, #5-#7
+    # #8 and #9 do not take the paths of the tile patches. Until then: GA36, 2026-12-11, #5-#7. Trained
+    # again the same day with the fortify headers of the builder: without them 328 functions lost it
     "libretro-mame2003-plus": ("armv7",),
 }
 # Cores whose plain `_lume` build itself takes the profile (no `-pgo-lume` package): the A/B was
