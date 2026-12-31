@@ -53,18 +53,19 @@ def main() -> int:
     make_initramfs(work, shell, guard)
     card, bad = work / "card.img", 0
     for fs in ("exfat", "vfat"):
-        for at in range(20):
+        for at in ("folder", *range(20)):
             make_card(card, fs, 64 if fs == "exfat" else 128)
             first = boot(work, [card], f"CUT={at}")
             after = boot(work, [card], "CUT=after")
             answered = "ANSWERED 2001" in first
             found = next((ln.split()[1] for ln in after.splitlines() if ln.startswith("AFTER ")), "nothing said")
-            ok = "sysrq: Resetting" in first and (found == "new" if answered else found in ("old", "new"))
-            print(f"{'ok  ' if ok else 'FAIL'} {fs}, cut {'after the answer' if answered else f'at step {at}'}: the file is {found}", flush=True)
+            ok = "sysrq: Resetting" in first and (found == "new" if answered else at != "folder" and found in ("old", "new"))
+            when = "after a file in new folders" if at == "folder" else "after the answer" if answered else f"at step {at}"
+            print(f"{'ok  ' if ok else 'FAIL'} {fs}, cut {when}: the file is {found}", flush=True)
             if not ok:
                 bad += 1
                 (work / f"cut-{fs}-{at}.log").write_text(first + "\n=====\n" + after)
-            if answered:
+            if answered and at != "folder":
                 break
         else:
             bad += 1
