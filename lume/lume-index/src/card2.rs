@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use lume_core::cardmark::Mark;
 use lume_core::cardreq::{self, Slot2};
 
-use crate::{Ctx, SystemResult};
+use crate::{turn::Turn, Ctx, SystemResult};
 
 /// Card 2 in use: from [`Card2::open`] until it leaves.
 pub struct Card2 {
@@ -64,7 +64,13 @@ impl Card2 {
     /// in the middle: what was finished stays good, the rest was not touched.
     #[allow(clippy::type_complexity)]
     pub fn update(&self, ids: &[String], force: bool, progress: impl FnMut(usize, usize, &str)) -> Result<Vec<(String, Result<SystemResult, String>)>, String> {
-        crate::update_all_on(&self.ctx, ids, force, Medium::Card2(self), progress)
+        self.update_in_turn(ids, force, &Turn::now(), progress)
+    }
+
+    /// [`Card2::update`] behind the games, as [`crate::update_all_in_turn`].
+    #[allow(clippy::type_complexity)]
+    pub fn update_in_turn(&self, ids: &[String], force: bool, turn: &Turn, progress: impl FnMut(usize, usize, &str)) -> Result<Vec<(String, Result<SystemResult, String>)>, String> {
+        crate::update_all_on(&self.ctx, ids, force, Medium::Card2(self), turn, progress)
     }
 
     pub fn touch(&self, id: &str, path: &str, now: u64) -> Result<(), String> {

@@ -59,6 +59,22 @@ Ajustes já recusados, que não se repetem: opções do PPSSPP (sem buffer effec
 - *Versão do core `v1.36-lume1`:* a partida entre dois consoles compara a versão, e um core sem os patches não pode entrar.
 - *O que fica:* a faixa de 4 linhas na porta do menu de opções desse jogo. A referência do certo é o Snes9x atual.
 
+**D12. Serviços em segundo plano: consertar a espera, não reescrever a descarga** (coordenadora, 2026-12-30). Contagem no GA36, 121 s sem ssh, com um jogo de GBA: `lume-logd` 0,41% de um núcleo mais 0,51% nos filhos; `lume-powerctl` 0,43%; `usb-gadget` 0,25%; `lume-power` 0,03%. Tudo somado, perto de 2% de um núcleo.
+- *Por que não em C:* a descarga custa até 0,5% de um núcleo num jogo. Reescrevê-la traria o risco de perder ou repetir linha por um ganho que não se vê.
+- *O defeito:* o `lume-logd` esperava a descarga. Com o cartão travado, paravam as amostras e a recuperação da tela. Agora ela é um filho recolhido depois; a de falha é esperada por até 4 s, e uma que não termina é esperada uma vez só.
+- *Prioridade:* o `nice` 19 e a classe ociosa são do filho da descarga periódica; o `lume-logd` fica como estava.
+- *O que continua como antes:* um `kill -9` no meio da descarga pode cortar ou perder linhas (o arquivo já saiu do buffer e o resto some com ele). O `logd snapshot` e o `logd kick` ainda são esperados: escrevem só na RAM e nos registradores, mas leem o `logs.conf` do cartão, quase sempre já em memória.
+
+**D13. Os serviços do adaptador USB sobem com o adaptador e não param mais** (coordenadora, 2026-12-30). NetworkManager, `bluetoothd` e `dbus` somam perto de 6 MiB no GA36 e de 15 MiB no R36S (PSS, 2026-12-30) e só servem a quem tem o adaptador.
+- *Quem inicia:* o `lume-netd` e o `lume-btd`, que já guardam as redes e os pareamentos do cartão; assim a ordem é garantida por construção. O `dbus` sobe por dependência (`need` nos scripts do Alpine 3.25, conferido).
+- *Quando:* no início do serviço, no evento do udev, ou no primeiro pedido, para um adaptador que não deu evento.
+- *Rádio desligado:* escrito no arquivo de estado do NetworkManager antes de ele subir (conferido com o NetworkManager do Alpine 3.25 num container).
+- *Por que não parar ao tirar:* evita a corrida entre parar e iniciar num mau contato. Quem usou o adaptador recupera a memória no próximo boot.
+
+**D14. O autogroup do R36S fica ligado, como o kernel traz** (coordenadora, 2026-12-30). A ideia era desligá-lo, porque com ele o `nice` só vale dentro da própria sessão, e o jogo tem uma só dele. O critério para ficar era ganho com carga atrás do jogo. Medido no R36S com um jogo de N64 (tarefa 7.10 b), ligado contra desligado: com o índice em laço, 98,0 e 98,1% contra 98,1 e 98,1%; com quatro laços disputando os núcleos, 78,2 e 81,0% contra 80,3 e 80,8%. Tudo dentro da variação entre rodadas iguais, e o som e as imagens atrasadas também. Saiu. A pausa do índice durante o jogo e o `nice` 19 com disco ocioso dos serviços ficam: foram pedido do usuário.
+
+**D15. O `lume-power` que reinicia volta ao cenário em que estava** (coordenadora, 2026-12-30). O launcher e o `lume-run` só avisam mudanças. Reiniciado com o menu aberto, o serviço ficava no perfil `boot`, no clock mais alto. Agora ele grava o último cenário na RAM (`/run/lume/power.scenario`: menu, ocioso ou jogo, com sistema, core, chave, partida e escolhas do cartão 2) e, ao iniciar, confere com o que está aberto: jogo que acabou sem o serviço vira menu, jogo que começou sem ele recebe o perfil geral de jogo, e o console suspenso espera o `resume`. No boot de verdade o arquivo não existe: o custo são testes de arquivo, sem processo novo, e nada é gravado. Alternativa recusada: pedir o cenário ao launcher e ao `lume-run`, que exigiria um canal novo em dois programas.
+
 ## Risks / Trade-offs
 
 - [O perfil não aponta nada barato de mudar] → a trilha termina com o relatório, sem patch.

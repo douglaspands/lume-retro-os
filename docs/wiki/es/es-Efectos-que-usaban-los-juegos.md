@@ -36,6 +36,10 @@ Lo que un efecto no resuelve: en la NES, un objeto que cambia de dibujo mientras
 
 La elección es del emulador: vale para todos los juegos que abre.
 
+## Game Boy y Game Boy Color: menos parpadeo
+
+De fábrica, la opción **Interframe Blending** está en **LCD Ghosting (Accurate)**, que imita la pantalla de la portátil. Lo que el juego dibuja un fotograma sí y otro no, para parecer transparente, todavía parpadea un poco: cerca de un tercio de la fuerza. Para que ahí no parpadee nada, cambia la opción a **Simple**.
+
 ## Transparencia firme
 
 En Neo Geo Pocket, WonderSwan, Game Gear, MSX y ColecoVision, la misma opción tiene un valor más, **steady** (Transparencia firme). Une también lo que se ve dos fotogramas y desaparece otros dos, que el valor de fábrica todavía deja parpadear. No viene activado, porque además deja medio transparente al personaje que parpadea después de un golpe.

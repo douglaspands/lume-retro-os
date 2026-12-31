@@ -1,10 +1,8 @@
-# lume-gpu 4.14 (D15), the device A/B of 5.10 on the GA36: A is the image as it is
-# (glTexSubImage, lima tiles the texture on the CPU, ~2 ms of the video thread per frame in the
-# 4.14 measurement); B writes the frames into linear dma-buf images (RetroArch patch 0023,
-# LUME_FRAME_DMABUF, the frontend's "frame-dmabuf" bench switch). lima has no AFBC, so the
-# R36S's noafbc variant has nothing to change here.
+# The frame upload of the GA36: A is the image as it is since 2026-12-30 (frames in linear dma-buf images,
+# RetroArch patch 0023), B the old upload (glTexSubImage, lima tiles the texture on the CPU), the
+# frontend's "frame-copy" bench switch. It does not show the time of the video thread: driver_ab.py does.
 #   .venv/bin/python tests/device/tuning_ab.py frame-upload-ga36 --console ga36
-description = "Frame upload of the 2D cores: glTexSubImage (A), dma-buf frames (B), GA36"
+description = "Frame upload of the 2D cores: dma-buf frames (A), glTexSubImage (B), GA36"
 consoles = ["ga36"]
 
 [[core]]
@@ -13,8 +11,8 @@ system = "gba"
 position = 1
 
 [[core.variant]]
-name = "frame-dmabuf"
-preload = "frame-dmabuf"
+name = "frame-copy"
+preload = "frame-copy"
 
 [[core]]
 core = "snes9x2005_plus_lume"
@@ -22,8 +20,8 @@ system = "snes"
 position = 1
 
 [[core.variant]]
-name = "frame-dmabuf"
-preload = "frame-dmabuf"
+name = "frame-copy"
+preload = "frame-copy"
 
 [[core]]
 core = "genesis_plus_gx_lume"
@@ -31,8 +29,8 @@ system = "megadrive"
 position = 1
 
 [[core.variant]]
-name = "frame-dmabuf"
-preload = "frame-dmabuf"
+name = "frame-copy"
+preload = "frame-copy"
 
 [[core]]
 core = "fceumm_lume"
@@ -40,5 +38,5 @@ system = "nes"
 position = 1
 
 [[core.variant]]
-name = "frame-dmabuf"
-preload = "frame-dmabuf"
+name = "frame-copy"
+preload = "frame-copy"

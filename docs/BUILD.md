@@ -98,6 +98,23 @@ os pacotes de medida ficam de fora, e o `lume build` recusa o nome deles. Para c
 `lume pkg <console> <pacote>`. Para um pacote passar a ser compilado sempre, basta pôr o nome dele
 na lista da imagem.
 
+### Perfil de uso de um core (PGO): treinar com o mesmo código do pacote
+
+O perfil só vale para uma função se ela for **igual** no treino e no pacote. O `gcc` não para o build
+quando não é: avisa (`coverage-mismatch`) e compila a função sem o perfil.
+
+- **Como treinar:** com o pacote `-pgogen-lume` do `lume pkg <console> <pacote>`. Ele pode rodar no PC, na
+  QEMU: os contadores não dependem da máquina. O perfil entra com `lume cores-lume --pack-profile`.
+- **A armadilha (2026-12-30):** o Alpine põe os cabeçalhos *fortify* (`/usr/include/fortify`) na frente dos do
+  sistema, e eles acrescentam testes a `memcpy`, `memset` e `memmove`. O sysroot de `.cache/lume-cross/<arch>/`
+  não tem essa pasta. Um core treinado com o compilador cruzado e esse sysroot tem outro código nessas funções, e
+  o pacote perde o perfil delas: o `genesis_plus_gx` perdeu o desenho das linhas, e o MAME 2003-Plus, 328
+  funções. O build de teste não avisa, porque o treino e o uso saem do mesmo ambiente.
+- **Com o compilador cruzado,** só com uma cópia dessa pasta do `lume-builder:<versão>-<arch>`, em
+  `-isystem <cópia>`.
+- **A prova é o log do pacote de verdade:** `lume profile-check --log <log do lume pkg>`, sem função que rode
+  durante o jogo na lista `LOST`. A velocidade também se mede no core do pacote, nunca no de teste.
+
 ### Só o kernel de um console (`lume build --console ga36 kernel`)
 
 Para mudar um driver, um patch de `kernel/patches/` ou um device tree sem refazer a imagem:
@@ -612,7 +629,23 @@ Change `game-experience-tuning` (D10). O conjunto de teste padrão fica em `var/
 .venv/bin/lume dev roms push --method tar        # força o tar mesmo com rsync
 ```
 
-Cada arquivo vai para o mesmo caminho relativo em `/storage` no console. O que o comando faz:
+Cada arquivo vai para o mesmo caminho relativo em `/storage` no console. Com `--card 2`, vai para o cartão 2:
+
+```
+.venv/bin/lume dev roms push minha/colecao --card 2 --console r36s
+```
+
+A pasta pode ter também `saves/` e `states/`. Para o cartão 2 vão ainda as configurações dos jogos, quando a pasta as tem:
+`system/retroarch/config/`, `system/lume/{games,states,keys}/` e, do `system/lume/power.conf`, só as linhas de cada jogo. O
+que é do aparelho (idioma, brilho, `retroarch.cfg`, senhas) nunca é copiado (second-card, D18 e D19).
+
+O que o comando faz:
+
+- **Saves, states e configurações:** são conferidos numa pasta à parte do cartão (`.lume-push/`) e só entram se o lugar
+  ainda estiver livre. O que o console gravou nesse meio-tempo fica. A pasta sai no fim.
+- **Cartão 2:** só com ele em uso (`slot2 ready`), sempre o mesmo cartão. Durante cada passo a remoção segura é recusada;
+  se ele sair, o comando para e nada mais é gravado. Usa sempre o tar. Num cartão FAT32, um arquivo de 4 GiB ou mais fica
+  de fora, com aviso, e o resto vai.
 
 - **O que falta:** só é copiado o arquivo cujo caminho não existe no cartão. Um caminho que já
   existe nunca é tocado: mesmo tamanho conta como `kept`; outro tamanho (ou algo que não é
@@ -629,7 +662,8 @@ Cada arquivo vai para o mesmo caminho relativo em `/storage` no console. O que o
   não está na lista do cartão entram antes de `</gameList>`, comparadas pelo mesmo caminho
   normalizado do índice de jogos (`normalize` do `lume-index`: relativo à pasta do sistema,
   sem `./`). Sem lista no cartão, vai a do PC. A escrita é atômica (arquivo temporário
-  conferido por SHA256, `mv` só se a lista do cartão não mudou no meio, depois `sync`). Uma
+  conferido por SHA256, `mv` só se a lista do cartão não mudou no meio, depois `sync`), e a
+  lista de antes fica em `gamelist.xml.prev`, como o `lume-index` faz. Uma
   lista do cartão que não é XML válido fica como está, e o comando termina com código 1. Um
   sistema com arquivo que falhou na conferência não tem a lista mexida.
 - **Índice:** se algo mudou, o `lume-index` é reiniciado no console para o launcher ver os

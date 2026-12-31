@@ -1191,7 +1191,14 @@ cmd_kick() {
 }
 
 cmd_stop() {
+	local i=0
 	event shutdown OK "clean"
+	# a flush that lume-logd left behind ends first, for at most 5 s: two of them would mix their
+	# lines (emulator-code-tuning 7.12)
+	while [ -e "$LOGS_RAM/flush.lock" ] && [ "$i" -lt 25 ] && ! flock -xn "$LOGS_RAM/flush.lock" true; do
+		sleep 0.2
+		i=$((i + 1))
+	done
 	logs_flush
 	logs_on_disk && { : > "$CLEAN_MARK"; fsync "$CLEAN_MARK" 2>/dev/null; sync -f "$CLEAN_MARK"; }
 	return 0
@@ -1204,7 +1211,7 @@ start) cmd_start ;;
 number) cmd_number ;;
 boot) cmd_boot_events; cmd_run ;;
 run) cmd_run ;;
-flush) logs_conf; logs_flush ;;
+flush) logs_conf; logs_flush "${2:-}" ;;
 snapshot) cmd_snapshot "$2" "$3" ;;
 kick) cmd_kick ;;
 stop) cmd_stop ;;

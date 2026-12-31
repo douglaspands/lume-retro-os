@@ -81,6 +81,7 @@
       "name": "Mega Drive",
       "abbr": "MD",
       "extensions": ["md", "gen", "bin", "smd", "zip", "7z"],
+      "chip_cores": {"svp": {"aarch64": "picodrive_lume"}},
       "core": "genesis_plus_gx_lume",
       "core_by_arch": {},
       "alt_cores": [],

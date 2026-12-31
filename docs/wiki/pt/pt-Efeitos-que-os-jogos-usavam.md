@@ -36,6 +36,10 @@ O que um efeito não resolve: no NES, um objeto que troca de desenho enquanto pi
 
 A escolha é do emulador: vale para todos os jogos que ele abre.
 
+## Game Boy e Game Boy Color: menos tremor
+
+De fábrica, a opção **Interframe Blending** fica em **LCD Ghosting (Accurate)**, que imita a tela do portátil. O que o jogo desenha quadro sim, quadro não, para parecer transparente, ainda treme um pouco: cerca de um terço da força. Para não tremer nada, mude a opção para **Simple**.
+
 ## Transparência firme
 
 No Neo Geo Pocket, no WonderSwan, no Game Gear, no MSX e no ColecoVision, a mesma opção tem um valor a mais, **steady** (transparência firme). Ele junta também o que aparece por dois quadros e some por dois, que o padrão ainda deixa piscar. Não vem ligado, porque também deixa meio transparente o personagem que pisca depois de um golpe.

@@ -358,7 +358,7 @@ impl<S: SystemAdapter> App<S> {
             return Some(own);
         }
         // the system's core, or the one that lists this romset when that core does not
-        let s = &*self.system_for(g.sys, Some(g));
+        let s = &*self.system_with(g.sys, Some(g), false);
         let sys = lume_core::options::Options::resolve_layers(s, &self.arch, &self.options.system(&s.id), &Default::default());
         self.linking_core(id, &sys).map(|_| sys)
     }
@@ -913,13 +913,15 @@ impl<S: SystemAdapter> App<S> {
             for g in all {
                 let games = if self.lib.card(g) == Card::One { &one } else { &two };
                 let layer = games.get(self.lib.path(g)).cloned().unwrap_or_default();
-                let own = self.system_for(sys, Some(g));
+                // (the core of a chip has no match, and asking would read every game of the list)
+                let own = self.system_with(sys, Some(g), s.chip_cores.is_empty());
                 let eff = lume_core::options::Options::resolve_layers(&own, &self.arch, &console, &layer);
                 // the game's own core when it links, else the system's (link_effective)
                 let core = self.linking_core(&s.id, &eff).or_else(|| match own {
                     std::borrow::Cow::Borrowed(_) => system_core.clone(),
-                    std::borrow::Cow::Owned(ref o) => {
-                        let eff = lume_core::options::Options::resolve_layers(o, &self.arch, &console, &Default::default());
+                    std::borrow::Cow::Owned(_) => {
+                        let o = self.system_with(sys, Some(g), false);
+                        let eff = lume_core::options::Options::resolve_layers(&o, &self.arch, &console, &Default::default());
                         self.linking_core(&s.id, &eff)
                     }
                 });

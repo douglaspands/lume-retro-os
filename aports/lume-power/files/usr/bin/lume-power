@@ -34,6 +34,8 @@
 # - a profile change only happens at a scenario boundary: `reload` during a game only takes
 #   effect at the next message (D16), the manual mode is the only exception;
 # - writes $PW_RUN/power/state at each load and change (D16);
+# - started again in the same boot (a crash, an update), goes back to the scenario it was in
+#   (pw_recover below), not to the `boot` profile at the top clock;
 # - `match on|off` (lume-run, lume-link 5.7): a multiplayer match runs in the performance mode,
 #   switched at once inside the running game and back when the match ends (pw_match below).
 #
@@ -50,7 +52,7 @@
 #
 # Environment for the tests: PP_SYS (sysfs root), PW_RUN, PW_SHARE, PW_CARD, PW_TICK,
 # PW_LIBDIR, PW_RA_PORT, PW_POWEROFF, PW_GROUP, PW_TRACE (file that receives one line
-# "<path under PP_SYS> <value>" per sysfs write), PW_CGROOT, PW_PROC, PW_CTL_BIN, PW_CRIT_TICK,
+# "<path under PP_SYS> <value>" per sysfs write), PW_CGROOT, PW_PROC, PW_FIRST_FRAME, PW_CTL_BIN, PW_CRIT_TICK,
 # PW_WAKE_TICK, PW_BAT_SHUTDOWN, PW_TASKSET, PW_CHG_STATE, PW_RECAL_DAYS,
 # BOARD_FILE, LOGS_RAM, LOGS_DIR, LOGS_MOUNT, MOUNTS_FILE, LUME_SETTINGS, RA_FACTORY_CFG.
 
@@ -113,6 +115,10 @@ PW_STATE_OLD=$PW_RUN/power.state
 PW_MANUAL_FILE=$PW_RUN/power.manual
 PW_DEFAULT_FILE=$PW_RUN/power.default
 PW_EARLY=$PW_RUN/power.early
+# the last scenario, for a restart (pw_recover); in RAM, so a real boot finds none
+PW_LAST_FILE=$PW_RUN/power.scenario
+# made by the launcher with its first frame, once per boot
+PW_FIRST_FRAME=${PW_FIRST_FRAME:-/run/user/1000/lume/boot-first-frame}
 PW_NL='
 '
 
@@ -1011,6 +1017,73 @@ pw_head() {
 	return 1
 }
 
+# pw_own_conf: power.conf is of one console (second-card D27): the clocks, the overclock and the
+# battery protection chosen on one do not go with the card to the other. The one in use is
+# always power.conf; power.console names its owner and power-<console>.conf keeps the one of a
+# console that is away. A console with none starts with the image's. The usual start only
+# reads power.console. The owner is written last and the file of this console is copied, not
+# moved, until then: after a cut at any step the next start, of either console, ends right.
+pw_own_conf() {
+	local d=${PW_CARD%/*} o= mine f
+	mine=$d/power-$PW_CONSOLE.conf
+	[ "$PW_CONSOLE" != unknown ] && [ -d "$d" ] || return 0
+	{ read -r o <"$d/power.console"; } 2>/dev/null
+	[ "$o" != "$PW_CONSOLE" ] || [ -e "$mine" ] || return 0
+	case $o in
+	"$PW_CONSOLE")
+		# a change to another console was cut (its own file is still kept), or only the
+		# last step of one to this console
+		mv -f "$mine" "$PW_CARD" || pw_event FAIL "power.conf: the one of $o could not be put back"
+		sync
+		return 0
+		;;
+	'' | *[!a-z0-9]*)
+		# nobody knows whose it is: the current one stays, now of this console
+		[ ! -e "$mine" ] || mv -f "$mine" "$mine.old" || return 0
+		pw_own_write || pw_event FAIL "power.conf: could not write its console"
+		return 0
+		;;
+	esac
+	if pw_own_swap; then
+		rm -f "$mine"
+		pw_event OK "power.conf: the one of $o kept, the one of $PW_CONSOLE in use"
+	else
+		# the current one goes on
+		[ ! -e "$d/power-$o.conf" ] || mv -f "$d/power-$o.conf" "$PW_CARD"
+		rm -f "$PW_CARD.tmp" "$d/power.console.tmp"
+		pw_event FAIL "power.conf: the one of $o stays in use, no change to $PW_CONSOLE"
+	fi
+	sync
+}
+
+# pw_own_swap: the steps, with o, d and mine of pw_own_conf
+pw_own_swap() {
+	if [ ! -e "$d/power-$o.conf" ]; then
+		if [ -e "$PW_CARD" ]; then
+			mv "$PW_CARD" "$d/power-$o.conf" || return 1
+		else
+			# it had none: an empty one says so
+			: 2>/dev/null >"$d/power-$o.conf" || return 1
+		fi
+		sync
+	fi
+	if [ -e "$mine" ]; then
+		cp "$mine" "$PW_CARD.tmp" && sync && mv -f "$PW_CARD.tmp" "$PW_CARD" || return 1
+	else
+		# left by a cut change to a third console: only a copy may go
+		for f in "$d"/power-*.conf; do
+			! cmp -s "$f" "$PW_CARD" || { rm -f "$PW_CARD" || return 1; }
+		done
+	fi
+	sync
+	pw_own_write
+}
+
+pw_own_write() {
+	{ echo "$PW_CONSOLE" >"$d/power.console.tmp"; } 2>/dev/null &&
+		sync && mv -f "$d/power.console.tmp" "$d/power.console" && sync
+}
+
 # pw_load: reads the image and card files (pp_state, which reports every refusal once)
 pw_load() {
 	local img=$PW_SHARE/$PW_CONSOLE.conf kv
@@ -1237,6 +1310,51 @@ pw_state_write() {
 	chgrp "$PW_GROUP" "$tmp" 2>/dev/null
 	chmod 0640 "$tmp"
 	mv -f "$tmp" "$PW_STATE"
+	# suspended: the file keeps the scenario to come back to; the boot writes nothing
+	case $PW_SCENARIO in
+	menu | idle | game)
+		echo "$PW_SCENARIO $PW_MATCH ${PW_SYSTEM:--} ${PW_CORE:--} ${PW_GAMEKEY:--} ${PW_OWN_OC:--} ${PW_OWN_PERF:--}" >"$PW_LAST_FILE"
+		;;
+	esac
+}
+
+# pw_recover: the scenario of a service that starts again in the same boot. Nobody repeats it: the
+# launcher and lume-run only tell changes, so the console stayed at the top clock in the menu until
+# the next game (R36S, 2026-12-30). The last scenario comes from PW_LAST_FILE and is checked
+# against what is open now, as the messages of the time without a service were lost: a game that
+# ended meanwhile is the menu, and one that began has no system nor core. While lume-sleep has the
+# console suspended the scenario waits for the resume. In a real boot no file is there: two tests,
+# no process, and the `boot` profile as always.
+pw_recover() {
+	local sc= m= sys= core= key= oc= perf= st=
+	[ ! -r "$PW_LAST_FILE" ] || read -r sc m sys core key oc perf <"$PW_LAST_FILE"
+	[ ! -r "$PW_RUN_STATUS" ] || read -r st <"$PW_RUN_STATUS"
+	case $sc in
+	menu | idle | game) ;;
+	*)
+		sc=
+		[ ! -e "$PW_FIRST_FRAME" ] || sc=menu
+		;;
+	esac
+	case $st in
+	game:*) [ "$sc" = game ] || sc=game m= sys= core= key= oc= perf= ;;
+	?*) [ "$sc" != game ] || sc=menu ;;
+	esac
+	[ -n "$sc" ] || return 0
+	PW_SCENARIO=$sc
+	if [ "$sc" = game ]; then
+		PW_SYSTEM=${sys:--} PW_CORE=${core:--}
+		! pp_is_game_key "$key" || PW_GAMEKEY=$key
+		[ "$m" != 1 ] || PW_MATCH=1
+		[ "$oc" != off ] || PW_OWN_OC=off
+		case $perf in on | off) PW_OWN_PERF=$perf ;; esac
+	fi
+	pw_event OK "service started again: scenario $sc"
+	if pw_sleep_is suspending || pw_sleep_is suspended; then
+		PW_PREV="$PW_SCENARIO|$PW_SYSTEM|$PW_CORE|$PW_GAMEKEY"
+		PW_FROM=$PW_SCENARIO
+		PW_SCENARIO=suspend
+	fi
 }
 
 # pw_switch <log 0|1>: applies the profile of the scenario; the event is written when the
@@ -1317,13 +1435,13 @@ pw_message() {
 	esac
 }
 
-# pw_sleep_awake: true when lume-sleep's contract state says `phase awake` (no file, or one
+# pw_sleep_is <phase>: true when lume-sleep's contract state says that phase (no file, or one
 # without the phase: unknown, false)
-pw_sleep_awake() {
+pw_sleep_is() {
 	local k v
 	[ -r "$PW_SLEEP_STATE" ] || return 1
 	while read -r k v; do
-		[ "$k" != phase ] || [ "$v" != awake ] || return 0
+		[ "$k" != phase ] || [ "$v" != "$1" ] || return 0
 	done <"$PW_SLEEP_STATE"
 	return 1
 }
@@ -1336,7 +1454,7 @@ pw_sleep_awake() {
 # PW_WAKE_TICK.
 pw_wake_check() {
 	[ "$PW_SCENARIO" = suspend ] && [ "$1" != resume ] || return 0
-	pw_sleep_awake || return 0
+	pw_sleep_is awake || return 0
 	pw_event FAIL "resume message lost: lume-sleep is awake"
 	pw_message resume
 }
@@ -1841,11 +1959,14 @@ cmd_run() {
 	pw_read "$PW_MANUAL_FILE"
 	PW_MANUAL=$PW_V
 	pw_open_fifo
+	pw_own_conf
 	pw_load
 	[ "$PW_HAS_CPUFREQ" = 1 ] || pw_event OK "no cpufreq: kernel default"
+	pw_recover
 	PW_STARTED=0
 	pw_switch 1
 	PW_STARTED=1
+	[ "$PW_SCENARIO" != game ] || priority_schedule
 	while :; do
 		pw_uptime
 		t0=$PW_UP

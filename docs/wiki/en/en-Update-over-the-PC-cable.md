@@ -33,4 +33,5 @@ If the cable drops or the power runs out in the middle, the next `lume push` sen
 With the same cable, the PC also sees the console's games partition:
 
 - **In the file manager** (MTP): the console shows as a device, with `ROMS` (games, BIOS, saves, pictures, logs). Copy games to `roms/<system>/` and use **Settings → Games → Refresh lists**.
+  With card 2 in the console, it shows next to it as `ROMS SD2`, also when it goes in with the cable already plugged. On card 2 a file gets its name only after it is copied whole. During a copy, the safe removal of the card is refused: wait for the copy to end. After copying, use **Refresh lists** or unplug the cable.
 - **Over the cable network** (for terminal users): `sftp://root@<address>/storage` in the file manager, or `scp` and `rsync`. The address is in **Settings → USB**.

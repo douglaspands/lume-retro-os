@@ -146,12 +146,13 @@ options="!check" # No tests
 # RetroArch with SIGSEGV on lume-logd's first status request; the reply falls back to the
 # core's library name (numbered 0019 on feature/lume-gpu, renumbered at the merge with
 # launcher-adjustments, whose 0019 to 0021 came first).
-# 0023 (lume-gpu 4.14, D15 variant (b), off by default): with LUME_FRAME_DMABUF=1 (the bench's
+# 0023 (lume-gpu 4.14, D15 variant (b); the frontend turns it on for the R36S and the GA36): with LUME_FRAME_DMABUF=1 (the bench's
 # "frame-dmabuf" word in the frontend) the kms context backs each frame texture of the GL driver
 # with a linear dma-buf EGLImage (a dumb buffer of the display, mapped once): the core's frame is
 # copied once into memory the GPU samples, without glTexSubImage. On the R36S that removes the
 # per-frame GPU blit panfrost does into its AFBC texture (the second fragment job per frame of
 # the 4.14 measurement); on the GA36 the CPU tiling of lima. Without the variable nothing changes.
+# The four buffers are had at the start: one refused, or more than 24 MB, means the old upload.
 # 0024: the NETPLAY_CONNECT <host> [<port>] network command joins a netplay host as a client
 # without reloading the content, for a core with the netpacket interface (the gpsp link cable),
 # as upstream's menu does for those cores; it answers "NETPLAY_CONNECT OK|ERROR ...". An

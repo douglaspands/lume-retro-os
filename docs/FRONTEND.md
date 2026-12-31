@@ -126,7 +126,9 @@ cartão, a linha de fábrica que ainda não está no registro.
   `lume-persist` copia essa pasta para um cartão novo.
 - **Depois**: o valor do cartão é do usuário e não muda mais; só volta o valor de fábrica de uma
   chave que sumiu do arquivo. Uma linha de fábrica que não está no registro (um valor que mudou
-  ou uma chave nova numa imagem seguinte) é aplicada uma vez, sem precisar da lista.
+  ou uma chave nova numa imagem seguinte) é aplicada uma vez, sem precisar da lista. Exceção
+  (2026-12-30): se a chave está na lista e o cartão tem um valor que nenhuma linha de fábrica deu,
+  foi o jogador quem o escolheu; a linha nova só é registrada.
 - **Cartão novo** (arquivo nascido da cópia de fábrica): todos registrados como aplicados.
 
 O `user_language` fica de fora: só entra quando falta, para o idioma do build nunca trocar o

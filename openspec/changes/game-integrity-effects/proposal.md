@@ -16,10 +16,10 @@ como uma grade de pontos.
   passa a perceber sozinho o jogo que alterna quadros e liga o efeito.
 - **Mega Drive, Sega CD e 32X:** os pontos ou as colunas alternadas que faziam transparência no cabo de
   vídeo da época são juntados. Só esse padrão muda; o resto da imagem continua nítido.
-- **Game Boy e Game Boy Color:** a tela lenta do portátil, ligada de fábrica (`gambatte_mix_frames = "mix"`,
-  metade do quadro anterior, como no GBA). Estava fora do escopo a pedido do usuário; ele pediu a inclusão em
-  2026-12-28: "no emulador de gb e gbc ative o efeito de simulação do ghosting da tela como default". Falta
-  medir a velocidade nos dois consoles.
+- **Game Boy e Game Boy Color:** a tela lenta do portátil, ligada de fábrica (`gambatte_mix_frames`).
+  Em 2026-12-30 o usuário trocou o valor `mix` (metade do quadro anterior, como no GBA) por `lcd_ghosting`
+  (D16), com a velocidade medida nos dois consoles (2.10). Estava fora do escopo a pedido do usuário; ele pediu a inclusão em
+  2026-12-28: "no emulador de gb e gbc ative o efeito de simulação do ghosting da tela como default".
 - **Medição do NES e do Super Nintendo:** quanto os jogos alternam quadros (NES) e quantos usam o modo de
   vídeo de 512 colunas para transparência (Super Nintendo). O número e as fotos decidem com o usuário se
   cada um ganha o efeito; a implementação deles só entra depois dessa decisão.

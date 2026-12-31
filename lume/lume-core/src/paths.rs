@@ -166,6 +166,8 @@ pub const CARD2_SEEN: Channel = Channel::runtime("card2-seen");
 pub const CARD2_TOLD: Channel = Channel::runtime("card2-told");
 /// What lume-run runs now, for `lume-logd` ([`crate::rundir`]).
 pub const STATUS: Channel = Channel::runtime("status");
+/// The kernel lock held while a game is open ([`crate::gamelock`]).
+pub const GAME_LOCK: Channel = Channel::runtime("game-lock");
 /// The status bar on or off across games ([`crate::rundir`]).
 pub const HUD: Channel = Channel::runtime("hud");
 /// The name and console of the game being opened ([`crate::loading`]).
@@ -228,6 +230,7 @@ pub const CHANNELS: &[Channel] = &[
     LAUNCH,
     UI_STATE,
     STATUS,
+    GAME_LOCK,
     HUD,
     LOADING_GAME,
     LOADING_COVER,

@@ -146,6 +146,7 @@ class Service:
             "PW_RA_PORT": str(ra_port),
             # lume-run's status: no file, no game of lume-run (the RetroArch message goes)
             "PW_RUN_STATUS": str(tmp / "lume-run-status"),
+            "PW_FIRST_FRAME": str(tmp / "first-frame"),
             "PW_POWEROFF": str(fake_poweroff),
             # the image ships the power off switched off (P-127); the tests cover it on
             "PW_BAT_SHUTDOWN": "1",
@@ -811,6 +812,122 @@ def test_a_resume_that_arrives_is_not_reported_as_lost(tmp_path, services):
     s.send("resume")
     s.wait_event("profile: suspend -> menu")
     assert LOST not in s.events()
+
+
+# ---- a service that starts again in the same boot (emulator-code-tuning 7.15) ----
+
+AGAIN = "power OK service started again: scenario "
+
+
+def crash(s):
+    """The service killed with no time for anything, as supervise-daemon finds it."""
+    s.proc.kill()
+    s.proc.wait(5)
+    s.proc = None
+    s.reap_groups()
+    (s.run / "power/state").unlink()      # start() waits for the new one
+
+
+def test_a_real_boot_recovers_nothing(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES).start()
+    assert "scenario boot" in s.state() and "current boot" in s.state()
+    assert s.events() == ["power OK profile: boot -> boot"]
+    assert not (s.run / "power.scenario").exists()   # nothing written in the boot either
+    # a crash before the launcher's first frame: still the boot
+    crash(s)
+    (tmp_path / "lume-run-status").write_text("ui\n")
+    s.start()
+    assert "scenario boot" in s.state()
+    assert not any(e.startswith(AGAIN) for e in s.events())
+
+
+@pytest.mark.parametrize("scenario", ["menu", "idle"])
+def test_a_crash_in_the_launcher_does_not_leave_the_top_clock(tmp_path, services, scenario):
+    s = services(tmp_path, conf=PROFILES).start()
+    (tmp_path / "lume-run-status").write_text("ui\n")
+    s.send(scenario)
+    s.wait_event(f"-> {scenario}")
+    clock = s.sysfs(f"{CF}/scaling_max_freq")
+    crash(s)
+    s.start()
+    assert f"scenario {scenario}" in s.state() and f"current {scenario}" in s.state()
+    assert s.sysfs(f"{CF}/scaling_max_freq") == clock != "1512000"
+    assert AGAIN + scenario in s.events()
+
+
+def test_a_crash_in_a_game_brings_its_own_profile_and_its_match_back(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES)
+    cg, proc, log = prio_setup(s)
+    make_game_cgroup(cg, proc, "game-1", {20: [20]})
+    s.start()
+    s.send("game gba gpsp 0123456789abcdef")
+    s.wait_event("profile: game -> gba")
+    (tmp_path / "lume-run-status").write_text("game:retroarch\n")
+    s.send("match on")
+    s.wait_event("match: on")
+    s.wait(lambda: "match on" in s.state(), "match in the state")
+    before = {k: s.sysfs(f"{CF}/{k}") for k in ("scaling_governor", "scaling_min_freq", "scaling_max_freq")}
+    crash(s)
+    log.write_text("")
+    s.start()
+    assert "scenario game" in s.state() and "match on" in s.state()
+    assert {k: s.sysfs(f"{CF}/{k}") for k in before} == before
+    assert AGAIN + "game" in s.events()
+    s.wait(lambda: prio_log(log), "the priority of the game")
+    # the end of the game is seen as before the crash
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+
+
+def test_a_game_that_ended_without_a_service_is_the_menu(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES).start()
+    s.send("game gba gpsp")
+    s.wait_event("profile: game -> gba")
+    crash(s)
+    (tmp_path / "lume-run-status").write_text("ui\n")
+    s.start()
+    assert "scenario menu" in s.state() and "current menu" in s.state()
+
+
+def test_a_game_that_began_without_a_service_gets_the_game_profile(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES).start()
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    crash(s)
+    (tmp_path / "lume-run-status").write_text("game:retroarch\n")
+    s.start()
+    assert "scenario game" in s.state() and "current game" in s.state()
+    assert int(s.sysfs(f"{CF}/scaling_min_freq")) >= 600000   # the floor of a game
+
+
+@pytest.mark.parametrize("text", ["", "bogus\n", "suspend 0 - - - - -\n"])
+def test_a_broken_record_after_the_first_frame_is_the_menu(tmp_path, services, text):
+    s = services(tmp_path, conf=PROFILES)
+    (s.run / "power.scenario").write_text(text)
+    (tmp_path / "first-frame").write_text("16.8\n")
+    s.start()
+    assert "scenario menu" in s.state()
+
+
+@pytest.mark.parametrize("back", ["resume", "lost"])
+def test_a_crash_while_suspended_waits_for_the_resume(tmp_path, services, back):
+    s = services(tmp_path, conf=PROFILES)
+    s.env["PW_WAKE_TICK"] = "1"
+    s.start()
+    s.send("game gba gpsp")
+    s.wait_event("profile: game -> gba")
+    (tmp_path / "lume-run-status").write_text("game:retroarch\n")
+    sleep_phase(s, "suspending")
+    s.send("suspend")
+    s.wait_event("profile: game -> suspend")
+    crash(s)
+    s.start()
+    assert "scenario suspend" in s.state()
+    if back == "resume":
+        s.send("resume")
+    sleep_phase(s, "awake")
+    s.wait_event("profile: suspend -> gba")
+    assert "scenario game" in s.state()
 
 
 def test_critical_battery_during_the_suspend_powers_off(tmp_path, services):

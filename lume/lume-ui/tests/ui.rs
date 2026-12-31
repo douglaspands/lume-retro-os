@@ -2558,7 +2558,7 @@ fn card2_runs_as_a_long_task_then_shows_its_result() {
         ("fail nocard\n", "Card 2 not found"),
         ("fail verify\n", "The check failed"),
         ("fail notsd\n", "Could not install"),
-        ("fail source\n", "Could not install"),
+        ("fail source\n", "The system is incomplete"),
     ] {
         card_state(&c.root.join("cardrun"), &format!("card2 {status}"));
         let mut a = open_card2(&c, "en", None);
@@ -3102,6 +3102,111 @@ fn an_arcade_game_the_default_core_does_not_list_gets_one_that_does() {
     fs::create_dir_all(c.root.join("storage/system/lume/systems")).unwrap();
     fs::write(c.root.join("storage/system/lume/systems/arcade.toml"), "[emulator]\nrunner = \"retroarch\"\ncore = \"mame2003_plus\"\n").unwrap();
     assert!(core("newer.zip").contains("mame2003_plus"));
+}
+
+/// emulator-code-tuning 8.8: a game of a board that the default core runs too slowly opens in the
+/// core that runs it well, when the archive has its files; the choice of the player wins both ways.
+#[test]
+fn an_arcade_board_opens_in_the_core_that_runs_it_well() {
+    let c = card("arcade-board", 1, false);
+    let (name, crcs) = common::board_game(&c.root);
+    let file = format!("{name}.zip");
+    let roms = c.root.join("storage/roms/arcade");
+    fs::create_dir_all(&roms).unwrap();
+    fs::write(roms.join(&file), lume_core::zipnames::fake_crcs(&crcs)).unwrap();
+    common::index(&c.root, &c.catalog);
+    let opens = |core: &str| {
+        let mut a = app(&c, FakeSystem::default());
+        go_game(&mut a, "arcade", &file);
+        press(&mut a, Action::A);
+        press(&mut a, Action::A); // Start game
+        assert!(a.exit.is_some());
+        let launch = fs::read_to_string(c.root.join("run/launch")).unwrap();
+        assert!(launch.lines().any(|l| l == format!("core={core}")), "{core}: {launch}");
+    };
+    opens("mame2003_plus_pgo_lume");
+    let mut a = app(&c, FakeSystem::default());
+    go_game(&mut a, "arcade", &file);
+    open_game_settings(&mut a);
+    let shown = draw_texts(&mut a);
+    assert!(shown.texts.iter().any(|(t, _)| t.contains("Default (mame2003_plus_pgo_lume)")), "{:?}", shown.texts);
+    // the player goes back to the core of the system in the menu, and it stays
+    let games = c.root.join("storage/system/lume/games/arcade.toml");
+    assert!(!games.exists(), "nothing written as if the player had chosen it");
+    for _ in 0..8 {
+        if fs::read_to_string(&games).unwrap_or_default().contains("\"fbalpha2012_lume\"") {
+            break;
+        }
+        press(&mut a, Action::Right);
+    }
+    opens("fbalpha2012_lume");
+    // the choice of MAME for the game, with an archive of another version: it wins all the same
+    fs::write(roms.join(&file), lume_core::zipnames::fake_crcs(&crcs[1..])).unwrap();
+    fs::write(&games, format!("[\"{file}\".emulator]\nrunner = \"retroarch\"\ncore = \"mame2003_plus_pgo_lume\"\n")).unwrap();
+    opens("mame2003_plus_pgo_lume");
+    // without a choice that archive, and one that cannot be read, stay on the core of the system
+    fs::remove_file(&games).unwrap();
+    opens("fbalpha2012_lume");
+    fs::write(roms.join(&file), "not an archive").unwrap();
+    opens("fbalpha2012_lume");
+    // the choice for the whole folder wins over the board
+    fs::write(roms.join(&file), lume_core::zipnames::fake_crcs(&crcs)).unwrap();
+    fs::create_dir_all(c.root.join("storage/system/lume/systems")).unwrap();
+    fs::write(c.root.join("storage/system/lume/systems/arcade.toml"), "[emulator]\nrunner = \"retroarch\"\ncore = \"fbneo_pgo_lume\"\n").unwrap();
+    opens("fbneo_pgo_lume");
+}
+
+/// emulator-code-tuning 7.7: a cartridge that declares a chip opens in the core that runs it well, on
+/// the console where that was measured. The player's choice wins, and no state of the old core is
+/// written over.
+#[test]
+fn a_cartridge_with_a_chip_opens_in_the_core_that_runs_it_well() {
+    let c = card("cart-chip", 1, false);
+    let roms = c.root.join("storage/roms/megadrive");
+    fs::create_dir_all(&roms).unwrap();
+    fs::write(roms.join("chip.md"), lume_core::cartchip::fake_svp()).unwrap();
+    fs::write(roms.join("chip.zip"), lume_core::zipnames::one("chip.md", &lume_core::cartchip::fake_svp(), true)).unwrap();
+    fs::write(roms.join("plain.md"), vec![0u8; 0x4000]).unwrap();
+    common::index(&c.root, &c.catalog);
+    let opens = |arch: &str, game: &str| {
+        let mut a = App::new(common::paths(&c.root), c.catalog.clone(), c.runners.clone(), arch, FakeSystem::default());
+        go_game(&mut a, "megadrive", game);
+        press(&mut a, Action::A);
+        press(&mut a, Action::A); // Start game
+        assert!(a.exit.is_some());
+        let launch = fs::read_to_string(c.root.join("run/launch")).unwrap();
+        let of = |k: &str| launch.lines().find_map(|l| l.strip_prefix(k)).map(str::to_string);
+        (of("core=").unwrap(), of("arg=state_slot=").unwrap())
+    };
+    let got = |core: &str, slot: &str| (core.to_string(), slot.to_string());
+    let (pico, gpgx) = ("picodrive_lume", "genesis_plus_gx_lume");
+    for game in ["chip.md", "chip.zip"] {
+        assert_eq!(opens("aarch64", game), got(pico, "0"));
+        assert_eq!(opens("armv7", game), got(gpgx, "0"));
+    }
+    assert_eq!(opens("aarch64", "plain.md"), got(gpgx, "0"));
+    // the states of the core of before: a new one goes past them, then to the slot of this core
+    let states = c.root.join("storage/states/megadrive");
+    fs::create_dir_all(&states).unwrap();
+    let lume = c.root.join("storage/system/lume");
+    for f in ["chip.state", "chip.state1"] {
+        fs::write(states.join(f), "old").unwrap();
+    }
+    lume_core::states::record(&lume, "megadrive", "chip.md", gpgx, &["0", "1"]).unwrap();
+    assert_eq!(opens("aarch64", "chip.md"), got(pico, "2"));
+    assert_eq!(opens("armv7", "chip.md"), got(gpgx, "0"));
+    fs::write(states.join("chip.state2"), "new").unwrap();
+    fs::write(states.join("chip.state3"), "new").unwrap();
+    lume_core::states::record(&lume, "megadrive", "chip.md", pico, &["2", "3"]).unwrap();
+    assert_eq!(opens("aarch64", "chip.md"), got(pico, "2"));
+    // the player's choice, and back to the slots of that core
+    let games = lume.join("games");
+    fs::create_dir_all(&games).unwrap();
+    fs::write(games.join("megadrive.toml"), format!("[\"chip.md\".emulator]\nrunner = \"retroarch\"\ncore = \"{gpgx}\"\n")).unwrap();
+    assert_eq!(opens("aarch64", "chip.md"), got(gpgx, "0"));
+    for f in ["chip.state", "chip.state1"] {
+        assert_eq!(fs::read_to_string(states.join(f)).unwrap(), "old");
+    }
 }
 
 #[test]

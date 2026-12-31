@@ -294,6 +294,7 @@ class Daemon:
                "LUME_INPUT_LEVEL_DIR": str(self.levels), "LUME_INPUT_AUDIO_OUTPUT": str(self.output),
                "LUME_INPUT_BTAUDIO": str(btaudio),
                "LUME_INPUT_BRIGHTNESS_FILE": str(tmp / "display" / "brightness"),
+               "LUME_INPUT_SYS": str(tmp / "sys"), "LUME_INPUT_LOGS": str(tmp / "logs"),
                # no calibration window unless a test asks for one (D17)
                "LUME_INPUT_CAL_MS": "0", **(env_extra or {})}
         self.proc = subprocess.Popen(args, env=env,
@@ -950,6 +951,73 @@ def test_the_brightness_keys_save_the_level_on_the_card(r36s):
     assert [p.name for p in bfile.parent.iterdir()] == ["brightness"], "no temporary left"
     r36s.release("gpio-keys", fn)
     c.close()
+
+
+def _fake_console(tmp_path, battery="Battery", suffix="now"):
+    """The temperature, the battery and the logs folder that the brightness event reads and writes."""
+    files = {"sys/class/thermal/thermal_zone0": {"type": "gpu-thermal", "temp": "40000"},
+             "sys/class/thermal/thermal_zone1": {"type": "cpu-thermal", "temp": "66240"},
+             "sys/class/power_supply/battery": {"type": battery, f"voltage_{suffix}": "3981000",
+                                                f"current_{suffix}": "-410500"},
+             "sys/class/power_supply/ac": {"type": "Mains", "online": "0"},
+             "sys/class/power_supply/usb": {"type": "USB", "online": "0"},
+             "logs": {"boot-n": "597"}}
+    for folder, values in files.items():
+        (tmp_path / folder).mkdir(parents=True)
+        for name, value in values.items():
+            (tmp_path / folder / name).write_text(value + "\n")
+
+
+def _display_events(tmp_path, wait=0.0):
+    p = tmp_path / "logs/events.pending"
+    end = time.monotonic() + wait
+    while not p.exists() and time.monotonic() < end:
+        time.sleep(0.05)
+    return p.read_text().splitlines() if p.exists() else []
+
+
+def _brightness_steps(d, *keys):
+    fn = CODES["BTN_TRIGGER_HAPPY5"]
+    d.press("gpio-keys", fn)
+    for key in keys:
+        d.press("volume-keys", CODES[key])
+        d.release("volume-keys", CODES[key])
+    d.release("gpio-keys", fn)
+
+
+@pytest.mark.parametrize("suffix", ["now", "avg"])      # the RK817 of the R36S has only the averages
+def test_a_brightness_gesture_is_one_event(daemon_exe, tmp_path, suffix):
+    _fake_console(tmp_path, suffix=suffix)
+    d = Daemon(daemon_exe, tmp_path, "r36s", ["gpio-keys", "adc-joystick", "volume-keys"])
+    _brightness_steps(d, "KEY_VOLUMEDOWN", "KEY_VOLUMEDOWN", "KEY_VOLUMEDOWN")
+    # the console as it was at the first step, not at the end
+    (tmp_path / "sys/class/thermal/thermal_zone1/temp").write_text("50000\n")
+    assert _display_events(tmp_path) == [], "nothing while the steps go on"
+    events = _display_events(tmp_path, wait=6)
+    assert len(events) == 1
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d 597 display OK brightness 153 -> 115 of 255 "
+                        r"cpu=66\.2C battery=3\.98V current=-410mA charger=off up=\d+min", events[0]), events[0]
+    # a key that changes nothing (the launcher saves the same level again) is no event
+    (tmp_path / "display/.new").write_text("45\n")
+    os.replace(tmp_path / "display/.new", tmp_path / "display/brightness")
+    time.sleep(3.4)
+    assert len(_display_events(tmp_path)) == 1
+    assert (tmp_path / "logs/events.pending").stat().st_mode & 0o777 == 0o666, "the game user appends too"
+    d.stop()
+
+
+def test_the_settings_of_the_launcher_and_a_step_taken_back_are_told_too(daemon_exe, tmp_path):
+    _fake_console(tmp_path, battery="Unknown")
+    (tmp_path / "sys/class/power_supply/usb/online").write_text("1\n")
+    d = _with_saved_brightness(daemon_exe, tmp_path, "r36s", ["gpio-keys", "adc-joystick", "volume-keys"], "60\n")
+    for pct in (55, 20, 60):        # lume-ui writes a hidden file and renames it
+        (tmp_path / "display/.new").write_text(f"{pct}\n")
+        os.replace(tmp_path / "display/.new", tmp_path / "display/brightness")
+        time.sleep(0.1)
+    d.stop()                        # the end of the daemon does not lose an open gesture
+    events = _display_events(tmp_path)
+    assert len(events) == 1
+    assert "brightness 153 -> 153 of 255 low=51 cpu=66.2C battery=? current=? charger=on" in events[0]
 
 
 def _with_saved_brightness(daemon_exe, tmp_path, board, sources, text):

@@ -248,6 +248,7 @@ PPSSPP_CPU_PATCHES = {
     "0018-gpu-made-on-the-emulator-thread.patch": "std::lock_guard<std::mutex> lock(pushBufferMutex_);",
     "0019-arm64-vertices-reuse-the-bone-matrix.patch": "Arm64Gen::FixupBranch Jit_SkipSameWeights(int weightSize);",
     "0020-draws-off-the-screen-are-dropped.patch": "bool DrawEngineCommon::CullDeferredDraws()",
+    "0022-frame-skip-waits-for-a-real-delay.patch": "static constexpr double autoFrameSkipSlack = 0.5;",
 }
 
 
@@ -425,6 +426,19 @@ def test_eudev_is_alpines_release_with_the_crash_fix():
         ["APKBUILD", "eudev.trigger", *source[1:]])
     for t in ("r36s", "ga36"):
         assert "eudev" in local_aports(get_target(t))
+
+
+def test_umtprd_is_alpines_release_with_our_patch():
+    # card 2 as a second storage that comes and goes (second-card 2.6)
+    text = _apkbuild("umtprd")
+    folder = REPO_ROOT / "aports/umtprd"
+    assert re.search(r"^pkgver=1\.8\.1$", text, re.M)
+    assert int(re.search(r"^pkgrel=(\d+)$", text, re.M).group(1)) >= 100
+    assert "subpackages=" not in text
+    patch = folder / "lume-0001-guarded-storages-and-events.patch"
+    assert f"{hashlib.sha512(patch.read_bytes()).hexdigest()}  {patch.name}" in text
+    for t in ("r36s", "ga36"):
+        assert "umtprd" in local_aports(get_target(t))
 
 
 def test_mesa_vm_keeps_its_set(tmp_path):

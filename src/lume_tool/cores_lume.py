@@ -88,10 +88,14 @@ PATCH_MARKERS = {
     "libretro-snes9x2005-plus": "LUME-PTR64-STATE",
     # the QSound state without its bank pointer, the same on 32 and 64 bit (lume-link)
     "libretro-fbalpha2012": "LUME-QSOUND-STATE",
+    # the option of the soft colors (the user, 2026-12-31)
+    "libretro-gpsp": "gpsp_soft_colors",
     # the option of the sprites drawn by turns (game-integrity-effects D15)
     "libretro-fceumm": "fceumm_steady_sprites",
     # the check of the wait loop that the deco32 board skips (emulator-code-tuning 8.4)
     "libretro-fbneo": "Lume: no wait loop at",
+    # the tiles of a layer drawn from ROM that are kept (emulator-code-tuning 8.5)
+    "libretro-mame2003-plus": "Lume: the equal tiles of a layer",
 }
 
 # Lines of the info file a core's Lume patches make true, set in the info file of every Lume build
@@ -140,7 +144,10 @@ PGO_DIR = APORTS / "_pgo"
 PGO_PROFILES: dict[str, tuple[str, ...]] = {
     # GA36, 2026-12-07: libretro-fbneo-pgogen-lume on arcade games #1-#3 of the test set
     "libretro-fbneo": ("armv7",),
-    # GA36, 2026-12-11: libretro-mame2003-plus-pgogen-lume on arcade games #5-#7
+    # 2026-12-30, on the PC under QEMU (the counters do not depend on the machine), with patches 0001
+    # to 0004: arcade games #7, #8, #9 and #11 of the test set and one CPS-1 game, 3000 frames each;
+    # #8 and #9 do not take the paths of the tile patches. Until then: GA36, 2026-12-11, #5-#7. Trained
+    # again the same day with the fortify headers of the builder: without them 328 functions lost it
     "libretro-mame2003-plus": ("armv7",),
 }
 # Cores whose plain `_lume` build itself takes the profile (no `-pgo-lume` package): the A/B was
@@ -154,6 +161,13 @@ PGO_IN_LUME: dict[str, tuple[str, ...]] = {
     # (7.21 -> 6.84 ms) (emulator-code-tuning 2.2). Trained again the same way with patches 0009 to
     # 0011, which change the interpreter of the chip (6.4)
     "libretro-snes9x2005-plus": ("armv7", "aarch64"),
+    # R36S, 2026-12-30, trained on the PC under QEMU with the -pgogen-lume package: random buttons
+    # in four Mega Drive, two Game Gear, one Master System and one Sega CD game, 2400 frames each,
+    # and one Mega Drive game with a chip in the cartridge, 3000. A test core trained the same way,
+    # but without the headers of the builder, had the frame 5.4 to 9.6% faster on the console; the
+    # package, on 2026-12-31, 5.6 to 8.7% in seven games, same picture and sound. The GA36 waits
+    # for its own measure (emulator-code-tuning 7.7)
+    "libretro-genesis-plus-gx": ("aarch64",),
     # both consoles, 2026-12-23, each with its own profile: libretro-picodrive-pgogen-lume in two
     # 3-minute 32X matches (two games; the game of the link suite out of the training). A/B on a
     # third game (staterun bench, 1200 frames, twice each): the frame 3.8% faster on the R36S
@@ -180,6 +194,8 @@ PGO_TRAIN = {
     "libretro-snes9x2005-plus": ("armv7", "aarch64"),
     "libretro-fbneo": ("armv7",),
     "libretro-mame2003-plus": ("armv7",),
+    # Mega Drive, Master System, Game Gear and Sega CD: one core for four systems (2026-12-30)
+    "libretro-genesis-plus-gx": ("armv7", "aarch64"),
     # N64, limited by the CPU on both consoles: each one trains its own profile (2026-12-18)
     "libretro-parallel-n64": ("armv7", "aarch64"),
     # 32X: picodrive alone uses the whole frame on both consoles, so a match cannot keep 50 fps
@@ -187,6 +203,12 @@ PGO_TRAIN = {
     "libretro-picodrive": ("armv7", "aarch64"),
 }
 PGO_CARD_DIR = "/storage/.lume-test/pgo"
+# Cores whose build stops when a function lost its profile, instead of only warning: the profile was
+# trained with the code of the package and none is lost (2026-12-30: a training without the fortify
+# headers of Alpine lost 328 functions of MAME and nobody saw it; docs/BUILD.md). A core enters here
+# with a profile that passes `lume profile-check` on the log of its package. The others still have
+# functions changed by patches after the training.
+PGO_STRICT = ("libretro-genesis-plus-gx", "libretro-mame2003-plus")
 # Packages written by hand, not generated here, that take a profile the same way (`source=`, the
 # flags of PGO_FLAGS and the stop without a profile are in their own APKBUILD)
 PGO_BY_HAND: dict[str, tuple[str, ...]] = {
@@ -603,7 +625,18 @@ _PGO_BUILD = r'''	# the profile is there for the architectures that have one (an
 		ls "$srcdir/pgo-profile-$CARCH"/*.gcda >/dev/null 2>&1 \
 			|| { error "no profile in $srcdir/pgo-profile-$CARCH"; return 1; } ;;
 	esac
-	_upstream_build
+@PGO_RUN@'''
+
+# the warnings of a lost profile, the ones of lume_tool.profile_check (LOG_NAME is its file)
+_PGO_STRICT_RUN = r'''	# a function that is not the one of the training is built without its profile, and GCC only
+	# warns: stop there (PGO_STRICT). "source locations have changed" is not a loss
+	_log="$srcdir/profile-build.log"
+	_upstream_build > "$_log" 2>&1 || { cat "$_log"; return 1; }
+	cat "$_log"
+	if grep -E "(control flow of function|number of counters in profile data for function) .* does not match" "$_log"; then
+		error "the functions above lost their profile: train it again (docs/BUILD.md)"
+		return 1
+	fi
 '''
 
 _UPSTREAM_BUILD = "\t_upstream_build\n"
@@ -662,7 +695,9 @@ def _wrapper(v: Variant, text: str) -> str:
             else "")),
         ("@MAKE@", _MAKE.replace("@ARGS@", v.make_args) if v.make_args
          else _recompiler_block(rec) if rec else ""),
-        ("@UPSTREAM_BUILD@", _LTO_BUILD if v.lto else _PGO_BUILD if v.profile_arches
+        ("@UPSTREAM_BUILD@", _LTO_BUILD if v.lto else _PGO_BUILD.replace(
+            "@PGO_RUN@", _PGO_STRICT_RUN if v.upstream in PGO_STRICT else _UPSTREAM_BUILD)
+         if v.profile_arches
          else _UPSTREAM_BUILD),
         ("@CYCLONE_CHECK@", _CYCLONE_CHECK if v.cyclone else ""),
         ("@RECOMPILER_CHECK@",

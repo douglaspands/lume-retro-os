@@ -5,6 +5,8 @@
 # PGO variant (lume-gpu 5.8): the same build guided by the profile of training runs
 # on the console (aports/_pgo, pinned below), only for the architectures that have
 # one, measured against the _lume build without it.
+# Carries the patches only the Lume builds have, from aports/_lume_patches/libretro-mame2003-plus
+# (LUME_PATCH_DIR), pinned below.
 # The comments below are the ones of the upstream aport, which describes its own build.
 
 # Lume Retro OS local package (not in Alpine).
@@ -25,6 +27,10 @@ license="custom:MAME"
 makedepends="linux-headers libretro-core-info binutils"
 source="$pkgname-$_commit.tar.gz::https://github.com/libretro/mame2003-plus-libretro/archive/$_commit.tar.gz
 	libretro-mame2003-plus-armv7.tar.xz
+	0001-draw-tiles-by-row.patch
+	0002-keep-the-equal-tiles-of-rom.patch
+	0003-ga20-pointers-of-the-session-after-a-load.patch
+	0004-temporary-timers-from-the-end-of-the-pool.patch
 	"
 builddir="$srcdir/mame2003-plus-libretro-$_commit"
 options="!check" # No tests
@@ -99,7 +105,15 @@ build() {
 		ls "$srcdir/pgo-profile-$CARCH"/*.gcda >/dev/null 2>&1 \
 			|| { error "no profile in $srcdir/pgo-profile-$CARCH"; return 1; } ;;
 	esac
-	_upstream_build
+	# a function that is not the one of the training is built without its profile, and GCC only
+	# warns: stop there (PGO_STRICT). "source locations have changed" is not a loss
+	_log="$srcdir/profile-build.log"
+	_upstream_build > "$_log" 2>&1 || { cat "$_log"; return 1; }
+	cat "$_log"
+	if grep -E "(control flow of function|number of counters in profile data for function) .* does not match" "$_log"; then
+		error "the functions above lost their profile: train it again (docs/BUILD.md)"
+		return 1
+	fi
 }
 
 package() {
@@ -125,9 +139,16 @@ package() {
 		echo "$_attrs" | grep -q Tag_Advanced_SIMD_arch \
 			|| { error "no NEON in $_so: the CPU flags did not reach the compiler"; return 1; }
 	fi
+	# the Lume patches are in the library (aports/_lume_patches)
+	grep -qF "Lume: the equal tiles of a layer" "$_so" \
+		|| { error "the Lume patches are not in $_so"; return 1; }
 }
 
 sha512sums="
 0917477950aea327c735a5655b1bc4aead70e1d179c4f8e9dc2254472a4fa092a2f139a3963c044007d71537cb96b29610b8bb34a4931b0a131f34928a541abc  libretro-mame2003-plus-pgo-lume-2a60eda71ae0fea543a76a43b5d58086a5485256.tar.gz
-ae4058c63617731307333d9857d65ecdeda1831a4b996862ef18292284a2cc7a33dc541d94eb45a742e72d35519e898d100e21b0aadfeb67b3f345f7f8b31f8a  libretro-mame2003-plus-armv7.tar.xz
+c9c6e58b327f7d999c3fb40a13bcbc6cfbf231b84f28b60828bd7fcf0e9ad9dccd6b4854b7798d04429b29b1f336e5911db2989355c5f10f4908d191c7e8dba5  libretro-mame2003-plus-armv7.tar.xz
+1f385dbe1f90c2eb03b6661127920c7b3e042d4df6c7c0bc1f3d0caffc5882e654c844505821876f0562a56553edcc2e34187c79534ac8ad1812e4c8568c8c28  0001-draw-tiles-by-row.patch
+16f1e60b0d17f740a205205615be9828520ec20dbea198486f3f96c8f4eba674c2db58ef4ba712d0fb5358092fb3e13a62a2c7734bf020cebc4692a085b6cedd  0002-keep-the-equal-tiles-of-rom.patch
+963fa9076d59b6db321ae23d5c8b24463814fbe3f21bd4bc193e313e5345ce1fe22cb23f978dd3f09107be77cccb31087a4d2e4a039e27ffb0baf82fc32aa8b8  0003-ga20-pointers-of-the-session-after-a-load.patch
+ae5d3efb19ed23748579ce26b3073b32b9b4a75616f7659b59fbdc1197fba2ae23f436c843d6d606869efe1438f9eecd1980ef487609a83d5aca67973783e145  0004-temporary-timers-from-the-end-of-the-pool.patch
 "

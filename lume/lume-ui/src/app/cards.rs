@@ -233,6 +233,8 @@ impl<S: SystemAdapter> App<S> {
         let leaving = self.leaving.as_ref().and_then(|(_, g)| g.as_ref()).map(key);
 
         change(&mut self.lib, &self.catalog);
+        // the files may be others
+        self.boards.borrow_mut().clear();
         for (t, _) in self.thumbs.drain() {
             self.free_list.push(t);
         }

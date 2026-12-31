@@ -33,4 +33,5 @@ Si el cable se cae o se acaba la energía a mitad, el siguiente `lume push` lo e
 Con el mismo cable, el PC también ve la partición de juegos de la consola:
 
 - **En el gestor de archivos** (MTP): la consola aparece como un dispositivo, con `ROMS` (juegos, BIOS, partidas, fotos, logs). Copia los juegos a `roms/<sistema>/` y usa **Ajustes → Games → Actualizar listas**.
+  Con la tarjeta 2 en la consola, aparece al lado como `ROMS SD2`, también cuando entra con el cable ya conectado. En la tarjeta 2 un archivo recibe su nombre solo después de copiado entero. Durante una copia, la extracción segura de la tarjeta se rechaza: espera a que termine la copia. Después de copiar, usa **Actualizar listas** o quita el cable.
 - **Por la red del cable** (para quien usa la terminal): `sftp://root@<dirección>/storage` en el gestor de archivos, o `scp` y `rsync`. La dirección está en **Ajustes → USB**.

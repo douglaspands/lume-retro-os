@@ -36,6 +36,10 @@ What an effect does not solve: on the NES, an object that changes its drawing wh
 
 The choice belongs to the emulator: it holds for every game it opens.
 
+## Game Boy and Game Boy Color: less flicker
+
+From the start, the **Interframe Blending** option is at **LCD Ghosting (Accurate)**, which imitates the screen of the handheld. What a game draws on every other frame to look transparent still flickers a little: about a third of the strength. For no flicker there at all, change the option to **Simple**.
+
 ## Steady transparency
 
 On the Neo Geo Pocket, WonderSwan, Game Gear, MSX and ColecoVision, the same option has one more value, **steady** (Steady Transparency). It also joins what shows for two frames and hides for two, which the default still lets flicker. It is not on by default, because it also leaves half transparent a character that blinks after being hit.

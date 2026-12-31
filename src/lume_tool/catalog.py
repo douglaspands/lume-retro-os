@@ -36,7 +36,9 @@ LIBRETRO_RUNNER = "retroarch"
 # System fields that may be absent: scan_depth (default 8) and screen_aspect (absent = square
 # pixels; "4:3" on the TV consoles, used to draw the save state pictures)
 OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect", "smooth", "key_map", "needs_clock",
-                          "emulators_by_arch", "turbo_xy", "border", "smooth_min_size"}
+                          "emulators_by_arch", "turbo_xy", "border", "smooth_min_size", "chip_cores"}
+# the chips a cartridge declares that lume-core knows (cartchip.rs)
+CHIPS = {"svp"}
 # the picture smoothing of a system (picture-smoothing D5); absent = off
 SMOOTH_VALUES = ("off", "soft")
 # the keys that the Controls screen of the Lume menu offers (msx-core 5.3); absent = no screen
@@ -262,6 +264,8 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
                 errs.append(f"{sid}: core {core} is not in cores")
         if not set(s["core_by_arch"]) <= ARCHES:
             errs.append(f"{sid}: unknown architecture in core_by_arch")
+        if "chip_cores" in s:
+            errs += _chip_errors(sid, s, cores)
         errs += _validate_emulators(sid, s["emulators"], runners, cores)
         by_arch = s.get("emulators_by_arch", {})
         if not isinstance(by_arch, dict) or not set(by_arch) <= ARCHES:
@@ -289,6 +293,21 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
                      and name in core_refs(s)}
             errs += link_errors(name, c["link"], users)
     errs += _runner_links_errors(cat.get("runner_links", {}), systems, runners, cores)
+    return errs
+
+
+def _chip_errors(sid: str, s: dict, cores: dict) -> list[str]:
+    """Errors of `chip_cores`: chip -> architecture -> the default core of its cartridges."""
+    chips = s["chip_cores"]
+    if not isinstance(chips, dict) or not chips or not set(chips) <= CHIPS or s["romset"] is not None:
+        return [f"{sid}: chip_cores must map chips ({', '.join(sorted(CHIPS))}) to cores, outside the arcade"]
+    errs = []
+    for chip, by_arch in chips.items():
+        if not isinstance(by_arch, dict) or not by_arch or not set(by_arch) <= ARCHES:
+            errs.append(f"{sid}: chip_cores {chip} must map architectures to cores")
+            continue
+        errs += [f"{sid}: chip_cores {chip}: core {core} is not in cores"
+                 for core in by_arch.values() if core not in cores]
     return errs
 
 
@@ -551,4 +570,6 @@ def offered(system: dict, arch: str) -> bool:
 
 def referenced_packages(cat: dict) -> set[str]:
     names = set().union(*(core_refs(s) for s in cat["systems"]))
+    names |= {core for s in cat["systems"] for by_arch in s.get("chip_cores", {}).values()
+              for core in by_arch.values()}
     return {cat["cores"][n]["package"] for n in names}

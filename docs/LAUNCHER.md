@@ -686,12 +686,22 @@ atualizadas no boot (em segundo plano: a primeira tela usa o índice anterior), 
 do PC é desligado e por "Atualizar listas", no item Games das Configurações.
 
 - Um jogo novo entra com o nome do arquivo, sem a extensão.
+- Antes de cada mudança, a lista boa que estava lá vira `gamelist.xml.prev`. Se a lista deixar de ser XML (um cartão que
+  perdeu gravações), a versão anterior volta sozinha, e o arquivo ruim fica ao lado, como `gamelist.xml.bad` (até nove, nunca
+  um por cima do outro). Perde-se no máximo a última mudança. Sem uma versão anterior boa, o arquivo ruim fica onde está e
+  os jogos aparecem pelo nome do arquivo. Vale nos dois cartões (second-card, D13).
 - No arcade (sistemas com `romset` no catálogo) o arquivo tem o nome curto do romset (`1941.zip`),
   então a tela mostra o título da tabela da imagem (`/usr/share/lume/arcade-titles.tsv`, feita das
   listas dos próprios cores por `python -m lume_tool.arcade_titles`), sem a região e a versão
   entre parênteses, a não ser que dois jogos da pasta fiquem iguais. Um nome seu no XML vence.
 - Um jogo de arcade que o core padrão não conhece abre no primeiro core da lista de opções que o
   conhece (`arcade-cores.tsv`, feita junto com a dos títulos). O core escolhido por você vence.
+- Um jogo da placa M92 abre no MAME 2003-Plus, porque o FB Alpha não alcança a velocidade dela, se o
+  `.zip` tiver todos os arquivos que o MAME pede; senão fica no FB Alpha. O core escolhido por você
+  vence aqui também, e a partida com outro console continua no FB Alpha
+  (`docs/tuning/arcade-core-por-placa.md`).
+- No R36S, um cartucho de Mega Drive com o chip SVP abre no PicoDrive (`chip_cores` em `docs/CATALOG.md`), porque o Genesis Plus GX não alcança a velocidade dele. O launcher lê o chip no começo do arquivo, também dentro de um `.zip`; num `.7z` ou `.smd` ele não lê, e o jogo fica no Genesis Plus GX. O core escolhido por você vence, e a partida com outro console continua no Genesis Plus GX.
+- Quando o Slot 1 tem um save state de outro core, "Iniciar jogo" começa no primeiro slot do core atual, ou num livre, para o Fn+R1 não gravar por cima. O state antigo fica no cartão e volta a abrir no core dele.
 - Um jogo que já está no XML nunca é reescrito: nome, capa, descrição e os campos de um scraper
   ficam como estão.
 - Um jogo cuja ROM sumiu sai da lista, mas a entrada e as imagens ficam. Se a ROM voltar, ele
@@ -1632,8 +1642,9 @@ cartão do sistema.
 
 O que o `card2` faz, sem copiar jogos, saves nem configurações (o cartão é montado do zero):
 1. **área de boot:** zera o setor 0 do cartão 2 e copia do cartão do sistema todos os setores antes
-   da `BOOT` (as cadeias dos dois consoles e a imagem de boot do painel do GA36 no setor 172032: a
-   área é a mesma em todo cartão do Lume). Grava a tabela: o código de boot e a `BOOT` iguais aos do
+   da `BOOT` (as cadeias dos dois consoles, iguais em todo cartão do Lume), menos a imagem de boot do
+   GA36 no setor 172032: ela é montada com o `ga36/zImage` e o device tree da própria `BOOT`
+   (`ga36img.sh`, `second-card` D24), porque um `push` no R36S deixa ali um kernel antigo. Grava a tabela: o código de boot e a `BOOT` iguais aos do
    sistema (mesmo início e tamanho, ativa), a `ROMS` do MiB seguinte até o fim do cartão (tipo 7,
    até o limite do MBR), partições 3 e 4 vazias, e a **assinatura do disco ainda 0**;
 2. **`BOOT`:** `mkfs.vfat -n BOOT` (o do busybox), os setores ocultos iguais ao início da partição
@@ -1657,7 +1668,8 @@ eMMC também seria um `mmcblk`), o próprio cartão do sistema (`system`: o disc
 `/storage`), um cartão com o mesmo CID do sistema (`samecid`) ou com o CID ilegível (`read`), com partição montada fora
 de `/storage2` (`mounted`), em uso (`game`, `copy`, `pc` ou `busy`), trocado entre o pedido e a primeira gravação (`gone`), menor que a área de boot e a `BOOT` do
 sistema mais 64 MiB de `ROMS` (`small`), e uma `/boot` que não é a partição 1 do cartão do sistema,
-está montada para escrita (um `push` em andamento) ou cujo cartão não tem tabela válida (`source`).
+está montada para escrita (um `push` em andamento), não tem o kernel ou o device tree do GA36, ou cujo cartão não tem
+tabela válida (`source`).
 Uma falha ao gravar (`write`) ou na conferência (`verify`) só mexe no cartão 2. O cartão do sistema
 só é lido: toda escrita vai para o cartão do slot 2, que o `s2_identify` (`slot2.sh`) confere pelo que está montado e
 pelo CID, nunca só pelo nome. Eventos `card OK|FAIL card2: ...` (`docs/LOGS.md`).
@@ -1716,9 +1728,12 @@ implementa o trait `Wifi`, espelho do `Lume.system.wifi` do protótipo: `status`
 `saved`, `scan`, `connect`, `disconnect`, `forget`; e `Fake`, o backend simulado para os testes
 de tela); nenhum outro programa deve montar esses arquivos à mão.
 
-- **Serviço:** `lume-netd` (`/usr/libexec/lume/netd`), depois do `frontend` e do
-  `networkmanager`, nada no caminho do boot. Ao subir, recria os perfis a partir do cartão e
-  repõe o rádio desligado, se for o caso; depois espera em `read` na FIFO `cmd` (sem laço, sem CPU
+- **Serviço:** `lume-netd` (`/usr/libexec/lume/netd`), depois do `frontend`,
+  nada no caminho do boot. Ao subir, recria os perfis a partir do cartão. O NetworkManager não está
+  em nenhum runlevel (`emulator-code-tuning` 7.14): o `lume-netd` o inicia, com o `dbus`, quando há um
+  adaptador (já posto ao ligar; plugado depois, pelo udev, `93-lume-wifi.rules`; ou visto por um
+  pedido), sempre com os perfis e o rádio desligado já no lugar. Depois disso ele fica até desligar,
+  mesmo sem o adaptador. O serviço então espera em `read` na FIFO `cmd` (sem laço, sem CPU
   parado). A autoconexão é a do próprio NetworkManager: com os perfis carregados, ele conecta
   sozinho quando o dongle aparece (perfis com `autoconnect=true`).
 - **Pasta:** `/run/lume/net/` (a pasta de serviço do contrato, `docs/SERVICOS.md` seções 8 e 19, desde a
@@ -1828,9 +1843,10 @@ tela da 7.3); nenhum outro programa deve montar esses arquivos à mão.
 - **Serviço:** `lume-btd` (`/usr/libexec/lume/btd`), só nos consoles, depois do `frontend` e
   **antes do `bluetooth`**: o `start_pre` repõe os pareamentos do cartão em
   `/var/lib/bluetooth` (cópia de arquivos, sem esperar nada), e o `bluetoothd` sobe depois e os
-  lê. Nada no caminho do boot (o `bluetooth` já era "depois do frontend", P-58). Em seguida o
-  serviço espera o `bluetoothd` responder (só se houver adaptador em
-  `/sys/class/bluetooth`; sem dongle não espera nada), aplica a energia guardada no cartão
+  lê. Nada no caminho do boot. O `bluetooth` não está em nenhum runlevel (`emulator-code-tuning`
+  7.14): havendo adaptador em `/sys/class/bluetooth`, o serviço o inicia, com o `dbus`, e espera
+  que responda (sem dongle não inicia nem espera nada; um que não deu evento sobe no primeiro
+  pedido). Depois disso ele fica até desligar. Em seguida o serviço aplica a energia guardada no cartão
   (desligado continua desligado) e, ligado, começa a reconexão. Um dongle plugado ou tirado com o
   console ligado chega pelo udev (`92-lume-bluetooth.rules`, `btd hotplug add|remove`, 7.5):
   plugado, faz o mesmo do início; tirado, para a busca, a reconexão e a saída do fone. O

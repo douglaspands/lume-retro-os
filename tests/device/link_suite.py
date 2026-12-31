@@ -2,7 +2,7 @@
 
 Both consoles stay on the PC's cables. For every system whose core has a link mode in the catalog
 (`link` in systems.json), one match of `link_match.run_match` from a suite config: both consoles
-go to the launcher home first (any open game closed), each opens its game, plays the recorded
+go to the launcher home first, each opens its game, plays the recorded
 buttons that reach the game's link menu (when the config gives them), and the match holds for the
 time of the system. Checks: both games run, connected on both, data both ways through the proxy,
 no desync or refused sync in the netplay or core link logs of this match, the performance mode
@@ -10,13 +10,16 @@ of a match (the suite sends `match on` to both power services once both games ru
 does for a match of the launcher, task 5.7, and `match off` at the end) seen in effect on both,
 a match speed of at least `min_speed` of the nominal fps during the hold under it (the lower of
 both consoles' figures: link_match.match_speed says why), and with `cut` the proxy cuts the
-connections when the hold ends, both games go on alone, at their own speed. Every console
-setting and save is put back after each match (link_match does it whatever happens).
+connections when the hold ends, both games go on alone, at their own speed. Every match plays on
+copies in RAM of the settings and saves (link_match). A game open on a console, one that somebody
+opens or a button pressed ends the whole suite, and that game is left alone. The last lines tell
+whether any save or state of the cards changed meanwhile.
 
     uv run python tests/device/link_suite.py run --config <suite.toml> [--only gba] [--only n64]
         [--report FILE]
     uv run python tests/device/link_suite.py record --config <suite.toml> --system gba --console r36s
     uv run python tests/device/link_suite.py list --config <suite.toml>
+    uv run python tests/device/link_suite.py clean      # what a run cut off in the middle left in RAM
 
 The config names games, so it lives on the PC outside git (cache/ or var/), never in the
 repository; the recordings go next to it. Its format:
@@ -53,6 +56,9 @@ import time
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import kept_saves
+import link_guard
 
 CONSOLES = ("r36s", "ga36")
 ARCHES = ("armv7", "aarch64")
@@ -243,6 +249,8 @@ class Row:
     ok: bool
     note: str = ""
     speed: str = "-"               # the match: the lower of both ("59.1/59.73"), judged by `speed`
+    netplay: dict[str, str] = field(default_factory=dict)    # role -> game frames, rollbacks, stalls
+    sound: dict[str, str] = field(default_factory=dict)      # role -> periods without sound in the hold
 
 
 def _speed(fps: float | None, nominal: float | None) -> str:
@@ -257,6 +265,20 @@ def _fps(samples) -> str:
 
     fps, nominal = link_match.mean_speed(samples)
     return _speed(fps, nominal) + ("+" if link_match.repeats_counted(fps, nominal) else "")
+
+
+def _netplay(lines: list[str]) -> str:
+    """`59.9 fps, 12 ms/s again, 0.4 stalled/s, lat 1`: the game frames, not the pictures shown."""
+    import link_match
+
+    n = link_match.netplay_stats(lines)
+    return "-" if n is None else (f"{n.fps:.1f} fps, {n.replay_ms:.0f} ms/s again, {n.stalled:.1f} stalled/s, "
+                                  f"lat {n.latency}")
+
+
+def _sound(counts: tuple[int | None, int | None]) -> str:
+    first, last = counts
+    return "-" if first is None or last is None or last < first else str(last - first)
 
 
 def row_of(system: str, outcome, skip: tuple[str, ...]) -> Row:
@@ -275,7 +297,9 @@ def row_of(system: str, outcome, skip: tuple[str, ...]) -> Row:
     fps = {r: _fps(outcome.speeds.get(by_role.get(r, ""), [])) for r in ("center", "member")}
     rtt = {r: round_trip(outcome.link_lines.get(by_role.get(r, ""), [])) for r in ("center", "member")}
     return Row(system, kinds, fps, rtt, ok, "" if other else "a game did not close",
-               _speed(*outcome.speed))
+               _speed(*outcome.speed),
+               {r: _netplay(outcome.netplay_lines.get(by_role.get(r, ""), [])) for r in ("center", "member")},
+               {r: _sound(outcome.shorts.get(by_role.get(r, ""), (None, None))) for r in ("center", "member")})
 
 
 def failed_row(system: str, why: str) -> Row:
@@ -292,10 +316,12 @@ def render(rows: list[Row], center: str) -> str:
     """The summary table (no game names)."""
     member = next(c for c in CONSOLES if c != center)
     head = (["system", *KINDS, "result", "fps match", f"fps {center}", f"fps {member}",
-             f"rtt {center}", f"rtt {member}", "note"])
+             f"rtt {center}", f"rtt {member}", f"netplay {center}", f"netplay {member}",
+             f"no sound {center}", f"no sound {member}", "note"])
     body = [[r.system, *(r.kinds[k] for k in KINDS),
              ("pass" if r.ok else "FAIL") if not r.note.startswith("not in") else "not run",
-             r.speed, r.fps["center"], r.fps["member"], r.rtt["center"], r.rtt["member"], r.note]
+             r.speed, r.fps["center"], r.fps["member"], r.rtt["center"], r.rtt["member"],
+             *(d.get(role, "-") for d in (r.netplay, r.sound) for role in ("center", "member")), r.note]
             for r in rows]
     widths = [max(len(str(x)) for x in col) for col in zip(head, *body)]
     lines = ["  ".join(str(x).ljust(w) for x, w in zip(line, widths)).rstrip() for line in [head, *body]]
@@ -305,6 +331,8 @@ def render(rows: list[Row], center: str) -> str:
                  + (f", {len(rows) - len(ran)} not in the config" if len(rows) > len(ran) else ""))
     lines.append("fps match: the lower of both consoles, the one judged; + a console's figure above "
                  "the nominal (it counts the frames netplay shows again)")
+    lines.append("netplay: the game frames, the time of frames run again and the stalled frames in a "
+                 "second; no sound: periods filled with silence in the hold")
     return "\n".join(lines) + "\n"
 
 
@@ -362,6 +390,32 @@ def cmd_run(args) -> int:
             unmount_program(host)
 
 
+def card_state(host: str) -> dict[str, str]:
+    from lume_tool.dev import run_capture
+
+    return link_guard.card_files(run_capture(host, link_guard.CARD_FILES))
+
+
+def suite_cards() -> dict[str, dict[str, str]]:
+    """The saves and states of the cards of every console on a cable, by address."""
+    from lume_link_proxy import lume
+
+    return {e.address: card_state(e.address) for e in lume.consoles()}
+
+
+def cmd_clean(args) -> int:
+    """Take away what a run that was cut off left; a game that is open stays."""
+    import link_match
+    from lume_link_proxy import lume
+
+    for e in lume.consoles():
+        c = object.__new__(link_match.Console)
+        c.host, c.name = e.address, e.model.upper()
+        c.restore()
+        print(f"{c.name}: clean")
+    return 0
+
+
 def run_suite(args) -> int:
     import link_match
     from lume_tool import catalog
@@ -375,7 +429,7 @@ def run_suite(args) -> int:
         for f in plan.replay.values():
             if not f.is_file():
                 raise ConfigError(f"systems.{plan.system}: the recording {f.name} is not there")
-    rows = []
+    rows, cards = [], suite_cards()
     for sid in names:
         plan = suite.plans.get(sid)
         if plan is None:
@@ -392,12 +446,21 @@ def run_suite(args) -> int:
         except KeyboardInterrupt:
             rows.append(failed_row(sid, "stopped by Ctrl+C"))
             break
+        except link_match.SomebodyPlays as e:  # the console is of who plays: nothing more is opened
+            print(f"{e}: the suite stops", flush=True)
+            rows.append(failed_row(sid, str(e)))
+            break
     table = render(rows, suite.center)
     print("\n" + table, end="")
     report = args.report or REPORT_DIR / f"report-{time.strftime('%Y%m%d-%H%M%S')}.txt"
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(table)
     print(f"report: {report}")
+    for host, before in cards.items():
+        n = kept_saves.changes(before, card_state(host))
+        print(f"{host}: saves and states of the cards: "
+              + ("all as they were" if not any(n.values()) else
+                 f"{n['changed']} changed, {n['new']} new, {n['gone']} gone: not by a match, look who did it"))
     return exit_code(rows)
 
 
@@ -425,10 +488,8 @@ def cmd_record(args) -> int:
         raise SystemExit(f"{c.name}: {reason}")
     target = suite.base / recording_name(args.system, args.console)
     scratch = REPORT_DIR / "recordings"
-    prepared = False
     try:
         c.prepare("")
-        prepared = True
         if not c.open(plan.open_timeout):
             raise SystemExit(f"{c.name}: the game did not open ({c.last_error})")
         time.sleep(plan.replay_delay)
@@ -444,12 +505,11 @@ def cmd_record(args) -> int:
         print(f"saved {target}")
         print(f'in the config: [systems.{args.system}.{args.console}] replay = "{target.name}"')
     finally:
-        if c.running():
+        if c.ours():
             c.close()
             link_match.wait(lambda: not c.running(), 10)
-        if prepared:
+        if c.prepared:
             c.restore()
-            print(f"  {c.name}: save and settings put back")
     return 0
 
 
@@ -478,9 +538,10 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--console", choices=CONSOLES, required=True)
     ls = sub.add_parser("list", help="the systems with a link mode, and whether the config has them")
     ls.add_argument("--config", type=Path)
+    sub.add_parser("clean", help="take away what a run cut off in the middle left on the consoles")
     args = ap.parse_args(argv)
     try:
-        return {"run": cmd_run, "record": cmd_record, "list": cmd_list}[args.command](args)
+        return {"run": cmd_run, "clean": cmd_clean, "record": cmd_record, "list": cmd_list}[args.command](args)
     except ConfigError as e:
         print(f"link-suite: {e}", file=sys.stderr)
         return 2

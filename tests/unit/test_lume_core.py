@@ -174,6 +174,7 @@ ADDED_AFTER_MOVE = {
     # second-card 2.2: card 2 in use for games (lume-saves)
     "usr/libexec/lume/slot2",
     "usr/libexec/lume/slot2.sh",
+    "usr/libexec/lume/ga36img.sh",
     "etc/udev/rules.d/91-lume-card2.rules",
     # 2026-12-28, the user: the simple RetroArch menu in Lume's colors (lume-retroarch-cfg)
     "usr/share/lume/rgui-lume.cfg",
@@ -221,6 +222,8 @@ ADDED_AFTER_MOVE = {
     "usr/share/lume/factory/saturn/es_input.cfg",
     # launcher-adjustments 7 (2026-12-19): a Bluetooth dongle plugged with the console on (lume-net)
     "etc/udev/rules.d/92-lume-bluetooth.rules",
+    # emulator-code-tuning 7.14: a Wi-Fi adapter starts NetworkManager (lume-net)
+    "etc/udev/rules.d/93-lume-wifi.rules",
     # the arcade titles by romset (lume-games)
     "usr/share/lume/arcade-titles.tsv",
     # the cores that list each arcade romset (lume-games, launcher-adjustments 29)

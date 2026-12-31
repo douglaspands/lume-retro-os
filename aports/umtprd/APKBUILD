@@ -1,0 +1,37 @@
+# Lume Retro OS umtprd, based on Alpine v3.25 community/umtprd 1.8.1-r0 (Dylan Van Assche).
+#
+# Why it is here: card 2 is a second storage of the MTP that comes and goes with the cable in. The
+# release can show and hide a storage, but it tells the PC with its lock held, so a PC that does not
+# read the events stops the copies; and it knows nothing of a card being taken out. One patch
+# (what it does is at its top). Without this aport Alpine's umtprd is back, which does not know
+# the option guard= and would use card 2 with no lock: take the second storage out of
+# usb-gadget too.
+#
+# Only the program: Alpine's -openrc and -systemd are not used (usb-gadget starts it). pkgrel is
+# Alpine's plus 100, so the local repository wins.
+pkgname=umtprd
+pkgver=1.8.1
+pkgrel=100
+pkgdesc="Lightweight USB Media Transfer Protocol (MTP) responder daemon (Lume Retro OS: a card that comes and goes)"
+url="https://github.com/viveris/uMTP-Responder/"
+arch="armv7 aarch64 x86_64"
+license="GPL-3.0-only"
+makedepends="linux-headers"
+options="!check" # tests/usb/test_umtprd.sh, on the PC
+source="$pkgname-$pkgver.tar.gz::https://github.com/viveris/uMTP-Responder/archive/refs/tags/umtprd-$pkgver.tar.gz
+	lume-0001-guarded-storages-and-events.patch
+	"
+builddir="$srcdir/uMTP-Responder-$pkgname-$pkgver"
+
+build() {
+	make
+}
+
+package() {
+	install -Dm755 $pkgname "$pkgdir"/bin/$pkgname
+}
+
+sha512sums="
+4641f6c3a3693c089ea9689883d9d5639bb1da1e6ed6eb066ba598110418fdab06ffdc9c26dc1294506be7b91bc40be4b455758518ea693643b9e1c9814682ad  umtprd-1.8.1.tar.gz
+28d1db65e8232b5ba71577e82a128cdf717b682512ed8fc1b4bb48a2508fba7289304594ca690b1abbadbea751644b06f23f4bf32f87babbf13cd0e06b45654c  lume-0001-guarded-storages-and-events.patch
+"

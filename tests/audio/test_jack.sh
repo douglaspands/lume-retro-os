@@ -164,7 +164,7 @@ JACK_EVDEV="$W/fifo" $JACK >/dev/null 2>&1
 check "ga36: mechanical switch, no detection: returns at once without reading the device" '[ "$?" = 0 ]'
 echo r36s > "$W/board"
 
-check "service: enabled only on the R36S" 'grep -q "r36s) add lume-jack default[;]" rootfs/configure.sh'
+check "service: enabled only on the R36S" 'grep -q "r36s) add lume-jack default ;;" rootfs/configure.sh'
 
 ### a Bluetooth headset is the output (launcher-adjustments 7.2): the jack keeps the wired
 ### output in the key wired for btaudio's way back and leaves the active output "bluetooth"

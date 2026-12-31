@@ -35,7 +35,9 @@
 # (retroarch.cfg or opt:<corename>), and a factory line missing from the record is written
 # over the card's value once. A recorded default is never applied again, so the user's
 # choice stays (it only comes back to a card that lacks the key, as the "#unset" of a run
-# leaves it); a factory value that changes in a new image is a new line and is applied once.
+# leaves it); a factory value that changes in a new image is a new line and is applied once,
+# but for a key of factory/new-defaults (its value did reach the card) that has now a value no
+# factory line gave: that is the user's choice, and the new line is only recorded.
 # The first time (APPLIED has no line of that file: a card from before the record, or a core
 # options file the user already had) the card keeps every value: each factory line is only
 # recorded, except the "<file> <key>" lines of factory/new-defaults, applied once. A file
@@ -138,7 +140,9 @@ restore_user_keys() {
 # yet for this file id: the factory line replaces the user's (in place; a repeated key keeps
 # one line) or is appended, and "<id> KEY=value" is added to APPLIED. When APPLIED has no
 # line of this id yet (first time: the values on the card are the user's), the lines are only
-# recorded, except the "<id> KEY" lines of NEW_DEFAULTS, applied. A recorded default (and a
+# recorded, except the "<id> KEY" lines of NEW_DEFAULTS, applied (none with record_only set).
+# A key of NEW_DEFAULTS with an older line in APPLIED and another value in the user file was
+# changed by the user: the new line is only recorded. A recorded default (and a
 # key in keep_keys, never recorded) is only added when the user file lacks it, as the "#unset"
 # of a run leaves it; the user's value is never changed again. A user file that does not exist
 # is born as a copy of the factory one, and its defaults are recorded. One awk per pair of
@@ -166,25 +170,31 @@ seed_defaults() {  # id user_file factory_file [keep_keys]
 	# a core option key may have "-" and "." (parallel-n64-screensize), unlike retroarch.cfg
 	awk '
 		function key(l) { if (match(l, /^[A-Za-z0-9_.-]+[ \t]*=/)) { k = substr(l, 1, RLENGTH - 1); sub(/[ \t]+$/, "", k); return k } return "" }
-		FILENAME == APPLIED { done[$0] = 1; old[++o] = $0; if (index($0, ID " ") == 1) seen = 1; next }
+		function value(l) { l = substr(l, index(l, "=") + 1); sub(/^[ \t]+/, "", l); sub(/[ \t\r]+$/, "", l); return l }
+		FILENAME == APPLIED {
+			done[$0] = 1; old[++o] = $0
+			if (index($0, ID " ") == 1) { seen = 1; k = substr($0, length(ID) + 2); sub(/=.*/, "", k); had[k] = 1 }
+			next
+		}
 		FILENAME == NEWDEF { if ($0 !~ /^[ \t]*(#|$)/) { sub(/[ \t\r]+$/, ""); nd[$0] = 1 } next }
 		FILENAME == FACTORY {
 			fl[++f] = $0
 			k = key($0)
 			if (k == "") next
-			v = substr($0, index($0, "=") + 1); sub(/^[ \t]+/, "", v); sub(/[ \t\r]+$/, "", v)
 			if (!(k in want)) order[++n] = k
-			want[k] = $0; ent[k] = ID " " k "=" v
+			want[k] = $0; ent[k] = ID " " k "=" value($0)
 			next
 		}
-		{ line[++m] = $0; k = key($0); if (k != "") have[k] = 1 }
+		{ line[++m] = $0; k = key($0); if (k != "") have[k] = ID " " k "=" value($0) }
 		END {
 			first = !NEW && !seen
 			for (i = 1; i <= n; i++) {
 				k = order[i]
 				if (!index(KEEP, " " k " ") && !(ent[k] in done)) {
 					rec[++r] = ent[k]
-					if (!first || ((ID " " k) in nd)) { put[k] = 1; w++; continue }
+					listed = (ID " " k) in nd
+					own = listed && (k in had) && (k in have) && !(have[k] in done)
+					if (!own && (!first || (listed && !ONLY))) { put[k] = 1; w++; continue }
 				}
 				if (!NEW && !(k in have)) { add[k] = 1; w++ }
 			}
@@ -204,7 +214,7 @@ seed_defaults() {  # id user_file factory_file [keep_keys]
 			for (i = 1; i <= r; i++) print rec[i] > LOUT
 			close(LOUT)
 		}
-	' ID="$id" KEEP=" $keep " NEW="$new" APPLIED="$APPLIED" FACTORY="$factory" \
+	' ID="$id" KEEP=" $keep " NEW="$new" ONLY="${record_only:-}" APPLIED="$APPLIED" FACTORY="$factory" \
 		NEWDEF="$NEW_DEFAULTS" OUT="$user.tmp.$$" LOUT="$APPLIED.tmp.$$" "$@"
 	rc=$?
 	[ "$rc" = 1 ] && return 0
@@ -284,14 +294,14 @@ put_dir() {
 # rename, so a copy that was cut is made again.
 card2_core() {  # content
 	local w=${XDG_RUNTIME_DIR:-/tmp}/retroarch-card2 own=$CONF/$CORE_NAME maps=$CONF/remaps/$CORE_NAME
-	local record=$CONF/.lume-applied card1=$APPLIED dir=${1%/*} n APPLIED NEW_DEFAULTS=$NEW_DEFAULTS
+	local record=$CONF/.lume-applied card1=$APPLIED dir=${1%/*} n APPLIED record_only=""
 	APPLIED=$w/applied
 	dir=${dir##*/}
 	rm -rf "$w"
 	mkdir -p "$w/opt" "$w/maps" || return 0
 	if [ -d "$own" ]; then
 		if [ -f "$FACTORY/config/$CORE_NAME/$CORE_NAME.opt" ]; then
-			NEW_DEFAULTS=""
+			record_only=1
 			if [ -f "$record" ]; then cp "$record" "$APPLIED" || return 0; fi
 			if [ -f "$own/$CORE_NAME.opt" ]; then cp "$own/$CORE_NAME.opt" "$w/opt/" || return 0; fi
 			seed_defaults "opt:$CORE_NAME" "$w/opt/$CORE_NAME.opt" "$FACTORY/config/$CORE_NAME/$CORE_NAME.opt"
@@ -488,9 +498,11 @@ if [ "$want" = frame-dmabuf ]; then
 fi
 # The R36S default since 2026-12-14 (lume-gpu 4.14: the A/B passed in four 2D systems, -35 to
 # -39% video thread CPU per frame, and the user approved the picture and the menu): frames in
-# linear dma-buf images. The bench's "frame-copy" measures the old upload; the GA36 waits for
-# its own A/B.
-if [ "$BOARD" = r36s ] && [ "$want" != frame-copy ]; then
+# linear dma-buf images. The bench's "frame-copy" measures the old upload.
+# The GA36 too since 2026-12-30, with RetroArch 0038 (gpu-driver-tuning 8.12): lima keeps the frame
+# texture in tiles, slow to write. A heavy Saturn scene went from 82% to 90% of full speed. RetroArch
+# goes back to the old upload by itself when the contiguous memory is not to be had.
+if { [ "$BOARD" = ga36 ] || [ "$BOARD" = r36s ]; } && [ "$want" != frame-copy ]; then
 	export LUME_FRAME_DMABUF=1
 fi
 # N64 (gpu-driver-tuning): Mesa runs the GL calls in a second thread, on another core. The

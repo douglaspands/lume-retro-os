@@ -333,18 +333,20 @@ frontend_log_trim() {  # arquivo
 	return 0
 }
 
-# Descarga em lote: eventos, métricas, rastreio e log do frontend; depois a rotação.
+# Batch: events, metrics, trace and frontend log; then the rotation. logs_flush live: lume-logd goes on
+# writing its lines meanwhile (emulator-code-tuning 7.12), so its buffers settle as the events do.
 logs_flush() {
 	logs_on_disk || return 0
-	local n f size old=""
+	local n f size old="" settle=""
+	[ "${1:-}" != live ] || settle=0.2
 	boot_n_var
 	n=$BOOT_N
 	[ -d "$LOGS_DIR" ] || mkdir -p "$LOGS_DIR"
 	_drain "$LOGS_RAM/events.pending" "$LOGS_DIR/events.log" "" 0 0.2
 	events_file
 	_drain "$LOGS_RAM/metrics.pending" "$LOGS_DIR/metrics/boot-$n.csv" \
-		"$LOGS_RAM/metrics.header" "$METRICS_MAX_BYTES"
-	_drain "$LOGS_RAM/trace.pending" "$LOGS_DIR/trace/boot-$n.log" "" "$TRACE_MAX_BYTES"
+		"$LOGS_RAM/metrics.header" "$METRICS_MAX_BYTES" "$settle"
+	_drain "$LOGS_RAM/trace.pending" "$LOGS_DIR/trace/boot-$n.log" "" "$TRACE_MAX_BYTES" "$settle"
 	TRACE_BYTES=""
 	# Frontend log: whole copy (only the end, up to the cap), when it changed
 	f=${FRONTEND_LOG:-/var/log/frontend.log}

@@ -6,6 +6,9 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 
 ### Retro consoles and games
 
+- 2026-12-31 · **Borders** closer to each handheld: straight sides where the picture reaches the edge of the screen, with its lamps, buttons and labels **(being tested)**
+- 2026-12-31 · **Game Boy**: the games have the green screen of the first Game Boy; **GB Colorization** in the core options goes back to gray **(being tested)**
+- 2026-12-31 · **Game Boy Color**: vivid colors, as the games have them; **Color Correction** in the core options brings back the look of the old screen **(being tested)**
 - 2026-12-29 · **Arcade**: the games of one Data East board (deco32) run faster in FBNeo, which no longer spends time on the game's own wait for the next frame; **Skip Wait Loop** in the core options turns it off. For a match of these games, both consoles need the same version of the system **(being tested)**
 - 2026-12-28 · The **RetroArch menu** is hidden during a game and lighter on memory; **Full menu** in Settings → Games brings it back **(being tested)**
 - 2026-12-28 · **Borders** that look like the handheld around the game, in place of the black bars; the game keeps its size **(being tested)**
@@ -20,6 +23,7 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 
 ### Picture
 
+- 2026-12-30 · **The slow screen** of the Game Boy and the Game Boy Color is now the emulator's LCD Ghosting: what a game draws on every other frame flickers with about a third of the strength; Simple, in the core options, takes that flicker away **(being tested)**
 - 2026-12-28 · **Smoothing** is Soft from the start on every console of RetroArch, except the Atari 2600 and the monochrome Tamagotchi models **(being tested)**
 - 2026-12-28 · No more **Shader** line in the game and console options: the image has no shaders to choose
 - 2026-12-28 · **The slow screen** of the Game Boy and the Game Boy Color, on by default: what a game draws on every other frame to look transparent stops blinking **(being tested)**

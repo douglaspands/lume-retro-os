@@ -102,6 +102,9 @@ def _parser() -> argparse.ArgumentParser:
     u.add_argument("--console", choices=("ga36", "r36s"),
                    help="refuse, before sending anything, when the console on the cable is "
                         "the other one")
+    u.add_argument("--ga36-boot", action="store_true",
+                   help="on the R36S: also write the GA36 boot image of this build (sector "
+                        "172032), so that the card starts the GA36 too")
     u.add_argument("--own-only", action="store_true",
                    help="send only the files of the console on the cable: the other console's "
                         "set on its card is left as it is (for a BOOT without room for both)")
@@ -154,12 +157,15 @@ def _parser() -> argparse.ArgumentParser:
     rn.add_argument("script", help="script name or path")
     ro = ds.add_parser("roms", help="the test set of games (var/roms_test/) on the card")
     ros = ro.add_subparsers(dest="roms_command", required=True, metavar="<action>")
-    rop = ros.add_parser("push", help="copy the missing files of DIR (roms/<system>/, bios/) "
+    rop = ros.add_parser("push", help="copy the missing files of DIR (roms/<system>/, bios/, saves/, states/) "
                                       "to the card, check their SHA256 and add the missing "
                                       "game list entries; never deletes or overwrites; "
                                       "prints counts per system only")
     rop.add_argument("dir", type=Path, nargs="?", metavar="DIR",
                      help="the set (default: var/roms_test/ of the main repository)")
+    rop.add_argument("--card", type=int, choices=(1, 2), default=1,
+                     help="the card that gets them (default: 1); 2 also takes the settings of "
+                          "the games in DIR/system/")
     rop.add_argument("--method", choices=("auto", "rsync", "tar"), default="auto",
                      help="transfer: rsync when the console and the PC have it (auto), "
                           "else a tar stream over ssh")
@@ -439,7 +445,8 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool.push import main_push
 
             return main_push(args.build, args.yes, wait=not args.no_wait, console=args.console,
-                             dry_run=args.dry_run, host=args.host, own_only=args.own_only)
+                             dry_run=args.dry_run, host=args.host, own_only=args.own_only,
+                             ga36_boot=args.ga36_boot)
         if args.command == "dev":
             from lume_tool.dev import main_dev
 

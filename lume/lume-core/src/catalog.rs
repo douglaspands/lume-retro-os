@@ -231,6 +231,10 @@ pub struct System {
     /// offered there ([`Catalog::retain_offered`])
     #[serde(default)]
     pub emulators_by_arch: BTreeMap<String, Vec<Emulator>>,
+    /// chip -> architecture -> core: the default core of a cartridge that declares the chip
+    /// (cartchip.rs); absent = none
+    #[serde(default)]
+    pub chip_cores: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default)]
     pub romset: Option<String>,
     /// How many folder levels below `roms/<id>/` the scan enters (0 = only the folder itself);
@@ -525,6 +529,7 @@ impl System {
             alt_cores: Vec::new(),
             emulators: Vec::new(),
             emulators_by_arch: BTreeMap::new(),
+            chip_cores: BTreeMap::new(),
             romset: None,
             scan_depth: None,
             screen_aspect: None,

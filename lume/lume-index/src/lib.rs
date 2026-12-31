@@ -4,6 +4,7 @@
 //! - New game: a `<game>` entry with the file name is added to the gamelist.
 //! - Existing game: its entry is never rewritten.
 //! - Missing game: its entry and images stay; it only leaves the index. Nothing is deleted.
+//! - A gamelist that is not XML any more gives its place to the version before ([`keep`]).
 //! - A gamelist with no change is not written, and a system whose input (files, gamelist,
 //!   options) did not change since the last index is skipped without reading the XML.
 
@@ -15,9 +16,11 @@
 pub mod card2;
 pub mod gamelist;
 pub mod index;
+pub mod keep;
 pub mod merge;
 pub mod thumbs;
 pub mod titles;
+pub mod turn;
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
@@ -35,6 +38,7 @@ use card2::Medium;
 use gamelist::Gamelist;
 use index::{Game, FLAG_FAVORITE, FLAG_OPTIONS, NO_THUMB};
 use thumbs::Tile;
+use turn::Turn;
 
 pub const PROG: &str = "lume-index";
 /// Folders of a system that hold media, never games
@@ -185,14 +189,17 @@ pub struct SystemResult {
     pub added: usize,
     pub skipped: bool,
     pub index_changed: bool,
+    /// Left in the middle because a game opened: to be done again
+    pub stopped: bool,
 }
 
 /// Updates one system; `force` reads the gamelist even if the input hash did not change.
 pub fn update_system(ctx: &Ctx, system: &System, force: bool) -> Result<SystemResult, String> {
-    update_system_on(ctx, system, force, Medium::Card1)
+    update_system_on(ctx, system, force, Medium::Card1, &|| false)
 }
 
-fn update_system_on(ctx: &Ctx, system: &System, force: bool, medium: Medium) -> Result<SystemResult, String> {
+/// `stop` true leaves the system before its next write, with every file whole.
+fn update_system_on(ctx: &Ctx, system: &System, force: bool, medium: Medium, stop: &dyn Fn() -> bool) -> Result<SystemResult, String> {
     let dir = ctx.roms().join(&system.id);
     let gl_path = dir.join("gamelist.xml");
     let idx_path = ctx.index_path(&system.id);
@@ -228,12 +235,15 @@ fn update_system_on(ctx: &Ctx, system: &System, force: bool, medium: Medium) -> 
     }
 
     let mut result = SystemResult::default();
-    let loaded = Gamelist::load(&gl_path, &dir);
-    let mut gl = match loaded {
-        Ok(Some(g)) => Some(g),
-        Ok(None) => None,
+    if stop() {
+        result.stopped = true;
+        return Ok(result);
+    }
+    let mut gl = match keep::load(&gl_path, &dir, &system.id, medium) {
+        Ok(g) => g,
         Err(e) => {
-            // a broken gamelist is never overwritten: the games are listed by file name
+            // a broken gamelist with no version before is never overwritten: the games are listed
+            // by file name
             lume_core::log::line(PROG, &format!("{}: gamelist unreadable, left untouched: {e}", system.id));
             None
         }
@@ -246,10 +256,10 @@ fn update_system_on(ctx: &Ctx, system: &System, force: bool, medium: Medium) -> 
         .map(|f| (f.rel.clone(), default_name(&f.rel)))
         .collect();
     if !new.is_empty() && !broken {
-        let base = gl.take().unwrap_or_else(Gamelist::empty);
-        let text = base.with_new_games(&new);
-        medium.write(&gl_path, text.as_bytes()).map_err(|e| format!("{}: {e}", gl_path.display()))?;
-        gl =Some(Gamelist::parse(text, &dir)?);
+        let old = gl.take();
+        let text = old.as_ref().unwrap_or(&Gamelist::empty()).with_new_games(&new);
+        keep::replace(&gl_path, old.as_ref(), &text, medium).map_err(|e| format!("{}: {e}", gl_path.display()))?;
+        gl = Some(Gamelist::parse(text, &dir)?);
         result.added = new.len();
     }
 
@@ -301,8 +311,12 @@ fn update_system_on(ctx: &Ctx, system: &System, force: bool, medium: Medium) -> 
         }
         _ => Ok(()),
     };
-    let built = thumbs::build_on(&dir, &images, ctx.tile, &tbin, &tkeys, medium, before)
+    let built = thumbs::build_on(&dir, &images, ctx.tile, &tbin, &tkeys, medium, stop, before)
         .map_err(|e| format!("thumbnails of {}: {e}", system.id))?;
+    if built.stopped {
+        result.stopped = true;
+        return Ok(result);
+    }
     let games: Vec<Game> = games
         .into_iter()
         .map(|(mut g, image)| {
@@ -326,34 +340,76 @@ fn update_system_on(ctx: &Ctx, system: &System, force: bool, medium: Medium) -> 
 /// Scans `ids` (all systems when empty), bumps GEN if an index changed and returns the
 /// count per system. `progress` is called before each system.
 pub fn update_all(ctx: &Ctx, ids: &[String], force: bool, progress: impl FnMut(usize, usize, &str)) -> Vec<(String, Result<SystemResult, String>)> {
-    // card 1 never stops in the middle
-    update_all_on(ctx, ids, force, Medium::Card1, progress).unwrap_or_default()
+    update_all_in_turn(ctx, ids, force, &Turn::now(), progress)
+}
+
+/// [`update_all`] behind the games: it stops while one is open ([`turn`]).
+pub fn update_all_in_turn(ctx: &Ctx, ids: &[String], force: bool, turn: &Turn, progress: impl FnMut(usize, usize, &str)) -> Vec<(String, Result<SystemResult, String>)> {
+    // card 1 is always there
+    update_all_on(ctx, ids, force, Medium::Card1, turn, progress).unwrap_or_default()
+}
+
+/// The lock of the cache for a scan. Card 1 goes on without one, as always.
+fn scan_lock(ctx: &Ctx, medium: Medium) -> Result<Option<File>, String> {
+    match ctx.lock() {
+        Err(e) if medium.is_card2() => Err(format!("card 2: lock: {e}")),
+        l => Ok(l.ok()),
+    }
+}
+
+/// Tells the interface that lists changed.
+fn publish(ctx: &Ctx, medium: Medium) -> Result<(), String> {
+    medium.check()?;
+    if let Err(e) = index::bump_gen(&ctx.gen_path()) {
+        lume_core::log::line(PROG, &format!("GEN not written: {e}"));
+    }
+    Ok(())
 }
 
 #[allow(clippy::type_complexity)]
-fn update_all_on(ctx: &Ctx, ids: &[String], force: bool, medium: Medium, mut progress: impl FnMut(usize, usize, &str)) -> Result<Vec<(String, Result<SystemResult, String>)>, String> {
+fn update_all_on(ctx: &Ctx, ids: &[String], force: bool, medium: Medium, turn: &Turn, mut progress: impl FnMut(usize, usize, &str)) -> Result<Vec<(String, Result<SystemResult, String>)>, String> {
     medium.check()?;
-    let _lock = match ctx.lock() {
-        Err(e) if medium.is_card2() => return Err(format!("card 2: lock: {e}")),
-        l => l,
-    };
+    turn.wait();
+    medium.check()?;
+    let mut lock = scan_lock(ctx, medium)?;
+    let mut changed = false;
     let systems: Vec<&System> = ctx.catalog.systems.iter().filter(|s| ids.is_empty() || ids.contains(&s.id)).collect();
     let mut out = Vec::new();
     for (i, s) in systems.iter().enumerate() {
         progress(i, systems.len(), &s.id);
-        let r = update_system_on(ctx, s, force, medium);
+        let (mut tries, mut added) = (0, 0);
+        let r = loop {
+            // a game is open: what is done goes to the interface, the lock of the cache goes to
+            // whoever wants it (--touch, card 2 leaving) and the scan sleeps until the game ends
+            if turn.game_open() {
+                if std::mem::take(&mut changed) {
+                    publish(ctx, medium)?;
+                }
+                drop(lock.take());
+                turn.wait();
+                medium.check()?;
+                lock = scan_lock(ctx, medium)?;
+            }
+            let r = update_system_on(ctx, s, force, medium, &|| turn.leaves(tries));
+            match r {
+                Ok(r) if r.stopped => {
+                    tries += 1;
+                    added += r.added;
+                }
+                r => break r.map(|r| SystemResult { added: r.added + added, ..r }),
+            }
+        };
         if r.is_err() {
             medium.check()?;
         }
+        changed |= matches!(&r, Ok(r) if r.index_changed);
         out.push((s.id.clone(), r));
     }
     progress(systems.len(), systems.len(), "");
-    if out.iter().any(|(_, r)| matches!(r, Ok(r) if r.index_changed)) {
-        medium.check()?;
-        if let Err(e) = index::bump_gen(&ctx.gen_path()) {
-            lume_core::log::line(PROG, &format!("GEN not written: {e}"));
-        }
+    if changed {
+        publish(ctx, medium)?;
     }
+    drop(lock);
     Ok(out)
 }
 
@@ -368,7 +424,8 @@ fn edit_game(ctx: &Ctx, id: &str, path: &str, medium: Medium, edit: impl FnOnce(
     let _lock = ctx.lock().map_err(|e| e.to_string())?;
     let gl_path = dir.join("gamelist.xml");
     let key = gamelist::normalize(path, &dir);
-    let mut gl = Gamelist::load(&gl_path, &dir)?.unwrap_or_else(Gamelist::empty);
+    let old = keep::load(&gl_path, &dir, id, medium)?;
+    let mut gl = old.clone().unwrap_or_else(Gamelist::empty);
     if gl.find(&key).is_none() {
         // a game opened before its first scan
         let text = gl.with_new_games(&[(key.clone(), default_name(&key))]);
@@ -376,8 +433,8 @@ fn edit_game(ctx: &Ctx, id: &str, path: &str, medium: Medium, edit: impl FnOnce(
     }
     let fields = edit(gl.find(&key));
     let text = gl.with_fields(&key, &fields).expect("entry exists");
-    medium.write(&gl_path, text.as_bytes()).map_err(|e| e.to_string())?;
-    let r = update_system_on(ctx, system, true, medium)?;
+    keep::replace(&gl_path, old.as_ref(), &text, medium).map_err(|e| e.to_string())?;
+    let r = update_system_on(ctx, system, true, medium, &|| false)?;
     if r.index_changed {
         medium.check()?;
         index::bump_gen(&ctx.gen_path()).map_err(|e| e.to_string())?;

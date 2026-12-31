@@ -465,7 +465,7 @@ espera, a cada linha, o recado de 2 linhas antes.
 
 1. **Esperar acordado por mais tempo, sem mudar resultado nenhum.** A thread principal já olha 200 vezes antes de dormir. Metade dos sonos dura menos
    de 38 a 50 µs, e ela passa 4,4% do tempo pronta, sem núcleo, depois de acordar. Olhar por até uns 50 µs evitaria parte disso.
-   Teto: esses 4,4%, uns 3,8 pontos. Risco: calor, porque é CPU gasta à toa, e a luta já roda a 66 a 70 °C.
+   Teto: ~~esses 4,4%, uns 3,8 pontos~~ **1,3 ponto, ver a correção no fim.** Risco: calor, porque é CPU gasta à toa, e a luta já roda a 66 a 70 °C.
 2. **Interrupção em 4 linhas, acordando a cada 4.** Só se o primeiro não bastar. 8 linhas só se 4 não bastarem, e com nova decisão.
 
 **O que o caminho 2 muda na máquina emulada:** a interrupção chega 0,25 ms depois de acontecer, em vez de 0,13 ms. O atraso é fixo e não acumula. Número e
@@ -503,3 +503,210 @@ ordem não mudam no processador de som, mas o jogo reage mais tarde e a sequênc
 
 **Regra proposta:** entra com média de 1 ponto ou mais na luta, corrida, filme, tiro e 2D não mais de 0,5 abaixo, e temperatura média da luta não mais
 de 1 °C acima. Contam todas as rodadas.
+
+**Decisão da coordenadora (2026-12-30):** só o caminho 1, e só depois que o GA36 tiver o cartão novo.
+
+- Primeiro a prova do método, com os mesmos 1200 campos. Se o desvio passar de 0,5 ponto, parar.
+- Junto com a velocidade, medir temperatura e clock ao longo de 5 minutos. **Se o clock cair por calor, não entra.**
+- O caminho 2 fica no papel.
+
+**Correção do teto do caminho 1 (2026-12-30, à tarde): 0,4 a 1,3 ponto, não 3,8. Parado antes do código.**
+
+O erro: os 4,4% somavam também as vezes em que a thread principal perde o núcleo sem ter dormido. Voltar de um sono custa só 2,2 a 2,7%. E mais de
+metade disso não se ganha olhando por mais tempo. Os mesmos dois rastros da luta, por onde estava a thread do som quando a principal dormiu:
+
+| Thread do som | Sonos por segundo | Dormindo | Voltando | Olhar por mais tempo ajuda? |
+|---|---|---|---|---|
+| Rodando em outro núcleo | 392 e 371 | 0,8 e 0,7% | 0,8 e 0,7% | sim: 0,4 a 1,3 ponto, conforme o limite |
+| Pronta, no mesmo núcleo da principal | 433 e 254 | 1,4 e 0,8% | 1,6 e 0,9% | **não, atrapalha:** a principal segura o núcleo de que o som precisa |
+| Pronta, na fila de outro núcleo | 59 e 66 | 5,7 e 6,4% | 0,3 e 0,6% | não: metade dura mais de 330 µs, e 10% mais de 2 ms |
+
+- **A perda grande é a última linha,** umas 60 vezes por segundo: o som espera a vez atrás de outra thread. É o que a sessão `gpu-driver` mediu,
+  e o que a fatia curta atacava. Olhar por mais tempo não toca nisso.
+- **Como não piorar a espera do som, se um dia for feito:** olhar só enquanto a conta de comandos da thread do som anda, sinal de que ela roda em
+  outro núcleo, e dormir se ela parar por uns 30 µs.
+- A corrida não tem rastro. O tiro, o filme e o 2D não esperam linha a linha.
+- **Regra da coordenadora: teto abaixo de 2 pontos, parar.** Para ver 1 ponto seriam precisas muitas rodadas, por um ganho que mal se nota.
+
+## Estudo: fluidez na luta (GA36, 2026-12-30, sem código no core)
+
+A luta mostra 7 a 10 imagens novas por segundo. Cada uma custa uns 140 ms de CPU, em duas threads, e leva 86 ms do começo ao fim. As duas já
+dividem o trabalho por camada e por faixa, e usam 81% do tempo em que uma imagem está aberta: quase todo o ganho possível está em gastar menos,
+não em dividir mais.
+
+**De onde vêm os números:** a parte de cada etapa é o perfil do console, de 2026-12-29. As contagens são do PC, numa cópia do core com
+contadores e o SH-2 interpretado, uma imagem a cada 6 campos, numa partida e na demonstração. Tempos do PC só comparam etapas entre si.
+
+| Etapa | Parte | Por imagem | O que se contou |
+|---|---|---|---|
+| Fundos (VDP2), com os pontos que gravam um a um | 48% | uns 68 ms | dois dos três fundos vão **inteiros** pelo caminho lento |
+| Mistura das camadas | 20% | uns 28 ms | sem transparência nesta cena: já é a mistura simples |
+| Polígonos (VDP1) e limpeza | 14% | uns 19 ms | 5.400 a 7.000 linhas, **todas** pelo caminho antigo |
+| Camada dos polígonos e janela | 7% | uns 9 ms | cobre 5 a 14% da tela |
+| Fundo girado | 4% | uns 6 ms | sem os pontos, que estão na primeira linha |
+| Limpar memória e resto | 7% | uns 10 ms | |
+
+- **Por que é lento:** a luta usa 704 x 448, a resolução alta do Saturn. O jogo encolhe os dois fundos maiores (0,87 e uns 0,52), e o caminho rápido só aceita
+  o tamanho normal. E o quadro dos polígonos tem 8 bits por ponto, enquanto o caminho rápido das linhas só aceita 16.
+- **Desenhado e coberto depois:** um fundo cobre a tela inteira e só 24 a 29% dele aparece. Do outro, de 62 a 68%, aparece um terço à metade.
+- **Repetido:** na partida, 83 a 96% dos pontos da imagem são iguais aos de 6 campos antes; na demonstração, com a câmera andando, 35 a 48%.
+
+**Três propostas, todas gerais.** O teto supõe que o desenho é o único limite das imagens.
+
+| | Proposta | Teto por imagem | Imagens novas | Risco à imagem | Tamanho |
+|---|---|---|---|---|---|
+| 1 | Caminho rápido para fundos com zoom, célula por célula | uns 45 ms dos 140 | até 1,5 vez | nenhum: tem de dar os mesmos pontos | médio, um patch no `vidsoft.c` |
+| 2 | Caminho rápido das linhas também com 8 bits por ponto | uns 11 ms | 1,1 vez | o mesmo | pequeno a médio, estende o `0012` |
+| 3 | Mistura simples por linha, e não ponto a ponto por camada | menos que 28 ms, **não medido** | a medir | o mesmo | médio, no `titan.c` |
+
+- **De onde vem o teto da 1:** o mesmo fundo, nos mesmos campos, pelos dois caminhos: o rápido gasta 3,6 a 4,4 vezes menos no PC quando o fundo enche a
+  tela, com imagem, som e RAM iguais em 8000 campos. Aplicado aos uns 61 ms dos dois fundos. Com zoom o ganho deve ser menor, e no console a razão pode ser outra.
+- **O teto da 2** vem do `0012`: a thread dos polígonos gastou de 5 a 6 vezes menos noutro jogo, com 16 bits. Aqui, sobre os 14 ms das linhas.
+- **1 e 2 juntas:** 140 para uns 84 ms, no máximo 1,7 vez as imagens. Uma estimativa prudente é 1,3 vez.
+- **Calor:** o desenho começa outra imagem assim que acaba a anterior. O ganho vira mais imagens, com CPU parecida. Medir mesmo assim.
+- **Quem mais ganha:** todo jogo com fundo ampliado ou reduzido, ou em resolução alta. Corrida, tiro, filme e 2D já usam o caminho rápido, e não devem
+  mudar: a prova deles é não piorar.
+- **Fora, por enquanto:** pular o que fica coberto (a proposta 1 já tira a maior parte desse custo) e uma terceira thread de desenho (calor).
+
+**Prova de cada uma:** cinco jogos e doze discos iguais em imagem, som e RAM; linhas sorteadas pelos dois caminhos, ponto a ponto, como no `0012`; e no GA36,
+imagens novas e velocidade nos mesmos campos. **Falta um roteiro:** o de 3000 campos da luta no PC só chega ao título. O da prova tem de entrar na partida.
+
+**A thread de vídeo do RetroArch na luta:** 23% de um núcleo, uns 23 ms por imagem nova, e ela **redesenha imagem repetida**.
+
+- Quando o core não manda imagem, `video_thread_wrapper.c` acorda a thread do mesmo jeito e entrega a imagem guardada. Ela é mandada de novo à GPU.
+- São uns 49 envios por segundo para 10 imagens novas: uns 80% são repetidos.
+- Uns 70% do tempo da thread estão num trecho só do driver, de 1 KB. Parece a cópia da imagem para a textura; falta o nome da função.
+- **Teto:** não reenviar a repetida tiraria uns 13% de um núcleo, da thread que mais segura o som.
+- O driver `gl` já aceita "sem imagem" e pula o envio; só a thread nunca o avisa.
+- **Risco:** os filtros que misturam o quadro anterior contam com a repetida para avançar. A mudança vale para todos os sistemas, e é da coordenadora.
+
+## Afinidade das threads na luta (GA36, 2026-12-30, plano da medida)
+
+Quem segura o som é, na maior parte, a thread de vídeo do RetroArch: 3,2 e 3,9% do tempo. As duas de vídeo do Saturn somam 1,3 e 0,9%.
+
+| Arranjo | Teto na luta | Preço |
+|---|---|---|
+| **X:** principal e som nos núcleos 2 e 3; vídeo do RetroArch nos 0 e 1; o resto solto | 3,1 e 4,1 pontos | pequeno |
+| **Y:** principal e som nos núcleos 2 e 3; todo o resto nos 0 e 1 | 5,8 e 7,2 pontos | em 32 a 34% do tempo o resto quer mais de dois núcleos |
+
+- **Medida nova:** o tempo dos mesmos 1200 campos depois do save state, e as imagens começadas neles, lidos de fora na memória do core instalado.
+  Nada muda no core.
+- **Regra, fixada antes:** primeiro duas rodadas iguais. Se diferirem mais de 1 ponto, parar.
+
+### Resultado da afinidade (GA36, 2026-12-30, 13h44 a 13h59, core instalado, 1200 MHz)
+
+| Arranjo | Rodadas | Velocidade | Imagens novas por s | Trechos de silêncio por s |
+|---|---|---|---|---|
+| Hoje | 4 | 80,7 a 81,1% | 9,76 a 9,85 | 13,6 a 14,0 |
+| X | 2 | 73,9 e 73,9% | 8,16 e 8,16 | 18,0 e 18,1 |
+| **Y** | 2 | **88,1 e 88,2%** | 9,59 e 9,64 | **9,1 e 9,1** |
+
+- As rodadas de hoje variam 0,4 ponto: o método distingue. No fim de cada uma, todas as threads estavam nos núcleos certos.
+- **X recusado:** pior em tudo. As duas threads de desenho soltas disputam os núcleos 2 e 3 com a emulação, que não pode mais sair deles.
+- **Y ganha 7 pontos na luta**, com 2% menos imagens novas. É um jogo só: falta saber se perde quem tem mais threads de desenho pesadas.
+- **Próxima visita:** hoje contra Y nos cinco jogos, com o core novo em RAM. Critério da coordenadora: 2 pontos ou mais na luta, nenhum outro perde mais de 1
+  ponto nem ganha falhas de som, e as imagens novas não caem mais de 3%.
+
+## Desenho da luta mais barato: patches 0023 a 0025 (2026-12-30, provado só no PC)
+
+| Patch | O que faz | O que fica no caminho antigo |
+|---|---|---|
+| `0023` | conserta dois pontos do `0018` | |
+| `0024` | camadas com zoom, zoom por linha ou mosaico, célula por célula | só as de "bad cycle" (nomes de padrão atrasados) |
+| `0025` | linhas rápidas do VDP1 com 8 bits por ponto e no quadro entrelaçado | o modo de cor 7 e as contas raras de 16 bits |
+
+- **Os defeitos do `0018`**, achados pelo teste sorteado: com deslocamento por linha, até 7 pontos vinham da célula errada onde a camada recomeça; e uma
+  célula escondida por janela podia mudar a prioridade das linhas seguintes. Os cinco jogos dão a mesma imagem com e sem o conserto.
+- **Prova sorteada:** `tests/yabause/layers.py`, 16.000 camadas com registros sorteados, e `lines.py`, 3.000.000 de linhas: os mesmos pontos.
+- **Prova nos jogos:** os cinco e uma partida da luta, 37.700 campos, com a mesma imagem, som e RAM do core instalado. Nenhuma linha dessas cenas cai no caminho antigo.
+
+Tempo de CPU de uma imagem no PC, as duas cópias lado a lado, duas vezes (parte do que custava antes):
+
+| Cena | Imagem inteira | Fundos |
+|---|---|---|
+| **Partida da luta** | **0,47** | 0,29 |
+| Demonstração da luta | 0,92 e 1,00 | 0,87 e 0,96 |
+| Filme | 0,90 e 0,92 | 0,77 e 0,81 |
+| Corrida | 0,96 e 0,98 | 0,93 e 1,00 |
+| Tiro | 1,00 e 1,02 | 0,98 e 1,03 |
+| 2D leve | 1,01 e 1,02 | 1,03 e 1,03 |
+
+- **O que quase deu errado:** a primeira forma do conserto testava a janela em todos os pontos, e a camada da corrida custava o dobro. Agora os pontos
+  abertos de uma janela retangular ficam guardados de uma linha para a outra.
+- **O 2D leve** não tem janela, zoom nem deslocamento, e o caminho dele é compilado à parte, sem os testes novos. O resto, 0,97 a 1,03 conforme o build,
+  é do tamanho da variação entre rodadas. Quem decide é o GA36, com o perfil novo.
+- **O R36S não ganha:** o emulador de lá desenha pela GPU (OpenGL ES) e não usa o `vidsoft.c`.
+
+**A proposta 3 (mistura por linha), medida num teste à parte:** com a mesma imagem, 1,0 vez sem instruções vetoriais e 1,5 vez com elas, no PC. Dos 28 ms do
+console sairiam uns 9 no melhor caso, e ali a memória deve limitar mais. **Não vale agora.** O teste para o GA36 está pronto e leva segundos.
+
+**Item 4, pular os pontos cobertos (só a conta):** dá para fazer sem mudar o resultado apenas quando a mistura é a simples: sem transparência, sombra, prioridade por
+ponto nem tela de linha. Aí o ponto de cima decide sozinho.
+
+- **Teto:** depois do `0024` os fundos são 40% do custo da imagem no PC. Uns 60% dos pontos deles ficam cobertos, então seriam no máximo uns 20% da imagem.
+- **Preço:** o fundo de trás teria de esperar o da frente. Hoje as duas threads os desenham ao mesmo tempo, e essa espera come boa parte do ganho.
+- **Leitura:** deixar para depois de medir o `0024` e o `0025` no console.
+
+**Medido no GA36 (2026-12-30, 16h00 a 17h23; tabela em `docs/tuning/ga36.md`):** só o core novo dá 27% mais imagens novas na luta (9,5 para 12,1 por segundo), na mesma
+velocidade. Com o RetroArch 0038 junto, 14,0 por segundo e 85,6% da velocidade. O teto previsto para os patches 0024 e 0025 era 1,7 vez e a estimativa prudente, 1,3.
+
+- **O perfil precisou de uma partida:** o treino só com a demonstração quase não tinha camada com zoom. O do `pkgrel 7` a inclui.
+- **O core novo esperou:** o som do 2D leve piorou em duas visitas (de 4,7 a 5,7 para 5,8 a 6,2 trechos de silêncio por segundo). O silêncio somado é igual, em mais pedaços. Ele
+  ficou fora até a decisão do usuário (abaixo).
+- **Afinidade Y:** ganha 3,5 pontos na luta sobre B, mas passa do limite de imagens novas no tiro e no 2D. Ligada sempre, não entra.
+
+**O som do 2D leve, por dentro (GA36, 2026-12-30, 18h21 a 18h51):** quatro cores em três rodadas cada. A é o instalado e N o novo; P tem o desenho antigo e o resto com o perfil novo; Q tem o desenho novo
+e o resto com o perfil antigo.
+
+| | A | P | Q | N |
+|---|---|---|---|---|
+| Trechos de silêncio por segundo, no contador | 5,7 / 5,3 / 5,1 | 5,4 / 5,7 / 5,1 | 5,7 / 5,8 / 5,7 | 6,0 / 5,8 / 6,0 |
+| Sem o acaso do começo da medida (simulado) | 5,67 | 5,50 | 5,97 | 6,04 |
+
+- **A diferença vem do desenho** (`vidsoft.c`), não do perfil dos outros arquivos. O desenho novo tira parte dos campos muito longos e dos muito curtos, e o mesmo silêncio sai em mais pedaços, menores.
+- **O som real,** copiado do que foi para a placa em 25 s da mesma cena: A 5,4 pedaços e 33,1 ms de silêncio por segundo; N 6,1 pedaços e 32,3 ms. Acima de 8 ms, A 0,76 e N 0,48 por segundo.
+- **Escuta às cegas:** o usuário ouviu os dois trechos, no mesmo volume e sem saber qual era qual, e respondeu que são iguais. É uma pessoa, uma cena e uma escuta.
+- **Decisão do usuário (2026-12-30, dada à sessão coordenadora):** o core novo entra no GA36. Pelo critério numérico, fixado antes da medida, ele estava reprovado: as três rodadas de N ficaram acima das
+  três de A. O usuário o aceitou assim mesmo depois da escuta às cegas sem diferença. P e Q eram só de teste e não entram.
+- **A falha de fundo é a velocidade:** os dois cores fazem 96,5% nessa cena, e o que falta vira silêncio. O conserto é chegar a 100%.
+
+**O que segura o 2D europeu em 96,5% (2026-12-30):** em 29 rodadas com quatro cores o ritmo é sempre 48,2 campos por segundo, e o erro não se acumula: algo o regula.
+
+- **Não é a tela (refutado no GA36, 19h45 a 19h57):** com o RetroArch sem esperar a tela, o que o log confirma, a velocidade foi 96,44, 96,39 e 96,57% contra 96,34, 96,33 e 96,37%, com o mesmo som. Que
+  48,24 fosse 7/8 da tela era coincidência.
+- **É a regra que pula imagens (patches 0017 e 0020):** o core soma o atraso e esquece 1/16 dele por campo. Refeita a conta nos rastros, as decisões batem: com mais de 20 ms de atraso, 5% dos campos têm
+  imagem e o campo seguinte leva 11 ms; com menos de 3 ms, 95% têm imagem e ele leva 29 ms. O atraso para em uns 12 ms, e 1/16 disso são os 0,75 ms por campo que faltam para os 100%.
+- **Consequência:** num jogo com folga, código mais rápido vira imagem, nunca velocidade.
+- **Decisão (patch 0026):** esquecer 1/128 enquanto o atraso é menor que um campo e meio, e 1/16 acima disso. O modelo sorteia campos dos rastros e simula a fila do som. No 2D ele acerta
+  a regra de hoje (96,4%, 31,8 imagens e 6,0 silêncios por segundo).
+
+| Jogo | Velocidade prevista, antes e depois | Medida no GA36, antes e depois |
+|---|---|---|
+| 2D europeu | 96,4 e 99,7% | 96,6 e 99,7% |
+| Tiro | 92,9 e 95,8% | 92,8 e 96,3% |
+| Filme | 89,6 e 90,2% | 91,0 e 91,9% |
+| Luta | 80,8 e 80,9% | 85,4 e 85,7% |
+| Corrida | sem previsão | 93,1 e 96,2% |
+
+A previsão partiu dos rastros do core anterior; a medida é com os patches 0023 a 0025 e o RetroArch r143. As imagens novas ficam a menos de 2% das de antes (`docs/tuning/ga36.md`).
+
+- **Corrida:** o modelo erra a regra de hoje (87% contra 90% medidos no mesmo trecho). Para ela só valeu o console.
+- **Recusado no modelo:** esquecer menos em qualquer atraso. O filme cairia de 25,6 para 17,7 imagens por segundo ou menos, sem ganhar velocidade.
+
+**O segundo SH-2 procurava seus blocos na gaveta errada (patch 0027, 2026-12-30, provado só no PC):** um salto para endereço que só se conhece na hora procura o bloco traduzido numa tabela. O `get_addr`,
+em C, escolhe a gaveta com um ou-exclusivo das duas metades do endereço; a parte em assembly do ARM somava o bit que marca o segundo SH-2. Com o bit 16 do endereço ligado a soma vai um, e metade da RAM
+era procurada na gaveta errada. O jogo não errava: a busca falhava e percorria a lista de blocos da página.
+
+Contado no PC, por campo, na janela com mais buscas de cada jogo:
+
+| Jogo | Buscas perdidas, antes e depois | Passos na lista, antes e depois |
+|---|---|---|
+| Tiro | 588 e 0 | 156.721 e 4 |
+| Luta | 461 e 0 | 40.096 e 43 |
+| Corrida | 107 e 0 | 7.741 e 12 |
+| Filme | 11 e 1 | 2.345 e 67 |
+| 2D europeu | 3 e 3 | 143 e 143 |
+
+- **Depende da cena:** em boa parte da mesma partida da luta quase não há busca perdida.
+- **Igual ao core da imagem** em imagem, som e RAM, campo a campo: cinco jogos, a partida de 8000 campos e doze discos com e sem threads. O perfil de compilação não muda, porque nenhuma função em C mudou.
+- **O ganho no console não foi medido.** No perfil do GA36 de 2026-12-29 o `get_addr` levava 4,9% da thread da emulação na luta.

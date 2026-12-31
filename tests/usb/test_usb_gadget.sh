@@ -37,6 +37,7 @@ EOF
 # UDC file of the gadget held at that time, then serves until killed
 cat > "$W/bin/umtprd" <<EOF
 #!/bin/sh
+case "\$1" in -cmd:*) echo "umtprd \$1" >> "$LOG"; [ ! -e "$W/cmd-fails" ]; exit ;; esac
 echo "[uMTPrd - Info] uMTP Responder"
 sleep 0.3
 echo "umtprd ready, UDC=[\$(cat "$W/cfg/usb_gadget/lume/UDC" 2>/dev/null)]" >> "$LOG"
@@ -63,6 +64,7 @@ echo "dropbear \$*" >> "$LOG"
 [ -f "$W/db.lines" ] && cat "$W/db.lines" >&2
 while :; do sleep 1; done
 EOF
+printf '#!/bin/sh\necho "index-card2 $*" >> "%s"\n' "$LOG" > "$W/bin/index-card2"
 chmod +x "$W/bin/"*
 
 export BOARD_FILE="$W/board" CONFIGFS="$W/cfg" UDC_CLASS="$W/udc" FFS_DIR="$W/ffs" \
@@ -71,7 +73,8 @@ export BOARD_FILE="$W/board" CONFIGFS="$W/cfg" UDC_CLASS="$W/udc" FFS_DIR="$W/ff
 	MOUNT="$W/bin/mount" UMOUNT="$W/bin/umount" MOUNTPOINT="$W/bin/mountpoint" \
 	RMDIR="$W/bin/rmdir" KMSG="$W/kmsg" USB_LIBDIR="$PWD/aports/lume-core/files/usr/libexec/lume" \
 	LOGS_RAM="$W/logs" NET_CLASS="$W/net" IP="$W/bin/ip" UDHCPD="$W/bin/udhcpd" \
-	DROPBEAR="$W/bin/dropbear" LUME_SETTINGS="$W/settings.toml"
+	DROPBEAR="$W/bin/dropbear" LUME_SETTINGS="$W/settings.toml" \
+	CARD_STATE="$W/card-state" INDEX_CARD2="$W/bin/index-card2"
 EV="$W/logs/events.pending"
 G="$W/cfg/usb_gadget/lume"
 echo ga36 > "$W/board"
@@ -108,10 +111,11 @@ pid=$(cat "$W/run/umtprd.pid")
 check "start: umtprd keeps running" 'kill -0 "$pid" 2>/dev/null'
 check "start: umtprd output reaches the kernel log and umtprd.log" 'grep -qx "<5>lume-usb: umtprd: \[uMTPrd - Info\] uMTP Responder" $W/kmsg && grep -q "uMTP Responder" $W/run/umtprd.log'
 
-### umtprd configuration (3.3): only ROMS, with the frontend user, FunctionFS endpoints
+### umtprd configuration (3.3): ROMS and card 2, with the frontend user, FunctionFS endpoints
 C="$W/umtprd.conf"
-check "conf: one storage, ROMS on /storage as the game user" '[ "$(grep -c "^storage " $C)" = 1 ] && grep -qx "storage \"/storage\" \"ROMS\" \"rw,uid=1000,gid=1000\"" $C'
-check "conf: no path outside /storage and the endpoints (no BOOT)" '! grep -E "\"/" $C | grep -vE "\"/storage\"|\"$W/ffs/ep[0-3]\"" | grep -q . && ! grep -q "/boot" $C'
+check "conf: ROMS on /storage as the game user, the first one" '[ "$(grep -c "^storage " $C)" = 2 ] && [ "$(grep -m1 "^storage " $C | cut -d" " -f2)" = "\"/storage\"" ] && grep -qx "storage \"/storage\" \"ROMS\" \"rw,uid=1000,gid=1000\"" $C'
+check "conf: card 2 hidden, removable and with the lock of the PC (second-card 2.6)" 'grep -qx "storage \"/storage2\" \"ROMS SD2\" \"rw,removable,notmounted,guard=/run/lume/card/use/pc,uid=1000,gid=1000\"" $C'
+check "conf: no path outside the two cards and the endpoints (no BOOT)" '! grep -E "\"/" $C | grep -vE "\"/storage2?\"|\"$W/ffs/ep[0-3]\"" | grep -q . && ! grep -q "/boot" $C'
 check "conf: FunctionFS mode on the mounted endpoints" 'grep -qx "usb_functionfs_mode 0x1" $C && grep -qx "usb_dev_path \"$W/ffs/ep0\"" $C && grep -qx "usb_epin_path \"$W/ffs/ep1\"" $C'
 check "conf: same IDs and names as the gadget, kept across disconnects" 'grep -qx "usb_vendor_id 0x1d6b" $C && grep -qx "product \"Lume GA36\"" $C && grep -qx "loop_on_disconnect 1" $C'
 
@@ -277,6 +281,61 @@ check "net: another serial takes another /30 (10.55.0.201, PC .202), ssh on it" 
 kill -TERM $RUN; wait $RUN
 echo 0 > "$W/net/usb0/carrier"
 echo "  c3d9b8674f4b94f6 " > "$W/soc0/serial_number"
+
+### second-card 2.6: card 2 is a second storage while lume-card has it ready, also with the cable on
+card() { printf 'version 1\npid 1\n%s' "$1" > "$W/card.new"; mv "$W/card.new" "$W/card-state"; }
+cmds() { sed -n 's/^umtprd -cmd://p' "$LOG" | tr '\n' ' '; }
+ID=3f9c0a17be52d846
+echo 1 > "$W/net/usb0/carrier"
+echo configured > "$W/udc/musb-hdrc.2.auto/state"
+: > "$LOG"
+$GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_ok() { i=0; while ! eval "$1" && [ $i -lt 40 ]; do sleep 0.1; i=$((i + 1)); done; eval "$1"; }
+until_ok 'grep -q "^dropbear " "$LOG"'
+sleep 0.6
+mtp=$(cat "$W/run/umtprd.pid"); db=$(cat "$W/run/dropbear.pid"); dh=$(cat "$W/run/udhcpd.pid")
+same_net() { [ "$(cat "$W/run/umtprd.pid")" = "$mtp" ] && [ "$(cat "$W/run/dropbear.pid")" = "$db" ] && [ "$(cat "$W/run/udhcpd.pid")" = "$dh" ] && kill -0 "$mtp" "$db" "$dh" && ! grep -q "ip addr flush" "$LOG"; }
+check "card 2: without it umtprd is told nothing" '[ -z "$(cmds)" ]'
+card "slot2 mounting
+slot2-id $ID 42
+"
+sleep 0.6
+check "card 2: not before it is ready" '[ -z "$(cmds)" ]'
+card "slot2-id $ID 42
+slot2 ready
+"
+check "card 2: shown when it comes in with the cable on" 'until_ok "[ \"\$(cmds)\" = \"mount:ROMS SD2 \" ]"'
+sleep 0.6
+check "card 2: told once, and the network, the SSH and umtprd are the same" '[ "$(cmds)" = "mount:ROMS SD2 " ] && same_net'
+card "slot2-id $ID 43
+slot2 ready
+"
+check "card 2: another mount is hidden and shown again" 'until_ok "[ \"\$(cmds)\" = \"mount:ROMS SD2 unmount:ROMS SD2 mount:ROMS SD2 \" ]"'
+: > "$LOG"
+echo "not attached" > "$W/udc/musb-hdrc.2.auto/state"
+check "card 2: the PC let go, both lists are read again" 'until_ok "grep -qx \"index-card2 scan\" \"$LOG\""'
+echo configured > "$W/udc/musb-hdrc.2.auto/state"
+sleep 0.6
+: > "$LOG"; touch "$W/cmd-fails"
+mtp=$(cat "$W/run/umtprd.pid")
+card "slot2 gone
+"
+check "card 2: a command that fails is tried again" 'until_ok "[ \$(cmds | wc -w) -ge 4 ]"'
+rm "$W/cmd-fails"
+sleep 0.8
+: > "$LOG"
+sleep 0.6
+check "card 2: hidden when it leaves, and then quiet" '[ -z "$(cmds)" ] && grep -q "card 2 hidden from the PC" "$W/run.out" && [ "$(grep -c "did not take unmount" "$W/run.out")" = 1 ]'
+echo "not attached" > "$W/udc/musb-hdrc.2.auto/state"
+sleep 0.8
+check "card 2: without it only the lists of card 1 are read again" '! grep -q index-card2 "$LOG"'
+printf 'version 2\nslot2 ready\nslot2-id %s 44\n' $ID > "$W/card-state"
+sleep 0.6
+check "card 2: a state of another version is no card" '[ -z "$(cmds)" ]'
+kill -TERM $RUN; wait $RUN
+rm -f "$W/card-state" "$W/udc/musb-hdrc.2.auto/state"
+echo 0 > "$W/net/usb0/carrier"
 
 ### task 9.6: the network follows the UDC state, not VBUS (GA36 J1: VBUS 0 for ~5 s with the cable in)
 mkdir -p "$W/power/axp20x-usb"
@@ -747,7 +806,7 @@ vbusd() {
 vbusd & VBUSD=$!
 printf '#!/bin/sh\necho "modprobe $*" >> "%s"\n' "$LOG" > "$W/bin/modprobe"
 chmod +x "$W/bin/modprobe"
-export REGULATOR_CLASS="$W/reg" MODPROBE="$W/bin/modprobe" CONSOLE_HOST_WAIT=3
+export REGULATOR_CLASS="$W/reg" MODPROBE="$W/bin/modprobe" CONSOLE_HOST_WAIT=3 HOST_BACK_WAIT=0
 # console-host is asked by the search from the game menu (lume-link 5.4): lume-run's flag with the
 # game's pid, in the format of the sample both sides test (lume-core's signals.rs writes it)
 SF="$W/link-search"
@@ -1037,8 +1096,15 @@ rm -rf "$W/usbbus/1-1"
 # the next tests have the game of the flag open
 sleep 1000 & GAME=$!
 echo $GAME > "$AF"
+# the kernel after soft_connect with nobody on the cable: the UDC says "not attached"
+nobody() {
+	while [ "$(cat "$W/udc/ff300000.usb/soft_connect")" != disconnect ]; do sleep 0.02; done
+	echo "not attached" > "$W/udc/ff300000.usb/state"
+}
 # the R36S PHY has no VBUS sensing: after the PC's cable comes out the UDC stays "configured"
-# (seen on the device, 2026-12-21); the PMIC's VBUS reading frees the port, never while it is 1
+# (seen on the device, 2026-12-21); the PMIC's VBUS going away lets the gadget go, and the UDC then
+# frees the port
+: > "$W/udc/ff300000.usb/soft_connect"
 mkdir -p "$W/pw2/rk817-charger"
 echo USB > "$W/pw2/rk817-charger/type"
 echo 1 > "$W/pw2/rk817-charger/online"
@@ -1050,6 +1116,7 @@ RUN=$!
 until_cs 300 '[ -p "$W/run/wake" ]'
 sleep 2
 check "auto link: UDC configured and VBUS from the PC: no probe" '[ "$(vbus_on)" = $n ] && [ "$(cat $REG)" = disabled ]'
+nobody &
 echo 0 > "$W/power/../pw2/rk817-charger/online"
 until_cs 500 'grep -q "auto link: probing for another console" "$EV" 2>/dev/null && [ "$(vbus_on)" -gt $n ]'
 check "auto link: the PC cable out (UDC still configured, no VBUS for 1 s): probing" 'grep -q "auto link: probing for another console" "$EV" && [ "$(vbus_on)" -gt $n ]'
@@ -1063,20 +1130,20 @@ echo 1 > "$W/pw2/rk817-charger/online"
 echo configured > "$U/state"; : > "$U/soft_connect"
 echo 1 > "$W/net/usb0/carrier"
 rm -f "$EV" "$AF" "$SF"
-PROBE_IDLE_EVERY=0 POWER_CLASS="$W/pw2" PORT_FREE_AFTER=1 $GADGET_SH run > "$W/run.out" 2>&1 &
+HOST_BACK_WAIT=4 PROBE_IDLE_EVERY=0 POWER_CLASS="$W/pw2" PORT_FREE_AFTER=1 $GADGET_SH run > "$W/run.out" 2>&1 &
 RUN=$!
 until_cs 300 'grep -q " usb OK network: up on usb0" "$EV" 2>/dev/null'
 sleep 2
 check "stale UDC: a PC on the cable is left alone" '[ ! -s "$U/soft_connect" ]'
+nobody &
 echo 0 > "$W/pw2/rk817-charger/online"
 echo $GAME > "$SF"
-until_cs 500 '[ "$(cat "$U/soft_connect")" = connect ]'
+until_cs 500 'grep -q "let go of the old" "$EV"'
 check "stale UDC: no power for 1 s: the old connection let go, said" 'grep -q " usb OK device: let go of the old connection (no power on the cable for 1 s)$" "$EV"'
 check "stale UDC: the search asked meanwhile waits" '[ -e "$SF" ] && ! grep -q "link search" "$EV"'
 sleep 2
 check "stale UDC: once, not every round" '[ "$(grep -c "let go of the old" "$EV")" = 1 ]'
-echo "not attached" > "$U/state"
-until_cs 500 '[ "$(cat $RS)" = host ]'
+until_cs 700 '[ "$(cat $RS)" = host ]'
 check "stale UDC: then the search powers the cable" '[ ! -e "$SF" ] && grep -q "link search: asked from the game menu, console-host on" "$EV" && ! grep -q "the member looks for the centre again" "$EV"'
 kill -TERM $RUN; wait $RUN
 : > "$U/soft_connect"
@@ -1092,6 +1159,109 @@ echo 1 > "$W/pw2/rk817-charger/online"
 until_cs 500 '[ "$(cat "$U/soft_connect")" = connect ]'
 check "stale UDC: the power back: connects to the PC again" 'grep -q "let go of the old connection (the power of the cable went and came back)$" "$EV"'
 kill -TERM $RUN; wait $RUN
+
+### second-card, seen on the R36S on 2026-12-30: the charger lost its power with the PC on the data
+### cable. The PMIC read no VBUS, the PC was there all along and enumerated the gadget again 1 to 2 s
+### after each release; the service released it about 30 times, with probes as the host in between.
+# the kernel and the other end of the cable: soft_connect lets go and connects, and the PC (while $W/pc.on
+# is there) configures the gadget 1 s later; every release is counted in $W/releases
+: > "$U/soft_connect"; rm -f "$W/pc.on" "$W/releases"
+pcd() {
+	local c
+	while :; do
+		read -r c 2>/dev/null < "$U/soft_connect" || c=""
+		if [ "$c" = disconnect ]; then
+			echo "not attached" > "$U/state"
+			while [ "$c" != connect ]; do sleep 0.02; read -r c 2>/dev/null < "$U/soft_connect"; done
+			: > "$U/soft_connect"
+			echo x >> "$W/releases"
+			sleep 1
+			[ -e "$W/pc.on" ] && echo configured > "$U/state"
+		fi
+		sleep 0.02
+	done
+}
+releases() { if [ -e "$W/releases" ]; then wc -l < "$W/releases"; else echo 0; fi; }
+pcd & PCD=$!
+export HOST_BACK_WAIT=3
+echo 1 > "$W/net/usb0/carrier"
+echo $GAME > "$AF"   # a game that links by itself: the probes at their fastest
+echo 1 > "$W/pw2/rk817-charger/online"
+echo configured > "$U/state"; touch "$W/pc.on"
+rm -f "$EV" "$SF"
+n=$(vbus_on)
+POWER_CLASS="$W/pw2" PORT_FREE_AFTER=1 $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 300 'grep -q " usb OK network: up on usb0" "$EV" 2>/dev/null'
+sleep 1
+echo 0 > "$W/pw2/rk817-charger/online"
+sleep 12
+check "live cable: the charger out with a PC on the cable: let go once, not in a loop (saw $(releases))" '[ "$(releases)" = 1 ]'
+check "live cable: this console never powers the cable against the PC (saw $(($(vbus_on) - n)) times)" '[ "$(vbus_on)" = $n ] && [ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+echo 1 > "$W/pw2/rk817-charger/online"
+sleep 4
+check "live cable: the charger back: at most one more release, then still (saw $(releases))" '[ "$(releases)" -le 2 ] && [ "$(cat "$U/state")" = configured ] && [ "$(vbus_on)" = $n ]'
+# a search asked right as the charger goes, the PC still there: one release answers both
+rm -f "$W/releases"
+echo 0 > "$W/pw2/rk817-charger/online"
+echo $GAME > "$SF"
+until_cs 900 '[ ! -e "$SF" ]'
+sleep 3
+check "live cable: a search while the charger goes: one release for both (saw $(releases))" '[ "$(releases)" = 1 ] && [ "$(vbus_on)" = $n ] && grep -q "the member looks for the centre again" "$EV"'
+echo 1 > "$W/pw2/rk817-charger/online"
+sleep 4
+# the charger goes again, and this time the PC goes too,the UDC stuck in "configured"
+rm -f "$W/pc.on" "$W/releases"
+echo 0 > "$W/pw2/rk817-charger/online"
+until_cs 500 '[ "$(releases)" = 1 ]'
+t0=$(now_cs)
+sleep 2
+check "live cable: no probe while a PC would still be coming back" '[ "$(vbus_on)" = $n ]'
+until_cs 800 '[ "$(vbus_on)" -gt $n ]'
+dt=$(($(now_cs) - t0))
+check "live cable: the cable really out: the probes start after the wait (took ${dt} cs)" '[ "$(vbus_on)" -gt $n ] && [ $dt -ge 250 ]'
+peer lume &
+until_cs 800 'grep -q "another console on usb1" $W/run.out'
+check "live cable: then the other console is found and the link comes up" 'grep -q "another console on usb1" $W/run.out'
+kill -TERM $RUN; wait $RUN
+rm -rf "$W/net/usb1" "$W/usbbus/1-1" "$W/releases"
+
+# on the battery from the start, a PC enumerates: alive, never let go by itself, never powered
+echo configured > "$U/state"; touch "$W/pc.on"
+rm -f "$EV"
+n=$(vbus_on)
+POWER_CLASS="$W/pw2" PORT_FREE_AFTER=1 $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 300 'grep -q " usb OK network: up on usb0" "$EV" 2>/dev/null'
+sleep 6
+check "live cable: a PC with no charger is left alone (saw $(releases) releases)" '[ "$(releases)" = 0 ] && [ "$(vbus_on)" = $n ]'
+# the search of the menu asks: one release tells whether the PC is there; it is: the member looks
+echo $GAME > "$SF"
+until_cs 900 '[ ! -e "$SF" ]'
+sleep 3
+check "live cable: a search with the PC there: one release, the member looks, no power on the cable" '[ "$(releases)" = 1 ] && [ "$(vbus_on)" = $n ] && grep -q "the member looks for the centre again" "$EV"'
+# the PC gone with nothing to tell: the search finds it out and powers the cable after the wait
+rm -f "$W/pc.on" "$W/releases" "$AF"
+echo $GAME > "$SF"
+until_cs 300 '[ "$(releases)" = 1 ]'
+sleep 1.5
+check "live cable: a search after the PC left waits before it powers the cable" '[ -e "$SF" ] && [ "$(vbus_on)" = $n ]'
+until_cs 800 '[ "$(vbus_on)" -gt $n ]'
+check "live cable: then the search powers the cable" 'grep -q "link search: asked from the game menu, console-host on" "$EV" && [ "$(vbus_on)" -gt $n ] && [ ! -e "$SF" ]'
+kill -TERM $RUN; wait $RUN
+# the service starts with a PC that has not enumerated yet
+echo "not attached" > "$U/state"
+echo $GAME > "$AF"
+n=$(vbus_on)
+POWER_CLASS="$W/pw2" $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 300 '[ -p "$W/run/wake" ]'
+sleep 1.5
+check "live cable: no probe right after the service started" '[ "$(vbus_on)" = $n ]'
+kill -TERM $RUN; wait $RUN
+kill $PCD
+export HOST_BACK_WAIT=0
+rm -f "$W/pc.on" "$W/releases"
 rm -f "$U/soft_connect" "$SF"
 echo "not attached" > "$U/state"
 echo 0 > "$W/net/usb0/carrier"
@@ -1143,10 +1313,12 @@ IP="$W/bin/ip-peer" POWER_CLASS="$W/pw2" PORT_FREE_AFTER=1 $GADGET_SH run > "$W/
 RUN=$!
 until_cs 300 'grep -q " usb OK network: up on usb0" "$EV" 2>/dev/null'
 : > "$W/peer.arm"
+echo "not attached" > "$W/udc/ff300000.usb/state"
 until_cs 500 'grep -q "auto link: stopped probing" "$EV"'
+echo configured > "$W/udc/ff300000.usb/state"
 check "two R36S: VBUS read 1 right before the role is written refuses the probe" '[ ! -e "$W/peer.arm" ] && [ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ] && [ -z "$(chs)" ]'
 check "two R36S: that refusal is quiet (no log line, no event)" '! grep -q "console-host: refused" $W/run.out && ! grep -q "usb FAIL console-host" "$EV"'
-check "two R36S: the other R36S powering the cable stops the probing" 'grep -q " usb OK auto link: stopped probing (a PC or another console powers the cable (UDC configured, VBUS rk817-charger:1))$" "$EV"'
+check "two R36S: the other R36S powering the cable stops the probing" 'grep -q " usb OK auto link: stopped probing (a PC or another console powers the cable (UDC not attached, VBUS rk817-charger:1))$" "$EV"'
 until_cs 300 '[ "$(grep -c " usb OK network: up on usb0" "$EV")" = 2 ]'
 check "two R36S: this console is a device for the other one (gadget network up again, lume-link member)" '[ "$(grep -c " usb OK network: up on usb0" "$EV")" = 2 ] && [ "$(grep -c "^start member" "$L")" = 2 ]'
 sleep 2
@@ -1163,11 +1335,12 @@ RUN=$!
 until_cs 800 'grep -q " usb OK console-host: own VBUS not seen by the PMIC (rk817-charger:0)" "$EV" 2>/dev/null'
 check "two R36S: a probe with VBUS on and the PMIC at 0 learns that the own VBUS is not seen" 'grep -q " usb OK console-host: own VBUS not seen by the PMIC (rk817-charger:0), another console.s VBUS is told apart$" "$EV"'
 until_cs 800 '[ "$(cat $RS)" = host ] && [ "$(cat $REG)" = enabled ]'
-n=$(vbus_on)
 t0=$(now_cs)
 echo 1 > "$PW"
 until_cs 300 '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
 dt=$(($(now_cs) - t0))
+sleep 0.1
+n=$(vbus_on)
 check "two R36S: the other R36S powering too: this one leaves the host role within a round (took ${dt} cs)" '[ $dt -le 80 ]'
 # a probe's own steps stay out of the state (quiet); the event says why it left
 check "two R36S: leaving the host role for the other R36S is said and logged" '[ -z "$(chs)" ] && grep -q " usb OK console-host: another console powers the cable (rk817-charger:1), this one stays a device$" "$EV"'

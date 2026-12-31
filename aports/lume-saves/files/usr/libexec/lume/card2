@@ -8,8 +8,9 @@
 #
 # Steps (the long-task screen, task card2, 4 steps):
 #   1. boot area: sector 0 of card 2 zeroed first, then every sector before BOOT copied from the
-#      system card (the chains of both consoles and the GA36 panel boot image at sector 172032: the
-#      area is the same on every Lume card), then the partition table: the boot code and BOOT as
+#      system card (the chains of both consoles: the same on every Lume card), but for the boot image
+#      of the GA36 at sector 172032, made from the ga36/ of /boot (ga36img.sh, second-card D24: a push
+#      on the R36S leaves an older one there), then the partition table: the boot code and BOOT as
 #      the system card's (same start and size), ROMS from the next MiB to the end of the card
 #      (type 7), partitions 3 and 4 empty, and the disk signature still 0: until the end the card
 #      is no Lume card to the initramfs (find_disk looks for the signature);
@@ -19,8 +20,8 @@
 #      SLOTS.old of their console cites;
 #   3. ROMS: mkfs.exfat -L ROMS, empty (the first boot of the card makes the folders and seeds the
 #      factory settings, as on a card written with the image only);
-#   4. check, read back with the kernel buffers flushed: the boot area against the system card's,
-#      the partition table, every BOOT file against the sha256 of its source and the slot files
+#   4. check, read back with the kernel buffers flushed: the boot area against the system card's
+#      and the GA36 boot image, the partition table, every BOOT file against the sha256 of its source and the slot files
 #      against their SLOTS, fsck.exfat -n on ROMS; then the disk signature of the system card (the
 #      kernels look for PARTUUID=<signature>-01) written last and sector 0 read back.
 #
@@ -32,8 +33,8 @@
 # Refused, nothing written: every reason of s2_identify, card 2 still mounted (mounted), another
 # card than the one of the request (gone), smaller than the system's boot area and BOOT plus 64 MiB
 # of ROMS (small), /boot
-# not on partition 1 of the system card, mounted read-write (a push running) or without a valid
-# table (source). A failure while writing (write) or checking (verify) leaves card 2 with the
+# not on partition 1 of the system card, mounted read-write (a push running), without a valid
+# table or without the files of the GA36 boot image (source). A failure while writing (write) or checking (verify) leaves card 2 with the
 # signature 0. The system card is only read: every write goes to $DST.
 #
 # Status in the key card2 of $CARD_DIR/state: running, ok <bytes of ROMS> or fail <code>. Events: card OK or
@@ -41,13 +42,14 @@
 # mmcblk0 (P-119), so it is never booted while the system card is in slot 1.
 #
 # Environment for the tests: that of slot2.sh, CARD_LIBDIR, CARD2_SEEN, CARD2_WORK, CARD2_PID,
-# CARD_PID, MKFS_VFAT, MKFS_EXFAT, FSCK_EXFAT, BLOCKDEV, CARD2_MOUNT, CARD2_UMOUNT, CARD2_STOP_AFTER
+# CARD_PID, CARD2_GA36_SECTOR, MKFS_VFAT, MKFS_EXFAT, FSCK_EXFAT, BLOCKDEV, CARD2_MOUNT, CARD2_UMOUNT, CARD2_STOP_AFTER
 # (a write failure right after that step), CARD2_BEFORE_WRITE (run before the first write),
 # PROGRESS_DIR, LOGS_RAM.
 . "${CARD_LIBDIR:-/usr/libexec/lume}/lib.sh"
 . "${CARD_LIBDIR:-/usr/libexec/lume}/logs.sh"
 . "${CARD_LIBDIR:-/usr/libexec/lume}/state.sh"
 . "${0%/*}/slot2.sh"
+. "${0%/*}/ga36img.sh"
 
 DST=$S2_DEV
 SYSB=$S2_SYS
@@ -63,6 +65,7 @@ BLOCKDEV=${BLOCKDEV:-blockdev}
 C2_MOUNT=${CARD2_MOUNT:-mount}
 C2_UMOUNT=${CARD2_UMOUNT:-umount}
 ALIGN=2048          # partitions on 1 MiB boundaries, as the initramfs and lume flash
+GA36_AT=${CARD2_GA36_SECTOR:-172032}
 MIN_ROMS=131072     # 64 MiB, as the initramfs
 MBR_MAX=4294967295  # the last sector an MBR table can describe
 TASK=card2
@@ -125,10 +128,6 @@ sectors_of() {
 }
 
 le16() { set -- $(dd if="$1" bs=1 skip="$2" count=2 2>/dev/null | hexdump -v -e '/1 "%u "'); [ $# = 2 ] && echo $(( $1 + $2 * 256 )); }
-le32() { set -- $(dd if="$1" bs=1 skip="$2" count=4 2>/dev/null | hexdump -v -e '/1 "%u "'); [ $# = 4 ] && echo $(( $1 + $2 * 256 + $3 * 65536 + $4 * 16777216 )); }
-le32_bytes() {
-	printf "\\$(printf %03o $(($1 & 255)))\\$(printf %03o $(($1 >> 8 & 255)))\\$(printf %03o $(($1 >> 16 & 255)))\\$(printf %03o $(($1 >> 24 & 255)))"
-}
 le32_put() { le32_bytes "$3" | dd of="$1" bs=1 seek="$2" count=4 conv=notrunc 2>/dev/null; }
 
 # copy_sectors <from> <to> <first> <count>: the same sectors of one disk to the other, in blocks
@@ -161,6 +160,17 @@ read_sectors() {
 	s=$((s + mid * ALIGN)) n=$((n - mid * ALIGN))
 	[ "$n" -gt 0 ] && dd if="$f" bs=512 skip="$s" count="$n" 2>/dev/null
 	return 0
+}
+
+# boot_area: the sectors 1 to BOOT as card 2 must have them, on stdout
+boot_area() {
+	if [ "$IMGN" -gt 0 ]; then
+		read_sectors "$SRC" 1 $((GA36_AT - 1))
+		cat "$WORK/ga36.img"
+		read_sectors "$SRC" $((GA36_AT + IMGN)) $((P1S - GA36_AT - IMGN))
+	else
+		read_sectors "$SRC" 1 $((P1S - 1))
+	fi
 }
 
 # on_part <n> <command...>: runs the command on partition n of card 2: its node, or (an image
@@ -305,6 +315,18 @@ TOTAL=$DSTN
 P2N=$((TOTAL - P2S))
 [ "$P2N" -ge "$MIN_ROMS" ] || refuse small "card 2 has $((DSTN / 2048)) MiB, it needs $(( (P2S + MIN_ROMS) / 2048 )) MiB"
 boot_list || refuse source "nothing to copy from $BOOT"
+# the boot image of the GA36, from the ga36/ of this very BOOT. A boot area with no room for it has none
+IMGN=0
+if [ "$P1S" -gt "$GA36_AT" ]; then
+	dtb=$(ga36_dtb "$SRC" "$GA36_AT" "$BOOT" "$WORK/dtb") && [ -s "$BOOT/ga36/zImage" ] ||
+		refuse source "no GA36 kernel or device tree on /boot: the card would not start the GA36"
+	if [ -z "$CHECK" ]; then
+		ga36_make "$BOOT/ga36/zImage" "$dtb" "$WORK/ga36.img" || refuse source "the GA36 boot image cannot be made"
+		IMGN=$(( $(wc -c < "$WORK/ga36.img") / 512 ))
+		[ "$IMGN" -le "$GA36_MAX" ] && [ $((GA36_AT + IMGN)) -le "$P1S" ] ||
+			refuse source "the GA36 boot image has $IMGN sectors, too many"
+	fi
+fi
 [ -z "$CHECK" ] || { rm -rf "$WORK" "$PIDF"; exit 0; }
 
 event card OK "card2: started: $((DSTN / 2048)) MiB card, ROMS $((P2N / 2048)) MiB"
@@ -318,6 +340,10 @@ if ! s2_identify || [ "$S2_KEY" != "$SEEN" ] || s2_mounted; then
 fi
 dd if=/dev/zero of="$DST" bs=512 count=1 conv=notrunc 2>/dev/null || fail write "sector 0 not written"
 copy_sectors "$SRC" "$DST" 1 $((P1S - 1)) || fail write "boot area not written"
+if [ "$IMGN" -gt 0 ]; then
+	same_card
+	dd if="$WORK/ga36.img" of="$DST" bs=512 seek="$GA36_AT" conv=notrunc 2>/dev/null || fail write "GA36 boot image not written"
+fi
 cp "$WORK/mbr" "$WORK/table"
 le32_put "$WORK/table" 440 0
 # partition 2: not active, CHS unused, type 7 (exFAT), LBA start and size
@@ -349,9 +375,9 @@ stop_point 3
 ### 4. read back, then the signature
 progress "$TASK" steps 4 4 ld_c4 ld_tcard2
 flush
-a=$(read_sectors "$SRC" 1 $((P1S - 1)) | sha256sum)
+a=$(boot_area | sha256sum)
 b=$(read_sectors "$DST" 1 $((P1S - 1)) | sha256sum)
-[ "${a%% *}" = "${b%% *}" ] || fail verify "the boot area differs from the system card's"
+[ "${a%% *}" = "${b%% *}" ] || fail verify "the boot area differs from the system card's or the GA36 boot image"
 dd if="$DST" of="$WORK/back" bs=512 count=1 2>/dev/null
 cmp -s "$WORK/table" "$WORK/back" || fail verify "the partition table differs"
 on_part 1 check_boot || fail verify "BOOT files differ from the system's"

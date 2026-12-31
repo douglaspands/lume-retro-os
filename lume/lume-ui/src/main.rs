@@ -378,7 +378,9 @@ fn main() -> ExitCode {
             app.start_update = false;
             let tx = tx.clone();
             std::thread::spawn(move || {
-                let child = std::process::Command::new("/usr/bin/lume-index").args(["--progress", "--card", "all"]).stdout(std::process::Stdio::piped()).spawn();
+                // it outlives the interface: a game opened meanwhile has the console to itself
+                let lock = lume_core::paths::GAME_LOCK.path();
+                let child = std::process::Command::new("/usr/bin/lume-index").args(["--progress", "--card", "all", "--wait-game"]).arg(lock).stdout(std::process::Stdio::piped()).spawn();
                 let ok = match child {
                     Ok(mut ch) => {
                         if let Some(out) = ch.stdout.take() {

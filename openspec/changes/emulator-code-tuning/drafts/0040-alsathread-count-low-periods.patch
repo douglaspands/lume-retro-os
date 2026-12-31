@@ -1,0 +1,64 @@
+From: Lume Retro OS
+Subject: [PATCH] alsathread: count the periods that leave the queue almost empty, reported by GET_STATUS
+
+lume-powerctl raises the CPU clock when a period was filled with silence
+(",audio_short=", patch 0017): the player heard that one. The queue empties
+over some periods before it, because the game is a little late in each frame.
+
+The worker now also counts the whole periods that left less than one more
+period in the queue: the next one is short unless the game writes in time.
+One comparison a period, on two numbers the worker already has. GET_STATUS
+reports it as ",audio_low=<n>" after ",audio_short="; ",frames=" stays last
+(patch 0004, lume-logd). As with the short ones, nothing is counted before
+the first whole period of a stream; the reader leaves the first seconds out.
+
+diff --git a/audio/audio_driver.h b/audio/audio_driver.h
+--- a/audio/audio_driver.h
++++ b/audio/audio_driver.h
+@@ -260,6 +260,9 @@
+     * that counts it is in use. Written by the driver's thread, read by the
+     * main thread: one word, no lock. */
+    volatile unsigned lume_short_periods;
++   /* Lume: whole periods that left less than one more in the queue: the
++    * next one is short unless the game writes in time. As above. */
++   volatile unsigned lume_low_periods;
+    bool lume_short_periods_counted;
+ 
+    /* Lume: the output behind the audio device changed (a Bluetooth headset
+diff --git a/audio/drivers/alsathread.c b/audio/drivers/alsathread.c
+--- a/audio/drivers/alsathread.c
++++ b/audio/drivers/alsathread.c
+@@ -609,7 +609,11 @@
+             audio_st->lume_short_periods++;
+       }
+       else
++      {
++         if (primed && avail - fifo_size < fifo_size)
++            audio_st->lume_low_periods++;
+          primed = true;
++      }
+ 
+       /* If underrun, fill rest with silence. */
+       memset(buf + fifo_size, 0, alsa->info.stream_info.period_size - fifo_size);
+@@ -733,6 +737,7 @@
+       goto error;
+ 
+    audio_state_get_ptr()->lume_short_periods = 0;
++   audio_state_get_ptr()->lume_low_periods   = 0;
+ 
+    alsa->info.worker_thread = sthread_create(alsa_worker_thread, alsa);
+    if (!alsa->info.worker_thread)
+diff --git a/command.c b/command.c
+--- a/command.c
++++ b/command.c
+@@ -1200,7 +1200,9 @@
+        * counts them; before the frame counter, which stays last. */
+       if (audio_state_get_ptr()->lume_short_periods_counted)
+          _len += snprintf(reply + _len, sizeof(reply) - _len,
+-               ",audio_short=%u", audio_state_get_ptr()->lume_short_periods);
++               ",audio_short=%u,audio_low=%u",
++               audio_state_get_ptr()->lume_short_periods,
++               audio_state_get_ptr()->lume_low_periods);
+       _len    += snprintf(reply + _len, sizeof(reply) - _len,
+             ",frames=%llu\n",
+             (unsigned long long)video_state_get_ptr()->frame_count);

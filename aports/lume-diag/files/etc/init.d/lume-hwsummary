@@ -10,6 +10,7 @@ depend() {
 
 start() {
 	ebegin "Hardware summary"
-	/usr/libexec/lume/hwsummary
+	# behind a game opened right after the boot
+	nice -n 19 ionice -c 3 /usr/libexec/lume/hwsummary
 	eend 0
 }

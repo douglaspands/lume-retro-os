@@ -437,15 +437,15 @@ def test_frontend_frame_upload_switches_only_for_the_bench(tmp_path):
     on both consoles; "noafbc" turns panfrost's AFBC off, on the R36S only (lima has none)."""
     switch = tmp_path / "bench-preload"
     clean = {"LUME_FRAME_DMABUF": "", "PAN_MESA_DEBUG": "", "LUME_BENCH_PRELOAD_FILE": str(switch)}
-    # a normal launch: the R36S has frame-dmabuf by default (approved 2026-12-14), the GA36 not
-    out, _, _ = _frontend(tmp_path, "ga36", env_extra=clean)
-    assert "dmabuf= pandebug=\n" in out
-    out, _, _ = _frontend(tmp_path, "r36s", env_extra=clean)
-    assert "dmabuf=1 pandebug=\n" in out
-    # the bench's "frame-copy" measures the old upload on the R36S
+    # a normal launch: by default on the R36S (2026-12-14) and on the GA36 (2026-12-30), not on the vm
+    for board, value in (("ga36", "1"), ("r36s", "1"), ("vm", "")):
+        out, _, _ = _frontend(tmp_path, board, env_extra=clean)
+        assert f"dmabuf={value} pandebug=\n" in out, board
+    # the bench's "frame-copy" measures the old upload
     switch.write_text("frame-copy\n")
-    out, _, _ = _frontend(tmp_path, "r36s", env_extra=clean)
-    assert "dmabuf= pandebug=\n" in out
+    for board in ("ga36", "r36s"):
+        out, _, _ = _frontend(tmp_path, board, env_extra=clean)
+        assert "dmabuf= pandebug=\n" in out
     switch.write_text("frame-dmabuf\n")
     for board in ("ga36", "r36s"):
         out, _, _ = _frontend(tmp_path, board, env_extra=clean)
@@ -455,7 +455,7 @@ def test_frontend_frame_upload_switches_only_for_the_bench(tmp_path):
     out, _, _ = _frontend(tmp_path, "r36s", env_extra=clean)
     assert "dmabuf=1 pandebug=noafbc\n" in out
     out, _, _ = _frontend(tmp_path, "ga36", env_extra=clean)
-    assert "dmabuf= pandebug=\n" in out
+    assert "dmabuf=1 pandebug=\n" in out
 
 
 def test_frontend_draws_n64_from_a_second_thread(tmp_path):
@@ -998,6 +998,11 @@ def test_new_defaults_list_names_keys_of_the_factory_files():
         ("opt:gpSP", "gpsp_boot_mode"),
         # the GBA LCD ghosting by default (the user, 2026-12-01)
         ("opt:gpSP", "gpsp_frame_mixing"), ("opt:Gambatte", "gambatte_mix_frames"),
+        # the green screen of the Game Boy (the user, 2026-12-31)
+        ("opt:Gambatte", "gambatte_gb_colorization"), ("opt:Gambatte", "gambatte_gb_internal_palette"),
+        ("opt:Gambatte", "gambatte_gb_palette_twb64_1"),
+        # the vivid colors of the Game Boy Color (the user, 2026-12-31)
+        ("opt:Gambatte", "gambatte_gbc_color_correction"),
         ("opt:Genesis Plus GX", "genesis_plus_gx_bios"),
         ("opt:PCSX-ReARMed", "pcsx_rearmed_bios"),
         ("opt:PCSX-ReARMed", "pcsx_rearmed_show_bios_bootlogo"),
@@ -1241,6 +1246,79 @@ def test_core_option_in_the_new_defaults_list_wins_once_over_the_users(tmp_path)
                    'genesis_plus_gx_audio_filter = "none"\n')
     _frontend(tmp_path, "ga36", args=GPGX, env_extra=env)
     assert 'genesis_plus_gx_ym2612 = "mame (ym2612)"' in opt.read_text().splitlines()
+
+
+GB = ("-L", "/usr/lib/libretro/gambatte_lume_libretro.so", "/storage/roms/gb/x.gb")
+MIX = "gambatte_mix_frames"
+
+
+GB_OPT = {"Gambatte": "gambatte_gb_bootloader = \"enabled\"\n" + MIX + " = \"lcd_ghosting\"\n"}
+
+
+@pytest.mark.parametrize("card, after", [
+    ("mix", "lcd_ghosting"),                            # the default of 2026-12-28, not touched since
+    ("disabled", "disabled"),                           # the player turned it off after that
+    ("lcd_ghosting_fast", "lcd_ghosting_fast"),
+    ("lcd_ghosting", "lcd_ghosting"),                   # the player was there before us
+    (None, "lcd_ghosting"),
+])
+def test_a_card_with_the_old_game_boy_default_gets_the_new_one_unless_the_player_chose(tmp_path, card, after):
+    env = _opt_env(tmp_path, GB_OPT)
+    _frontend(tmp_path, "ga36", "", args=GB, env_extra=env)
+    ledger = tmp_path / "card/factory-applied"
+    ledger.write_text(ledger.read_text().replace(f'{MIX}="lcd_ghosting"', f'{MIX}="mix"'))
+    opt = _user_opt(tmp_path, "Gambatte")
+    opt.write_text('gambatte_gb_bootloader = "enabled"\n' + (f'{MIX} = "{card}"\n' if card else "")
+                   + 'gambatte_gb_colorization = "GBC"\n')
+    _frontend(tmp_path, "ga36", args=GB, env_extra=env)
+    assert f'{MIX} = "{after}"' in opt.read_text().splitlines()
+    assert opt.read_text().count(MIX) == 1
+    assert 'gambatte_gb_colorization = "GBC"' in opt.read_text().splitlines()
+    assert f'opt:Gambatte {MIX}="lcd_ghosting"' in _ledger(tmp_path)
+    # once: what the player picks later stays, the old default too
+    opt.write_text(opt.read_text().replace(f'{MIX} = "{after}"', f'{MIX} = "mix"'))
+    _frontend(tmp_path, "ga36", args=GB, env_extra=env)
+    assert f'{MIX} = "mix"' in opt.read_text().splitlines()
+    assert len(_ledger(tmp_path)) == len(set(_ledger(tmp_path)))
+
+
+def test_the_game_boy_ships_the_slow_screen_of_the_core():
+    # the user, 2026-12-30: LCD Ghosting (Accurate), knowing that a third of the flicker stays
+    lines = (FACTORY_OPT_DIR / "Gambatte/Gambatte.opt").read_text().splitlines()
+    assert lines[:2] == ['gambatte_gb_bootloader = "enabled"', f'{MIX} = "lcd_ghosting"']
+
+
+@pytest.mark.parametrize("card, after", [
+    (None, "internal"), ("disabled", "internal"),   # "disabled" is what RetroArch saved by itself
+    ("GBC", "internal"),                             # once; what is picked later stays
+])
+def test_the_game_boy_ships_the_green_screen_and_a_later_choice_stays(tmp_path, card, after):
+    # the user, 2026-12-31
+    text = (FACTORY_OPT_DIR / "Gambatte/Gambatte.opt").read_text()
+    green = ['gambatte_gb_colorization = "internal"', 'gambatte_gb_internal_palette = "TWB64 - Pack 1"',
+             'gambatte_gb_palette_twb64_1 = "TWB64 022 - Greenscale Ver."',
+             'gambatte_gbc_color_correction = "disabled"']   # the vivid colors of the Color
+    assert text.splitlines()[2:] == green
+    env = _opt_env(tmp_path, {"Gambatte": text})
+    opt = _user_opt(tmp_path, "Gambatte")
+    opt.parent.mkdir(parents=True)
+    opt.write_text('gambatte_gbc_color_correction = "GBC only"\n'
+                   + (f'gambatte_gb_colorization = "{card}"\n' if card else ""))
+    _frontend(tmp_path, "ga36", "", args=GB, env_extra=env)
+    assert set(green) <= set(opt.read_text().splitlines())
+    opt.write_text(opt.read_text().replace(green[0], 'gambatte_gb_colorization = "disabled"'))
+    _frontend(tmp_path, "ga36", args=GB, env_extra=env)
+    assert 'gambatte_gb_colorization = "disabled"' in opt.read_text().splitlines()
+
+
+def test_a_card_from_before_the_game_boy_default_gets_it_over_the_saved_disabled(tmp_path):
+    # RetroArch saved "disabled", the core's own default: with no older line in the record it is no choice
+    env = _opt_env(tmp_path, GB_OPT)
+    opt = _user_opt(tmp_path, "Gambatte")
+    opt.parent.mkdir(parents=True)
+    opt.write_text(f'{MIX} = "disabled"\n')
+    _frontend(tmp_path, "ga36", "", args=GB, env_extra=env)
+    assert f'{MIX} = "lcd_ghosting"' in opt.read_text().splitlines()
 
 
 def test_core_option_keys_with_a_dash_are_seeded_and_recorded(tmp_path):

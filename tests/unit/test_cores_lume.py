@@ -186,7 +186,7 @@ def test_lume_patches_go_to_the_lume_builds_only():
     # docs/tuning/picodrive-ab.md)
     folders = sorted(p.name for p in cl.LUME_PATCH_DIR.iterdir())
     assert folders == ["libretro-fbalpha2012", "libretro-fbneo", "libretro-fceumm", "libretro-gambatte", "libretro-genesis-plus-gx",
-                       "libretro-gpsp",
+                       "libretro-gpsp", "libretro-mame2003-plus",
                        "libretro-parallel-n64", "libretro-picodrive", "libretro-snes9x2005-plus"]
     for name in folders:
         patches = sorted(p.name for p in (cl.LUME_PATCH_DIR / name).iterdir())
@@ -631,12 +631,36 @@ def test_pgo_build_reads_the_profile_from_any_build_folder(tmp_path, v):
             "-Wno-error=coverage-mismatch"} <= set(cflags)
     assert "-Wno-coverage-mismatch" not in cflags
     # the CPU flags still come first, the profile flags after them
-    assert cflags.index("-mcpu=cortex-a7") < cflags.index(f"-fprofile-use={src}/pgo-profile-{arch}")
+    cpu = {"armv7": "-mcpu=cortex-a7", "aarch64": "-mcpu=cortex-a35"}[arch]
+    assert cflags.index(cpu) < cflags.index(f"-fprofile-use={src}/pgo-profile-{arch}")
     # no profile: the build stops instead of building without it
     (src / f"pgo-profile-{arch}" / "a.gcda").unlink()
     bad = subprocess.run(["sh", "-c", "error() { echo \"$@\" >&2; }\n" + script, "sh",
                           str(cl.target_path(v))], env=env, capture_output=True, text=True)
     assert bad.returncode != 0 and "no profile" in bad.stderr
+
+
+@pytest.mark.parametrize("v", [v for v in PROFILED if v.upstream in cl.PGO_STRICT],
+                         ids=lambda v: v.package)
+@pytest.mark.parametrize("message, stops", [
+    ("number of counters in profile data for function 'f' does not match its profile data", True),
+    ("the control flow of function 'f' does not match its profile data", True),
+    ("source locations for function 'f' have changed, the profile data may be out of date", False)])
+def test_a_strict_build_stops_when_a_function_lost_its_profile(tmp_path, v, message, stops):
+    from lume_tool import profile_check
+    arch = v.profile_arches[0]
+    line = f"a.c:1:2: warning: {message} [-Wcoverage-mismatch]"
+    assert bool(profile_check.parse(line).lost) == stops      # the recipe and the tool agree
+    src = tmp_path / "src"
+    (src / f"pgo-profile-{arch}").mkdir(parents=True)
+    (src / f"pgo-profile-{arch}" / "a.gcda").write_bytes(b"x")
+    script = ('error() { echo "$@" >&2; }\nsrcdir="$2"\n. "$1"\n'
+              '_upstream_build() { echo "$LINE"; }\nbuild\n')
+    run = subprocess.run(["sh", "-c", script, "sh", str(cl.target_path(v)), str(src)],
+                         env={"CARCH": arch, "LINE": line, "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+    assert (run.returncode != 0) == stops, run.stderr
+    assert line in run.stdout and ("lost their profile" in run.stderr) == stops
+    assert (src / profile_check.LOG_NAME).is_file()
 
 
 def test_pgo_training_builds_write_the_profile_named_for_any_build_folder(tmp_path):

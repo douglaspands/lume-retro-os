@@ -692,6 +692,15 @@ card2_request() {
 }
 c2_calls() { grep "^slot2" "$CALLS" | tr '\n' '|'; }
 lock_free() { flock -xn "$C2/lock" true; }
+wait_for() {  # <condition>, 5 s at most
+	local i=0
+	until eval "$1"; do
+		[ $i -lt 100 ] || return 1
+		sleep 0.05; i=$((i + 1))
+	done
+}
+# busybox compares file times in whole seconds: a tap in the second of the notice is not a new one
+next_second() { : >"$W/now"; [ "$W/now" -nt "$W/run/sleep.card2-wait" ]; }
 
 card2_fresh ready
 card2_request
@@ -748,9 +757,9 @@ check "card 2 not mounted, a command hangs: slot2 is asked, and nothing syncs ev
 
 # a job is running
 card2_fresh ready
-( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 60 ) &
+( exec 9>>"$C2/lock"; flock -x 9; exec sleep 60 ) &
 JOB=$!
-sleep 0.2
+wait_for '! lock_free'
 t0=$(date +%s)
 card2_request
 check "a job on card 2: the request is kept, in a bounded time, the console stays on" \
@@ -767,18 +776,18 @@ check "a job that never ends: asleep all the same, said, no sync that would hang
 	'has_event "FAIL card2: a job on it does not end; not protected during the sleep" && has_event "OK suspend freeze" && [ -z "$(c2_calls)" ] && ! grep -qx "run $W/bin/sync" "$T" && [ "$(cat "$SYS/power/sync_on_suspend")" = 1 ]'
 kill "$JOB"; wait "$JOB" 2>/dev/null
 card2_fresh ready
-( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 1 ) &
+( exec 9>>"$C2/lock"; flock -x 9; exec sleep 1 ) &
 JOB=$!
-sleep 0.2
+wait_for '! lock_free'
 TRIES=30 card2_request
 wait "$JOB"
 check "a job that ends in time: waited for, then the sleep" '[ "$(c2_calls)" = "slot2 sleep|slot2 wake slept|" ] && has_event "OK suspend freeze"'
 
 # the job ends: the request comes back by itself
 card2_fresh ready
-( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 2 ) &
+( exec 9>>"$C2/lock"; flock -x 9; exec sleep 2 ) &
 JOB=$!
-sleep 0.2
+wait_for '! lock_free'
 card2_request
 check "a job that goes on: nothing asked yet" '[ ! -e "$DIR/suspend" ] && [ "$(cat "$W/run/sleep.status")" = awake ]'
 wait "$JOB"
@@ -790,9 +799,9 @@ check "and the console sleeps, with card 2 protected" '[ "$(c2_calls)" = "slot2 
 
 # a new tap of the button takes back a request that waits; the idle launcher asking again does not
 card2_fresh ready
-( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 60 ) &
+( exec 9>>"$C2/lock"; flock -x 9; exec sleep 60 ) &
 JOB=$!
-sleep 0.2
+wait_for '! lock_free'
 BY=button card2_request
 WAITER=$(cat "$W/run/sleep.card2-wait")
 card2_request
@@ -800,8 +809,9 @@ check "the idle launcher asks again: the request still waits" 'kill -0 "$WAITER"
 echo button >"$DIR/suspend"; touch -d "2020-01-01 00:00" "$DIR/suspend"
 SL_SLOT2=$W/bin/slot2 SL_STORAGE2=$W/storage2 SL_CARD2_TRIES=5 card_env busybox sh "$S" w "$DIR" suspend
 check "a second tap from before the notice: the same wish, not a cancel" 'kill -0 "$WAITER" && grep -q "^wait " "$DIR/phase"'
+wait_for next_second
 BY=button card2_request
-sleep 0.2
+wait_for '! kill -0 "$WAITER" 2>/dev/null'
 check "a new tap: cancelled, told, awake" 'grep -qE "^stay [1-9][0-9]*$" "$DIR/phase" && ! kill -0 "$WAITER" 2>/dev/null && [ ! -e "$W/run/sleep.card2-wait" ] && grep -q "suspend request cancelled by the button" "$W/kmsg" && [ "$(cat "$W/run/sleep.status")" = awake ]'
 kill "$JOB"; wait "$JOB" 2>/dev/null
 sleep 1.5
@@ -811,9 +821,9 @@ check "a tap with nothing waiting: the console sleeps" 'has_event "OK suspend fr
 
 # the power goes first: a job on card 2 holds back no power off
 card2_fresh ready
-( exec 9>>"$C2/lock"; flock -xn 9; exec sleep 60 ) &
+( exec 9>>"$C2/lock"; flock -x 9; exec sleep 60 ) &
 JOB=$!
-sleep 0.2
+wait_for '! lock_free'
 card2_request
 rm -f "$W/run/frontend.pid"
 t0=$(date +%s)

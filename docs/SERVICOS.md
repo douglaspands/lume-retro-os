@@ -30,7 +30,7 @@ que mostra o estado de cada serviço, segue os eventos e manda pedidos.
 
 | # | Serviço | Pasta ou caminho | Canais |
 |---|---|---|---|
-| 1 | Energia (`lume-power`, `lume-powerctl`) | `/run/lume/power/`, `powerctl/`, `power.*`, `powerctl.*`, `powersched.saved` | 12 |
+| 1 | Energia (`lume-power`, `lume-powerctl`) | `/run/lume/power/`, `powerctl/`, `power.*`, `powerctl.*`, `powersched.saved` | 13 |
 | 2 | Sono (`lume-sleep`) | `/run/lume/sleep/`, `sleep.*` | 12 |
 | 3 | Entrada (`lume-input`) | `/run/lume/input.sock` | 1 |
 | 4 | Áudio (`jack`, `btaudio`) | `/run/lume/audio/state`, `audio-work/` | 4 |
@@ -45,10 +45,10 @@ que mostra o estado de cada serviço, segue os eventos e manda pedidos.
 | 13 | Pasta de execução do launcher e do `lume-run`; o launcher como serviço | `/run/user/1000/lume/`, `/run/lume/ui/{state,cmd}` | 10 |
 | 14 | Saves e home dos ports | `/run/lume/*.dirty`, `/run/user/1000/lume/porthome.*` | 10 |
 | 15 | Ferramentas do PC e autoteste | `/run/lume/{retroarch-extra.cfg,bench,tuning,...}` | 13 |
-| | **Total** | | **110** |
+| | **Total** | | **111** |
 
 A contagem é de linhas de tabela: uma linha pode juntar arquivos irmãos do mesmo formato (por exemplo
-`udhcpd.*` ou `umtprd.*`). (108 depois das tarefas 3.1 a 3.4; 110 com a pasta do launcher, tarefa 4.3.) As seções 16 a 21 ficam fora da conta: o que parece canal e não é, o que não
+`udhcpd.*` ou `umtprd.*`). (108 depois das tarefas 3.1 a 3.4; 110 com a pasta do launcher, tarefa 4.3; 111 com o `power.scenario`.) As seções 16 a 21 ficam fora da conta: o que parece canal e não é, o que não
 tem cliente hoje, o que mora ao lado de `/run/lume/`, o contrato e as decisões propostas.
 
 ---
@@ -73,6 +73,7 @@ Variável do caminho: `PW_RUN` (a árvore usa o `LUME_RUN` por baixo). **Segue o
 | `/run/lume/power.manual` | arquivo | `lume-power set` (temporário e `mv`); `auto` o apaga | `lume-power` (na mensagem `manual` e no start) | `heavy` (um nome de perfil, ou `default`) | não tem | enquanto o modo manual (medição) vale; sobrevive a um respawn |
 | `/run/lume/power.default` | arquivo | `lume-power` (`pw_defaults`, no primeiro start do boot) | `lume-power` (um respawn o reaproveita) | `schedutil 120000 1512000 520000000 144000000 -` = `<governor> <min kHz> <max kHz> <gpu max Hz> <gpu min Hz> <rate_limit_us>`, `-` = sem valor | não tem (um arquivo mais curto de serviço antigo é aceito) | do primeiro start do boot até o reboot |
 | `/run/lume/power.early` | arquivo | `lume-power` (`pw_event`, antes de o `lume-logd` numerar o boot) | `lume-power` (`pw_events_flush`, joga em `events.pending`) | `1766340000 OK profile: boot -> default` = `<epoch> <OK\|FAIL> <detalhe>` | não tem | do start até o `logs/boot-n` existir |
+| `/run/lume/power.scenario` | arquivo | `lume-power` (`pw_state_write`, em `menu`, `idle` e `game`; nunca no boot) | `lume-power` (`pw_recover`, num start depois de uma queda, conferido com o status do `lume-run`) | `game 0 gba gpsp 0123456789abcdef - -` = `<cenário> <partida 0\|1> <sistema> <core> <chave> <overclock> <desempenho>` (`-` = sem valor) | não tem | do primeiro `menu` ou `game` até o reboot |
 | `/run/lume/powersched.saved` | arquivo | `lume-power` (`sched_save`) | `lume-power` (`sched_undo`; um start após queda o restaura) | `irq 45 f`, `task 812 f`, `uclamp 812 0 1024` | não tem | só durante um jogo cujo perfil tem chaves de agendamento |
 | `/run/lume/powerctl.out` | arquivo | `lume-powerctl` (stdout e stderr, redirecionados por `lume-power`) | `lume-power` (a última linha vira o evento `controller`) | texto livre; a linha final `cpu: 1008000=12.0s ... end=stop` | não tem | enquanto o controlador de carga vive (`controller=load`) |
 | `/run/lume/powerctl/` | pasta `root` `0755` | `lume-power` (`controller_start`, no primeiro jogo com controlador do boot, nunca no boot) | `lume-logd` (atravessa) | a pasta do controlador (seção 19.1; sem `cmd`: o `lume-power` o comanda por sinal) | não tem | do primeiro jogo com controlador até o reboot |
@@ -198,6 +199,14 @@ Rust: `lume-core` `usb.rs` (`usb::read`, `read_address`, `UsbState`), lido pelo 
 | `/run/lume/usb/udhcpd.conf`, `udhcpd.leases`, `udhcpd.pid` | arquivos | `usb-gadget` (`write_udhcpd_conf`, `net_up`) | `udhcpd` (`.conf`, `.leases`); `usb-gadget` (`.pid`) | configuração do `udhcpd` (um endereço, sem rota e sem DNS) | não tem | com a rede do cabo de pé |
 | `/run/lume/usb/dropbear.pid`, `dropbear.fifo` | arquivo e FIFO | `usb-gadget` (`ssh_start`) | `usb-gadget` (`stop_pid`); `ssh_log` lê a FIFO (o stderr do `dropbear` vai ao log) | `3420` | não tem | enquanto o SSH do cabo roda (opção USB ligada) |
 | `/run/lume/usb/umtprd.pid`, `umtprd.fifo` | arquivo e FIFO | `usb-gadget` (`cmd_start`) | `usb-gadget` (`gadget_watch`, `cmd_stop`) | `3430` | não tem | enquanto o MTP roda (opção USB ligada) |
+
+**O cartão 2 no PC (`second-card` 2.6):** o `umtprd` é o do Alpine com um patch nosso (`aports/umtprd`). O `usb-gadget` declara
+o cartão 2 como um segundo armazenamento, `ROMS SD2`, escondido. A cada volta ele lê o `/run/lume/card/state` e, quando o
+`slot2` passa a `ready`, deixa de ser `ready` ou o `slot2-id` muda, avisa com `umtprd -cmd:mount:ROMS SD2` ou
+`-cmd:unmount:ROMS SD2` (fila POSIX `/umtprd`). A rede do cabo e o `umtprd` não recomeçam. A proteção não depende desse aviso: o
+`umtprd` só usa o cartão 2 com ele montado e com a trava `pc` (9.3). Um arquivo do PC é recebido como `.lume-mtp.part`, na pasta
+de destino, e só ganha o nome dele inteiro. Fica de fora a edição de um arquivo no lugar (a extensão do Android), que muda o
+próprio arquivo.
 
 As linhas da tabela 5.2 depois do `state` são estado interno do `usb-gadget`, sem leitor fora dele (a FIFO `wake` é a
 exceção: a regra do udev e o comando `usb-gadget` escrevem nela); estão aqui porque moram na mesma pasta que o
@@ -329,6 +338,10 @@ de serviço `/run/lume/net/` tem só `state` e `cmd`. Cliente Rust: `lume-core` 
 servidor em shell: `svc.sh`. Variáveis: `NETD_DIR`, `NETD_WORK`. Os verbos, os campos, as respostas e os tempos
 que o usuário vê são os de antes; só o meio mudou (a FIFO `cmd` e o `state`, no lugar de `req.<id>` e `reply.<id>`).
 O `ssh-wifi` é um serviço à parte (`ssh-wifi watch`) e também tem pasta de serviço.
+
+O `netd` também inicia o NetworkManager quando há um adaptador (`emulator-code-tuning` 7.14). A regra do udev
+acorda o serviço com a palavra `plugged` na FIFO `cmd` (`netd hotplug`): não é um pedido e não tem resposta. Sem
+adaptador, o `status` responde `device -` e `state unavailable`, com o rádio do cartão, e nenhum `nmcli` roda.
 
 **O pedido.** Uma linha, até 512 bytes: `<verbo> <chave>=<valor>... id=<n> by=<n>` (`id` e `by` como na seção 7).
 Verbos: `status`, `on`, `off`, `scan`, `connect`, `disconnect`, `forget`, `saved`, `import`, `wps`, `wps-status`,
@@ -549,7 +562,7 @@ trabalho no cartão 2 responde `fail busy`. Uma recusa não grava nada e não mu
 | `busy` | o `umount` disse que está em uso, ou há outro pedido em andamento | sim | sim | sim |
 | `mounted` | uma partição dele está montada em outro lugar | sim | | sim |
 | `small` | não cabe o sistema | | | só instalar |
-| `source` | o sistema em uso não serve de origem | | | só instalar |
+| `source` | o sistema em uso não serve de origem, ou falta na `BOOT` dele o kernel ou o device tree do GA36 | | | só instalar |
 | `write` | uma gravação falhou | sim | sim | sim |
 | `verify` | o que foi gravado não confere na leitura | | | sim |
 | `gone` | o cartão saiu no meio | sim | sim | sim |
@@ -596,7 +609,8 @@ case $n in '' | 0* | *[!0-9]* | ??????????*) id= ;; esac
 
 Um `umount` que funciona não prova que ninguém precisa do cartão: um jogo de cartucho pode não ter nenhum arquivo aberto. Por
 isso quem usa o cartão 2 segura uma trava (`flock`) num arquivo de `/run/lume/card/use/`: `game` (o `lume-run`, do antes de
-abrir ao fim do jogo), `copy` (o app de arquivos, tarefa 4.1) e `pc` (o MTP, tarefa 2.6). O `lume-card` cria a pasta
+abrir ao fim do jogo), `copy` (o app de arquivos, tarefa 4.1) e `pc` (o `umtprd`, tarefa 2.6: só durante um pedido do PC
+que toca o cartão 2, do anúncio de um arquivo ao fim da cópia dele). O `lume-card` cria a pasta
 (`root:game` `0750`) e os três arquivos (`root:game` `0660`), vazios, antes de criar o `cmd`; ninguém os apaga nem troca.
 
 - **Quem usa:** abre o arquivo com `O_CLOEXEC`, pega a trava **compartilhada** sem esperar, e **só depois** lê o `state`. Só
@@ -612,7 +626,7 @@ abrir ao fim do jogo), `copy` (o app de arquivos, tarefa 4.1) e `pc` (o MTP, tar
 
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
-| `/run/lume/card/state` | arquivo, trocado inteiro (rename) | `card-event` (a partir das partes: `publish`, `set_part`), `slot2` (as chaves da 9.1), `card2` (a chave `card2`) | `lume-ui` (`app.rs`, `cardreq::read_plan` e `read_card2_status`; `app/slot2.rs` e `watch.rs`, `read_card2_seen`), `lume-ctl status` | as linhas do exemplo acima | `version 1`; outra versão = serviço indisponível (registrado uma vez) | do start do serviço até parar; apagado ao parar |
+| `/run/lume/card/state` | arquivo, trocado inteiro (rename) | `card-event` (a partir das partes: `publish`, `set_part`), `slot2` (as chaves da 9.1), `card2` (a chave `card2`) | `usb-gadget` (`card2_watch`), `lume-ui` (`app.rs`, `cardreq::read_plan` e `read_card2_status`; `app/slot2.rs` e `watch.rs`, `read_card2_seen`), `lume-ctl status` | as linhas do exemplo acima | `version 1`; outra versão = serviço indisponível (registrado uma vez) | do start do serviço até parar; apagado ao parar |
 | `/run/lume/card/cmd` | FIFO `root:game` `0620` | `lume-ui` (`app.rs`: `plan-expand` ao abrir o painel com espaço sobrando, `build-card2` ao confirmar; `app/slot2.rs`: `eject-card2` e `mount-card2`), `lume-ctl card <pedido>` | `lume-card` (`card`, `read` bloqueado; um tratador `card-event request <verbo>` por linha) | uma linha: `trim`, `plan-expand`, `build-card2`, `eject-card2` ou `mount-card2`; outro verbo, ou um verbo com argumento, é recusado com o evento `card FAIL refused request: <nome>`. Uma linha vazia (udev, `slot2`) manda olhar o slot 2 | não tem (os verbos são os de `cardreq::Verb`; o `format-card2` é recusado até a tarefa 2.10) | do start do serviço até parar; sem resposta no canal (o resultado é o `state`) |
 | `/run/lume/card-work/` | pasta (root, `0700`) | `lume-card` (cria e limpa no start) | `state_publish` | as partes do `state`, mais a pasta `.lock` enquanto um escritor publica | não tem | do start do serviço |
 | `/run/lume/card-work/{trim,plan,card2}` | arquivos (rename), uma linha | `card-event` (`trim`: o trabalhador do `trim`; `plan`; `card2` = `running` ao aceitar o pedido), `card2` (o fim) | `state_publish` | `ok 1288490188`, `part 3758096384`, `running`, `fail write`... (o texto cortado ao ASCII imprimível, sem espaço nas pontas) | não tem | da primeira vez que a chave é posta até o serviço parar ou recomeçar |
@@ -758,6 +772,7 @@ em `ROMS/logs/`. Pasta `1775` do grupo `game`; `events.pending` é `0666` (compa
 | `/run/lume/logs/metrics.pending` e `metrics.header` | arquivos | `lume-logd` (as amostras e o cabeçalho com as colunas) | `lume-logd` (`_drain` para `metrics/boot-<n>.csv`); PC (`link_match.py`) | CSV; o cabeçalho `time,...,bat_mah,bat_full_mah` | não tem | do boot |
 | `/run/lume/logs/frontend.size`, `frontend.copy` | arquivos | `logs.sh` (`logs_flush`) | `logs.sh` | o tamanho já copiado do `frontend.log`; a cauda a copiar | não tem | durante a descarga |
 | `/run/lume/logs/{kmsg.fifo,tick.fifo,snapshot.tmp,audio.mark,fps.mark,hw.txt}` | FIFOs e arquivos internos do `logd` | `lume-logd` (script `logd` e `logd.c`) | `lume-logd` | estado interno da coleta (kmsg, intervalo, instantâneo, marcas de áudio e de fps, o resumo de hardware) | não tem | enquanto o coletor roda |
+| `/run/lume/logs/flush.lock` | arquivo vazio, só a trava (`flock`) | `lume-logd` (o filho da descarga segura a trava enquanto roda) | `logd stop` (ao desligar, espera até 5 s por ela) | sem conteúdo | não tem | da primeira descarga até o reboot |
 | `/run/lume/hwsummary` | arquivo | `hwsummary` (OpenRC, no boot) | `hwinfo`, `bootlog`, `selftest`, o `motd` | `key value` por linha (o resumo do hardware) | não tem | do boot |
 | `/run/lume/playlists.done` | arquivo vazio | `playlists-boot` (serviço `lume-playlists`, em segundo plano depois do primeiro quadro do launcher) | `selftest` | existe quando as listas do RetroArch deste boot ficaram prontas | não tem | do fim das listas até o reboot |
 | `/run/lume/bootlog` (`bootlog.tmp`) | arquivo (rename) | `bootlog` (no fim do boot) | `selftest`, `selftest-device` | `/storage/logs/boot/boot-458.log` (o caminho do log do boot) | não tem | do boot |
@@ -774,6 +789,7 @@ sem a variável). O `lume-logd` e o PC a leem. Os sinais da seção 6 também mo
 | `/run/user/1000/lume/launch` | arquivo (`atomic::write`) | `lume-ui` (`launch.rs`, antes de sair com 64 ou 65) | `lume-run` (`launch.rs`: lê e apaga) | `key=value` por linha: `kind=game`, `system=snes`, `runner=retroarch`, `core=snes9x`, `quit=retroarch-cmd`, `timeout=3`, `card=2` (só num jogo do cartão 2; outro valor recusa a abertura), `link=member 10.55.8.214:55435 pads`, `arg=-L` ... | não tem | da saída da interface até o `lume-run` ler |
 | `/run/user/1000/lume/state` | arquivo (`atomic::write`) | `lume-ui` (`state.rs`, ao sair e em `app.rs`), `selftest` | `lume-ui` (volta ao mesmo lugar), PC (`dev_game.py`), `selftest` | `screen=grid`, `dock=sys:nes`, `list=sys:nes`, `game_system=nes`, `game_path=...`, `game_card=2` (só num jogo do cartão 2), `filter=`, `settings=0` | não tem | da primeira saída do launcher até o reboot |
 | `/run/user/1000/lume/status` | arquivo (`fs::write`, sem rename) | `lume-run` (`status()`) | `lume-logd` (`LUME_STATUS`, o estado do frontend), PC (`dev_game.py`, `scripts/dev/exit-timeline.sh`) | `ui`, `game:retroarch`, `off` | não tem | enquanto o `lume-run` roda |
+| `/run/user/1000/lume/game-lock` | arquivo, trava do kernel (`flock`) | `lume-run` (`gamelock::GameLock`: trava compartilhada, de antes de o jogo abrir até o último processo dele sair; não no menu do RetroArch) | `lume-index --wait-game` (os serviços e o "Atualizar listas" do launcher), `lume-playlists` (`GAME_LOCK`): dormem no kernel enquanto há jogo | vazio; só a trava vale. Sem o arquivo ninguém espera, e um `lume-run` que morre solta a trava | não tem | do primeiro jogo do boot até o reboot |
 | `/run/user/1000/lume/card2-told` | arquivo (rename) | `lume-run`, `lume-ui` (`cardreq::Unsaved::take`) | os mesmos (o save perdido que o jogador já sabe) | o valor de `slot2-unsaved` | não tem | da primeira falha até o reboot |
 | `/run/user/1000/lume/card2-seen` | arquivo (`atomic::write`) | `lume-ui` (`app/slot2.rs`) | `lume-ui` (o que mudou no cartão 2 desde a última tela) | `last <slot2>`, `settled <slot2>`, `repair <slot2-repair>` | não tem | do primeiro estado visto até o reboot |
 | `/run/user/1000/lume/hud` | arquivo | `lume-run` (`rundir::set_hud_shown`) | `lume-run` (`rundir::hud_shown`, de jogo a jogo) | `1` ou `0` (a barra de estado) | não tem | depois do primeiro Fn+barra; entre jogos |
@@ -888,7 +904,7 @@ Fora da conta do resumo. Constam aqui para o teste do inventário (2.1) não os 
   (e lê o `sleep/state` da seção 2).
 - `/run/lume/sleep/status`: a cópia publicada do estado do sono antes da tarefa 3.2 (virou o `sleep/state`); o
   `lume-sleep` só a apaga no start, para o caso de um serviço novo subir sobre a pasta de um antigo sem reboot.
-- `/run/lume/powerctl.out`, `power.early`, `powersched.saved`, `power.default`: estado interno do `lume-power`.
+- `/run/lume/powerctl.out`, `power.early`, `power.scenario`, `powersched.saved`, `power.default`: estado interno do `lume-power`.
 - `/run/lume/logs/{kmsg.fifo,tick.fifo,snapshot.tmp,audio.mark,fps.mark,hw.txt,frontend.*}`: estado interno do `lume-logd`.
 - Arquivos de pid do OpenRC fora de `/run/lume/`: `/run/lume-logd.pid`, `/run/lume-clock.pid`, `/run/lume-sleep.pid`,
   `/run/lume-btd.pid`, `/run/lume-netd.pid`, `/run/lume-card.pid`, `/run/lume-savesync.pid`, `/run/lume-persist.pid`,

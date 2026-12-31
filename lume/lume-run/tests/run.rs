@@ -518,6 +518,8 @@ struct FakeRa {
     /// the answer to NETPLAY_CONNECT (patch 0024, "OK" or "ERROR <reason>"); None: silent, as
     /// a RetroArch without the patch
     connect: Arc<Mutex<Option<&'static str>>>,
+    /// how many of the next PAUSE_TOGGLE are lost, as two of them in one frame are one
+    lose: Arc<Mutex<u32>>,
 }
 
 impl FakeRa {
@@ -534,7 +536,8 @@ impl FakeRa {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let st = Arc::new(Mutex::new(state));
         let connect = Arc::new(Mutex::new(None));
-        let (g, st2, seen2, connect2) = (got.clone(), st.clone(), seen.clone(), connect.clone());
+        let lose = Arc::new(Mutex::new(0));
+        let (g, st2, seen2, connect2, lose2) = (got.clone(), st.clone(), seen.clone(), connect.clone(), lose.clone());
         std::thread::spawn(move || {
             let mut buf = [0u8; 512];
             while let Ok((n, from)) = s.recv_from(&mut buf) {
@@ -544,7 +547,10 @@ impl FakeRa {
                     let _ = s.send_to(reply.as_bytes(), from);
                 }
                 let mut state = st2.lock().unwrap();
-                if cmd == "PAUSE_TOGGLE" {
+                let mut lost = lose2.lock().unwrap();
+                if cmd == "PAUSE_TOGGLE" && *lost > 0 {
+                    *lost -= 1;
+                } else if cmd == "PAUSE_TOGGLE" {
                     *state = match *state {
                         "PLAYING" => "PAUSED",
                         "PAUSED" => "PLAYING",
@@ -560,7 +566,7 @@ impl FakeRa {
                 g.lock().unwrap().push(cmd);
             }
         });
-        FakeRa { port, got, state: st, seen, connect }
+        FakeRa { port, got, state: st, seen, connect, lose }
     }
 
     /// Answers NETPLAY_CONNECT from now on ("OK" or "ERROR <reason>").
@@ -738,7 +744,8 @@ fn menu_pauses_retroarch_and_unpauses_only_its_own_pause() {
     // B goes back: unpaused, the menu hidden, the controls returned
     d.send("nav b");
     assert_eq!(*ra.state.lock().unwrap(), "PLAYING");
-    assert_eq!(ra.cmds().last().unwrap(), "PAUSE_TOGGLE");
+    let plain = ra.plain();
+    assert_eq!(&plain[plain.len() - 2..], ["PAUSE_TOGGLE", "GET_STATUS"], "PLAYING seen after it");
     assert!(ra.cmds().iter().any(|c| c == "LUME_MENU -"));
     assert_eq!(d.received(), ["capture off"]);
     // already paused by the user: the menu does not toggle, and leaves it paused
@@ -748,6 +755,45 @@ fn menu_pauses_retroarch_and_unpauses_only_its_own_pause() {
     d.send("fn_tap");
     assert_eq!(&ra.plain()[before..], ["GET_STATUS"]);
     assert_eq!(*ra.state.lock().unwrap(), "PAUSED");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+/// The user, 2026-12-30: the menu closed and the game stayed paused; only leaving it helped.
+#[test]
+fn a_lost_unpause_is_sent_again_and_never_becomes_the_users_pause() {
+    let e = setup("pauselost", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    waiting_game(&e, "retroarch-cmd", RA_ACTIONS);
+    let mut run = spawn_logged(&e, ra.port);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    let state = |want: &str| {
+        let end = Instant::now() + Duration::from_secs(5);
+        while *ra.state.lock().unwrap() != want {
+            assert!(Instant::now() < end, "never {want}: {:?}", ra.plain());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    // one toggle lost: the game goes on all the same, and stays so
+    d.send("fn_tap");
+    state("PAUSED");
+    *ra.lose.lock().unwrap() = 1;
+    d.send("fn_tap");
+    state("PLAYING");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(*ra.state.lock().unwrap(), "PLAYING");
+    // all the tries lost: the next opening finds our pause, and closing it plays the game
+    d.send("fn_tap");
+    state("PAUSED");
+    *ra.lose.lock().unwrap() = 3;
+    d.send("fn_tap");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!((*ra.lose.lock().unwrap(), *ra.state.lock().unwrap()), (0, "PAUSED"));
+    d.send("fn_tap");
+    d.send("fn_tap");
+    state("PLAYING");
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
 }
@@ -1604,7 +1650,7 @@ fn save_from_the_menu_closes_it_before_save_state() {
     let screen = ra.seen_at("SAVE_STATE").unwrap();
     assert_eq!(screen.lines().filter(|l| l.starts_with("menu")).next_back(), Some("menu -"), "the menu was gone: {screen}");
     let plain = ra.plain();
-    assert_eq!(&plain[plain.len() - 3..], ["PAUSE_TOGGLE", "STATE_SLOT_PLUS", "SAVE_STATE"]);
+    assert_eq!(&plain[plain.len() - 4..], ["PAUSE_TOGGLE", "GET_STATUS", "STATE_SLOT_PLUS", "SAVE_STATE"]);
     // the save lands in Slot 2: its notice
     fs::write(format!("{}.state1", prefix.display()), b"state").unwrap();
     let n = wait_notes(&e, 1);

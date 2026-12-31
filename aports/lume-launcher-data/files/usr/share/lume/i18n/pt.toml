@@ -472,6 +472,7 @@ card2_f_pc = "O PC está com o cartão 2"
 card2_f_busy = "Cartão 2 ocupado"
 card2_f_samecid = "Identificador repetido"
 card2_f_gone = "O cartão 2 foi tirado"
+card2_f_source = "O sistema está incompleto"
 # lume-link 4.2: the USB item of the Settings (prototype usbssh, lkPc, lkAddr, lkOnNote, lkOffNote)
 usb = "USB"
 usb_pc = "Acesso do PC pelo cabo"

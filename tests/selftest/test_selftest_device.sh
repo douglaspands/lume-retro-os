@@ -21,6 +21,7 @@ fake_console() {  # board
 	printf 'Filename Type Size Used Priority\n/dev/zram0 partition 32767 0 100\n' > "$W/c/swaps"
 	printf '  video     ok      sun4i-drm\n  audio     ok      rk817\n  battery   ok      80%%\n' > "$W/c/hwsummary"
 	echo 7 > "$W/c/run/logs/boot-n"
+	mkdir -p "$W/c/sys/net/usb0" "$W/c/sys/bluetooth"   # no dongle
 	: > "$W/c/logs/boot/boot-7.log"   # the log of the boot is on the card only (there is no copy in RAM)
 	echo "1700000000 7 boot OK completed: 9s" > "$W/c/logs/events.log"
 	: > "$W/c/cg/lume/cgroup.kill"
@@ -40,7 +41,7 @@ run_device() {
 		. "$LIBDIR/selftest-device"
 		BOARD_FILE=$W/c/board PROC_MOUNTS=$W/c/mounts PROC_SWAPS=$W/c/swaps
 		INPUT_DEVICES=$W/c/input HWSUMMARY=$W/c/hwsummary LOGS=$W/c/logs CGROUP_ROOT=$W/c/cg
-		LUME_RUN=$W/c/run SYSLOG=$W/c/messages
+		SYS_CLASS=$W/c/sys LUME_RUN=$W/c/run SYSLOG=$W/c/messages
 		svc_up() { ! echo " $STOPPED " | grep -q " $1 "; }
 		svc_state() { if svc_up "$1"; then echo started; else echo stopped; fi; }
 		pidof() { case "$1" in lume-run) echo 100 ;; lume-ui) echo 101 ;; lume-input) echo 50 ;; *) return 1 ;; esac; }
@@ -62,10 +63,18 @@ done
 check "r36s checks the jack service, ga36 does not" 'grep -q "service-lume-jack PASS" "$W/out" && fake_console ga36 && run_device && ! grep -q "service-lume-jack" "$W/out"'
 
 ### a stopped service fails its own check and nothing else
-fake_console r36s; STOPPED="networkmanager"; run_device
+fake_console r36s; STOPPED="lume-netd"; run_device
 check "stopped service: exit 1" '[ $RC = 1 ]'
-check "stopped service: names the check" 'grep -q "^SELFTEST service-networkmanager FAIL stopped$" "$W/out"'
+check "stopped service: names the check" 'grep -q "^SELFTEST service-lume-netd FAIL stopped$" "$W/out"'
 check "stopped service: the only failure" '[ "$(grep -c "^SELFTEST .* FAIL" "$W/out")" = 1 ] && grep -q "fail=1$" "$W/out"'
+
+### the services of a dongle are asked for only with one plugged (emulator-code-tuning 7.14)
+fake_console ga36; STOPPED="dbus networkmanager bluetooth"; run_device
+check "no dongle: its services may be stopped" '[ $RC = 0 ] && ! grep -qE "service-(dbus|networkmanager|bluetooth) " "$W/out"'
+fake_console ga36; mkdir -p "$W/c/sys/net/wlan0/wireless"; STOPPED="networkmanager"; run_device
+check "Wi-Fi dongle: networkmanager must run, bluetooth not asked for" '[ $RC = 1 ] && grep -q "^SELFTEST service-networkmanager FAIL" "$W/out" && grep -q "service-dbus PASS" "$W/out" && ! grep -q "service-bluetooth " "$W/out"'
+fake_console ga36; mkdir -p "$W/c/sys/bluetooth/hci0"; STOPPED="bluetooth"; run_device
+check "Bluetooth dongle: bluetooth must run, networkmanager not asked for" '[ $RC = 1 ] && grep -q "^SELFTEST service-bluetooth FAIL" "$W/out" && ! grep -q "service-networkmanager " "$W/out"'
 
 ### lume-index is a background scan: done and "crashed" in OpenRC is fine, failures are not
 fake_console ga36; STOPPED="lume-index"; run_device

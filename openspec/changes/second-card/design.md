@@ -166,6 +166,7 @@ dele é encerrado e o cartão é montado de novo. O cartão 1 mantém a regra at
 - **Depois de uma troca**, o disco é relido antes de montar; se algo ainda segura a montagem antiga, `refused busy`.
 - **Cartão já liberado:** continua liberado, mesmo que o kernel crie outro disco para ele nos 10 s depois de acordar.
 - **Limite:** no FAT32 a impressão lê até 64 MiB da FAT ao dormir e ao acordar; o tempo no console ainda não foi medido.
+- **Cancelar o sono que espera um trabalho no cartão 2:** um toque no mesmo segundo do aviso não cancela, porque o busybox compara os horários em segundos inteiros; outro toque, depois, cancela. Fica assim (coordenadora, 2026-12-30).
 
 ### D13. Versão anterior do `gamelist.xml` (P-111)
 Antes de trocar um `gamelist.xml` válido, o `lume-index` guarda o atual como `gamelist.xml.prev`. Um arquivo que não é
@@ -308,6 +309,71 @@ modo comum; se o cartão 2 já está em 1,8 V, um reinício do cartão 1 tenta 3
 - **Só o cartão 1 com UHS-I** não serve: basta um dos dois mudar o nível.
 - **GA36:** não tem o problema; os slots ficam em 3,3 V fixos, sem regulador de sinal nem UHS-I no device tree.
 - **Árvores convertidas de outras placas:** incluem a nossa e perdem o UHS-I também, mas mantêm a faixa do regulador da placa de origem. Onde ela for só 1,8 V, falta avaliar.
+
+### D24. A imagem de boot do GA36 num cartão feito por "Instalar no cartão 2"
+O GA36 não inicia pela `BOOT`: o U-Boot de fábrica carrega a imagem do setor 172032, que tem uma cópia do `ga36/zImage` e o device
+tree. O `lume push` no R36S atualiza `ga36/` e não esse setor, e a instalação copiava o setor do cartão em uso. O cartão novo saía
+com um kernel do GA36 mais antigo do que os módulos dele, e podia não ligar lá. Visto no cartão 1 do R36S em 2026-12-30.
+- **Decisão (coordenadora, 2026-12-30: é defeito desta change):** a instalação não copia mais esse setor. Ela **monta a imagem** com o
+  `ga36/zImage` da própria `BOOT`, que é a mesma que vai para o cartão novo (`ga36img.sh`). Então ela sempre combina com `ga36/`,
+  qualquer que tenha sido o último `push`.
+- **Painel:** o device tree é o da imagem antiga, se a `BOOT` ainda o tem; senão, o do painel 1, como no build. Se for o errado, o
+  primeiro boot no GA36 troca sozinho.
+- **Recusa antes de apagar o cartão** (`source`): sem o `ga36/zImage`, sem device tree, ou imagem maior que a partição dela.
+- **Conferência:** a imagem é relida do cartão 2 com o resto da área de boot, antes da assinatura. O cartão do sistema só é lido.
+- **Prova no PC:** com o kernel e os device trees do build `20261230-011100`, o resultado é igual byte a byte às duas imagens do build.
+
+### D25. O `lume push` no R36S e a imagem do GA36
+Um `push` completo no R36S deixa `ga36/` novo e o setor 172032 velho: o cartão pode não ligar no GA36.
+- **Já valendo (coordenadora, 2026-12-30):** a releitura do setor depois de gravar, no GA36, é feita direto do cartão (`iflag=direct`);
+  antes passava pelo cache e podia aprovar uma gravação ruim. O `--own-only` avisa em que build o outro console ficou. O `push` completo
+  no R36S avisa que a imagem do GA36 não foi gravada.
+- **`--ga36-boot`, desligado por padrão:** no R36S, grava também o setor 172032, depois do `ga36/zImage` e antes de trocar os conjuntos,
+  e relê do cartão. **Ligar por padrão e a primeira gravação num cartão real esperam o OK do usuário:** é área de boot do GA36 dele.
+- **Recusa antes de enviar qualquer coisa:** se não houver ali uma imagem `ANDROID!`, se ela passar da partição (65536 setores) ou do
+  início da `BOOT`, com `--own-only`, ou no GA36, que já grava a sua.
+- **Se a releitura falhar no R36S:** ele continua ligando com o conjunto que tinha. O `push` para com erro e diz para não usar o cartão
+  no GA36. A cadeia do R36S fica nos setores 64 a 405 e 16384 a 32767, longe dali.
+- **Painel 2:** a imagem do painel 2 do mesmo build conta como certa.
+
+### D26. O que acontece com `system/` quando o cartão muda de console
+Lido no código em 2026-12-30, não provado nos aparelhos. Nada ali impede o outro console de ligar.
+**Ao preparar um cartão, nunca copiar o `system/` inteiro de outro console** (coordenadora, 2026-12-30): nome, chave do SSH e pares ficam do console.
+| Vale só para um console | Como |
+|---|---|
+| device tree do painel | um arquivo por aparelho (`etc/dtb-<soc>-<serial>.conf`) |
+| estado da carga da bateria | `lume/charge-<console>.state` |
+| pares do Bluetooth | pasta por adaptador: no outro console é preciso parear de novo |
+| RetroArch (taxa da tela, atalhos) e motor gráfico do PSP | aplicados pelo console a cada abertura |
+
+| Vai junto com o cartão | Efeito no outro console |
+|---|---|
+| brilho e volume | a mesma porcentagem; o volume tem a escala de cada placa, o brilho pode parecer diferente |
+| cor da tela | a mesma, em outro painel: pode precisar de novo ajuste |
+| overclock e Desempenho | **ligado num, fica ligado no outro**, cada um com o seu ponto de fábrica (muda com o D27: cada console com o seu) |
+| hora | só anda para a frente: uma hora adiantada no cartão adianta o outro console, até o PC, o Wi-Fi ou a mão acertar |
+| nome, Wi-Fi, código e chave do SSH, idioma, tema | iguais; com dois cartões copiados um do outro, os dois consoles ficam com o mesmo nome e a mesma chave |
+| tempos das barras de progresso | errados no começo; aprendem de novo |
+| opções e botões dos jogos | iguais |
+
+### D27. Overclock e modo de energia por console
+Pedido e aprovação da coordenadora (2026-12-30): o que se liga num console não deve valer no outro. O `power.conf` guarda overclock, Desempenho,
+proteção da bateria, suspensão e perfis escritos à mão, que já são de um console só (os clocks são diferentes).
+- **Decisão: o arquivo ativo continua `power.conf`, e o `lume-power` o troca no início.** `power.console` diz de quem ele é.
+  Com outro console: `power.conf` vira `power-<dono>.conf`, o dono passa a ser este, e `power-<este>.conf` volta a ser `power.conf`.
+- **Cartão de hoje, sem o dono anotado:** o arquivo é do primeiro console que iniciar com a imagem nova. Desde 2026-12-18 cada console tem
+  o seu cartão, então ele acerta. Se não for o caso, o usuário liga de novo.
+- **Console sem arquivo:** começa de fábrica, com overclock desligado e bateria protegida.
+- **Tamanho:** só o `lume-power` muda (`pw_own_conf`). Launcher, `lume-run` e os testes de medida continuam no mesmo arquivo e formato.
+- **Queda de energia:** o dono é gravado por último, e o arquivo deste console é copiado, não movido, até lá. Assim o original de cada
+  um sempre existe, e um corte em qualquer passo termina certo no início seguinte, em qualquer um dos dois.
+- **Dono desconhecido ou troca que falha:** vale o `power.conf` atual, e nenhum arquivo é apagado.
+- **Custo no boot:** ler um arquivo pequeno, 0,6 ms no GA36 (média de mil leituras). Só o boot da troca grava no cartão.
+- **Voltar à imagem anterior:** ela lê o `power.conf` do último console, como hoje.
+- **Descartado, chave por console no mesmo arquivo:** a gramática muda no shell e no Rust, e toda linha (`overclock`, `overclock_system`,
+  `overclock_game`, `performance*`) precisa dela. Mais código para o mesmo resultado, e a imagem anterior recusaria as linhas novas.
+- **Fica de fora o cartão 2:** ele só pode desligar o overclock. O Desempenho de um jogo dele continua indo junto, sem passar do clock normal.
+- **Prova:** `test_power_own_conf.py`, com ida e volta, corte e falha em cada passo; nos aparelhos, com os cartões novos.
 
 ## Onde cada emulador guarda saves e states (tarefa 1.2)
 
