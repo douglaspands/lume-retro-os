@@ -145,6 +145,8 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data) {
       if (!strcmp(opts[i].key, v->key)) { v->value = opts[i].val; return true; }
     v->value = NULL; return false;
   }
+  case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+    *(bool *)data = true; return true;
   case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
     *(bool *)data = false; return true;
   case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
