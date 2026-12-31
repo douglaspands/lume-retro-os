@@ -21,7 +21,13 @@
 /* What lume_dither_frame() does */
 static const uint16_t *filter(const uint16_t *picture, unsigned w, unsigned h, unsigned stride)
 {
-	return lume_columns(lume_gradient(lume_dither(picture, w, h, stride), picture, w, h, stride), picture, w, h, stride);
+	return lume_filter(picture, w, h, stride);
+}
+
+/* The runs of one line only, the first step of the filter */
+static const uint16_t *lume_dither(const uint16_t *picture, unsigned w, unsigned h, unsigned stride)
+{
+	return lume_dither_lines(picture, w, h, stride, 0, h) ? lume_dither_shown : picture;
 }
 
 static uint16_t in[720 * 576 + 1], before[720 * 576 + 1], expected[720 * 576];
@@ -583,11 +589,39 @@ static void frames(void)
 	option = "enabled";
 	lume_dither_option(environment, "x");
 	check(!lume_dither_full, "and back");
-	check(lume_dither(in, 720, 577, 720) == in && lume_dither(in, 0, 0, 0) == in && lume_dither(in, 9, 9, 8) == in,
+	check(filter(in, 720, 577, 720) == in && filter(in, 0, 0, 0) == in && filter(in, 9, 9, 8) == in,
 	      "a size that does not fit: the picture itself");
 	for (int i = 0; i < 720 * 576; i++)
 		in[i] = (i + i / 720) & 1 ? 0 : 0x7FFF;
 	check(agrees(720, 720, 576, NULL), "the largest picture");
+}
+
+/* The bands may go to any thread and in any order; a height that is no multiple of a band, sizes that change
+ * from picture to picture, and threads that end and start again */
+static void helpers(void)
+{
+	static const int sizes[][2] = { { W, H }, { 256, 192 }, { 320, 240 }, { 320, 229 }, { 320, 63 }, { 320, 5 }, { 24, 33 }, { 640, 448 } };
+	unsigned wrong = 0;
+
+	for (unsigned turn = 0; turn < 24; turn++)
+		for (unsigned i = 0; i < sizeof(sizes) / sizeof(*sizes); i++) {
+			const int w = sizes[i][0], h = sizes[i][1];
+
+			sky(w, h);
+			for (int y = h / 3; y < h; y++)	/* and columns over it that cross the bands */
+				for (int x = w / 4; x < w / 2; x++)
+					if (x & 1)
+						in[y * w + x] = rgb(200, 200, 200);
+			lume_helpers_want = turn % 4;
+			wrong += !both_agree(w, w, h, NULL);
+			if (turn % 5 == 0)
+				lume_helpers_end();
+		}
+	check(!wrong && lume_helpers, "the same picture with 0 to 3 helper threads");
+	lume_helpers_end();
+	lume_helpers_end();
+	check(!lume_helpers, "and they end");
+	lume_helpers_want = 2;
 }
 
 /* --- cost --- */
@@ -687,6 +721,7 @@ int main(int argc, char **argv)
 	gradients();
 	full();
 	frames();
+	helpers();
 	printf("%d failures\n", failures);
 	return failures != 0;
 }

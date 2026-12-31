@@ -6,6 +6,7 @@
  *   core_test <folder for the programs> <prefix of the options> <core without the patch> <core> [bench]
  *
  * Run by tests/dither/run_tests.sh. */
+#include <dirent.h>
 #include <dlfcn.h>
 #include <stdio.h>
 #include <sys/mman.h>
@@ -431,10 +432,32 @@ static void start(struct core *c, const char *name)
 	}
 }
 
+static unsigned most_threads, threads_left;
+
+static unsigned threads(void)
+{
+	DIR *d = opendir("/proc/self/task");
+	unsigned n = 0;
+
+	for (struct dirent *e; d && (e = readdir(d));)
+		n += e->d_name[0] != '.';
+	if (d)
+		closedir(d);
+	return n;
+}
+
+/* The frontend unloads the code of the core after this: no thread of the filter may stay in it */
 static void stop(struct core *c)
 {
+	unsigned now = threads();
+
+	if (now > most_threads)
+		most_threads = now;
 	c->unload_game();
 	c->deinit();
+	for (int wait = 0; threads() > 1 && wait < 100; wait++) /* the kernel lists a thread a little after its end */
+		usleep(10000);
+	threads_left += threads() - 1;
 }
 
 /* --- checks --- */
@@ -793,6 +816,8 @@ int main(int argc, char **argv)
 	puts("during play");
 	during_play(&plain, &patched, "test.md");
 
+	printf("     threads in a game: up to %u, left after it: %u\n", most_threads, threads_left);
+	check(most_threads > 1 && !threads_left, "the threads of the filter end with the core");
 	printf("%d failures\n", failures);
 	return failures != 0;
 }
