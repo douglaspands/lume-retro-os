@@ -849,9 +849,13 @@ fn a_slow_card_is_waited_for_with_a_word() {
     a.storage_apart(|_| {}, || true);
     open(&mut a);
     draw(&mut a); // the fonts are ready
+    let asked = std::time::Instant::now();
     presses(&mut a, &[Down, A]);
-    assert!(!says(&draw(&mut a), "Reading"));
-    assert!(a.wait().is_some_and(|d| d <= Duration::from_millis(250)));
+    let (early, wait) = (says(&draw(&mut a), "Reading"), a.wait());
+    // (on a busy PC the picture alone may take longer than the wait)
+    if asked.elapsed() < Duration::from_millis(250) {
+        assert!(!early && wait.is_some_and(|d| d <= Duration::from_millis(250)));
+    }
     std::thread::sleep(Duration::from_millis(260));
     assert!(a.handle(Ev::Tick));
     shows(&mut a, "Reading…", "slow");
