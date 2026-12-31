@@ -1,0 +1,457 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] state: what the drivers leave out and the next frames depend on
+
+RetroArch's netplay compares the states of the two consoles every 600 frames. With a part missing, a
+state just loaded does not go on as the game it came from: the compared bytes differ, the centre
+sends its whole state again and the member runs up to 39 frames at once, a hole in the sound.
+
+The missing part comes after the state of the driver, so a state from before this patch still loads:
+the frame counter, the cycles a CPU ran past the frame and the half written QSound command (CPS), the timers of the FM chips, the sprite
+bank of the CPS-2, the whole YM2151 and YM2610 (the state had their registers only), where their
+resamplers are, the speed of the MSM5205 and, on the Neo Geo, the write pointer of the graphics RAM
+and what is mapped. No pointer goes in: the layout is the same on 32 and 64 bit.
+
+Three loads were wrong too: SCAN_OFF put an offset back with the other sign (the bank of the graphics
+RAM), a small Neo Geo cartridge lost the handlers of its protection chip, and d_sf took the address of
+a sound bank for its number. The YM2610 busy flag ends 10 ns early, so that the last bit of a double
+does not decide it.
+
+After an upgrade: check that `staterun ... rollback 900 600 3 -s 1` (tools/core-ab-harness) finds no
+different state without it.
+
+--- a/src/burn/drv/capcom/cps_mem.cpp
++++ b/src/burn/drv/capcom/cps_mem.cpp
+@@ -342,6 +342,20 @@
+ 	return 0;
+ }
+ 
++// lume-link: which of the two sprite buffers the 68000 sees, in the tail of the state
++void CpsObjectBankScan(INT32 nAction)
++{
++	INT32 nBank = nCpsObjectBank;
++
++	SCAN_VAR(nBank);
++
++	if ((nAction & ACB_WRITE) && CpsMem && Cps == 2 && nBank != nCpsObjectBank) {
++		SekOpen(0);
++		CpsMapObjectBanks(nBank & 1);
++		SekClose();
++	}
++}
++
+ static INT32 ScanRam()
+ {
+ 	// scan ram:
+--- a/src/burn/drv/capcom/cps_run.cpp
++++ b/src/burn/drv/capcom/cps_run.cpp
+@@ -11,7 +11,7 @@
+ 
+ static const INT32 nFirstLine = 0x10;							// The first scanline of the display
+ 
+-static INT32 nCpsCyclesExtra;
++INT32 nCpsCyclesExtra;								// lume-link: in the tail of the state
+ 
+ INT32 CpsDrawSpritesInReverse = 0;
+ 
+--- a/src/burn/drv/capcom/qs.cpp
++++ b/src/burn/drv/capcom/qs.cpp
+@@ -1,7 +1,7 @@
+ #include "cps.h"
+ // QSound
+ 
+-static INT32 nQsndCyclesExtra;
++INT32 nQsndCyclesExtra;			// lume-link: in the tail of the state
+ 
+ static INT32 qsndTimerOver(INT32, INT32)
+ {
+--- a/src/burn/drv/capcom/qs_z.cpp
++++ b/src/burn/drv/capcom/qs_z.cpp
+@@ -34,7 +34,7 @@
+ 	return 0;
+ }
+ 
+-static UINT8 QscCmd[2] = {0, 0};
++UINT8 QscCmd[2] = {0, 0};			// lume-link: in the tail of the state
+ 
+ void __fastcall QsndZWrite(UINT16 a, UINT8 d)
+ {
+--- a/src/burn/drv/neogeo/neo_run.cpp
++++ b/src/burn/drv/neogeo/neo_run.cpp
+@@ -1199,6 +1199,36 @@
+ // -----------------------------------------------------------------------------
+ // Savestate support
+ 
++// lume-link: where the 68000 writes in the graphics RAM, which BIOS or cartridge is mapped and how far
++// the Z80 is, in the tail of the state
++void NeoTailScan(INT32 nAction)
++{
++	SCAN_VAR(NeoGraphicsRAMPointer);
++	SCAN_VAR(nNeoGraphicsModulo);
++	SCAN_VAR(nCycles68KSync);
++	SCAN_VAR(bZ80BoardROMBankedIn);
++
++	if ((nAction & ACB_WRITE) && AllRAM && (nNeoSystemType & NEO_SYS_CART)) {
++		INT32 nBank;
++
++		SekOpen(0);
++		MapVectorTable(b68KBoardROMBankedIn);
++		SekClose();
++
++		ZetOpen(0);
++		NeoZ80MapROM(bZ80BoardROMBankedIn);
++		nBank = nZ80Bank0; nZ80Bank0 = -1;
++		NeoZ80SetBank0(nBank);
++		nBank = nZ80Bank1; nZ80Bank1 = -1;
++		NeoZ80SetBank1(nBank);
++		nBank = nZ80Bank2; nZ80Bank2 = -1;
++		NeoZ80SetBank2(nBank);
++		nBank = nZ80Bank3; nZ80Bank3 = -1;
++		NeoZ80SetBank3(nBank);
++		ZetClose();
++	}
++}
++
+ INT32 NeoScan(INT32 nAction, INT32* pnMin)
+ {
+ 	INT32 nOldBIOS = nBIOS;
+@@ -1487,6 +1517,10 @@
+ 					if ((BurnDrvGetHardwareCode() & HARDWARE_SNK_CONTROLMASK) != HARDWARE_SNK_GAMBLING) {
+ 						SekOpen(0);
+ 						SekMapMemory(Neo68KROMActive + nNeo68KROMBank, 0x200000, 0x2FFFFF, SM_ROM);
++						// lume-link: a small cartridge has its own chip in this area, as at the start
++						if (nCodeSize[nNeoActiveSlot] <= 0x100000 && NeoCallbackActive && NeoCallbackActive->pInstallHandlers) {
++							NeoCallbackActive->pInstallHandlers();
++						}
+ 						SekClose();
+ 					}
+ 				}
+--- a/src/burn/drv/pre90s/d_sf.cpp
++++ b/src/burn/drv/pre90s/d_sf.cpp
+@@ -1338,7 +1338,8 @@
+ 
+ 	if (nAction & ACB_WRITE) {
+ 		ZetOpen(1);
+-		sound2_bank_w(sound2_bank);
++		// lume-link: the state has the address, not the number that the sound CPU wrote
++		if (sound2_bank) sound2_bank_w((sound2_bank >> 15) - 1);
+ 		ZetClose();
+ 	}
+ 
+--- a/src/burn/snd/burn_ym2151.cpp
++++ b/src/burn/snd/burn_ym2151.cpp
+@@ -222,6 +222,36 @@
+ 	YM2151RouteDirs[nIndex] = nRouteDir;
+ }
+ 
++// lume-link: where the resampler is, in the tail of the state. It says how many samples the chip
++// makes, so when its timers interrupt the sound CPU. With it, the samples not played yet.
++void BurnYM2151PositionScan(INT32 nAction)
++{
++	INT16 nWaiting[2][16];
++
++	if (pBuffer == NULL) {
++		return;
++	}
++
++	SCAN_VAR(nBurnPosition);
++	SCAN_VAR(nFractionalPosition);
++	SCAN_VAR(nSamplesRendered);
++
++	UINT32 nFirst = (nFractionalPosition >> 16) - 3;
++	if (nFirst > 65536 - 16) {
++		nFirst = 0;
++	}
++	for (INT32 c = 0; c < 2; c++) {
++		for (UINT32 i = 0; i < 16; i++) {
++			nWaiting[c][i] = (nFirst + i < 4 + nSamplesRendered) ? pBuffer[c * 65536 + nFirst + i] : 0;
++		}
++	}
++	SCAN_VAR(nWaiting);
++	if (nAction & ACB_WRITE) {
++		memcpy(pBuffer + nFirst, nWaiting[0], sizeof(nWaiting[0]));
++		memcpy(pBuffer + 65536 + nFirst, nWaiting[1], sizeof(nWaiting[1]));
++	}
++}
++
+ void BurnYM2151Scan(INT32 nAction)
+ {
+ #if defined FBA_DEBUG
+--- a/src/burn/snd/burn_ym2610.cpp
++++ b/src/burn/snd/burn_ym2610.cpp
+@@ -509,6 +509,32 @@
+ 	YM2610RightVolumes[nIndex] = nRightVolume;
+ }
+ 
++// lume-link: where the resampler is and the samples not played yet, in the tail of the state
++void BurnYM2610PositionScan(INT32 nAction)
++{
++	INT16 nWaiting[5][16];
++
++	if (pBuffer == NULL) {
++		return;
++	}
++
++	SCAN_VAR(nFractionalPosition);
++	SCAN_VAR(nYM2610Position);
++	SCAN_VAR(nAY8910Position);
++
++	for (INT32 c = 0; c < 5; c++) {
++		for (INT32 i = 0; i < 16; i++) {
++			nWaiting[c][i] = (i < 4 + nYM2610Position) ? pBuffer[c * 4096 + i] : 0;
++		}
++	}
++	SCAN_VAR(nWaiting);
++	if (nAction & ACB_WRITE) {
++		for (INT32 c = 0; c < 5; c++) {
++			memcpy(pBuffer + c * 4096, nWaiting[c], sizeof(nWaiting[c]));
++		}
++	}
++}
++
+ void BurnYM2610Scan(INT32 nAction, INT32* pnMin)
+ {
+ #if defined FBA_DEBUG
+--- a/src/burn/snd/fm.c
++++ b/src/burn/snd/fm.c
+@@ -881,7 +881,9 @@
+ {
+ 	if( ST->BusyExpire )
+ 	{
+-		if( (ST->BusyExpire - FM_GET_TIME_NOW()) > 0)
++		/* lume-link: the end often falls on the very cycle of a read, and the last bits of the
++		   two times then decided it: a hundredth of a microsecond is the end already */
++		if( (ST->BusyExpire - FM_GET_TIME_NOW()) > 0.00000001)
+ 			return ST->status | 0x80;	/* with busy */
+ 		/* expire */
+ 		ST->BusyExpire = 0;
+@@ -3979,6 +3981,64 @@
+ static YM2610 *FM2610=NULL;	/* array of YM2610's */
+ static int YM2610NumChips;
+ 
++/* lume-link: the whole chip but its pointers, constants and tables, of the same layout on 32 and
++   64 bit (the state of the driver has none of it but the timers). Returns the size; 0 with no
++   chip. A NULL state only counts. */
++#define LUME_PART(first, last) { size_t len_ = (UINT8 *)(&(last) + 1) - (UINT8 *)&(first); \
++	if (state) { if (load) memcpy(&(first), state + size, len_); else memcpy(state + size, &(first), len_); } size += len_; }
++#define LUME_INDEX(pointer, base, step) { INT32 at_ = (INT32)(((pointer) - (base)) / (step)); \
++	if (state) { if (load) { memcpy(&at_, state + size, 4); (pointer) = (base) + at_ * (step); } else memcpy(state + size, &at_, 4); } size += 4; }
++int YM2610State(UINT8 *state, int load)
++{
++	YM2610 *F2610 = FM2610;
++	FM_OPN *OPN;
++	INT64 busy;
++	size_t size = 0;
++	int c, s;
++
++	if (!F2610) return 0;
++	OPN = &F2610->OPN;
++
++	LUME_PART(OPN->ST.address, OPN->ST.TBC)
++	/* the time in whole nanoseconds: its last bits may be of the compiler */
++	busy = (INT64)(OPN->ST.BusyExpire * 1000000000.0 + 0.5);
++	LUME_PART(busy, busy)
++	if (state && load) OPN->ST.BusyExpire = busy / 1000000000.0;
++	LUME_PART(OPN->SL3, OPN->SL3)
++	LUME_PART(OPN->pan, OPN->eg_timer)
++	LUME_PART(OPN->lfo_cnt, OPN->lfo_inc)
++	for (c = 0; c < 6; c++)
++	{
++		FM_CH *CH = &F2610->CH[c];
++		for (s = 0; s < 4; s++)
++		{
++			FM_SLOT *SLOT = &CH->SLOT[s];
++			INT32 dt = SLOT->DT ? (INT32)((SLOT->DT - OPN->ST.dt_tab[0]) / 32) : -1;
++			LUME_PART(dt, dt)
++			if (state && load) SLOT->DT = dt < 0 ? NULL : OPN->ST.dt_tab[dt & 7];
++			LUME_PART(SLOT->KSR, SLOT->AMmask)
++		}
++		LUME_PART(CH->ALGO, CH->op1_out)
++		LUME_PART(CH->mem_value, CH->block_fnum)
++		if (state && load) setup_connection(CH, c);
++	}
++	LUME_PART(F2610->addr_A1, F2610->addr_A1)
++	LUME_PART(F2610->adpcmTL, F2610->adpcmTL)
++	for (c = 0; c < 6; c++)
++	{
++		LUME_PART(F2610->adpcm[c].flag, F2610->adpcm[c].vol_shift)
++		LUME_INDEX(F2610->adpcm[c].pan, out_adpcm, 1)
++	}
++	LUME_PART(F2610->adpcmreg, F2610->adpcm_arrivedEndAddress)
++	LUME_INDEX(F2610->deltaT.pan, F2610->deltaT.output_pointer, 1)
++	LUME_PART(F2610->deltaT.now_addr, F2610->deltaT.memread)
++	LUME_PART(F2610->deltaT.status_change_EOS_bit, F2610->deltaT.reg)
++	LUME_PART(F2610->flagmask, F2610->irqmask)
++	return (int)size;
++}
++#undef LUME_PART
++#undef LUME_INDEX
++
+ /* Generate samples for one of the YM2610s */
+ void YM2610UpdateOne(int num, INT16 **buffer, int length)
+ {
+--- a/src/burn/snd/msm5205.cpp
++++ b/src/burn/snd/msm5205.cpp
+@@ -430,6 +430,14 @@
+ 	return ret / (nBurnFPS / 100);
+ }
+ 
++// lume-link: the speed of the chip, that says how often it calls the sound CPU, in the tail of the state
++void MSM5205SelectScan(INT32 nAction)
++{
++	for (INT32 chip = 0; chip < MAX_MSM5205; chip++) {
++		SCAN_VAR(chips[chip].select);
++	}
++}
++
+ void MSM5205Scan(INT32 nAction, INT32 *pnMin)
+ {
+ #if defined FBA_DEBUG
+--- a/src/burn/snd/ym2151.c
++++ b/src/burn/snd/ym2151.c
+@@ -4,6 +4,7 @@
+ *
+ ******************************************************************************/
+ 
++#include <stddef.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -1264,6 +1265,34 @@
+ 		op->eg_sel_rr = eg_rate_select[op->rr  + (op->kc>>op->ks) ];
+ 		break;
+ 	}
++}
++
++/* lume-link: the whole chip but its pointers and tables, of the same layout on 32 and 64 bit. The
++   state of the drivers has only the registers: the timers, that interrupt the sound CPU, and the
++   envelopes started again with each load. */
++int YM2151StateSize(void)
++{
++	return YMPSG ? (int)(32 * (offsetof(YM2151Operator, connect) + sizeof(YM2151Operator) - offsetof(YM2151Operator, mem_value))
++		+ offsetof(YM2151, tim_A_tab) - offsetof(YM2151, pan) + 4 * sizeof(UINT32)) : 0;
++}
++
++void YM2151State(int n, UINT8 *state, int load)
++{
++	YM2151 *chip = &YMPSG[n];
++	int i;
++#define LUME_PART(from, len) { if (load) memcpy((from), state, (len)); else memcpy(state, (from), (len)); state += (len); }
++	for (i = 0; i < 32; i++)
++	{
++		YM2151Operator *op = &chip->oper[i];
++		LUME_PART((UINT8 *)op, offsetof(YM2151Operator, connect))
++		LUME_PART((UINT8 *)&op->mem_value, sizeof(*op) - offsetof(YM2151Operator, mem_value))
++	}
++	LUME_PART((UINT8 *)chip->pan, offsetof(YM2151, tim_A_tab) - offsetof(YM2151, pan))
++	LUME_PART((UINT8 *)&chip->timer_A_index, 4 * sizeof(UINT32))
++#undef LUME_PART
++	if (load)
++		for (i = 0; i < 8; i++)
++			set_connect(&chip->oper[i * 4], i, chip->connect[i]);
+ }
+ 
+ int YM2151ReadStatus( int n )
+--- a/src/burn/state.h
++++ b/src/burn/state.h
+@@ -46,7 +46,7 @@
+ 
+ #define SCAN_VAR(x) ScanVar(&x, sizeof(x), #x)
+ 
+-#define SCAN_OFF(x, y, a) { INT32 n = y - x; ScanVar(&n, sizeof(n), #x); if (a & ACB_WRITE) {	x = y + n; } }
++#define SCAN_OFF(x, y, a) { INT32 n = y - x; ScanVar(&n, sizeof(n), #x); if (a & ACB_WRITE) {	x = y - n; } }
+ 
+ #ifdef OSD_CPU_H
+  /* wrappers for the MAME savestate functions (used by the FM sound cores) */
+--- a/src/burner/libretro/libretro.cpp
++++ b/src/burner/libretro/libretro.cpp
+@@ -915,6 +915,54 @@
+    return 0;
+ }
+ 
++// lume-link: what the drivers leave out of the state and the next frames depend on. It comes after
++// the state of the driver, so a state from before it still loads (without the tail).
++extern INT32 nCpsCyclesExtra, nQsndCyclesExtra;
++extern UINT8 QscCmd[2];
++extern void BurnTimerScan(INT32 nAction, INT32* pnMin);
++extern void CpsObjectBankScan(INT32 nAction);
++extern void BurnYM2151PositionScan(INT32 nAction);
++extern void BurnYM2610PositionScan(INT32 nAction);
++extern void MSM5205SelectScan(INT32 nAction);
++extern void NeoTailScan(INT32 nAction);
++extern "C" int YM2610State(UINT8 *state, int load);
++extern "C" int YM2151StateSize(void);
++extern "C" void YM2151State(int n, UINT8 *state, int load);
++
++static void lume_tail_scan(int nAction)
++{
++   SCAN_VAR(nCurrentFrame);
++   SCAN_VAR(nCpsCyclesExtra);
++   SCAN_VAR(nQsndCyclesExtra);
++   SCAN_VAR(QscCmd);
++   BurnTimerScan(nAction, NULL);
++   CpsObjectBankScan(nAction);
++   BurnYM2151PositionScan(nAction);
++   BurnYM2610PositionScan(nAction);
++   MSM5205SelectScan(nAction);
++   NeoTailScan(nAction);
++
++   static UINT8 chip[8192];
++   int size = YM2151StateSize();
++   if (size > 0 && size <= (int)sizeof(chip))
++   {
++      YM2151State(0, chip, 0);
++      ScanVar(chip, size, (char*)"YM2151");
++      if (nAction & ACB_WRITE)
++         YM2151State(0, chip, 1);
++   }
++   size = YM2610State(NULL, 0);
++   if (size > 0 && size <= (int)sizeof(chip))
++   {
++      YM2610State(chip, 0);
++      ScanVar(chip, size, (char*)"YM2610");
++      if (nAction & ACB_WRITE)
++         YM2610State(chip, 1);
++   }
++}
++
++static unsigned driver_state_size;
++
+ size_t retro_serialize_size()
+ {
+    if (state_size)
+@@ -923,6 +971,9 @@
+    BurnAcb = burn_dummy_state_cb;
+    state_size = 0;
+    BurnAreaScan(ACB_FULLSCAN | ACB_READ, 0);
++   driver_state_size = state_size;
++   if (state_size)
++      lume_tail_scan(ACB_FULLSCAN | ACB_READ);
+    return state_size;
+ }
+ 
+@@ -934,17 +985,24 @@
+    BurnAcb = burn_write_state_cb;
+    write_state_ptr = (uint8_t*)data;
+    BurnAreaScan(ACB_FULLSCAN | ACB_READ, 0);
++   write_state_ptr = (uint8_t*)data + driver_state_size;
++   if (state_size)
++      lume_tail_scan(ACB_FULLSCAN | ACB_READ);
+ 
+    return true;
+ }
+ 
+ bool retro_unserialize(const void *data, size_t size)
+ {
+-   if (size != state_size)
++   retro_serialize_size();
++   if (size != state_size && size != driver_state_size)
+       return false;
+    BurnAcb = burn_read_state_cb;
+    read_state_ptr = (const uint8_t*)data;
+    BurnAreaScan(ACB_FULLSCAN | ACB_WRITE, 0);
++   read_state_ptr = (const uint8_t*)data + driver_state_size;
++   if (size == state_size && size != driver_state_size)
++      lume_tail_scan(ACB_FULLSCAN | ACB_WRITE);
+ 
+    return true;
+ }

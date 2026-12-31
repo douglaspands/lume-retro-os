@@ -102,7 +102,9 @@ PATCH_MARKERS = {
 INFO_OVERRIDES: dict[str, tuple[tuple[str, str], ...]] = {
     # the QSound state without its bank pointer (patch 0001) makes the state the same on 32 and
     # 64 bit, so RetroArch's netplay may run the core in a match (lume-link)
-    "libretro-fbalpha2012": (("savestate_features", "deterministic"),),
+    # The number goes up with each patch that changes the emulation or the state: patches 0010 and 0011
+    # do both, and a console without them must not join a match
+    "libretro-fbalpha2012": (("savestate_features", "deterministic"), ("display_version", "v0.2.97.29-lume1")),
     # lume-link compares this text before a match, and patches 0013 and 0014 change what the games see:
     # a console without them must not join. The number goes up with each patch that changes the emulation
     "libretro-snes9x2005-plus": (("display_version", "v1.36-lume1"),),
