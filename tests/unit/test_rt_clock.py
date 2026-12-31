@@ -44,3 +44,9 @@ def test_the_trace_script_is_good_shell():
     script = rt_clock.TRACE.replace("@SECONDS@", "8")
     assert "@" not in script
     assert subprocess.run(["sh", "-n"], input=script, text=True, check=False).returncode == 0
+
+
+def test_a_game_asked_for_has_no_other_in_its_place():
+    assert rt_clock.choices(7, [1, 2, 3]) == [7]
+    assert rt_clock.choices(0, [2, 5, 6, 8, 9]) == [2, 5, 6, 8]
+    assert rt_clock.choices(0, []) == [1]

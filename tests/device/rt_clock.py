@@ -40,6 +40,7 @@ VALUE = "/proc/sys/kernel/sched_util_clamp_min_rt_default"
 GOVERNOR = "/sys/devices/system/cpu/cpufreq/policy0/scaling_governor"
 CONFIGS = "find /home/*/.config/retroarch /storage/system -maxdepth 3 -name 'retroarch*.cfg' -type f 2>/dev/null | sort"
 IDLE_S = 5
+TRIES = 4           # games of a system to open until one runs on schedutil
 BUSY = 25.0         # % of one core in the launcher: more is something left of another test
 TRACE = r"""
 T=/sys/kernel/tracing ; I=$T/instances/lume-rt ; mounted=
@@ -98,6 +99,15 @@ def verdict(rows: list[dict]) -> list[str]:
             for n in names if n != "image"]
 
 
+def choices(asked: int, free: list[int]) -> list[int]:
+    """The positions to try: the one asked for, or the first games with no save of the user."""
+    return [asked] if asked else free[:TRIES] or [1]
+
+
+class OtherGovernor(RuntimeError):
+    """The game runs in performance mode, or on the controller of the GA36."""
+
+
 class RtBench(DriverBench):
     first = ""
 
@@ -134,7 +144,7 @@ class RtBench(DriverBench):
         self.sh(f"{WORK}/framecost {pid} {f1 - 60} {f1 - 59} 180 > /dev/null")
         governor = self.sh(f"cat {GOVERNOR}").strip()
         if governor != "schedutil":
-            raise RuntimeError(f"this game runs on {governor}: the value changes nothing in it")
+            raise OtherGovernor(f"this game runs on {governor}: the value changes nothing in it")
         a, spent = self.sh(SAMPLE), self.sh(f"cat {TIMES}")
         r = parse(self.sh(f"{WORK}/framecost {pid} {f1} {f2} 180 -w"))
         changes, sugov = between(a, self.sh(SAMPLE))
@@ -190,19 +200,19 @@ def main(argv: list[str] | None = None) -> int:
             if not games:
                 print(f"SKIP {system}: no game", flush=True)
                 continue
-            position = int(place) or (untouched(games, c.before[system]) or [1])[0]
             rows = []
-            for i, value in enumerate(args.values.split(","), 1):
-                print(f"{system} #{position} round {i}", flush=True)
-                c.cool(args.cool, 180)
+            for position in choices(int(place), untouched(games, c.before[system])):
                 try:
-                    rows.append(c.round(system, position, value, args.from_frame, args.from_frame + args.frames, args.trace))
-                except RuntimeError as e:
-                    if not str(e).startswith("this game runs on"):
-                        raise
-                    print(f"SKIP {system}: {e}", flush=True)
-                    c.close()
+                    for i, value in enumerate(args.values.split(","), 1):
+                        print(f"{system} #{position} round {i}", flush=True)
+                        c.cool(args.cool, 180)
+                        first = args.from_frame
+                        rows.append(c.round(system, position, value, first, first + args.frames, args.trace))
                     break
+                except OtherGovernor as e:
+                    print(f"   SKIP: {e}", flush=True)
+                    if not c.close():
+                        raise RuntimeError("the game did not close") from e
             print("\n".join(verdict(rows)), flush=True)
     finally:
         c.write("image")
