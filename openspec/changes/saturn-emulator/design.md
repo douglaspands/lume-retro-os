@@ -693,7 +693,7 @@ A previsão partiu dos rastros do core anterior; a medida é com os patches 0023
 - **Corrida:** o modelo erra a regra de hoje (87% contra 90% medidos no mesmo trecho). Para ela só valeu o console.
 - **Recusado no modelo:** esquecer menos em qualquer atraso. O filme cairia de 25,6 para 17,7 imagens por segundo ou menos, sem ganhar velocidade.
 
-**O segundo SH-2 procurava seus blocos na gaveta errada (patch 0027, 2026-12-30, provado só no PC):** um salto para endereço que só se conhece na hora procura o bloco traduzido numa tabela. O `get_addr`,
+**O segundo SH-2 procurava seus blocos na gaveta errada (patch 0027, 2026-12-30):** um salto para endereço que só se conhece na hora procura o bloco traduzido numa tabela. O `get_addr`,
 em C, escolhe a gaveta com um ou-exclusivo das duas metades do endereço; a parte em assembly do ARM somava o bit que marca o segundo SH-2. Com o bit 16 do endereço ligado a soma vai um, e metade da RAM
 era procurada na gaveta errada. O jogo não errava: a busca falhava e percorria a lista de blocos da página.
 
@@ -709,7 +709,11 @@ Contado no PC, por campo, na janela com mais buscas de cada jogo:
 
 - **Depende da cena:** em boa parte da mesma partida da luta quase não há busca perdida.
 - **Igual ao core da imagem** em imagem, som e RAM, campo a campo: cinco jogos, a partida de 8000 campos e doze discos com e sem threads. O perfil de compilação não muda, porque nenhuma função em C mudou.
-- **O ganho no console não foi medido.** No perfil do GA36 de 2026-12-29 o `get_addr` levava 4,9% da thread da emulação na luta.
+- **No GA36 (2026-12-31):** a luta vai de 85,1 para 91,9% de velocidade, com menos silêncios no som; o tiro fica na mesma velocidade com 11 pontos a menos de um núcleo (`docs/tuning/ga36.md`).
+
+**Recusado: conferir a espera com menos registradores (0028, 2026-12-31).** Num laço de espera conhecido, só os registradores que ele usa eram copiados e comparados. Igual ao core da imagem no PC em
+tudo, com o perfil treinado de novo, mas no GA36 não somou nada ao 0027 na luta: 92,0 contra 92,3% na comparação direta, e o critério era 1 ponto.
+O patch está em `refused-cheaper-wait.patch`, para aplicar sobre o 0027.
 
 **De que é feito o filme (2026-12-30, contado no PC na sequência que o GA36 mede):** é um vídeo pré-gravado em Cinepak com som ADPCM, pela biblioteca CPK 1.20 da SEGA, lido do disco durante a cena a ~150
 setores por segundo. O segundo SH-2 só espera. Tempo do SH-2 principal, em tempo do Saturn e não do GA36:
