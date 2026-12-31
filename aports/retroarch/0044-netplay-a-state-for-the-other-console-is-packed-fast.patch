@@ -1,0 +1,49 @@
+From: Lume Retro OS
+Subject: [PATCH] netplay: a state for the other console is packed fast
+
+When a console joins a match the host packs the whole state of the game in the
+frame it is in, with zlib at level 9. On the R36S the game stopped for about
+0.2 s and 12 to 16 sound periods were silent, in every match of the SNES and in
+one of the PC Engine (2026-12-31, with this series and without patch 0043).
+
+Level 1 takes a fifth of the time or less, measured on a PC with states of 16
+games, for 5 to 27% more bytes, 8 KB at most. Any level is read by any version.
+The log says the time it took.
+
+Generated-by: LLM
+
+--- a/network/netplay/netplay_frontend.c
++++ b/network/netplay/netplay_frontend.c
+@@ -934,7 +934,13 @@
+ 
+    /* Allocate our compression stream */
+    if (!ctrans->compression_stream)
++   {
+       ctrans->compression_stream   = ctrans->compression_backend->stream_new();
++      /* Lume: the game waits for this. Level 9, the default, takes several times as long for a
++       * few KB less, on a cable that carries MB each second. */
++      if (ctrans->compression_stream && ret == NETPLAY_COMPRESSION_ZLIB)
++         ctrans->compression_backend->define(ctrans->compression_stream, "level", 1);
++   }
+    if (!ctrans->decompression_stream)
+       ctrans->decompression_stream = ctrans->decompression_backend->stream_new();
+ 
+@@ -7616,6 +7622,7 @@
+    uint32_t rd, wn;
+    size_t i;
+    bool has_legacy_connection = false;
++   retro_time_t lume_from = cpu_features_get_time_usec();
+    NETPLAY_ASSERT_MODUS(NETPLAY_MODUS_INPUT_FRAME_SYNC);
+ 
+    /* Compress it */
+@@ -7631,6 +7638,10 @@
+          netplay_hangup(netplay, &netplay->connections[i]);
+       return;
+    }
++
++   RARCH_LOG("[Netplay] Lume: a state of %u bytes packed in %u for the others, in %u us.\n",
++      (unsigned)serial_info->size, (unsigned)wn,
++      (unsigned)(cpu_features_get_time_usec() - lume_from));
+ 
+    /* Send it to relevant peers */
+    header[0] = htonl(NETPLAY_CMD_LOAD_SAVESTATE);

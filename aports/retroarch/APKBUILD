@@ -11,7 +11,7 @@
 # High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=145
+pkgrel=146
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -72,6 +72,7 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0041-netplay-fewer-states-when-they-are-big.patch
 	0042-netplay-a-state-taken-during-a-stall.patch
 	0043-netplay-the-console-ahead-slows-down-by-its-sound.patch
+	0044-netplay-a-state-for-the-other-console-is-packed-fast.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -198,6 +199,8 @@ options="!check" # No tests
 # 0043: the console that is ahead in a match makes its sound last longer, by the difference of the two
 # (1.8% between a GA36 and an R36S). It ran ahead all the match, and each button of the other side
 # made it do more frames again. Only in a match; on the PC: tests/retroarch/netplay_pace.py.
+# 0044: the state that a console gets when it joins is packed at level 1 of zlib: at level 9 the
+# host stopped for about 0.2 s. The log says the size and the time.
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
@@ -281,4 +284,5 @@ ad48cc3674fc633542ea1cee782ce2ae569bc80ddc56b72f0b13ae38acf8798bdaf9c0d399804b5d
 7332af2738468b920a69c76b77f5f619bfd78a08cca9e2a736401f9f955db4d8ec7d3da9c717acbe898d59e0a16334e1975eca2660260475f7818b3fa49ae432  0041-netplay-fewer-states-when-they-are-big.patch
 3050b4066bcdc48f670b650b0e1561c356c96239350ba1e67edfcf5df70c1a83f84ae3382a62e9f221d882b70573ab9ec415000d2d9c186fe14b4da230b03a04  0042-netplay-a-state-taken-during-a-stall.patch
 bb7596215ad4dae50d996d7e75b3991e4f7b4003bf98aee6719fa1a735676401271643db0501f900806535574561cdc5b6bd335a8540b638930df8ef4c02a96b  0043-netplay-the-console-ahead-slows-down-by-its-sound.patch
+e59855f0b99296549a04ff1cc679e4e6daa3044b06244b53c187c0f5c6e07faa5c0d17f19a2625cb795fca30cb7974c62fb59dbad7ad5f11f87f916091f7bb0a  0044-netplay-a-state-for-the-other-console-is-packed-fast.patch
 "
