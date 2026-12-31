@@ -11,7 +11,6 @@ use std::fs;
 use std::net::UdpSocket;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -98,7 +97,7 @@ fn the_card_of_the_game_goes_to_the_index_and_an_unknown_one_opens_nothing() {
     let e = setup("card", false);
     let index = e.dir.join("index");
     fs::write(&index, "#!/bin/sh\n[ \"$1\" = --touch ] && echo \"$*\" >> \"$FAKE/touched-$5\"\nexit 0\n").unwrap();
-    fs::set_permissions(&index, fs::Permissions::from_mode(0o755)).unwrap();
+    make_program(&index);
     let ran = e.dir.join("ran");
     let mut extra = card2(&e);
     extra.push(("LUME_INDEX", index.to_string_lossy().into_owned()));
@@ -124,6 +123,32 @@ fn the_card_of_the_game_goes_to_the_index_and_an_unknown_one_opens_nothing() {
     }
     assert_eq!(fs::read_to_string(e.dir.join("touched-")).unwrap(), "--touch snes Secret Name.bin\n", "card 1 as before");
     assert_eq!(fs::read_to_string(e.dir.join("touched-2")).unwrap(), "--touch snes Secret Name.bin --card 2\n");
+}
+
+#[test]
+fn the_name_an_external_emulator_gives_its_files_goes_to_the_index() {
+    let e = setup("code", false);
+    let index = e.dir.join("index");
+    fs::write(&index, "#!/bin/sh\necho \"$*\" > \"$FAKE/touch.tmp\"\nmv \"$FAKE/touch.tmp\" \"$FAKE/touch-$3\"\n").unwrap();
+    make_program(&index);
+    let game = |path: &str, says: &str| {
+        let run = launch("psp", "sigterm", 1, &["/bin/sh", "-c", &format!("printf '%s\\n' {says} > \"$LUME_STATE_INFO\"")]);
+        format!("action=save_state key:KEY_F2\naction=load_state key:KEY_F4\n{}", run.replace("Secret Name.bin", path))
+    };
+    e.step(1, 64, &game("One.iso", "'state=/s/ABCD00001_1.00_{slot}.ppst' slots=5"));
+    // one that says nothing has not the code of the game before it
+    e.step(2, 64, &game("Two.iso", "nothing"));
+    e.step(3, 0, "");
+    assert_eq!(wait(&mut e.spawn(&[("LUME_INDEX", index.to_string_lossy().into_owned())]), Duration::from_secs(5)), 0);
+    let read = |p: &str| {
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while !e.dir.join(p).exists() && std::time::Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        fs::read_to_string(e.dir.join(p)).unwrap()
+    };
+    assert_eq!(read("touch-One.iso"), "--touch psp One.iso --code ABCD00001_1.00 --code-slots 5\n");
+    assert_eq!(read("touch-Two.iso"), "--touch psp Two.iso\n");
 }
 
 /// A game that ignores SIGTERM and leaves a grandchild in another session.
@@ -180,7 +205,7 @@ fn game_end_hook_runs_after_a_killed_game() {
     let hook = e.dir.join("game-end");
     let d = e.dir.display();
     fs::write(&hook, format!("#!/bin/sh\nkill -0 \"$(cat '{d}/game')\" 2>/dev/null && echo alive >> '{d}/hook'\necho \"$1\" >> '{d}/hook'\n")).unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    make_program(&hook);
     let listener = listen(&e.dir.join("input.sock"));
     let game = stubborn_game(&e);
     e.step(1, 64, &launch("ports", "sigterm", 1, &["/bin/sh", &game]));
@@ -388,7 +413,7 @@ fn game_environment_has_language_zone_and_runner_variables() {
     fs::write(&tzf, "America/Sao_Paulo\n").unwrap();
     let runner = e.dir.join("env-runner");
     fs::write(&runner, ENV_RUNNER).unwrap();
-    fs::set_permissions(&runner, fs::Permissions::from_mode(0o755)).unwrap();
+    make_program(&runner);
     let (r, s, t) = (runner.display().to_string(), settings.display().to_string(), tzf.display().to_string());
     let out = |n: u32| e.dir.join(format!("env-{n}"));
     let game = |runner_id: &str, env: &str, args: &[&str]| {
@@ -460,7 +485,7 @@ fn retroarch_language_is_reconciled_before_each_retroarch_run() {
     fs::write(&cfg, "video_driver = \"gl\"\nuser_language = \"0\"\n").unwrap();
     let runner = e.dir.join("ra-runner");
     fs::write(&runner, RA_CFG_RUNNER).unwrap();
-    fs::set_permissions(&runner, fs::Permissions::from_mode(0o755)).unwrap();
+    make_program(&runner);
     let (r, c) = (runner.display().to_string(), cfg.display().to_string());
     let seen = |n: u32| e.dir.join(format!("seen-{n}"));
     let game = |runner_id: &str, args: &[&str]| {
@@ -702,7 +727,7 @@ fn chords_become_retroarch_commands() {
     let pm = e.dir.join("lume-menu");
     let d_ = e.dir.display().to_string();
     fs::write(&pm, format!("#!/bin/sh\nif [ \"$1\" = --shot ]; then echo \"$*\" >> \"{d_}/shot.args\"; else cat >/dev/null; fi\n")).unwrap();
-    fs::set_permissions(&pm, fs::Permissions::from_mode(0o755)).unwrap();
+    make_program(&pm);
     let mut run = spawn_logged(&e, ra.port);
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     let d = Daemon::accept(&listener);
@@ -1048,7 +1073,7 @@ fn fake_lume_menu(e: &Env, answer: &str) -> PathBuf {
                  done\necho closed >> \"{d}/menu.lines\"\n"),
     )
     .unwrap();
-    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    make_program(&p);
     p
 }
 
@@ -1110,7 +1135,7 @@ fn a_tap_stops_a_runner_without_pause_before_the_menu_is_asked_for() {
     let p = e.dir.join("lume-menu");
     fs::write(&p, format!("#!/bin/sh\nwhile IFS= read -r l; do case \"$l\" in\n'menu -') echo 'menu closed';;\n\
                            'menu '*) cat /proc/$(cat \"{d_}/game\")/stat > \"{d_}/stat.at.open\"; sleep 0.3; echo 'menu ok';;\nesac; done\n")).unwrap();
-    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    make_program(&p);
     let mut run = spawn_logged(&e, ra.port);
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     let d = Daemon::accept(&listener);
@@ -1367,7 +1392,7 @@ fn loading_menu(e: &Env) -> PathBuf {
     let pm = e.dir.join("lume-menu");
     let args = e.dir.join("loading.args");
     fs::write(&pm, format!("#!/bin/sh\nif [ \"$1\" = --loading ]; then echo \"$*\" >> \"{}\"; else cat >/dev/null; fi\n", args.display())).unwrap();
-    fs::set_permissions(&pm, fs::Permissions::from_mode(0o755)).unwrap();
+    make_program(&pm);
     args
 }
 
@@ -1467,7 +1492,7 @@ fn a_state_that_fails_on_card_2_is_told_and_has_the_card_checked() {
     fs::write(two.join("roms/snes/G.sfc"), "rom").unwrap();
     let program = e.dir.join("fe");
     fs::write(&program, "#!/bin/sh\necho $$ > \"$FAKE/game\"\nwhile [ ! -f \"$FAKE/exit\" ]; do sleep 0.02; done\n").unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    make_program(&program);
     let fe = program.display();
     let root = two.display();
     let set = |k: &str, v: &str| format!("arg=--lume-set\narg={k}={root}/{v}\n");
@@ -1727,7 +1752,7 @@ fn link_frontend(e: &Env) -> String {
     fs::write(&p, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{d}/args.tmp\"\nmv \"{d}/args.tmp\" \"{d}/args\"\n\
                            echo $$ > \"{d}/game\"\n\
                            while [ ! -f \"{d}/exit\" ]; do sleep 0.05; done\n")).unwrap();
-    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    make_program(&p);
     p.display().to_string()
 }
 
@@ -1929,7 +1954,7 @@ fn a_gb_cable_match_reads_its_options_from_a_session_file_and_leaves_the_users_a
     let fe = e.dir.join("frontend");
     fs::write(&fe, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{d}/args\"\nfor a in \"$@\"; do case \"$a\" in core_options_path=*) p=${{a#core_options_path=}};; esac; done\n\
                             cp \"$p\" \"{d}/seen.opt\"\necho 'gambatte_gb_colorization = \"off\"' >> \"$p\"\nexit 0\n")).unwrap();
-    fs::set_permissions(&fe, fs::Permissions::from_mode(0o755)).unwrap();
+    make_program(&fe);
     e.step(1, 64, &link_launch("gb", "gambatte_lume", "member 10.55.8.214:56400 cable", &fe.display().to_string()));
     e.step(2, 0, "");
     fs::create_dir_all(e.dir.join("info")).unwrap();

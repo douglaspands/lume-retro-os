@@ -7,7 +7,6 @@ mod common;
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -44,7 +43,7 @@ fn until(what: &str, mut done: impl FnMut() -> bool) {
 fn script(e: &Env, name: &str, text: &str) -> String {
     let f = e.dir.join(name);
     fs::write(&f, text).unwrap();
-    fs::set_permissions(&f, fs::Permissions::from_mode(0o755)).unwrap();
+    make_program(&f);
     f.display().to_string()
 }
 
@@ -275,7 +274,7 @@ fn what_a_game_left_that_cannot_be_written_is_told() {
     e.step(2, 0, "");
     let code = wait(&mut e.spawn(&vars), LIMIT);
     let as_root = fs::read_dir(&two).is_ok();
-    fs::set_permissions(&two, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&two, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     assert_eq!(code, 0);
     if as_root {
         return;   // nothing is closed to root

@@ -4,7 +4,6 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
 use common::*;
@@ -30,7 +29,7 @@ fn held_during_the_game_and_free_for_touch() {
     // the index says whether the lock was free when it ran
     let index = e.dir.join("index");
     fs::write(&index, "#!/bin/sh\nflock -n -x \"$XDG_RUNTIME_DIR/lume/game-lock\" true && echo free > \"$FAKE/touch\" || echo held > \"$FAKE/touch\"\n").unwrap();
-    fs::set_permissions(&index, fs::Permissions::from_mode(0o755)).unwrap();
+    make_program(&index);
     e.step(1, 64, &game(&e));
     e.step(2, 0, "");
     let mut run = e.spawn(&[("LUME_INDEX", index.display().to_string())]);
