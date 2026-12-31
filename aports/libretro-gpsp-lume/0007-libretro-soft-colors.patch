@@ -27,7 +27,7 @@ after the frame mixing, whose sixth bit of green it keeps.
  
  static void error_msg(const char* text)
  {
-@@ -300,18 +303,123 @@
+@@ -300,18 +303,99 @@
     }
  }
  
@@ -71,26 +71,17 @@ after the frame mixing, whose sixth bit of green it keeps.
 +   return true;
 +}
 +
-+/* Four pixels at a time: large parts of a picture repeat the four before, and then
-+ * there is nothing to look up */
-+static INLINE uint64_t soft_colors_four(uint64_t four)
++/* A step of its own after the frame mixing: the compiler makes the mix with vectors,
++ * and one loop for both was slower on the consoles */
++static void soft_colors_draw(const uint16_t *src)
 +{
 +   const uint16_t *lut = soft_colors_lut;
-+
-+   return (uint64_t)lut[four       & 0xFFFF]
-+        | (uint64_t)lut[four >> 16 & 0xFFFF] << 16
-+        | (uint64_t)lut[four >> 32 & 0xFFFF] << 32
-+        | (uint64_t)lut[four >> 48         ] << 48;
-+}
-+
-+static void video_post_process_soft(void)
-+{
-+   uint16_t *src = gba_screen_pixels;
-+   uint16_t *dst = gba_processed_pixels;
-+   uint64_t last = 0;
-+   uint64_t soft = 0;     /* black stays black */
++   uint16_t *dst       = gba_processed_pixels;
++   uint64_t last       = 0;
++   uint64_t soft       = 0;     /* black stays black */
 +   size_t i;
 +
++   /* Four pixels at a time: large parts of a picture repeat the four before */
 +   for (i = 0; i < GBA_SCREEN_PITCH * GBA_SCREEN_HEIGHT; i += 4)
 +   {
 +      uint64_t four;
@@ -99,39 +90,24 @@ after the frame mixing, whose sixth bit of green it keeps.
 +      if (four != last)
 +      {
 +         last = four;
-+         soft = soft_colors_four(four);
++         soft = (uint64_t)lut[four       & 0xFFFF]
++              | (uint64_t)lut[four >> 16 & 0xFFFF] << 16
++              | (uint64_t)lut[four >> 32 & 0xFFFF] << 32
++              | (uint64_t)lut[four >> 48         ] << 48;
 +      }
 +      memcpy(dst + i, &soft, sizeof(soft));
 +   }
 +}
 +
++static void video_post_process_soft(void)
++{
++   soft_colors_draw(gba_screen_pixels);
++}
++
 +static void video_post_process_soft_mix(void)
 +{
-+   uint16_t *src_curr = gba_screen_pixels;
-+   uint16_t *src_prev = gba_screen_pixels_prev;
-+   uint16_t *dst      = gba_processed_pixels;
-+   uint64_t last      = 0;
-+   uint64_t soft      = 0;
-+   size_t i;
-+
-+   for (i = 0; i < GBA_SCREEN_PITCH * GBA_SCREEN_HEIGHT; i += 4)
-+   {
-+      uint64_t curr, prev, four;
-+
-+      memcpy(&curr, src_curr + i, sizeof(curr));
-+      memcpy(&prev, src_prev + i, sizeof(prev));
-+      memcpy(src_prev + i, &curr, sizeof(curr));
-+
-+      /* The mix of video_post_process_mix(), rounded up in the same way: half of the
-+       * bits that differ, without the lowest one of each colour, off the bits of both */
-+      four = (curr | prev) - (((curr ^ prev) & 0xF7DEF7DEF7DEF7DEULL) >> 1);
-+      if (four != last)
-+      {
-+         last = four;
-+         soft = soft_colors_four(four);
-+      }
-+      memcpy(dst + i, &soft, sizeof(soft));
-+   }
++   video_post_process_mix();
++   soft_colors_draw(gba_processed_pixels);
 +}
 +
  static void init_post_processing(void)
@@ -154,7 +130,7 @@ after the frame mixing, whose sixth bit of green it keeps.
     {
  #ifdef _3DS
        gba_processed_pixels = (u16*)linearMemAlign(GBA_SCREEN_BUFFER_SIZE, 128);
-@@ -342,6 +450,10 @@
+@@ -342,6 +426,10 @@
        video_post_process = video_post_process_cc_mix;
     else if (post_process_cc)
        video_post_process = video_post_process_cc;
@@ -165,7 +141,7 @@ after the frame mixing, whose sixth bit of green it keeps.
     else if (post_process_mix)
        video_post_process = video_post_process_mix;
  }
-@@ -726,13 +838,17 @@
+@@ -726,13 +814,17 @@
  #endif
     if (gba_screen_pixels_prev)
        free(gba_screen_pixels_prev);
@@ -183,7 +159,7 @@ after the frame mixing, whose sixth bit of green it keeps.
  
     if (audio_sample_buffer)
        free(audio_sample_buffer);
-@@ -882,6 +998,7 @@
+@@ -882,6 +974,7 @@
     bool frameskip_type_prev;
     bool post_process_cc_prev;
     bool post_process_mix_prev;
@@ -191,7 +167,7 @@ after the frame mixing, whose sixth bit of green it keeps.
  
  #ifdef HAVE_DYNAREC
     var.key = "gpsp_drc";
-@@ -1028,6 +1145,12 @@
+@@ -1028,6 +1121,12 @@
           post_process_cc = true;
     }
  
@@ -204,7 +180,7 @@ after the frame mixing, whose sixth bit of green it keeps.
     var.key               = "gpsp_frame_mixing";
     var.value             = NULL;
     post_process_mix_prev = post_process_mix;
-@@ -1042,7 +1165,8 @@
+@@ -1042,7 +1141,8 @@
     /* Check whether post processing options
      * have changed */
     if ((post_process_cc != post_process_cc_prev) ||
