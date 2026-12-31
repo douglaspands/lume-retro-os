@@ -27,9 +27,10 @@
 #   0024 the layers with zoom or mosaic by cells as well
 #   0025 0012 in the framebuffers of 8 bits and the interlaced ones
 #   0026 a small delay is made up for, not forgotten
+#   0027 the second SH-2 looks its blocks up in the right bin of the hash table
 pkgname=libretro-yabause
 pkgver=0_git20261228
-pkgrel=8
+pkgrel=9
 _commit="80f30ebb54f5799b5eab577cef4fffb94c9f5ece"
 _libchdr_ver="0.3.0"
 pkgdesc="Sega Saturn emulator, with a 32-bit ARM recompiler and threads"
@@ -65,6 +66,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/yabause/archive/$_
 	0024-lume-zoomed-layers-by-cells.patch
 	0025-lume-fast-lines-for-8-bit-framebuffers.patch
 	0026-lume-little-lateness-is-kept.patch
+	0027-lume-second-sh2-finds-its-blocks.patch
 	"
 builddir="$srcdir/yabause-$_commit"
 options="!check" # tests/yabause in the project
@@ -136,4 +138,5 @@ f46b6e04ad5c35aea2f2af14cf995487ccd607fb34433574aca0d551a1a90f9c6a712554faed1dd9
 27449da716afe1577e43c17c3069c5bf66af92488ba67734111d03ee1f8f186750b6644f826481b822017267db7040efe7343f7f54e977d719357926f5995bf3  0024-lume-zoomed-layers-by-cells.patch
 58d634aa1f8bab04ca0ea8d25a0df221f94fe110e9f1b3a30bcd7e2359787091bdc08c20888cee403040534296250a910b78885d906e019283061e8654e07467  0025-lume-fast-lines-for-8-bit-framebuffers.patch
 a703cf868948bf4c8bc05cfb69dce2e534d802b2b3cf57e6880ce2606039647b8bd04c87fc4992e8b2e597f1d848d93091e14d0aa65fad27c05779f274b1c90d  0026-lume-little-lateness-is-kept.patch
+5d37fdc289d59e47c3d414b77264529918f3cfad836b1f756d85ce69c5293e0ebd6364623e237c95b1e8165f4867f68d67ea80d26ae73b8d4d199976617b0509  0027-lume-second-sh2-finds-its-blocks.patch
 "
