@@ -1,5 +1,8 @@
 # Afinação dos cores por configuração
 
+**Vai atualizar um emulador?** Comece por [`ganhos-por-emulador.md`](ganhos-por-emulador.md): o que cada um ganhou, patch por
+patch, e como levar isso para a versão nova.
+
 Método da medição A/B da change `game-experience-tuning` (D6). Os relatórios por console são
 [`ga36.md`](ga36.md) e [`r36s.md`](r36s.md); os ajustes aceitos e a ligação com a P-10
 (otimização por compilação) estão no fim deste arquivo (tarefa 8.1). O aprendizado do melhor
