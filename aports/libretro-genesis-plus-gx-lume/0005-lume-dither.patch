@@ -113,7 +113,7 @@ new file mode 100644
 index 0000000..8d0b03e
 --- /dev/null
 +++ b/libretro/lume_dither.h
-@@ -0,0 +1,886 @@
+@@ -0,0 +1,881 @@
 +#ifndef LUME_DITHER_H
 +#define LUME_DITHER_H
 +
@@ -469,16 +469,12 @@ index 0000000..8d0b03e
 +LUME_COLUMNS_FAST
 +static bool lume_steps_maybe(const uint16_t *line, unsigned width)
 +{
-+   const int end = (int)width - LUME_STEPS - 2; /* signed: an unsigned x + 8 may wrap, and then no vectors */
 +   uint16_t found = 0;
-+   int x;
++   unsigned x;
 +
-+   for (x = 0; x < end; x++)
-+   {
-+      const uint16_t apart = (uint16_t)((line[x] ^ line[x + 2]) | (line[x] ^ line[x + 8]) | (line[x + 1] ^ line[x + 9]));
-+
-+      found |= (uint16_t)((apart ? 0 : 0xFFFF) & (line[x] ^ line[x + 1]));
-+   }
++   for (x = 0; x < width - LUME_STEPS - 2; x++)
++      found |= (line[x] != line[x + 1] ? 0xFFFF : 0) & (line[x] == line[x + 2] ? 0xFFFF : 0) &
++               (line[x] == line[x + 8] ? 0xFFFF : 0) & (line[x + 1] == line[x + 9] ? 0xFFFF : 0);
 +   return found != 0;
 +}
 +
@@ -563,14 +559,13 @@ index 0000000..8d0b03e
 +      const uint16_t *restrict down, const uint16_t *restrict game, unsigned stride,
 +      const uint16_t *restrict above, const uint16_t *restrict here, const uint16_t *restrict below, unsigned width)
 +{
-+   const int end = (int)width, before = (int)stride;
-+   int x;
++   unsigned x;
 +
-+   for (x = 0; x < end; x++)
++   for (x = 0; x < width; x++)
 +   {
 +      const uint16_t c = line[x], sides = LUME_DITHER_AVERAGE(up[x], down[x]);
-+      const uint16_t joined = (uint16_t)((up[x] ^ game[x - before]) | (c ^ game[x]) | (down[x] ^ game[x + before]));
-+      const uint16_t plain  = (uint16_t)((c ^ line[x - 1]) | (c ^ line[x + 1]));
++      const uint16_t joined = (uint16_t)((up[x] ^ game[(int)x - (int)stride]) | (c ^ game[x]) | (down[x] ^ game[x + stride]));
++      const uint16_t plain  = (uint16_t)((c ^ line[(int)x - 1]) | (c ^ line[x + 1]));
 +
 +      to[x] = (here[x] & (above[x] | below[x]) & (joined ? 0xFFFF : 0) & (plain ? 0 : 0xFFFF)) ?
 +            LUME_DITHER_AVERAGE(c, sides) : c;
