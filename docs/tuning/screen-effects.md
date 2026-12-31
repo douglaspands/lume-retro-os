@@ -191,7 +191,10 @@ entre etapas ou a conta maior do filtro novo. A bateria não foi medida.
 **Partida a dois:** a volta de estado, de 0 e de 3 quadros, dá o mesmo estado com as threads ligadas, sem corrida entre threads nos cores
 inteiros. O estado é o mesmo em armv7 e aarch64, e o do core anterior abre no novo (6 jogos de Mega Drive e 5 de 32X, no PC).
 
-**Falta:** a partida entre os consoles; baixar o uso somado nas cenas leves; medir um Mega Drive sem malha nenhuma, o caso mais comum; a
+Entre os dois consoles, em 2026-12-31, cinco partidas de 60 s com os cores treinados: nenhuma perda de sincronia. Falhas de som no R36S / no
+GA36: Mega Drive 0 / 0 com o filtro ligado e desligado; 32X, um jogo com 0 / 0 (ligado) e outro com 0 / 5 ligado e 0 / 6 desligado.
+
+**Falta:** baixar o uso somado nas cenas leves; medir um Mega Drive sem malha nenhuma, o caso mais comum; a
 bateria fora do carregador; Sega CD num console.
 
 ### Alternância
