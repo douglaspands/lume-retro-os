@@ -362,6 +362,31 @@ fn a_broken_gamelist_of_card_2_is_left_alone() {
     assert_eq!(fs::read_to_string(&gl).unwrap(), "<gameList><game><path>./GAME");
 }
 
+#[test]
+fn a_bad_list_comes_back_on_its_own_card_and_says_so() {
+    let c = Cards::new("prev");
+    c.ok(&["--card", "all"]);
+    c.ok(&["--favorite", "snes", "GAME A.SFC", "--card", "2", "on"]);
+    c.ok(&["--favorite", "snes", "Game A.sfc", "on"]);
+    c.ok(&["--touch", "snes", "GAME A.SFC", "--card", "2"]);
+    c.ok(&["--touch", "snes", "Game A.sfc"]);
+    for (card, other, args, word) in [(Card::Two, Card::One, &["--card", "2"][..], "card2 list snes: "), (Card::One, Card::Two, &[], "list snes: ")] {
+        let dir = c.root(card).join("roms/snes");
+        let rest = c.files(other);
+        fs::write(dir.join("gamelist.xml"), [0u8, 255, 7]).unwrap();
+        fs::remove_file(c.dir.join("run/logs/events.pending")).unwrap();
+        c.ok(args);
+        assert_eq!(c.files(other), rest);
+        assert_eq!(fs::read(dir.join("gamelist.xml.bad")).unwrap(), [0u8, 255, 7]);
+        assert_eq!(fs::read(dir.join("gamelist.xml")).unwrap(), fs::read(dir.join("gamelist.xml.prev")).unwrap());
+        assert_eq!(c.index(card, "snes").game(0).flags & FLAG_FAVORITE, FLAG_FAVORITE);
+        let events = fs::read_to_string(c.dir.join("run/logs/events.pending")).unwrap();
+        let line = events.lines().find(|l| l.contains(" index FAIL ")).unwrap();
+        assert!(line.ends_with(&format!(" index FAIL {word}unreadable, the version before is back; the bad one is gamelist.xml.bad")), "{line}");
+        assert_eq!(events.matches(" index FAIL ").count(), 1);
+    }
+}
+
 /// The thumbnails are written before the index: a card that leaves between them has an index with
 /// no cover, not with another game's.
 #[test]

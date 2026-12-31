@@ -44,6 +44,7 @@ pub fn paths(root: &Path) -> Paths {
     let own = root.join("share");
     let p = Paths {
         storage: root.join("storage"),
+        storage2: root.join("storage2"),
         share: if own.is_dir() { own } else { lume_core::testdir::repo_share() },
         cores: "/usr/lib/libretro".into(),
         runtime: root.join("run"),

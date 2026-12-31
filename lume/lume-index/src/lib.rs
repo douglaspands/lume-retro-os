@@ -4,6 +4,7 @@
 //! - New game: a `<game>` entry with the file name is added to the gamelist.
 //! - Existing game: its entry is never rewritten.
 //! - Missing game: its entry and images stay; it only leaves the index. Nothing is deleted.
+//! - A gamelist that is not XML any more gives its place to the version before ([`keep`]).
 //! - A gamelist with no change is not written, and a system whose input (files, gamelist,
 //!   options) did not change since the last index is skipped without reading the XML.
 
@@ -15,6 +16,7 @@
 pub mod card2;
 pub mod gamelist;
 pub mod index;
+pub mod keep;
 pub mod merge;
 pub mod thumbs;
 pub mod titles;
@@ -237,12 +239,11 @@ fn update_system_on(ctx: &Ctx, system: &System, force: bool, medium: Medium, sto
         result.stopped = true;
         return Ok(result);
     }
-    let loaded = Gamelist::load(&gl_path, &dir);
-    let mut gl = match loaded {
-        Ok(Some(g)) => Some(g),
-        Ok(None) => None,
+    let mut gl = match keep::load(&gl_path, &dir, &system.id, medium) {
+        Ok(g) => g,
         Err(e) => {
-            // a broken gamelist is never overwritten: the games are listed by file name
+            // a broken gamelist with no version before is never overwritten: the games are listed
+            // by file name
             lume_core::log::line(PROG, &format!("{}: gamelist unreadable, left untouched: {e}", system.id));
             None
         }
@@ -255,10 +256,10 @@ fn update_system_on(ctx: &Ctx, system: &System, force: bool, medium: Medium, sto
         .map(|f| (f.rel.clone(), default_name(&f.rel)))
         .collect();
     if !new.is_empty() && !broken {
-        let base = gl.take().unwrap_or_else(Gamelist::empty);
-        let text = base.with_new_games(&new);
-        medium.write(&gl_path, text.as_bytes()).map_err(|e| format!("{}: {e}", gl_path.display()))?;
-        gl =Some(Gamelist::parse(text, &dir)?);
+        let old = gl.take();
+        let text = old.as_ref().unwrap_or(&Gamelist::empty()).with_new_games(&new);
+        keep::replace(&gl_path, old.as_ref(), &text, medium).map_err(|e| format!("{}: {e}", gl_path.display()))?;
+        gl = Some(Gamelist::parse(text, &dir)?);
         result.added = new.len();
     }
 
@@ -423,7 +424,8 @@ fn edit_game(ctx: &Ctx, id: &str, path: &str, medium: Medium, edit: impl FnOnce(
     let _lock = ctx.lock().map_err(|e| e.to_string())?;
     let gl_path = dir.join("gamelist.xml");
     let key = gamelist::normalize(path, &dir);
-    let mut gl = Gamelist::load(&gl_path, &dir)?.unwrap_or_else(Gamelist::empty);
+    let old = keep::load(&gl_path, &dir, id, medium)?;
+    let mut gl = old.clone().unwrap_or_else(Gamelist::empty);
     if gl.find(&key).is_none() {
         // a game opened before its first scan
         let text = gl.with_new_games(&[(key.clone(), default_name(&key))]);
@@ -431,7 +433,7 @@ fn edit_game(ctx: &Ctx, id: &str, path: &str, medium: Medium, edit: impl FnOnce(
     }
     let fields = edit(gl.find(&key));
     let text = gl.with_fields(&key, &fields).expect("entry exists");
-    medium.write(&gl_path, text.as_bytes()).map_err(|e| e.to_string())?;
+    keep::replace(&gl_path, old.as_ref(), &text, medium).map_err(|e| e.to_string())?;
     let r = update_system_on(ctx, system, true, medium, &|| false)?;
     if r.index_changed {
         medium.check()?;

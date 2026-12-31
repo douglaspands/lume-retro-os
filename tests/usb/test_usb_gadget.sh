@@ -37,6 +37,7 @@ EOF
 # UDC file of the gadget held at that time, then serves until killed
 cat > "$W/bin/umtprd" <<EOF
 #!/bin/sh
+case "\$1" in -cmd:*) echo "umtprd \$1" >> "$LOG"; [ ! -e "$W/cmd-fails" ]; exit ;; esac
 echo "[uMTPrd - Info] uMTP Responder"
 sleep 0.3
 echo "umtprd ready, UDC=[\$(cat "$W/cfg/usb_gadget/lume/UDC" 2>/dev/null)]" >> "$LOG"
@@ -63,6 +64,7 @@ echo "dropbear \$*" >> "$LOG"
 [ -f "$W/db.lines" ] && cat "$W/db.lines" >&2
 while :; do sleep 1; done
 EOF
+printf '#!/bin/sh\necho "index-card2 $*" >> "%s"\n' "$LOG" > "$W/bin/index-card2"
 chmod +x "$W/bin/"*
 
 export BOARD_FILE="$W/board" CONFIGFS="$W/cfg" UDC_CLASS="$W/udc" FFS_DIR="$W/ffs" \
@@ -71,7 +73,8 @@ export BOARD_FILE="$W/board" CONFIGFS="$W/cfg" UDC_CLASS="$W/udc" FFS_DIR="$W/ff
 	MOUNT="$W/bin/mount" UMOUNT="$W/bin/umount" MOUNTPOINT="$W/bin/mountpoint" \
 	RMDIR="$W/bin/rmdir" KMSG="$W/kmsg" USB_LIBDIR="$PWD/aports/lume-core/files/usr/libexec/lume" \
 	LOGS_RAM="$W/logs" NET_CLASS="$W/net" IP="$W/bin/ip" UDHCPD="$W/bin/udhcpd" \
-	DROPBEAR="$W/bin/dropbear" LUME_SETTINGS="$W/settings.toml"
+	DROPBEAR="$W/bin/dropbear" LUME_SETTINGS="$W/settings.toml" \
+	CARD_STATE="$W/card-state" INDEX_CARD2="$W/bin/index-card2"
 EV="$W/logs/events.pending"
 G="$W/cfg/usb_gadget/lume"
 echo ga36 > "$W/board"
@@ -108,10 +111,11 @@ pid=$(cat "$W/run/umtprd.pid")
 check "start: umtprd keeps running" 'kill -0 "$pid" 2>/dev/null'
 check "start: umtprd output reaches the kernel log and umtprd.log" 'grep -qx "<5>lume-usb: umtprd: \[uMTPrd - Info\] uMTP Responder" $W/kmsg && grep -q "uMTP Responder" $W/run/umtprd.log'
 
-### umtprd configuration (3.3): only ROMS, with the frontend user, FunctionFS endpoints
+### umtprd configuration (3.3): ROMS and card 2, with the frontend user, FunctionFS endpoints
 C="$W/umtprd.conf"
-check "conf: one storage, ROMS on /storage as the game user" '[ "$(grep -c "^storage " $C)" = 1 ] && grep -qx "storage \"/storage\" \"ROMS\" \"rw,uid=1000,gid=1000\"" $C'
-check "conf: no path outside /storage and the endpoints (no BOOT)" '! grep -E "\"/" $C | grep -vE "\"/storage\"|\"$W/ffs/ep[0-3]\"" | grep -q . && ! grep -q "/boot" $C'
+check "conf: ROMS on /storage as the game user, the first one" '[ "$(grep -c "^storage " $C)" = 2 ] && [ "$(grep -m1 "^storage " $C | cut -d" " -f2)" = "\"/storage\"" ] && grep -qx "storage \"/storage\" \"ROMS\" \"rw,uid=1000,gid=1000\"" $C'
+check "conf: card 2 hidden, removable and with the lock of the PC (second-card 2.6)" 'grep -qx "storage \"/storage2\" \"ROMS SD2\" \"rw,removable,notmounted,guard=/run/lume/card/use/pc,uid=1000,gid=1000\"" $C'
+check "conf: no path outside the two cards and the endpoints (no BOOT)" '! grep -E "\"/" $C | grep -vE "\"/storage2?\"|\"$W/ffs/ep[0-3]\"" | grep -q . && ! grep -q "/boot" $C'
 check "conf: FunctionFS mode on the mounted endpoints" 'grep -qx "usb_functionfs_mode 0x1" $C && grep -qx "usb_dev_path \"$W/ffs/ep0\"" $C && grep -qx "usb_epin_path \"$W/ffs/ep1\"" $C'
 check "conf: same IDs and names as the gadget, kept across disconnects" 'grep -qx "usb_vendor_id 0x1d6b" $C && grep -qx "product \"Lume GA36\"" $C && grep -qx "loop_on_disconnect 1" $C'
 
@@ -277,6 +281,61 @@ check "net: another serial takes another /30 (10.55.0.201, PC .202), ssh on it" 
 kill -TERM $RUN; wait $RUN
 echo 0 > "$W/net/usb0/carrier"
 echo "  c3d9b8674f4b94f6 " > "$W/soc0/serial_number"
+
+### second-card 2.6: card 2 is a second storage while lume-card has it ready, also with the cable on
+card() { printf 'version 1\npid 1\n%s' "$1" > "$W/card.new"; mv "$W/card.new" "$W/card-state"; }
+cmds() { sed -n 's/^umtprd -cmd://p' "$LOG" | tr '\n' ' '; }
+ID=3f9c0a17be52d846
+echo 1 > "$W/net/usb0/carrier"
+echo configured > "$W/udc/musb-hdrc.2.auto/state"
+: > "$LOG"
+$GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_ok() { i=0; while ! eval "$1" && [ $i -lt 40 ]; do sleep 0.1; i=$((i + 1)); done; eval "$1"; }
+until_ok 'grep -q "^dropbear " "$LOG"'
+sleep 0.6
+mtp=$(cat "$W/run/umtprd.pid"); db=$(cat "$W/run/dropbear.pid"); dh=$(cat "$W/run/udhcpd.pid")
+same_net() { [ "$(cat "$W/run/umtprd.pid")" = "$mtp" ] && [ "$(cat "$W/run/dropbear.pid")" = "$db" ] && [ "$(cat "$W/run/udhcpd.pid")" = "$dh" ] && kill -0 "$mtp" "$db" "$dh" && ! grep -q "ip addr flush" "$LOG"; }
+check "card 2: without it umtprd is told nothing" '[ -z "$(cmds)" ]'
+card "slot2 mounting
+slot2-id $ID 42
+"
+sleep 0.6
+check "card 2: not before it is ready" '[ -z "$(cmds)" ]'
+card "slot2-id $ID 42
+slot2 ready
+"
+check "card 2: shown when it comes in with the cable on" 'until_ok "[ \"\$(cmds)\" = \"mount:ROMS SD2 \" ]"'
+sleep 0.6
+check "card 2: told once, and the network, the SSH and umtprd are the same" '[ "$(cmds)" = "mount:ROMS SD2 " ] && same_net'
+card "slot2-id $ID 43
+slot2 ready
+"
+check "card 2: another mount is hidden and shown again" 'until_ok "[ \"\$(cmds)\" = \"mount:ROMS SD2 unmount:ROMS SD2 mount:ROMS SD2 \" ]"'
+: > "$LOG"
+echo "not attached" > "$W/udc/musb-hdrc.2.auto/state"
+check "card 2: the PC let go, both lists are read again" 'until_ok "grep -qx \"index-card2 scan\" \"$LOG\""'
+echo configured > "$W/udc/musb-hdrc.2.auto/state"
+sleep 0.6
+: > "$LOG"; touch "$W/cmd-fails"
+mtp=$(cat "$W/run/umtprd.pid")
+card "slot2 gone
+"
+check "card 2: a command that fails is tried again" 'until_ok "[ \$(cmds | wc -w) -ge 4 ]"'
+rm "$W/cmd-fails"
+sleep 0.8
+: > "$LOG"
+sleep 0.6
+check "card 2: hidden when it leaves, and then quiet" '[ -z "$(cmds)" ] && grep -q "card 2 hidden from the PC" "$W/run.out" && [ "$(grep -c "did not take unmount" "$W/run.out")" = 1 ]'
+echo "not attached" > "$W/udc/musb-hdrc.2.auto/state"
+sleep 0.8
+check "card 2: without it only the lists of card 1 are read again" '! grep -q index-card2 "$LOG"'
+printf 'version 2\nslot2 ready\nslot2-id %s 44\n' $ID > "$W/card-state"
+sleep 0.6
+check "card 2: a state of another version is no card" '[ -z "$(cmds)" ]'
+kill -TERM $RUN; wait $RUN
+rm -f "$W/card-state" "$W/udc/musb-hdrc.2.auto/state"
+echo 0 > "$W/net/usb0/carrier"
 
 ### task 9.6: the network follows the UDC state, not VBUS (GA36 J1: VBUS 0 for ~5 s with the cable in)
 mkdir -p "$W/power/axp20x-usb"

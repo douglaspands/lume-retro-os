@@ -157,12 +157,15 @@ def _parser() -> argparse.ArgumentParser:
     rn.add_argument("script", help="script name or path")
     ro = ds.add_parser("roms", help="the test set of games (var/roms_test/) on the card")
     ros = ro.add_subparsers(dest="roms_command", required=True, metavar="<action>")
-    rop = ros.add_parser("push", help="copy the missing files of DIR (roms/<system>/, bios/) "
+    rop = ros.add_parser("push", help="copy the missing files of DIR (roms/<system>/, bios/, saves/, states/) "
                                       "to the card, check their SHA256 and add the missing "
                                       "game list entries; never deletes or overwrites; "
                                       "prints counts per system only")
     rop.add_argument("dir", type=Path, nargs="?", metavar="DIR",
                      help="the set (default: var/roms_test/ of the main repository)")
+    rop.add_argument("--card", type=int, choices=(1, 2), default=1,
+                     help="the card that gets them (default: 1); 2 also takes the settings of "
+                          "the games in DIR/system/")
     rop.add_argument("--method", choices=("auto", "rsync", "tar"), default="auto",
                      help="transfer: rsync when the console and the PC have it (auto), "
                           "else a tar stream over ssh")

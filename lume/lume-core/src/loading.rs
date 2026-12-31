@@ -52,6 +52,11 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
     ("ld_c2", "Copying the system", "Copiando o sistema", "Copiando el sistema"),
     ("ld_c3", "Creating the games partition", "Criando a partição de jogos", "Creando la partición de juegos"),
     ("ld_c4", "Verifying card 2", "Conferindo o cartão 2", "Comprobando la tarjeta 2"),
+    // card 2 formatted for games (second-card D16): the title and its 3 steps
+    ("ld_tformat2", "Formatting card 2", "Formatando o cartão 2", "Formateando la tarjeta 2"),
+    ("ld_f1", "Creating the partition", "Criando a partição", "Creando la partición"),
+    ("ld_f2", "Verifying card 2", "Conferindo o cartão 2", "Comprobando la tarjeta 2"),
+    ("ld_f3", "Creating the folders", "Criando as pastas", "Creando las carpetas"),
     ("ld_part", "Partition", "Partição", "Partición"),
     ("ld_folder", "Folder", "Pasta", "Carpeta"),
     ("ld_step", "Step", "Etapa", "Paso"),
@@ -87,18 +92,19 @@ pub fn task_title(task: &str) -> &'static str {
         "trim" => "ld_ttrim",
         "index" => "ld_tindex",
         "card2" => "ld_tcard2",
+        "format2" => "ld_tformat2",
         _ => "ld_wait",
     }
 }
 
 /// The long tasks: their screen is drawn by the launcher while it runs (screen 5), and each one
-/// has a writer: `trim` (the lume-card service) and `card2` (Lume built on the card of slot 2,
-/// launcher-adjustments 20.2, the same service). The tasks `fsck`, `push` and `migrate` were
+/// has a writer, all in the lume-card service: `trim`, `card2` (Lume built on the card of slot 2,
+/// launcher-adjustments 20.2) and `format2` (that card formatted for games, second-card D16). The tasks `fsck`, `push` and `migrate` were
 /// dropped (lume-integration 3.4, decision 5: nothing ever wrote them, and the check of the card
 /// runs in the initramfs, with no `/run`). `index` is no task of a file: the launcher draws its
 /// own screen while it rebuilds the game lists (`loading::lines(.., "index", ..)`); it joins this
 /// list when `lume-index` publishes a progress file, which is a change of its own.
-pub const LONG_TASKS: [&str; 2] = ["trim", "card2"];
+pub const LONG_TASKS: [&str; 3] = ["trim", "card2", "format2"];
 
 // ---- the lines under the bar ----
 
@@ -612,6 +618,9 @@ pub struct GameInfo {
     pub cover: Option<Cover>,
     /// its card, when both cards have the game: a line `mark=` that is only there then
     pub mark: Option<Card>,
+    /// the names of all the games that both cards have (a line `both=` each): lume-run names the card
+    /// of a game another console invites to, and never reads the lists of a card for it
+    pub both: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -637,7 +646,8 @@ impl GameInfo {
         let one = |s: &str| s.replace(['\n', '\r'], " ");
         std::fs::create_dir_all(runtime)?;
         let mark = self.mark.map(|c| format!("mark={}\n", c.name())).unwrap_or_default();
-        write_whole(&info, format!("name={}\nsystem={}\n{mark}", one(&self.name), one(&self.system)).as_bytes())?;
+        let both: String = self.both.iter().map(|n| format!("both={}\n", one(n))).collect();
+        write_whole(&info, format!("name={}\nsystem={}\n{mark}{both}", one(&self.name), one(&self.system)).as_bytes())?;
         match &self.cover {
             Some(c) => {
                 let mut b = Vec::with_capacity(16 + c.pixels.len());
@@ -661,6 +671,13 @@ impl GameInfo {
         text.lines().find_map(|l| l.strip_prefix("mark=")).and_then(Card::parse)
     }
 
+    /// A game of this name is on both cards, as lume-ui left it when the open game started.
+    pub fn on_both(runtime: &Path, title: &str) -> bool {
+        let text = std::fs::read_to_string(game_info_paths(runtime).0).unwrap_or_default();
+        let title = title.trim().to_lowercase();
+        text.lines().filter_map(|l| l.strip_prefix("both=")).any(|n| n.trim().to_lowercase() == title)
+    }
+
     /// The game lume-ui left (None without the info file).
     pub fn load(runtime: &Path) -> Option<GameInfo> {
         let (info, cover) = game_info_paths(runtime);
@@ -671,6 +688,7 @@ impl GameInfo {
                 Some(("name", v)) => g.name = v.to_string(),
                 Some(("system", v)) => g.system = v.to_string(),
                 Some(("mark", v)) => g.mark = Card::parse(v),
+                Some(("both", v)) => g.both.push(v.to_string()),
                 _ => {}
             }
         }
@@ -925,7 +943,7 @@ mod tests {
             assert!(!LONG_TASKS.contains(&dropped), "{dropped}");
             assert_eq!(task_title(dropped), "ld_wait", "{dropped}");
         }
-        assert_eq!(LONG_TASKS, ["trim", "card2"]);
+        assert_eq!(LONG_TASKS, ["trim", "card2", "format2"]);
         assert_eq!(text("xx", "ld_of"), "of");
         assert_eq!(text("pt", "nope"), "nope");
         for t in LONG_TASKS {
@@ -964,6 +982,7 @@ mod tests {
             system: "Console".into(),
             cover: Some(Cover { w: 4, h: 2, content: (2, 2), pixels: vec![7; 16] }),
             mark: None,
+            both: Vec::new(),
         };
         // a game on both cards: one line more; any other: the file of before
         let two = GameInfo { mark: Some(Card::Two), ..g.clone() };
@@ -980,6 +999,11 @@ mod tests {
         let back = GameInfo::load(&d).unwrap();
         assert_eq!(back.name, "A Game with a newline");
         assert_eq!(back.cover, g.cover);
+        let many = GameInfo { both: vec!["Game X".into(), "Mark=2".into()], ..g.clone() };
+        many.save(&d).unwrap();
+        assert_eq!(GameInfo::load(&d).unwrap(), GameInfo { name: "A Game with a newline".into(), ..many });
+        assert_eq!(["game x ", "Mark=2", "A Game with a newline", ""].map(|t| GameInfo::on_both(&d, t)), [true, true, false, false]);
+        assert_eq!(GameInfo::card_of_repeated(&d), None);
         let none = GameInfo { cover: None, ..g.clone() };
         none.save(&d).unwrap();
         assert_eq!(GameInfo::load(&d).unwrap().cover, None);

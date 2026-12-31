@@ -51,6 +51,8 @@ def test_the_copy_check_reads_a_patch():
 def test_every_copy_in_a_patch_is_the_source():
     source = {name: (SHARED / name).read_text() for name in NAMES}
     for patch in sorted((REPO_ROOT / "aports").rglob("*.patch")):
+        if patch.relative_to(REPO_ROOT / "aports").parts[1] == "src":  # a build in progress makes and removes it
+            continue
         text = patch.read_text(encoding="utf-8", errors="replace")
         if "lume_serial_link" not in text:
             continue

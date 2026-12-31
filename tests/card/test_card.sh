@@ -223,7 +223,7 @@ check "service: the process sleeps in the read (no loop)" '[ "$(sed -n "s/^State
 kill "$svc" 2>/dev/null
 wait "$svc" 2>/dev/null
 
-check "service: in the default runlevel" 'grep -q "lume-card dbus" rootfs/configure.sh'
+check "service: in the default runlevel" 'grep -q "^for s in .* lume-card" rootfs/configure.sh'
 check "service: after the frontend" 'grep -q "after lume-persist frontend" aports/lume-saves/files/etc/init.d/lume-card'
 
 rm -rf "$W"

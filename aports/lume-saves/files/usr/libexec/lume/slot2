@@ -9,6 +9,7 @@
 #   slot2 check-card2  does the card in use still take data and give them back? (after each game of it, after
 #                      a state that failed or a sync of savesync, when the Card panel opens)
 #   slot2 build-card2  "Install on card 2": releases the card, runs card2, mounts the new ROMS
+#   slot2 format-card2 "Format card 2" (D16): the same, with one partition for games and no system
 #   slot2 stop         the console ends: card 2 unmounted before card 1 (a service that stops alone
 #                      leaves the card as it is)
 #   slot2 sleep | wake <slept|awake>   lume-sleep only, around a suspension (below, "the console sleeps")
@@ -164,6 +165,7 @@ pick() {
 	[ -z "$FS" ] || return 0
 	cp "$S2_WORK/head" "$S2_WORK/table" || { no other "no copy of sector 0"; return 1; }
 	sig=$(dd if="$S2_WORK/head" bs=1 skip=440 count=4 2>/dev/null | hexdump -v -e '/1 "%02x"')
+	[ "$sig" != "$S2_UNFINISHED" ] || { no badfs "a format that did not end"; return 1; }
 	while [ $n -le 32 ]; do
 		if [ -d "$S2_SYS/$S2_NAME/${S2_NAME}p$n" ] && { [ "$sig" != 324d554c ] || [ $n = 2 ]; }; then
 			PART=${S2_DEV}p$n
@@ -952,36 +954,46 @@ do_mount() {
 	fi
 }
 
-# "Install on card 2" (D14). card2 refuses before anything changes (check), and looks again at the
-# card, the one seen here, right before its first write.
-do_build() {
-	local was seen= rc why=
+# do_make <card2|format-card2>: "Install on card 2" (D14) and "Format card 2" (D16). card2 refuses before
+# anything changes (check), and looks again at the card, the one seen here, right before its first write.
+do_make() {
+	local was seen= rc why= key=$1 mode= during=installing
+	[ "$key" = card2 ] || mode=format during="formatting 1 3"
 	slot_now
 	was=$SLOT
 	{ read -r seen < "$S2_WORK/seen"; } 2>/dev/null
 	if ! s2_lock_users; then
-		result card2 "fail $S2_WHY"
+		result "$key" "fail $S2_WHY"
 		ev FAIL "refused: $S2_TEXT"
 		return
 	fi
-	if CARD2_SEEN=$seen "$CARD2_BIN" check; then
+	if CARD2_SEEN=$seen "$CARD2_BIN" ${mode:+$mode-}check; then
 		if [ -z "$seen" ]; then   # asked before the first look at the slot
 			s2_present
 			seen=$S2_KEY
 			echo "$seen" > "$S2_WORK/seen"
 		fi
-		if ! release_card installing; then
-			result card2 "fail $S2_WHY"
+		if ! release_card "$during"; then
+			result "$key" "fail $S2_WHY"
 			ev FAIL "refused: $S2_TEXT"
 		else
-			CARD2_SEEN=$seen "$CARD2_BIN"
+			# what an earlier job of the other kind left on the card is no more
+			if [ -n "$mode" ]; then drop card2; else drop format-card2; fi
+			CARD2_SEEN=$seen "$CARD2_BIN" $mode
 			rc=$?
-			{ read -r why < "$CARD_PARTS/card2"; } 2>/dev/null
+			{ read -r why < "$CARD_PARTS/$key"; } 2>/dev/null
 			if ! s2_present; then
-				[ $rc = 0 ] || result card2 "fail gone"
-				no_card "taken out during the install"
+				[ $rc = 0 ] || result "$key" "fail gone"
+				no_card "taken out during the ${mode:-install}"
 			elif [ $rc = 0 ]; then
-				use_card
+				# the folders, by the mount; the result before the end of the task, as card2 gives it
+				[ -z "$mode" ] || progress format2 steps 3 3 ld_f3 ld_tformat2
+				if use_card; then
+					[ -z "$mode" ] || { result "$key" "ok $S2_BYTES"; progress_end format2 done; }
+				elif [ -n "$mode" ]; then
+					result "$key" "fail $S2_WHY"
+					progress_end format2 fail
+				fi
 			elif [ $rc = 1 ] && { [ "$was" = ready ] || [ -z "$was" ]; }; then
 				use_card   # refused, nothing written: as it was
 			elif [ $rc = 1 ]; then
@@ -1262,8 +1274,8 @@ CUR=
 CHANGED=
 KEY=
 case $JOB in
-look | check-card2 | eject-card2 | mount-card2 | build-card2 | stop | sleep | wake) ;;
-*) echo "usage: $0 look|check-card2|eject-card2|mount-card2|build-card2|stop|sleep|wake" >&2; exit 2 ;;
+look | check-card2 | eject-card2 | mount-card2 | build-card2 | format-card2 | stop | sleep | wake) ;;
+*) echo "usage: $0 look|check-card2|eject-card2|mount-card2|build-card2|format-card2|stop|sleep|wake" >&2; exit 2 ;;
 esac
 mkdir -p "$S2_WORK" && chmod 0700 "$S2_WORK" || exit 1
 if [ -z "${CARD_PID:-}" ]; then   # not started by the service: its pid, from its state
@@ -1307,7 +1319,7 @@ check-card2)
 build-card2)
 	take 10 || busy card2
 	not_protected
-	if s2_late; then result card2 "fail busy"; else do_build; fi
+	if s2_late; then result card2 "fail busy"; else do_make card2; fi
 	;;
 *)
 	take 10 || busy "$JOB"
@@ -1317,6 +1329,8 @@ build-card2)
 		result "$JOB" "fail busy"
 	elif [ "$JOB" = eject-card2 ]; then
 		do_eject
+	elif [ "$JOB" = format-card2 ]; then
+		do_make format-card2
 	else
 		do_mount
 	fi

@@ -1,0 +1,404 @@
+--- a/yabause/src/vidsoft.c
++++ b/yabause/src/vidsoft.c
+@@ -207,6 +207,85 @@
+ static void VidsoftNeedFrameBuffers(void);
+ static void VidsoftWaitForPicture(void);
+ 
++/* The mesh of the VDP1 draws every other point, and the video cable of the time joined them into a
++ * transparency. The points drawn with it are marked beside the framebuffer, and the finished picture mixes
++ * them with their neighbours. Off, nothing is marked and nothing is mixed. */
++static struct mesh_marks
++{
++   u8 dot[0x40000];        // by the place in the framebuffer, whatever the size of its points
++   u8 line[512];           // the line has marked points
++   int any;
++} mesh_marks[2];
++static int mesh_on, mesh_wanted;
++
++void VIDSoftSetMeshTransparency(int b)
++{
++   mesh_wanted = b;        // taken by the next list of the VDP1
++}
++
++static void MeshForget(void)
++{
++   int i;
++
++   for (i = 0; i < 2; i++)
++   {
++      if (mesh_marks[i].any)
++         memset(&mesh_marks[i], 0, sizeof(mesh_marks[i]));
++   }
++}
++
++/* The marks of a framebuffer that a command with the mesh, or without it, has to write. */
++static struct mesh_marks *MeshMarks(const u8 *framebuffer, int mesh)
++{
++   struct mesh_marks *marks = &mesh_marks[framebuffer == vdp1framebuffer[1]];
++
++   if (!mesh_on)
++      return NULL;
++   if (mesh)
++      marks->any = 1;
++   return marks->any ? marks : NULL;
++}
++
++/* keep: the point is mixed with what was there, which stays a mesh if it was one */
++static INLINE void MeshMark(struct mesh_marks *marks, int pos, int line, int mesh, int keep)
++{
++   if (mesh)
++      marks->dot[pos & 0x3FFFF] = marks->line[line & 0x1FF] = 1;
++   else if (!keep)
++      marks->dot[pos & 0x3FFFF] = 0;
++}
++
++/* right may be past the width: the erase goes on in the next lines */
++static void MeshErase(const u8 *framebuffer, int first, int end, int left, int right)
++{
++   struct mesh_marks *marks = MeshMarks(framebuffer, 0);
++   int y;
++
++   if (marks == NULL)
++      return;
++   for (y = first; y < end + (right - 1) / vdp1width && y < 512; y++)
++   {
++      u8 *dots = marks->dot + y * vdp1width;
++      int k;
++
++      if (!marks->line[y] || dots + vdp1width > marks->dot + sizeof(marks->dot))
++         continue;
++      for (k = 0; y - k >= first && right > k * vdp1width; k++)
++      {
++         int from = left - k * vdp1width, to = right - k * vdp1width;
++
++         if (from < 0)
++            from = 0;
++         if (to > vdp1width)
++            to = vdp1width;
++         if (y - k < end && to > from)
++            memset(dots + from, 0, to - from);
++      }
++      marks->line[y] = memchr(dots, 1, vdp1width) != NULL;
++   }
++   marks->any = memchr(marks->line, 1, sizeof(marks->line)) != NULL;
++}
++
+ /* What the VDP2's jobs draw. */
+ static struct
+ {
+@@ -2573,12 +2652,74 @@
+ 
+ #define STRIP_LINES 32
+ 
++#ifdef USE_16BPP
++#ifdef USE_RGB_565
++#define HALF_MASK 0xF7DE
++#else
++#define HALF_MASK 0x7BDE
++#endif
++#else
++#define HALF_MASK 0xFEFEFEFE
++#endif
++#define HALF(a, b) ((pixel_t)(((((a) ^ (b)) & HALF_MASK) >> 1) + ((a) & (b))))
++
++/* Mixes the marked points of a strip, and the holes between two of them, with their neighbours of the line.
++ * Only points that no background covers take part: the letters in front of a shadow stay as they are. */
++static void VidsoftMixMesh(int start, int end)
++{
++   const struct mesh_marks *marks = &mesh_marks[frame.vdp1_front == vdp1framebuffer[1]];
++   const int hires = vdp2width >= 640;
++   const int wide = hires && frame.vdp1width == 512 ? 2 : 1;   // points of the picture for each of the VDP1
++   int width = vdp2width / wide;
++   int interlace_line, line_increment, y;
++
++   // a framebuffer that is rotated, or read every other point, has no neighbours to mix
++   if (!mesh_on || !marks->any || !frame.draw[TITAN_SPRITE] || (frame.vdp1_regs.TVMR & 2) || (frame.vdp1width == 1024 && !hires))
++      return;
++   if (width > frame.vdp1width)
++      width = frame.vdp1width;
++   Vdp2GetInterlaceInfo(&interlace_line, &line_increment);
++
++   for (y = start + interlace_line; y < end; y += line_increment)
++   {
++      const int row = vdp2_interlace ? y / 2 : y;
++      const u8 *dots = marks->dot + row * frame.vdp1width, *first;
++      pixel_t *out = dispbuffer + y * vdp2width;
++      pixel_t was[704];
++      int x;
++
++      if (row >= frame.vdp1height || !marks->line[row] || (first = memchr(dots, 1, width)) == NULL)
++         continue;
++      memcpy(was, out, vdp2width * sizeof(pixel_t));
++      for (x = first - dots; x < width; x++)
++      {
++         int pos = row * vdp2width + x * wide, priority, left, right, i;
++
++         if (!dots[x] && !(x > 0 && x < width - 1 && dots[x - 1] && dots[x + 1]))
++            continue;
++         priority = TitanSpritePriority(dots[x] ? pos : pos - wide);
++         left = x > 0 && !TitanCovers(pos - wide, priority);
++         right = x < width - 1 && !TitanCovers(pos + wide, priority);
++         if (!priority || TitanCovers(pos, priority) || !(left || right))
++            continue;
++         for (i = x * wide; i < (x + 1) * wide; i++)
++         {
++            pixel_t a = was[left ? i - wide : i + wide], b = was[right ? i + wide : i - wide];
++
++            a = HALF(a, b);
++            out[i] = HALF(was[i], a);
++         }
++      }
++   }
++}
++
+ static void VidsoftStripJob(int start)
+ {
+    int end = start + STRIP_LINES;
+    if (end > vdp2height)
+       end = vdp2height;
+    TitanRenderStrip(dispbuffer, start, end);
++   VidsoftMixMesh(start, end);
+    if (frame.alone)
+    {
+       int y;
+@@ -2910,6 +3051,14 @@
+       VidsoftNeedFrameBuffers();
+       VidsoftWaitForPicture();
+       vdp1width = w, vdp1height = h, vdp1pixelsize = s, vdp1interlace = l;
++      MeshForget();
++   }
++   if (mesh_on != mesh_wanted)
++   {
++      VidsoftNeedFrameBuffers();
++      VidsoftWaitForPicture();
++      MeshForget();
++      mesh_on = mesh_wanted;
+    }
+ 
+    erase = ((Vdp1Regs->FBCR & 2) == 0) || Vdp1External.manualerase;
+@@ -3219,6 +3368,7 @@
+     u8 * iPix = &back_framebuffer[(y2 * vdp1width) + x];
+     int mesh = cmd->CMDPMOD & 0x0100;
+     int SPD = ((cmd->CMDPMOD & 0x40) != 0);//show the actual color of transparent pixels if 1 (they won't be drawn transparent)
++    struct mesh_marks * marks;
+ 
+     if (iPix >= (back_framebuffer + 0x40000))
+         return;
+@@ -3245,6 +3395,8 @@
+                 *(iPix) = currentPixel;
+             break;
+         }
++        if ((marks = MeshMarks(back_framebuffer, mesh)) != NULL)
++            MeshMark(marks, iPix - back_framebuffer, y2, mesh, 0);
+     }
+ }
+ 
+@@ -3254,6 +3406,7 @@
+ 	int mesh = cmd->CMDPMOD & 0x0100;
+ 	int SPD = ((cmd->CMDPMOD & 0x40) != 0);//show the actual color of transparent pixels if 1 (they won't be drawn transparent)
+    int original_y = y;
++   struct mesh_marks * marks;
+ 
+    if (CheckDil(y, regs))
+       return;
+@@ -3274,6 +3427,8 @@
+ 	{
+ 		if (currentPixel) {
+ 			*iPix |= 0x8000;
++			if ((marks = MeshMarks(back_framebuffer, mesh)) != NULL)
++				MeshMark(marks, iPix - (u16 *)back_framebuffer, y, mesh, 1);
+ 			return;
+ 		}
+ 	}
+@@ -3334,6 +3489,13 @@
+ 			*(iPix) = alphablend16( COLOR((int)leftColumnColor.r,(int)leftColumnColor.g, (int)leftColumnColor.b), currentPixel, (1 << 7) ) | (1 << 15);
+ 			break;
+ 		}
++		if ((marks = MeshMarks(back_framebuffer, mesh)) != NULL)
++		{
++			const int calc = cmd->CMDPMOD & 0x7;
++
++			if (calc != 1 || (*iPix & 0x8000))
++				MeshMark(marks, iPix - (u16 *)back_framebuffer, y, mesh, calc == 1 || calc == 3);
++		}
+ 	}
+ }
+ 
+@@ -3541,7 +3703,7 @@
+ }
+ 
+ LINE_INLINE void LinePoints(int x, int y, int x2, int y2, int greedy, const DrawLineData * line, const LineWindow * w,
+-	vdp1cmd_struct * cmd, u8 * ram, u16 * fb, const int dil, const int mode, const int calc, const int textured)
++	vdp1cmd_struct * cmd, u8 * ram, u16 * fb, struct mesh_marks * marks, const int dil, const int mode, const int calc, const int textured)
+ {
+ 	static const u16 visible_bits[8] = { 0xf, 0xffff, 0x3f, 0x7f, 0xff, 0xffff, 0xffff, 0 };
+ 	const int visible = visible_bits[mode];
+@@ -3617,13 +3779,17 @@
+ 			if (calc == LINE_BYTE) {
+ 				const int byte = pixel & 0xFF;
+ 
+-				if (spd || (byte & visible)) ((u8 *)fb)[at_line * vdp1width + px] = byte;
++				if (spd || (byte & visible)) {
++					((u8 *)fb)[at_line * vdp1width + px] = byte;
++					if (marks) MeshMark(marks, at_line * vdp1width + px, at_line, mesh, 0);
++				}
+ 				goto next;
+ 			}
+ 			at = fb + at_line * vdp1width + px;
+ 
+ 			if (calc == LINE_MSB && pixel) {
+ 				*at |= 0x8000;
++				if (marks) MeshMark(marks, at - fb, at_line, mesh, 1);
+ 				goto next;
+ 			}
+ 			if (!spd && !(pixel & visible)) goto next;
+@@ -3647,6 +3813,8 @@
+ 						(gouraudAdjust((pixel >> 5) & 0x1f, ig) << 5) |
+ 						(gouraudAdjust((pixel >> 10) & 0x1f, ib) << 10);
+ 			}
++			if (marks && (calc != LINE_SHADOW || (*at & 0x8000)))
++				MeshMark(marks, at - fb, at_line, mesh, calc == LINE_SHADOW || calc == LINE_HALF_TRANSPARENT);
+ 		}
+ next:
+ 		if (second || !steps) {
+@@ -3673,14 +3841,14 @@
+ 
+ #define LINE_MODES(calc) \
+ 	switch (textured ? mode : 8) { \
+-	case 0: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, dil, 0, calc, 1); break; \
+-	case 1: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, dil, 1, calc, 1); break; \
+-	case 2: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, dil, 2, calc, 1); break; \
+-	case 3: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, dil, 3, calc, 1); break; \
+-	case 4: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, dil, 4, calc, 1); break; \
++	case 0: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, marks, dil, 0, calc, 1); break; \
++	case 1: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, marks, dil, 1, calc, 1); break; \
++	case 2: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, marks, dil, 2, calc, 1); break; \
++	case 3: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, marks, dil, 3, calc, 1); break; \
++	case 4: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, marks, dil, 4, calc, 1); break; \
+ 	case 5: \
+-	case 6: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, dil, mode, calc, 1); break; \
+-	default: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, dil, mode, calc, 0); break; \
++	case 6: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, marks, dil, mode, calc, 1); break; \
++	default: LinePoints(x1, y1, x2, y2, greedy, data, &w, cmd, ram, fb, marks, dil, mode, calc, 0); break; \
+ 	}
+ 
+ /* 0: not one of these lines */
+@@ -3692,6 +3860,7 @@
+ 	const int textured = !(shape >= 4 && shape <= 6);
+ 	const int dil = (regs->FBCR >> 2) & 1;
+ 	u16 * fb = (u16 *)back_framebuffer;
++	struct mesh_marks * marks = MeshMarks(back_framebuffer, cmd->CMDPMOD & 0x0100);
+ 	LineWindow w;
+ 
+ 	if (mode == 7) return 0;
+@@ -4906,6 +5075,7 @@
+    VidsoftWaitForVdp1Thread();
+    VidsoftWaitForPicture();
+    VidsoftListsEnded(LIST_WAITS);
++   MeshForget();
+    MemStateRead(vdp1frontframebuffer, 0x40000, 1, stream);
+    MemStateRead(vdp1backframebuffer, 0x40000, 1, stream);
+    MemStateRead(&vdp1width, sizeof(vdp1width), 1, stream);
+@@ -5061,6 +5231,7 @@
+          for (i = ((regs->EWLR >> 6) & 0x1F8); i < w; i++)
+             ((u16 *)back_framebuffer)[(i2 * vdp1width) + i] = regs->EWDR;
+       }
++      MeshErase(back_framebuffer, regs->EWLR & 0x1FF, h, (regs->EWLR >> 6) & 0x1F8, w);
+    }
+    else
+    {
+@@ -5077,6 +5248,7 @@
+                back_framebuffer[pos] = regs->EWDR & 0xFF;
+          }
+       }
++      MeshErase(back_framebuffer, regs->EWLR & 0x1FF, h, (regs->EWLR >> 6) & 0x1F8, w);
+    }
+ }
+ 
+--- a/yabause/src/vidsoft.h
++++ b/yabause/src/vidsoft.h
+@@ -38,6 +38,10 @@
+ 
+ void VIDSoftSetVdp1ThreadEnable(int b);
+ void VIDSoftSetBehind(int b);
++
++/* 1: the points of the VDP1's mesh are mixed into the transparency they stood for */
++void VIDSoftSetMeshTransparency(int b);
++
+ int VIDSoftPictureIsLate(void);
+ 
+ void VIDSoftSaveState(void ** stream);
+--- a/yabause/src/titan/titan.h
++++ b/yabause/src/titan/titan.h
+@@ -52,6 +52,10 @@
+ struct PixelData * TitanLayerLine(int layer, int y);
+ int TitanDeInit();
+ void TitanEraseLayer(int layer, int use);
++/* Of the VDP1's point at a place of the layers; 0: none */
++int TitanSpritePriority(int pos);
++/* 1: a background hides a VDP1's point of this priority there */
++int TitanCovers(int pos, int priority);
+ 
+ void TitanSetResolution(int width, int height);
+ void TitanGetResolution(int * width, int * height);
+--- a/yabause/src/titan/titan.c
++++ b/yabause/src/titan/titan.c
+@@ -381,6 +381,21 @@
+    return tt_context.vdp2framebuffer[layer] + y * tt_context.vdp2width;
+ }
+ 
++int TitanSpritePriority(int pos)
++{
++   return tt_context.vdp2framebuffer[TITAN_SPRITE][pos].priority;
++}
++
++int TitanCovers(int pos, int priority)
++{
++   int layer;
++
++   for (layer = 0; layer < TITAN_SPRITE; layer++)
++      if (tt_context.layer_used[layer] && tt_context.vdp2framebuffer[layer][pos].priority > priority)
++         return 1;
++   return 0;
++}
++
+ void TitanEraseLayer(int layer, int use)
+ {
+    int height = tt_context.vdp2height;
+--- a/yabause/src/libretro/libretro.c
++++ b/yabause/src/libretro/libretro.c
+@@ -742,6 +742,11 @@
+          multitap[1] = 1;
+    }
+ 
++   var.key = "yabause_mesh_transparency";
++   var.value = NULL;
++   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++      VIDSoftSetMeshTransparency(strcmp(var.value, "disabled") != 0);
++
+ #ifdef SH2_DYNAREC
+    var.key = "yabause_sh2_core";
+    var.value = NULL;
+--- a/yabause/src/libretro/libretro_core_options.h
++++ b/yabause/src/libretro/libretro_core_options.h
+@@ -155,6 +155,20 @@
+       "enabled"
+    },
+ #endif
++   {
++      "yabause_mesh_transparency",
++      "Mesh Transparency",
++      NULL,
++      "Shows as transparent what the games drew with every other point, as the TV sets of the time did. Disabled, the points are seen.",
++      NULL,
++      NULL,
++      {
++         { "enabled", NULL },
++         { "disabled", NULL },
++         { NULL, NULL},
++      },
++      "enabled"
++   },
+    { NULL, NULL, NULL, NULL, NULL, NULL, {{0}}, NULL },
+ };
+ 

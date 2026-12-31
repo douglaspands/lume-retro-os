@@ -284,6 +284,11 @@ fn key_map<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<KeyMap>, D::
     KeyMap::deserialize(d).map(Some)
 }
 
+/// A file's extension in lower case; empty when it has none.
+fn ext_of(p: &Path) -> String {
+    p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
 /// Archive extensions: never a game type of a `bios` item (lume_tool.catalog.ARCHIVES).
 pub const ARCHIVES: [&str; 2] = ["zip", "7z"];
 
@@ -311,9 +316,74 @@ pub fn bios_dirs(bios: &Path) -> Vec<PathBuf> {
     std::iter::once(bios.to_path_buf()).chain(BLUEMSX_DIRS.iter().map(|d| bios.join(d))).collect()
 }
 
+/// The BIOS folders of the two cards. A core takes one folder, so one is picked at each opening
+/// (second-card D17): card 1's when it has what the game asks, else card 2's when that one has,
+/// else card 1's. Without a card 2 its folder is not there, and nothing is looked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BiosDirs {
+    pub one: PathBuf,
+    pub two: PathBuf,
+}
+
+/// One card only (the tests).
+impl From<PathBuf> for BiosDirs {
+    fn from(one: PathBuf) -> BiosDirs {
+        BiosDirs { one, two: PathBuf::new() }
+    }
+}
+
+impl BiosDirs {
+    /// The folders of this console.
+    pub fn console() -> BiosDirs {
+        let of = |card| crate::paths::Root::of(card).bios();
+        BiosDirs { one: of(crate::gameid::Card::One), two: of(crate::gameid::Card::Two) }
+    }
+
+    /// The folder for the game file `game` of `system`, whatever card the game is on. Card 2's
+    /// when card 1's lacks something required that it has, or has less of the optional ones: the
+    /// free BIOS inside a core is no reason to leave the original on card 2 unused.
+    pub fn of(&self, system: &System, game: &Path) -> &Path {
+        if system.bios.is_empty() || !self.two.is_dir() {
+            return &self.one;
+        }
+        let ext = system.game_type(game);
+        let has = |dir: &Path| system.bios_there(&ext, &bios_dirs(dir));
+        let two = has(&self.two);
+        if two.0 && two > has(&self.one) { &self.two } else { &self.one }
+    }
+
+    /// The folder with all of `files`, in the same order; card 1's when neither has them.
+    pub fn with(&self, files: &[String]) -> &Path {
+        let all = |dir: &Path| files.iter().all(|f| dir.join(f).is_file());
+        if !all(&self.one) && self.two.is_dir() && all(&self.two) { &self.two } else { &self.one }
+    }
+
+    /// What the game lacks in the folder of [`BiosDirs::of`] ([`System::missing_for`]). With files
+    /// on both cards and neither complete, it is what the card with the most of them lacks.
+    pub fn missing(&self, system: &System, game: &Path) -> Option<MissingBios> {
+        let mut one = system.missing_for(game, self.of(system, game))?;
+        if !self.two.is_dir() {
+            return Some(one);
+        }
+        let there = |dir: &Path, files: &[String]| files.iter().any(|f| bios_dirs(dir).iter().any(|d| d.join(f).is_file()));
+        match system.missing_for(game, &self.two) {
+            Some(mut two) if two.files.len() < one.files.len() => {
+                two.apart = there(&self.one, &two.files);
+                Some(two)
+            }
+            _ => {
+                one.apart = there(&self.two, &one.files);
+                Some(one)
+            }
+        }
+    }
+}
+
 /// The BIOS files a game lacks ([`System::missing_for`]); never empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MissingBios {
+    /// some of them are on the other card: all have to be on the same one (second-card D17)
+    pub apart: bool,
     /// the game's type: the one inside an archive, or the archive's own when every type of the
     /// system lacks the same files
     pub ext: String,
@@ -439,8 +509,7 @@ impl System {
             return None;
         }
         let dirs = bios_dirs(bios);
-        let ext_of = |p: &Path| p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let found = |ext: String, files: Vec<String>| (!files.is_empty()).then_some(MissingBios { ext, files });
+        let found = |ext: String, files: Vec<String>| (!files.is_empty()).then_some(MissingBios { apart: false, ext, files });
         let ext = ext_of(game);
         if let Some(files) = self.missing_bios(&ext, &dirs) {
             return found(ext, files);
@@ -449,16 +518,51 @@ impl System {
         if types.windows(2).all(|w| w[0].1 == w[1].1) {
             return found(ext, types.pop()?.1);
         }
-        if ext != "zip" {
-            return None;
-        }
-        let names = crate::zipnames::list(game)?;
-        // RetroArch sorts the games it knows by their whole name, ignoring ASCII case, and opens
-        // the first one (content_file_get_path, tasks/task_content.c)
-        let game_of = |n: &String| Some((n.to_ascii_lowercase(), ext_of(Path::new(n)))).filter(|(_, e)| types.iter().any(|(t, _)| *t == e));
-        let (_, inside) = names.iter().filter_map(game_of).min()?;
+        let inside = self.type_in_zip(game)?;
         let at = types.iter().position(|(t, _)| **t == inside)?;
         found(inside, types.swap_remove(at).1)
+    }
+
+    /// The type of the game inside a `.zip`; None when it has none, or for another file.
+    fn type_in_zip(&self, game: &Path) -> Option<String> {
+        if ext_of(game) != "zip" {
+            return None;
+        }
+        // RetroArch sorts the games it knows by their whole name, ignoring ASCII case, and opens
+        // the first one (content_file_get_path, tasks/task_content.c)
+        let game_of = |n: &String| Some((n.to_ascii_lowercase(), ext_of(Path::new(n)))).filter(|(_, e)| !ARCHIVES.contains(&e.as_str()) && self.extensions.contains(e));
+        crate::zipnames::list(game)?.iter().filter_map(game_of).min().map(|(_, e)| e)
+    }
+
+    /// The type of `game` for its BIOS: the one inside a `.zip` when the items tell the types
+    /// apart, else the file's own.
+    fn game_type(&self, game: &Path) -> String {
+        let named = self.bios.iter().any(|b| !b.extensions.is_empty());
+        named.then(|| self.type_in_zip(game)).flatten().unwrap_or_else(|| ext_of(game))
+    }
+
+    /// What `dirs` have for a game of type `ext`: whether all that it requires is there, and how
+    /// many of the system's items, optional ones included. The alternative sets are one item, for
+    /// a type they do not name too: an MSX cartridge opens with the free BIOS, but the original
+    /// comes first.
+    fn bios_there(&self, ext: &str, dirs: &[PathBuf]) -> (bool, usize) {
+        let has = |b: &Bios| b.files.iter().any(|f| dirs.iter().any(|d| d.join(f).is_file()));
+        let names = |b: &Bios, ext: &str| b.extensions.iter().any(|e| e == ext);
+        let (sets, alone): (Vec<&Bios>, Vec<&Bios>) = self.bios.iter().partition(|b| b.set.is_some());
+        let mut all = alone.iter().all(|b| has(b) || !b.required || !(b.extensions.is_empty() || names(b, ext)));
+        let mut n = alone.iter().filter(|b| has(b)).count();
+        if !sets.is_empty() {
+            let named = sets.iter().any(|b| names(b, ext));
+            let types: Vec<&str> = if named { vec![ext] } else { sets.iter().flat_map(|b| &b.extensions).map(String::as_str).collect() };
+            let whole = |set: &Option<String>, ext: &str| {
+                let mut items = sets.iter().filter(|b| b.set == *set && names(b, ext)).peekable();
+                items.peek().is_some() && items.all(|b| has(b))
+            };
+            let there = sets.iter().any(|b| types.iter().any(|t| whole(&b.set, t)));
+            all &= there || !named;
+            n += there as usize;
+        }
+        (all, n)
     }
 
     /// Default libretro core on `arch`.
@@ -1278,6 +1382,89 @@ mod tests {
             }
             std::fs::remove_file(dir.join("coleco.rom")).unwrap();
         }
+    }
+
+    /// second-card D17: the BIOS folder of each opening.
+    #[test]
+    fn the_bios_folder_is_card_1_unless_only_card_2_has_what_the_game_asks() {
+        let d = crate::testdir::TestDir::create("lume-catalog-bios-dirs");
+        let cat = image_catalog();
+        let dirs = BiosDirs { one: d.join("one"), two: d.join("two") };
+        let game = |name: &str| d.join(name);
+        std::fs::write(game("disk.zip"), crate::zipnames::fake(&["read me.txt", "a.dsk"], "")).unwrap();
+        let clean = |with: &[&str]| {
+            for (i, dir) in [&dirs.one, &dirs.two].iter().enumerate() {
+                let _ = std::fs::remove_dir_all(dir);
+                for f in with.iter().filter_map(|f| f.strip_prefix(["1/", "2/"][i])) {
+                    std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+                    std::fs::write(dir.join(f), b"x").unwrap();
+                }
+            }
+        };
+        for (system, file, with, want) in [
+            // one required file: on 1, on 2, on both, on none
+            ("pcenginecd", "a.chd", &["1/syscard3.pce", "2/other"][..], 1),
+            ("pcenginecd", "a.chd", &["2/syscard3.pce"], 2),
+            ("pcenginecd", "a.chd", &["1/syscard3.pce", "2/syscard3.pce"], 1),
+            ("pcenginecd", "a.chd", &["1/other", "2/other"], 1),
+            ("colecovision", "a.zip", &["2/coleco.rom"], 2),
+            ("colecovision", "a.col", &["2/Machines/COL - ColecoVision/coleco.rom"], 2),
+            // optional: the free one inside the core does not hide the original of card 2
+            ("psx", "a.cue", &["2/scph5501.bin"], 2),
+            ("psx", "a.cue", &["1/scph1001.bin", "2/scph5501.bin"], 1),
+            ("gba", "a.zip", &["2/gba_bios.bin"], 2),
+            ("saturn", "a.chd", &["2/sega_101.bin"], 2),
+            // sets: one complete on card 1 is enough, whatever the generation
+            ("msx", "a.dsk", &["2/MSX2P.rom", "2/MSX2PEXT.rom", "2/PANASONICDISK.rom"], 2),
+            ("msx", "disk.zip", &["2/MSX2P.rom", "2/MSX2PEXT.rom", "2/PANASONICDISK.rom"], 2),
+            ("msx", "a.dsk", &["1/MSX.rom", "1/PHILIPSDISK.rom", "2/MSX2P.rom", "2/MSX2PEXT.rom", "2/PANASONICDISK.rom"], 1),
+            // the disk needs more than the tape
+            ("msx", "a.dsk", &["1/MSX.rom", "2/MSX.rom", "2/PHILIPSDISK.rom"], 2),
+            ("msx", "a.cas", &["1/MSX.rom", "2/MSX.rom", "2/PHILIPSDISK.rom"], 1),
+            // a cartridge needs none, and takes the original
+            ("msx", "a.rom", &["1/other", "2/MSX2.rom", "2/MSX2EXT.rom"], 2),
+            ("msx", "a.7z", &["1/other", "2/MSX2.rom", "2/MSX2EXT.rom"], 2),
+            ("msx", "a.rom", &["1/MSX.rom", "2/MSX2.rom", "2/MSX2EXT.rom"], 1),
+            // divided: neither has all, so card 1
+            ("msx", "a.dsk", &["1/MSX2P.rom", "2/MSX2PEXT.rom", "2/PANASONICDISK.rom"], 1),
+            ("msx", "a.dsk", &["2/MSX2P.rom", "2/MSX2PEXT.rom"], 1),
+            // no BIOS item at all
+            ("snes", "a.sfc", &["2/anything.bin"], 1),
+        ] {
+            clean(with);
+            let got = dirs.of(cat.system(system).unwrap(), &game(file));
+            assert_eq!(got, [&dirs.one, &dirs.two][want - 1], "{system} {file} {with:?}");
+        }
+        // no card 2
+        clean(&[]);
+        assert_eq!(dirs.of(cat.system("psx").unwrap(), &game("a.cue")), dirs.one);
+        // the files of a match without the game
+        let files = ["gba_bios.bin".to_string()];
+        for (with, want) in [(&["2/gba_bios.bin"][..], &dirs.two), (&["1/gba_bios.bin", "2/gba_bios.bin"], &dirs.one), (&["2/x"], &dirs.one), (&[], &dirs.one)] {
+            clean(with);
+            assert_eq!(dirs.with(&files), want, "{with:?}");
+        }
+    }
+
+    #[test]
+    fn a_bios_divided_between_the_cards_says_so() {
+        let d = crate::testdir::TestDir::create("lume-catalog-bios-apart");
+        let cat = image_catalog();
+        let (msx, disk) = (cat.system("msx").unwrap(), Path::new("a.dsk"));
+        let dirs = BiosDirs { one: d.join("one"), two: d.join("two") };
+        let put = |dir: &Path, f: &str| {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(f), b"x").unwrap();
+        };
+        let said = |dirs: &BiosDirs| dirs.missing(msx, disk).map(|m| (m.apart, m.files.join(" ")));
+        put(&dirs.one, "MSX2P.rom");
+        assert_eq!(said(&dirs), Some((false, "MSX2PEXT.rom PANASONICDISK.rom".into())));
+        put(&dirs.two, "MSX2PEXT.rom");
+        assert_eq!(said(&dirs), Some((true, "MSX2PEXT.rom PANASONICDISK.rom".into())));
+        put(&dirs.two, "PANASONICDISK.rom");
+        assert_eq!(said(&dirs), Some((true, "MSX2P.rom".into())), "the card with the most of them");
+        put(&dirs.two, "MSX2P.rom");
+        assert_eq!(said(&dirs), None);
     }
 
     #[test]

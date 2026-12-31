@@ -1,0 +1,859 @@
+Lume Retro OS: a second card that comes and goes with the cable in (second-card 2.6).
+
+- the event StoreAdded/StoreRemoved is sent by a thread of its own with no lock held: a PC that
+  reads no events stopped every copy, and every later command, until the cable was out;
+- -cmd: never starts the daemon, never waits for a full queue, and a new daemon drops the commands
+  left for the one before;
+- a storage with guard=<file> is used only while it is mounted and with a shared lock on the file; a
+  file from the PC is received under another name and renamed when it is whole, and a write
+  error, a cut transfer or a wrong size is an error for the PC. A storage without guard= is
+  received as before, but a write error (a full card) is told to the PC too: it was taken for a
+  copy that went well.
+
+--- a/inc/mtp.h
++++ b/inc/mtp.h
+@@ -84,6 +84,7 @@
+ 	uint32_t flags;
+ 	int uid;
+ 	int gid;
++	char * guard_path;
+ }mtp_storage;
+ 
+ #define UMTP_STORAGE_LOCKED      0x00000010
+@@ -134,6 +135,17 @@
+ 	int msgqueue_id;
+ 	pthread_t msgqueue_thread;
+ 
++	// StoreAdded / StoreRemoved still to be told to the PC, one per storage: the last one counts
++	uint32_t store_event[MAX_STORAGE_NB];
++	pthread_mutex_t store_event_mutex;
++	pthread_cond_t store_event_cond;
++	pthread_t store_event_thread;
++
++	// guarded storages (storage_guard.h)
++	pthread_mutex_t guard_mutex;
++	int guard_fd;
++	int guard_edit;
++
+ 	int no_inotify;
+ 
+ 	int sync_when_close;
+--- a/inc/storage_guard.h
++++ b/inc/storage_guard.h
+@@ -0,0 +1,35 @@
++/*
++ * uMTP Responder - guarded storages (Lume Retro OS)
++ *
++ * A storage with the option guard=<lock file> is a card that may leave at any moment. It is used
++ * only while it is mounted, and with a shared lock on that file, so whoever takes the card out
++ * (with the exclusive lock) is refused while the PC is using it. A file sent by the PC gets its
++ * name only when it is whole.
++ *
++ * Same license as uMTP Responder (GPL version 3).
++ */
++
++#ifndef _INC_STORAGE_GUARD_H_
++#define _INC_STORAGE_GUARD_H_
++
++// a file on its way from the PC to a guarded storage, in the folder it goes to
++#define STORAGE_GUARD_PART ".lume-mtp.part"
++
++int storage_is_guarded( mtp_ctx * ctx, uint32_t storage_id );
++
++// 1: the storage can be used now. The thread of the requests also gets the lock and keeps it.
++int storage_guard_enter( mtp_ctx * ctx, int store_index );
++
++// around each request, in the thread of the requests
++void storage_guard_request( void );
++void storage_guard_request_end( mtp_ctx * ctx, uint16_t code, uint16_t type, uint32_t response );
++
++// the PC, the session or the card is gone: no lock is left behind
++void storage_guard_drop( mtp_ctx * ctx );
++
++// writes all of it; returns 0 or the errno
++int storage_write_all( int file, const unsigned char * data, int size );
++
++uint32_t storage_guard_receive( mtp_ctx * ctx, fs_entry * entry, unsigned char * first, int first_size );
++
++#endif
+--- a/src/fs_handles_db.c
++++ b/src/fs_handles_db.c
+@@ -42,6 +42,7 @@
+ #include "fs_handles_db.h"
+ #include "inotify.h"
+ #include "logs_out.h"
++#include "storage_guard.h"
+ #include "hash_utils.h"
+ 
+ int fs_remove_tree( char *folder )
+@@ -428,7 +429,7 @@
+ 			PRINT_DEBUG("IsDir: %d",fileinfo.isdirectory);
+ 			PRINT_DEBUG("---------------------");
+ 
+-			if( strcmp(fileinfo.filename,"..") && strcmp(fileinfo.filename,".") && \
++			if( strcmp(fileinfo.filename,"..") && strcmp(fileinfo.filename,".") && strcmp(fileinfo.filename,STORAGE_GUARD_PART) && \
+ 				(((mtp_ctx *)db->mtp_ctx)->usb_cfg.show_hidden_files || fileinfo.filename[0] != '.') )
+ 			{
+ 				add_entry(db, &fileinfo, parent, storage_id);
+@@ -554,7 +555,8 @@
+ 
+ 	full_path = NULL;
+ 
+-	if( !entry )
++	// without its storage it would be a path of the system
++	if( !entry || !root_path )
+ 		return full_path;
+ 
+ 	curentry = entry;
+--- a/src/inotify.c
++++ b/src/inotify.c
+@@ -43,6 +43,7 @@
+ #include "fs_handles_db.h"
+ #include "inotify.h"
+ #include "logs_out.h"
++#include "storage_guard.h"
+ 
+ #define INOTIFY_RD_BUF_SIZE ( 32*1024 )
+ 
+@@ -143,7 +144,7 @@
+ 				event = ( struct inotify_event * ) &inotify_buffer[ i ];
+ 
+ 				// Sanity check to prevent possible buffer overrun/overflow.
+-				if ( event->len && (i + (( sizeof (struct inotify_event) ) + event->len) < sizeof(inotify_buffer)) )
++				if ( event->len && strcmp( event->name, STORAGE_GUARD_PART ) && (i + (( sizeof (struct inotify_event) ) + event->len) < sizeof(inotify_buffer)) )
+ 				{
+ 					if ( ( event->mask & IN_CREATE ) || ( event->mask & IN_MOVED_TO ) )
+ 					{
+--- a/src/msgqueue.c
++++ b/src/msgqueue.c
+@@ -40,6 +40,7 @@
+ #include <limits.h>
+ #include <stdio.h>
+ #include <errno.h>
++#include <time.h>
+ 
+ #include "mtp.h"
+ #include "mtp_cfg.h"
+@@ -68,11 +69,59 @@
+ 	return NULL;
+ }
+ 
++/*
++ * The write of an event returns only when the PC reads it, and some programs never do. So it has a
++ * thread of its own, and no lock is held: neither the files nor the next command wait for it.
++ */
++static void* store_event_thread( void* arg )
++{
++	mtp_ctx * ctx = (mtp_ctx *)arg;
++	uint32_t handle[3];
++	uint32_t event;
++	int i;
++
++	prctl(PR_SET_NAME, (unsigned long) __func__);
++
++	pthread_mutex_lock( &ctx->store_event_mutex );
++	for (;;)
++	{
++		for ( i = 0; i < MAX_STORAGE_NB && !ctx->store_event[i]; i++ );
++
++		if ( i == MAX_STORAGE_NB )
++		{
++			pthread_cond_wait( &ctx->store_event_cond, &ctx->store_event_mutex );
++			continue;
++		}
++
++		event = ctx->store_event[i];
++		ctx->store_event[i] = 0;
++		handle[0] = ctx->storages[i].storage_id;
++
++		pthread_mutex_unlock( &ctx->store_event_mutex );
++		mtp_push_event( ctx, event, 1, (uint32_t *)&handle );
++		pthread_mutex_lock( &ctx->store_event_mutex );
++	}
++
++	return NULL;
++}
++
++// called with inotify_mutex locked. Without a session there is nobody to tell: the PC asks for the
++// storages when it opens one
++static void store_event( mtp_ctx * ctx, int store_index, uint32_t event )
++{
++	if ( !ctx->fs_db )
++		return;
++
++	pthread_mutex_lock( &ctx->store_event_mutex );
++	ctx->store_event[store_index] = event;
++	pthread_cond_signal( &ctx->store_event_cond );
++	pthread_mutex_unlock( &ctx->store_event_mutex );
++}
++
+ static void* msgqueue_thread( void* arg )
+ {
+ 	mtp_ctx * ctx;
+ 	char message[MAX_MSG_SIZE + 1];
+-	uint32_t handle[3];
+ 	int store_index;
+ 	struct sigaction sa;
+ 
+@@ -126,9 +175,7 @@
+ 					{
+ 						mount_store( ctx, store_index, 1 );
+ 
+-						handle[0] = ctx->storages[store_index].storage_id;
+-
+-						mtp_push_event( ctx, MTP_EVENT_STORE_ADDED, 1, (uint32_t *)&handle );
++						store_event( ctx, store_index, MTP_EVENT_STORE_ADDED );
+ 
+ 						if( pthread_mutex_unlock( &ctx->inotify_mutex ) )
+ 						{
+@@ -151,9 +198,7 @@
+ 					{
+ 						umount_store( ctx, store_index, 1 );
+ 
+-						handle[0] = ctx->storages[store_index].storage_id;
+-
+-						mtp_push_event( ctx, MTP_EVENT_STORE_REMOVED, 1, (uint32_t *)&handle );
++						store_event( ctx, store_index, MTP_EVENT_STORE_REMOVED );
+ 
+ 						if( pthread_mutex_unlock( &ctx->inotify_mutex ) )
+ 						{
+@@ -183,9 +228,7 @@
+ 
+ 							ctx->storages[store_index].flags |= UMTP_STORAGE_LOCKED;
+ 
+-							handle[0] = ctx->storages[store_index].storage_id;
+-
+-							mtp_push_event( ctx, MTP_EVENT_STORE_REMOVED, 1, (uint32_t *)&handle );
++								store_event( ctx, store_index, MTP_EVENT_STORE_REMOVED );
+ 
+ 							if( pthread_mutex_unlock( &ctx->inotify_mutex ) )
+ 							{
+@@ -214,9 +257,7 @@
+ 
+ 							ctx->storages[store_index].flags &= ~UMTP_STORAGE_LOCKED;
+ 
+-							handle[0] = ctx->storages[store_index].storage_id;
+-
+-							mtp_push_event( ctx, MTP_EVENT_STORE_ADDED, 1, (uint32_t *)&handle );
++								store_event( ctx, store_index, MTP_EVENT_STORE_ADDED );
+ 
+ 							if( pthread_mutex_unlock( &ctx->inotify_mutex ) )
+ 							{
+@@ -266,6 +307,10 @@
+ 	msgqueue_id = get_message_queue();
+ 	if (msgqueue_id != -1)
+ 	{
++		// a full queue is an error: the one that sends does not wait
++		struct mq_attr attr = { .mq_flags = O_NONBLOCK };
++
++		mq_setattr(msgqueue_id, &attr, NULL);
+ 		if (mq_send(msgqueue_id, message, strlen(message) + 1, 0) == 0 )
+ 		{
+ 			return 0;
+@@ -282,13 +327,22 @@
+ int msgqueue_handler_init(mtp_ctx * ctx )
+ {
+ 	int ret;
++	char message[MAX_MSG_SIZE + 1];
++	struct timespec now = { 0, 0 };
+ 
+ 	if( ctx )
+ 	{
+ 		ctx->msgqueue_id = get_message_queue();
+ 		if(ctx->msgqueue_id != -1)
+ 		{
+-			ret = pthread_create(&ctx->msgqueue_thread, NULL, msgqueue_thread, ctx);
++			// what was sent to a daemon that is no more is not for this one
++			while(mq_timedreceive(ctx->msgqueue_id, message, sizeof(message), NULL, &now) >= 0);
++
++			pthread_mutex_init(&ctx->store_event_mutex, NULL);
++			pthread_cond_init(&ctx->store_event_cond, NULL);
++			ret = pthread_create(&ctx->store_event_thread, NULL, store_event_thread, ctx);
++			if(ret == 0)
++				ret = pthread_create(&ctx->msgqueue_thread, NULL, msgqueue_thread, ctx);
+ 			if(ret != 0)
+ 			{
+ 				PRINT_ERROR("%s : msgqueue_thread thread creation failed ! (error %d)", __func__, ret);
+--- a/src/mtp.c
++++ b/src/mtp.c
+@@ -35,6 +35,8 @@
+ #include <sys/stat.h>
+ #include <unistd.h>
+ 
++#include <sys/statvfs.h>
++
+ #include "mtp.h"
+ #include "mtp_helpers.h"
+ #include "mtp_constant.h"
+@@ -51,6 +53,7 @@
+ #include "msgqueue.h"
+ 
+ #include "logs_out.h"
++#include "storage_guard.h"
+ 
+ mtp_ctx * mtp_init_responder()
+ {
+@@ -89,6 +92,11 @@
+ 
+ 		ctx->SetObjectPropValue_Handle = 0xFFFFFFFF;
+ 
++		ctx->guard_fd = -1;
++
++		if( pthread_mutex_init( &ctx->guard_mutex, NULL ) )
++			goto init_error;
++
+ 		if( pthread_mutexattr_init( &ctx->inotify_mutex_attr ) )
+ 			goto init_error;
+ 
+@@ -203,6 +211,7 @@
+ 	fs_entry * entry;
+ 	int file;
+ 	filefoundinfo tmp_file_entry;
++	struct statvfs fsbuf;
+ 
+ 	ret_code = MTP_RESPONSE_GENERAL_ERROR;
+ 
+@@ -226,6 +235,9 @@
+ 		return MTP_RESPONSE_STORE_READ_ONLY;
+ 	}
+ 
++	if( !mtp_get_storage_root(ctx, storage_id) )
++		return MTP_RESPONSE_STORE_NOT_AVAILABLE;
++
+ 	dataset_ptr = (datain + sizeof(MTP_PACKET_HEADER));
+ 
+ 	switch( tmp_hdr->code )
+@@ -369,7 +381,19 @@
+ 
+ 							file = -1;
+ 
+-							if(!set_storage_giduid(ctx, storage_id))
++							if( storage_is_guarded( ctx, storage_id ) )
++							{
++								// not there before it is whole: SendObject gives it its name
++								if( objectsize != 0xFFFFFFFF && !statvfs( parent_folder, &fsbuf ) &&
++									(uint64_t)fsbuf.f_frsize * fsbuf.f_bavail < objectsize )
++								{
++									free( parent_folder );
++									free( tmp_path );
++									return MTP_RESPONSE_STORAGE_FULL;
++								}
++								file = open( "/dev/null", O_WRONLY | O_CLOEXEC );
++							}
++							else if(!set_storage_giduid(ctx, storage_id))
+ 							{
+ 								file = open(tmp_path,
+ 										O_WRONLY | O_CREAT | O_TRUNC | O_LARGEFILE,
+@@ -517,6 +541,8 @@
+ 
+ 	size = rawsize;
+ 
++	storage_guard_request();
++
+ 	switch( mtp_packet_hdr->code )
+ 	{
+ 		case MTP_OPERATION_OPEN_SESSION:
+@@ -622,6 +648,9 @@
+ 		break;
+ 	}
+ 
++	// before the answer: what the PC does next finds the card free
++	storage_guard_request_end( ctx, mtp_packet_hdr->code, mtp_packet_hdr->operation, response_code );
++
+ 	// Send the status response
+ 	if(response_code != MTP_RESPONSE_NO_RESPONSE)
+ 	{
+@@ -774,9 +803,11 @@
+ 
+ 	free(ctx->storages[index].root_path);
+ 	free(ctx->storages[index].description);
++	free(ctx->storages[index].guard_path);
+ 
+ 	ctx->storages[index].root_path = NULL;
+ 	ctx->storages[index].description = NULL;
++	ctx->storages[index].guard_path = NULL;
+ 	ctx->storages[index].flags = 0x00000000;
+ 	ctx->storages[index].storage_id = 0x00000000;
+ 	ctx->storages[index].uid = -1;
+@@ -880,6 +911,8 @@
+ 						__func__,
+ 						storage_id,
+ 						ctx->storages[i].root_path );
++				if( ctx->storages[i].guard_path && !storage_guard_enter( ctx, i ) )
++					return NULL;
+ 				return ctx->storages[i].root_path;
+ 			}
+ 		}
+--- a/src/mtp_cfg.c
++++ b/src/mtp_cfg.c
+@@ -283,6 +283,7 @@
+ 	char storagepath[MAX_CFG_STRING_SIZE];
+ 	char options[MAX_CFG_STRING_SIZE];
+ 	char tmpstr[MAX_CFG_STRING_SIZE];
++	char guard[MAX_CFG_STRING_SIZE];
+ 	uint32_t flags;
+ 
+ 	uid = -1;
+@@ -291,6 +292,7 @@
+ 	i = get_param(line, idx + 1,storagename);
+ 	j = get_param(line, idx,storagepath);
+ 	flags = UMTP_STORAGE_READWRITE;
++	guard[0] = 0;
+ 
+ 	if( i >= 0 && j >= 0 )
+ 	{
+@@ -322,6 +324,8 @@
+ 				flags |= (UMTP_STORAGE_LOCKABLE | UMTP_STORAGE_LOCKED);
+ 			}
+ 
++			test_flag(options, "guard",guard);
++
+ 			if(test_flag(options, "uid",tmpstr))
+ 			{
+ 				uid = atoi(tmpstr);
+@@ -345,7 +349,9 @@
+ 
+ 		PRINT_MSG("Add storage %s - Root Path: %s - UID: %d - GID: %d - Flags: 0x%.8X", storagename, storagepath, print_uid, print_gid, flags);
+ 
+-		mtp_add_storage(context, storagepath, storagename, uid, gid, flags);
++		i = mtp_get_storage_index_by_id(context, mtp_add_storage(context, storagepath, storagename, uid, gid, flags));
++		if(i >= 0 && guard[0])
++			context->storages[i].guard_path = strdup(guard);
+ 	}
+ }
+ 
+--- a/src/mtp_operations/mtp_op_sendobject.c
++++ b/src/mtp_operations/mtp_op_sendobject.c
+@@ -31,6 +31,7 @@
+ #include <fcntl.h>
+ #include <pthread.h>
+ #include <stdio.h>
++#include <string.h>
+ #include <sys/stat.h>
+ 
+ #include "logs_out.h"
+@@ -41,6 +42,7 @@
+ #include "mtp_operations.h"
+ 
+ #include "usb_gadget_fct.h"
++#include "storage_guard.h"
+ 
+ uint32_t mtp_op_SendObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int * size,uint32_t * ret_params, int * ret_params_size)
+ {
+@@ -51,6 +53,7 @@
+ 	int flags;
+ 	mode_t mode;
+ 	int sz;
++	int err = 0; // of the first write that failed: the rest is only read from the PC
+ 
+ 	if(!ctx->fs_db)
+ 		return MTP_RESPONSE_SESSION_NOT_OPEN;
+@@ -84,6 +87,12 @@
+ 						return response_code;
+ 					}
+ 
++					if( mtp_packet_hdr->code != MTP_OPERATION_SEND_PARTIAL_OBJECT && storage_is_guarded( ctx, entry->storage_id ) )
++					{
++						response_code = storage_guard_receive( ctx, entry, (unsigned char*)mtp_packet_hdr + sizeof(MTP_PACKET_HEADER), *size - (int)sizeof(MTP_PACKET_HEADER) );
++						break;
++					}
++
+ 					if( mtp_packet_hdr->code == MTP_OPERATION_SEND_PARTIAL_OBJECT )
+ 					{
+ 						flags = O_RDWR | O_LARGEFILE;
+@@ -109,10 +118,7 @@
+ 
+ 						if(sz > 0)
+ 						{
+-							if( write(file, tmp_ptr, sz) != sz)
+-							{
+-								// TODO : Handle this error case properly
+-							}
++							err = storage_write_all( file, tmp_ptr, sz );
+ 
+ 							ctx->SendObjInfoSize -= sz;
+ 						}
+@@ -134,10 +140,8 @@
+ 
+ 							if( sz >= 0 )
+ 							{
+-								if( write(file, tmp_ptr, sz) != sz)
+-								{
+-									// TODO : Handle this error case properly
+-								}
++								if( !err )
++									err = storage_write_all( file, tmp_ptr, sz );
+ 
+ 								ctx->SendObjInfoSize -= sz;
+ 							}
+@@ -147,7 +151,8 @@
+ 
+ 						ctx->transferring_file_data = 0;
+ 
+-						if( mtp_packet_hdr->code != MTP_OPERATION_SEND_PARTIAL_OBJECT )
++						// an open file would hold a card that is asked to leave
++						if( mtp_packet_hdr->code != MTP_OPERATION_SEND_PARTIAL_OBJECT || storage_is_guarded( ctx, entry->storage_id ) )
+ 							entry_close(ctx->fs_db, entry);
+ 
+ 						if(ctx->cancel_req)
+@@ -159,7 +164,10 @@
+ 							return MTP_RESPONSE_NO_RESPONSE;
+ 						}
+ 
+-						response_code = MTP_RESPONSE_OK;
++						if( err )
++							PRINT_WARN( "file not received whole (%s)", strerror( err ) );
++
++						response_code = err ? posix_to_mtp_errcode( err ) : MTP_RESPONSE_OK;
+ 					}
+ 				}
+ 				else
+--- a/src/mtp_operations/mtp_ops_helpers.c
++++ b/src/mtp_operations/mtp_ops_helpers.c
+@@ -40,6 +40,7 @@
+ #include "inotify.h"
+ 
+ #include "logs_out.h"
++#include "storage_guard.h"
+ 
+ mtp_size send_file_data( mtp_ctx * ctx, fs_entry * entry,mtp_offset offset, mtp_size maxsize )
+ {
+@@ -279,6 +280,9 @@
+ 
+ 			if( update_flag )
+ 				ctx->storages[store_index].flags |= UMTP_STORAGE_NOTMOUNTED;
++
++			if( ctx->storages[store_index].guard_path )
++				storage_guard_drop( ctx );
+ 		}
+ 	}
+ 
+--- a/src/storage_guard.c
++++ b/src/storage_guard.c
+@@ -0,0 +1,275 @@
++/*
++ * uMTP Responder - guarded storages (Lume Retro OS)
++ *
++ * Same license as uMTP Responder (GPL version 3).
++ */
++
++#define _GNU_SOURCE
++#include "buildconf.h"
++
++#include <errno.h>
++#include <fcntl.h>
++#include <inttypes.h>
++#include <pthread.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++#include <sys/file.h>
++#include <sys/stat.h>
++
++#include "mtp.h"
++#include "mtp_helpers.h"
++#include "mtp_constant.h"
++#include "usb_gadget_fct.h"
++#include "inotify.h"
++#include "storage_guard.h"
++#include "logs_out.h"
++
++// written to the card in steps of this size, so little is left for the end (the PC gives up
++// on an answer that takes too long)
++#define WRITE_STEP (4*1024*1024)
++
++// only the requests of the PC count as use of the card, not a look by another thread
++static __thread int in_request;
++
++int storage_is_guarded( mtp_ctx * ctx, uint32_t storage_id )
++{
++	int i = mtp_get_storage_index_by_id( ctx, storage_id );
++
++	return i >= 0 && ctx->storages[i].guard_path;
++}
++
++static int is_mount_point( const char * path )
++{
++	char parent[MAX_CFG_STRING_SIZE + 4];
++	struct stat64 a, b;
++
++	snprintf( parent, sizeof(parent), "%s/..", path );
++
++	return !stat64( path, &a ) && !stat64( parent, &b ) && a.st_dev != b.st_dev;
++}
++
++int storage_guard_enter( mtp_ctx * ctx, int store_index )
++{
++	mtp_storage * store = &ctx->storages[store_index];
++	int ok = 1;
++
++	if( store->flags & UMTP_STORAGE_NOTMOUNTED )
++		return 0;
++
++	if( in_request )
++	{
++		pthread_mutex_lock( &ctx->guard_mutex );
++		if( ctx->guard_fd == -1 )
++		{
++			ctx->guard_fd = open( store->guard_path, O_RDONLY | O_CLOEXEC );
++			if( ctx->guard_fd != -1 && flock( ctx->guard_fd, LOCK_SH | LOCK_NB ) )
++			{
++				close( ctx->guard_fd );
++				ctx->guard_fd = -1;
++			}
++		}
++		ok = ctx->guard_fd != -1;
++		pthread_mutex_unlock( &ctx->guard_mutex );
++	}
++
++	// after the lock: nobody unmounts it from here on, unless it was pulled out
++	return ok && is_mount_point( store->root_path );
++}
++
++void storage_guard_drop( mtp_ctx * ctx )
++{
++	pthread_mutex_lock( &ctx->guard_mutex );
++	ctx->guard_edit = 0;
++	if( ctx->guard_fd != -1 )
++		close( ctx->guard_fd );
++	ctx->guard_fd = -1;
++	pthread_mutex_unlock( &ctx->guard_mutex );
++}
++
++void storage_guard_request( void )
++{
++	in_request = 1;
++}
++
++void storage_guard_request_end( mtp_ctx * ctx, uint16_t code, uint16_t type, uint32_t response )
++{
++	in_request = 0;
++
++	if( code == MTP_OPERATION_BEGIN_EDIT_OBJECT && response == MTP_RESPONSE_OK )
++		ctx->guard_edit = 1;
++	if( code == MTP_OPERATION_END_EDIT_OBJECT || code == MTP_OPERATION_OPEN_SESSION || code == MTP_OPERATION_CLOSE_SESSION )
++		ctx->guard_edit = 0;
++
++	// kept between the two halves of a transfer, and while the PC edits a file
++	if( ctx->guard_edit ||
++		( code == MTP_OPERATION_SEND_OBJECT_INFO && response == MTP_RESPONSE_OK ) ||
++		( type == MTP_CONTAINER_TYPE_COMMAND && response == MTP_RESPONSE_NO_RESPONSE ) )
++		return;
++
++	storage_guard_drop( ctx );
++}
++
++int storage_write_all( int file, const unsigned char * data, int size )
++{
++	ssize_t n;
++
++	while( size > 0 )
++	{
++		n = write( file, data, size );
++		if( n < 0 && errno == EINTR )
++			continue;
++		if( n <= 0 )
++			return n ? errno : EIO;
++		data += n;
++		size -= n;
++	}
++
++	return 0;
++}
++
++static int write_behind( int file, mtp_offset done )
++{
++	// what was sent two steps ago is on the card, the last step is on its way
++	if( done >= 2 * WRITE_STEP && sync_file_range( file, done - 2 * WRITE_STEP, WRITE_STEP,
++		SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER ) )
++		return errno;
++	if( sync_file_range( file, done - WRITE_STEP, WRITE_STEP, SYNC_FILE_RANGE_WRITE ) )
++		return errno;
++
++	return 0;
++}
++
++/*
++ * The data of a SendObject to a guarded storage. Called with inotify_mutex locked, and returns with
++ * it locked; it is free while the rest of a failed transfer is read, which may take minutes.
++ */
++uint32_t storage_guard_receive( mtp_ctx * ctx, fs_entry * entry, unsigned char * first, int first_size )
++{
++	char * path;
++	char * part = NULL;
++	char * slash;
++	struct stat64 st;
++	uint32_t response = MTP_RESPONSE_OK;
++	uint32_t storage_id = entry->storage_id;
++	mtp_size expected = ctx->SendObjInfoSize;
++	mtp_size received = 0;
++	mtp_offset next_step = WRITE_STEP;
++	int file = -1, err = 0, lost = 0, cancelled, sz;
++
++	path = build_full_path( ctx->fs_db, mtp_get_storage_root( ctx, storage_id ), entry );
++	if( path && ( slash = strrchr( path, '/' ) ) )
++	{
++		part = malloc( slash - path + 1 + sizeof(STORAGE_GUARD_PART) );
++		if( part )
++			sprintf( part, "%.*s/%s", (int)( slash - path ), path, STORAGE_GUARD_PART );
++	}
++
++	if( !part )
++		err = ENODEV;
++	else
++	{
++		if( !set_storage_giduid( ctx, storage_id ) )
++			file = open( part, O_CREAT | O_WRONLY | O_TRUNC | O_LARGEFILE | O_CLOEXEC, 0666 );
++		if( file == -1 )
++			err = errno ? errno : EACCES;
++		restore_giduid( ctx );
++	}
++
++	ctx->transferring_file_data = 1;
++
++	sz = first_size;
++	if( sz > 0 )
++	{
++		if( !err )
++			err = storage_write_all( file, first, sz );
++		received = sz;
++	}
++
++	// the first packet has the header in it
++	if( sz == ctx->usb_rd_buffer_max_size - (int)sizeof(MTP_PACKET_HEADER) )
++		sz = ctx->usb_rd_buffer_max_size;
++
++	while( sz == ctx->usb_rd_buffer_max_size && !ctx->cancel_req && !err )
++	{
++		sz = read_usb( ctx->usb_ctx, ctx->rdbuffer2, ctx->usb_rd_buffer_max_size );
++		if( sz < 0 )
++		{
++			lost = 1;
++			break;
++		}
++		err = storage_write_all( file, ctx->rdbuffer2, sz );
++		received += sz;
++		if( !err && received >= next_step )
++		{
++			err = write_behind( file, next_step );
++			next_step += WRITE_STEP;
++		}
++	}
++
++	cancelled = ctx->cancel_req;
++
++	if( file != -1 )
++	{
++		if( !err && !lost && !cancelled && fsync( file ) )
++			err = errno;
++		if( close( file ) && !err )
++			err = errno;
++	}
++
++	if( err )
++		response = posix_to_mtp_errcode( err );
++	else if( lost || cancelled || ( expected != 0xFFFFFFFF && received != expected ) )
++		response = MTP_RESPONSE_INCOMPLETE_TRANSFER;
++
++	if( part && !set_storage_giduid( ctx, storage_id ) )
++	{
++		if( response == MTP_RESPONSE_OK && rename( part, path ) )
++		{
++			err = errno;
++			response = posix_to_mtp_errcode( err );
++		}
++		if( response != MTP_RESPONSE_OK )
++			unlink( part );
++	}
++	else if( response == MTP_RESPONSE_OK )
++		response = MTP_RESPONSE_ACCESS_DENIED;
++	restore_giduid( ctx );
++
++	if( response == MTP_RESPONSE_OK )
++		entry->size = received;
++	else
++	{
++		PRINT_WARN( "file not received whole, nothing kept (%s)",
++			err ? strerror( err ) : cancelled ? "cancelled" : lost ? "the PC left" : "wrong size" );
++		// one of the same name from before is still there, whole
++		if( !path || stat64( path, &st ) )
++			entry->flags |= ENTRY_IS_DELETED;
++		else
++			entry->size = st.st_size;
++		ctx->SendObjInfoHandle = 0xFFFFFFFF;
++	}
++
++	free( part );
++	free( path );
++
++	if( err && sz == ctx->usb_rd_buffer_max_size )
++	{
++		// the PC sends all of it before it reads the answer
++		pthread_mutex_unlock( &ctx->inotify_mutex );
++		while( sz == ctx->usb_rd_buffer_max_size && !ctx->cancel_req )
++			sz = read_usb( ctx->usb_ctx, ctx->rdbuffer2, ctx->usb_rd_buffer_max_size );
++		pthread_mutex_lock( &ctx->inotify_mutex );
++	}
++
++	ctx->transferring_file_data = 0;
++
++	if( ctx->cancel_req )
++	{
++		ctx->cancel_req = 0;
++		return MTP_RESPONSE_NO_RESPONSE;
++	}
++
++	return response;
++}
+--- a/src/umtprd.c
++++ b/src/umtprd.c
+@@ -46,6 +46,7 @@
+ #include "logs_out.h"
+ 
+ #include "msgqueue.h"
++#include "storage_guard.h"
+ 
+ #include "default_cfg.h"
+ 
+@@ -121,6 +122,8 @@
+ 
+ 		PRINT_MSG("uMTP Responder : Disconnected");
+ 
++		storage_guard_drop(mtp_context);
++
+ 		if(mtp_context->fs_db)
+ 		{
+ 			deinit_fs_db(mtp_context->fs_db);
+@@ -172,6 +175,12 @@
+ 		if(!strncmp(argv[1], PARAMETER_IPCCMD, sizeof(PARAMETER_IPCCMD) - 1))
+ 		{
+ 			char *cmd = &argv[1][sizeof(PARAMETER_IPCCMD) - 1];
++			if (!already_running)
++			{
++				// a command never starts the daemon
++				PRINT_ERROR("Not running: '%s' not sent", cmd);
++				exit(1);
++			}
+ 			PRINT_MSG("Sending command : %s", cmd);
+ 			retcode = send_message_queue(cmd);
+ 			if (retcode)
+--- a/src/usb_gadget.c
++++ b/src/usb_gadget.c
+@@ -59,6 +59,7 @@
+ #include "usb_gadget_fct.h"
+ 
+ #include "logs_out.h"
++#include "storage_guard.h"
+ 
+ #define CONFIG_VALUE 1
+ 
+@@ -814,6 +815,8 @@
+ 				// But don't close the endpoints !
+ 				ctx->stop = 0;
+ 
++				storage_guard_drop(mtp_context);
++
+ 				// Drop the file system db
+ 				if ( !pthread_mutex_lock( &mtp_context->inotify_mutex ) )
+ 				{

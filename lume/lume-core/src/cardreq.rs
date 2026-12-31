@@ -39,8 +39,7 @@
 //! request is as good as a new one, so the launcher does not wait for a fresh one.
 //!
 //! Card 2 in use for games (openspec second-card, D2, D11, D16), served by `slot2` of lume-card.
-//! [`read_card2`] is None until its first look at the slot. `format-card2` is still refused
-//! (`fail other`) until task 2.10.
+//! [`read_card2`] is None until its first look at the slot.
 //!
 //! ```text
 //! eject-card2 fail game
@@ -477,6 +476,8 @@ pub struct Card2Seen {
     /// the results of the last `eject-card2` and `mount-card2`
     pub eject: Option<Status>,
     pub mount: Option<Status>,
+    /// the last `format-card2`; `ok` with the bytes of the card
+    pub format: Option<Status>,
     /// `fail`: the card in use did not answer a check, and is being tried once more
     pub check: Option<Status>,
     /// which writing of the state it was (inode, time): an answer equal to the one before it
@@ -504,6 +505,7 @@ pub fn read_card2_seen(dir: &Path) -> Option<Card2Seen> {
         repair: state.get(KEY_SLOT2_REPAIR).and_then(Repair::parse),
         eject: status(Verb::EjectCard2),
         mount: status(Verb::MountCard2),
+        format: status(Verb::FormatCard2),
         check: status(Verb::CheckCard2),
         stamp: (m.ino(), m.mtime(), m.mtime_nsec()),
     })

@@ -146,6 +146,12 @@ Com um cartão exFAT ou FAT32 no **slot 2**, os jogos de `roms/<console>/` dele 
 
 **Reparo.** Um cartão tirado sem remover é verificado na volta. Se o reparo tirar ou mudar arquivos de saves ou states, o aviso diz quantos e onde está a cópia feita antes, na pasta `recovery/` do cartão 1, ou que não há cópia. A cópia só é apagada por você.
 
+### Formatar cartão 2
+
+- **Formatar cartão 2**: deixa o cartão do **slot 2** vazio e pronto para receber jogos, em exFAT. Serve também para um cartão que o console não leu. **Apaga tudo** nele, e não dá para recuperar. A pergunta diz quantos jogos e saves há no cartão ("Formatar e apagar tudo" em cima, Cancelar com o foco). No fim, o cartão já fica em uso, com as pastas `roms/`, `bios/`, `saves/` e `states/`.
+- O cartão formatado assim **não liga o console**: para isso, use "Instalar no cartão 2".
+- Se a formatação parar no meio, o cartão pode ficar sem leitura até ser formatado de novo. Nada muda no cartão do sistema.
+
 ### Instalar no cartão 2
 
 - **Instalar no cartão 2**: aparece com um cartão no **slot 2**, em uso ou não (menos com o identificador repetido). **Apaga tudo** no cartão 2 e instala nele o Lume dos dois consoles, com uma partição de jogos vazia até o fim. Nada dos jogos, saves ou configurações do cartão do sistema vai junto. Pede confirmação ("Formatar e instalar" em cima, Cancelar com o foco) e mostra o progresso. No fim, o cartão 2 já dá boot no slot 1 do GA36 e do R36S.

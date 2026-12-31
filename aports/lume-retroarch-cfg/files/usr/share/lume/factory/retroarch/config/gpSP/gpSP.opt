@@ -1,3 +1,4 @@
 gpsp_bios = "auto"
 gpsp_boot_mode = "bios"
 gpsp_frame_mixing = "enabled"
+gpsp_soft_colors = "light"

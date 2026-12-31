@@ -33,4 +33,5 @@ Com o `lume push --build <versão>` vai uma versão específica; o `lume push` s
 Com o mesmo cabo, o PC também vê a partição de jogos do console:
 
 - **No gerenciador de arquivos** (MTP): o console aparece como um aparelho, com a `ROMS` (jogos, BIOS, saves, fotos, logs). Copie os jogos para `roms/<sistema>/` e use **Configurações → Games → Atualizar listas**.
+  Com o cartão 2 no console, ele aparece ao lado como `ROMS SD2`, também quando entra com o cabo já ligado. Um arquivo só ganha o nome no cartão 2 depois de copiado inteiro. Durante uma cópia, **Remover com segurança** é recusado: espere a cópia acabar. Depois de copiar, use **Atualizar listas** ou tire o cabo.
 - **Pela rede do cabo** (para quem usa o terminal): `sftp://root@<endereço>/storage` no gerenciador de arquivos, ou `scp` e `rsync`. O endereço aparece em **Configurações → USB**.

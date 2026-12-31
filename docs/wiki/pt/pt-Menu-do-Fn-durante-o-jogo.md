@@ -82,6 +82,7 @@ Depois de gravar, carregar ou trocar de slot, um aviso aparece no canto de baixo
 | **◀ Slot N ▶** · data ou "Vazio" | trocou de slot |
 | **Nada para carregar** | o slot está vazio |
 | **Não foi possível gravar** · erro no cartão | o arquivo não mudou |
+| **Não foi possível gravar** · cartão cheio | não há mais espaço no cartão |
 
 ![Estado gravado](images/pt/ingame-state-saved.png)
 

@@ -146,6 +146,12 @@ With an exFAT or FAT32 card in **slot 2**, the games in its `roms/<console>/` jo
 
 **Repair.** A card taken out without removing it is checked when it comes back. If the repair takes or changes save or state files, the notice says how many and where the copy made before is, in the `recovery/` folder of card 1, or that there is none. Only you delete that copy.
 
+### Format card 2
+
+- **Format card 2**: leaves the card in **slot 2** empty and ready for games, in exFAT. It also works on a card the console could not read. It **erases everything** on it, and nothing can be recovered. The question says how many games and saves are on the card ("Format and erase everything" on top, Cancel with the focus). At the end the card is already in use, with the folders `roms/`, `bios/`, `saves/` and `states/`.
+- A card formatted this way **does not start the console**: for that, use "Install on card 2".
+- If the format stops in the middle, the card may not be readable until it is formatted again. Nothing changes on the system card.
+
 ### Install on card 2
 
 - **Install on card 2**: shows with a card in **slot 2**, in use or not (but not with a repeated identifier). It **erases everything** on card 2 and installs Lume for both consoles on it, with an empty games partition up to its end. Nothing of the system card's games, saves or settings goes along. It asks for confirmation ("Format and install" on top, Cancel with the focus) and shows the progress. At the end, card 2 boots from slot 1 of the GA36 and of the R36S.

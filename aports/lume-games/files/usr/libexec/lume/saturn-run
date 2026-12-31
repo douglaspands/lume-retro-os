@@ -17,8 +17,9 @@
 #    runs, the pad the factory file names.
 #
 # usage: saturn-run GAME
-# LUME_SATURN_BIN, LUME_SATURN_PAD (the factory file), LUME_SAVES (/storage/saves), LUME_BIOS
-# (/storage/bios), LUME_PERSONA (lume-persona) change for the tests.
+# LUME_SAVES (/storage/saves) and LUME_BIOS (/storage/bios) come from the launcher when they are of
+# card 2 (second-card D5, D17). LUME_SATURN_BIN, LUME_SATURN_PAD (the factory file) and
+# LUME_PERSONA (lume-persona) change for the tests.
 set -u
 
 rom="${1:-}"

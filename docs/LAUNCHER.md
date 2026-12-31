@@ -124,7 +124,7 @@ continua rodando), no mesmo plano da dica do Fn:
 | Carregado (o arquivo existe) | Estado carregado / Slot N · dd/mm hh:mm, com a imagem do slot | 2 s |
 | Slot trocado | ◀ Slot N ▶ / dd/mm hh:mm ou Vazio (moldura tracejada) | 1,5 s |
 | Slot vazio ao carregar | Nada para carregar / Slot N · vazio, com "!" | 3 s |
-| Erro de gravação (o arquivo não mudou em 5 s) | Não foi possível gravar / Slot N · erro no cartão, com "!" | 3 s |
+| Erro de gravação (o arquivo não mudou em 5 s) | Não foi possível gravar / Slot N · erro no cartão (ou "cartão cheio", com menos de 16 MB livres), com "!" | 3 s |
 
 Um aviso novo substitui o anterior (sem fila); abrir o menu do Lume apaga o aviso. O pop-up de
 save state do próprio RetroArch foi desligado (`notification_show_save_state = "false"`), como os
@@ -686,6 +686,10 @@ atualizadas no boot (em segundo plano: a primeira tela usa o índice anterior), 
 do PC é desligado e por "Atualizar listas", no item Games das Configurações.
 
 - Um jogo novo entra com o nome do arquivo, sem a extensão.
+- Antes de cada mudança, a lista boa que estava lá vira `gamelist.xml.prev`. Se a lista deixar de ser XML (um cartão que
+  perdeu gravações), a versão anterior volta sozinha, e o arquivo ruim fica ao lado, como `gamelist.xml.bad` (até nove, nunca
+  um por cima do outro). Perde-se no máximo a última mudança. Sem uma versão anterior boa, o arquivo ruim fica onde está e
+  os jogos aparecem pelo nome do arquivo. Vale nos dois cartões (second-card, D13).
 - No arcade (sistemas com `romset` no catálogo) o arquivo tem o nome curto do romset (`1941.zip`),
   então a tela mostra o título da tabela da imagem (`/usr/share/lume/arcade-titles.tsv`, feita das
   listas dos próprios cores por `python -m lume_tool.arcade_titles`), sem a região e a versão
@@ -1374,12 +1378,14 @@ arquivo próprio: vêm do `lastplayed` do `gamelist.xml` de cada cartão.
 
 ### Abrir um jogo do cartão 2 (change `second-card`, D5, D11 e D19)
 
-**O save e os states ficam sempre no cartão do jogo.** O emulador, o core e a BIOS são os do console.
+**O save e os states ficam sempre no cartão do jogo.** O emulador e o core são os do console. A BIOS vem
+do cartão 1 ou, quando só o 2 tem a que o jogo pede, do cartão 2, também para um jogo do cartão 1 (D17; `docs/CATALOG.md`).
 
 | Programa | Como recebe as pastas do cartão 2 |
 |---|---|
 | RetroArch | `--lume-set savefile_directory=/storage2/saves` e `--lume-set savestate_directory=/storage2/states`; as configurações, na seção seguinte |
 | PPSSPP e Saturn | `LUME_SAVES=/storage2/saves` |
+| BIOS do cartão 2, em jogos dos dois cartões | RetroArch: `--lume-set system_directory=/storage2/bios`; Saturn: `LUME_BIOS=/storage2/bios` |
 | LÖVE | `XDG_DATA_HOME=/storage2/saves/love`: os dados ficam em `/storage2/saves/love/love/<identidade do jogo>` |
 
 A pasta do LÖVE fica dentro de `saves/` para o `savesync` a gravar logo e para ela ir junto numa cópia dos saves. No
@@ -1498,10 +1504,16 @@ quando o cartão 2 é lido.
 | `ready` | "Livre no cartão 2", pelo `statvfs` de `/storage2`; "—" com `check-card2 fail` | Remover cartão 2 com segurança |
 | `safe` | Pode tirar | Usar o cartão 2 de novo |
 | `refused <motivo>` | o motivo, em vermelho, com a nota do que fazer | Usar de novo só para `busy`, `mounted`, `read`, `gone`, `write` e `other` |
-| `failed <motivo>` | Incompleto | nenhuma além de instalar |
+| `failed <motivo>` | Incompleto | nenhuma além de formatar e instalar |
 | `mounting`, `checking`, `ejecting`, `installing`, `formatting` | o que está fazendo | nenhuma |
 | `absent`, `gone` | sem linha | nenhuma |
 
+- **"Formatar cartão 2"** (D16) fica logo acima de "Instalar no cartão 2" e segue a mesma regra. A pergunta ("Formatar e apagar tudo" em
+  cima, Cancelar embaixo com o foco) diz o tamanho, quantos jogos e quantos arquivos de save há nele, contados em até 1,5 s; sem `ready`, ou
+  se a contagem não responde, diz que não deu para ler. O pedido é o `format-card2`, e a tela é a da tarefa `format2`. No fim, a linha
+  mostra o espaço livre ou o motivo; a nota de que o cartão pode ficar sem leitura só sai com `slot2 failed`.
+- **As perguntas que apagam o cartão 2** (formatar e instalar) fecham sozinhas se o cartão ou o estado dele muda: o "Sim" vale
+  só para o cartão que estava lá quando a pergunta abriu.
 - **"Instalar no cartão 2"** aparece com um cartão no slot, menos enquanto ele é trabalhado e com `samecid`, `system` ou `notsd`.
 - **"Já pode tirar o cartão 2"** só com `slot2 safe`. Não há tempo limite nem resposta presumida.
 - **Avisos** (4 s): posto (com quantos jogos; sem jogos, espera até 10 s pela primeira varredura), verificando, não lido,
@@ -1523,7 +1535,8 @@ quando o cartão 2 é lido.
   "retirado" não fica na tela depois que ele volta. O aviso dá lugar ao de posto; o do jogo fechado passa a dizer que o
   slot 2 está em uso de novo e que vale o último save gravado no cartão do jogo. Nenhuma chave diz que houve um sono.
 - **Convite de um jogo que está nos dois cartões:** abre a cópia do SD1, e o convite já mostra o nome deste console com
-  "(SD1)". Só a cópia do SD2 abre quando só ela tem o código do jogo do convite, ou só ela se liga.
+  "(SD1)". Por cima de um jogo aberto (`lume-run`) também, quando o nome é o mesmo da lista: o launcher deixa os nomes repetidos no
+  `loading-game` ao abrir um jogo, e nenhum cartão é lido durante o jogo. Só a cópia do SD2 abre quando só ela tem o código do jogo do convite, ou só ela se liga.
 
 ## Pedidos de manutenção do cartão (interface congelada)
 
@@ -1538,13 +1551,14 @@ estado em [`SERVICOS.md`](SERVICOS.md), seção 9.
 | `trim` | `fstrim -v /storage`; um pedido com outro em andamento é descartado, com um evento | `trim`, e `ROMS/system/card/last-trim` com o boot |
 | `plan-expand` | calcula quanto a `ROMS` pode crescer (só lê; a partição crua só abre para o root) | `plan`: `all <bytes>`, `part <bytes>`, `none 0` ou `fail <motivo>` |
 | `build-card2` | formata o cartão do slot 2 e instala nele o Lume (20.2, abaixo), em segundo plano; um pedido com outro em andamento é descartado | `card2`: `running`, `ok <bytes da ROMS nova>` ou `fail <código>` |
+| `format-card2` | apaga o cartão do slot 2 e o deixa vazio, só para jogos, já em uso (`second-card` D16); um pedido com outro em andamento é descartado | `format-card2`: `running`, `ok <bytes do cartão>` ou `fail <código>` |
 
 Uma linha com outro verbo (ou com argumento) é recusada e registrada. O `check-next-boot` **não é** pedido do
 serviço: o launcher grava o marcador `ROMS/system/card/check-next-boot` direto no cartão, antes do reinício, e o
 initramfs o lê (abaixo).
 
 Os pedidos `eject-card2` e `mount-card2`, os estados do cartão 2 e os motivos de recusa estão em
-[`SERVICOS.md`](SERVICOS.md), 9.1. O `format-card2` ainda é recusado (`fail other`) até a tarefa 2.10 da `second-card`.
+[`SERVICOS.md`](SERVICOS.md), 9.1. O que o `format-card2` faz no cartão também está lá.
 
 As chaves `trim` e `card2` do `state` têm uma linha, em um destes formatos:
 
@@ -2063,6 +2077,7 @@ valor, e uma tarefa sem lista usa 200):
 | `power` | `session` (desligar e reiniciar) | `ld_p1` ao fechar o frontend, `ld_e2` antes do `persist flush`, `ld_p3` antes de remontar a `ROMS` (se o cartão 2 leva mais de 3 s para gravar o que falta, a barra fica indeterminada com `ld_p2`, "Gravando no cartão 2…", e a linha de baixo diz para não segurar o botão de energia), `done` depois de soltá-la (a barra cheia, a última imagem), e 0,3 s para a barra correr até o fim antes do `poweroff` (16.9); título `off1` ou `reboot1` |
 | `trim` | `card-event` (`lume-card`) | indeterminada, `text=ld_wait`, título `ld_ttrim`; `done` ou `fail` no fim. Exemplo para as outras tarefas demoradas |
 | `card2` | `card2` (`lume-card`, pedido `build-card2`, 20.2) | por etapas, título `ld_tcard2`: `ld_c1` área de boot, `ld_c2` cópia do sistema, `ld_c3` partição de jogos, `ld_c4` conferência; a chave `card2` do `state` é gravada antes do `done` ou `fail` |
+| `format2` | `card2` e `slot2` (`lume-card`, pedido `format-card2`, `second-card` D16) | por etapas, título `ld_tformat2`: `ld_f1` partição, `ld_f2` conferência, `ld_f3` pastas (esta no `slot2`); a chave `format-card2` do `state` é gravada antes do `done` ou `fail` |
 | `fsck`, `push`, `migrate` | **saíram** (`lume-integration` 3.4, decisão 5): nenhum código as escrevia; a verificação roda no initramfs (tela do splash, 11.2), sem `/run`, o `push` é feito pelo PC por ssh e não há migração no aparelho. O formato continua aceitando uma barra por bytes (`bar=bytes`) e uma unidade contada (`unit=ld_part`, `unit=ld_step`), para a próxima tarefa que precisar | |
 | `index` | sem arquivo: o `lume-ui` lê o `lume-index --progress` que ele mesmo inicia e desenha a mesma tela | `unit=ld_folder`, uma etapa por pasta de console |
 
@@ -2157,7 +2172,7 @@ feito por dois pintores com as mesmas medidas, tiradas de um módulo só:
   console, capa e, só num jogo que está nos dois cartões, o cartão, `mark=1` ou `mark=2`, que o `lume-ui` grava em `$XDG_RUNTIME_DIR/lume/loading-game` e
   `loading-cover` ao abrir um jogo).
 - **`lume-ui`** (`src/loading.rs`, pelo Canvas): as tarefas demoradas enquanto rodam (vigia por
-  inotify `trim` e `card2` na pasta do progresso; a tela cobre o
+  inotify `trim`, `card2` e `format2` na pasta do progresso; a tela cobre o
   launcher e ele não aceita botão até a tarefa acabar ou o processo dela sumir), a atualização das
   listas (uma etapa por pasta de console) e o último quadro antes de sair (o jogo abrindo; desligar
   ou reiniciar). Antes do primeiro quadro o `lume-ui` termina a tarefa `exit` (`done`) e pede o
