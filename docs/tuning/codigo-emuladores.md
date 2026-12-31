@@ -410,3 +410,41 @@ recorte que passa do alvo; ali o jogo limpa também a cor, então o resultado é
   regra não muda nada, duas rodadas já diferem em 0,7 ms.
 - **Não medido:** o mundo aberto no GA36 e o Vulkan (R36S), onde o PPSSPP também recusa limpar alfa sem cor.
 - O patch saiu do branch e o pacote voltou ao pkgrel 16; ele está no commit c732e7a1.
+
+## PSP no GA36: o que ainda sobra no processador (2026-12-31)
+
+Base: o perfil de 2026-12-29 (seção "o que cada thread faz nos segundos lentos"), que é de antes do 0022. No segundo lento a
+thread de emulação gasta 36,4 ms por quadro, para um limite de 33,3; a de desenho, 20,1 ms, cabe. Faltam cerca de 3 ms (9%).
+
+| Onde a emulação gasta | ms | O que ainda dá para fazer | Teto |
+|---|---|---|---|
+| código do jogo, recompilado | 13,4 | ver abaixo | desconhecido |
+| comandos de desenho e estado | 6,4 | espalhado em 90 funções; lista em outra thread foi recusada (risco alto) | — |
+| vértices | 5,1 | 0017 e 0020 já entraram; ajudante recusado; sem cópia (0021), empate | — |
+| índices, teste fora da tela e texturas | 3,7 | nada evidente | — |
+| áudio ATRAC | 1,1 | outra thread | 2,9%; o real é menor |
+| conta vetorial em C++ | 1,0 | seno, 0,63 ms: a memória de resultados não deu ganho no R36S | 1,7% |
+| biblioteca C, kernel e resto | 5,9 | espalhado | — |
+| ligação de blocos sem busca (0015) | dentro do código novo | saiu por dúvida numa queda, sem ganho medido | 1 a 2%, estimado, só ao entrar código novo |
+
+**Conta vetorial em NEON: descartada.** Contagem no PC, com o interpretador, de tudo o que o jogo executa em 60 quadros:
+
+| Cena | Instruções do PSP por quadro | Vetoriais | Só ler e gravar vetor |
+|---|---|---|---|
+| futebol, cena 4 | 935 mil | 9,7% | 4,8% |
+| futebol, cena 1 | 986 mil | 11,6% | 5,7% |
+| outro mundo aberto | 1.075 mil | 5,0% | 2,6% |
+| jogo leve | 1.800 mil | 16,3% | cerca de 7% |
+
+No futebol, a conta de verdade (sem ler, gravar e mover) é cerca de 4% das instruções. Isto encerra a segunda ideia da D9.
+
+**A pista que sobra: espera pela memória.** 13,4 ms a 1200 MHz para cerca de 935 mil instruções dão perto de 15 ciclos por
+instrução do PSP, muito para código recompilado. É uma conta grosseira: o tempo é de um momento e a contagem é de outro. A
+explicação provável é código e dados espalhados demais para as caches do Cortex-A7; não foi medida.
+
+- **Como medir:** contadores do processador na thread de emulação (ciclos, instruções, faltas nas caches e na TLB), com o r16.
+- **Se for a TLB:** o remédio são páginas grandes, e o kernel do GA36 não as oferece sem `ARM_LPAE`, que está desligado. Trocar
+  isso muda o kernel inteiro e pode impedir o console de ligar: só o usuário decide.
+- **Se forem as caches:** não há hoje uma mudança pronta com ganho previsto.
+
+**Conclusão:** nada pronto para fazer com ganho provável acima de 3%.
