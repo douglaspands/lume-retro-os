@@ -1,0 +1,230 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] state: the frames without picture and a load lose nothing
+
+A netplay match goes some frames back and runs them again without picture and
+sound. What the game saw then was not what it had seen, and the two consoles
+drifted until the check of every 600 frames sent the whole state again:
+
+- A frame without picture skipped render_line(), and with it the collision and
+  overflow flags of the sprites, which games read in the VDP status. skip_line()
+  does the sprites of the line and leaves the background out. The same goes for
+  a frame skipped by the frameskip option.
+- Until when the YM2612 is busy, the overflow and the place of the last sprites
+  and the pause button of the Master System were not in the state: after a load
+  they were of a frame that did not happen. They go in a block of their own
+  before LUMETIME ("LUMEREST"); an older state has none and loads as before.
+- The marks of sprites out of the screen stayed in the line buffer and met the
+  sprites of later lines. Both ways of doing a line clear them now.
+
+Lume patch: only the _lume builds of Genesis Plus GX carry it. Checked with
+`staterun rollback` (tools/core-ab-harness).
+
+--- a/core/sound/sound.c
++++ b/core/sound/sound.c
+@@ -67,7 +67,7 @@
+ static int fm_cycles_ratio;
+ static int fm_cycles_start;
+ static int fm_cycles_count;
+-static int fm_cycles_busy;
++int fm_cycles_busy; /* Lume: in the state (state.c) */
+ 
+ /* YM chip function pointers */
+ static void (*YM_Update)(int *buffer, int length);
+--- a/core/sound/sound.h
++++ b/core/sound/sound.h
+@@ -41,6 +41,7 @@
+ #define _SOUND_H_
+ 
+ /* Function prototypes */
++extern int fm_cycles_busy;
+ extern void sound_init(void);
+ extern void sound_reset(void);
+ extern int sound_context_save(uint8 *state);
+--- a/core/state.c
++++ b/core/state.c
+@@ -105,6 +105,34 @@
+   m68k.refresh_cycles = (sint)(uint32)lume_get(at + 8 + LUME_BLIP_COUNT * 8, 4);
+ }
+ 
++/* Lume: what goes from one frame to the next and was not in the state, in a block before the one
++   above: until when the YM2612 says it is busy (a game waits for it), the overflow and the place
++   of the last sprites, and whether the pause button of the Master System was down. After a
++   rollback they were of a frame that did not happen. */
++#define LUME_REST_MARK "LUMEREST"
++#define LUME_REST_AT (LUME_TIME_AT - 17)
++
++static void lume_rest_save(unsigned char *state)
++{
++  unsigned char *at = &state[LUME_REST_AT];
++  memcpy(at, LUME_REST_MARK, 8);
++  lume_put(at + 8, (uint32)fm_cycles_busy, 4);
++  lume_put(at + 12, spr_col, 2);
++  lume_put(at + 14, spr_ovr, 2);
++  at[16] = pause_b;
++}
++
++static void lume_rest_load(const unsigned char *state)
++{
++  const unsigned char *at = &state[LUME_REST_AT];
++  if (memcmp(at, LUME_REST_MARK, 8))
++    return;
++  fm_cycles_busy = (int)(uint32)lume_get(at + 8, 4);
++  spr_col = (uint16)lume_get(at + 12, 2);
++  spr_ovr = (uint8)lume_get(at + 14, 2);
++  pause_b = at[16];
++}
++
+ int state_load(unsigned char *state)
+ {
+   int ret;
+@@ -116,7 +144,10 @@
+   ret = state_load_layout(state);
+   lume_state_legacy32 = 0;
+   if (ret > 0)
++  {
+     lume_time_load(state);
++    lume_rest_load(state);
++  }
+   return ret;
+ }
+ 
+@@ -392,6 +423,10 @@
+   {
+     lume_time_save(state);
+   }
++  if (bufferptr <= LUME_REST_AT)
++  {
++    lume_rest_save(state);
++  }
+ 
+   /* return total size */
+   return bufferptr;
+--- a/core/system.h
++++ b/core/system.h
+@@ -114,6 +114,7 @@
+ extern void audio_shutdown(void);
+ extern int audio_update(int16 *buffer);
+ extern void audio_set_equalizer(void);
++extern uint8 pause_b;
+ extern void system_init(void);
+ extern void system_reset(void);
+ extern void system_frame_gen(int do_skip);
+--- a/core/system.c
++++ b/core/system.c
+@@ -54,7 +54,7 @@
+ uint32 system_clock;
+ int16 SVP_cycles = 800; 
+ 
+-static uint8 pause_b;
++uint8 pause_b; /* Lume: in the state (state.c) */
+ static EQSTATE eq[2];
+ static int16 llp,rrp;
+ 
+@@ -639,6 +639,10 @@
+     {
+       render_line(line);
+     }
++    else
++    {
++      skip_line(line);
++    }
+ 
+     /* update 6-Buttons & Lightguns */
+     input_refresh();
+@@ -971,6 +975,10 @@
+     if (!do_skip)
+     {
+       render_line(line);
++    }
++    else
++    {
++      skip_line(line);
+     }
+     
+     /* update 6-Buttons & Lightguns */
+@@ -1380,6 +1388,10 @@
+       {
+         render_line(line);
+       }
++      else if (!(work_ram[0x1ffb] & cart.special & HW_3D_GLASSES))
++      {
++        skip_line(line);
++      }
+     }
+ 
+     /* update 6-Buttons & Lightguns */
+--- a/core/vdp_render.h
++++ b/core/vdp_render.h
+@@ -101,11 +101,13 @@
+ 
+ /* Global variables */
+ extern uint16 spr_col;
++extern uint8 spr_ovr;
+ 
+ /* Function prototypes */
+ extern void render_init(void);
+ extern void render_reset(void);
+ extern void render_line(int line);
++extern void skip_line(int line);
+ extern void blank_line(int line, int offset, int width);
+ extern void remap_line(int line);
+ extern void window_clip(unsigned int data, unsigned int sw);
+--- a/core/vdp_render.c
++++ b/core/vdp_render.c
+@@ -584,7 +584,7 @@
+ static uint8 linebuf[2][0x200];
+ 
+ /* Sprite limit flag */
+-static uint8 spr_ovr;
++uint8 spr_ovr; /* Lume: in the state (state.c) */
+ 
+ /* Sprite parsing lists */
+ typedef struct
+@@ -4871,6 +4871,11 @@
+       bg_list_index = 0;
+     }
+ 
++    /* Lume: the marks of the sprites of other lines out of the screen: they met the ones of this line,
++       and a load does not have them */
++    memset(&linebuf[0][0], 0, 0x20);
++    memset(&linebuf[0][0x20 + bitmap.viewport.w], 0, 0x20);
++
+     /* Render BG layer(s) */
+     render_bg(line);
+ 
+@@ -4920,6 +4925,35 @@
+   remap_line(line);
+ }
+ 
++/* Lume: a line of a frame without picture: its sprites still set the SCOL and SOVR flags that games read */
++void skip_line(int line)
++{
++  if (reg[1] & 0x40)
++  {
++    if (bg_list_index)
++    {
++      update_bg_pattern_cache(bg_list_index);
++      bg_list_index = 0;
++    }
++
++    /* no background: it does not change the flags, only the marks of the last sprites have to go */
++    memset(&linebuf[0][0], 0, bitmap.viewport.w + 0x40);
++    render_obj(line & 1);
++
++    if (line < (bitmap.viewport.h - 1))
++    {
++      parse_satb(line);
++    }
++  }
++  else if (system_hw < SYSTEM_MD)
++  {
++    /* as in render_line */
++    status |= spr_ovr;
++    spr_ovr = 0;
++    parse_satb(line);
++  }
++}
++
+ void blank_line(int line, int offset, int width)
+ {
+   memset(&linebuf[0][0x20 + offset], 0x40, width);

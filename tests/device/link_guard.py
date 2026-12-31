@@ -202,9 +202,10 @@ CARD_FILES = ("for d in /storage /storage2 ; do for k in saves states ; do [ ! -
 
 
 def card_files(text: str) -> dict[str, str]:
-    """The output of CARD_FILES by path."""
+    """The output of CARD_FILES by path. The pets live on while other games run (the Tamagotchi
+    service writes them): of their files only the name counts, so one that goes is still seen."""
     out = {}
     for line in text.splitlines():
         size, when, path = line.split(" ", 2)
-        out[path] = f"{size} {when}"
+        out[path] = "lives" if "/saves/tamagotchi/" in path else f"{size} {when}"
     return out

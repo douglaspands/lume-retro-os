@@ -66,7 +66,9 @@ def test_picodrive_edits_keep_the_profile():
     hunks = re.findall(r"^@@ -(\d+),(\d+) \+(\d+),(\d+) @@", part, re.M)
     assert hunks and all(old == new and a == b for old, a, new, b in hunks)
     added = [line[1:].strip() for line in part.split("\n") if re.match(r"\+(?!\+\+)", line)]
-    assert len(added) == 4 and not any(re.match(r"(if|for|while|switch)\b", line) for line in added)
+    # the end of the threads is one call more in retro_deinit(), which runs once: only that function changes
+    assert "+   lume_helpers_end(); size_t i;" in part
+    assert len(added) == 5 and not any(re.match(r"(if|for|while|switch)\b", line) for line in added)
     # one call for one call: a call more is one more arc in the flow
     assert "-   video_cb((short *)buff, vout_width, vout_height, vout_width * 2);\n" in part
     assert "__attribute__((noinline))\nstatic void lume_dither_show(" in _header("libretro-picodrive")

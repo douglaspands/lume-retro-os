@@ -70,6 +70,8 @@ static const char *sysdir;
 static enum retro_pixel_format pixfmt = RETRO_PIXEL_FORMAT_0RGB1555;
 static long cur_frame;
 static int hashing;
+static unsigned char sram_now[32768];
+static int keep_sram; /* rollback -r: the save RAM goes back with each state, which RetroArch does not do */
 static int in_match, fast_state, replaying; /* rollback: netplay on, a state of its own asked for, frames run again */
 static uint64_t hash_video = 1469598103934665603ULL, hash_audio = 1469598103934665603ULL;
 static unsigned long long quirks;
@@ -143,6 +145,8 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data) {
       if (!strcmp(opts[i].key, v->key)) { v->value = opts[i].val; return true; }
     v->value = NULL; return false;
   }
+  case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+    *(bool *)data = true; return true;
   case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
     *(bool *)data = false; return true;
   case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
@@ -282,6 +286,7 @@ int main(int argc, char **argv) {
       dump_frame[ndump] = atol(argv[++i]); dump_path[ndump++] = argv[++i];
     } else if (trace && !strcmp(argv[i], "-q")) quiet = 1;
     else if (rollback && !strcmp(argv[i], "-v") && i + 1 < argc) differ_path = argv[++i];
+    else if (rollback && !strcmp(argv[i], "-r")) keep_sram = 1;
     else if ((trace || rollback) && !strcmp(argv[i], "-s") && i + 1 < argc) { step = atol(argv[++i]); if (step < 1) return 2; }
     else { fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
   }
@@ -393,10 +398,19 @@ int main(int argc, char **argv) {
     if (!ok_) { fprintf(stderr, "serialize failed\n"); return 1; } } while (0)
 #define STATE_IN(from) do { fast_state = 1; bool ok_ = p_retro_unserialize(from, size); fast_state = 0; \
     if (!ok_) { fprintf(stderr, "unserialize failed\n"); return 1; } } while (0)
+    size_t sram_len = p_retro_get_memory_size(RETRO_MEMORY_SAVE_RAM); /* before a frame PicoDrive says all of it */
+    if (sram_len > sizeof sram_now) sram_len = sizeof sram_now;
+    double again_us = 0;
+    long again = 0;
     in_match = 1;
     for (cur_frame = 0; cur_frame < n; cur_frame++) p_retro_run();
     centre[0] = malloc(size);
     STATE_OUT(centre[0]);
+    /* the save RAM is not in the state: without this the second pass starts with what the game
+       wrote in the first one, K frames ahead, which no match does */
+    unsigned char *sram = p_retro_get_memory_data(RETRO_MEMORY_SAVE_RAM), *sram_then = NULL;
+    size_t sram_size = p_retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+    if (sram && sram_size) { sram_then = malloc(sram_size); memcpy(sram_then, sram, sram_size); }
     for (long i = 1; i <= k; i++) {
       p_retro_run(); cur_frame++;
       STATE_OUT(st);       /* netplay takes one after each frame */
@@ -406,15 +420,22 @@ int main(int argc, char **argv) {
     }
     cur_frame = n;
     STATE_IN(centre[0]);
+    if (sram_then) memcpy(sram, sram_then, sram_size);
+    else if (sram) memset(sram, 0, p_retro_get_memory_size(RETRO_MEMORY_SAVE_RAM)); /* PicoDrive: size 0 while it is all 0 */
     for (long i = 1; i <= k; i++) {
       if (back && i % 7 == 0 && i + back <= k) {
         long now = cur_frame;
         STATE_OUT(point);
+        if (keep_sram && sram) memcpy(sram_now, sram, sram_len);
         for (long b = 0; b < back; b++) { cur_frame = now + 60 + b; p_retro_run(); STATE_OUT(st); }
         STATE_IN(point);
+        if (keep_sram && sram) memcpy(sram, sram_now, sram_len);
         replaying = 1;
         for (long b = 0; b < back; b++) {
-          cur_frame = now + b; p_retro_run(); STATE_OUT(st);
+          double t0 = now_us();
+          cur_frame = now + b; p_retro_run();
+          again_us += now_us() - t0; again++;
+          STATE_OUT(st);
           if ((i + b) % step == 0) {
             int d = 0;
             for (size_t j = 0; j < size; j++) if (st[j] != centre[(i + b) / step][j]) d = map[j] = 1;
@@ -440,6 +461,7 @@ int main(int argc, char **argv) {
     printf("ROLLBACK size=%zu compared=%ld different=%ld first=%ld bytes=", size, compared, different, first);
     if (!print_ranges(map, size)) printf("none");
     printf("\n");
+    if (again) printf("AGAIN frames=%ld mean=%.0f us\n", again, again_us / again);
     p_retro_unload_game();
     p_retro_deinit();
     return different != 0;

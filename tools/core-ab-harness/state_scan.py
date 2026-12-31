@@ -3,7 +3,8 @@
     .venv/bin/python -I tools/core-ab-harness/state_scan.py <staterun dir> <core32.so> <core64.so>
         <roms folder> [<roms folder> ...] [--frames N] [--timeout S] [--out DIR]
 
-For each game (*.zip, *.7z, *.chd, *.cue of each folder; a BIOS such as neogeo.zip is skipped),
+For each game (EXTS, of each folder; a BIOS such as neogeo.zip is skipped; a core that does not open
+a .zip by itself, such as Genesis Plus GX, needs the game out of it, or it runs garbage),
 one clean run of each build under the QEMU, in the lume-builder:3.25-<arch> containers: an empty
 system folder per run (a core writes the NVRAM of a game there and the next run would start from
 it), the state at frame N, then compared byte for byte. <staterun dir> holds staterun-armv7 and
@@ -24,7 +25,7 @@ from pathlib import Path
 
 ARCHES = ("armv7", "aarch64")
 BIOS = {"neogeo.zip", "pgm.zip", "decocass.zip", "isgsm.zip", "nmk004.zip", "skns.zip"}
-EXTS = {".zip", ".7z", ".chd", ".cue"}
+EXTS = {".zip", ".7z", ".chd", ".cue", ".md", ".sms", ".32x", ".sfc", ".nes", ".gb", ".gbc", ".gba"}
 
 
 def games(folders: list[Path]) -> list[Path]:

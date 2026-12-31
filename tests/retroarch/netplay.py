@@ -11,6 +11,7 @@ right after it joins, until the state is sent again (or to the end); with it, ne
 """
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -111,8 +112,8 @@ def free_port():
         return s.getsockname()[1]
 
 
-def open_console(folder, name, version, kb, seed, args):
-    env = dict(os.environ, HOME=str(folder / "home"), RA_TEST_STATE_KB=str(kb), RA_TEST_SEED=str(seed))
+def open_console(folder, name, version, kb, seed, args, more):
+    env = dict(os.environ, **more, HOME=str(folder / "home"), RA_TEST_STATE_KB=str(kb), RA_TEST_SEED=str(seed))
     log = open(folder / name, "w")
     return subprocess.Popen([folder / "lib/ld-musl-x86_64.so.1", "--library-path", folder / "lib", folder / f"retroarch-{version}",
                              "-v", "-c", folder / "netplay.cfg", "-L", folder / "state_core_libretro.so", *args], env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -123,14 +124,21 @@ def peak_mb(p):
     return int(re.search(r"VmHWM:\s+(\d+)", text)[1]) // 1024 if "VmHWM" in text else 0
 
 
-def match(folder, number, host, member, kb, delay, stops, seconds):
+def match(folder, number, host, member, kb, delay, stops, seconds, more=({}, {}), hiccup=0):
     port = free_port()
     cable = Cable(port, delay, stops)
     names = [f"match{number}-host.txt", f"match{number}-member.txt"]
-    a = open_console(folder, names[0], host, kb, 11, ["--host", "--port", str(port)])
+    a = open_console(folder, names[0], host, kb, 11, ["--host", "--port", str(port)], more[0])
     time.sleep(1.5)
-    b = open_console(folder, names[1], member, kb, 29, ["--connect", "127.0.0.1", "--port", str(cable.port)])
-    time.sleep(seconds)
+    b = open_console(folder, names[1], member, kb, 29, ["--connect", "127.0.0.1", "--port", str(cable.port)], more[1])
+    if hiccup:      # the host stands still for this many seconds, once
+        time.sleep(seconds / 3)
+        a.send_signal(signal.SIGSTOP)
+        time.sleep(hiccup)
+        a.send_signal(signal.SIGCONT)
+        time.sleep(seconds * 2 / 3)
+    else:
+        time.sleep(seconds)
     alive = a.poll() is None and b.poll() is None
     memory = [peak_mb(p) if p.poll() is None else 0 for p in (a, b)]
     for p in (b, a):
