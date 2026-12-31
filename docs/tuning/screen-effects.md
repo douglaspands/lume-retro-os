@@ -539,7 +539,7 @@ configuração de fábrica; **P** palpite, sem fonte achada. "Hoje" é sempre C,
 
 | Sistema | Os jogos contam com isso? | Hoje | Recomendação | Risco para a nitidez |
 |---|---|---|---|---|
-| Game Boy e Color | sim, F: [persistência e abuso do LCD][nerdly], [IPS que pisca][hackaday], [análise de um caso][zladx] | `gambatte_mix_frames=lcd_ghosting` de fábrica desde 2026-12-30 (`mix` desde 2026-12-28) | nada: decisão do usuário (2.10) | rastro fraco de até quatro quadros |
+| Game Boy e Color | sim, F: [persistência e abuso do LCD][nerdly], [IPS que pisca][hackaday], [análise de um caso][zladx] | `gambatte_mix_frames=lcd_ghosting` de fábrica desde 2026-12-30 (`mix` desde 2026-12-28); no Game Boy, a tela verde do core (`TWB64 022`) desde 2026-12-31, escolha do usuário | nada: decisão do usuário (2.10) | rastro fraco de até quatro quadros |
 | Game Boy Advance | sim, F: [a mesma lista][nerdly], [lista por jogo][gba] | `gpsp_frame_mixing` ligado de fábrica | nada | o mesmo |
 | Game Gear | sim, M | `genesis_plus_gx_lcd_filter=blend` | nada além da 2.4 | medido acima |
 | Neo Geo Pocket, Color e WonderSwan | sim, M; quase todo em pares A A B B | `ngp_lcd_ghosting` e `wswan_lcd_ghosting` ligados | 2.4 | medido acima |

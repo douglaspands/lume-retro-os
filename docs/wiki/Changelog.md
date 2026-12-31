@@ -6,6 +6,7 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 
 ### Retro consoles and games
 
+- 2026-12-31 · **Game Boy**: the games have the green screen of the first Game Boy; **GB Colorization** in the core options goes back to gray **(being tested)**
 - 2026-12-29 · **Arcade**: the games of one Data East board (deco32) run faster in FBNeo, which no longer spends time on the game's own wait for the next frame; **Skip Wait Loop** in the core options turns it off. For a match of these games, both consoles need the same version of the system **(being tested)**
 - 2026-12-28 · The **RetroArch menu** is hidden during a game and lighter on memory; **Full menu** in Settings → Games brings it back **(being tested)**
 - 2026-12-28 · **Borders** that look like the handheld around the game, in place of the black bars; the game keeps its size **(being tested)**

@@ -36,6 +36,11 @@ opt:gpSP gpsp_frame_mixing
 # "LCD Ghosting (Accurate)" (the user, 2026-12-30; from 2026-12-28 it was "mix", half of the
 # frame before).
 opt:Gambatte gambatte_mix_frames
+# The green screen of the first Game Boy, of the core's own palettes the one that stays easy to
+# see with the backlight low (the user, 2026-12-31). The core leaves the Game Boy Color games alone.
+opt:Gambatte gambatte_gb_colorization
+opt:Gambatte gambatte_gb_internal_palette
+opt:Gambatte gambatte_gb_palette_twb64_1
 opt:Genesis Plus GX genesis_plus_gx_bios
 opt:PCSX-ReARMed pcsx_rearmed_bios
 opt:PCSX-ReARMed pcsx_rearmed_show_bios_bootlogo
