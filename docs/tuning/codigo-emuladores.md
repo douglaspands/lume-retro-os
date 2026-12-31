@@ -497,7 +497,7 @@ em outra thread pode aumentar essa espera.
 **Não vale para o GA36** (outro processador, ARMv7). Lá segue a P-162; este resultado só deixa a hipótese da cache mais provável
 que a da TLB, e o kernel com `ARM_LPAE` menos promissor.
 
-## PSP no R36S: esperar o botão em vez de procurá-lo (2026-12-31, em aberto)
+## PSP no R36S: esperar o botão em vez de procurá-lo (2026-12-31, RECUSADO)
 
 Uma biblioteca de teste pré-carregada mudou só a espera da thread principal (tarefa 2.15). Ajustes de fábrica, 1296 MHz, 22 s medidos
 por rodada, início perto de 55 °C. O atraso do botão vai da hora do kernel à entrega ao PPSSPP, em 120 eventos por rodada.
@@ -513,12 +513,29 @@ por rodada, início perto de 55 °C. O atraso do botão vai da hora do kernel à
 
 A velocidade do jogo foi 100% em todas. O pior botão por evento foi 5,2 ms, uma vez; no modo atual, 3,9 ms.
 
-**Não aprovado por enquanto, pelo som.** Quatro rodadas de cada lado não separam a mudança do acaso. Mas as 18 rodadas da mesma cena no
-dia anterior, com a espera atual e o clock normal, também não tiveram falha, o que pesa contra a mudança (outra imagem e outro dia).
+**Segunda visita, só o mundo aberto, para achar a causa do som.** Regra fixada antes: a espera por evento só entra com zero falhas a mais
+que a atual em 8 rodadas de cada. Um terceiro modo proíbe o sono profundo dos núcleos (`/dev/cpu_dma_latency`, 50 us). O plano era de
+24 rodadas intercaladas; couberam 20, porque o console precisou esfriar mais de 1 min entre elas. Médias por rodada de cerca de 33 s:
 
-**Suspeita, não provada:** acordar a cada 1 ms impede o núcleo de entrar no sono profundo, e sem isso o som acordaria mais tarde. O
-kernel declara menos de 1 ms para sair desse sono, pouco perto do buffer de som, então pode não ser a causa toda. O próximo teste
-compara a espera atual, a espera por evento e a espera por evento com o sono profundo proibido.
+| Modo | Rodadas | Com falha de som | Thread de som, 99% e pior atraso para rodar | Imagens/s | Núcleos em sono profundo |
+|---|---|---|---|---|---|
+| 1 ms (atual) | 7 | 0 (mais 1 na borda) | 2,9 e 6,8 ms | 29,2 | 16% |
+| por evento | 7 | **3** | 3,0 e 6,5 ms | 29,3 | 29% |
+| por evento, sono profundo proibido só até o segundo 21,5 | 6 | 1, no segundo 24 | 2,8 e 6,2 ms | 29,5 | 14%, do trecho sem a proibição |
+
+- **Decisão: recusado.** Faltou 1 rodada de cada para as 8, mas a rodada que faltava não mudaria a conta de 3 a 0. A falha "na borda" da espera atual
+  caiu no primeiro segundo da medição e a contagem definida antes não a incluía; contando-a, são 3 contra 1, e a regra também reprova.
+- **Somando as duas visitas:** 5 de 11 rodadas por evento com falha, contra 0 de 11 (1, com a da borda) da atual.
+- **O sono profundo continua suspeito.** O teste não respondeu, por erro do script: a proibição durava 43 s desde a abertura e a medição ia até
+  cerca de 54 s. A única falha desse modo caiu depois do fim dela. As 3 falhas da espera por evento também foram do segundo 24 em diante,
+  então o trecho protegido não prova nada a favor. Contra a suspeita, o atraso da thread de som é parecido nos três modos.
+- **O clock não explica:** ficou em 1296 MHz em todas as leituras, uma por segundo.
+- **A causa continua sem prova.** Das 5 falhas da segunda visita, 3 caíram no mesmo segundo de um dos três maiores atrasos ou intervalos da
+  thread de som; em 2 não havia nenhum deles por perto.
+
+**Achado que vale para qualquer espera:** a thread de som do SDL chega a esperar de 5 a 9 ms por um núcleo, também no modo atual. As threads
+de tempo real do kernel, nas mesmas rodadas, esperaram no máximo 1,3 ms. O SDL pede prioridade para essa thread, mas pelo código o usuário
+do jogo não a recebe (a conferir no console), e o `lume-power` põe todas as threads do jogo no mesmo nice -5.
 
 O ganho medido, 7 a 10 pontos de um núcleo, ficou abaixo dos 14% a 18% que os contadores davam à thread. O console estava no carregador:
 o consumo não foi medido.
