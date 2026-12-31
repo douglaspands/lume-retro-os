@@ -418,7 +418,7 @@ impl<S: SystemAdapter> App<S> {
         let rom = self.rom_of(g);
         let dirs = lume_core::linkfit::Dirs {
             info: self.info_dir.clone(),
-            bios: self.dirs.storage.join("bios"),
+            bios: self.dirs.bios(),
             config: self.ra_cfg.parent().map(std::path::Path::to_path_buf).unwrap_or_default(),
             start: None,
         }
@@ -484,10 +484,10 @@ impl<S: SystemAdapter> App<S> {
         lume_core::linkmatch::no_game_offer(&self.catalog, offer, &self.info_dir)
     }
 
-    /// The BIOS files a console without the game needs for `offer` that the card lacks.
+    /// The BIOS files a console without the game needs for `offer` that both cards lack.
     fn link_missing_bios(&self, offer: &Offer) -> Vec<String> {
-        let dir = self.dirs.storage.join("bios");
-        let mut v: Vec<String> = lume_core::linkmatch::no_game_modes(&self.catalog, offer).iter().flat_map(|m| m.missing_bios(&dir)).collect();
+        let bios = self.dirs.bios();
+        let mut v: Vec<String> = lume_core::linkmatch::no_game_modes(&self.catalog, offer).iter().flat_map(|m| m.missing_bios(bios.with(&m.bios))).collect();
         v.sort();
         v.dedup();
         v

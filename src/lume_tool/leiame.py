@@ -128,7 +128,7 @@ def render(cat: dict | None = None) -> str:
             out.append("  Jogos de vários discos: crie um .m3u listando os .cue/.chd.\n")
         if s["id"] == "saturn":
             # saturn-emulator D5, D11: CHD first, one entry for a game of several discs
-            out.append("  Prefira o disco em .chd. A BIOS original é opcional e não vem com o sistema.\n"
+            out.append("  Prefira o disco em .chd.\n"
                        "  Jogos de vários discos: crie um .m3u com o nome do jogo, um disco por linha.\n"
                        "  Para o jogo aparecer uma vez só, guarde os discos numa subpasta cujo nome\n"
                        "  começa com ponto (ex.: .discos/) e escreva no .m3u .discos/nome.chd.\n")

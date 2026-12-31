@@ -946,6 +946,7 @@ const WARN_TOAST: Duration = Duration::from_secs(4);
 
 pub struct Paths {
     pub storage: PathBuf,
+    pub storage2: PathBuf,
     pub share: PathBuf,
     pub cores: PathBuf,
     pub runtime: PathBuf,
@@ -987,7 +988,7 @@ impl<S: SystemAdapter> App<S> {
             boards: Default::default(),
             runners,
             lib,
-            dirs: Dirs { storage: p.storage, storage2: lume_core::paths::storage2(), cores: p.cores },
+            dirs: Dirs { storage: p.storage, storage2: p.storage2, cores: p.cores },
             arch: arch.into(),
             sys,
             screen: Screen::Dock,

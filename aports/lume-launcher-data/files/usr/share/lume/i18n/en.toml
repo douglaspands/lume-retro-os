@@ -388,6 +388,8 @@ bios_tape = "Tape games need the original BIOS."
 bios_all = "{s} needs the original BIOS."
 bios_copy = "Copy these files to the {d} folder of the card:"
 bios_copy1 = "Copy this file to the {d} folder of the card:"
+bios_join = "Put these files with the others, in the {d} folder of the same card:"
+bios_join1 = "Put this file with the others, in the {d} folder of the same card:"
 bios_ok = "OK"
 # a game that lives by the clock while the console does not know the time (tamagotchi-core D4)
 clock_wrong_t = "The clock is wrong"

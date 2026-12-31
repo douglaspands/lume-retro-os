@@ -1154,6 +1154,26 @@ fn an_invitation_for_a_game_this_console_lacks_joins_without_the_game() {
     assert!(lume_core::linkmatch::MatchInput::from_launch("member 10.55.8.214:55435 single-pak", "gba", "gpsp_lume", "").is_ok());
 }
 
+/// second-card D17: the BIOS of card 2 serves the console without the game too.
+#[test]
+fn the_bios_of_card_2_lets_this_console_join_without_the_game() {
+    let c = card("nogame-bios2", 1);
+    fs::create_dir_all(c.root.join("storage2/bios")).unwrap();
+    fs::write(c.root.join("storage2/bios/gba_bios.bin"), [0u8; 16]).unwrap();
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(2))));
+    a.handle(link(Some(gba_play(Phase::Invite, 0x0100_0014, None))));
+    for b in [Action::Up, Action::A, Action::Up, Action::A] {
+        press(&mut a, b);
+    }
+    assert!(matches!(&requests(&mut f)[..], [Request::Accept { .. }]));
+    a.handle(link(Some(gba_play(Phase::Starting, 0x0100_0014, None))));
+    a.handle(link(Some(gba_play(Phase::Match, 0x0100_0014, single_pak_start()))));
+    assert_eq!(a.exit, Some(Exit::Launch));
+    let want = format!("arg=system_directory={}", c.root.join("storage2/bios").display());
+    assert!(launch_file(&c).lines().any(|l| l == want), "{}", launch_file(&c));
+}
+
 #[test]
 fn without_the_bios_the_invitation_is_declined_and_the_sheet_says_what_is_missing() {
     let c = card("nobios", 1);

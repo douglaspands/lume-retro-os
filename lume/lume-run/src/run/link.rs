@@ -41,8 +41,8 @@ impl Run {
             Err(e) => return alone(&e),
         };
         // P-150: a member of a single-pak start with no copy of the game
-        let bios_dir = lume_core::paths::storage().join("bios");
-        let no_game = match m.link_mode(&catalog).map(|mode| linkrun::no_game_plan(&m, mode, &l.path, &bios_dir, &self.runtime)) {
+        let bios = lume_core::catalog::BiosDirs::console();
+        let no_game = match m.link_mode(&catalog).map(|mode| linkrun::no_game_plan(&m, mode, &l.path, bios.with(&mode.bios), &self.runtime)) {
             Some(Err(e)) => return Err(e),
             Some(Ok(set)) => set,
             None => None,

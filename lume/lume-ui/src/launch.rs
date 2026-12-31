@@ -17,12 +17,16 @@
 //! A game of card 2 (second-card D5) is told where its saves and states are: `savefile_directory`
 //! and `savestate_directory` for RetroArch, LUME_SAVES and XDG_DATA_HOME for a native program
 //! ([`card_env`]). RetroArch is also told where the core's options and the button mappings are
-//! (`rgui_config_directory`, `input_remapping_directory`: D19). The emulator, its core and the BIOS are the console's. A game of card 1 is told
-//! nothing: its request is byte for byte the one of a console with one card.
+//! (`rgui_config_directory`, `input_remapping_directory`: D19). The emulator and its core are the
+//! console's. A game of card 1 is told nothing: its request is byte for byte the one of a console
+//! with one card.
+//!
+//! A game of either card whose BIOS is only on card 2 (D17, [`BiosDirs::of`]) is told that folder:
+//! `system_directory` for RetroArch, LUME_BIOS for a native program.
 
 use std::path::{Path, PathBuf};
 
-use lume_core::catalog::{Catalog, Emulator, Smooth};
+use lume_core::catalog::{BiosDirs, Catalog, Emulator, Smooth};
 use lume_core::gameid::{card_1_only, Card, GameId};
 use lume_core::options::Effective;
 use lume_core::paths::Root;
@@ -61,9 +65,9 @@ pub struct Request {
 
 #[derive(Debug, Clone)]
 pub struct Dirs {
-    /// card 1, the system's: also the BIOS files and everything of the console
+    /// card 1, the system's: also everything of the console
     pub storage: PathBuf,
-    /// card 2: only its games, with their saves and states
+    /// card 2: only its games, with their saves and states, and its BIOS files
     pub storage2: PathBuf,
     pub cores: PathBuf,
 }
@@ -75,6 +79,10 @@ impl Dirs {
             Card::One => &self.storage,
             Card::Two => &self.storage2,
         })
+    }
+
+    pub fn bios(&self) -> BiosDirs {
+        BiosDirs { one: self.root(Card::One).bios(), two: self.root(Card::Two).bios() }
     }
 
     /// The games of card 1.
@@ -162,12 +170,19 @@ fn border(catalog: &Catalog, system: &str, aspect: u32) -> Option<String> {
     (Some(aspect) == aspect_index("core")).then(|| format!("lume_border={BORDERS}/{name}"))
 }
 
+/// RetroArch's setting for a BIOS folder that is not its own, card 1's (second-card D17).
+fn system_directory(bios: &BiosDirs, dir: &Path) -> Option<String> {
+    (dir != bios.one).then(|| format!("system_directory={}", dir.display()))
+}
+
 /// The request for a game of `card` with its effective options; `slot` for "Start from save
 /// state". Ask [`refused`] first.
 #[allow(clippy::too_many_arguments)]
 pub fn game(dirs: &Dirs, card: Card, catalog: &Catalog, runner: &Runner, system: &str, path: &str, eff: &Effective, slot: Option<Slot>) -> Request {
     let root = dirs.root(card);
     let rom = dirs.rom(card, system, path);
+    let bios = dirs.bios();
+    let bios_dir = catalog.system(system).map_or(bios.one.as_path(), |s| bios.of(s, &rom));
     let mut runner = runner.clone();
     let core = eff.emulator.core.clone().unwrap_or_default();
     let ctx = Context {
@@ -175,7 +190,7 @@ pub fn game(dirs: &Dirs, card: Card, catalog: &Catalog, runner: &Runner, system:
         core: core.clone(),
         core_path: if core.is_empty() { String::new() } else { catalog.core_path(&dirs.cores, &core).to_string_lossy().into_owned() },
         system: system.into(),
-        bios_dir: dirs.root(Card::One).bios().to_string_lossy().into_owned(),
+        bios_dir: bios_dir.to_string_lossy().into_owned(),
         saves_dir: root.saves().to_string_lossy().into_owned(),
         states_dir: root.states().to_string_lossy().into_owned(),
     };
@@ -184,6 +199,9 @@ pub fn game(dirs: &Dirs, card: Card, catalog: &Catalog, runner: &Runner, system:
     if runner.kind != Kind::Libretro {
         // over a value of the runner's own: no save may leave the card of the game
         runner.env.extend(card_env(&root, &runner.id));
+        if bios_dir != bios.one {
+            runner.env.insert("LUME_BIOS".into(), ctx.bios_dir.clone());
+        }
     } else {
         let mut extra: Vec<String> = Vec::new();
         // the launcher's choices win on every run (user's request, 2026-11-15): the aspect
@@ -195,6 +213,7 @@ pub fn game(dirs: &Dirs, card: Card, catalog: &Catalog, runner: &Runner, system:
         extra.extend(set(&format!("aspect_ratio_index={aspect}")));
         extra.extend(set("auto_overrides_enable=false"));
         extra.extend(set("auto_shaders_enable=false"));
+        extra.extend(system_directory(&bios, bios_dir).into_iter().flat_map(|kv| set(&kv)));
         if card != Card::One {
             // RetroArch's own setting is the folder of card 1
             extra.extend(set(&format!("savefile_directory={}", ctx.saves_dir)));
@@ -250,12 +269,16 @@ pub fn game(dirs: &Dirs, card: Card, catalog: &Catalog, runner: &Runner, system:
 /// core's own aspect, the console's smoothing, slot 0; no path and no states (lume-run puts the
 /// saves of the run in RAM).
 pub fn no_game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, core: &str, smooth: Smooth, link: String) -> Request {
+    // the files of the modes that take a console without the game
+    let files: Vec<String> = catalog.link_modes(system, core).into_iter().filter(|m| m.host_only()).flat_map(|m| m.bios.clone()).collect();
+    let bios = dirs.bios();
+    let bios_dir = bios.with(&files);
     let ctx = Context {
         rom: String::new(),
         core: core.into(),
         core_path: catalog.core_path(&dirs.cores, core).to_string_lossy().into_owned(),
         system: system.into(),
-        bios_dir: dirs.storage.join("bios").to_string_lossy().into_owned(),
+        bios_dir: bios_dir.to_string_lossy().into_owned(),
         saves_dir: dirs.storage.join("saves").to_string_lossy().into_owned(),
         states_dir: dirs.storage.join("states").to_string_lossy().into_owned(),
     };
@@ -264,6 +287,7 @@ pub fn no_game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, co
     let aspect = aspect_index("core").unwrap_or(22);
     let (video_smooth, shader) = picture(None, smooth);
     let mut sets = vec![format!("aspect_ratio_index={aspect}"), "auto_overrides_enable=false".into(), "auto_shaders_enable=false".into(), format!("video_smooth={video_smooth}")];
+    sets.extend(system_directory(&bios, bios_dir));
     if turbo_xy(catalog, system) {
         sets.push("lume_turbo_xy=true".into());
     }
@@ -449,12 +473,52 @@ mod tests {
         }
     }
 
+    /// second-card D17: a game of either card is told the BIOS folder of card 2 only when that is
+    /// the one to use.
     #[test]
-    fn the_bios_folder_is_the_one_of_card_1() {
-        let (d, cat, mut ra) = setup();
+    fn the_bios_folder_is_card_2_when_only_that_one_has_it() {
+        let (_, cat, mut ra) = setup();
         ra.exec.push("{bios_dir}".into());
-        let r = super::game(&d, Card::Two, &cat, &ra, "gba", "a.gba", &eff("gpsp", None, None), None);
-        assert_eq!(r.argv.last().map(String::as_str), Some("/storage/bios"));
+        let t = lume_core::testdir::TestDir::create("lume-ui-launch-bios");
+        let d = Dirs { storage: t.join("one"), storage2: t.join("two"), cores: "/cores".into() };
+        let saturn = repo_runners()["saturn"].clone();
+        let native = Effective { emulator: Emulator { runner: "saturn".into(), core: None }, ..eff("x", None, None) };
+        let put = |dir: &Path, names: [&str; 2]| {
+            std::fs::create_dir_all(dir.join("bios")).unwrap();
+            for n in names {
+                std::fs::write(dir.join("bios").join(n), b"x").unwrap();
+            }
+        };
+        let files = ["gba_bios.bin", "saturn_bios.bin"];
+        let all = |d: &Dirs| {
+            let of = |card| {
+                let gba = super::game(d, card, &cat, &ra, "gba", "a.gba", &eff("gpsp_lume", None, None), None);
+                let disc = super::game(d, card, &cat, &saturn, "saturn", "a.chd", &native, None);
+                (gba, disc)
+            };
+            [of(Card::One), of(Card::Two)]
+        };
+        let no_game = |d: &Dirs| super::no_game(d, &cat, &ra, "gba", "gpsp_lume", Smooth::Off, String::new()).file(false);
+        let (one, two) = (d.storage.join("bios"), d.storage2.join("bios"));
+        let set = format!("arg=--lume-set\narg=system_directory={}\n", two.display());
+        let env = format!("env=LUME_BIOS={}\n", two.display());
+        for (step, want) in [&one, &two, &one].into_iter().enumerate() {
+            match step {
+                0 => {}
+                1 => put(&d.storage2, files),
+                _ => put(&d.storage, files),
+            }
+            for (gba, disc) in all(&d) {
+                assert_eq!(gba.argv.last().unwrap(), &want.to_string_lossy(), "{step}");
+                assert_eq!(gba.file(false).contains(&set), want == &two, "{step}: {}", gba.file(false));
+                assert_eq!(disc.file(false).contains(&env), want == &two, "{step}: {}", disc.file(false));
+                assert!(want == &two || !(gba.file(false) + &disc.file(false)).contains("two/bios"));
+                // the frontend script reads its pairs before any other argument
+                let first_other = gba.argv.iter().skip(1).step_by(2).position(|a| !a.starts_with("--lume-")).unwrap();
+                assert!(gba.argv.iter().position(|a| a.starts_with("system_directory=")).unwrap_or(0) < 1 + 2 * first_other);
+            }
+            assert_eq!(no_game(&d).contains(&set), want == &two, "{step}");
+        }
     }
 
     #[test]

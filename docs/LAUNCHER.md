@@ -1378,12 +1378,14 @@ arquivo próprio: vêm do `lastplayed` do `gamelist.xml` de cada cartão.
 
 ### Abrir um jogo do cartão 2 (change `second-card`, D5, D11 e D19)
 
-**O save e os states ficam sempre no cartão do jogo.** O emulador, o core e a BIOS são os do console.
+**O save e os states ficam sempre no cartão do jogo.** O emulador e o core são os do console. A BIOS vem
+do cartão 1 ou, quando só o 2 tem a que o jogo pede, do cartão 2, também para um jogo do cartão 1 (D17; `docs/CATALOG.md`).
 
 | Programa | Como recebe as pastas do cartão 2 |
 |---|---|
 | RetroArch | `--lume-set savefile_directory=/storage2/saves` e `--lume-set savestate_directory=/storage2/states`; as configurações, na seção seguinte |
 | PPSSPP e Saturn | `LUME_SAVES=/storage2/saves` |
+| BIOS do cartão 2, em jogos dos dois cartões | RetroArch: `--lume-set system_directory=/storage2/bios`; Saturn: `LUME_BIOS=/storage2/bios` |
 | LÖVE | `XDG_DATA_HOME=/storage2/saves/love`: os dados ficam em `/storage2/saves/love/love/<identidade do jogo>` |
 
 A pasta do LÖVE fica dentro de `saves/` para o `savesync` a gravar logo e para ela ir junto numa cópia dos saves. No

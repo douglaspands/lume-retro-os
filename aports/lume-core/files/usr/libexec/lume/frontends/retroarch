@@ -56,6 +56,9 @@
 # the button mappings there, and this script seeds them there (card2_core) and not on card 1.
 # This config stays card 1's and names no path of card 2 between runs: the values of a run go
 # back like the others, and a line with such a path is dropped at every start and end.
+# The BIOS folder of card 2 (`--lume-set system_directory=`, D17) comes with a game of either card
+# whose BIOS is only there. blueMSX also looks in it for its machines (Machines/), factory files
+# lume-persist puts in card 1's: the missing ones are put there first (card2_bios).
 # BOARD_FILE, LUME_SHARE, LUME_INFO, LUME_EXTRA_CFG, LUME_RESTORE, LUME_FACTORY_APPLIED,
 # LUME_STORAGE2 and LUME_SETTINGS only change for the tests.
 SHARE=${LUME_SHARE:-/usr/share/lume}
@@ -335,6 +338,20 @@ card2_core() {  # content
 	rm -rf "$w"
 }
 
+# The factory files of the core that the BIOS folder $1 of card 2 lacks; never over a file that is
+# there. Without them blueMSX starts no machine at all, so when they do not fit the run goes back
+# to card 1's folder, where a cartridge still opens.
+card2_bios() {  # folder
+	case $CORE in bluemsx*) ;; *) return 0 ;; esac
+	[ -d "$SHARE/bios-seed/Machines" ] || return 0
+	(cd "$SHARE/bios-seed" && find Machines -type f ! -name '*.tmp.*') | while IFS= read -r f; do
+		[ -e "$1/$f" ] || put_file "$SHARE/bios-seed/$f" "$1/$f" || exit 1
+	done && return 0
+	echo "retroarch: no room for the machines of blueMSX on card 2: the BIOS folder of card 1" >&2
+	grep -v '^system_directory = ' "$RUN_KEYS" > "$RUN_KEYS.new"
+	mv "$RUN_KEYS.new" "$RUN_KEYS"
+}
+
 # a run killed before it could put the user's values back
 restore_user_keys
 # factory defaults not yet applied on this card (D3); after the restore, so a key the user
@@ -392,11 +409,13 @@ ROUTE=${LUME_ALSA_ROUTE:-/run/lume/audio/asound-route.conf}
 RUN_KEYS=${XDG_RUNTIME_DIR:-/tmp}/retroarch-run.cfg
 : > "$RUN_KEYS"
 SAVE=""
+BIOS2=""
 while :; do
 	case "${1:-}" in
 	--lume-set)
 		k=${2%%=*}
 		[ "$k" != rgui_config_directory ] || CONF=${2#*=}
+		[ "$k" != system_directory ] || BIOS2=${2#*=}
 		printf '%s = "%s"\n' "$k" "${2#*=}" >> "$RUN_KEYS"
 		SAVE="$SAVE $k"
 		shift 2 ;;
@@ -416,6 +435,7 @@ for a in "$@"; do
 	[ "$prev" = -L ] && CORE=${a##*/} && CORE=${CORE%_libretro.so}
 	prev=$a
 done
+[ -z "$BIOS2" ] || card2_bios "$BIOS2"
 # the factory options of this core not yet applied on this card (D3); nothing to do (no
 # process at all) for a core without factory options
 if [ -n "$CORE" ] && [ "$CONF" != "$CARD1_CONF" ]; then

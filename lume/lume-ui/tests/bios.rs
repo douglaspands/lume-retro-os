@@ -262,6 +262,31 @@ fn the_texts_in_the_three_languages() {
     }
 }
 
+/// second-card D17: the files of a set divided between the two cards.
+#[test]
+fn a_bios_divided_between_the_cards_asks_to_put_it_together() {
+    let c = card("apart");
+    c.bios(DISK[0]);
+    let two = c.root.join("storage2/bios");
+    fs::create_dir_all(&two).unwrap();
+    for (more, want, texts) in [
+        (DISK[1], &DISK[1..], ["Ponha estes arquivos junto dos outros, na pasta bios/ do mesmo cartão:", "Put these files with the others, in the bios/ folder of the same card:", "Pon estos archivos junto a los otros, en la carpeta bios/ de la misma tarjeta:"]),
+        (DISK[2], &DISK[..1], ["Ponha este arquivo junto dos outros, na pasta bios/ do mesmo cartão:", "Put this file with the others, in the bios/ folder of the same card:", "Pon este archivo junto a los otros, en la carpeta bios/ de la misma tarjeta:"]),
+    ] {
+        fs::write(two.join(more), b"x").unwrap();
+        for (lang, text) in ["pt", "en", "es"].iter().zip(texts) {
+            let mut a = start(&c, lang, "msx", "dsk.dsk");
+            let cv = draw(&mut a);
+            assert_eq!(listed(&cv), want);
+            assert!(all_text(&cv).contains(text), "{lang}: {:?}", cv.texts);
+            assert!(cv.clipped.is_empty(), "{lang}: {:?}", cv.clipped);
+        }
+    }
+    // whole on card 2: the game opens
+    fs::write(two.join(DISK[0]), b"x").unwrap();
+    opens(&c, "msx", "dsk.dsk");
+}
+
 /// One pixel of room: both edges of a box are rounded (and the table to a tenth).
 fn near(what: &str, got: i32, want: f32) {
     assert!((got as f32 - want).abs() <= 1.1, "{what}: {got}, the prototype has {want}");
