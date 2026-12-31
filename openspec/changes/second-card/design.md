@@ -78,8 +78,8 @@ fica visível mesmo com o nome cortado. SD1 vem antes do SD2. As cópias numerad
   dentro. Como o RetroArch separa os saves pela pasta, ela já fica com os seus.
 - **Marca:** a entrada nova do `gamelist.xml` diz que é uma cópia, para a tela não confundir com uma continuação.
 - **No mesmo cartão, só onde a 1.2 provou que abre e separa o save** (tabela dela). Nos outros o app recusa e explica (decisão
-  do usuário, 2026-12-29, para os casos em que não dá). A lista de recusas ficou maior que os exemplos dele; é provisória, e
-  ele decide na 2ª entrega, depois da 1.4. De um cartão para o outro sem repetição, o nome não muda e a cópia vale.
+  do usuário, 2026-12-29, para os casos em que não dá). Depois da 1.4 recusam só: arcade, CPS e Neo Geo, Sega CD, Saturn do
+  R36S, PSP, ports, LÖVE, e MSX e ColecoVision em `.zip`. De um cartão para o outro sem repetição, o nome não muda e a cópia vale.
 
 ### D8. O que acompanha um jogo
 Uma função única responde quais arquivos são de um jogo: a ROM e os arquivos que ela cita, a capa e a entrada do
@@ -418,17 +418,23 @@ state avulso vai para a mesma `<pasta>` com o mesmo `<nome>`, e nunca por cima d
 | PlayStation | `pcsx-card2.mcd`: memory card 2, **de todos os jogos da pasta**; `.ldci` | padrão; o card 2 só se o destino não tem | **permitir**: arquivo único renomeado, conjunto em subpasta | `.srm`; nunca o card 2 | [T] |
 | MSX, MSX2, ROM solta | `<nome>.sram`; `.cmos`, `S1985.SRAM` e outros **da máquina, de todos** | `.sram`; os da máquina só se o destino não tem | **permitir**, renomeando | `.sram` | `.sram`, `.cmos` e state [T]; outros [C] |
 | MSX, MSX2, ROM em `.zip` | `.sram` com o nome do arquivo **de dentro** do zip | `.sram` pelo nome de dentro | **recusar**: o zip renomeado divide o `.sram` | `.sram` pelo nome de dentro | [T] |
-| MSX, MSX2, disquete | `<disco com extensão>.sav` (o que o jogo gravou no disco) | levar o `.sav` | **recusar** até provar | `.sav` | [C] |
-| ColecoVision | `.sram`, `SaveRam` (de todos) | como o MSX | **recusar** até provar | como o MSX | [C] |
-| Mega 32X | nenhum | padrão | **recusar** até provar; deve servir renomear | padrão | [C] |
-| Nintendo 64 | tudo num `.srm`; `<rom GB>.portN.sav` (Transfer Pak) | padrão | **recusar** até provar; deve servir renomear | padrão | [C]; o teste travou no qemu |
-| PC Engine CD | `.ldci` | padrão | **recusar** até provar; deve servir a regra do PlayStation | `.srm` | [C] |
+| MSX, MSX2, disquete | `<disco com extensão>.sav` (o que o jogo gravou no disco) | levar o `.sav` | **permitir**: imagem solta renomeada com o `.sav`, conjunto em subpasta; em `.zip`, **recusar** | `.sav` | [T]; gravação pelo jogo [C] |
+| ColecoVision | `.sram`, só nos cartuchos com memória; `SaveRam` não existe na máquina que usamos | como o MSX | **permitir**, renomeando; em `.zip`, **recusar**, como o MSX | como o MSX | [T]; `.zip` [C] |
+| Mega 32X | nenhum | padrão | **permitir**, renomeando | padrão | [T] |
+| Nintendo 64 | tudo num `.srm`; `<rom GB>.portN.sav` (Transfer Pak) | padrão | **permitir**, renomeando | padrão | [T]; Transfer Pak [C] |
+| PC Engine CD | `.ldci` | padrão | **permitir**: arquivo único renomeado, conjunto em subpasta | `.srm` | [T] |
 | Sega CD | `scd_U.brm`, `scd_E.brm`, `scd_J.brm` e `<N>bit_cart.brm`, **de todos os jogos da pasta** | `.brm` só se o destino não tem; senão, avisar | **recusar**: renomear divide a memória; a subpasta separa, mas falta provar | só states; nunca o `.brm` | [C] |
 | Arcade, CPS1, CPS2, CPS3, Neo Geo | ver abaixo | com os zips pai e de BIOS | **recusar** | por romset | [T] e [C] |
-| Saturn, GA36 | `<nome>.srm` de 64 KiB, um por jogo | padrão, **só entre GA36** | **recusar** até provar; deve servir renomear | `.srm` | [C] |
+| Saturn, GA36 | `<nome>.srm` de 64 KiB, um por jogo | padrão, **só entre GA36** | **permitir**: arquivo único renomeado, conjunto em subpasta | `.srm` | [T] |
 | Saturn, R36S | `backup.bin` de todos; states por código do disco | ver Saturn | **recusar** | ver Saturn | [C] |
 | PSP | por código do jogo | ver PSP | **recusar** | ver PSP | [C] |
 | Ports, LÖVE | do próprio programa | ver Ports | **recusar** | não oferecer | [C]; LÖVE [T] |
+
+**Os seis sistemas da 1.4 (2026-12-31).** Provados com os programas das duas imagens (Saturn só no GA36), com jogos e BIOS mínimos
+feitos por nós e um disco livre. Em cada um: o jogo grava, a cópia recebe os arquivos renomeados e um save marcado, abre, mantém a
+marca e carrega o próprio state; nenhum arquivo do original muda, nem quando o original é aberto de novo. A lista de arquivos que
+o emulador abre em `saves/` e `states/` só tem os da cópia. No MSX sobram os da máquina (`.cmos` e `Pac.sram`), que já eram de
+todos os jogos da pasta. Nada disso prova a imagem na tela de um jogo real, que fica para a 6.3.
 
 ### Arcade, CPS e Neo Geo
 O nome do zip é o do romset, e o save usa o nome do romset **[C]**:
