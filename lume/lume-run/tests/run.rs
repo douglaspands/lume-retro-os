@@ -3180,7 +3180,9 @@ fn the_host_of_a_single_pak_start_serves_and_runs_in_the_performance_mode_from_i
     let ra = FakeRa::new("PLAYING");
     let _listener = listen(&e.dir.join("input.sock"));
     let fe = link_frontend(&e);
-    e.step(1, 64, &link_launch("gba", "gpsp_lume", "center 10.55.237.17:55435 single-pak", &fe));
+    // a free one: another match on this PC may have the port of the matches
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    e.step(1, 64, &link_launch("gba", "gpsp_lume", &format!("center 10.55.237.17:{port} single-pak"), &fe));
     e.step(2, 0, "");
     let mut fifo = single_pak_state(&e, "starting", 1, "1,2", "10.55.237.17:0");
     fake_lume_menu(&e, "ok");
@@ -3190,7 +3192,7 @@ fn the_host_of_a_single_pak_start_serves_and_runs_in_the_performance_mode_from_i
     read_pid(&e.dir.join("game"), Duration::from_secs(5));
     let args = game_args(&e);
     let at = args.iter().position(|a| a == "--host").expect("netplay host");
-    assert_eq!(&args[at..at + 3], ["--host", "--port", "55435"]);
+    assert_eq!(&args[at..at + 3], ["--host", "--port", &port.to_string()]);
     assert_eq!(args.last().unwrap(), "/storage/roms/gba/Secret Name.x", "the host opens its game");
     // performance from the launch, before the match has begun
     wait_power(&mut pw, &mut power, "match on\n");
@@ -3200,9 +3202,9 @@ fn the_host_of_a_single_pak_start_serves_and_runs_in_the_performance_mode_from_i
     // the core still loads: nobody listens yet, and the other console is not called
     std::thread::sleep(Duration::from_millis(2500));
     assert!(!stderr(&e).contains("link: serving"), "{}", stderr(&e));
-    let _server = std::net::TcpListener::bind("127.0.0.1:55435").unwrap();
+    let _server = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
     let r = wait_requests(&mut fifo, &mut acc, 2);
-    assert!(r.contains(&Request::Serving { invite: 3, port: 55435 }), "{r:?}");
+    assert!(r.contains(&Request::Serving { invite: 3, port }), "{r:?}");
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
 }

@@ -81,6 +81,7 @@
       <option value="push">push (atualização)</option>
       <option value="migrate">Migrações</option>
       <option value="card2">Instalar no cartão 2</option>
+      <option value="format2">Formatar cartão 2</option>
     </select></label>
     <label id="wact">Ação <select id="act"><option value="off">Desligar</option><option value="reboot">Reiniciar</option></select></label>
     <label>Tema <select id="theme"></select></label>
@@ -136,7 +137,9 @@
       push:    { title: 'ld_tpush', bars: ['etapas', 'bytes', 'indet'], rec: 'bytes', steps: ['ld_pu1', 'ld_pu2', 'ld_pu3'], bytesLabel: 'ld_pu1', bytes: 432e6 },
       migrate: { title: 'ld_tmigrate', bars: ['etapas', 'indet'], rec: 'etapas', unit: 'ld_step', total: 4 },
       /* launcher-adjustments 20.1: Lume built fresh on the card of slot 2 (the lume-card service, 4 steps) */
-      card2:   { title: 'ld_tcard2', bars: ['etapas', 'indet'], rec: 'etapas', steps: ['ld_c1', 'ld_c2', 'ld_c3', 'ld_c4'] }
+      card2:   { title: 'ld_tcard2', bars: ['etapas', 'indet'], rec: 'etapas', steps: ['ld_c1', 'ld_c2', 'ld_c3', 'ld_c4'] },
+      /* second-card 1.3 (D16): one exFAT partition up to the end of card 2 */
+      format2: { title: 'ld_tformat2', bars: ['etapas', 'indet'], rec: 'etapas', steps: ['ld_f1', 'ld_f2', 'ld_f3'] }
     };
     const BAR_NAMES = { etapas: 'por etapas', bytes: 'por bytes', indet: 'indeterminada' };
 

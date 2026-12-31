@@ -24,6 +24,8 @@ S2_WORK=${SLOT2_WORK:-$LUME_RUN/card-slot2}
 # disk there is not the system card is decided by s2_identify, never by the name.
 S2_NAME=mmcblk1
 S2_REAL=$S2_NAME
+# the disk signature (as in the sector) of a card whose format did not end (card2 format): never mounted
+S2_UNFINISHED=464d5432
 
 # The test switch (D22; docs/SERVICOS.md 9.6): the folder $S2_FAKE, in RAM and never in the image. It
 # can only take the slot away: while it is there, in whatever form, the disk of slot 2 is not looked at

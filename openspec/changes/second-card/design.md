@@ -100,7 +100,8 @@ saves do jogo: tecnicamente dá, mas o save não diz de qual jogo é, então o a
 3. Lê de volta do cartão, sem o cache do kernel, e compara com a origem.
 4. Troca os nomes temporários pelos definitivos; o save e os arquivos ao lado dele
    entram juntos, e a ROM é a última, então a lista nunca mostra uma cópia incompleta.
-5. Só ao mover: apaga a origem, com a ROM primeiro.
+5. Só ao mover, e só depois de **todos** os arquivos conferidos: apaga a origem, com a ROM primeiro. Se a conferência falha (cartão
+   falso ou com leitura ruim), a cópia é apagada e a origem fica.
 
 Um diário em `system/lume/` guarda o trabalho em andamento. Depois de um corte, o launcher apaga os temporários ou
 termina a remoção do que já foi conferido. Durante o trabalho, o console não suspende (como no `card2`), e B cancela.
@@ -193,8 +194,9 @@ recusas do `card2` (sem cartão, não é SD, é o cartão do sistema) e a mesma 
 - **Aparece sempre que há um cartão no slot 2**, também quando ele não pôde ser lido, que é quando mais faz falta.
 - **Pergunta:** mostra o tamanho do cartão e, quando dá para ler, quantos jogos e saves serão apagados. "Formatar" em
   cima, Cancelar embaixo com o foco.
-- **Conferência:** `fsck.exfat -n` no fim e a montagem como cartão 2. Um corte no meio deixa um cartão que não é lido, e a
-  ação continua disponível para repetir.
+- **Conferência:** o começo do cartão e a tabela relidos, `fsck.exfat -n`, e só então a montagem como cartão 2, que cria as
+  pastas. Até a conferência passar, o cartão tem uma assinatura própria de "não terminou", que o `slot2` recusa. Um corte no
+  meio deixa um cartão que não é lido, e a ação continua disponível para repetir.
 
 ### D17. BIOS nos dois cartões (usuário, 2026-12-29)
 Um core aceita uma pasta de BIOS só, então a escolha é feita a cada abertura, com a lista de BIOS do catálogo:

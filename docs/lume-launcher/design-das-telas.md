@@ -1659,4 +1659,62 @@ Medido no Chrome sem janela, 16 estados × 3 idiomas, em 2026-12-29. Nenhuma lin
 | Aprovação | **provisória, da coordenadora, em 2026-12-29** (por delegação do usuário, que confirma no aparelho) |
 | :--- | :--- |
 
+## Armazenamento e "Formatar cartão 2" (change `second-card`, tarefa 1.3)
+
+Protótipo: `index.html?res=640x480&tema=lume&idioma=pt-BR&hora=14:35&relogio=b&tela=<estado>`, com dados de demonstração
+(`src/storage.js`; dá para navegar). `&cartoes=1` mostra o app sem cartão no slot 2.
+
+| Tela | `<estado>` |
+| :--- | :--- |
+| Dock, início, consoles, lista, por tamanho, só o cartão 2 | `arm-dock`, `arm-inicio`, `arm-consoles`, `arm-jogos`, `arm-tamanho`, `arm-cartao2` |
+| Listas de saves e de save states | `arm-saves`, `arm-states` |
+| Opções de um jogo; de um save que tem um anterior guardado | `arm-opcoes`, `arm-opcoes-save` |
+| Perguntas: copiar, mover, cópia numerada, save que não vai junto (copiando e movendo), save que troca, state | `arm-copiar`, `arm-mover`, `arm-numerada`, `arm-comum`, `arm-comum-mover`, `arm-save-troca`, `arm-state-copiar` |
+| Perguntas: apagar o jogo (o quê, tudo, só o jogo), o save, voltar ao save anterior | `arm-apagar`, `arm-apagar-tudo`, `arm-apagar-jogo`, `arm-apagar-save`, `arm-voltar-save` |
+| Progresso: copiando, conferindo, parar, pronto | `arm-copiando`, `arm-conferindo`, `arm-parar`, `arm-pronto` |
+| Erros: não cabe, FAT32, sem segunda cópia, cópia diferente, cartão retirado, gravação | `arm-sem-espaco`, `arm-fat32`, `arm-recusa`, `arm-conferencia`, `arm-saiu`, `arm-gravacao` |
+| Formatar: linha, pergunta, cartão ilegível, a pergunta dele, pronto, falha | `fmt2`, `fmt2-pergunta`, `fmt2-ilegivel`, `fmt2-ilegivel-pergunta`, `fmt2-ok`, `fmt2-falha` |
+| Formatar: o progresso | `carregamento.html?tela=task&tarefa=format2` |
+
+- **Nome e ícone:** "Armazenamento" (en "Storage", es "Almacenamiento"), com o desenho de um cartão, no Dock logo antes de
+  Configurações. "Cartão" já é o painel das Configurações.
+- **Caminho:** espaço dos cartões e o tipo (jogos, saves, save states) -> console -> lista -> opções de um item. Um item por vez.
+- **Destino nas opções:** "Copiar para o cartão 2" já diz para onde vai, sem uma tela só para escolher. ◀▶ nas listas troca
+  entre os dois cartões, o 1 e o 2; X ordena por tamanho. Sem cartão 2, somem o filtro, o SD1/SD2 e o que depende dele.
+- **Toda ação pergunta antes,** com a ação em cima e Cancelar embaixo, com o foco. O aviso do que não vai como o esperado
+  (save comum, nome com número, save que troca) fica numa faixa própria, logo acima das opções. Ao apagar um jogo, a opção
+  mais perto de Cancelar é a que perde menos ("Só o jogo"), e uma segunda pergunta nomeia o que some, o que fica e diz que não
+  dá para recuperar.
+- **Mover:** a pergunta diz que o original só é apagado depois de a cópia ser conferida. Se a conferência falha, ele fica.
+- **Progresso:** uma barra só, metade copiando e metade conferindo. B pergunta antes de parar, com o foco em Continuar; o
+  trabalho segue enquanto a pergunta está na tela.
+- **Save trocado:** o antigo fica guardado, e "Voltar ao save anterior" aparece nas opções daquele save. Os dois trocam de lugar.
+- **Formatar cartão 2:** entre "Remover com segurança" e "Instalar". Aparece com qualquer cartão no slot 2, também o que não
+  foi lido, menos o de identificador repetido. A opção diz "Formatar e apagar tudo". Uma falha avisa que o cartão pode ficar
+  sem leitura até ser formatado de novo.
+
+Google Chrome sem janela, em 2026-12-31: 41 telas × 3 idiomas, no tema Lume e, menos o progresso, em mais 3 temas (483
+imagens). Nenhum erro de script, nada fora dos 640 × 480 nem do painel, nenhuma opção quebrada em duas linhas. Só o nome
+comprido de um jogo é cortado, com reticências. Os retângulos não mudam com o tema. Px, origem no canto da tela.
+
+| Elemento | x | y | largura | altura | Observação |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Início: cartão 1, cartão 2 | 16 | 54,8 e 102,7 | 608 | 45,6 | nome e espaço em 19,2 px; barra de 8,8 |
+| Início: jogos, saves, save states | 16 | 161,1; 205,6; 250,2 | 608 | 42,2 | |
+| Listas: 8 linhas | 16 | 54,8 a 366,8 | 608 | 42,2 | a cada 44,6; nome em 22,4 px |
+| Dicas | 0 | 439,6 | 640 | 40,4 | |
+| Folha das opções de um jogo | 32 | 105,5 | 576 | 269 | 4 opções de 42,2, a partir de y 191,3 |
+| Folha de copiar | 32 | 135,2 | 576 | 209,6 | em inglês, uma linha a mais: y 122,7 e 234,5 |
+| Folha de mover | 32 | 122,7 | 576 | 234,5 | em inglês: y 110,3 e 259,5 |
+| Folha mais alta (mover com save comum, em inglês) | 32 | 93,9 | 576 | 292,1 | |
+| Folha de apagar um jogo | 32 | 114,1 | 576 | 251,8 | 3 opções, foco na de baixo |
+| Segunda pergunta: tudo; só o jogo | 32 | 122,7; 110,3 | 576 | 234,5; 259,5 | tudo, em inglês e espanhol: y 106,6 e 266,7 |
+| Progresso | 32 | 138,6 | 576 | 202,9 | barra em y 224,4, com 547,2 de largura |
+| Painel: "Formatar cartão 2" | 298,5 | 269,4 | 311,1 | 25,8 | uma linha nos três idiomas |
+| Painel: nota | 298,5 | 330,6 | 311,1 | 38 | duas linhas |
+| Pergunta de formatar | 32 | 133,2 | 576 | 213,7 | Cancelar em y 290,3 |
+
+| Aprovação | **provisória, da coordenadora, em 2026-12-31** (por delegação do usuário, que confirma no aparelho) |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)
