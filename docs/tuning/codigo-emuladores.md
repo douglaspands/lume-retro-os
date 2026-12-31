@@ -469,7 +469,15 @@ se alternaram, então cada número vem de cerca de 10 s. Faltas por mil instruç
 
 **Correção (achado da sessão gpu-driver):** a primeira versão desta tabela chamava a thread principal de "thread de desenho". No
 Vulkan ela só recebe eventos (`SDL/SDLMain.cpp`), e quem desenha é a `VulkanRenderMan`, que ficou fora da contagem. O código do
-SDL mostra que, no KMSDRM, a principal acorda a cada 1 ms para procurar botões. O teste com outra espera está na tarefa 2.15.
+SDL mostra que, no KMSDRM, a principal acorda a cada 1 ms para procurar botões. Numa segunda visita, escolhendo pelo nome e com o
+tid da principal igual ao pid, a thread de desenho (`VulkanRenderMan`) deu, na mesma ordem de colunas:
+
+| Thread | Ciclos por instrução | Código fora da L1 | Dados fora da L1 | Fora da L2 | TLB |
+|---|---|---|---|---|---|
+| futebol, desenho | 4,8 | 32,7 | 12,4 | 13,8 | 1,9 |
+| mundo aberto, desenho | 4,1 | 26,1 | 11,4 | 9,6 | 1,1 |
+
+A conclusão não muda: ela também espera a memória pela cache, não pela TLB.
 
 **Custo de cada falta, medido no mesmo console:** ler da L2 custa 20 ciclos; ler da memória, 328 a 353 (257 a 277 ns); uma
 falta de TLB, cerca de 55 com a tabela de páginas na cache. Os contadores acusaram perto de 1 falta por leitura onde devia haver uma.
@@ -488,3 +496,29 @@ em outra thread pode aumentar essa espera.
 
 **Não vale para o GA36** (outro processador, ARMv7). Lá segue a P-162; este resultado só deixa a hipótese da cache mais provável
 que a da TLB, e o kernel com `ARM_LPAE` menos promissor.
+
+## PSP no R36S: esperar o botão em vez de procurá-lo (2026-12-31, em aberto)
+
+Uma biblioteca de teste pré-carregada mudou só a espera da thread principal (tarefa 2.15). Ajustes de fábrica, 1296 MHz, 22 s medidos
+por rodada, início perto de 55 °C. O atraso do botão vai da hora do kernel à entrega ao PPSSPP, em 120 eventos por rodada.
+
+| Cena e espera | Rodadas | Thread principal | Acordares/s | Botão, média | Imagens/s | Pior segundo | Rodadas com falha de som |
+|---|---|---|---|---|---|---|---|
+| futebol, 1 ms (atual) | 2 | 8,5% | 820 | 0,77 ms | 30,0 | 28,6 e 29,4 | 0 |
+| futebol, 2 ms | 1 | 6,1% | 433 | 1,31 ms | 29,9 | 29,4 | 0 |
+| futebol, 4 ms | 1 | 3,6% | 237 | 2,45 ms | 30,0 | 29,4 | 0 |
+| futebol, por evento | 3 | 1,1% | 10 | 0,47 ms | 29,9 | 28,6 a 28,8 | 0 |
+| mundo aberto, 1 ms (atual) | 4 | 11,2% | 737 | 0,84 ms | 29,4 | 23,3 a 26,4 | 0 de 4 |
+| mundo aberto, por evento | 4 | 1,3% | 14 | 0,64 ms | 29,5 | 24,0 a 27,0 | **2 de 4** |
+
+A velocidade do jogo foi 100% em todas. O pior botão por evento foi 5,2 ms, uma vez; no modo atual, 3,9 ms.
+
+**Não aprovado por enquanto, pelo som.** Quatro rodadas de cada lado não separam a mudança do acaso. Mas as 18 rodadas da mesma cena no
+dia anterior, com a espera atual e o clock normal, também não tiveram falha, o que pesa contra a mudança (outra imagem e outro dia).
+
+**Suspeita, não provada:** acordar a cada 1 ms impede o núcleo de entrar no sono profundo, e sem isso o som acordaria mais tarde. O
+kernel declara menos de 1 ms para sair desse sono, pouco perto do buffer de som, então pode não ser a causa toda. O próximo teste
+compara a espera atual, a espera por evento e a espera por evento com o sono profundo proibido.
+
+O ganho medido, 7 a 10 pontos de um núcleo, ficou abaixo dos 14% a 18% que os contadores davam à thread. O console estava no carregador:
+o consumo não foi medido.
