@@ -368,7 +368,7 @@ fn with_lists<T>(src: &Source, card: Card, f: impl FnOnce(Lists) -> Result<T, Fa
 // ---- doing ----
 
 /// The lock `use/copy`, shared, for as long as it lives.
-struct Hold(#[allow(dead_code)] Option<File>);
+struct Hold(Option<File>);
 
 impl Hold {
     /// Then the caller looks whether card 2 is ready (docs/SERVICOS.md 9.3: in this order). Without
@@ -384,6 +384,14 @@ impl Hold {
             std::thread::sleep(Duration::from_millis(20));
         }
         Ok(Hold(Some(f)))
+    }
+
+    /// The job goes on: lume-sleep keeps the console awake for as long as this moves (SERVICOS.md 9.5).
+    fn beat(&self) {
+        if let Some(f) = &self.0 {
+            // SAFETY: a descriptor of ours; no times = now, which the group of the file may set
+            unsafe { libc::futimens(f.as_raw_fd(), std::ptr::null()) };
+        }
     }
 }
 
@@ -406,7 +414,8 @@ pub fn run(src: &Source, work: &Work, two: Option<&Card2Key>, stop: &AtomicBool,
         Work::Copy(p) => (&p.item, if p.item.card == p.to { vec![p.to] } else { vec![p.to, p.item.card] }),
         Work::Delete { item, .. } | Work::OldSave(item) => (item, vec![item.card]),
     };
-    let _hold = Hold::take(src)?;
+    let hold = Hold::take(src)?;
+    hold.beat();
     let uses_two = cards.contains(&Card::Two);
     if uses_two && !src.same_two(two) {
         return Err(Fail::Gone);
@@ -423,7 +432,10 @@ pub fn run(src: &Source, work: &Work, two: Option<&Card2Key>, stop: &AtomicBool,
         }
     }
     let result = match work {
-        Work::Copy(p) => copy(src, p, stop, tell),
+        Work::Copy(p) => copy(src, p, stop, &mut |x| {
+            hold.beat();
+            tell(x);
+        }),
         Work::Delete { item, kind, all } => delete(src, item, *kind, *all, two.is_some()),
         Work::OldSave(item) => old_save(src, item, two.is_some()),
     };

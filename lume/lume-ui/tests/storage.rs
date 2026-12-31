@@ -667,6 +667,9 @@ fn the_copy_shows_its_progress_and_stops_only_after_a_question() {
         assert!(!c.dir.join("sleep/suspend").exists() && a.suspend_at.is_some());
         a.idle_after = None;
         press(&mut a, Right); // the light
+        // the low battery is still told
+        a.handle(Ev::Battery(3, false));
+        assert!(says(&draw(&mut a), "3%"), "{lang}");
         // B asks, with the focus on going on; the job goes on under the question
         press(&mut a, B);
         shows_key(&mut a, "st_stopNote", 0, lang);
@@ -691,8 +694,12 @@ fn a_copy_in_its_thread_ends_with_the_console_still_answering() {
     let (mut a, rx, go) = apart(&c, "en");
     begin(&mut a, &rx);
     assert!(!c.there("storage2/roms/snes/Game Y.sfc"));
+    let lock = c.service().join("use/copy");
+    let old = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    fs::File::options().write(true).open(&lock).unwrap().set_modified(old).unwrap();
     go.send(()).unwrap();
     until(&mut a, &rx, |x| matches!(x, Answer::Done(Ok(()))));
+    assert!(fs::metadata(&lock).unwrap().modified().unwrap() > old, "lume-sleep sees the copy advance");
     assert!(says(&draw(&mut a), "Copied to card 2"));
     assert!(c.there("storage2/roms/snes/Game Y.sfc"));
 }

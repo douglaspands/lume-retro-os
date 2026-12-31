@@ -129,10 +129,11 @@ SL_CARD2_JOB=${SL_CARD2_JOB:-180000}
 SL_CARD2_BUSY=$SL_RUN/sleep.card2-busy
 # a request kept until that job ends: the pid of who waits, gone when the request is served
 SL_CARD2_WAIT=$SL_RUN/sleep.card2-wait
-# the launcher copies, moves or deletes files of the cards: it holds this lock, shared. The limit is
-# the one of a copy that hangs: 30 GB written and read back take about 2 h
+# the launcher copies, moves or deletes files of the cards: it holds this lock, shared, and
+# touches the file as the copy goes on. One that did not advance for SL_COPY_JOB (10 min) hangs, and no
+# longer keeps the console awake. Only the sleep waits: a power off and the low battery never do
 SL_COPY=$SL_RUN/card/use/copy
-SL_COPY_JOB=${SL_COPY_JOB:-1080000}
+SL_COPY_JOB=${SL_COPY_JOB:-60000}
 SL_COPY_BUSY=$SL_RUN/sleep.copy-busy
 SL_UDC_FILE=$SL_SYS/kernel/config/usb_gadget/lume/UDC
 SL_TEST_WAKE=${SL_TEST_WAKE:-$SL_RUN/sleep.test-wake}
@@ -489,16 +490,17 @@ sl_card2_old() {
 	[ $((SL_UP - since)) -ge "$SL_CARD2_JOB" ]
 }
 
-# sl_copying: files are being copied between the cards, and not for longer than a copy takes
+# sl_copying: files are being copied between the cards, and the copy advances
 sl_copying() {
-	local since=
+	local was= since= now
 	if [ ! -f "$SL_COPY" ] || flock -xn "$SL_COPY" true; then
 		rm -f "$SL_COPY_BUSY"
 		return 1
 	fi
 	sl_uptime
-	{ read -r since <"$SL_COPY_BUSY"; } 2>/dev/null
-	[ -n "$since" ] || { since=$SL_UP; echo "$since" >"$SL_COPY_BUSY"; }
+	now=$(stat -c %Y "$SL_COPY" 2>/dev/null)
+	{ read -r was since <"$SL_COPY_BUSY"; } 2>/dev/null
+	[ -n "$since" ] && [ "$was" = "$now" ] || { since=$SL_UP; echo "$now $since" >"$SL_COPY_BUSY"; }
 	[ $((SL_UP - since)) -lt "$SL_COPY_JOB" ]
 }
 

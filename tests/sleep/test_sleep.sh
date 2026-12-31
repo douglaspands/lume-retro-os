@@ -847,6 +847,33 @@ wait_for '! flock -xn "$W/run/card/use/copy" true'
 SL_COPY_JOB=0 card2_request
 check "a copy that never ends: asleep all the same" 'has_event "OK suspend freeze"'
 kill "$JOB"; wait "$JOB" 2>/dev/null
+# the limit counts from the last time the copy advanced
+card2_fresh ready
+rm -f "$W/run/sleep.copy-busy"
+( exec 8<"$W/run/card/use/copy"; flock -s 8; exec sleep 60 ) &
+JOB=$!
+wait_for '! flock -xn "$W/run/card/use/copy" true'
+read -r up _ </proc/uptime
+echo "$(stat -c %Y "$W/run/card/use/copy") $((${up%.*} * 100 - 200000))" >"$W/run/sleep.copy-busy"
+touch -d @1700000000 "$W/run/card/use/copy"
+card2_request
+check "a long copy that advanced: the request is kept" 'grep -q "suspend request kept: files are being copied" "$W/kmsg" && ! has_event "OK suspend freeze"'
+card2_fresh ready
+echo "1700000000 $((${up%.*} * 100 - 200000))" >"$W/run/sleep.copy-busy"
+card2_request
+check "a copy that stopped advancing: asleep" 'has_event "OK suspend freeze"'
+# the power button held for 2 s does not wait for it
+card2_fresh ready
+rm -f "$W/run/sleep.copy-busy"
+card2_request
+check "a copy goes on and a sleep waits" 'grep -qE "^wait [1-9][0-9]*$" "$DIR/phase"'
+rm -f "$W/run/frontend.pid"
+t0=$(date +%s)
+request poweroff
+check "a power off in the middle of a copy: at once" 'grep -qx poweroff "$CALLS" && [ $(($(date +%s) - t0)) -le 2 ]'
+kill "$JOB"; wait "$JOB" 2>/dev/null
+sleep 1.5
+rm -f "$DIR/suspend"
 rm -rf "$W/run/card/use" "$W/run/sleep.copy-busy"
 
 # the power goes first: a job on card 2 holds back no power off

@@ -122,7 +122,7 @@ arquivos vazios na pasta (o `lume-input` os cria em C com `O_EXCL`), sem `cmd`.
 | `/run/lume/sleep.awake` | arquivo | `lume-sleep` (ao acordar) | `lume-sleep` (guarda de 1 s contra o toque que acordou) | `123456` (uptime em centésimos de segundo) | não tem | depois do primeiro despertar |
 | `/run/lume/sleep.card2-wait` | arquivo | `lume-sleep` | `lume-sleep` (um pedido de dormir guardado enquanto o cartão 2 está em uso) | `4711` (o pid de quem espera) | não tem | do pedido até o trabalho no cartão 2 terminar |
 | `/run/lume/sleep.card2-busy` | arquivo | `lume-sleep` | `lume-sleep` (há quanto tempo o mesmo trabalho no cartão 2 impede a suspensão) | `1798500000 123456` (a data do `card-slot2/job` e o uptime em centésimos) | não tem | da primeira recusa até a próxima suspensão que pega a trava |
-| `/run/lume/sleep.copy-busy` | arquivo | `lume-sleep` | `lume-sleep` (há quanto tempo uma cópia do Armazenamento impede a suspensão; depois de 3 h ela deixa de impedir) | `123456` (o uptime em centésimos) | não tem | do primeiro pedido de dormir durante a cópia até o seguinte sem ela |
+| `/run/lume/sleep.copy-busy` | arquivo | `lume-sleep` | `lume-sleep` (desde quando a cópia do Armazenamento não avança; depois de 10 min ela deixa de impedir a suspensão) | `1798500000 123456` (a data do `card/use/copy` e o uptime em centésimos) | não tem | do primeiro pedido de dormir durante a cópia até o seguinte sem ela |
 | `/run/lume/sleep.usb` | arquivo | `lume-sleep` (o nome do UDC a religar) | `lume-sleep` (religação do gadget em segundo plano) | `ff300000.usb` | não tem | de `suspend` até a religação ~1 s depois do despertar |
 | `/run/lume/sleep.usb.pid` | arquivo | `lume-sleep` | `lume-sleep`, `usb-gadget` (`gadget_watch`: só confere que existe) | `3412` | não tem | idem |
 | `/run/lume/sleep.test-wake` | arquivo (`root`, `0600`, regular) | PC (`dev_run.py`, a suspensão de teste com despertar pelo RTC; grava `.sleep.test-wake.tmp.<pid>` e renomeia) | `lume-sleep` (confere dono e modo, arma o RTC e apaga) | `30` (segundos, inteiro positivo) | não tem | só no modo de teste; apagado ao ser lido |
@@ -649,8 +649,10 @@ O `lume-sleep` chama o `slot2`, que faz tudo o que toca no cartão. Os dois trab
 10 s do `lume-card` não toma o cartão só leitura por um cartão com defeito.
 
 **Com uma cópia em andamento** (a trava `use/copy` presa, com ou sem cartão 2), o `lume-sleep` não suspende: guarda o pedido
-(evento `suspend request kept: files are being copied`), espera o fim e aí suspende. O limite é de 3 h, para uma trava
-esquecida não deixar o console acordado para sempre.
+(evento `suspend request kept: files are being copied`), espera o fim e aí suspende. O launcher renova a data do
+arquivo da trava enquanto a cópia avança; 10 min sem avanço, e ela deixa de segurar o sono. **Só o sono espera:** o botão
+segurado por 2 s e o desligamento por bateria crítica (`lume-power`) não olham a trava, e o aviso de bateria baixa aparece
+por cima da cópia. Uma cópia cortada assim é desfeita ou terminada no começo seguinte do launcher.
 
 | Trabalho | O que faz |
 |---|---|

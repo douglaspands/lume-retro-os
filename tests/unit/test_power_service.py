@@ -5,6 +5,7 @@ through its FIFO (power/cmd) and reads the sysfs writes (PW_TRACE), the events a
 (power/state, the channel contract since lume-integration 3.2).
 """
 
+import fcntl
 import os
 import re
 import shutil
@@ -940,6 +941,20 @@ def test_critical_battery_during_the_suspend_powers_off(tmp_path, services):
     s.set_battery(2)  # the ticks keep reading the battery: two readings in a row
     s.wait(lambda: s.poweroff.exists(), "poweroff during the suspend", timeout=6)
     assert "power OK shutdown: battery critical (2%, ? mV, est ? mV)" in s.events()
+
+
+def test_critical_battery_during_a_copy_of_the_storage_app_powers_off(tmp_path, services):
+    """The lock that keeps the console awake during a copy (docs/SERVICOS.md 9.3) holds back no protection."""
+    s = services(tmp_path, conf=PROFILES, tick=1).start()
+    use = s.run / "card/use"
+    use.mkdir(parents=True)
+    with open(use / "copy", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        s.set_battery(4)
+        s.wait_event("warning: battery 4%")
+        assert not s.poweroff.exists()
+        s.set_battery(2)
+        s.wait(lambda: s.poweroff.exists(), "poweroff during the copy", timeout=6)
 
 
 def test_battery_read_on_the_tick_without_messages(tmp_path, services):
