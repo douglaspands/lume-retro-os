@@ -253,7 +253,8 @@ def test_lume_patches_go_to_the_lume_builds_only():
         assert cl.lume_patches(v) == ["0001-state-one-save-state-layout-on-32-and-64-bit.patch",
                                       "0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch",
                                       "0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch",
-                                      "0004-state-a-fast-load-keeps-the-sound-timing-of-the-state.patch"]
+                                      "0004-state-a-fast-load-keeps-the-sound-timing-of-the-state.patch",
+                                      "0005-state-the-frames-without-picture-and-a-load-lose-nothing.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
         # game-integrity-effects 2.1: the Game Gear screen is a patch of the upstream aport, so
         # the Lume builds take it too, before their own
@@ -474,7 +475,7 @@ LINK_PATCHES = {
     "libretro-fbneo": "c5dd99d0100e3977",
     "libretro-fceumm": "48114fe9314f6550",
     "libretro-gambatte": "2c4cdb7d7da983a1",
-    "libretro-genesis-plus-gx": "d17fe10ed12505d5",
+    "libretro-genesis-plus-gx": "c12a06040a91d90c",
     "libretro-gpsp": "2978415ebd3aeef1",
     "libretro-parallel-n64": "d28dc57c737d8505",
     "libretro-picodrive": "a566681b8103ce28",
@@ -944,7 +945,7 @@ def _package(tmp_path, v, carch, info_text=INFO, readelf=None):
     core = re.search(r'^_lume_core="(\w+)"$', cl.target_path(v).read_text(), re.M).group(1)
     # the lines that the build replaces, as in libretro-core-info
     known = "".join(f'{key} = "of upstream"\n' for key, _ in cl.INFO_OVERRIDES.get(v.upstream, ())
-                    if f"{key} = " not in info_text) if v in REC else ""
+                    if f"{key} = " not in info_text) if info_text is INFO or v in REC else ""
     (infodir / f"{core}_libretro.info").write_text(info_text + known)
     script = (
         'error() { echo "error: $*" >&2; }\n'
