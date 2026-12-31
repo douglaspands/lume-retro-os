@@ -386,7 +386,7 @@ a profundidade antiga e desenha a limpeza como geometria, uma vez por quadro.
 
 ## PSP: `ppsspp-standalone`, patch 0023 (tarefa 2.14)
 
-Corrige o achado acima, só no OpenGL ES (GA36), para todos os jogos. O recorte que passa do alvo conta até o tamanho do alvo, e
+**Recusado.** Corrigia o achado acima, só no OpenGL ES (GA36), para todos os jogos. O recorte que passa do alvo conta até o tamanho do alvo, e
 o desenho vira limpeza de verdade se cobrir o alvo inteiro. Continuam desenhados: recorte que não começa em 0,0, retângulo
 curto, stencil com máscara, alvo deslocado e profundidade que não seja 0 nem 1.
 
@@ -395,5 +395,18 @@ curto, stencil com máscara, alvo deslocado e profundidade que não seja 0 nem 1
   só cor, retângulo curto, máscara; alvos de 480 × 272, 512 × 320 e 127 × 127). Um erro de 1 no stencil, posto de propósito, foi visto.
 - **O que a prova achou:** com profundidade 0,5, a limpeza e o desenho arredondavam diferente. Por isso a regra só aceita 0 e 1.
 - **Efeito contado:** no mundo aberto, 569 de 569 limpezas passaram a ser de verdade. Futebol e jogo leve já eram assim: nada muda.
-- **Falta:** medir no GA36 a velocidade, o som e a imagem. O ganho é desconhecido, e o único jogo do teste que muda é o mundo
-  aberto. O Vulkan (R36S) fica para depois dessa medida: ali o jogo limpa alfa sem limpar cor, e o PPSSPP recusa esse caso à parte.
+
+**Medido no GA36 e recusado (2026-12-31).** O mundo aberto não está no cartão do GA36. O teste forçou no futebol (cena 4) um
+recorte que passa do alvo; ali o jogo limpa também a cor, então o resultado é só um teto. 1200 MHz, até 64 °C, 28 s por rodada:
+
+| Medida | A forçado | B forçado | B forçado | A forçado | A sem forçar | B sem forçar |
+|---|---|---|---|---|---|---|
+| imagens/s | 29,46 | 29,52 | 29,49 | 29,39 | 29,63 | 29,68 |
+| pior segundo | 24,6 | 25,6 | 24,8 | 24,6 | 24,4 | 25,6 |
+| GPU por imagem | 10,88 ms | 9,67 ms | 9,70 ms | 10,96 ms | 10,21 ms | 9,48 ms |
+| falhas de som | 1 | 0 | 0 | 0 | 0 | 1 |
+
+- **Sem ganho nas imagens.** A GPU gasta cerca de 1,2 ms a menos, mas já fica livre cerca de 70% do tempo. Sem forçar, onde a
+  regra não muda nada, duas rodadas já diferem em 0,7 ms.
+- **Não medido:** o mundo aberto no GA36 e o Vulkan (R36S), onde o PPSSPP também recusa limpar alfa sem cor.
+- O patch saiu do branch e o pacote voltou ao pkgrel 16; ele está no commit c732e7a1.

@@ -12,7 +12,7 @@
 # vm image.
 pkgname=ppsspp-standalone
 pkgver=1.20.4
-pkgrel=17
+pkgrel=16
 pkgdesc="Sony PlayStation Portable emulator, SDL2 app (PPSSPP)"
 url="https://www.ppsspp.org/"
 arch="armv7 aarch64 x86_64"
@@ -46,7 +46,6 @@ source="ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/downl
 	0019-arm64-vertices-reuse-the-bone-matrix.patch
 	0020-draws-off-the-screen-are-dropped.patch
 	0022-frame-skip-waits-for-a-real-delay.patch
-	0023-gles-clears-past-the-target.patch
 	"
 builddir="$srcdir/ppsspp-$pkgver"
 options="!check"
@@ -193,5 +192,4 @@ e6f1656cb174ab82d790ec62a1d894ea8f75898d38bcf055a0b485a6b7493223a149ce5a25a1393d
 0f478d53b65966dcedea1f4397f64ad8d43d5c485e0ccd533d7a56c3e3bd27a54726f069278fc6a71d72a1944e3370e9ae246696d4f6273ac7a8c7eee08c5c2a  0019-arm64-vertices-reuse-the-bone-matrix.patch
 b05bdb2263fcc21501a6b972febe80a4d1ec943d42eca3dc3af1e410abe1a06d50742a95355128bdee2826c881b6471dc090c00a04d5562e6d3af1e263559ff8  0020-draws-off-the-screen-are-dropped.patch
 448160234b34dcabe38d9d037d68917c9295c2a79385f7aad2de2b33182f18015b4f61ec8798e33c94b0d3b3e86ddf67067f8e68ba1f4710120a510a2dea8832  0022-frame-skip-waits-for-a-real-delay.patch
-5122ccc083d888391e196baac4476891d8c659f1acee424c0cb99cb49bf14efb49b2b431f1a113becf888940a53305394f3fa57cc1d8025e0f048d3ccb31553d  0023-gles-clears-past-the-target.patch
 "
