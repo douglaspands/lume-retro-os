@@ -537,15 +537,20 @@ priority_tick() {
 #   the game cgroup (the one whose parent is outside it: the runner lume-run started);
 # - uclamp_min / uclamp_max (0..1024): every thread of the game cgroup, through
 #   `lume-powerctl uclamp` (sched_setattr; needs CONFIG_UCLAMP_TASK, else one FAIL per game);
+# - rt_min (0..1024): how much of the clock schedutil gives while a real-time thread is ready to
+#   run, kernel.sched_util_clamp_min_rt_default (1024, all of it, from the kernel). The GPU
+#   interrupt of the R36S is such a thread, 118 times a second, and kept light games at a high
+#   clock (emulator-code-tuning 7.17). It is one value for the whole kernel, so it is saved
+#   BEFORE the write: a crash between the two would leave it changed with nobody to undo it;
 # - irq=<name>@<cpus>, repeatable: smp_affinity_list of every IRQ whose /proc/interrupts line
 #   has that action name;
 # - background=<comm>[,<comm>...] with background_cpus=<cpus>: every thread of the processes
 #   with those names, off the game's CPUs.
-# Never a clock: clocks stay with the profile and the controller. The IRQs and the background
+# Never a clock: clocks stay with the profile and the controller. rt_min, the IRQs and the background
 # are moved right after the profile of a game; the game threads then and at each priority
 # round (they only exist after the exec). Before the next profile everything is undone: each
 # value is saved before it changes, as a line of $PW_SCHED_SAVED ("irq <n> <cpus>",
-# "task <tid> <mask>", "uclamp <tid> <min> <max>"), and written back in reverse order; a thread
+# "task <tid> <mask>", "uclamp <tid> <min> <max>", "rt min <value>"), and written back in reverse order; a thread
 # that is gone is skipped. The file is in /run and outlives a crash of the service, whose next
 # start restores it. One event per setting; a failing write logs one FAIL line and the rest
 # goes on. A profile without these keys runs none of this.
@@ -611,6 +616,21 @@ sched_irq() {
 		fi
 	done <"$PW_PROC/interrupts"
 	[ "$found" = 1 ] || pw_event FAIL "sched: irq $name not found"
+	return 0
+}
+
+# sched_rt <0..1024>: the clock a real-time thread asks for
+sched_rt() {
+	local f=$PW_PROC/sys/kernel/sched_util_clamp_min_rt_default prev
+	pw_read "$f"
+	prev=$PW_V
+	if ! pp_is_uint "$prev"; then
+		pw_event FAIL "sched: rt_min not supported by the kernel"
+		return 0
+	fi
+	[ "$prev" != "$1" ] || return 0
+	sched_save rt min "$prev"
+	! pw_write "$f" "$1" || pw_event OK "sched: rt_min $prev -> $1"
 	return 0
 }
 
@@ -712,18 +732,21 @@ sched_threads() {
 
 # sched_apply <profile args...>: after the profile of a game
 sched_apply() {
-	local kv irqs= bg= bgc=
+	local kv irqs= bg= bgc= rt=
 	PW_SG_CPUS= PW_SG_UMIN= PW_SG_UMAX=
 	for kv in "$@"; do
 		case $kv in
 		game_cpus=*) PW_SG_CPUS=${kv#*=} ;;
 		uclamp_min=*) PW_SG_UMIN=${kv#*=} ;;
 		uclamp_max=*) PW_SG_UMAX=${kv#*=} ;;
+		rt_min=*) rt=${kv#*=} ;;
 		irq=*) irqs="$irqs ${kv#*=}" ;;
 		background=*) bg=${kv#*=} ;;
 		background_cpus=*) bgc=${kv#*=} ;;
 		esac
 	done
+	# the performance mode (the user's, a match, a loading screen) has the clock at the top: nothing to ask
+	[ -z "$rt" ] || [ "$PW_PERF_ON" = 1 ] || sched_rt "$rt"
 	for kv in $irqs; do
 		sched_irq "${kv%@*}" "${kv##*@}"
 	done
@@ -747,6 +770,7 @@ sched_undo() {
 		# shellcheck disable=SC2086
 		set -- $l
 		case $1 in
+		rt) ! pw_write "$PW_PROC/sys/kernel/sched_util_clamp_min_rt_default" "$3" || n=$((n + 1)) ;;
 		irq)
 			if [ ! -e "$PW_PROC/irq/$2/smp_affinity_list" ]; then
 				gone=$((gone + 1))
@@ -883,7 +907,7 @@ pw_apply() {
 		gpu_min=*) gmin=${kv#*=} set="$set gpu_min" ;;
 		controller=*) ctl=${kv#*=} ;;
 		# scheduling keys: sched_apply, never a governor parameter
-		game_cpus=* | uclamp_min=* | uclamp_max=* | irq=* | background=* | background_cpus=*) ;;
+		game_cpus=* | uclamp_min=* | uclamp_max=* | rt_min=* | irq=* | background=* | background_cpus=*) ;;
 		*=*) params="$params $kv" ;;
 		esac
 	done

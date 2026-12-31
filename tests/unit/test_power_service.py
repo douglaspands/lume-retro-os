@@ -125,6 +125,11 @@ class Service:
         fake_poweroff = tmp / "fake-poweroff"
         fake_poweroff.write_text(f"#!/bin/sh\necho off >> '{self.poweroff}'\n")
         fake_poweroff.chmod(0o755)
+        # no real sync: it waits for the whole disk of the PC, over 10 s while an image is built
+        fake_bin = tmp / "bin"
+        fake_bin.mkdir()
+        (fake_bin / "sync").write_text("#!/bin/sh\nexit 0\n")
+        (fake_bin / "sync").chmod(0o755)
         # the language of the messages: the launcher's (ui_lang, launcher-adjustments 9.1)
         settings = tmp / "settings.toml"
         if lang is not None:
@@ -137,6 +142,7 @@ class Service:
         self.set_card_mode("rw")
         self.env = {
             **os.environ,
+            "PATH": f"{fake_bin}:{os.environ['PATH']}",
             "PP_SYS": str(self.sys),
             "PW_RUN": str(self.run),
             "PW_SHARE": str(share),
@@ -1592,10 +1598,16 @@ def test_ga36_conf_initial_values():
         ["profile", "idle", "governor=schedutil", "rate_limit_us=200000"],
         # 10 ms between clock changes (P-159, 2026-12-29); the overclock mode: the factory 520 MHz
         # GPU ceiling in games only
-        ["profile", "game", "governor=schedutil", "rate_limit_us=10000", "gpu_max_oc=520000000"],
+        # less clock for the real-time threads, as measured (emulator-code-tuning 7.17, 2026-12-31)
+        ["profile", "game", "governor=schedutil", "rate_limit_us=10000", "rt_min=512", "gpu_max_oc=520000000"],
+        ["profile", "light", "governor=schedutil", "rate_limit_us=10000", "rt_min=0", "gpu_max_oc=520000000"],
+        ["profile", "full", "governor=schedutil", "rate_limit_us=10000", "gpu_max_oc=520000000"],
         ["profile", "heavy", "governor=performance", "gpu_max_oc=520000000"],
         ["class", "psp", "heavy"],
         ["class", "n64", "heavy"],
+        ["class", "gba", "light"],
+        ["class", "snes", "light"],
+        ["class", "saturn", "full"],
         # the overclock by system (overclock-and-factory-settings D10): the PSP and the N64 only
         ["overclock", "off"],
         ["overclock_system", "n64", "on"],
@@ -1618,6 +1630,7 @@ def test_ga36_conf_initial_values():
 
 def test_r36s_conf_slows_the_clock_changes_of_the_launcher_and_of_the_games(tmp_path, services):
     s = services(tmp_path, conf=BATTERY_CONF, board="r36s")
+    rt = rt_setup(s)
     oc_tables(s, "r36s")                     # the R36S DTS with the factory 520 MHz GPU point
     su = s.sys / "devices/system/cpu/cpufreq/schedutil"
     su.mkdir(parents=True, exist_ok=True)
@@ -1634,6 +1647,7 @@ def test_r36s_conf_slows_the_clock_changes_of_the_launcher_and_of_the_games(tmp_
     assert s.sysfs("devices/system/cpu/cpufreq/schedutil/rate_limit_us") == "10000"
     assert s.sysfs(f"{CF}/scaling_governor") == "schedutil"
     assert s.sysfs(f"{R36S_GPU}/max_freq") == "480000000"
+    assert rt.read_text().strip() == "512"
     # no cut event (the profile event of a game names the overclock origin, D7: not a cut)
     assert not any("FAIL" in e or "overclock mode" in e or "overclock point" in e
                    for e in s.events())
@@ -1818,6 +1832,109 @@ def test_a_restarted_service_puts_back_what_a_crashed_one_left(tmp_path, service
     s.wait_event("sched: restored 1 settings, 0 gone")
     assert (proc / "irq/25/smp_affinity_list").read_text().strip() == "0-3"
     assert not (s.run / "powersched.saved").exists()
+
+
+RT_PROFILES = PROFILES + "profile light min=816000 rt_min=0\nprofile half min=816000 rt_min=512\nclass snes light\nclass psx half\n"
+
+
+def rt_setup(s: Service, value="1024\n"):
+    proc, _, _ = sched_setup(s)
+    f = proc / "sys/kernel/sched_util_clamp_min_rt_default"
+    f.parent.mkdir(parents=True)
+    if value is not None:
+        f.write_text(value)
+    return f
+
+
+def test_the_clock_of_real_time_threads_is_of_the_system_and_goes_back(tmp_path, services):
+    """emulator-code-tuning 7.17: one value for the whole kernel, changed only during the game."""
+    s = services(tmp_path, conf=RT_PROFILES)
+    f = rt_setup(s)
+    s.start()
+    s.send("game snes snes9x")
+    s.wait_event("profile: game -> light")
+    assert f.read_text().strip() == "0"
+    assert (s.run / "powersched.saved").read_text() == "rt min 1024\n"
+    # a game right after a game: the kernel's value first, then the new one, and the saved one is still the kernel's
+    s.send("game psx pcsx_rearmed")
+    s.wait_event("profile: game -> half")
+    assert f.read_text().strip() == "512"
+    assert (s.run / "powersched.saved").read_text() == "rt min 1024\n"
+    s.send("suspend")
+    s.wait_event("profile: game -> suspend")
+    assert f.read_text().strip() == "1024"
+    s.send("resume")
+    s.wait_event("profile: suspend -> half")
+    assert f.read_text().strip() == "512"
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+    assert f.read_text().strip() == "1024" and not (s.run / "powersched.saved").exists()
+    assert sched_events(s) == ["power OK sched: rt_min 1024 -> 0", "power OK sched: restored 1 settings, 0 gone",
+                               "power OK sched: rt_min 1024 -> 512", "power OK sched: restored 1 settings, 0 gone",
+                               "power OK sched: rt_min 1024 -> 512", "power OK sched: restored 1 settings, 0 gone"]
+    # a system without the key keeps the kernel's
+    s.send("game nes fceumm")
+    s.wait_event("profile: game -> game")
+    assert f.read_text().strip() == "1024" and len(sched_events(s)) == 6
+
+
+def test_a_killed_service_does_not_leave_the_value_of_the_game(tmp_path, services):
+    s = services(tmp_path, conf=RT_PROFILES)
+    f = rt_setup(s)
+    s.start()
+    s.send("game snes snes9x")
+    s.wait_event("profile: game -> light")
+    s.proc.kill()
+    s.proc.wait()
+    assert f.read_text().strip() == "0"
+    (s.run / "power.scenario").unlink(missing_ok=True)      # nobody says what was open: the boot profile
+    s.start()
+    s.wait_event("sched: restored 1 settings, 0 gone")
+    assert f.read_text().strip() == "1024" and not (s.run / "powersched.saved").exists()
+
+
+def test_r36s_conf_asks_less_clock_only_where_it_was_measured(tmp_path, services):
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", card="performance_system saturn off\n")
+    f = rt_setup(s)
+    su = s.sys / "devices/system/cpu/cpufreq/schedutil"
+    su.mkdir(parents=True)
+    (su / "rate_limit_us").write_text("160\n")
+    oc_tables(s, "r36s")
+    s.start()
+    for n, (system, profile, value) in enumerate((("psx", "game", "512"), ("gba", "light", "0"), ("snes", "light", "0"), ("saturn", "full", "1024"),
+                                                  ("n64", "heavy", "1024"), ("psp", "heavy", "1024"), ("sega32x", "game", "512")), 1):
+        s.send(f"game {system} core")
+        s.wait(lambda n=n: sum("profile: game ->" in e for e in s.events()) == n, f"game {n}")
+        assert [e for e in s.events() if "profile: game ->" in e][-1].split(" -> ")[1].split()[0] == profile
+        assert f.read_text().strip() == value, system
+    assert not any("FAIL" in e for e in s.events()), s.events()
+
+
+def test_a_match_does_not_keep_the_value_of_the_game(tmp_path, services):
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s")
+    f = rt_setup(s)
+    oc_tables(s, "r36s")
+    s.start()
+    s.send("game gba gpsp")
+    s.wait_event("(performance global off)")
+    assert f.read_text().strip() == "0"
+    s.send("match on")
+    s.wait_event("(performance match on)")
+    assert f.read_text().strip() == "1024" and s.sysfs(f"{CF}/scaling_governor") == "performance"
+    assert not (s.run / "powersched.saved").exists()
+    s.send("match off")
+    s.wait_event("(performance global off)", count=2)
+    assert f.read_text().strip() == "0" and s.sysfs(f"{CF}/scaling_governor") == "schedutil"
+
+
+def test_a_kernel_without_the_value_only_logs(tmp_path, services):
+    s = services(tmp_path, conf=RT_PROFILES)
+    f = rt_setup(s, None)
+    s.start()
+    s.send("game snes snes9x")
+    s.wait_event("profile: game -> light")
+    assert sched_events(s) == ["power FAIL sched: rt_min not supported by the kernel"]
+    assert not f.exists() and not (s.run / "powersched.saved").exists()
 
 
 def test_service_is_in_the_boot_runlevel_and_supervised():
