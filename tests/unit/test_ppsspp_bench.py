@@ -154,12 +154,7 @@ def test_press_times():
     assert pb.press_times(90, 0) == 0
 
 
-def test_select_build_renames_a_link_over_the_binary(tmp_path):
-    cmd = pb.select_build_command("1202")
-    assert "/run/ppsspp-builds/PPSSPPSDL.1202" in cmd
-    assert "ln -sfn /usr/lib/ppsspp-standalone/assets /run/ppsspp-builds/assets" in cmd
-    assert cmd.endswith("mv -f /usr/lib/ppsspp-standalone/PPSSPPSDL.new "
-                        "/usr/lib/ppsspp-standalone/PPSSPPSDL")
+def test_select_build_refuses_a_bad_tag():
     import pytest
     with pytest.raises(ValueError):
         pb.select_build_command("x; rm -rf /")
@@ -168,45 +163,113 @@ def test_select_build_renames_a_link_over_the_binary(tmp_path):
 def _fake_app(tmp_path, monkeypatch):
     app, builds = tmp_path / "app", tmp_path / "builds"
     (app / "assets").mkdir(parents=True)
+    (app / "assets" / "of").write_text("image")
     (app / "PPSSPPSDL").write_text("image")
     builds.mkdir()
     monkeypatch.setattr(pb, "APP_DIR", str(app))
     monkeypatch.setattr(pb, "BUILDS_DIR", str(builds))
+    monkeypatch.setattr(pb, "NOTES_DIR", str(tmp_path / "notes"))
     return app, builds
 
 
-def _exe(path):
-    path.write_text("#!/bin/sh\n")
+def _exe(path, text="build"):
+    path.write_text(text)
     path.chmod(0o755)
 
 
-def test_select_build_takes_a_version_folder_with_its_own_assets(tmp_path, monkeypatch):
-    # psp-n64-portmaster 8.2: <tag>/PPSSPPSDL beside that version's assets
+def _console(tmp_path, script):
+    """Runs `script` with real mounts in a mount space of its own; `sleep` is short, and PPSSPP is
+    open while the file `open` exists."""
     import os
     import subprocess
-    app, builds = _fake_app(tmp_path, monkeypatch)
-    (builds / "154" / "assets").mkdir(parents=True)
-    _exe(builds / "154" / "PPSSPPSDL")
-    assert subprocess.run(["sh", "-c", pb.select_build_command("154")]).returncode == 0
-    assert os.readlink(app / "PPSSPPSDL") == str(builds / "154" / "PPSSPPSDL")
-    assert not (builds / "assets").exists(), "a version folder brings its own assets"
+    import pytest
+    if subprocess.run(["unshare", "-rm", "true"], capture_output=True).returncode:
+        pytest.skip("no private mount space here")
+    stubs = tmp_path / "stubs"
+    stubs.mkdir(exist_ok=True)
+    _exe(stubs / "sleep", "#!/bin/sh\nexec /usr/bin/sleep 0.1\n")
+    _exe(stubs / "pidof", f"#!/bin/sh\n[ -e {tmp_path}/open ]\n")
+    r = subprocess.run(["unshare", "-rm", "sh", "-c", script], capture_output=True, text=True, timeout=20,
+                       env={**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"})
+    return r.stdout.split("\n")[:-1]
 
 
-def test_select_build_keeps_the_flat_layout_with_the_image_assets(tmp_path, monkeypatch):
-    import os
-    import subprocess
+def _sub(command):
+    return f"sh -c '{command.replace(chr(39), chr(39) + chr(92) + chr(39) * 2)}'"
+
+
+def test_a_build_covers_the_app_and_the_image_file_comes_back(tmp_path, monkeypatch):
     app, builds = _fake_app(tmp_path, monkeypatch)
     _exe(builds / "PPSSPPSDL.1171")
-    assert subprocess.run(["sh", "-c", pb.select_build_command("1171")]).returncode == 0
-    assert os.readlink(app / "PPSSPPSDL") == str(builds / "PPSSPPSDL.1171")
-    assert os.readlink(builds / "assets") == str(app / "assets")
+    see = f"cat {app}/PPSSPPSDL; echo; cat {app}/assets/of; echo"
+    assert _console(tmp_path, f"{_sub(pb.select_build_command('1171'))}; echo $?; {see}; "
+                              f"{_sub(pb.select_build_command('1171'))}; grep -c {app} /proc/mounts; "
+                              f"{_sub(pb.restore_build_command())}; {see}; grep -c {app} /proc/mounts") == [
+        "0", "build", "image", "1", "image", "image", "image", "0"]
+    assert not (app / "PPSSPPSDL").is_symlink()
+
+
+def test_a_version_folder_brings_its_own_assets(tmp_path, monkeypatch):
+    # psp-n64-portmaster 8.2: <tag>/PPSSPPSDL beside that version's assets
+    app, builds = _fake_app(tmp_path, monkeypatch)
+    (builds / "154" / "assets").mkdir(parents=True)
+    (builds / "154" / "assets" / "of").write_text("154")
+    _exe(builds / "154" / "PPSSPPSDL")
+    see = f"cat {app}/PPSSPPSDL; echo; cat {app}/assets/of; echo"
+    assert _console(tmp_path, f"{_sub(pb.select_build_command('154'))}; {see}; {_sub(pb.select_build_command('image'))}; "
+                              f"echo $?; {see}") == ["build", "154", "0", "image", "image"]
 
 
 def test_select_build_fails_without_the_build_and_leaves_the_app(tmp_path, monkeypatch):
-    import subprocess
     app, builds = _fake_app(tmp_path, monkeypatch)
-    assert subprocess.run(["sh", "-c", pb.select_build_command("999")]).returncode != 0
-    assert (app / "PPSSPPSDL").read_text() == "image"
+    _exe(builds / "PPSSPPSDL.1171")
+    assert _console(tmp_path, f"{_sub(pb.select_build_command('1171'))}; {_sub(pb.select_build_command('999'))}; echo $?; "
+                              f"cat {app}/PPSSPPSDL; echo") == ["1", "image"]
+
+
+def test_the_check_sees_a_link_and_a_changed_file(tmp_path, monkeypatch):
+    app, builds = _fake_app(tmp_path, monkeypatch)
+    _exe(builds / "PPSSPPSDL.1171")
+    got = _console(tmp_path, f"{_sub(pb.select_build_command('1171'))}; {_sub(pb.restore_build_command())}; "
+                             f"echo other > {app}/PPSSPPSDL; {_sub(pb.restore_build_command())}; "
+                             f"ln -sf {builds}/PPSSPPSDL.1171 {app}/PPSSPPSDL; {_sub(pb.restore_build_command())}; "
+                             f"{_sub(pb.select_build_command('1171'))}; echo $?")
+    assert got == ["image", "the file is not the one of before the bench",
+                   "a link of an old bench is in its place: restart the console", "1"]
+
+
+def test_the_guard_puts_the_app_back_only_when_the_bench_is_gone_and_ppsspp_closed(tmp_path, monkeypatch):
+    app, builds = _fake_app(tmp_path, monkeypatch)
+    _exe(builds / "PPSSPPSDL.1171")
+    see, wait = f"cat {app}/PPSSPPSDL; echo", "/usr/bin/sleep 0.6"
+    old = f"touch -d '2 hours ago' {tmp_path}/notes/lease"
+    assert _console(tmp_path, f"{_sub(pb.select_build_command('1171'))}; {wait}; {see}; touch {tmp_path}/open; {old}; {wait}; {see}; "
+                              f"rm {tmp_path}/open; {wait}; {see}; {wait}; kill -0 $(cat {tmp_path}/notes/guard.pid) 2>/dev/null; echo $?") == [
+        "build", "build", "image", "1"]
+
+
+def test_restore_build_raises_without_the_proof(monkeypatch):
+    import pytest
+    monkeypatch.setattr(pb, "run_capture", lambda host, command: "image\n")
+    pb.restore_build("h")
+    monkeypatch.setattr(pb, "run_capture", lambda host, command: "the file is missing\n")
+    with pytest.raises(pb.DevError, match="missing"):
+        pb.restore_build("h")
+
+
+def test_the_app_comes_back_even_when_ppsspp_does_not_close(tmp_path, monkeypatch):
+    done = []
+
+    def stuck(host):
+        raise pb.DevError("did not close")
+
+    monkeypatch.setattr(pb, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(pb, "run_capture", lambda host, command: "")
+    monkeypatch.setattr(pb, "run_one", lambda *a, **k: {"alive": False})
+    monkeypatch.setattr(pb, "_close_app", stuck)
+    monkeypatch.setattr(pb, "restore_build", done.append)
+    assert pb.main(["--host", "h", "--games", "1", "--backends", "gl", "--builds", "1171"]) == 1
+    assert done == ["h"]
 
 
 def test_take_shots_names_each_capture_and_keeps_going_after_a_failure(tmp_path, monkeypatch):

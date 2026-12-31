@@ -27,6 +27,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/Genesis-Plus-GX/ar
 	0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch
 	0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch
 	0004-state-a-fast-load-keeps-the-sound-timing-of-the-state.patch
+	0005-state-the-frames-without-picture-and-a-load-lose-nothing.patch
 	"
 builddir="$srcdir/Genesis-Plus-GX-$_commit"
 options="!check" # No tests
@@ -102,9 +103,12 @@ package() {
 	install -dm755 "$pkgdir"/usr/share/libretro/info
 	sed -e "s/^\(corename *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
 		-e "s/^\(display_name *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
+		-e 's/^display_version *=.*/display_version = "v1.7.4-lume1"/' \
 		"$_info" > "$_out"
 	grep -q "^corename *= *\".*(${_lume_label})\"" "$_out" \
 		|| { error "no corename in $_info"; return 1; }
+	grep -q '^display_version = "v1.7.4-lume1"$' "$_out" \
+		|| { error "no display_version line in $_info"; return 1; }
 	# armv7: the flags reached the compiler (the FPU default of the distro is vfpv3-d16, no NEON)
 	if [ "$CARCH" = armv7 ]; then
 		_attrs=$(readelf -A "$_so") || return 1
@@ -127,4 +131,5 @@ a1eff5ad0f7b356de08c46d9f2ee8078a3b7611ff2cebd72ea6b51848f3aa19739ee0ff3cf2e3c25
 245b8fe25afd96319017fa767b256ceac3d1ea19a7fd6fc41c2ec82294093502239063346c3569ddec2be866a254cfb9ea1948b27824fc2d937476a644c16491  0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch
 4ee6a3c439c725b3c49f2cc6b794feac61b0155623fe7ce0cc9fc522542990e654c13c9dec5b7193d4ab23ac4c4b6c3edb590902b9071d9db1b6e7a58ca5918d  0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch
 4e02575642031866310a03b6d489bf81f477eaf42c75d8da402c9d46f1ab7685a698efd7ca2a29028bd3ad99d2e02aef020253b63e8151c8c6727b322e148748  0004-state-a-fast-load-keeps-the-sound-timing-of-the-state.patch
+3b84a7362b094adbd4588dc386b2b6f0000c18837d905c983a01f1a86a9977638680fce194b5826da1ed307071a7b7e1b6282c025dd5e445a34fdd905721ca81  0005-state-the-frames-without-picture-and-a-load-lose-nothing.patch
 "

@@ -197,6 +197,8 @@ def test_the_saves_of_the_cards_are_compared_by_size_and_time():
     before = link_guard.card_files("10 5 /storage/saves/a b.srm\n3 1 /storage2/states/c.state\n")
     assert before == {"/storage/saves/a b.srm": "10 5", "/storage2/states/c.state": "3 1"}
     assert link_guard.card_files("") == {}
+    pets = [link_guard.card_files(f"9 {when} /storage/saves/tamagotchi/a.tama\n") for when in (5, 7)]
+    assert pets[0] == pets[1] != {}
 
 
 STATS = "[INFO] [Netplay] Lume stats: {} frames, {} rollbacks replaying {} frames in {} ms, stalled {} (latency 1, server 2, fast 0), input latency {}, frame 9000 us."

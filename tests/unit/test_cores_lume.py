@@ -235,7 +235,9 @@ def test_lume_patches_go_to_the_lume_builds_only():
             # lume-link 11.12: a load gives back the same FM timers and palette flag
             assert cl.lume_patches(v) == [
                 "0001-optional-mega-drive-tmss-boot-rom.patch",
-                "0002-state-a-load-gives-back-the-same-fm-timers-and-palette-flag.patch"]
+                "0002-state-a-load-gives-back-the-same-fm-timers-and-palette-flag.patch",
+                # a 32X match goes on after a rollback with no byte of the state different
+                "0003-state-a-load-goes-on-as-the-game-it-came-from.patch"]
             assert "0001-optional-mega-drive-tmss-boot-rom.patch" in cl.target_path(v).read_text()
     # the upstream picodrive stays without it
     assert "tmss" not in cl.upstream_path("libretro-picodrive").read_text().lower()
@@ -251,7 +253,8 @@ def test_lume_patches_go_to_the_lume_builds_only():
         assert cl.lume_patches(v) == ["0001-state-one-save-state-layout-on-32-and-64-bit.patch",
                                       "0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch",
                                       "0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch",
-                                      "0004-state-a-fast-load-keeps-the-sound-timing-of-the-state.patch"]
+                                      "0004-state-a-fast-load-keeps-the-sound-timing-of-the-state.patch",
+                                      "0005-state-the-frames-without-picture-and-a-load-lose-nothing.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
         # game-integrity-effects 2.1: the Game Gear screen is a patch of the upstream aport, so
         # the Lume builds take it too, before their own
@@ -472,10 +475,10 @@ LINK_PATCHES = {
     "libretro-fbneo": "c5dd99d0100e3977",
     "libretro-fceumm": "48114fe9314f6550",
     "libretro-gambatte": "8e10d85d146af799",
-    "libretro-genesis-plus-gx": "d17fe10ed12505d5",
+    "libretro-genesis-plus-gx": "c12a06040a91d90c",
     "libretro-gpsp": "bf9e95bc670dec7a",
     "libretro-parallel-n64": "d28dc57c737d8505",
-    "libretro-picodrive": "59cdfabbc3abc59a",
+    "libretro-picodrive": "a566681b8103ce28",
     "libretro-snes9x2005-plus": "7ce8c4a9dd24ff6d",
 }
 
@@ -940,7 +943,10 @@ def _package(tmp_path, v, carch, info_text=INFO, readelf=None):
     pkgdir, infodir = tmp_path / "pkg", tmp_path / "info"
     infodir.mkdir()
     core = re.search(r'^_lume_core="(\w+)"$', cl.target_path(v).read_text(), re.M).group(1)
-    (infodir / f"{core}_libretro.info").write_text(info_text)
+    # the lines that the build replaces, as in libretro-core-info
+    known = "".join(f'{key} = "of upstream"\n' for key, _ in cl.INFO_OVERRIDES.get(v.upstream, ())
+                    if f"{key} = " not in info_text) if info_text is INFO or v in REC else ""
+    (infodir / f"{core}_libretro.info").write_text(info_text + known)
     script = (
         'error() { echo "error: $*" >&2; }\n'
         f'pkgdir="{pkgdir}"\n'

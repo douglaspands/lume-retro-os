@@ -586,7 +586,7 @@ def test_the_retroarch_under_test_goes_to_both_consoles_or_to_one(monkeypatch, o
     monkeypatch.setattr(link_suite, "unmount_program", lambda host: seen.append("-" + host))
     monkeypatch.setattr(link_suite, "nobody_watches", lambda: None)
     monkeypatch.setattr(link_suite, "run_suite", lambda args: 0)
-    assert link_suite.cmd_run(argparse.Namespace(retroarch_bin=Path("x"), retroarch_on=on)) == 0
+    assert link_suite.cmd_run(argparse.Namespace(retroarch_bin=Path("x"), retroarch_on=on, core=None)) == 0
     assert seen == mounted + ["-" + h for h in mounted]
 
 

@@ -30,6 +30,11 @@ if ! grep -q RA_TEST_SEED input/drivers/test_input.c; then
 	mv test_input.new input/drivers/test_input.c
 fi
 grep -q RA_TEST_SEED input/drivers/test_input.c
+# a sound output with a clock of its own (netplay_pace.py)
+if ! grep -q audio_paced audio/audio_driver.c; then
+	sed -i -e "s|^audio_driver_t \*audio_drivers\[\] = {|#include \"$here/paced_audio.c\"\n&\n   \&audio_paced,|" audio/audio_driver.c
+fi
+grep -q '&audio_paced' audio/audio_driver.c
 [ -f config.mk ] || ./configure --disable-discord --disable-vg --disable-videocore \
 	--disable-x11 --disable-wayland --disable-qt --disable-sdl --disable-sdl2 --disable-pulse \
 	--disable-jack --disable-oss --disable-alsa --disable-ffmpeg --disable-vulkan --disable-opengl1 \

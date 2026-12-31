@@ -62,7 +62,7 @@ melhoria 1 (A, B, B, A) e devolve o valor original.
 > - **Continuam valendo:** a memória livre do PS1, a sincronia e o que foi achado no PC.
 >
 > Corrigido: o vigia se encerra com a partida e com a conexão, é um só por console, e a suíte não começa se houver outro
-> vivo. Provado no PC e no busybox do Alpine; falta a prova no aparelho.
+> vivo. Provado no PC, no busybox do Alpine e, às 5h, nos dois consoles (abaixo).
 
 Tudo pelo cabo do PC: vale para comparar as versões entre si, não como velocidade do cabo direto. Uma rodada de cada.
 
@@ -99,6 +99,87 @@ medido para comparar o som.
 **Erro do teste, corrigido:** o launcher mostra os dois cartões numa lista só e o teste contava só o cartão 1. Duas vezes
 o jogo vizinho abriu no R36S com as configurações do usuário; nenhum save mudou por isso. Agora a posição conta os dois
 cartões, e um jogo diferente do pedido nem começa (provado só no PC). A parada por botão funcionou no aparelho.
+
+## Segunda visita (31/12/2026, 4h54 a 5h24): medida limpa
+
+Uso parado de ~1% nos dois antes e depois, 0 vigias após as 13 partidas, no máximo 62 °C no R36S e 58 °C no GA36. Pelo
+cabo do PC, 30 s por partida, na ordem r143, r144, r144, r143:
+
+| Sistema | qps, r143 | qps, r144 | Falhas R36S, r143 / r144 | Falhas GA36, r143 / r144 |
+|---|---|---|---|---|
+| Game Boy (59,7) | 56,7 e 53,2 | 54,4 e 54,9 | 173, 167 / 167, 173 | 0 / 0 |
+| SNES (59,9) | 59,0 e 59,1 | 59,1 e 59,2 | 0, 1 / 0, 0 | 10, 7 / 5, 4 |
+| Mega Drive (59,9) | 58,5 e 58,7 | 58,5 e 58,8 | 10, 10 / 16, 11 | 36, 37 / 36, 37 |
+
+O qps é o do console mais lento. As duas versões empatam; duas partidas por lado não mostram diferença pequena. O Game
+Boy é lento no R36S também sem os vigias. Arcade, N64 e PS1 não foram medidos de novo.
+
+## Consertos nos cores, provados no PC
+
+Provas com `staterun rollback` (volta de 3 quadros, conferência em cada quadro) e com o x86; só o do Game Boy rodou nos consoles.
+
+| Core | O que faltava | Antes | Depois |
+|---|---|---|---|
+| Arcade, CPS-1, CPS-2, Neo Geo | partes do estado, e o tipo do YM2610, trocado por um `=` no lugar de `==` | diferença em todos | 0 em 600 |
+| 32X (PicoDrive) | estado do FM, da fila do VDP e dos dois SH2; a carga jogava fora o código compilado | 600 de 600 | 0, menos um jogo (SRAM) |
+| Mega Drive, Master System | bandeiras de sprite no quadro sem imagem; "ocupado" do YM2612; botão de pausa | 6 de 10 jogos e o Master System | 0 em 1200 |
+| Game Boy (Gambatte) | ver abaixo; este também medido nos consoles | | |
+
+- **SRAM:** nenhum core a põe no estado. Se o jogo a grava num quadro que é desfeito, os dois lados podem diferir. É raro
+  e já era assim.
+- **YM2610:** muda o som do jogo sozinho em 2 dos 12 jogos de Neo Geo do conjunto que rodam (100 s cada); a imagem, em nenhum.
+- **PicoDrive e Genesis Plus GX** precisam do perfil treinado de novo antes de entrar numa imagem.
+
+**Game Boy, a causa dos 11 ms:** quem manda o byte para até a resposta, e o outro console só olhava o cabo enquanto a
+emulação dele rodava, poucos ms de cada quadro. A espera era a distância entre as duas telas, e não o cabo: com telas a
+8 ms, 8,0 ms por resposta. Agora uma linha à parte responde enquanto o jogo dorme, com o mesmo byte que ele daria no
+quadro seguinte: 0,1 ms. Também foi corrigida a perda de bits quando o jogo lê a porta no meio da transferência. Teste:
+`tests/gambatte/run_tests.sh`. Nos consoles (31/12, 6h15, um jogo, 30 s por partida, core antigo e novo da RAM, r144):
+
+| Core | qps R36S | Falhas de som R36S | Resposta do cabo |
+|---|---|---|---|
+| antigo | 52,6 e 59,0 | 161 e 161 | 12,8 e 12,5 ms |
+| novo | 58,0 e 59,2 | 2 e 8 | 5,0 e 4,9 ms |
+
+O painel do R36S dá 59,02. GA36: 60,0 e 0 falhas nas quatro. Falta uma troca de verdade jogada por alguém.
+
+## O relógio dos dois consoles (RetroArch 0043, r145)
+
+O R36S segue o painel (59,02 Hz). O painel do GA36 (55,13 Hz) está longe do ritmo dos jogos, então ele segue o som (60,1 no
+SNES). Com o R36S de centro, o GA36 se adiantava ~1 quadro por segundo durante toda a partida. A espera que o centro pede só
+esvaziava o buffer de som, e o jogo corria para enchê-lo. Quanto mais adiantado, mais quadros ele refaz a cada botão do outro:
+no Mega Drive das 5h, 16, 20 e 27 quadros, a última vez com 219 ms parado.
+
+Agora quem está adiantado estica o som pela diferença dos dois, no máximo 2,5%, e o jogo desacelera junto. No PC
+(`tests/retroarch/netplay_pace.py`, relógios de 60,1 e 59,02):
+
+| Caso | Quadros refeitos por volta, sem | com |
+|---|---|---|
+| membro mais rápido | 4 a 41 em 40 s | 5, depois 3 |
+| centro mais rápido | ~4,5, com o membro acelerando em rajadas | 5, depois 3 |
+| relógios iguais | 2 | 2, sem esticar nada |
+
+- **Limite:** depois de uma parada, a volta ao normal é aos poucos: ~15 a 20 s para 150 ms, ~40 s para 300 ms. Antes não vinha.
+- **Tom:** o GA36 fica 1,8% mais grave em partida, igual ao que o R36S já toca.
+
+Nos consoles (31/12, 7h24 a 7h48, da RAM, ordem A, B, B, A, 60 s, pelo cabo do PC; "direita" apertada no centro de vez em
+quando). R36S de centro; números do GA36, salvo onde diz:
+
+| | SNES r144 | SNES r145 | Mega Drive r144 | Mega Drive r145 |
+|---|---|---|---|---|
+| Falhas de som | 72 e 68 | 0 e 0 | 67 e 68 | 0 e 1 |
+| Esperas por segundo | 5,8 e 5,5 | 0,1 e 0,2 | 4,4 e 4,4 | 0,0 e 0,1 |
+| Quadros refeitos por volta | 10,7 e 9,9 | 2,5 e 2,5 | 8,2 e 8,0 | 2,6 e 2,5 |
+| Tempo de uma volta, média | 63 e 58 ms | 15 e 16 ms | 62 e 60 ms | 22 e 20 ms |
+| Pior média de volta em 5 s | 80 ms | 22 ms | 103 ms | 33 ms |
+| Falhas de som no R36S | 0 e 0 | 0 e 12 | 0 e 0 | 0 e 0 |
+
+Médias sem os 5 s da entrada. O registro não guarda a volta mais longa sozinha, só a soma de cada 5 s.
+
+- **As 12 falhas do R36S:** causa não achada. O ajuste dele estava em 0,00% em todas as leituras daquela partida.
+- **Sozinho (SNES, 40 s, 2 vezes cada):** empate. GA36 60,15 qps nos quatro; R36S 59,23 com o r144 e 59,20 com o r145; 0 falhas.
+- **GA36 de centro (SNES, 1 vez cada):** sem falhas, sem volta e sem espera depois da entrada, nos dois. O r144 mantinha os dois
+  a 60,1; o r145 os leva a 59,1, o ritmo do painel do R36S.
 
 ## Melhorias, por ganho provável
 

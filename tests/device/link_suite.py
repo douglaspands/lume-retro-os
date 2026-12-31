@@ -17,7 +17,7 @@ whether any save or state of the cards changed meanwhile.
 
     uv run python tests/device/link_suite.py run --config <suite.toml> [--only gba] [--only n64]
         [--report FILE] [--retroarch-bin DIR [--retroarch-on ga36]] [--include-paused] [--min-free MB]
-        [--hold S]
+        [--hold S] [--core DIR]
     uv run python tests/device/link_suite.py record --config <suite.toml> --system gba --console r36s
     uv run python tests/device/link_suite.py list --config <suite.toml>
     uv run python tests/device/link_suite.py clean      # what a run cut off in the middle left in RAM
@@ -351,13 +351,14 @@ def exit_code(rows: list[Row]) -> int:
 
 
 def match_args(suite: Suite, plan: SystemPlan, use_core: str | None, include_paused: bool = False,
-               min_free: int | None = None, hold: float | None = None) -> argparse.Namespace:
+               min_free: int | None = None, hold: float | None = None,
+               core: Path | None = None) -> argparse.Namespace:
     """The options of link_match.run_match for one system of the suite."""
     member = next(c for c in CONSOLES if c != suite.center)
     return argparse.Namespace(
         game=plan.games[suite.center], member_game=plan.games[member], center=suite.center,
         system=plan.system, hold=hold or plan.hold, cut=plan.cut, keep_open=False, shots=None,
-        record=None, core=None, use_core=plan.use_core or use_core, home=True,
+        record=None, core=core, use_core=plan.use_core or use_core, home=True,
         replay=dict(plan.replay), keys=dict(plan.keys), replay_delay=plan.replay_delay, min_speed=plan.min_speed,
         match_on=True, cut_by_proxy=True, open_timeout=plan.open_timeout,
         include_paused=include_paused, min_free=min_free)
@@ -389,6 +390,8 @@ def unmount_program(host: str) -> None:
 def cmd_run(args) -> int:
     """The suite, with the RetroArch under test in RAM when there is one."""
     nobody_watches()
+    if args.core and not args.only:
+        raise SystemExit("--core needs --only: it is mounted over the core of every match")
     if not args.retroarch_bin:
         return run_suite(args)
     from lume_link_proxy import lume
@@ -465,7 +468,7 @@ def run_suite(args) -> int:
         print(f"\n== {sid}", flush=True)
         try:
             outcome = link_match.run_match(match_args(suite, plan, linking[sid], args.include_paused,
-                                                      args.min_free, args.hold))
+                                                      args.min_free, args.hold, args.core))
             rows.append(row_of(sid, outcome, plan.skip))
         except SystemExit as e:  # link_match stops a match with a reason; the suite goes on
             print(f"FAIL {sid}: {e}", flush=True)
@@ -560,6 +563,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="test DIR/<arch>/retroarch (armv7, aarch64) from RAM instead of the installed one")
     r.add_argument("--retroarch-on", choices=CONSOLES,
                    help="with --retroarch-bin: only on this console, the other keeps the installed one")
+    r.add_argument("--core", type=Path, metavar="DIR",
+                   help="test DIR/<arch>/<core>_libretro.so (armv7, aarch64) from RAM; name one system with --only")
     r.add_argument("--include-paused", action="store_true",
                    help="also the systems whose match the catalog pauses (a measurement only: name them with --only)")
     r.add_argument("--hold", type=float, metavar="S", help="seconds of each match, instead of the config's")

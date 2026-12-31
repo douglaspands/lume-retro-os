@@ -1,0 +1,534 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] state: a load goes on as the game it came from
+
+RetroArch's netplay compares the states of the two consoles every 600 frames. In a 32X match they
+never matched after a rollback, and the member got the whole state of the centre again, a hole in
+its sound.
+
+A new chunk (63) has what the others leave out, in 32-bit words: the FM channels that are silent,
+where the VDP FIFO is in the line and its mode, the timing of the CPUs whole (some had 16 bits),
+and for the 32X what each CPU waits for, the writes on their way to it, the watchdog timers and the
+PWM. With it a load no longer wakes the CPUs up and starts the timers again; a state without it
+loads as before. With all FM channels silent, the envelope counter came back from the time before
+the load (ym2612.c).
+
+The SH2 recompiler looks at the time between blocks, and a load threw all blocks away: the new ones
+started at other addresses, so the CPUs met at other moments. Now a load keeps the blocks and
+forgets only those of the words that change. This also makes the frames after a load much cheaper.
+
+Not in the state, as before: the save RAM of the cartridge.
+
+--- a/pico/32x/32x.c
++++ b/pico/32x/32x.c
+@@ -690,7 +690,7 @@
+ void Pico32xStateLoaded(int is_early)
+ {
+   if (is_early) {
+-    Pico32xMemStateLoaded();
++    Pico32xMemStateLoaded(is_early == 2);
+     return;
+   }
+ 
+@@ -708,6 +708,35 @@
+   p32x_sh2_poll_event(ssh2.poll_addr, &ssh2, SH2_IDLE_STATES, ssh2.m68krcycles_done);
+ }
+ 
++// lume: what the CPUs wait for and what they are about to do, as it is: a load that wakes them
++// (above, still there for the states without this) plays the next frame in another order
++void Pico32xStateExact(u32 *b, int load)
++{
++  u32 *end = b + P32X_EXACT_WORDS;
++  int i;
++
++  EXACT(event_time_next);
++  for (i = 0; i < 2; i++) {
++    SH2 *sh2 = &sh2s[i];
++    EXACT(sh2->state);
++    EXACT(sh2->poll_addr);
++    EXACT(sh2->poll_cycles);
++    EXACT(sh2->poll_cnt);
++    EXACT(sh2->no_polling);
++    EXACT(sh2->icount);
++    EXACT(sh2->cycles_timeslice);
++    EXACT(sh2->test_irq);
++    EXACT(sh2->pending_level);
++    EXACT(sh2->pending_irl);
++  }
++  b = sh2_peripheral_state_exact(b, load);
++  b = p32x_pwm_state_exact(b, load);
++  b = Pico32xMemStateExact(b, load);
++  if (!load)
++    while (b < end)
++      *b++ = 0;
++}
++
+ void Pico32xPrepare(void)
+ {
+   // fallback in case it was missing in saved config
+--- a/pico/32x/memory.c
++++ b/pico/32x/memory.c
+@@ -2527,7 +2527,7 @@
+     sh2_drc_flush_all();
+ }
+ 
+-void Pico32xMemStateLoaded(void)
++void Pico32xMemStateLoaded(int keep_code)
+ {
+   bank_switch_rom_68k(Pico32x.regs[4 / 2]);
+   Pico32xSwapDRAM((Pico32x.vdp_regs[0x0a / 2] & P32XV_FS) ^ P32XV_FS);
+@@ -2541,7 +2541,81 @@
+   ssh2.poll_addr = ssh2.poll_cycles = ssh2.poll_cnt = 0;
+   memset(sh2_poll_fifo, 0, sizeof(sh2_poll_fifo));
+ 
+-  sh2_drc_flush_all();
++  if (!keep_code)
++    sh2_drc_flush_all();
++}
++
++// lume: put WITH in the place of a memory of the SH2, and make the recompiler forget its code in
++// the words that change
++void Pico32xMemReplace(u8 *mem, const u8 *with, int len, u32 addr, SH2 *sh2)
++{
++#ifdef DRC_SH2
++  int i, j, ram = addr == 0x06000000;
++  const u8 *blk = ram ? Pico32xMem->drcblk_ram : Pico32xMem->drcblk_da[!!sh2->is_slave];
++
++  for (i = 0; i < len; i += 64) {
++    if (!memcmp(mem + i, with + i, 64))
++      continue;
++    for (j = i; j < i + 64; j += 2) {
++      int same = mem[j] == with[j] && mem[j + 1] == with[j + 1];
++      mem[j] = with[j], mem[j + 1] = with[j + 1];
++      if (same || !(blk[j / 2] & 0x7f))
++        continue;
++      if (ram)
++        sh2_drc_wcheck_ram(addr + j, 2, sh2);
++      else
++        sh2_drc_wcheck_da(addr + j, 2, sh2);
++    }
++  }
++#else
++  memcpy(mem, with, len);
++#endif
++}
++
++// lume: who polls what, the writes on their way to them, and the words of the SDRAM found to be
++// used for that (bit 7 of drcblk_ram, one bit each here)
++u32 *Pico32xMemStateExact(u32 *b, int load)
++{
++  int i, j;
++
++  EXACT(m68k_poll.addr1);
++  EXACT(m68k_poll.addr2);
++  EXACT(m68k_poll.cycles);
++  EXACT(m68k_poll.cnt);
++  for (i = 0; i < PFIFO_CNT; i++) {
++    EXACT(sh2_poll_rd[i]);
++    EXACT(sh2_poll_wr[i]);
++    for (j = 0; j < PFIFO_SZ; j++) {
++      EXACT(sh2_poll_fifo[i][j].cycles);
++      EXACT(sh2_poll_fifo[i][j].a);
++      EXACT(sh2_poll_fifo[i][j].d);
++      EXACT(sh2_poll_fifo[i][j].cpu);
++    }
++  }
++#ifdef DRC_SH2
++  for (i = 0; i < P32X_EXACT_POLL_WORDS; i++) {
++    unsigned char *p = Pico32xMem->drcblk_ram + i * 32;
++    u32 d = 0, w[8];
++    if (load) {
++      d = *b++;
++      memcpy(w, p, sizeof(w));
++      if (d | ((w[0] | w[1] | w[2] | w[3] | w[4] | w[5] | w[6] | w[7]) & 0x80808080))
++        for (j = 0; j < 32; j++)
++          p[j] = (p[j] & 0x7f) | ((d >> j & 1) << 7);
++      continue;
++    }
++    memcpy(w, p, sizeof(w));
++    if ((w[0] | w[1] | w[2] | w[3] | w[4] | w[5] | w[6] | w[7]) & 0x80808080)
++      for (j = 0; j < 32; j++)
++        d |= (u32)(p[j] >> 7) << j;
++    *b++ = d;
++  }
++#else
++  for (i = 0; i < P32X_EXACT_POLL_WORDS; i++, b++)
++    if (!load)
++      *b = 0;
++#endif
++  return b;
+ }
+ 
+ // vim:shiftwidth=2:ts=2:expandtab
+--- a/pico/32x/pwm.c
++++ b/pico/32x/pwm.c
+@@ -358,4 +358,25 @@
+   }
+ }
+ 
++u32 *p32x_pwm_state_exact(u32 *b, int load)
++{
++  struct Pico32xMem *mem = Pico32xMem;
++  int i, j;
++
++  EXACT(pwm.cycles);
++  EXACT(pwm.mult);
++  EXACT(pwm.ptr);
++  EXACT(pwm.irq_reload);
++  EXACT(pwm.silent);
++  EXACT(pwm.irq_timer);
++  EXACT(pwm.irq_state);
++  for (i = 0; i < 2; i++) {
++    EXACT(pwm.current[i]);
++    EXACT(mem->pwm_index[i]);
++    for (j = 0; j < 4; j++)
++      EXACT(mem->pwm_fifo[i][j]);
++  }
++  return b;
++}
++
+ // vim:shiftwidth=2:ts=2:expandtab
+--- a/pico/32x/sh2soc.c
++++ b/pico/32x/sh2soc.c
+@@ -282,6 +282,16 @@
+   timer_last_cycle[0] = timer_last_cycle[1] = Pico.t.m68c_aim;
+   p32x_timer_recalc(&msh2);
+   p32x_timer_recalc(&ssh2);
++}
++
++u32 *sh2_peripheral_state_exact(u32 *b, int load)
++{
++  int i;
++  for (i = 0; i < 2; i++) {
++    EXACT(timer_tick_shift[i]);
++    EXACT(timer_last_cycle[i]);
++  }
++  return b;
+ }
+ 
+ // ------------------------------------------------------------------
+--- a/pico/pico_int.h
++++ b/pico/pico_int.h
+@@ -698,6 +698,14 @@
+   unsigned       pwm_index[2];          // ringbuffer index for pwm_fifo
+ };
+ 
++// lume: what the save states left out, in 32-bit words: one function for the save and the load
++#define EXACT(v) { if (load) (v) = *b++; else *b++ = (v); }
++u32 *PicoVideoStateExact(u32 *b, int load);
++
++// the 32X, Pico32xStateExact
++#define P32X_EXACT_POLL_WORDS (1 << (18 - SH2_DRCBLK_RAM_SHIFT - 5))
++#define P32X_EXACT_WORDS (P32X_EXACT_POLL_WORDS + 192)
++
+ // area.c
+ extern void (*PicoLoadStateHook)(void);
+ 
+@@ -1080,6 +1088,9 @@
+ void PicoFrame32x(void);
+ void Pico32xDrawSync(SH2 *sh2);
+ void Pico32xStateLoaded(int is_early);
++void Pico32xStateExact(u32 *b, int load);
++u32 *Pico32xMemStateExact(u32 *b, int load);
++void Pico32xMemReplace(u8 *mem, const u8 *with, int len, u32 addr, SH2 *sh2);
+ void Pico32xPrepare(void);
+ void p32x_sync_sh2s(unsigned int m68k_target);
+ void p32x_sync_other_sh2(SH2 *sh2, unsigned int m68k_target);
+@@ -1103,7 +1114,7 @@
+ void PicoWrite16_32x(u32 a, u32 d);
+ void PicoMemSetup32x(void);
+ void Pico32xSwapDRAM(int b);
+-void Pico32xMemStateLoaded(void);
++void Pico32xMemStateLoaded(int keep_code);
+ void p32x_update_banks(void);
+ void p32x_m68k_poll_event(u32 a, u32 flags);
+ u32 REGPARM(3) p32x_sh2_poll_memory8(u32 a, u32 d, SH2 *sh2);
+@@ -1140,6 +1151,7 @@
+ void p32x_pwm_sync_to_sh2(SH2 *sh2);
+ void p32x_pwm_irq_event(unsigned int m68k_now);
+ void p32x_pwm_state_loaded(void);
++u32 *p32x_pwm_state_exact(u32 *b, int load);
+ 
+ // 32x/sh2soc.c
+ void p32x_dreq0_trigger(void);
+@@ -1149,6 +1161,7 @@
+ void p32x_timer_irq(SH2 *sh2, unsigned int now);
+ void sh2_peripheral_reset(SH2 *sh2);
+ void sh2_peripheral_state_loaded(void);
++u32 *sh2_peripheral_state_exact(u32 *b, int load);
+ u32 REGPARM(2) sh2_peripheral_read8(u32 a, SH2 *sh2);
+ u32 REGPARM(2) sh2_peripheral_read16(u32 a, SH2 *sh2);
+ u32 REGPARM(2) sh2_peripheral_read32(u32 a, SH2 *sh2);
+--- a/pico/sound/ym2612.c
++++ b/pico/sound/ym2612.c
+@@ -1233,6 +1233,9 @@
+ 	crct.eg_timer_add = ym2612.OPN.eg_timer_add;
+ 	crct.lfo_init_sft16 = ym2612.OPN.lfo_ampm << 16;
+ 	crct.lfo_inc = ym2612.OPN.lfo_inc;
++	/* lume: maybe no channel runs before chan_render_finish */
++	crct.eg_cnt = ym2612.OPN.eg_cnt;
++	crct.eg_timer = ym2612.OPN.eg_timer;
+ }
+ 
+ static void chan_render_finish(s32 *buffer, int length, int active_chans)
+--- a/pico/state.c
++++ b/pico/state.c
+@@ -140,6 +140,7 @@
+   CHUNK_FMv3 = 60,
+   CHUNK_IOPORTSv2,
+   CHUNK_FM_TIMERS_EXACT, // 62 lume: the YM2612 timers in cycles, not rounded
++  CHUNK_EXACT,           // 63 lume: what else the next frames need, see exact_pack
+   //
+   CHUNK_DEFAULT_COUNT,
+   CHUNK_CARTHW_ = CHUNK_CARTHW,  // 64 (defined in PicoInt)
+@@ -220,6 +221,59 @@
+   Pico.t.ym2612_decay = v[3];
+ }
+ 
++// lume: what the other chunks leave out and the next frames depend on, in 32-bit words. The
++// states of a match are compared, and a state loaded has to go on as the game it came from.
++// First the FM channels that are silent (they are not run, and their counters stand still), the
++// VDP FIFO in the line and the timing of the CPUs, whole (their chunks keep 16 bits of some),
++// then the 32X (its CPUs waiting for each other, timers, PWM).
++#define EXACT_BASE_WORDS 16
++#define EXACT_WORDS (EXACT_BASE_WORDS + P32X_EXACT_WORDS)
++
++static void exact_base(u32 *b, int load)
++{
++  u32 *end = b + EXACT_BASE_WORDS;
++  EXACT(ym2612.slot_mask);
++  EXACT(SekNotPolling);
++  EXACT(Pico.t.m68c_cnt);
++  EXACT(Pico.t.m68c_aim);
++  EXACT(Pico.t.refresh_delay);
++  EXACT(Pico.t.z80_buscycles);
++  EXACT(Pico.t.z80_busdelay);
++  EXACT(Pico.t.z80c_aim);
++  EXACT(Pico.t.z80_scanline);
++  b = PicoVideoStateExact(b, load);
++  if (!load)
++    while (b < end)
++      *b++ = 0;
++}
++
++static int exact_pack(u32 *b)
++{
++  exact_base(b, 0);
++  b += EXACT_BASE_WORDS;
++#ifndef NO_32X
++  if (PicoIn.AHW & PAHW_32X) {
++    if (Pico32xMem != NULL)
++      Pico32xStateExact(b, 0);
++    else // only the size is asked for (retro_serialize_size), before the 32X starts
++      memset(b, 0, P32X_EXACT_WORDS * 4);
++    return EXACT_WORDS * 4;
++  }
++#endif
++  return EXACT_BASE_WORDS * 4;
++}
++
++static void exact_unpack(u32 *b, int len)
++{
++  if (len < EXACT_BASE_WORDS * 4)
++    return;
++  exact_base(b, 1);
++#ifndef NO_32X
++  if ((PicoIn.AHW & PAHW_32X) && len == EXACT_WORDS * 4)
++    Pico32xStateExact(b + EXACT_BASE_WORDS, 1);
++#endif
++}
++
+ static int write_chunk(unsigned char name, int len, void *data, void *file)
+ {
+   size_t bwritten = 0;
+@@ -299,6 +353,8 @@
+       CHECKED_WRITE(CHUNK_FM_TIMERS, len, buf2);
+       len = fm_timers_exact_pack(buf2);
+       CHECKED_WRITE(CHUNK_FM_TIMERS_EXACT, len, buf2);
++      len = exact_pack(buf2);
++      CHECKED_WRITE(CHUNK_EXACT, len, buf2);
+ #endif
+     }
+ 
+@@ -386,7 +442,11 @@
+     CHECKED_WRITE_BUFF(CHUNK_SSH2_DATA, sh2s[1].data_array);
+     CHECKED_WRITE_BUFF(CHUNK_SSH2_PERI, sh2s[1].peri_regs);
+ 
+-    CHECKED_WRITE_BUFF(CHUNK_32XSYS,    Pico32x);
++    {
++      struct Pico32x sys = Pico32x;
++      sys.emu_flags &= ~P32XF_DRC_ROM_C;
++      CHECKED_WRITE_BUFF(CHUNK_32XSYS,  sys);
++    }
+     CHECKED_WRITE_BUFF(CHUNK_M68K_BIOS, Pico32xMem->m68k_rom);
+     CHECKED_WRITE_BUFF(CHUNK_MSH2_BIOS, Pico32xMem->sh2_rom_m);
+     CHECKED_WRITE_BUFF(CHUNK_SSH2_BIOS, Pico32xMem->sh2_rom_s);
+@@ -445,6 +505,18 @@
+ }
+ 
+ #define CHECKED_READ_BUFF(buff) CHECKED_READ2(sizeof(buff), &buff);
++
++// lume: memory that the SH2 recompiler may have code of: only what changes is forgotten, so a
++// load keeps the blocks as they are (Pico32xStateLoaded(2)); new ones would start at other
++// addresses, and the SH2 look at the time between blocks
++static u8 code_in[0x40000]; // as big as the SDRAM; not malloc, whose pages come new each time
++
++#define CHECKED_READ_CODE(mem, addr, sh2) { \
++  if (len != sizeof(mem)) \
++    R_ERROR_RETURN("bad length"); \
++  CHECKED_READ(len, code_in); \
++  Pico32xMemReplace((u8 *)(mem), code_in, len, addr, sh2); \
++}
+ 
+ #define CHUNK_LIMIT_R 0x10960 // sizeof(old_cdc)
+ 
+@@ -468,6 +540,8 @@
+   char header[8];
+   int ver, has_32x = 0, has_iov2 = 0;
+   int len, len_vdp = 0;
++  u32 *exact = NULL;
++  int len_exact = 0;
+ 
+   memset(buff_m68k, 0, sizeof(buff_m68k));
+   memset(buff_s68k, 0, sizeof(buff_s68k));
+@@ -540,6 +614,15 @@
+         break;
+       case CHUNK_FM_TIMERS: CHECKED_READ(len, buf); ym2612_unpack_timers(buf, len); break;
+       case CHUNK_FM_TIMERS_EXACT: CHECKED_READ(len, buf); fm_timers_exact_unpack(buf, len); break;
++      case CHUNK_EXACT: // for the end, when the rest is in place
++        if (exact != NULL || len > EXACT_WORDS * 4)
++          R_ERROR_RETURN("bad exact chunk");
++        exact = malloc(EXACT_WORDS * 4);
++        if (exact == NULL)
++          goto out;
++        CHECKED_READ(len, exact);
++        len_exact = len;
++        break;
+       case CHUNK_FMv3:      CHECKED_READ(len, buf); YM2612PicoStateLoad3(buf, len); break;
+ 
+       case CHUNK_PICO_PCM:
+@@ -611,15 +694,21 @@
+         sh2_unpack(&sh2s[1], buff_sh2);
+         break;
+ 
+-      case CHUNK_MSH2_DATA:   CHECKED_READ_BUFF(sh2s[0].data_array); break;
++      case CHUNK_MSH2_DATA:   CHECKED_READ_CODE(sh2s[0].data_array, 0xc0000000, &sh2s[0]); break;
+       case CHUNK_MSH2_PERI:   CHECKED_READ_BUFF(sh2s[0].peri_regs); break;
+-      case CHUNK_SSH2_DATA:   CHECKED_READ_BUFF(sh2s[1].data_array); break;
++      case CHUNK_SSH2_DATA:   CHECKED_READ_CODE(sh2s[1].data_array, 0xc0000000, &sh2s[1]); break;
+       case CHUNK_SSH2_PERI:   CHECKED_READ_BUFF(sh2s[1].peri_regs); break;
+-      case CHUNK_32XSYS:      CHECKED_READ_BUFF(Pico32x); break;
++      case CHUNK_32XSYS: {
++        // lume: whether the recompiler has code of the ROM is not of the state
++        unsigned int code = Pico32x.emu_flags & P32XF_DRC_ROM_C;
++        CHECKED_READ_BUFF(Pico32x);
++        Pico32x.emu_flags = (Pico32x.emu_flags & ~P32XF_DRC_ROM_C) | code;
++        break;
++      }
+       case CHUNK_M68K_BIOS:   CHECKED_READ_BUFF(Pico32xMem->m68k_rom); break;
+       case CHUNK_MSH2_BIOS:   CHECKED_READ_BUFF(Pico32xMem->sh2_rom_m); break;
+       case CHUNK_SSH2_BIOS:   CHECKED_READ_BUFF(Pico32xMem->sh2_rom_s); break;
+-      case CHUNK_SDRAM:       CHECKED_READ_BUFF(Pico32xMem->sdram); break;
++      case CHUNK_SDRAM:       CHECKED_READ_CODE(Pico32xMem->sdram, 0x06000000, &sh2s[0]); break;
+       case CHUNK_DRAM:        CHECKED_READ_BUFF(Pico32xMem->dram); break;
+       case CHUNK_32XPAL:      CHECKED_READ_BUFF(Pico32xMem->pal); break;
+ 
+@@ -662,7 +751,7 @@
+     PicoStateLoadedMS();
+ 
+   if (PicoIn.AHW & PAHW_32X)
+-    Pico32xStateLoaded(1);
++    Pico32xStateLoaded(len_exact == EXACT_WORDS * 4 ? 2 : 1);
+ 
+   if (PicoLoadStateHook != NULL)
+     PicoLoadStateHook();
+@@ -679,8 +768,9 @@
+ 
+   z80_unpack(buff_z80);
+ 
+-  if (PicoIn.AHW & PAHW_32X)
++  if ((PicoIn.AHW & PAHW_32X) && len_exact != EXACT_WORDS * 4)
+     Pico32xStateLoaded(0);
++  exact_unpack(exact, len_exact);
+   if (PicoIn.AHW & PAHW_MCD)
+     pcd_state_loaded();
+   if (!(PicoIn.AHW & PAHW_SMS)) {
+@@ -697,6 +787,7 @@
+   retval = 0;
+ 
+ out:
++  free(exact);
+   free(buf);
+   return retval;
+ }
+--- a/pico/videoport.c
++++ b/pico/videoport.c
+@@ -204,6 +204,7 @@
+   const unsigned short *fifo_cyc2sl;
+   const unsigned short *fifo_sl2cyc;
+   const unsigned char  *fifo_hcounts;
++  int fifo_active, fifo_h40;  // lume: the mode of the 3 tables
+ } VdpFIFO;
+ 
+ enum { FQ_BYTE = 1, FQ_BGDMA = 2, FQ_FGDMA = 4 }; // queue flags, NB: BYTE = 1!
+@@ -415,8 +416,7 @@
+   return burn;
+ }
+ 
+-// switch FIFO mode between active/inactive display
+-void PicoVideoFIFOMode(int active, int h40)
++static void SetFIFOTables(struct VdpFIFO *vf, int active, int h40)
+ {
+   static const unsigned short *vdpcyc2sl[2][2] =
+       { {vdpcyc2sl_32_bl, vdpcyc2sl_40_bl},{vdpcyc2sl_32_ac, vdpcyc2sl_40_ac} };
+@@ -425,6 +425,16 @@
+   static const unsigned char *vdphcounts[2] =
+       { hcounts_32, hcounts_40 };
+ 
++  vf->fifo_active = active;
++  vf->fifo_h40 = h40;
++  vf->fifo_cyc2sl = vdpcyc2sl[active][h40];
++  vf->fifo_sl2cyc = vdpsl2cyc[active][h40];
++  vf->fifo_hcounts = vdphcounts[h40];
++}
++
++// switch FIFO mode between active/inactive display
++void PicoVideoFIFOMode(int active, int h40)
++{
+   struct VdpFIFO *vf = &VdpFIFO;
+   struct PicoVideo *pv = &Pico.video;
+   int lc = SekCyclesDone() - Pico.t.m68c_line_start;
+@@ -435,9 +445,7 @@
+   else
+     lc = 0;
+ 
+-  vf->fifo_cyc2sl = vdpcyc2sl[active][h40];
+-  vf->fifo_sl2cyc = vdpsl2cyc[active][h40];
+-  vf->fifo_hcounts = vdphcounts[h40];
++  SetFIFOTables(vf, active, h40);
+   // recalculate FIFO slot for new mode
+   vf->fifo_slot = Cyc2Sl(vf, lc);
+   vf->fifo_maxslot = Cyc2Sl(vf, slcpu);
+@@ -1294,6 +1302,23 @@
+   return bp - (u8 *)buf;
+ }
+ 
++// lume: where the FIFO is in the line and in which mode, after PicoVideoLoad
++u32 *PicoVideoStateExact(u32 *b, int load)
++{
++  struct VdpFIFO *vf = &VdpFIFO;
++
++  EXACT(vf->fifo_slot);
++  EXACT(vf->fifo_maxslot);
++  EXACT(vf->fifo_active);
++  EXACT(vf->fifo_h40);
++  EXACT(linedisabled);
++  EXACT(lineenabled);
++  EXACT(lineoffset);
++  if (load)
++    SetFIFOTables(vf, vf->fifo_active & 1, vf->fifo_h40 & 1);
++  return b;
++}
++
+ void PicoVideoLoad(void *buf, int len)
+ {
+   struct VdpFIFO *vf = &VdpFIFO;

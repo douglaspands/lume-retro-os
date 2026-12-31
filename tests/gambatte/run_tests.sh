@@ -32,4 +32,11 @@ for phase in 0 5 8 11 14; do
 	"$work/link_test" "$work/src/gambatte_libretro.so" 700 "$phase" 2> "$work/link.log" ||
 		{ failed=1; tail -n 12 "$work/link.log"; }
 done
+echo "== alone, trouble, and the bits of every byte"
+for mode in alone trouble bits:0 bits:30 bits:60 bits:90 bits:120 bits:150 bits:180 bits:210 bits:240; do
+	printf "%s: " "$mode"
+	"$work/link_test" "$work/src/gambatte_libretro.so" 700 8 "$work/src/gambatte_libretro.so" "$mode" > "$work/out" 2> "$work/link.log" ||
+		{ failed=1; tail -n 12 "$work/link.log"; }
+	tail -n 1 "$work/out"
+done
 exit $failed
