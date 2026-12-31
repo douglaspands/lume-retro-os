@@ -22,7 +22,8 @@ Estudo de 2026-12-31, só no código (SDL 3.4.20, sdl2-compat 2.32.74, PPSSPP 1.
 
 1. Medir no R36S com a biblioteca de teste da sessão do PSP: 1 ms, 2 ms, 4 ms e espera por evento.
 2. Se 4 ms ganhar quase tudo, patch pequeno no PPSSPP.
-3. Só se a espera por evento ganhar claramente mais, ou se aparecer outro programa com o defeito, patch no SDL com o desenho abaixo.
+3. Se a espera por evento ganhar claramente mais, ela também cabe no PPSSPP: os descritores que o SDL abriu estão em `/proc/self/fd` (ideia da sessão do PSP). Limite de 100 ms para o que não passa por eles: controle novo, controle lido por libusb, soltura do botão Home em toque de menos de 250 ms, vibração.
+4. Patch no SDL, com o desenho abaixo, só se aparecer outro programa com o defeito.
 
 ## Desenho do patch no SDL, se for preciso
 
