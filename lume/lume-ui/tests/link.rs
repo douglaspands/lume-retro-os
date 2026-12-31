@@ -282,6 +282,54 @@ fn an_arcade_board_on_a_core_without_a_match_plays_it_on_the_core_of_its_system(
 }
 
 #[test]
+fn a_cartridge_with_a_chip_plays_a_match_on_the_core_of_its_system() {
+    // emulator-code-tuning 7.7: alone in the core of the chip; who invites and who accepts, in the
+    // core of the system, which has the match
+    let c = card("cart-chip", 1);
+    let roms = c.root.join("storage/roms/megadrive");
+    fs::create_dir_all(&roms).unwrap();
+    fs::write(roms.join("chip.md"), lume_core::cartchip::fake_svp()).unwrap();
+    common::index(&c.root, &c.catalog);
+    fs::write(c.root.join("info/genesis_plus_gx_lume_libretro.info"), "display_version = \"v1.7.4\"\n").unwrap();
+    let core = |want: &str| {
+        let file = launch_file(&c);
+        assert!(file.lines().any(|l| l == format!("core={want}")), "{want}: {file}");
+    };
+    let menu = |a: &mut App<FakeSystem>| {
+        a.focus_game("megadrive", "chip.md").unwrap();
+        press(a, Action::A);
+    };
+    let (mut a, _f) = app(&c, "en");
+    menu(&mut a);
+    press(&mut a, Action::A);
+    assert_eq!(a.exit, Some(Exit::Launch));
+    core("picodrive_lume");
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(1))));
+    menu(&mut a);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    let sent = requests(&mut f);
+    let Request::Invite { offer: o, .. } = &sent[0] else { panic!("{sent:?}") };
+    assert_eq!((o.system.as_str(), o.core.as_str()), ("megadrive", "genesis_plus_gx_lume"));
+    let play = |from, start| Some(Play { invite: 0x0100_0001, from, offer: o.clone(), start, auto: false });
+    a.handle(link(Some(LinkState { play: play(1, start("10.55.237.17:0")), ..LinkState { phase: Phase::Starting, ..session(1) } })));
+    core("genesis_plus_gx_lume");
+    fs::remove_file(c.root.join("run/launch")).unwrap();
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(2))));
+    a.handle(link(Some(LinkState { phase: Phase::Invite, play: play(1, None), ..session(2) })));
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    let sent = requests(&mut f);
+    let [Request::Accept { offer: mine, .. }] = &sent[..] else { panic!("{sent:?}") };
+    assert_eq!((mine.core.as_str(), mine.title.as_str()), ("genesis_plus_gx_lume", o.title.as_str()));
+    a.handle(link(Some(LinkState { phase: Phase::Match, play: play(1, start("10.55.8.214:55435")), ..session(2) })));
+    assert_eq!(a.exit, Some(Exit::Launch));
+    core("genesis_plus_gx_lume");
+}
+
+#[test]
 fn a_love_game_invites_and_opens_as_the_host_of_its_own_network() {
     // 13.2: LÖVE has no core; its runner's own link mode (`runner_links`, how = game) makes a
     // match like the others, the runner's id standing for the core

@@ -1,0 +1,20 @@
+Lume: the second SH-2 finds its recompiled blocks in the hash table (saturn-emulator 5.2).
+
+A jump to an address known only at run time looks for the block in hash_table, by a bin made of both halves of the address with
+xor. For the second SH-2, bit 0 of the address is set, and the assembly put it in the bin with an addition. When bit 16 of the
+address is set the addition carries: half of the RAM was looked up in the wrong bin. The block was never found there, and every
+such jump walked the list of the blocks of its page in get_addr, which found it. The game was right, only slower.
+
+--- a/yabause/src/sh2_dynarec/linkage_arm.s
++++ b/yabause/src/sh2_dynarec/linkage_arm.s
+@@ -387,7 +387,9 @@
+ 	.global	jump_vaddr_slave
+ 	.type	jump_vaddr_slave, %function
+ jump_vaddr_slave:
+-	add	r2, r2, #65536
++	/* bit 0 of the address says slave. The bin is made with xor, as get_addr does: an
++	   addition carries when bit 16 of the address is set, and the block is never found */
++	eor	r2, r2, #65536
+ 	add	r0, r0, #1
+ 	.size	jump_vaddr_slave, .-jump_vaddr_slave
+ 	.global	jump_vaddr

@@ -701,7 +701,7 @@ pub struct App<S: SystemAdapter> {
     catalog: Catalog,
     /// the romsets each arcade core lists, read when the first arcade game asks (never at the start)
     romsets: std::cell::OnceCell<lume_core::romsets::Romsets>,
-    /// the core of the board of each arcade game asked about, by its file (one read of an archive each)
+    /// the core of the board or of the chip of each game asked about, by its file (one read each)
     boards: std::cell::RefCell<std::collections::HashMap<PathBuf, Option<String>>>,
     runners: BTreeMap<String, Runner>,
     options: Options,
@@ -2329,12 +2329,12 @@ impl<S: SystemAdapter> App<S> {
 
     /// The system with the factory values of this game: the smoothing may depend on its file, and an
     /// arcade game has the first core that lists it when the default one does not, or the core that runs
-    /// its board better (romsets.rs).
+    /// its board better (romsets.rs); so does a cartridge with a chip (cartchip.rs).
     fn system_for(&self, sys: usize, game: Option<GameRef>) -> Cow<'_, lume_core::catalog::System> {
         self.system_with(sys, game, true)
     }
 
-    /// [`Self::system_for`]; `boards` false leaves out the core of the board, for a match between
+    /// [`Self::system_for`]; `boards` false leaves out the core of the board or of the chip, for a match between
     /// consoles: it plays on the core of the system (lume-link 11.10), which lists the game.
     fn system_with(&self, sys: usize, game: Option<GameRef>, boards: bool) -> Cow<'_, lume_core::catalog::System> {
         let s = self.system_of(sys);
@@ -2349,6 +2349,13 @@ impl<S: SystemAdapter> App<S> {
                 Some(core) => Cow::Owned(s.with_core(&self.arch, &core)),
                 None => Cow::Borrowed(s),
             };
+        }
+        if boards && !s.chip_cores.is_empty() {
+            let rom = self.rom_of(g);
+            let core = self.boards.borrow_mut().entry(rom).or_insert_with_key(|rom| lume_core::cartchip::core(s, &self.arch, rom)).clone();
+            if let Some(core) = core {
+                return Cow::Owned(s.with_core(&self.arch, &core));
+            }
         }
         if s.smooth_min_size.is_none() {
             return Cow::Borrowed(s);
@@ -2541,6 +2548,18 @@ impl<S: SystemAdapter> App<S> {
             rows.push(SlotRow::Copies(copies));
         }
         rows
+    }
+
+    /// The slot a game starts on when Slot 1 has a state of another core, which Fn+R1 would write
+    /// over (a core of the board or of the chip changes with an image): the first one of this core,
+    /// else a free one. None: Slot 1, as always.
+    fn slot_past_another_core(&self, g: GameRef) -> Option<Slot> {
+        let (saved, slots) = self.saved_states(g);
+        if !saved.iter().any(|s| s.key == "0") || slots.usable.iter().any(|k| k == "0") {
+            return None;
+        }
+        let own = slots.usable.iter().filter_map(|k| k.parse().ok()).min();
+        Some(Slot::Fresh(own.unwrap_or_else(|| lume_core::states::first_free(&saved))))
     }
 
     /// Deletes one slot of the list (state and picture, only inside the game's states folder),
@@ -2852,6 +2871,7 @@ impl<S: SystemAdapter> App<S> {
             lume_core::log::line("lume-ui", &format!("runner {} missing", eff.emulator.runner));
             return None;
         };
+        let slot = slot.or_else(|| self.slot_past_another_core(g));
         let mut req = self.request(g, &runner, &eff, slot);
         if !self.settings.advanced_mode {
             req.hide_retroarch_menu();

@@ -539,7 +539,7 @@ configuração de fábrica; **P** palpite, sem fonte achada. "Hoje" é sempre C,
 
 | Sistema | Os jogos contam com isso? | Hoje | Recomendação | Risco para a nitidez |
 |---|---|---|---|---|
-| Game Boy e Color | sim, F: [persistência e abuso do LCD][nerdly], [IPS que pisca][hackaday], [análise de um caso][zladx] | `gambatte_mix_frames=lcd_ghosting` de fábrica desde 2026-12-30 (`mix` desde 2026-12-28) | nada: decisão do usuário (2.10) | rastro fraco de até quatro quadros |
+| Game Boy e Color | sim, F: [persistência e abuso do LCD][nerdly], [IPS que pisca][hackaday], [análise de um caso][zladx] | `gambatte_mix_frames=lcd_ghosting` de fábrica desde 2026-12-30 (`mix` desde 2026-12-28); no Game Boy, a tela verde do core (`TWB64 022`) desde 2026-12-31, escolha do usuário | nada: decisão do usuário (2.10) | rastro fraco de até quatro quadros |
 | Game Boy Advance | sim, F: [a mesma lista][nerdly], [lista por jogo][gba] | `gpsp_frame_mixing` ligado de fábrica | nada | o mesmo |
 | Game Gear | sim, M | `genesis_plus_gx_lcd_filter=blend` | nada além da 2.4 | medido acima |
 | Neo Geo Pocket, Color e WonderSwan | sim, M; quase todo em pares A A B B | `ngp_lcd_ghosting` e `wswan_lcd_ghosting` ligados | 2.4 | medido acima |
@@ -600,7 +600,7 @@ configuração de fábrica; **P** palpite, sem fonte achada. "Hoje" é sempre C,
 | Entrelaçado de altura dobrada | Mega Drive (raro), F: [tela de dois jogadores][sonic2] | sim, poucos | `render` em "single field": metade das linhas por quadro | comparar com "double field" por imagem |
 | Entrelaçado | PlayStation, Super Nintendo | no PlayStation, parte da amostra joga em 480 linhas, M; no Super Nintendo nenhum quadro, M | automático no PlayStation | nada |
 | Cor exagerada para LCD escuro | Game Boy Advance | sim, F: [emulação de cor][near] | `gpsp_color_correction` existe e está **desligado** | mostrar fotos ao usuário e deixar que ele escolha: a correção escurece a imagem |
-| A mesma coisa | Game Boy Color | a tela misturava os tons, F: [emulação de cor][near] | `gambatte_gbc_color_correction` ligado | nada |
+| A mesma coisa | Game Boy Color | a tela misturava os tons, F: [emulação de cor][near] | `gambatte_gbc_color_correction` desligado de fábrica desde 2026-12-31 | nada: escolha do usuário, que comparou as duas; alguns jogos podem ficar com cor forte demais |
 | A mesma coisa | Neo Geo Pocket Color, WonderSwan Color e Game Gear | P: a [mesma fonte][near] diz que não há filtro bom para os dois primeiros | nada | nada |
 | Troca rápida de cores que contava com tela lenta | todos | não achado, P | a mistura, onde existe, já suaviza | nada |
 | LCD lento | PSP | não achado, P | nada | nada |

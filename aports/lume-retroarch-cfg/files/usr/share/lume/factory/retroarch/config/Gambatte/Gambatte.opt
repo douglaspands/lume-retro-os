@@ -1,2 +1,6 @@
 gambatte_gb_bootloader = "enabled"
 gambatte_mix_frames = "lcd_ghosting"
+gambatte_gb_colorization = "internal"
+gambatte_gb_internal_palette = "TWB64 - Pack 1"
+gambatte_gb_palette_twb64_1 = "TWB64 022 - Greenscale Ver."
+gambatte_gbc_color_correction = "disabled"

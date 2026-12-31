@@ -104,6 +104,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `key_map` | `msx` ou `colecovision`, **opcional** | as teclas do sistema: liga a linha "Controles" do menu do Fn, a tecla de cada botão por jogo (`msx-core` 5.3; "Mapa de teclas por jogo", abaixo). Só `msx`, `msx2` (`msx`) e `colecovision` têm; sem o campo, o menu não tem a linha. Outro valor recusa o catálogo |
 | `needs_clock` | `true`, **opcional** | os jogos vivem pelo relógio do console: não abrem com a hora nunca acertada ou perdida (`tamagotchi-core` D4). Só o `tamagotchi` tem |
 | `turbo_xy` | `true`, **opcional** | Y é o turbo do B e X o turbo do A, nos sistemas cujo controle tem dois botões na frente (pedido do usuário, 2026-12-27; "Turbo no X e no Y", abaixo). Não vale junto com `key_map` |
+| `chip_cores` | objeto `{chip: {arch: core}}`, **opcional**, fora do arcade | o core padrão do jogo cujo cartucho declara o chip, só na arquitetura citada (`lume-core`, `cartchip.rs`). O chip vem do cabeçalho do arquivo, nunca do nome do jogo. Só o `megadrive` tem: `svp` no `picodrive_lume` no R36S (exceção aprovada pelo usuário, 2026-12-30), porque o `genesis_plus_gx_lume` fica em 47 dos 59 quadros por segundo com 31 falhas de som em 40 s, e o `picodrive_lume` faz 50 sem falha. O GA36 não foi medido e fica fora. A escolha do jogador vence, e a partida entre consoles continua no `core` |
 | `border` | nome de uma arte, **opcional** | a borda com a aparência do portátil em volta do jogo (pedido do usuário, 2026-12-28; "Bordas dos portáteis", abaixo) |
 
 Regras:

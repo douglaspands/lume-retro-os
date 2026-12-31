@@ -692,3 +692,21 @@ A previsão partiu dos rastros do core anterior; a medida é com os patches 0023
 
 - **Corrida:** o modelo erra a regra de hoje (87% contra 90% medidos no mesmo trecho). Para ela só valeu o console.
 - **Recusado no modelo:** esquecer menos em qualquer atraso. O filme cairia de 25,6 para 17,7 imagens por segundo ou menos, sem ganhar velocidade.
+
+**O segundo SH-2 procurava seus blocos na gaveta errada (patch 0027, 2026-12-30, provado só no PC):** um salto para endereço que só se conhece na hora procura o bloco traduzido numa tabela. O `get_addr`,
+em C, escolhe a gaveta com um ou-exclusivo das duas metades do endereço; a parte em assembly do ARM somava o bit que marca o segundo SH-2. Com o bit 16 do endereço ligado a soma vai um, e metade da RAM
+era procurada na gaveta errada. O jogo não errava: a busca falhava e percorria a lista de blocos da página.
+
+Contado no PC, por campo, na janela com mais buscas de cada jogo:
+
+| Jogo | Buscas perdidas, antes e depois | Passos na lista, antes e depois |
+|---|---|---|
+| Tiro | 588 e 0 | 156.721 e 4 |
+| Luta | 461 e 0 | 40.096 e 43 |
+| Corrida | 107 e 0 | 7.741 e 12 |
+| Filme | 11 e 1 | 2.345 e 67 |
+| 2D europeu | 3 e 3 | 143 e 143 |
+
+- **Depende da cena:** em boa parte da mesma partida da luta quase não há busca perdida.
+- **Igual ao core da imagem** em imagem, som e RAM, campo a campo: cinco jogos, a partida de 8000 campos e doze discos com e sem threads. O perfil de compilação não muda, porque nenhuma função em C mudou.
+- **O ganho no console não foi medido.** No perfil do GA36 de 2026-12-29 o `get_addr` levava 4,9% da thread da emulação na luta.
