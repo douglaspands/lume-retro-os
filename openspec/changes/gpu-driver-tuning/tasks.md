@@ -158,7 +158,7 @@ Caminho crítico: 5.1 → 5.2 → 6.1 → 3.1 → 3.2 → 3.3 → 4.1
 - [ ] 8.12 A imagem do jogo em linha também no GA36, com o `0038` nos dois consoles (aprovado pela coordenadora, 2026-12-30). RetroArch r143, `lume-core` r8. Números em `docs/tuning/ga36.md`.
   - [x] Comparativo no GA36 em 4 sistemas, imagem no mesmo quadro em 2, falha de reserva simulada, 10 aberturas.
   - [ ] Imagem do GA36 com o r143, pela coordenadora.
-  - [ ] R36S: visita curta com o r143 antes de ele entrar na imagem de lá.
+  - [x] R36S: visita curta antes de ele entrar na imagem de lá. Feita com o r144, que contém o r143 (2026-12-31): empate com o r142 em 5 jogos, imagem igual (`docs/tuning/r36s.md`). A partida a dois do r144 é da sessão `link`.
   - [ ] O r141 caiu uma vez ao abrir o PS1 no GA36: achar a causa, e 30 aberturas do r141 e do r143.
   - **Incidente no R36S (2026-12-30, 18h35):** a primeira versão do teste de memória pedia buffers da tela até o kernel recusar. O console parou de responder e só voltou reiniciado pelo usuário, às 18h58; cartões e saves conferidos. Causa provável, só pelo código: a tela do R36S tem IOMMU, usa RAM comum, e o pedido ia até 1 GB. O log e o pstore não mostram falta de memória. Ele ficou travado em vez de reiniciar, o que também não tem explicação. O teste de hoje não ocupa memória.
 - [x] 8.13 Estudo dos dois drivers (pedido do usuário, 2026-12-31), só no PC: o que o lima oferece além do ES 2 e o que o PanVK e o Panfrost oferecem na G31. Verificação: `docs/tuning/gles-lima.md` e `docs/tuning/vulkan-panvk.md`, com o que não foi provado.
