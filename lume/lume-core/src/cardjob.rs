@@ -600,7 +600,7 @@ pub fn run(job: &Job, disk: &dyn Disk, tell: &mut dyn FnMut(Progress) -> bool, m
         remove: job.remove.iter().filter_map(gone).collect(),
         files,
     };
-    match staged_and_verified(job, &mut journal, &card_b, disk, tell, meta) {
+    match staged_and_verified(job, &mut journal, &card_a, &card_b, disk, tell, meta) {
         Ok(()) => {}
         Err(e) => {
             // what cannot be deleted now (the card left) is deleted when the card is back
@@ -617,7 +617,7 @@ pub fn run(job: &Job, disk: &dyn Disk, tell: &mut dyn FnMut(Progress) -> bool, m
 }
 
 /// Everything until the names, the journal at `commit` included.
-fn staged_and_verified(job: &Job, journal: &mut Journal, card: &Held, disk: &dyn Disk, tell: &mut dyn FnMut(Progress) -> bool, meta: &mut dyn FnMut() -> io::Result<()>) -> Result<(), JobError> {
+fn staged_and_verified(job: &Job, journal: &mut Journal, origin: &Held, card: &Held, disk: &dyn Disk, tell: &mut dyn FnMut(Progress) -> bool, meta: &mut dyn FnMut() -> io::Result<()>) -> Result<(), JobError> {
     let (a, b) = (&job.from, &job.to);
     journal.write(b, disk).map_err(to)?;
     fs::create_dir_all(work(b)).map_err(to)?;
@@ -639,10 +639,13 @@ fn staged_and_verified(job: &Job, journal: &mut Journal, card: &Held, disk: &dyn
     }
     disk.step(Step::Meta).map_err(to)?;
     meta().map_err(to)?;
+    // the save of before is in its copy, folders included, before it can be replaced
+    card.sync().map_err(to)?;
     if !journal.remove.is_empty() && journal.other {
         let mark = origin_mark(a);
         disk.step(Step::Note(&mark)).map_err(from)?;
         crate::atomic::write(&mark, journal.job.as_bytes()).map_err(from)?;
+        origin.sync().map_err(from)?;
     }
     // a save written while the disc was compared: the copy is of before
     for (n, (i, f)) in job.items.iter().zip(&journal.files).enumerate() {
@@ -705,6 +708,16 @@ fn place(j: &Journal, card: &Held, again: bool, disk: &dyn Disk) -> io::Result<b
     Ok(all)
 }
 
+/// A folder that is new is on the card, up to the root, before it gets a file: on FAT a cut took it away
+/// with the files that had moved into it.
+fn made_folder(dir: &Path, root: &Root) -> io::Result<()> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(dir)?;
+    dir.ancestors().take_while(|d| d.starts_with(&root.dir)).try_for_each(sync_dir)
+}
+
 fn name_all<'a>(j: &'a Journal, root: &Root, again: bool, disk: &dyn Disk, new: &mut Vec<&'a Placed>) -> io::Result<bool> {
     if !free_names(j, root, again)? {
         return Ok(false);
@@ -727,7 +740,7 @@ fn name_all<'a>(j: &'a Journal, root: &Root, again: bool, disk: &dyn Disk, new: 
             return Ok(false);
         };
         let dir = path.parent().unwrap_or(&root.dir);
-        let named = fs::create_dir_all(dir).and_then(|()| {
+        let named = made_folder(dir, root).and_then(|()| {
             disk.step(Step::Rename(&path))?;
             match (f.old, Seen::at(&path)?) {
                 (Some(old), Some(now)) if old.still(&now, again) => fs::rename(&tmp, &path),
@@ -742,6 +755,8 @@ fn name_all<'a>(j: &'a Journal, root: &Root, again: bool, disk: &dyn Disk, new: 
             new.push(f);
         }
         crate::atomic::settle(&path)?;
+        // FAT: the old name goes with its own folder, and two names of one file are a damaged card
+        sync_dir(&work(root))?;
         sync_dir(dir)?;
     }
     Ok(true)

@@ -294,6 +294,10 @@ impl SaveSet {
             fs::rename(&part, self.copies.join(&name))?;
             crate::atomic::settle(&self.copies.join(&name))?;
             sync_dir(&self.copies);
+            // the folders made for it: <saves>/<DIR_NAME>/<folder>/<game>
+            for d in self.copies.ancestors().take(4) {
+                crate::atomic::settle(d)?;
+            }
             Ok(())
         })();
         if let Err(e) = result {
