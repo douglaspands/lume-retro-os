@@ -154,6 +154,13 @@ O valor `full` custa o mesmo. Ele também junta desenho feito em colunas fortes 
 casos, vários eram rolagem ou animação de fundo que a exclusão de movimento não pegou, ao lado de
 personagens que piscam de verdade. O filtro da 2.3 não trata disso.
 
+**Revisão de 2026-12-31** (137 jogos de Mega Drive, 32X e Sega CD, 42 cenas ou mais de cada, quatro quadros seguidos por cena):
+83 jogos têm algo que alterna A B A B em pelo menos uma cena. Vista a cena mais forte de 54 deles, quase tudo é o fundo
+que vai e volta um ponto (tremor de tela ou rolagem). O que pisca como efeito aparece em poucos: sombra de avião,
+clarão de explosão, fumaça, personagem invencível. Decisão: **sem mistura comum de quadros**
+nesses sistemas, porque ela borraria o fundo que treme. A mistura seletiva do Neo Geo e do CPS-2 (2.8), que só junta o
+ponto que alterna e descarta tremor e rolagem, ainda será testada nessas cenas (2.13).
+
 ## NES
 
 84% dos quadros foram de jogo.
