@@ -449,7 +449,6 @@ static unsigned record(struct core *plain, const char *name)
 		plain->run();
 		reference_frames[n] = shown;
 		changed += reference(shown.px, shown.width, shown.width, shown.height, wanted.px, NULL);
-		changed += reference_gradient(wanted.px, shown.px, shown.width, shown.width, shown.height);
 		changed += reference_columns(wanted.px, shown.px, shown.width, shown.width, shown.height);
 	}
 	stop(plain);
@@ -465,7 +464,6 @@ static bool right(int n, bool joined)
 		return false;
 	if (joined) {
 		reference(r->px, r->width, r->width, r->height, wanted.px, NULL);
-		reference_gradient(wanted.px, r->px, r->width, r->width, r->height);
 		reference_columns(wanted.px, r->px, r->width, r->width, r->height);
 	} else
 		memcpy(wanted.px, r->px, r->width * r->height * 2);
@@ -514,12 +512,6 @@ static void system_case(struct core *plain, struct core *c, const char *name, co
 	set("dither_blend", "enabled");
 	wrong = wrong_frames(c, name, joined);
 	snprintf(what, sizeof(what), "%s: enabled (%u wrong)", title, wrong);
-	check(!wrong, what);
-	set("dither_blend", "full");
-	whole = true;
-	wrong = wrong_frames(c, name, joined);
-	whole = false;
-	snprintf(what, sizeof(what), "%s: full (%u wrong)", title, wrong);
 	check(!wrong, what);
 	set("dither_blend", "disabled");
 	wrong = wrong_frames(c, name, false);
@@ -698,8 +690,7 @@ static void texts(struct core *c)
 		us = find_option(us_options);
 		local = find_option(local_options);
 		check(us && !strcmp(us->default_value, "enabled") && !strcmp(us->category_key, "video") &&
-		      !strcmp(us->values[0].value, "enabled") && !strcmp(us->values[1].value, "full") &&
-		      !strcmp(us->values[2].value, "disabled") && !us->values[3].value,
+		      !strcmp(us->values[0].value, "enabled") && !strcmp(us->values[1].value, "disabled") && !us->values[2].value,
 		      "the option is offered, on by default");
 		check(us && local && strcmp(us->desc, local->desc) && strcmp(us->info, local->info) &&
 		      !strcmp(local->default_value, "enabled"), n ? "with text in Spanish" : "with text in Portuguese");
