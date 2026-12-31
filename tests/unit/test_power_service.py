@@ -1820,6 +1820,75 @@ def test_a_restarted_service_puts_back_what_a_crashed_one_left(tmp_path, service
     assert not (s.run / "powersched.saved").exists()
 
 
+RT_PROFILES = PROFILES + "profile light min=816000 rt_min=0\nprofile half min=816000 rt_min=512\nclass snes light\nclass psx half\n"
+
+
+def rt_setup(s: Service, value="1024\n"):
+    proc, _, _ = sched_setup(s)
+    f = proc / "sys/kernel/sched_util_clamp_min_rt_default"
+    f.parent.mkdir(parents=True)
+    if value is not None:
+        f.write_text(value)
+    return f
+
+
+def test_the_clock_of_real_time_threads_is_of_the_system_and_goes_back(tmp_path, services):
+    """emulator-code-tuning 7.17: one value for the whole kernel, changed only during the game."""
+    s = services(tmp_path, conf=RT_PROFILES)
+    f = rt_setup(s)
+    s.start()
+    s.send("game snes snes9x")
+    s.wait_event("profile: game -> light")
+    assert f.read_text().strip() == "0"
+    assert (s.run / "powersched.saved").read_text() == "rt min 1024\n"
+    # a game right after a game: the kernel's value first, then the new one, and the saved one is still the kernel's
+    s.send("game psx pcsx_rearmed")
+    s.wait_event("profile: game -> half")
+    assert f.read_text().strip() == "512"
+    assert (s.run / "powersched.saved").read_text() == "rt min 1024\n"
+    s.send("suspend")
+    s.wait_event("profile: game -> suspend")
+    assert f.read_text().strip() == "1024"
+    s.send("resume")
+    s.wait_event("profile: suspend -> half")
+    assert f.read_text().strip() == "512"
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+    assert f.read_text().strip() == "1024" and not (s.run / "powersched.saved").exists()
+    assert sched_events(s) == ["power OK sched: rt_min 1024 -> 0", "power OK sched: restored 1 settings, 0 gone",
+                               "power OK sched: rt_min 1024 -> 512", "power OK sched: restored 1 settings, 0 gone",
+                               "power OK sched: rt_min 1024 -> 512", "power OK sched: restored 1 settings, 0 gone"]
+    # a system without the key keeps the kernel's
+    s.send("game nes fceumm")
+    s.wait_event("profile: game -> game")
+    assert f.read_text().strip() == "1024" and len(sched_events(s)) == 6
+
+
+def test_a_killed_service_does_not_leave_the_value_of_the_game(tmp_path, services):
+    s = services(tmp_path, conf=RT_PROFILES)
+    f = rt_setup(s)
+    s.start()
+    s.send("game snes snes9x")
+    s.wait_event("profile: game -> light")
+    s.proc.kill()
+    s.proc.wait()
+    assert f.read_text().strip() == "0"
+    (s.run / "power.scenario").unlink(missing_ok=True)      # nobody says what was open: the boot profile
+    s.start()
+    s.wait_event("sched: restored 1 settings, 0 gone")
+    assert f.read_text().strip() == "1024" and not (s.run / "powersched.saved").exists()
+
+
+def test_a_kernel_without_the_value_only_logs(tmp_path, services):
+    s = services(tmp_path, conf=RT_PROFILES)
+    f = rt_setup(s, None)
+    s.start()
+    s.send("game snes snes9x")
+    s.wait_event("profile: game -> light")
+    assert sched_events(s) == ["power FAIL sched: rt_min not supported by the kernel"]
+    assert not f.exists() and not (s.run / "powersched.saved").exists()
+
+
 def test_service_is_in_the_boot_runlevel_and_supervised():
     assert "add lume-power boot" in CONFIGURE_SH.read_text()
     text = INIT.read_text()

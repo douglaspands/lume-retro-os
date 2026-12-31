@@ -536,6 +536,9 @@ def test_scheduling_keys_are_optional_and_checked(tmp_path):
                 "profile b4 game_cpus=a\n"
                 "profile b5 uclamp_min=1025\n"
                 "profile b6 uclamp_min=600 uclamp_max=500\n"
+                "profile rt rt_min=0\n"
+                "profile rt1 rt_min=1025\n"
+                "profile rt2 rt_min=\n"
                 "profile b7 irq=mmc0\n"
                 "profile b8 irq=mmc0@9\n"
                 "profile b9 background=logd\n"
@@ -556,6 +559,9 @@ def test_scheduling_keys_are_optional_and_checked(tmp_path):
     assert "refused image profile b4 game_cpus=a is not a list of CPUs 0..3" in got
     assert "refused image profile b5 uclamp_min=1025 out of range 0..1024" in got
     assert "refused image profile b6 uclamp_min 600 above uclamp_max 500" in got
+    assert "profile image rt rt_min=0" in got
+    assert "refused image profile rt1 rt_min=1025 out of range 0..1024" in got
+    assert "refused image profile rt2 rt_min= out of range 0..1024" in got
     assert "refused image profile b7 irq=mmc0 needs <name>@<cpus>" in got
     assert "refused image profile b8 irq=mmc0@9 is not a list of CPUs 0..3" in got
     assert "refused image profile b9 background and background_cpus go together" in got
@@ -563,7 +569,7 @@ def test_scheduling_keys_are_optional_and_checked(tmp_path):
     assert "refused image profile b11 background=,logd needs <comm>[,<comm>...]" in got
     assert "refused image profile b12 game_cpus=3 uses a CPU above cores=2" in got
     assert "refused image profile b13 irq=mmc0@0-2 uses a CPU above cores=2" in got
-    assert sum(line.startswith("refused") for line in got) == 13
+    assert sum(line.startswith("refused") for line in got) == 15
 
 
 def test_cpu_list_to_affinity_mask(tmp_path):
