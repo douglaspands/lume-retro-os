@@ -669,3 +669,26 @@ e o resto com o perfil antigo.
 - **Decisão do usuário (2026-12-30, dada à sessão coordenadora):** o core novo entra no GA36. Pelo critério numérico, fixado antes da medida, ele estava reprovado: as três rodadas de N ficaram acima das
   três de A. O usuário o aceitou assim mesmo depois da escuta às cegas sem diferença. P e Q eram só de teste e não entram.
 - **A falha de fundo é a velocidade:** os dois cores fazem 96,5% nessa cena, e o que falta vira silêncio. O conserto é chegar a 100%.
+
+**O que segura o 2D europeu em 96,5% (2026-12-30):** em 29 rodadas com quatro cores o ritmo é sempre 48,2 campos por segundo, e o erro não se acumula: algo o regula.
+
+- **Não é a tela (refutado no GA36, 19h45 a 19h57):** com o RetroArch sem esperar a tela, o que o log confirma, a velocidade foi 96,44, 96,39 e 96,57% contra 96,34, 96,33 e 96,37%, com o mesmo som. Que
+  48,24 fosse 7/8 da tela era coincidência.
+- **É a regra que pula imagens (patches 0017 e 0020):** o core soma o atraso e esquece 1/16 dele por campo. Refeita a conta nos rastros, as decisões batem: com mais de 20 ms de atraso, 5% dos campos têm
+  imagem e o campo seguinte leva 11 ms; com menos de 3 ms, 95% têm imagem e ele leva 29 ms. O atraso para em uns 12 ms, e 1/16 disso são os 0,75 ms por campo que faltam para os 100%.
+- **Consequência:** num jogo com folga, código mais rápido vira imagem, nunca velocidade.
+- **Decisão (patch 0026):** esquecer 1/128 enquanto o atraso é menor que um campo e meio, e 1/16 acima disso. O modelo sorteia campos dos rastros e simula a fila do som. No 2D ele acerta
+  a regra de hoje (96,4%, 31,8 imagens e 6,0 silêncios por segundo).
+
+| Jogo | Velocidade prevista, antes e depois | Medida no GA36, antes e depois |
+|---|---|---|
+| 2D europeu | 96,4 e 99,7% | 96,6 e 99,7% |
+| Tiro | 92,9 e 95,8% | 92,8 e 96,3% |
+| Filme | 89,6 e 90,2% | 91,0 e 91,9% |
+| Luta | 80,8 e 80,9% | 85,4 e 85,7% |
+| Corrida | sem previsão | 93,1 e 96,2% |
+
+A previsão partiu dos rastros do core anterior; a medida é com os patches 0023 a 0025 e o RetroArch r143. As imagens novas ficam a menos de 2% das de antes (`docs/tuning/ga36.md`).
+
+- **Corrida:** o modelo erra a regra de hoje (87% contra 90% medidos no mesmo trecho). Para ela só valeu o console.
+- **Recusado no modelo:** esquecer menos em qualquer atraso. O filme cairia de 25,6 para 17,7 imagens por segundo ou menos, sem ganhar velocidade.
