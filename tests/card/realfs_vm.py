@@ -123,6 +123,15 @@ def main() -> int:
         clean = all(checked(c, k) for c, k in zip(cards, kinds))
         print(f"{'/'.join(kinds)}: tests {'ok' if ok else 'FAILED'}, file systems {'clean' if clean else 'DIRTY'}")
         bad += not (ok and clean)
+        for c, k in zip(cards, kinds):
+            make_card(c, k, 64 if k == "exfat" else 128)
+        first = boot(work, cards, "LUME_TEST_CUT=now", "LUME_TEST_COPY=1")
+        after = boot(work, cards, "LUME_TEST_CUT=after", "LUME_TEST_COPY=1")
+        ok = "sysrq: Resetting" in first and "exit 0" in after
+        if not ok:
+            bad += 1
+            (work / f"copy-{'-'.join(kinds)}.log").write_text(first + "\n=====\n" + after)
+        print(f"  a kept copy with folders, cut right after it: {'ok' if ok else 'FAILED'}")
         for mode in [(), ("LUME_TEST_REMOVE=1",)]:
             at = repaired = 0
             while True:

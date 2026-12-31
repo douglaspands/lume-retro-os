@@ -24,10 +24,27 @@ pub fn settle(path: &Path) -> io::Result<()> {
     if fat { f.sync_all() } else { Ok(()) }
 }
 
+/// The folder, made if it is not there. On FAT a new one is on the card, with its name in the folder above,
+/// before it gets a file: a power cut took it away with the files that had moved into it.
+pub fn make_folder(dir: &Path) -> io::Result<()> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    let old = dir.ancestors().find(|d| d.is_dir());
+    fs::create_dir_all(dir)?;
+    for d in dir.ancestors().take_while(|d| !d.as_os_str().is_empty()) {
+        settle(d)?;
+        if Some(d) == old {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// Writes `data` to `path` atomically, creating the parent folder if needed.
 pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    fs::create_dir_all(dir)?;
+    make_folder(dir)?;
     let tmp = tmp_path(path);
     let result = (|| {
         let mut f = OpenOptions::new().write(true).create(true).truncate(true).open(&tmp)?;

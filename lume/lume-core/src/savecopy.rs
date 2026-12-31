@@ -290,6 +290,12 @@ impl SaveSet {
                     return Err(CopyError::Mismatch);
                 }
             }
+            // the folders inside it (a PSP save), before `restore` replaces the save
+            for (file, _) in data {
+                for d in part.join(file).ancestors().skip(1).take_while(|d| *d != part) {
+                    crate::atomic::settle(d)?;
+                }
+            }
             sync_dir(&part);
             fs::rename(&part, self.copies.join(&name))?;
             crate::atomic::settle(&self.copies.join(&name))?;

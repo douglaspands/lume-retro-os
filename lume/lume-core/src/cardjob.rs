@@ -708,16 +708,6 @@ fn place(j: &Journal, card: &Held, again: bool, disk: &dyn Disk) -> io::Result<b
     Ok(all)
 }
 
-/// A folder that is new is on the card, up to the root, before it gets a file: on FAT a cut took it away
-/// with the files that had moved into it.
-fn made_folder(dir: &Path, root: &Root) -> io::Result<()> {
-    if dir.is_dir() {
-        return Ok(());
-    }
-    fs::create_dir_all(dir)?;
-    dir.ancestors().take_while(|d| d.starts_with(&root.dir)).try_for_each(sync_dir)
-}
-
 fn name_all<'a>(j: &'a Journal, root: &Root, again: bool, disk: &dyn Disk, new: &mut Vec<&'a Placed>) -> io::Result<bool> {
     if !free_names(j, root, again)? {
         return Ok(false);
@@ -740,7 +730,7 @@ fn name_all<'a>(j: &'a Journal, root: &Root, again: bool, disk: &dyn Disk, new: 
             return Ok(false);
         };
         let dir = path.parent().unwrap_or(&root.dir);
-        let named = made_folder(dir, root).and_then(|()| {
+        let named = crate::atomic::make_folder(dir).and_then(|()| {
             disk.step(Step::Rename(&path))?;
             match (f.old, Seen::at(&path)?) {
                 (Some(old), Some(now)) if old.still(&now, again) => fs::rename(&tmp, &path),

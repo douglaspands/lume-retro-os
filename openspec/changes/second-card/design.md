@@ -148,9 +148,13 @@ termina a remoção do que já foi conferido. Durante o trabalho, o console não
 
 **Prova em sistemas de arquivos de verdade** (`tests/card/realfs_vm.py`: uma máquina virtual com o exFAT e o FAT32 do kernel do PC,
 em arquivos de imagem, e a energia cortada em cada passo). Vale para o motor, não para os consoles.
-- **Limite do FAT32:** depois de um corte ele é montado sem conserto (D2), e o kernel pode fechá-lo para escrita. Nada se perde: a
-  origem está inteira e o trabalho termina depois que o PC conserta o cartão. O exFAT é conferido pelo `lume-card` antes de montar e
-  não tem esse caso, mais um motivo para ele ser o recomendado.
+- **Resultado (2026-12-31):** exFAT para exFAT, exFAT para FAT32 e FAT32 para exFAT, com 32 cortes ao mover e 6 ao remover em cada par:
+  sempre um dos cartões com o jogo inteiro, e o save trocado guardado. Nenhum precisou de conserto no PC.
+- **O que ela achou, só no FAT32:** o nome novo só vale depois que o próprio arquivo é gravado, e uma pasta nova só depois que a
+  pasta de cima é gravada. O motor agora grava cada um antes de seguir (`atomic::settle`, `made_folder`).
+- **Limite do FAT32:** ele é montado sem conferência depois de um corte (D2). Um corte no meio da gravação de um nome, que esta prova
+  não alcança (ela corta entre os passos), pode deixar dois nomes para os mesmos dados. O exFAT é conferido pelo `lume-card` antes
+  de montar, mais um motivo para ele ser o recomendado.
 
 ### D10. O motor fica no `lume-core`, e o trabalho no `lume-ui`
 O usuário `game` já é dono dos arquivos dos dois cartões, então o app não precisa de root nem de serviço novo. O motor é

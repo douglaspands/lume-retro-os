@@ -211,11 +211,37 @@ impl Disk for Power {
     }
 }
 
+/// `LUME_TEST_COPY=1`: the machine stops right after a save with folders of its own was copied, the moment
+/// before the player's choice of an older save replaces it. The next start must find the copy whole.
+#[test]
+fn a_real_cut_after_a_kept_copy() {
+    const FILES: [&str; 3] = ["ppsspp/PSP/SAVEDATA/ABCD00001DATA00/DATA.BIN", "ppsspp/PSP/SAVEDATA/ABCD00001DATA00/PARAM.SFO", "ppsspp/PSP/SAVEDATA/ABCD00001SYS/A long name of a file.bin"];
+    let (Some(t), Ok(cut), Some(_)) = (cards("copy"), std::env::var("LUME_TEST_CUT"), std::env::var_os("LUME_TEST_COPY")) else { return };
+    for n in [1, 2] {
+        let set = SaveSet::of_files(&t.root(n).dir.join("saves"), "psp", "Game", FILES.iter().map(PathBuf::from).collect());
+        if cut != "after" {
+            FILES.iter().for_each(|f| t.put(n, &format!("saves/psp/{f}"), &bytes(f)));
+            unsafe { libc::sync() };
+            assert!(matches!(set.backup(STAMP), Ok(Backup::Copied(_))));
+            continue;
+        }
+        let kept = set.list();
+        assert_eq!(kept.len(), 1, "card {n}");
+        let whole = |f: &&str| kept[0].files().unwrap().iter().any(|p| p.ends_with(f) && fs::read(p).unwrap() == bytes(f));
+        assert!(FILES.iter().all(|f| whole(&f)), "card {n}");
+    }
+    if cut != "after" {
+        println!("POWER OFF after the copies");
+        fs::write("/proc/sysrq-trigger", "b").unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    }
+}
+
 /// `LUME_TEST_CUT=N` moves (or, with `LUME_TEST_REMOVE`, deletes) a game and cuts at the step N; the next
 /// start of the machine runs it with `after`. "ALL DONE" says that N was after the last step.
 #[test]
 fn a_real_cut() {
-    let (Some(t), Ok(cut)) = (cards("cut"), std::env::var("LUME_TEST_CUT")) else { return };
+    let (Some(t), Ok(cut), None) = (cards("cut"), std::env::var("LUME_TEST_CUT"), std::env::var_os("LUME_TEST_COPY")) else { return };
     let remove = std::env::var_os("LUME_TEST_REMOVE").is_some();
     if let Ok(at) = cut.parse() {
         for f in OWN {
