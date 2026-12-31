@@ -7,6 +7,8 @@ crash_note.c keeps a few KB in RAM at a crash; no core dump is made. --core is t
 PC: the console's copy is compared with it at the start and at a crash, as it is in memory and read from the
 card again, and so is the code that was running. The openings stop at the first crash. It only opens and
 closes: no key of the game is pressed, and saves and states go to RAM. No picture is taken.
+It stops with the charger off, and when somebody opens a game: that one runs as always, with its saves on the
+card, and is never closed from here.
 """
 
 from __future__ import annotations
@@ -25,7 +27,19 @@ from msx_check import HOSTS
 
 SOURCE = Path(__file__).with_name("crash_note.c")
 NOTE = f"{WORK}/crash-note"
+MINE, USER = f"{WORK}/mine", f"{WORK}/user"
 PLATFORM = {"ga36": ("arm/v7", "armv7"), "r36s": ("arm64", "aarch64")}
+
+
+class SomebodyPlays(RuntimeError):
+    """A game that was not opened from here."""
+
+
+def launch_script(side: str, keys: dict[str, str]) -> str:
+    """Only the opening that left MINE has the test's settings; any other one is of the user, and runs as always."""
+    ours = start_script(side, keys, False, f"{WORK}/crash_note.so", {"CRASH_NOTE": NOTE})
+    return ("#!/bin/sh\n"
+            f"if ! rm {MINE} 2>/dev/null ; then : > {USER} ; exec {WORK}/bin-image/retroarch \"$@\" ; fi\n" + ours.split("\n", 1)[1])
 
 
 def read_note(text: str) -> dict:
@@ -98,18 +112,29 @@ class Loop(Soak):
     def note(self) -> str:
         return self.sh(f"cat {NOTE} 2>/dev/null || true")
 
+    def alone(self) -> None:
+        if self.sh(f"touch {ALIVE} ; [ -e {USER} ] && echo yes || true").strip():
+            raise SomebodyPlays("somebody opened a game")
+
+    def charger(self) -> bool:
+        return "1" in self.sh("cat /sys/class/power_supply/*/online 2>/dev/null || true").split()
+
     def once(self, system: str, position: int, seconds: float) -> str:
         """What went wrong in one opening; empty for a good one."""
-        self.sh(f"touch {ALIVE}")
+        self.alone()
+        if self.running():
+            raise SomebodyPlays("a game is open")
+        self.sh(f"touch {ALIVE} {MINE} ; chmod 666 {MINE}")
         self.driver.open(system, position)
         if not self.until(self.running, 60):
             return "did not open"
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             time.sleep(3)
-            self.sh(f"touch {ALIVE}")
+            self.alone()
             if self.note() or not self.running():
                 return "crashed" if self.note() else "ended by itself"
+        self.alone()
         if not self.close():
             return "did not close"
         return "crashed at the end" if self.note() else ""
@@ -136,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"{args.console}: another run left files: use --recover of driver_ab.py first")
     lib = build(args.console, REPO / "cache/tmp/crash-note")
     sides = ["image"] + (["other"] if args.bin else [])
-    done = dict.fromkeys(sides, 0)
+    done, plays = dict.fromkeys(sides, 0), False
 
     def right(sha: str) -> str:
         return "right" if sha == want else "WRONG"
@@ -150,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
         for side in sides:
             c.sh(f"mkdir -p {WORK}/bin-{side}")
             c.sh(f"cp {RETROARCH} {WORK}/bin-{side}/retroarch")
-            c.send(start_script(side, keys, False, f"{WORK}/crash_note.so", {"CRASH_NOTE": NOTE}).encode(), f"{WORK}/start-{side}", "755")
+            c.send(launch_script(side, keys).encode(), f"{WORK}/start-{side}", "755")
         if args.bin:
             c.send(args.bin.read_bytes(), f"{WORK}/bin-other/retroarch", "755")
         c.send(guard_script().encode(), f"{WORK}/guard", "755")
@@ -181,13 +206,22 @@ def main(argv: list[str] | None = None) -> int:
                 break
             if heat > HOT or battery < LOWEST:
                 raise RuntimeError(f"{heat:.0f} C, battery {battery}%: stopped")
+            if not c.charger():
+                raise RuntimeError("the charger is off: stopped")
             c.driver.wait_ready()
-        print("good openings: " + ", ".join(f"{k} {v}" for k, v in done.items()))
+    except SomebodyPlays as e:
+        plays = True
+        print(f"{e}: stopped, that game is left alone", flush=True)
     finally:
-        if c.running():
+        print("good openings: " + ", ".join(f"{k} {v}" for k, v in done.items()), flush=True)
+        # the user may have opened one while the test was stopping for another reason
+        plays = plays or bool(c.sh(f"[ -e {USER} ] && echo yes || true").strip())
+        if not plays and c.running():
             c.close()
         c.umount()
-        c.clean()
+        # clean() closes what is open and puts the lists of games back: not over somebody who plays
+        if not plays:
+            c.clean()
         kept_saves.fetch_ram(lambda x: c.dev.ssh_argv(c.host, x), WORK, args.console, REPO / "cache/kept-saves")
         c.sh(f"rm -rf {WORK}")
     gone = c.before[system] - c.written(system)
