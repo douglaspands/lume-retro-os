@@ -39,8 +39,7 @@
 //! request is as good as a new one, so the launcher does not wait for a fresh one.
 //!
 //! Card 2 in use for games (openspec second-card, D2, D11, D16), served by `slot2` of lume-card.
-//! [`read_card2`] is None until its first look at the slot. `format-card2` is still refused
-//! (`fail other`) until task 2.10.
+//! [`read_card2`] is None until its first look at the slot.
 //!
 //! ```text
 //! eject-card2 fail game

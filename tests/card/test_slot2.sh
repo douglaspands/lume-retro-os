@@ -153,6 +153,7 @@ cp "$W/img/exfat" "$W/img/dirty"; printf '\002' | dd of="$W/img/dirty" bs=1 seek
 truncate -s 1M "$W/img/mbr"
 cp "$W/img/mbr" "$W/img/lume"; printf 'LUM2' | dd of="$W/img/lume" bs=1 seek=440 conv=notrunc 2>/dev/null
 printf '2MUL' | dd of="$W/img/lume" bs=1 seek=440 conv=notrunc 2>/dev/null
+cp "$W/img/mbr" "$W/img/unfinished"; printf 'FMT2' | dd of="$W/img/unfinished" bs=1 seek=440 conv=notrunc 2>/dev/null
 
 disk() {  # <n> <cid> <disk image> [<partition image>...]: the disk mmcblk<n> appears
 	local n=$1 d="$W/sys/mmcblk$1" cid=$2 i=1
@@ -228,6 +229,9 @@ fresh; disk 1 $CIDA other; B=$(sums); slot2 look
 check "another format: badfs, nothing written" '[ "$(key slot2)" = "refused badfs" ] && [ -n "$(key slot2-size)" ] && [ "$(sums)" = "$B" ]'
 slot2 eject-card2
 check "removal of a refused card: fail, as it was" '[ "$(key eject-card2)" = "fail other" ] && [ "$(key slot2)" = "refused badfs" ]'
+
+fresh; disk 1 $CIDA unfinished exfat; B=$(sums); slot2 look
+check "a format that was cut: badfs also with a file system there, never mounted, nothing written" '[ "$(key slot2)" = "refused badfs" ] && [ "$(sums)" = "$B" ] && ! grep -q ^mount "$W/calls" && event_is FAIL "refused (badfs): a format that did not end"'
 
 ### .lume-card
 mark_case() { fresh; card_a; mkdir -p "$W/dev/mmcblk1p1.d"; printf "$1" > "$W/dev/mmcblk1p1.d/.lume-card"; slot2 look; }
@@ -543,6 +547,60 @@ check "taken out during the install: fail gone, absent" '[ "$(key card2)" = "fai
 fresh; disk 1 $CIDA other; slot2 look; slot2 build-card2
 check "install on a card that was refused: allowed" 'grep -q ^build "$W/calls" && [ "$(key card2)" = "ok 1000" ]'
 
+### 8b. "Format card 2" (D16, task 2.10): the same around card2 format
+mkdir -p "$W/progress"; export PROGRESS_DIR="$W/progress"
+mv "$W/bin/card2" "$W/bin/card2-install"
+cat > "$W/bin/card2" <<'EOF'
+#!/bin/busybox sh
+case $1 in format*) ;; *) exec "$W/bin/card2-install" "$@" ;; esac
+. "$CARD_LIBDIR/state.sh"
+put() { state_part "$CARD_PARTS" format-card2 "$1"; state_publish "$CARD_DIR/state" 1 "$CARD_PARTS" 1; }
+echo "$1 $CARD2_SEEN" >> "$W/calls"
+if [ "$1" = format-check ]; then [ ! -e "$W/ctl/check-refuses" ] || { put "fail small"; exit 1; }; exit 0; fi
+{ echo "slot2=$(sed -n 's/^slot2 //p' "$CARD_DIR/state") key=$(sed -n 's/^format-card2 //p' "$CARD_DIR/state") mounted=$(wc -l < "$W/m2")"
+for u in game copy pc; do flock -sn "$CARD_DIR/use/$u" true && echo "$u free"; done; } > "$W/during"
+rc=$(cat "$W/ctl/build" 2>/dev/null || echo 0)
+[ ! -e "$W/ctl/build-pulls" ] || rm -rf "$W"/sys/mmcblk1*
+[ "$rc" != 0 ] || { rm -rf "$W/dev/mmcblk1p1.d"; cp "$W/img/exfat" "$W/dev/mmcblk1p1"; cp "$W/img/mbr" "$W/dev/mmcblk1"; }
+[ "$rc" != 1 ] || put "fail gone"
+[ "$rc" != 2 ] || put "fail verify"
+exit "$rc"
+EOF
+chmod +x "$W/bin/card2"
+fkey() { key format-card2; }
+in_use; echo old > "$MNT/roms/old"; OLDID=$(key slot2-id); SEEN="$CIDA $SEQ"; slot2 format-card2
+check "format: the card released, its users locked out" '[ "$(cat "$W/during")" = "slot2=formatting 1 3 key=running mounted=0" ]'
+check "format: refusals before the umount; the card of the request goes along" '[ "$(grep -E "^(format|umount)" "$W/calls" | tr "\n" "|")" = "format-check $SEEN|umount $MNT|format $SEEN|" ]'
+check "format: empty, in use, with the folders and a new identity" 'ready && [ "$(fkey)" = "ok $((64000 * 512))" ] && [ ! -e "$MNT/roms/old" ] && [ "$(ls -A "$MNT" | tr "\n" " ")" = ".lume-card bios roms saves states " ] && [ "$(key slot2-id | cut -d" " -f1)" != "${OLDID% *}" ] && free_locks'
+check "format: the last step of the long task is of slot2, and it ends" 'grep -qx state=done "$W/progress/format2" && grep -qx step=3 "$W/progress/format2" && grep -qx text=ld_f3 "$W/progress/format2"'
+check "format: no word of an install" '[ -z "$(key card2)" ]'
+for u in game copy pc; do
+	in_use; B=$(sums); hold $u; slot2 format-card2; kill $HOLDER; wait $HOLDER 2>/dev/null
+	check "format with card 2 in use by $u: fail $u, nothing done" '[ "$(fkey)" = "fail $u" ] && kept && [ ! -s "$W/calls" ] && [ "$(sums)" = "$B" ]'
+done
+in_use; touch "$W/ctl/check-refuses"; slot2 format-card2
+check "format refused: still in use, never unmounted" '[ "$(fkey)" = "fail small" ] && kept && ! grep -q umount "$W/calls"'
+in_use; echo busy > "$W/ctl/umount"; slot2 format-card2
+check "format, the umount fails: fail busy, never formatted" '[ "$(fkey)" = "fail busy" ] && kept && ! grep -q "^format " "$W/calls"'
+in_use; echo 1 > "$W/ctl/build"; slot2 format-card2
+check "format refused right before the write: in use again" '[ "$(fkey)" = "fail gone" ] && ready'
+in_use; echo 2 > "$W/ctl/build"; slot2 format-card2; slot2 look
+check "format failed in the middle: failed, not mounted" '[ "$(fkey)" = "fail verify" ] && [ "$(key slot2)" = "failed verify" ] && [ ! -s "$W/m2" ]'
+rm "$W/ctl/build"; slot2 format-card2
+check "format again after a failure: ready" 'ready && [ "$(fkey | cut -d" " -f1)" = ok ]'
+in_use; echo 2 > "$W/ctl/build"; touch "$W/ctl/build-pulls"; slot2 format-card2
+check "taken out during the format: fail gone, absent" '[ "$(fkey)" = "fail gone" ] && [ "$(key slot2)" = absent ]'
+in_use; touch "$W/ctl/no-rw"; slot2 format-card2
+check "format done and the card does not take the mount: said, and the long task ends" '[ "$(fkey)" = "fail readonly" ] && [ "$(key slot2)" = "refused readonly" ] && grep -qx state=fail "$W/progress/format2"'
+for img in other unfinished; do
+	fresh; disk 1 $CIDA $img exfat; [ $img = unfinished ] || disk 1 $CIDA other other; slot2 look; W1=$(key slot2); slot2 format-card2
+	check "format a card that was not read ($img): ready" '[ "$W1" = "refused badfs" ] && ready && [ "$(fkey | cut -d" " -f1)" = ok ]'
+done
+in_use; slot2 eject-card2; slot2 format-card2
+check "format a card that was released: ready, no more safe" 'ready && [ ! -e "$WORK/safe" ]'
+fresh; slot2 look; echo "exit 1" > "$W/ctl/x"; touch "$W/ctl/check-refuses"; slot2 format-card2
+check "format without a card: the slot stays absent" '[ "$(key slot2)" = absent ]'
+
 ### 9. the console ends
 in_use; slot2 stop
 check "stop: unmounted and flushed, safe" '[ "$(key slot2)" = safe ] && [ ! -s "$W/m2" ] && ! grep -q "umount -l" "$W/calls"'
@@ -763,8 +821,8 @@ rm "$W/ctl/umount"; wait_for ready
 check "service: it goes on by itself when the umount comes back" ready
 echo eject-card2 > "$W/run/card/cmd"; wait_for '[ "$(key slot2)" = safe ]'
 check "service: eject-card2 by the FIFO" '[ "$(key eject-card2)" = ok ] && [ "$(key slot2)" = safe ]'
-B=$(sums); echo format-card2 > "$W/run/card/cmd"; wait_for '[ -n "$(key format-card2)" ]'
-check "service: format-card2 refused, nothing changed" '[ "$(key format-card2)" = "fail other" ] && [ "$(key slot2)" = safe ] && [ "$(sums)" = "$B" ] && events | grep -q "card FAIL refused request: format-card2"'
+echo format-card2 > "$W/run/card/cmd"; wait_for '[ "$(key format-card2 | cut -d" " -f1)" = ok ]'
+check "service: format-card2 by the FIFO" 'ready && [ "$(key format-card2)" = "ok $((64000 * 512))" ]'; slot2 eject-card2
 kill $SVC; wait $SVC 2>/dev/null
 
 # the service starts again with the card still mounted, a game holding it

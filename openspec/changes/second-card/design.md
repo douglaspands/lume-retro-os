@@ -194,8 +194,9 @@ recusas do `card2` (sem cartão, não é SD, é o cartão do sistema) e a mesma 
 - **Aparece sempre que há um cartão no slot 2**, também quando ele não pôde ser lido, que é quando mais faz falta.
 - **Pergunta:** mostra o tamanho do cartão e, quando dá para ler, quantos jogos e saves serão apagados. "Formatar" em
   cima, Cancelar embaixo com o foco.
-- **Conferência:** `fsck.exfat -n` no fim e a montagem como cartão 2. Um corte no meio deixa um cartão que não é lido, e a
-  ação continua disponível para repetir.
+- **Conferência:** o começo do cartão e a tabela relidos, `fsck.exfat -n`, e só então a montagem como cartão 2, que cria as
+  pastas. Até a conferência passar, o cartão tem uma assinatura própria de "não terminou", que o `slot2` recusa. Um corte no
+  meio deixa um cartão que não é lido, e a ação continua disponível para repetir.
 
 ### D17. BIOS nos dois cartões (usuário, 2026-12-29)
 Um core aceita uma pasta de BIOS só, então a escolha é feita a cada abertura, com a lista de BIOS do catálogo:

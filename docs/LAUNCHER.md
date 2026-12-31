@@ -1544,13 +1544,14 @@ estado em [`SERVICOS.md`](SERVICOS.md), seção 9.
 | `trim` | `fstrim -v /storage`; um pedido com outro em andamento é descartado, com um evento | `trim`, e `ROMS/system/card/last-trim` com o boot |
 | `plan-expand` | calcula quanto a `ROMS` pode crescer (só lê; a partição crua só abre para o root) | `plan`: `all <bytes>`, `part <bytes>`, `none 0` ou `fail <motivo>` |
 | `build-card2` | formata o cartão do slot 2 e instala nele o Lume (20.2, abaixo), em segundo plano; um pedido com outro em andamento é descartado | `card2`: `running`, `ok <bytes da ROMS nova>` ou `fail <código>` |
+| `format-card2` | apaga o cartão do slot 2 e o deixa vazio, só para jogos, já em uso (`second-card` D16); um pedido com outro em andamento é descartado | `format-card2`: `running`, `ok <bytes do cartão>` ou `fail <código>` |
 
 Uma linha com outro verbo (ou com argumento) é recusada e registrada. O `check-next-boot` **não é** pedido do
 serviço: o launcher grava o marcador `ROMS/system/card/check-next-boot` direto no cartão, antes do reinício, e o
 initramfs o lê (abaixo).
 
 Os pedidos `eject-card2` e `mount-card2`, os estados do cartão 2 e os motivos de recusa estão em
-[`SERVICOS.md`](SERVICOS.md), 9.1. O `format-card2` ainda é recusado (`fail other`) até a tarefa 2.10 da `second-card`.
+[`SERVICOS.md`](SERVICOS.md), 9.1. O que o `format-card2` faz no cartão também está lá.
 
 As chaves `trim` e `card2` do `state` têm uma linha, em um destes formatos:
 

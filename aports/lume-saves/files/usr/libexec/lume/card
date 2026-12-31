@@ -52,7 +52,7 @@ watched() {
 	SLOT=
 	{ read -r SLOT < "$CARD_PARTS/slot2"; } 2>/dev/null
 	case $SLOT in
-	ready | mounting | checking | ejecting | installing) return 0 ;;
+	ready | mounting | checking | ejecting | installing | formatting*) return 0 ;;
 	gone) s2_mounted && return 0 ;;
 	esac
 	[ -e "$S2_WORK/late" ]
