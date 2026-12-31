@@ -46,8 +46,7 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0036-lume-a-late-game-does-not-wait-for-the-screen.patch",
            "0037-lume-rgui-title-as-written.patch",
            "0038-lume-a-repeated-picture-is-not-sent-again.patch",
-           "0041-netplay-fewer-states-when-they-are-big.patch",
-           "0042-netplay-a-state-taken-during-a-stall.patch"]
+           "0041-netplay-fewer-states-when-they-are-big.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
@@ -646,14 +645,6 @@ def test_fewer_netplay_states_only_when_they_are_big(tmp_path):
     assert "!(netplay->quirks & NETPLAY_QUIRK_INITIALIZATION))" in text
     # a shared state is freed once
     assert "+      for (i = netplay->state_slots; i < netplay->buffer_size; i++)\n+         netplay->buffer[i].state = NULL;" in text
-
-
-def test_a_state_taken_during_a_stall_advances_the_frame():
-    # 0042: the match that shows it is tests/retroarch/netplay.py
-    text = (APORT / "0042-netplay-a-state-taken-during-a-stall.patch").read_text()
-    assert re.findall(r"^\+\+\+ b/(\S+)", text, re.M) == ["network/netplay/netplay_frontend.c"]
-    assert "+   if (!stalled || lume_jumped)" in text
-    assert "+       || netplay->self_frame_count < netplay->run_frame_count)" in text
 
 
 LATE = r"""
