@@ -37,7 +37,7 @@ pub fn setup(name: &str, cgroup: bool) -> Env {
     fs::create_dir_all(dir.join("run/logs")).unwrap();
     let ui = dir.join("ui");
     fs::write(&ui, FAKE_UI).unwrap();
-    fs::set_permissions(&ui, fs::Permissions::from_mode(0o755)).unwrap();
+    make_program(&ui);
     let cgroup = if cgroup { test_cgroup(name) } else { None };
     Env { dir, cgroup, _guard: guard }
 }
@@ -54,6 +54,16 @@ pub fn test_cgroup(name: &str) -> Option<PathBuf> {
         return None;
     }
     Some(base)
+}
+
+/// Makes the script `path`, just written here, a program. The file that runs is written by another
+/// process: a thread of these tests that forks at that moment would keep it open for writing in its
+/// child, and the kernel refuses to run such a file ("Text file busy", an exit of 127).
+pub fn make_program(path: &Path) {
+    let text = path.with_extension("text");
+    fs::rename(path, &text).unwrap();
+    assert!(Command::new("cp").arg(&text).arg(path).status().unwrap().success());
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 impl Env {
@@ -139,7 +149,8 @@ pub fn read_pid(path: &Path, limit: Duration) -> i32 {
         if let Some(p) = fs::read_to_string(path).ok().and_then(|t| t.trim().parse().ok()) {
             return p;
         }
-        assert!(Instant::now() < end, "no pid in {}", path.display());
+        // what lume-run said tells why the game did not open
+        assert!(Instant::now() < end, "no pid in {}\n{}", path.display(), fs::read_to_string(path.with_file_name("stderr")).unwrap_or_default());
         std::thread::sleep(Duration::from_millis(20));
     }
 }
