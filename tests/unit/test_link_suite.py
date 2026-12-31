@@ -597,34 +597,3 @@ def test_one_console_needs_a_retroarch_under_test():
 def test_the_frames_waited_with_the_states_full():
     line = "Lume stats: 281 frames, 2 rollbacks replaying 16 frames in 24 ms, stalled 19 (latency 1, server 2, fast {}), input"
     assert link_match.full_waits([line.format(16), "other", line.format(3)]) == 19
-
-
-@pytest.mark.parametrize("free, note, ended", [(59, None, True), (59, "user", False), (60, None, False)])
-def test_low_memory_ends_the_match_and_never_a_game_of_the_user(tmp_path, free, note, ended):
-    import subprocess
-
-    import link_guard
-
-    work, tools = tmp_path / "work", tmp_path / "bin"
-    work.mkdir()
-    tools.mkdir()
-    if note:
-        (work / note).write_text("")
-    game = subprocess.Popen(["sleep", "30"])
-    try:
-        (tmp_path / "meminfo").write_text(f"MemTotal: 999999 kB\nMemAvailable: {free * 1024} kB\n")
-        (tools / "pidof").write_text(f"#!/bin/sh\necho {game.pid}\n")
-        (tools / "pidof").chmod(0o755)
-        text = link_guard.memory_loop(str(work), 60).replace("/proc/meminfo", str(tmp_path / "meminfo")).replace("7200", "1")
-        watch = link_guard.Memory(["sh", "-c", f"PATH={tools}:$PATH ; {text}"])
-        watch.start()
-        watch.join(10)
-        watch.stop()
-        assert watch.lowest == free
-        if ended:
-            assert game.wait(5) != 0
-        else:
-            assert game.poll() is None
-    finally:
-        game.kill()
-        game.wait()

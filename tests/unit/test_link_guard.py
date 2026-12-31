@@ -220,3 +220,56 @@ def test_the_suite_ends_when_somebody_plays(tmp_path, monkeypatch, capsys):
                             "--report", str(tmp_path / "report.txt")])
     assert code == 1 and len(played) == 1
     assert "all as they were" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("free, heat, error, note, why", [
+    (60, 79, False, None, ""), (59, 50, False, None, "memory"), (900, 80, False, None, "heat"),
+    (900, 50, True, None, "card"), (59, 80, False, "user", "heat"), (900, 80, False, "mine", "heat")])
+def test_a_console_unwell_ends_the_match_and_never_a_game_of_the_user(tmp_path, free, heat, error, note, why):
+    work, tools = tmp_path / "work", tmp_path / "bin"
+    work.mkdir()
+    tools.mkdir()
+    if note:
+        (work / note).write_text("")
+    old = "[1.0] mmc1: error -110 whilst initialising SDIO card"       # there from the boot: not counted
+    game = subprocess.Popen(["sleep", "30"])
+    try:
+        (tmp_path / "meminfo").write_text(f"MemTotal: 999999 kB\nMemAvailable: {free * 1024} kB\n")
+        for n, t in enumerate((40000, heat * 1000)):
+            (tmp_path / f"thermal_zone{n}").mkdir()
+            (tmp_path / f"thermal_zone{n}/temp").write_text(f"{t}\n")
+        new = "echo '[9.0] I/O error, dev mmcblk0, sector 8'" if error else ":"
+        for name, text in {"pidof": f"echo {game.pid}",
+                           "dmesg": f"echo '{old}' ; if [ -e {tmp_path}/asked ] ; then {new} ; fi ; : > {tmp_path}/asked"}.items():
+            (tools / name).write_text(f"#!/bin/sh\n{text}\n")
+            (tools / name).chmod(0o755)
+        text = (link_guard.health_loop(str(work), 60).replace("/proc/meminfo", str(tmp_path / "meminfo"))
+                .replace("/sys/class/thermal", str(tmp_path)).replace("7200", "1"))
+        health = link_guard.Health(["sh", "-c", f"PATH={tools}:$PATH ; {text}"])
+        health.start()
+        health.join(10)
+        health.stop()
+        assert (health.lowest, health.hottest, health.why) == (free, heat, why)
+        assert bool(health.trouble()) == (why != "memory")      # "": the loop of this test has an end
+        if why and not note:
+            assert game.wait(5) != 0
+        else:
+            assert game.poll() is None
+    finally:
+        game.kill()
+        game.wait()
+
+
+def test_heat_or_a_card_error_stops_all_and_little_memory_the_match_only(console):
+    health = link_guard.Health(["true"])
+    health.join(0) if health.ident else None
+    health.stop()
+    console.health = health
+    console.alone()
+    health.why = "memory"
+    health.ended = True
+    console.alone()
+    for why, text in (("heat", "80 C"), ("card", "card error"), ("", "cannot be read")):
+        health.why = why
+        with pytest.raises(link_match.SomebodyPlays, match=text):
+            console.alone()
