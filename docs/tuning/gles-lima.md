@@ -5,7 +5,7 @@ Estudo de 2026-12-31 (change `gpu-driver-tuning`), só no PC. Mesa 26.3.1, Mali-
 
 **Resposta curta: ele já existe quase todo.** O lima anuncia ES 2.0 mais 73 extensões, e entre elas está a maior parte do
 que se queria do ES 3: mapear buffer por faixa, cercas, descarte, texture storage, envio parcial, multisample direto e
-programas guardados. Nenhum item que falta tem ganho medido. Sobram três candidatos, e dois pedem uma contagem antes do código.
+programas guardados. Nenhum item que falta tem ganho medido. Sobra um candidato, o 3, que pede uma contagem antes do código.
 
 ## Como a lista foi tirada
 
@@ -33,7 +33,7 @@ custo por ponto; **fora** = só com o processador, ou a GPU não faz.
 | Multisample direto na textura | sim, 4 amostras, resolvido dentro do bloco | nenhum dos nossos usa de fábrica | tem |
 | Programas compilados guardados | sim, 1 formato | cache do próprio Mesa | tem |
 | Vertex array, mínimo e máximo na mistura, segunda cor de mistura | sim | PPSSPP usa os dois últimos | tem |
-| **Ler o ponto já desenhado** (`framebuffer_fetch`) | não; a instrução existe (`codegen.h`, `fb_read`), o compilador nunca a gera | PPSSPP: **copia o framebuffer** a cada desenho com mistura que a GPU não tem (dobro do alfa) | **driver** |
+| **Ler o ponto já desenhado** (`framebuffer_fetch`) | não; a instrução existe (`codegen.h`, `fb_read`), o compilador nunca a gera | PPSSPP: copiaria o framebuffer a cada desenho com mistura que a GPU não tem (dobro do alfa); contado: **nunca** | driver, sem uso |
 | **Textura de sombra** (`EXT_shadow_samplers`) | era anunciada e quebrada: o compilador recusa o shader ("unsupported texture source type") e nada é desenhado. **Desde o `lume-gpu-0008`, não é anunciada** | LÖVE (`isDepthCompareSampleSupported`): avisa o jogo que não há | **barato**, se um dia fizer falta |
 | Escolher o nível da textura no shader | não no ES, embora o lima o aceite | PPSSPP só o usa com ES 3 | driver, sem uso |
 | Instanciamento | não | PPSSPP: só para curvas na GPU, que pedem também textura no vértice; LÖVE: avisa o jogo que não há | barato na forma de vários desenhos; sem ganho |
@@ -54,11 +54,11 @@ custo por ponto; **fora** = só com o processador, ou a GPU não faz.
 | # | Mudança | Ganho esperado | Risco para a imagem | Tamanho | Como medir |
 |---|---|---|---|---|---|
 | 1 | Não anunciar a textura de sombra | nenhum em velocidade; o jogo LÖVE recebe "não há" em vez de um desenho que some | nenhum: o que muda já não aparece | 10 linhas | **feito** (abaixo) |
-| 2 | Ler o ponto já desenhado, no lima, e o PPSSPP usando em ES 2 | uma cópia de tela e uma quebra de passada a menos por desenho desse tipo; zero nos jogos que não usam a mistura | médio: ordem dos desenhos e arredondamento em 565 | 200 a 300 linhas no driver e poucas no PPSSPP (estimativa) | **antes do código**, contar no PC `numCopiesForShaderBlend` nos quadros gravados; se for zero nas cenas pesadas, não fazer |
-| 3 | Escrita em buffer sem esperar quando a faixa nunca foi escrita, ou quando dá para trocar de bloco | espera a menos; pode ser zero, porque o PPSSPP e o SDL já alternam buffers | baixo | 30 a 80 linhas (estimativa) | **antes do código**, contar no GA36 as esperas de `lima_transfer_map` e o tempo delas |
+| 2 | Ler o ponto já desenhado, no lima, e o PPSSPP usando em ES 2 | uma cópia de tela e uma quebra de passada a menos por desenho desse tipo; zero nos jogos que não usam a mistura | médio: ordem dos desenhos e arredondamento em 565 | 200 a 300 linhas no driver e poucas no PPSSPP (estimativa) | **não fazer**: a sessão do PSP contou zero cópias em 9.899 quadros, 6 cenas de 3 jogos (`codigo-emuladores.md`) |
+| 3 | Escrita em buffer sem esperar quando a faixa nunca foi escrita, ou quando dá para trocar de bloco | espera a menos; pode ser zero, porque o PPSSPP e o SDL já alternam buffers | baixo | 30 a 80 linhas (estimativa) | **antes do código**, contar no GA36: `drm_calls.py` mostra as esperas do lima e o tempo delas ("wait, not a question") |
 
-Recomendação: aprovar o 1, contar o 2 e o 3, e só então decidir. **No PPSSPP, fora do driver:** descartar a profundidade no
-fim da passada pouparia memória numa GPU de blocos, mas ele precisaria saber que ninguém a lê depois. É da sessão do PSP.
+O 1 está feito, o 2 está fora e o 3 espera a contagem. **No PPSSPP, fora do driver:** descartar a profundidade no fim da
+passada não é seguro: só no quadro seguinte se sabe que ninguém a leu (sessão do PSP, 2026-12-31).
 
 ## `lume-gpu-0008`: a prova no PC
 
