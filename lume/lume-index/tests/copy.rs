@@ -615,3 +615,120 @@ fn the_room_is_asked_for_everything_that_goes() {
     assert!(matches!(entry::copy(&p, "snes", &game, t.side(1), t.side(2), &Full, &mut |_| true), Err(JobError::NoRoom(n)) if n > p.bytes()));
     assert_eq!(t.tree(2).len(), 0);
 }
+
+/// The files of the game's own save in a case of the table.
+fn save_files(c: &Case) -> BTreeSet<String> {
+    c.own.iter().map(|(f, _)| *f).filter(|f| f.starts_with("saves/") && !f.contains("STATE/") && !f.contains(".yabasanshiro")).map(str::to_string).collect()
+}
+
+/// The slots of the game's states in a case of the table.
+fn state_keys(t: &Two, c: &Case, game: &str) -> Vec<gamefiles::State> {
+    gamefiles::states(&t.one.root, &t.game(1, c.id, c.arch, game, &entry::Said::default()))
+}
+
+#[test]
+fn a_save_goes_alone_in_every_system() {
+    let said = entry::Said::default();
+    for (n, c) in TABLE.iter().enumerate() {
+        let (t, game) = table_card(&format!("save-{n}"), c);
+        let before = t.tree(1);
+        let g = t.game(1, c.id, c.arch, &game, &said);
+        let mine = save_files(c);
+        let Some(p) = gamefiles::plan_save(&t.one, &t.two, &g, false).unwrap() else {
+            // only in a file of many games, or not by this system
+            assert!(mine.is_empty(), "{} {}", c.id, c.arch);
+            assert_eq!(gamefiles::removal_save(&t.one.root, &g).unwrap(), Vec::<String>::new());
+            continue;
+        };
+        assert_eq!(p.notes, [], "{}", c.id);
+        t.go(1, 2, c.id, &game, &p).unwrap();
+        assert_eq!(t.tree(1), before, "{}", c.id);
+        assert_eq!(new_files(&Tree::new(), &t.tree(2)).into_keys().collect::<BTreeSet<_>>(), mine, "{} {}", c.id, c.arch);
+        assert_eq!(t.field(2, c.id, &game, "path"), None, "no entry of a game that did not go");
+        // the same save again asks nothing; another one is kept and comes back
+        assert_eq!(gamefiles::plan_save(&t.one, &t.two, &g, true).unwrap().unwrap().notes, []);
+        for f in &mine {
+            t.write(2, f, b"of card 2");
+        }
+        let p = gamefiles::plan_save(&t.one, &t.two, &g, true).unwrap().unwrap();
+        assert_eq!(p.notes, [Note::SaveKept], "{}", c.id);
+        t.go(1, 2, c.id, &game, &p).unwrap();
+        let two = t.tree(2);
+        assert!(mine.iter().all(|f| two[f] == before[f] && !t.d.join("1").join(f).exists()), "{}", c.id);
+        assert!(t.d.join("1").join(c.own[0].0).is_file(), "{}: the game stays", c.id);
+        for want in ["of card 2".as_bytes().to_vec(), Vec::new()] {
+            let (set, old) = gamefiles::old_save(&t.two.root, &g).unwrap().unwrap_or_else(|| panic!("{}: no old save", c.id));
+            set.restore(&old, "20261231-120000").unwrap();
+            let two = t.tree(2);
+            for f in &mine {
+                assert_eq!(two[f], if want.is_empty() { before[f].clone() } else { want.clone() }, "{}: the two change places", c.id);
+            }
+        }
+        // deleted, with nothing else
+        cardjob::remove(&t.two.root, &gamefiles::removal_save(&t.two.root, &g).unwrap(), &Cards).unwrap();
+        let left: Vec<String> = new_files(&Tree::new(), &t.tree(2)).into_keys().filter(|f| !f.contains(".link-copies")).collect();
+        assert_eq!(left, Vec::<String>::new(), "{}", c.id);
+    }
+}
+
+#[test]
+fn the_save_of_a_disc_code_is_known_from_the_other_card() {
+    let c = TABLE.iter().find(|c| c.id == "psp").unwrap();
+    let (t, game) = table_card("known", c);
+    let g_said = entry::Said::default();
+    let g = t.game(1, "psp", "aarch64", &game, &g_said);
+    // the save alone on card 2; the game was only opened on card 1
+    let p = gamefiles::plan_save(&t.one, &t.two, &g, true).unwrap().unwrap();
+    t.go(1, 2, "psp", &game, &p).unwrap();
+    fs::remove_dir_all(t.d.join("2/system")).unwrap();
+    let back = gamefiles::plan_save(&t.two, &t.one, &g, true).unwrap().unwrap();
+    assert_eq!(back.job.items.len(), 3);
+    // the same for the save of a game in a .zip
+    let t = Two::new("known-zip");
+    t.write(1, "roms/msx/Pack.zip", &lume_core::zipnames::fake(&["Inner.rom"], ""));
+    t.put(2, "saves/msx/Inner.sram");
+    let g = t.game(1, "msx", "armv7", "Pack.zip", &g_said);
+    assert_eq!(gamefiles::plan_save(&t.two, &t.one, &g, false).unwrap().unwrap().job.items[0].to, "saves/msx/Inner.sram");
+}
+
+#[test]
+fn a_state_goes_alone_to_a_free_slot() {
+    let said = entry::Said::default();
+    for (n, c) in TABLE.iter().enumerate() {
+        let (t, game) = table_card(&format!("state-{n}"), c);
+        let g = t.game(1, c.id, c.arch, &game, &said);
+        for s in state_keys(&t, c, &game) {
+            states::record(&t.one.root.lume(), c.id, &game, "the_core", &[&s.key]).unwrap();
+            let p = gamefiles::plan_state(&t.one, &t.two, &g, &s.key, false).unwrap().unwrap();
+            assert_eq!((p.slots.as_slice(), p.job.items.len()), ([(s.key.clone(), s.key.clone())].as_slice(), 1 + usize::from(s.picture.is_some())), "{}", c.id);
+            t.go(1, 2, c.id, &game, &p).unwrap();
+            assert_eq!(states::cores(&t.two.root.lume(), c.id, &game)[&s.key], "the_core");
+            // the slot has another one now: this goes beside it
+            t.write(2, &s.file, b"of card 2");
+            let p = gamefiles::plan_state(&t.one, &t.two, &g, &s.key, true).unwrap().unwrap();
+            let to = p.slots[0].1.clone();
+            assert_ne!(to, s.key, "{}", c.id);
+            t.go(1, 2, c.id, &game, &p).unwrap();
+            assert_eq!(fs::read(t.d.join("2").join(&s.file)).unwrap(), b"of card 2", "{}", c.id);
+            assert_eq!(fs::read_to_string(t.d.join("2").join(&p.job.items[0].to)).unwrap(), s.file);
+            assert!(!t.d.join("1").join(&s.file).exists() && !states::cores(&t.one.root.lume(), c.id, &game).contains_key(&s.key));
+            // deleted with its picture
+            cardjob::remove(&t.two.root, &gamefiles::removal_state(&t.two.root, &t.game(2, c.id, c.arch, &game, &said), &to), &Cards).unwrap();
+            assert!(p.job.items.iter().all(|i| !t.d.join("2").join(&i.to).exists()));
+        }
+        assert!(t.d.join("1").join(c.own[0].0).is_file());
+        assert_eq!(gamefiles::plan_state(&t.one, &t.two, &g, "77", false).unwrap().map(|p| p.slots), None);
+    }
+}
+
+#[test]
+fn an_emulator_with_every_slot_used_takes_no_state() {
+    let c = TABLE.iter().find(|c| c.id == "psp").unwrap();
+    let (t, game) = table_card("slots", c);
+    for n in 0..5 {
+        t.write(2, &format!("saves/psp/ppsspp/PSP/PPSSPP_STATE/ABCD00001_1.00_{n}.ppst"), b"full");
+    }
+    let said = entry::Said::default();
+    let p = gamefiles::plan_state(&t.one, &t.two, &t.game(1, "psp", "aarch64", &game, &said), "2", true).unwrap().unwrap();
+    assert!(p.notes == [Note::StatesLeft(1)] && p.job.items.is_empty() && p.job.remove.is_empty(), "{p:?}");
+}

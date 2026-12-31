@@ -95,6 +95,7 @@ pub enum Note {
 
 #[derive(Debug, Clone)]
 pub struct Plan {
+    pub what: What,
     pub job: Job,
     /// the game in the folder of the system, at the destination
     pub path: String,
@@ -678,96 +679,55 @@ pub fn plan(from: &Place, to: &Place, g: &Game, moving: bool, systems: &[String]
         (Rename::Folder(..), false) => f.strip_prefix(&format!("{dir}/")).unwrap_or(f).to_string(),
         _ => f.to_string(),
     };
-    let mut notes = Vec::new();
-    let mut items: Vec<Item> = Vec::new();
-    let mut drop = Vec::new();
-    let item = |f: &str, t: String, over: bool| -> Result<Item, Refused> { Ok(Item { from: f.into(), to: t, size: size(a, f)?, over }) };
-
-    // the save, and what it shares
-    let here = saves_of(a, a, g, &set).map_err(read)?;
-    let mut old_save = None;
-    if here.unknown {
-        notes.push(Note::SaveUnknown);
-    }
-    let own: Vec<(String, String)> = here.own.iter().map(|f| (f.clone(), rename.save(f))).collect();
-    let mut there_own = Vec::new();
-    if matches!(rename, Rename::Same) && !own.is_empty() {
-        // what the game would read there: the same names, or the ones of its code
-        there_own = saves_of(b, a, g, &set).map_err(read)?.own;
-        if !there_own.is_empty() && !(there_own.len() == own.len() && own.iter().all(|(f, t)| same_bytes(&a.dir.join(f), &b.dir.join(t)))) {
-            notes.push(Note::SaveKept);
-            old_save = Some(save_set(b, id, &folder, &stem, &there_own));
-            drop.extend(there_own.iter().filter(|t| !own.iter().any(|(_, o)| same_name(o, t))).cloned());
-        }
-    }
-    for (f, t) in &own {
-        items.push(item(f, t.clone(), there_own.iter().any(|x| same_name(x, t)))?);
-    }
+    let mut p = Parts::new(a, b);
+    let item = |f: &str, t: String| -> Result<Item, Refused> { Ok(Item { from: f.into(), to: t, size: size(a, f)?, over: false }) };
+    let here = p.save(a, g, &set, &rename)?;
     if !same_card {
         let main = matches!(id, "segacd" | "saturn");
         for f in &here.shared {
             if !b.dir.join(f).exists() {
-                items.push(item(f, f.clone(), false)?);
+                p.items.push(item(f, f.clone())?);
             } else if !same_bytes(&a.dir.join(f), &b.dir.join(f)) {
                 let n = if main { Note::SharedSave } else { Note::SharedExtra };
-                if !notes.contains(&n) {
-                    notes.push(n);
+                if !p.notes.contains(&n) {
+                    p.notes.push(n);
                 }
             }
         }
         if id == "love" {
-            notes.push(Note::SaveElsewhere);
+            p.notes.push(Note::SaveElsewhere);
         }
         if g.system.romset.is_some() {
-            notes.push(Note::Parent);
+            p.notes.push(Note::Parent);
         }
     }
 
-    // the states
-    let mut slots = Vec::new();
     let states = states(a, g);
     if states.is_empty() && by_code(id, g.arch) && !here.unknown && codes(a, id).get(g.path).is_none() && has_states(a, id) {
-        notes.push(Note::SaveUnknown);
+        p.notes.push(Note::SaveUnknown);
     }
-    if let (Some(naming), false) = (Naming::of(a, g), states.is_empty()) {
-        // one that is there with the same bytes keeps its slot
-        let same = |s: &State| naming.file(&s.key).is_some_and(|f| same_bytes(&a.dir.join(&f), &b.dir.join(&f)));
-        let there: Vec<State> = if matches!(rename, Rename::Same) { naming.existing(b) } else { Vec::new() };
-        let taken: Vec<String> = there.iter().filter(|s| !same(s)).map(|s| s.key.clone()).collect();
-        let (moves, left) = free_slots(&states, &taken, naming.slots());
-        if left > 0 {
-            notes.push(Note::StatesLeft(left));
-        }
-        for (s, key) in moves {
-            for (f, t) in std::iter::once((Some(&s.file), naming.file(&key))).chain(std::iter::once((s.picture.as_ref(), naming.picture(&key)))) {
-                if let (Some(f), Some(t)) = (f, t) {
-                    items.push(item(f, rename.save(&t), there.iter().any(|s| s.key == key))?);
-                }
-            }
-            slots.push((s.key.clone(), key));
-        }
-    }
+    p.states(a, g, &states, &rename)?;
 
     // the pictures of the list
     let (pictures, media) = media_items(a, b, id, &g.media)?;
-    items.extend(pictures);
+    p.items.extend(pictures);
     // the table of keys of this very game (by its bytes), if the destination has none
     if !same_card && g.system.key_map.is_some() {
         if let Some(k) = crate::keymap::Game::of(&from_dir.join(g.path)) {
             let f = format!("system/lume/keys/{}.keys", k.code);
             if a.dir.join(&f).is_file() && !b.dir.join(&f).exists() {
-                items.push(item(&f, f.clone(), false)?);
+                p.items.push(item(&f, f.clone())?);
             }
         }
     }
 
     // the game, the file of the list the last
     for f in set.iter().rev() {
-        items.push(item(&format!("roms/{id}/{f}"), format!("roms/{id}/{}", rename.rom(&inner(f))), false)?);
+        p.items.push(item(&format!("roms/{id}/{f}"), format!("roms/{id}/{}", rename.rom(&inner(f))))?);
     }
 
-    let names: BTreeSet<String> = items.iter().map(|i| i.to.to_lowercase()).collect();
-    if names.len() != items.len() {
+    let names: BTreeSet<String> = p.items.iter().map(|i| i.to.to_lowercase()).collect();
+    if names.len() != p.items.len() {
         // two files would get one name
         return Err(Refused::Outside);
     }
@@ -775,10 +735,7 @@ pub fn plan(from: &Place, to: &Place, g: &Game, moving: bool, systems: &[String]
     let mut remove = Vec::new();
     if moving {
         remove.extend(set.iter().filter(|f| !others.iter().any(|(_, o)| o == *f)).map(|f| format!("roms/{id}/{f}")));
-        remove.extend(here.own.iter().cloned());
-        for s in states.iter().filter(|s| slots.iter().any(|(k, _)| *k == s.key)) {
-            remove.extend(std::iter::once(s.file.clone()).chain(s.picture.clone()));
-        }
+        remove.append(&mut p.leaves);
     }
     let path = rename.rom(&inner(g.path));
     let name = match &rename {
@@ -788,18 +745,158 @@ pub fn plan(from: &Place, to: &Place, g: &Game, moving: bool, systems: &[String]
             format!("{} {number}", if g.copied { without_number(g.name) } else { g.name })
         }
     };
-    Ok(Plan {
-        numbered: there,
-        job: Job { from: a.clone(), to: b.clone(), items, drop, remove },
-        path,
-        name,
-        media,
-        notes,
-        slots,
-        old_save,
-        system: id.into(),
-        from_path: g.path.into(),
-    })
+    Ok(Plan { numbered: there, media, ..p.plan(What::Game, id, g.path, path, name, remove) })
+}
+
+/// What a plan is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum What {
+    Game,
+    Save,
+    State,
+}
+
+/// The save and the states of a plan, for the game with everything and for one of them alone.
+struct Parts<'a> {
+    a: &'a Root,
+    b: &'a Root,
+    items: Vec<Item>,
+    drop: Vec<String>,
+    notes: Vec<Note>,
+    slots: Vec<(String, String)>,
+    old_save: Option<SaveSet>,
+    /// what leaves the origin when it is moved
+    leaves: Vec<String>,
+}
+
+impl<'a> Parts<'a> {
+    fn new(a: &'a Root, b: &'a Root) -> Parts<'a> {
+        Parts { a, b, items: Vec::new(), drop: Vec::new(), notes: Vec::new(), slots: Vec::new(), old_save: None, leaves: Vec::new() }
+    }
+
+    /// The save; `known` is the card that has the game. One that is at the destination is kept first.
+    fn save(&mut self, known: &Root, g: &Game, set: &[String], rename: &Rename) -> Result<Saves, Refused> {
+        let read = |e: io::Error| Refused::Read(e.kind());
+        let (a, b) = (self.a, self.b);
+        let here = saves_of(a, known, g, set).map_err(read)?;
+        if here.unknown {
+            self.notes.push(Note::SaveUnknown);
+        }
+        let own: Vec<(String, String)> = here.own.iter().map(|f| (f.clone(), rename.save(f))).collect();
+        let mut there = Vec::new();
+        if matches!(rename, Rename::Same) && !own.is_empty() {
+            // what the game would read there: the same names, or the ones of its code
+            there = saves_of(b, known, g, set).map_err(read)?.own;
+            let same = there.len() == own.len() && own.iter().all(|(f, t)| same_bytes(&a.dir.join(f), &b.dir.join(t)));
+            if !there.is_empty() && !same {
+                self.notes.push(Note::SaveKept);
+                self.old_save = Some(save_set(b, g, &there));
+                self.drop.extend(there.iter().filter(|t| !own.iter().any(|(_, o)| same_name(o, t))).cloned());
+            }
+        }
+        for (f, t) in own {
+            let over = there.iter().any(|x| same_name(x, &t));
+            self.items.push(Item { size: size(a, &f)?, from: f, to: t, over });
+        }
+        self.leaves.extend(here.own.iter().cloned());
+        Ok(here)
+    }
+
+    /// `states` of the game, each to its slot or to the first free one.
+    fn states(&mut self, known: &Root, g: &Game, states: &[State], rename: &Rename) -> Result<(), Refused> {
+        let (Some(naming), false) = (Naming::of(known, g), states.is_empty()) else { return Ok(()) };
+        let (a, b) = (self.a, self.b);
+        // one that is there with the same bytes keeps its slot
+        let same = |s: &State| naming.file(&s.key).is_some_and(|f| same_bytes(&a.dir.join(&f), &b.dir.join(&f)));
+        let there: Vec<State> = if matches!(rename, Rename::Same) { naming.existing(b) } else { Vec::new() };
+        let taken: Vec<String> = there.iter().filter(|s| !same(s)).map(|s| s.key.clone()).collect();
+        let (moves, left) = free_slots(states, &taken, naming.slots());
+        if left > 0 {
+            self.notes.push(Note::StatesLeft(left));
+        }
+        for (s, key) in moves {
+            for (f, t) in [(Some(&s.file), naming.file(&key)), (s.picture.as_ref(), naming.picture(&key))] {
+                if let (Some(f), Some(t)) = (f, t) {
+                    self.items.push(Item { size: size(a, f)?, from: f.clone(), to: rename.save(&t), over: there.iter().any(|s| s.key == key) });
+                }
+            }
+            self.leaves.extend(std::iter::once(s.file.clone()).chain(s.picture.clone()));
+            self.slots.push((s.key.clone(), key));
+        }
+        Ok(())
+    }
+
+    fn plan(self, what: What, system: &str, from_path: &str, path: String, name: String, remove: Vec<String>) -> Plan {
+        Plan {
+            what,
+            job: Job { from: self.a.clone(), to: self.b.clone(), items: self.items, drop: self.drop, remove },
+            path,
+            name,
+            numbered: false,
+            media: Vec::new(),
+            notes: self.notes,
+            slots: self.slots,
+            old_save: self.old_save,
+            system: system.into(),
+            from_path: from_path.into(),
+        }
+    }
+
+    /// The plan of the save or of the state alone: the names do not change.
+    fn alone(mut self, what: What, g: &Game, moving: bool) -> Plan {
+        let remove = if moving { std::mem::take(&mut self.leaves) } else { Vec::new() };
+        self.plan(what, &g.system.id, g.path, g.path.into(), g.name.into(), remove)
+    }
+}
+
+/// Of the two cards, the one that says how the save of the game is named: by its code, or by what is
+/// inside its `.zip`. The game may be on one of them only.
+fn known<'a>(a: &'a Root, b: &'a Root, g: &Game) -> &'a Root {
+    let id = g.system.id.as_str();
+    let says = |r: &Root| if by_code(id, g.arch) { codes(r, id).contains_key(g.path) } else { r.rom(id, g.path).is_file() };
+    if !says(a) && says(b) { b } else { a }
+}
+
+/// Copies and moves of the save alone, to the other card. None: the game has no save of its own here
+/// (one in a file of many games goes only with the game, to a card that has none).
+pub fn plan_save(from: &Place, to: &Place, g: &Game, moving: bool) -> Result<Option<Plan>, Refused> {
+    let (a, b) = (&from.root, &to.root);
+    let k = known(a, b, g);
+    let set = rom_files(&k.roms().join(&g.system.id), g.path).unwrap_or_else(|_| vec![g.path.into()]);
+    let mut p = Parts::new(a, b);
+    p.save(k, g, &set, &Rename::Same)?;
+    Ok((a.dir != b.dir && !p.items.is_empty()).then(|| p.alone(What::Save, g, moving)))
+}
+
+/// Copies and moves of the state `key` alone, to the other card. None: it is not here. With no free
+/// slot there the plan has nothing to copy and says [`Note::StatesLeft`].
+pub fn plan_state(from: &Place, to: &Place, g: &Game, key: &str, moving: bool) -> Result<Option<Plan>, Refused> {
+    let (a, b) = (&from.root, &to.root);
+    let k = known(a, b, g);
+    let one: Vec<State> = Naming::of(k, g).map(|n| n.existing(a)).unwrap_or_default().into_iter().filter(|s| s.key == key).collect();
+    if a.dir == b.dir || one.is_empty() {
+        return Ok(None);
+    }
+    let mut p = Parts::new(a, b);
+    p.states(k, g, &one, &Rename::Same)?;
+    Ok(Some(p.alone(What::State, g, moving)))
+}
+
+/// The files of the save alone, or of one state, to delete them.
+pub fn removal_save(root: &Root, g: &Game) -> io::Result<Vec<String>> {
+    let s = saves(root, g)?;
+    Ok(s.own.into_iter().chain(s.spare).collect())
+}
+
+pub fn removal_state(root: &Root, g: &Game, key: &str) -> Vec<String> {
+    states(root, g).into_iter().filter(|s| s.key == key).flat_map(|s| std::iter::once(s.file).chain(s.picture)).collect()
+}
+
+/// The last save of the game that was kept when another one took its place, and how to go back to it:
+/// the two change places.
+pub fn old_save(root: &Root, g: &Game) -> io::Result<Option<(SaveSet, savecopy::Copy)>> {
+    let set = save_set(root, g, &saves(root, g)?.own);
+    Ok(set.list().into_iter().next().map(|c| (set, c)))
 }
 
 fn has_states(root: &Root, system: &str) -> bool {
@@ -862,10 +959,11 @@ fn media_items(a: &Root, b: &Root, id: &str, media: &[(String, String)]) -> Resu
 }
 
 /// The save files `files` of a game, for [`SaveSet::backup`] and [`SaveSet::restore`].
-fn save_set(root: &Root, system: &str, folder: &str, stem: &str, files: &[String]) -> SaveSet {
-    let folder = if system == "psp" { "psp" } else { folder };
+fn save_set(root: &Root, g: &Game, files: &[String]) -> SaveSet {
+    let (folder, stem) = folder_and_stem(&g.system.id, g.path);
+    let folder = if g.system.id == "psp" { "psp".into() } else { folder };
     let under = format!("saves/{folder}/");
-    SaveSet::of_files(&root.saves(), folder, stem, files.iter().filter_map(|f| f.strip_prefix(&under)).map(PathBuf::from).collect())
+    SaveSet::of_files(&root.saves(), &folder, &stem, files.iter().filter_map(|f| f.strip_prefix(&under)).map(PathBuf::from).collect())
 }
 
 /// Between the check and the names ([`crate::cardjob::run`]): the save of before is kept, and the
@@ -876,7 +974,11 @@ pub fn before_names(p: &Plan, from: &Place, to: &Place, stamp: &str) -> io::Resu
         s.backup(stamp).map_err(|e| io::Error::other(e.to_string()))?;
     }
     let (a, b) = (from.root.lume(), to.root.lume());
-    crate::options::copy_game(&a, &b, &p.system, &p.from_path, &p.path)?;
+    if p.what == What::Game {
+        crate::options::copy_game(&a, &b, &p.system, &p.from_path, &p.path)?;
+        copy_power(from, to, p)?;
+        copy_retroarch(from, to, p)?;
+    }
     let cores = states::cores(&a, &p.system, &p.from_path);
     for (old, new) in &p.slots {
         match cores.get(old) {
@@ -888,8 +990,7 @@ pub fn before_names(p: &Plan, from: &Place, to: &Place, stamp: &str) -> io::Resu
     if let Some(code) = codes(&from.root, &p.system).get(&p.from_path) {
         record_code(&to.root, &p.system, &p.path, code)?;
     }
-    copy_power(from, to, p)?;
-    copy_retroarch(from, to, p)
+    Ok(())
 }
 
 /// The overclock and performance lines. Card 2 never turns an overclock on (D19), so a copy from it

@@ -330,6 +330,11 @@ impl SaveSet {
                 return Err(CopyError::Mismatch);
             }
         }
+        // a file of the save of now that the old one did not have would be read with it; it is in the
+        // copy that was just made
+        for file in self.own.iter().filter(|f| !data.iter().any(|(d, _)| d == *f)) {
+            crate::atomic::remove(&self.dir.join(file))?;
+        }
         Ok(())
     }
 }

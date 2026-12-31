@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use lume_core::cardjob::{self, Disk, JobError, Progress};
-use lume_core::gamefiles::{self, Place, Plan};
+use lume_core::gamefiles::{self, Place, Plan, What};
 
 use crate::card2::{Card2, Medium};
 use crate::gamelist::{self, Entry, Gamelist};
@@ -134,7 +134,10 @@ pub fn copy(plan: &Plan, id: &str, from_path: &str, from: Side, to: Side, disk: 
     let stamp = lume_core::savecopy::stamp_now();
     cardjob::run(&plan.job, disk, tell, &mut || {
         gamefiles::before_names(plan, from.place, to.place, &stamp)?;
-        to.lists.add_copy(from.lists, id, from_path, plan).map_err(std::io::Error::other)
+        match plan.what {
+            What::Game => to.lists.add_copy(from.lists, id, from_path, plan).map_err(std::io::Error::other),
+            What::Save | What::State => Ok(()),
+        }
     })?;
     if !plan.job.remove.is_empty() {
         if let Err(e) = gamefiles::after_move(plan) {

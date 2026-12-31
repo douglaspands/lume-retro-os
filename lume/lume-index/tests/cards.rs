@@ -242,7 +242,10 @@ fn the_command_line_of_a_game() {
     let one = c.files(Card::One);
     // exactly what lume-run sends for a game of card 2
     c.ok(&["--touch", "snes", "Jogo Ação.sfc", "--card", "2", "--core", "snes9x", "--slots", "1,auto"]);
-    c.ok(&["--touch", "snes", "Jogo Ação.sfc", "--card", "2"]);
+    c.ok(&["--touch", "snes", "Jogo Ação.sfc", "--card", "2", "--code", "T-0000G", "--code-slots", "10"]);
+    let codes = c.root(Card::Two).join("system/lume/codes/snes.toml");
+    assert_eq!(fs::read_to_string(codes).unwrap(), "[\"Jogo Ação.sfc\"]\nstates = \"T-0000G\"\nslots = 10\n");
+    assert!(!c.root(Card::One).join("system/lume/codes").exists());
     c.ok(&["--favorite", "snes", "Jogo Ação.sfc", "--card", "2", "on"]);
     assert_eq!(c.files(Card::One), one);
     let g = c.index(Card::Two, "snes").games().into_iter().find(|g| g.path == "Jogo Ação.sfc").unwrap();

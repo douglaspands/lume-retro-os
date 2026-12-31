@@ -1455,6 +1455,7 @@ cartão só, arquivos, ordem e saída são os mesmos de antes.
 | `lume-index [--card 1]` | o cartão 1, como sempre |
 | `lume-index --card 2` | só o cartão 2 |
 | `lume-index --card all` | o cartão 1 e, se estiver pronto, o 2 ("Atualizar as listas de jogos") |
+| `lume-index --touch SISTEMA CAMINHO [--card 2] --code CÓDIGO --code-slots N` | o nome que o emulador de fora do RetroArch dá aos arquivos do jogo, em `system/lume/codes/` do cartão do jogo |
 | `lume-index --touch SISTEMA CAMINHO [--card 2]`, `--favorite SISTEMA CAMINHO [--card 2] on\|off` | a última vez jogado e o favorito, no `gamelist.xml` do cartão do jogo |
 
 - **Cartão 2 que não está `ready`:** erro, e nada é gravado em lugar nenhum. O estado, o `slot2-id` e o ponto de montagem
