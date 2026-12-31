@@ -746,6 +746,21 @@ linha para usar 2. O patch confere antes de chamar e copia só o que a linha usa
 com duas rodadas de cada. Regra fixada antes da repetição: na média de seis rodadas de cada lado, entra se o tiro ficar no máximo 0,15 ponto abaixo e os silêncios não subirem mais de 0,2 por segundo.
 Com as seis, o tiro ficou 0,21 abaixo e os silêncios subiram 0,23: passou dos dois limites. O patch está em `refused-less-work-per-slice.patch`, para aplicar sobre o 0027.
 
+**Por que o tiro não ganha com menos trabalho (GA36, 2026-12-31, 10h33 a 10h51, dois cores com um contador nas esperas, 2+2 rodadas).** Tempo da emulação nas threads do VDP2, últimos ~25 s de cada rodada:
+
+| | Imagem | Com o 0030 |
+|---|---|---|
+| Tiro, dormindo | 12,2 e 12,3% | 14,4 e 14,5% |
+| Tiro, ajudando a desenhar | 4,0 e 4,1% | 4,6 e 4,7% |
+| Luta, dormindo | 0,1 e 0,0% | 0,7 e 0,6% |
+
+- O número de esperas quase não muda; o que cresce é a duração, de ~5,7 para ~6,7 ms por imagem nova. A emulação chega mais cedo e o desenho ainda não acabou. Pelo VDP1 não se espera nada.
+- Isso explica o tiro não ganhar, mas não os 0,2 ponto que ele perde.
+- **Três lugares esperam o desenho:** o fim da imagem (`VIDSoftVdp2DrawEnd`), que segue adiante se o jogo está mais de um terço de campo atrasado; o começo de uma lista do VDP1 no buffer que a imagem ainda lê
+  (`VidsoftStartList`); e quem precisa do buffer pronto (`VidsoftNeedFrameBuffer`). Os dois últimos esperam sempre. O contador não separa os três.
+- **Antes de qualquer regra nova, contar por lugar.** Se for o fim da imagem, a regra a mudar é a do atraso, com o preço de entregar a imagem um campo depois. Se for a lista do VDP1, um terceiro buffer tira a
+  espera sem mexer na regra nem na imagem, por 256 KB e uma cópia ou troca por lista.
+
 **De que é feito o filme (2026-12-30, contado no PC na sequência que o GA36 mede):** é um vídeo pré-gravado em Cinepak com som ADPCM, pela biblioteca CPK 1.20 da SEGA, lido do disco durante a cena a ~150
 setores por segundo. O segundo SH-2 só espera. Tempo do SH-2 principal, em tempo do Saturn e não do GA36:
 
