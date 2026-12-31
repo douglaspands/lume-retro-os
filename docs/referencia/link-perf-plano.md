@@ -161,7 +161,25 @@ Agora quem está adiantado estica o som pela diferença dos dois, no máximo 2,5
 
 - **Limite:** depois de uma parada, a volta ao normal é aos poucos: ~15 a 20 s para 150 ms, ~40 s para 300 ms. Antes não vinha.
 - **Tom:** o GA36 fica 1,8% mais grave em partida, igual ao que o R36S já toca.
-- **Falta:** a prova nos consoles, com SNES e Mega Drive, e o jogo sozinho.
+
+Nos consoles (31/12, 7h24 a 7h48, da RAM, ordem A, B, B, A, 60 s, pelo cabo do PC; "direita" apertada no centro de vez em
+quando). R36S de centro; números do GA36, salvo onde diz:
+
+| | SNES r144 | SNES r145 | Mega Drive r144 | Mega Drive r145 |
+|---|---|---|---|---|
+| Falhas de som | 72 e 68 | 0 e 0 | 67 e 68 | 0 e 1 |
+| Esperas por segundo | 5,8 e 5,5 | 0,1 e 0,2 | 4,4 e 4,4 | 0,0 e 0,1 |
+| Quadros refeitos por volta | 10,7 e 9,9 | 2,5 e 2,5 | 8,2 e 8,0 | 2,6 e 2,5 |
+| Tempo de uma volta, média | 63 e 58 ms | 15 e 16 ms | 62 e 60 ms | 22 e 20 ms |
+| Pior média de volta em 5 s | 80 ms | 22 ms | 103 ms | 33 ms |
+| Falhas de som no R36S | 0 e 0 | 0 e 12 | 0 e 0 | 0 e 0 |
+
+Médias sem os 5 s da entrada. O registro não guarda a volta mais longa sozinha, só a soma de cada 5 s.
+
+- **As 12 falhas do R36S:** causa não achada. O ajuste dele estava em 0,00% em todas as leituras daquela partida.
+- **Sozinho (SNES, 40 s, 2 vezes cada):** empate. GA36 60,15 qps nos quatro; R36S 59,23 com o r144 e 59,20 com o r145; 0 falhas.
+- **GA36 de centro (SNES, 1 vez cada):** sem falhas, sem volta e sem espera depois da entrada, nos dois. O r144 mantinha os dois
+  a 60,1; o r145 os leva a 59,1, o ritmo do painel do R36S.
 
 ## Melhorias, por ganho provável
 
