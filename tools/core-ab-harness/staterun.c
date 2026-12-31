@@ -21,7 +21,7 @@
  *       prints "BENCH size=<bytes> run=<mean>/<p95> serialize=... copy=... unserialize=..." in
  *       microseconds, on the console itself (lume-link 11.11: the cost of the centre).
  *
- *   staterun <core.so> <rom> <sysdir> rollback <N> <K> <B> [-s STEP] [-o key=value]...
+ *   staterun <core.so> <rom> <sysdir> rollback <N> <K> <B> [-s STEP] [-v PREFIX] [-o key=value]...
  *
  * rollback: the member of a RetroArch netplay match against its centre. The centre runs N + K
  *       frames. The member takes the centre's state of frame N and runs the same K frames, but
@@ -29,7 +29,8 @@
  *       sound and picture. States are asked for as netplay does (fast savestates, the rollback
  *       context). Every STEP frames (default 10) both states are compared; prints
  *       "ROLLBACK compared=<n> different=<n> first=<frame> bytes=<ranges>" and ends with 1 when
- *       one differs. B = 0: only the state taken at the start.
+ *       one differs. B = 0: only the state taken at the start. -v writes the two states
+ *       of the first different frame to PREFIX.centre and PREFIX.member.
  * Build: gcc -O2 -Wall -o staterun staterun.c -I<core>/libretro-common/include -ldl
  */
 #define _GNU_SOURCE
@@ -213,6 +214,18 @@ static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, uns
   return (m >> id) & 1;
 }
 
+/* both states of a frame to PREFIX.centre and PREFIX.member */
+static void write_pair(const char *prefix, const unsigned char *centre, const unsigned char *member, size_t size) {
+  const unsigned char *state[2] = {centre, member};
+  char path[1024];
+  for (int i = 0; i < 2; i++) {
+    snprintf(path, sizeof path, "%s.%s", prefix, i ? "member" : "centre");
+    FILE *f = fopen(path, "wb");
+    if (!f || fwrite(state[i], 1, size, f) != size) perror(path);
+    if (f) fclose(f);
+  }
+}
+
 /* the byte ranges where two states differ, joined when 8 bytes or less apart; false: the same */
 static int print_ranges(const unsigned char *map, size_t size) {
   int shown = 0;
@@ -235,7 +248,7 @@ int main(int argc, char **argv) {
   int rollback = argc >= 8 && !strcmp(argv[4], "rollback");
   long back = 0;
   if (argc < 8 && !bench && !trace) {
-    fprintf(stderr, "usage: staterun core.so rom sysdir save N K out.state | load in.state N K | bench N K | rollback N K B"
+    fprintf(stderr, "usage: staterun core.so rom sysdir save N K out.state | load in.state N K | bench N K | rollback N K B [-s STEP] [-v PREFIX]"
                     " | trace N [-l in.state] [-d F out.state]... [-q] [-s STEP] [-o k=v]...\n");
     return 2;
   }
@@ -247,6 +260,7 @@ int main(int argc, char **argv) {
   const char *trace_load = NULL, *dump_path[4];
   long dump_frame[4];
   int ndump = 0, quiet = 0;
+  const char *differ_path = NULL;
   long step = 1;
   if (trace) { n = atol(argv[5]); k = 0; first_opt = 6; }
   else if (bench) { n = atol(argv[5]); k = atol(argv[6]); first_opt = 7; if (k < 1) return 2; }
@@ -267,6 +281,7 @@ int main(int argc, char **argv) {
     else if (trace && !strcmp(argv[i], "-d") && i + 2 < argc && ndump < 4) {
       dump_frame[ndump] = atol(argv[++i]); dump_path[ndump++] = argv[++i];
     } else if (trace && !strcmp(argv[i], "-q")) quiet = 1;
+    else if (rollback && !strcmp(argv[i], "-v") && i + 1 < argc) differ_path = argv[++i];
     else if ((trace || rollback) && !strcmp(argv[i], "-s") && i + 1 < argc) { step = atol(argv[++i]); if (step < 1) return 2; }
     else { fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
   }
@@ -403,6 +418,7 @@ int main(int argc, char **argv) {
           if ((i + b) % step == 0) {
             int d = 0;
             for (size_t j = 0; j < size; j++) if (st[j] != centre[(i + b) / step][j]) d = map[j] = 1;
+            if (d && first < 0 && differ_path) write_pair(differ_path, centre[(i + b) / step], st, size);
             compared++; different += d;
             if (d && first < 0) first = i + b;
           }
@@ -417,6 +433,7 @@ int main(int argc, char **argv) {
       if (i % step) continue;
       int d = 0;
       for (size_t j = 0; j < size; j++) if (st[j] != centre[i / step][j]) d = map[j] = 1;
+      if (d && first < 0 && differ_path) write_pair(differ_path, centre[i / step], st, size);
       compared++; different += d;
       if (d && first < 0) first = i;
     }
