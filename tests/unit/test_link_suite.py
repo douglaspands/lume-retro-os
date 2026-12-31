@@ -433,8 +433,9 @@ def test_the_report_table_and_the_exit_code():
     assert "gba" in lines[2] and "pass" in lines[2] and "59.1/59.73" in lines[2]
     assert "FAIL" in lines[3] and "a console is not at home" in lines[3]
     assert "not run" in lines[4]
-    assert lines[-2] == "1 of 2 systems passed, 1 not in the config"
-    assert lines[-1].startswith("fps match: the lower of both consoles")
+    assert lines[-3] == "1 of 2 systems passed, 1 not in the config"
+    assert lines[-2].startswith("fps match: the lower of both consoles")
+    assert lines[-1].startswith("netplay: the game frames")
     assert link_suite.exit_code(rows) == 1
     assert link_suite.exit_code([rows[0], rows[2]]) == 0
 

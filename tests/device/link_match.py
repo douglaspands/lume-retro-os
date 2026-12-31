@@ -37,9 +37,11 @@ per-second lines (frames, shown twice, waited) are printed, and the test fails o
 `refused` sync (or a console that expects a desync).
 
 Checks: the two games run; the connection is up on both and through the proxy; data goes both ways
-for --hold seconds; with --cut, the proxy goes away and each game goes on alone. The save of the
-game, RetroArch's settings and the core options are copied before and put back after, whatever
-happens. No game name is printed; the captures of --shots show the game: read them, then delete
+for --hold seconds; with --cut, the proxy goes away and each game goes on alone. The match plays on
+copies in RAM of the save, RetroArch's settings and the core options: the card is only read. A game
+that somebody opens runs as always and stops the test, and so does a button pressed on a console
+(link_guard.py; not with --keep-open, where a person plays). --core and --use-core still cover the
+core for every game until the match ends. No game name is printed; the captures of --shots show the game: read them, then delete
 them.
 
 `run_match` is the match itself; `tests/device/link_suite.py` (lume-link 9.7) runs one per system
@@ -58,6 +60,7 @@ is the lower of the two figures (see `match_speed`).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import re
 import shlex
 import signal
@@ -67,6 +70,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from link_guard import CARD_FILES, SomebodyPlays, Touch, card_files, dispatcher, folder_keys, in_ram
+
 PORT = 55435
 SCRIPT = "/usr/libexec/lume/frontends/retroarch"
 WORK = "/run/lume-link-test"
@@ -74,10 +79,13 @@ RAM_CFG = "/home/game/.config/retroarch/retroarch.cfg"
 CORES = "/usr/lib/libretro"
 INFO = "/usr/share/lume/libretro-info"
 EXTRA = "/run/lume/retroarch-extra.cfg"
+# what the frontend script already gave from the factory settings
+APPLIED = "/storage/system/lume/factory-applied"
 # a match is announced to nobody: RetroArch's defaults tell its public lobby and open the router
 EXTRA_KEYS = ('netplay_public_announce = "false"', 'netplay_nat_traversal = "false"')
-# RetroArch's core options in RAM: <folder>/<folder>.opt per core, <folder>/<game>.opt per game
+# RetroArch's core options, copied for the match: <folder>/<folder>.opt per core, <folder>/<game>.opt per game
 OPTIONS = "/home/game/.config/retroarch/config"
+OPTIONS_COPY = f"{WORK}/home/config"
 # the options folder of a core is the library_name it reports, which its _lume build keeps
 OPTIONS_FOLDER = {"gambatte_lume": "Gambatte", "parallel_n64_lume": "ParaLLEl N64"}
 # cores whose own input lockstep runs over the netpacket (lume-link 12): the log of the session
@@ -283,6 +291,38 @@ def match_kind(core: str | None, mode: dict | None) -> str:
     if by_core_options(mode):
         return "cable"
     return "lockstep" if by_lockstep(core) else "netplay"
+
+
+def audio_short(text: str) -> int | None:
+    m = re.search(r"audio_short=(\d+)", text)
+    return int(m[1]) if m else None
+
+
+_STATS = re.compile(r"Lume stats: (\d+) frames, (\d+) rollbacks replaying (\d+) frames in (\d+) ms, stalled (\d+) .*"
+                    r"input latency (-?\d+), frame (\d+) us")
+STATS_S = 5.0         # RetroArch patch 0028 writes one line in this time
+
+
+@dataclass
+class NetplayStats:
+    """What the netplay of one console did, from its `Lume stats` lines: the game frames a second (the
+    metrics also count a picture shown again), and in each second the rollbacks, the time of the
+    frames run again and the frames stalled; the input latency in frames, the last one."""
+    fps: float
+    rollbacks: float
+    replay_ms: float
+    stalled: float
+    latency: int
+
+
+def netplay_stats(lines: list[str]) -> NetplayStats | None:
+    """None: no line. The first one is left out when there are more: the match was starting in it."""
+    rows = [tuple(int(x) for x in m.groups()) for m in map(_STATS.search, lines) if m]
+    rows = rows[1:] or rows
+    if not rows:
+        return None
+    each = [sum(r[i] for r in rows) / len(rows) / STATS_S for i in range(5)]
+    return NetplayStats(each[0], each[1], each[3], each[4], rows[-1][5])
 
 
 def by_lockstep(core: str | None) -> bool:
@@ -578,16 +618,18 @@ class Check:
 
 
 class Console:
+    touch: Touch | None = None
+    prepared = False
+    not_ours = False
+
     def __init__(self, host: str, name: str, system: str, text: str, use_core: str | None = None):
         from lume_tool import bench_import
 
         self.host, self.name, self.system, self.use_core = host, name, system, use_core
         paths = bench_import.read_index(self.sh, system)
         self.pos = position(paths, text)
-        self.stem = paths[self.pos - 1].rsplit("/", 1)[-1].rsplit(".", 1)[0]
-        self.save = f"/storage/saves/{system}/{self.stem}.srm"
-        # the core options files changed for the match: (path, its copy, or None if it was not there)
-        self.options: list[tuple[str, str | None]] = []
+        self.path = paths[self.pos - 1]
+        self.stem = self.path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
         self.log_mark = 0
         self.events_mark = 0
         self.last_error = ""      # the failure of the last `lume dev run` (no game name in it)
@@ -597,50 +639,102 @@ class Console:
 
         return run_capture(self.host, cmd)
 
+    def send(self, data: bytes, path: str, mode: str = "644") -> None:
+        q = shlex.quote(path)
+        r = subprocess.run(self._ssh(f"cat > {q} && chmod {mode} {q}"), input=data, capture_output=True)
+        if r.returncode:
+            raise SystemExit(f"{self.name}: {r.stderr.decode().strip()}")
+
+    def save_copy_cmd(self) -> str:
+        """The files of the game in the saves of the card, whatever their kind, copied for the match."""
+        folder = self.path.rsplit("/", 2)[-2] if "/" in self.path else self.system
+        q, target = shlex.quote(self.stem), shlex.quote(f"{WORK}/saves/{folder}")
+        return (f"mkdir -p {target} ; for d in /storage /storage2 ; do "
+                f"for f in $d/saves/{shlex.quote(folder)}/{q}.* ; do [ ! -e \"$f\" ] || cp -rp \"$f\" {target}/ ; done ; "
+                f"[ -z \"$(ls {target})\" ] || break ; done")
+
     def prepare(self, args: str) -> None:
-        if "scenario game" in self.sh(POWER_STATE_CAT):
-            raise SystemExit(f"{self.name}: a game is open: nothing was done")
-        script = patched_script(self.sh(f"cat {SCRIPT}"), args)
-        q = shlex.quote(self.save)
-        self.sh(f"mkdir -p {WORK} && rm -rf {WORK}/* && cp {RAM_CFG} {WORK}/retroarch.cfg && "
-                f"{{ [ ! -f {q} ] || cp -p {q} {WORK}/save ; }} && "
-                f"{{ [ ! -f {EXTRA} ] || cp {EXTRA} {WORK}/extra ; }} && sync")
+        if self.in_game():
+            raise SomebodyPlays(f"{self.name}: a game is open")
+        image = self.sh(f"cat {SCRIPT}")
+        script = in_ram(patched_script(image, args), WORK)
+        self.prepared = True
+        self.sh(f"mkdir -p {WORK} && rm -rf {WORK}/* && mkdir -p {WORK}/home {WORK}/saves {WORK}/states && "
+                f"cp {RAM_CFG} {WORK}/home/retroarch.cfg && "
+                f"{{ [ ! -d {OPTIONS} ] || cp -rL {OPTIONS} {WORK}/home/config ; }} && mkdir -p {OPTIONS_COPY} && "
+                f"{{ [ ! -f {EXTRA} ] || cp {EXTRA} {WORK}/extra ; }} && "
+                f"{{ [ ! -f {APPLIED} ] || cp {APPLIED} {WORK}/applied ; }}")
+        self.sh(self.save_copy_cmd())
         arch = self.arch()
         lines = "\\n".join(mode_keys(self.system, arch, self.use_core))
-        self.sh(f"printf '{lines}\\n' >> {EXTRA} && chmod 644 {EXTRA}")
+        self.sh(f"printf '\\n{lines}\\n' >> {WORK}/extra")
+        self.send(folder_keys(WORK).encode(), f"{WORK}/keys.cfg")
+        self.sh(f"chown -R game:game {WORK} && chmod 777 {WORK}")
         if self.use_core:
             default = match_core(self.system, arch)
             if not self.sh(f"[ -f {CORES}/{self.use_core}_libretro.so ] && echo yes || true").strip():
                 raise SystemExit(f"{self.name}: the console has no {self.use_core} core")
             for cmd in swap_core_cmds(default, self.use_core):
                 self.sh(cmd)
-        r = subprocess.run(self._ssh(f"cat > {WORK}/frontend && chmod 755 {WORK} {WORK}/frontend && "
-                                     f"mount --bind {WORK}/frontend {SCRIPT}"),
-                           input=script.encode(), capture_output=True)
-        if r.returncode:
-            raise SystemExit(f"{self.name}: {r.stderr.decode().strip()}")
+        self.send(image.encode(), f"{WORK}/frontend-image", "755")
+        self.send(script.encode(), f"{WORK}/frontend-match", "755")
+        self.send(dispatcher(WORK).encode(), f"{WORK}/frontend", "755")
+        self.sh(f"mount --bind {WORK}/frontend {SCRIPT}")
+
+    def watch_buttons(self) -> None:
+        """From here on a button that this program did not send stops the test (`alone`)."""
+        from button_read import FIND
+
+        event = self.sh(FIND).strip()
+        if not re.fullmatch(r"event\d+", event):
+            raise SystemExit(f"{self.name}: the gamepad of lume-input is not there")
+        self.touch = Touch(self._ssh(f"timeout 21600 cat /dev/input/{event}"), 32 if self.arch() == "armv7" else 64)
+        self.touch.start()
+
+    @contextlib.contextmanager
+    def sending(self):
+        """The buttons of this time are of this program."""
+        touch = self.touch
+        if touch:
+            touch.sending += 1
+        try:
+            yield
+        finally:
+            if touch:
+                time.sleep(1)
+                touch.sending -= 1
+
+    def alone(self) -> None:
+        """SomebodyPlays when the console is not only of this test any more."""
+        if self.sh(f"[ -e {WORK}/user ] && echo yes || true").strip():
+            raise SomebodyPlays(f"{self.name}: somebody opened a game")
+        if self.touch and self.touch.pressed:
+            raise SomebodyPlays(f"{self.name}: a button was pressed on the console")
+        if self.touch and self.touch.ended:
+            raise SomebodyPlays(f"{self.name}: the buttons cannot be watched any more")
+
+    def ours(self) -> bool:
+        """The game that is open was opened by this match."""
+        return self.prepared and self.sh(f"[ -d {WORK} ] && [ ! -e {WORK}/user ] && [ ! -e {WORK}/mine ] && "
+                                         "pidof retroarch > /dev/null && echo yes || true").strip() == "yes"
+
+    def card_files(self) -> dict[str, str]:
+        """Size and time of every save and state of the cards."""
+        return card_files(self.sh(CARD_FILES))
 
     def set_core_options(self, folder: str, lines: list[str]) -> None:
-        """The link options in the RAM copy of the core's options file, and in the game's own
-        file if it has one (that one wins in RetroArch); restore() puts the files back."""
-        base = f"{OPTIONS}/{folder}"
+        """The link options in the match's copy of the core's options file, and in the game's own
+        file if it has one (that one wins in RetroArch)."""
+        base = f"{OPTIONS_COPY}/{folder}"
         files = [f"{base}/{folder}.opt"]
         game = f"{base}/{self.stem}.opt"
         if self.sh(f"[ -f {shlex.quote(game)} ] && echo yes || true").strip():
             files.append(game)
-        self.sh(f"mkdir -p {shlex.quote(base)} && chown game:game {shlex.quote(base)}")
-        for i, path in enumerate(files):
-            q = shlex.quote(path)
-            had = bool(self.sh(f"[ -f {q} ] && echo yes || true").strip())
-            copy = f"{WORK}/options{i}" if had else None
-            if copy:
-                self.sh(f"cp -p {q} {copy}")
-            self.options.append((path, copy))
-            text = options_text(self.sh(f"cat {q} 2>/dev/null || true"), lines)
-            r = subprocess.run(self._ssh(f"cat > {q} && chown game:game {q}"), input=text.encode(),
-                               capture_output=True)
-            if r.returncode:
-                raise SystemExit(f"{self.name}: {r.stderr.decode().strip()}")
+        self.sh(f"mkdir -p {shlex.quote(base)}")
+        for path in files:
+            text = options_text(self.sh(f"cat {shlex.quote(path)} 2>/dev/null || true"), lines)
+            self.send(text.encode(), path)
+        self.sh(f"chown -R game:game {shlex.quote(base)}")
 
     def arch(self) -> str:
         return "armv7" if self.sh("uname -m").strip().startswith("armv7") else "aarch64"
@@ -677,17 +771,22 @@ class Console:
         the game of this system started within `timeout` s; `last_error` says why not."""
         toml = Path("cache/tmp") / f"link-open-{self.name.lower()}.toml"
         toml.write_text(open_script(self.name.lower(), self.system, self.pos, timeout))
+        if self.prepared:     # the settings of the match are for this opening only
+            self.send((self.path.rsplit("/", 1)[-1] + "\n").encode(), f"{WORK}/mine", "666")
         return self._run(toml)
 
     def close(self) -> bool:
+        if self.not_ours:     # found open by go_home: the other link tests close what they find at their end
+            return False
         toml = Path("cache/tmp") / f"link-close-{self.name.lower()}.toml"
         toml.write_text(f'description = "Close the game."\nconsoles = ["{self.name.lower()}"]\n\n'
                         '[[step]]\nname = "close"\ntype = "close_game"\n')
         return self._run(toml)
 
     def _run(self, toml: Path) -> bool:
-        r = subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "run", "--console",
-                            self.name.lower(), str(toml)], capture_output=True, text=True)
+        with self.sending():
+            r = subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "run", "--console",
+                                self.name.lower(), str(toml)], capture_output=True, text=True)
         self.last_error = "" if r.returncode == 0 else step_failure(r.stdout + r.stderr)
         return r.returncode == 0
 
@@ -808,19 +907,22 @@ class Console:
         """Every core `link:` line of the frontend log since mark_log (round trips, waits)."""
         return self.log_since_mark("grep 'link: '")
 
+    def short_periods(self) -> int | None:
+        """The sound periods RetroArch filled with silence since the game opened (patch 0017)."""
+        return audio_short(self.sh("printf GET_STATUS | nc -u -w1 127.0.0.1 55355 2>/dev/null | "
+                                   "sed -n 's/.*,\\(audio_short=[0-9]*\\).*/\\1/p' || true"))
+
     def in_game(self) -> bool:
         return self.running() or "scenario game" in self.sh(POWER_STATE_CAT)
 
     def go_home(self) -> str:
-        """Close any open game and go to the launcher's home; the reason it could not ("": done).
-        A folder of an older match that never put things back is left alone (its copies would
-        go to another game's files): the reason says so."""
+        """Go to the launcher's home; the reason it could not ("": done). An open game is of the
+        user and stays open."""
         if self.sh(f"[ -d {WORK} ] && echo yes || true").strip():
-            return f"{WORK} of an older match is still there (its save and settings were not put back)"
+            return f"{WORK} of an older match is still there: `link_suite.py clean` takes it away"
         if self.in_game():
-            self.close()
-            if not wait(lambda: not self.running(), 15):
-                return "the open game did not close"
+            self.not_ours = True
+            return "a game is open: it was left alone"
         toml = Path("cache/tmp") / f"link-home-{self.name.lower()}.toml"
         toml.parent.mkdir(parents=True, exist_ok=True)
         toml.write_text(f'description = "Go to the launcher home."\nconsoles = ["{self.name.lower()}"]\n\n'
@@ -831,40 +933,39 @@ class Console:
 
     def play(self, file: Path) -> bool:
         """Play a recording of this console's buttons (`lume dev play`)."""
-        return subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "play", "--console",
-                               self.name.lower(), str(file)], capture_output=True).returncode == 0
+        with self.sending():
+            return subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "play", "--console",
+                                   self.name.lower(), str(file)], capture_output=True).returncode == 0
 
     def press(self, sequence: str) -> bool:
         """Press a key sequence on this console (`lume dev keys`)."""
-        return subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "keys", sequence],
-                              capture_output=True).returncode == 0
+        with self.sending():
+            return subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "keys", sequence],
+                                  capture_output=True).returncode == 0
 
     def record(self) -> bool:
         return subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "record"],
                               capture_output=True).returncode == 0
 
     def keep(self, folder: Path) -> None:
-        """The recording and the save of before and after, on the PC."""
-        folder.mkdir(parents=True, exist_ok=True)
+        """The recording and the saves as the match left them, on the PC."""
+        from kept_saves import fetch_ram
+
         r = subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "record", "--stop"],
                            capture_output=True, text=True)
         print(f"  {self.name}: {(r.stdout + r.stderr).strip().splitlines()[-1:]}")
-        for what, path in (("before", f"{WORK}/save"), ("after", self.save)):
-            data = subprocess.run(self._ssh(f"cat {shlex.quote(path)} 2>/dev/null"), capture_output=True).stdout
-            if data:
-                (folder / f"{self.name.lower()}-{what}.srm").write_bytes(data)
+        fetch_ram(self._ssh, WORK, self.name.lower(), folder)
 
     def restore(self) -> None:
-        q = shlex.quote(self.save)
-        options = "".join(f"cp -p {copy} {shlex.quote(path)} ; " if copy else f"rm -f {shlex.quote(path)} ; "
-                          for path, copy in self.options)
-        self.sh(f"{options}for m in $(grep -o ' {CORES}/[^ ]*_libretro.so ' /proc/mounts) ; do umount $m ; done ; "
-                f"for m in $(grep -o ' {INFO}/[^ ]*_libretro.info ' /proc/mounts) ; do umount $m ; done ; "
-                f"grep -q ' {SCRIPT} ' /proc/mounts && umount {SCRIPT} ; "
-                f"if [ -f {WORK}/extra ] ; then cp {WORK}/extra {EXTRA} ; else rm -f {EXTRA} ; fi ; "
-                f"if [ -f {WORK}/save ] ; then cp -p {WORK}/save {q} ; else rm -f {q} ; fi ; "
-                f"[ ! -f {WORK}/retroarch.cfg ] || {{ cp {WORK}/retroarch.cfg {RAM_CFG} && chown game:game {RAM_CFG} ; }} ; "
-                f"rm -rf {WORK} ; sync")
+        """The console as it was. The card has nothing to put back; a game of the user goes on
+        (-l: what it holds open stays until it ends)."""
+        if self.touch:
+            self.touch.stop()
+            self.touch = None
+        self.sh(f"for m in $(grep -o ' {CORES}/[^ ]*_libretro.so ' /proc/mounts) ; do umount -l $m ; done ; "
+                f"for m in $(grep -o ' {INFO}/[^ ]*_libretro.info ' /proc/mounts) ; do umount -l $m ; done ; "
+                f"while grep -q ' {SCRIPT} ' /proc/mounts ; do umount -l {SCRIPT} || break ; done ; rm -rf {WORK}")
+        self.prepared = False
 
 
 def wait(what, seconds: float) -> bool:
@@ -886,6 +987,9 @@ class Outcome:
     speeds: dict[str, list[tuple[float | None, float | None]]] = field(default_factory=dict)
     match_on: dict[str, bool] = field(default_factory=dict)
     link_lines: dict[str, list[str]] = field(default_factory=dict)
+    netplay_lines: dict[str, list[str]] = field(default_factory=dict)
+    # RetroArch's count of periods played with silence at the start and at the end of the hold
+    shorts: dict[str, tuple[int | None, int | None]] = field(default_factory=dict)
     traffic: list[tuple[int, int]] = field(default_factory=list)
     # the lower of both consoles' mean fps during the hold, and the nominal fps (match_speed)
     speed: tuple[float | None, float | None] = (None, None)
@@ -904,7 +1008,7 @@ def cut_now(proxy: subprocess.Popen) -> None:
 
 def run_match(args: argparse.Namespace) -> Outcome:
     """One match with the options of `main`; the suite (link_suite.py) adds, all optional:
-    `home` (close any game and go to the launcher home first), `replay` (console name in lower
+    `home` (go to the launcher home first; an open game is of the user and stops the match), `replay` (console name in lower
     case -> .evrec played `replay_delay` s after its game opens, to reach the link menu),
     `keys` (the same, console name -> a key sequence of `lume dev keys`),
     `min_speed` (share of the nominal fps the match keeps during the hold: `match_speed`),
@@ -943,6 +1047,9 @@ def run_match(args: argparse.Namespace) -> Outcome:
                      speeds={c.name: [] for c in both}, match_on={c.name: False for c in both})
     if getattr(args, "home", False):
         for c in both:
+            if c.in_game():
+                raise SomebodyPlays(f"{c.name}: a game is open")
+        for c in both:
             reason = c.go_home()
             if not check(f"{c.name}: on the launcher home", not reason, reason, kind="run"):
                 return result
@@ -976,6 +1083,7 @@ def run_match(args: argparse.Namespace) -> Outcome:
     def opened(c: Console, what: str) -> None:
         ok = c.open(open_timeout)
         check(what, ok, c.last_error, kind="run")
+        c.alone()
         if not ok and c.in_game():
             # the step failed, the game opened anyway: which one is the step's message
             print(f"  {c.name}: a game is open although the open step failed", flush=True)
@@ -999,6 +1107,8 @@ def run_match(args: argparse.Namespace) -> Outcome:
                 c.set_core_options(OPTIONS_FOLDER[core], lines)
             if args.core:
                 print(f"  {c.name}: core under test over {', '.join(c.mount_core(args.core))}")
+            if not args.keep_open:
+                c.watch_buttons()
         opened(center, "the centre opens the game")
         start_replay(center)
         check("the centre listens", wait(lambda: f":{port} " in center.sh(f"netstat -tln | grep ':{port} ' || true"), 20),
@@ -1033,12 +1143,16 @@ def run_match(args: argparse.Namespace) -> Outcome:
                 check(f"{c.name}: the performance mode of a match (match on)", ok,
                       why if c in powered else "the power service took no message", kind="match_on")
         began = time.monotonic()
+        short = {c.name: c.short_periods() for c in both}
         while time.monotonic() - began < args.hold:
             time.sleep(min(SAMPLE_EVERY, args.hold))
+            for c in both:
+                c.alone()
             sample()
             if not all(c.linked(port) and c.running() for c in both):
                 break
         held = time.monotonic() - began
+        result.shorts = {c.name: (short[c.name], c.short_periods()) for c in both}
         check(f"still connected after {held:.0f} s", all(c.linked(port) and c.running() for c in both),
               kind="connect")
         result.speed = match_speed(result.speeds[center.name], result.speeds[member.name])
@@ -1077,6 +1191,7 @@ def run_match(args: argparse.Namespace) -> Outcome:
                 print("\n".join("    " + s for s in bad[-6:]))
                 check(f"{c.name}: the lockstep reports no desync and no refused sync", not bad, kind="desync")
             result.link_lines[c.name] = c.link_lines()
+            result.netplay_lines[c.name] = [] if cable else log
             if args.core and not lockstep:
                 print("\n".join("    " + s for s in c.core_log()))
             if args.shots:
@@ -1111,6 +1226,8 @@ def run_match(args: argparse.Namespace) -> Outcome:
             check("both see the cut", wait(lambda: not any(c.linked(port) for c in both), CUT_SEEN),
                   kind="cut")
             time.sleep(5)
+            for c in both:
+                c.alone()
             check("each game goes on alone", all(c.running() for c in both), kind="cut")
             if by_proxy:
                 # each game alone at its own speed, not unthrottled (RetroArch's netplay catch-up
@@ -1130,13 +1247,18 @@ def run_match(args: argparse.Namespace) -> Outcome:
             if not c.match_power(False):
                 print(f"  {c.name}: match off not sent (no power service)", flush=True)
         for c in prepared:
-            if c.running():
-                check(f"{c.name}: the game closes", c.close())
-                wait(lambda c=c: not c.running(), 10)
-            if args.record:
-                c.keep(args.record)
-            c.restore()
-            print(f"  {c.name}: save and settings put back")
+            try:      # a console that does not answer keeps nothing of the other
+                if c.ours():
+                    check(f"{c.name}: the game closes", c.close())
+                    wait(lambda c=c: not c.running(), 10)
+                elif c.running():
+                    print(f"  {c.name}: the open game is not of this test: left alone", flush=True)
+                if args.record:
+                    c.keep(args.record)
+                c.restore()
+                print(f"  {c.name}: the settings of the match are gone")
+            except (Exception, SystemExit) as e:
+                check(f"{c.name}: cleaned", False, f"{e}: `link_suite.py clean` when it answers")
         proxy.terminate()
         out = proxy.communicate(timeout=10)[0]
         print("\n".join("  proxy: " + s for s in out.splitlines()))
@@ -1172,7 +1294,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="play a system whose match the catalog pauses (a measurement only)")
     ap.add_argument("--retroarch", action="append", default=[], metavar="KEY=VALUE",
                     help="a RetroArch setting of the link mode replaced for this match (repeatable)")
-    check = run_match(ap.parse_args(argv)).check
+    try:
+        check = run_match(ap.parse_args(argv)).check
+    except SomebodyPlays as e:
+        print(f"{e}: stopped")
+        return 1
     print(f"{len(check.results) - check.failed} passed, {check.failed} failed")
     return 1 if check.failed else 0
 
