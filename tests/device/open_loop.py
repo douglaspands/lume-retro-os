@@ -8,6 +8,7 @@ PC: the console's copy is compared with it at the start and at a crash, as it is
 card again, and so is the code that was running. With --test-core the openings run that core from RAM, in the
 place of the installed one, which stays for the games of the user. The openings stop at the first crash. It only opens and
 closes: no key of the game is pressed, and saves and states go to RAM. No picture is taken.
+To have the console back at any moment: touch cache/tmp/crash-note/stop, looked at every 3 seconds.
 It stops at a new error of the card in the kernel's messages, with the charger off, at any button pressed on the console, and when somebody opens a game: that one
 runs as always, with its saves on the card, and is never closed from here. That is proved on the console before
 the first opening, with a program that only says what it was given.
@@ -33,8 +34,13 @@ from lume_tool import button_read
 
 SOURCE = Path(__file__).with_name("crash_note.c")
 NOTE = f"{WORK}/crash-note"
+STOP = REPO / "cache/tmp/crash-note/stop"
 MINE, USER = f"{WORK}/mine", f"{WORK}/user"
 PLATFORM = {"ga36": ("arm/v7", "armv7"), "r36s": ("arm64", "aarch64")}
+
+
+class GiveBack(RuntimeError):
+    """The console was asked for."""
 
 
 class SomebodyPlays(RuntimeError):
@@ -159,6 +165,8 @@ class Loop(Soak):
         return self.sh(f"cat {NOTE} 2>/dev/null || true")
 
     def alone(self) -> None:
+        if STOP.exists():
+            raise GiveBack("the console was asked for")
         if self.sh(f"touch {ALIVE} ; [ -e {USER} ] && echo yes || true").strip():
             raise SomebodyPlays("somebody opened a game")
         if self.touch and self.touch.pressed:
@@ -264,6 +272,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"{args.console}: a game is open: nothing was done")
     if c.sh(f"[ -e {WORK} ] && echo yes || true").strip():
         raise SystemExit(f"{args.console}: another run left files: use --recover of driver_ab.py first")
+    STOP.unlink(missing_ok=True)
     lib = build(args.console, REPO / "cache/tmp/crash-note")
     sides = ["image"] + (["other"] if args.bin else [])
     done, plays = dict.fromkeys(sides, 0), False
@@ -344,6 +353,8 @@ def main(argv: list[str] | None = None) -> int:
             if not c.charger():
                 raise RuntimeError("the charger is off: stopped")
             c.driver.wait_ready()
+    except GiveBack as e:
+        print(f"{e}: stopped", flush=True)
     except SomebodyPlays as e:
         plays = not c.ours() and c.running()
         print(f"{e}: stopped" + (", that game is left alone" if plays else ""), flush=True)

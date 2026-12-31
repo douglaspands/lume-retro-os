@@ -123,6 +123,16 @@ def test_an_error_of_the_card_is_seen():
     assert open_loop.card_errors("\n".join(bad + good)) == bad
 
 
+def test_the_console_is_given_back_when_asked(tmp_path, monkeypatch):
+    loop = open_loop.Loop.__new__(open_loop.Loop)
+    loop.sh = lambda text: ""
+    monkeypatch.setattr(open_loop, "STOP", tmp_path / "stop")
+    loop.alone()
+    (tmp_path / "stop").touch()
+    with pytest.raises(open_loop.GiveBack):
+        loop.alone()
+
+
 def test_the_loop_only_opens_and_closes():
     text = Path(open_loop.__file__).read_text()
     assert ".keys(" not in text and "cmd_shot" not in text and "core_pattern" not in text
