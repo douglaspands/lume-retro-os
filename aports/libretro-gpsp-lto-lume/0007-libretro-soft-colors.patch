@@ -1,0 +1,323 @@
+libretro: soft colors
+
+An option (gpsp_soft_colors: disabled, light, medium, calm) that takes chroma
+away from the colors in OKLab, more from the strong ones, and keeps their hue,
+lightness and the grays. The color correction of the core turns the hues, red
+to pink and green to olive; when it is on, it wins.
+
+It is a table for each RGB565 value, made when the level is chosen, and works
+after the frame mixing, whose sixth bit of green it keeps.
+
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -13,6 +13,7 @@
+ 
+ #include "../gba_memory.h"
+ #include "../gba_cc_lut.h"
++#include "lume_soft_colors.h"
+ 
+ #if defined(VITA) && defined(HAVE_DYNAREC)
+ #include <psp2/kernel/sysmem.h>
+@@ -107,6 +108,8 @@
+ static void (*video_post_process)(void) = NULL;
+ static bool post_process_cc  = false;
+ static bool post_process_mix = false;
++static float post_process_soft = 0.0f;
++static u16 *soft_colors_lut  = NULL;
+ 
+ static void error_msg(const char* text)
+ {
+@@ -300,18 +303,99 @@
+    }
+ }
+ 
++/* The soft colors: one entry for each RGB565 value. The green of a pixel of the
++ * game has 5 bits, and the frame mixing gives it the sixth, which goes in and
++ * out of this table: the color correction above drops it. */
++static bool init_soft_colors(void)
++{
++   static float strength = 0.0f;
++   struct soft_colors_scale rb_scale, g_scale;
++   unsigned color;
++
++   if (!soft_colors_lut)
++   {
++      soft_colors_lut = (u16*)malloc(0x10000 * sizeof(u16));
++      strength        = 0.0f;
++
++      if (!soft_colors_lut)
++         return false;
++   }
++
++   if (strength == post_process_soft)
++      return true;
++
++   strength = post_process_soft;
++   soft_colors_scale_init(&rb_scale, 31);
++   soft_colors_scale_init(&g_scale,  62);
++
++   for (color = 0; color < 0x10000; color++)
++   {
++      unsigned r = color >> 11;
++      unsigned g = color >>  5 & 0x3F;
++      unsigned b = color       & 0x1F;
++
++      if (g > 62)
++         g = 62;
++      soft_colors_apply(&rb_scale, &g_scale, strength, &r, &g, &b);
++      *(soft_colors_lut + color) = r << 11 | g << 5 | b;
++   }
++
++   return true;
++}
++
++/* A step of its own after the frame mixing: the compiler makes the mix with vectors,
++ * and one loop for both was slower on the consoles */
++static void soft_colors_draw(const uint16_t *src)
++{
++   const uint16_t *lut = soft_colors_lut;
++   uint16_t *dst       = gba_processed_pixels;
++   uint64_t last       = 0;
++   uint64_t soft       = 0;     /* black stays black */
++   size_t i;
++
++   /* Four pixels at a time: large parts of a picture repeat the four before */
++   for (i = 0; i < GBA_SCREEN_PITCH * GBA_SCREEN_HEIGHT; i += 4)
++   {
++      uint64_t four;
++
++      memcpy(&four, src + i, sizeof(four));
++      if (four != last)
++      {
++         last = four;
++         soft = (uint64_t)lut[four       & 0xFFFF]
++              | (uint64_t)lut[four >> 16 & 0xFFFF] << 16
++              | (uint64_t)lut[four >> 32 & 0xFFFF] << 32
++              | (uint64_t)lut[four >> 48         ] << 48;
++      }
++      memcpy(dst + i, &soft, sizeof(soft));
++   }
++}
++
++static void video_post_process_soft(void)
++{
++   soft_colors_draw(gba_screen_pixels);
++}
++
++static void video_post_process_soft_mix(void)
++{
++   video_post_process_mix();
++   soft_colors_draw(gba_processed_pixels);
++}
++
+ static void init_post_processing(void)
+ {
++   /* The color correction wins over the soft colors */
++   bool post_process_soft_on = !post_process_cc && post_process_soft > 0.0f && init_soft_colors();
++
+    video_post_process = NULL;
+ 
+    /* If post processing is disabled, return
+     * immediately */
+-   if (!post_process_cc && !post_process_mix)
++   if (!post_process_cc && !post_process_mix && !post_process_soft_on)
+       return;
+ 
+    /* Initialise output buffer, if required */
+-   if (!gba_processed_pixels &&
+-       (post_process_cc || post_process_mix))
++   if (!gba_processed_pixels)
+    {
+ #ifdef _3DS
+       gba_processed_pixels = (u16*)linearMemAlign(GBA_SCREEN_BUFFER_SIZE, 128);
+@@ -342,6 +426,10 @@
+       video_post_process = video_post_process_cc_mix;
+    else if (post_process_cc)
+       video_post_process = video_post_process_cc;
++   else if (post_process_soft_on && post_process_mix)
++      video_post_process = video_post_process_soft_mix;
++   else if (post_process_soft_on)
++      video_post_process = video_post_process_soft;
+    else if (post_process_mix)
+       video_post_process = video_post_process_mix;
+ }
+@@ -726,13 +814,17 @@
+ #endif
+    if (gba_screen_pixels_prev)
+       free(gba_screen_pixels_prev);
++   if (soft_colors_lut)
++      free(soft_colors_lut);
+ 
+    gba_screen_pixels      = NULL;
+    gba_processed_pixels   = NULL;
+    gba_screen_pixels_prev = NULL;
++   soft_colors_lut        = NULL;
+    video_post_process     = NULL;
+    post_process_cc        = false;
+    post_process_mix       = false;
++   post_process_soft      = 0.0f;
+ 
+    if (audio_sample_buffer)
+       free(audio_sample_buffer);
+@@ -882,6 +974,7 @@
+    bool frameskip_type_prev;
+    bool post_process_cc_prev;
+    bool post_process_mix_prev;
++   float post_process_soft_prev;
+ 
+ #ifdef HAVE_DYNAREC
+    var.key = "gpsp_drc";
+@@ -1028,6 +1121,12 @@
+          post_process_cc = true;
+    }
+ 
++   var.key                = "gpsp_soft_colors";
++   var.value              = NULL;
++   post_process_soft_prev = post_process_soft;
++   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++      post_process_soft   = soft_colors_strength(var.value);
++
+    var.key               = "gpsp_frame_mixing";
+    var.value             = NULL;
+    post_process_mix_prev = post_process_mix;
+@@ -1042,7 +1141,8 @@
+    /* Check whether post processing options
+     * have changed */
+    if ((post_process_cc != post_process_cc_prev) ||
+-       (post_process_mix != post_process_mix_prev))
++       (post_process_mix != post_process_mix_prev) ||
++       (post_process_soft != post_process_soft_prev))
+       init_post_processing();
+ 
+    var.key           = "gpsp_turbo_period";
+--- a/libretro/libretro_core_options.h
++++ b/libretro/libretro_core_options.h
+@@ -207,6 +207,19 @@
+       "disabled"
+    },
+    {
++      "gpsp_soft_colors",
++      "Soft Colors",
++      "Takes strength away from the colors, more from the strong ones, and keeps their hue and brightness; gray and white do not change. Not together with 'Color Correction'.",
++      {
++         { "disabled", NULL },
++         { "light",    "Light" },
++         { "medium",   "Medium" },
++         { "calm",     "Calm" },
++         { NULL, NULL },
++      },
++      "disabled"
++   },
++   {
+       "gpsp_frame_mixing",
+       "Interframe Blending",
+       "Simulates LCD ghosting effects by performing a 50:50 mix of the current and previous frames. Required for correct operation when playing games that exploit LCD ghosting for transparency effects (F-Zero, the Boktai series, etc.).",
+--- /dev/null
++++ b/libretro/lume_soft_colors.h
+@@ -0,0 +1,106 @@
++/* Softer colors with the hue kept.
++ *
++ * The games of the Game Boy Color and of the Game Boy Advance were drawn for
++ * dark screens that washed the colors, so on a bright screen they are too
++ * strong. The color correction of the core imitates that screen and turns the
++ * hues (red goes to pink, green to olive). This one takes only chroma away, in
++ * OKLab (https://bottosson.github.io/posts/oklab/), more from the strong colors
++ * than from the pale ones; lightness and hue stay, and so do gray and white:
++ *
++ *    chroma * (1 - k * sqrt(min(chroma / 0.25, 1)))
++ *
++ * No power function per color: the input comes from a table, and the output is
++ * the level whose limits, in linear light, hold the value. */
++#ifndef LUME_SOFT_COLORS_H
++#define LUME_SOFT_COLORS_H
++
++#include <math.h>
++#include <string.h>
++
++/* Highest level of a component: 31, and 62 for a green of 6 bits that keeps the
++ * scale of the 5 bits (white is 62 there, not 63) */
++#define SOFT_COLORS_MAX 62
++
++struct soft_colors_scale
++{
++   unsigned max;
++   float linear[SOFT_COLORS_MAX + 1]; /* the light of each level */
++   float limit[SOFT_COLORS_MAX];      /* the light where the next level starts */
++};
++
++static double soft_colors_light(double v)
++{
++   return (v <= 0.04045) ? (v / 12.92) : pow((v + 0.055) / 1.055, 2.4);
++}
++
++static void soft_colors_scale_init(struct soft_colors_scale *scale, unsigned max)
++{
++   unsigned i;
++
++   scale->max = max;
++   for (i = 0; i <= max; i++)
++      scale->linear[i] = (float)soft_colors_light((double)i / max);
++   for (i = 0; i < max; i++)
++      scale->limit[i]  = (float)soft_colors_light((i + 0.5) / max);
++}
++
++static unsigned soft_colors_level(const struct soft_colors_scale *scale, float light)
++{
++   unsigned low  = 0;
++   unsigned high = scale->max;
++
++   while (low < high)
++   {
++      unsigned middle = (low + high) >> 1;
++
++      if (light >= scale->limit[middle])
++         low  = middle + 1;
++      else
++         high = middle;
++   }
++
++   return low;
++}
++
++/* The share of chroma that the strongest colors lose; 0 is off */
++static float soft_colors_strength(const char *value)
++{
++   if (!strcmp(value, "light"))
++      return 0.2f;
++   if (!strcmp(value, "medium"))
++      return 0.35f;
++   if (!strcmp(value, "calm"))
++      return 0.5f;
++   return 0.0f;
++}
++
++static void soft_colors_apply(const struct soft_colors_scale *rb_scale,
++      const struct soft_colors_scale *g_scale, float strength,
++      unsigned *r, unsigned *g, unsigned *b)
++{
++   float lr = rb_scale->linear[*r];
++   float lg = g_scale->linear[*g];
++   float lb = rb_scale->linear[*b];
++   float l  = cbrtf(0.4122214708f * lr + 0.5363325363f * lg + 0.0514459929f * lb);
++   float m  = cbrtf(0.2119034982f * lr + 0.6806995451f * lg + 0.1073969566f * lb);
++   float s  = cbrtf(0.0883024619f * lr + 0.2817188376f * lg + 0.6299787005f * lb);
++   float L  = 0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s;
++   float A  = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s;
++   float B  = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s;
++   float c  = sqrtf(A * A + B * B) * 4.0f;
++   float keep = 1.0f - strength * sqrtf(c < 1.0f ? c : 1.0f);
++
++   A *= keep;
++   B *= keep;
++   l  = L + 0.3963377774f * A + 0.2158037573f * B;
++   m  = L - 0.1055613458f * A - 0.0638541728f * B;
++   s  = L - 0.0894841775f * A - 1.2914855480f * B;
++   l  = l * l * l;
++   m  = m * m * m;
++   s  = s * s * s;
++   *r = soft_colors_level(rb_scale,  4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s);
++   *g = soft_colors_level(g_scale,  -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s);
++   *b = soft_colors_level(rb_scale, -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s);
++}
++
++#endif /* LUME_SOFT_COLORS_H */
