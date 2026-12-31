@@ -427,6 +427,19 @@ def test_eudev_is_alpines_release_with_the_crash_fix():
         assert "eudev" in local_aports(get_target(t))
 
 
+def test_umtprd_is_alpines_release_with_our_patch():
+    # card 2 as a second storage that comes and goes (second-card 2.6)
+    text = _apkbuild("umtprd")
+    folder = REPO_ROOT / "aports/umtprd"
+    assert re.search(r"^pkgver=1\.8\.1$", text, re.M)
+    assert int(re.search(r"^pkgrel=(\d+)$", text, re.M).group(1)) >= 100
+    assert "subpackages=" not in text
+    patch = folder / "lume-0001-guarded-storages-and-events.patch"
+    assert f"{hashlib.sha512(patch.read_bytes()).hexdigest()}  {patch.name}" in text
+    for t in ("r36s", "ga36"):
+        assert "umtprd" in local_aports(get_target(t))
+
+
 def test_mesa_vm_keeps_its_set(tmp_path):
     calls = _mesa_build(tmp_path, "x86_64")
     setups = [c for c in calls if c[0] == "abuild-meson"]

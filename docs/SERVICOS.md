@@ -200,6 +200,14 @@ Rust: `lume-core` `usb.rs` (`usb::read`, `read_address`, `UsbState`), lido pelo 
 | `/run/lume/usb/dropbear.pid`, `dropbear.fifo` | arquivo e FIFO | `usb-gadget` (`ssh_start`) | `usb-gadget` (`stop_pid`); `ssh_log` lê a FIFO (o stderr do `dropbear` vai ao log) | `3420` | não tem | enquanto o SSH do cabo roda (opção USB ligada) |
 | `/run/lume/usb/umtprd.pid`, `umtprd.fifo` | arquivo e FIFO | `usb-gadget` (`cmd_start`) | `usb-gadget` (`gadget_watch`, `cmd_stop`) | `3430` | não tem | enquanto o MTP roda (opção USB ligada) |
 
+**O cartão 2 no PC (`second-card` 2.6):** o `umtprd` é o do Alpine com um patch nosso (`aports/umtprd`). O `usb-gadget` declara
+o cartão 2 como um segundo armazenamento, `ROMS SD2`, escondido. A cada volta ele lê o `/run/lume/card/state` e, quando o
+`slot2` passa a `ready`, deixa de ser `ready` ou o `slot2-id` muda, avisa com `umtprd -cmd:mount:ROMS SD2` ou
+`-cmd:unmount:ROMS SD2` (fila POSIX `/umtprd`). A rede do cabo e o `umtprd` não recomeçam. A proteção não depende desse aviso: o
+`umtprd` só usa o cartão 2 com ele montado e com a trava `pc` (9.3). Um arquivo do PC é recebido como `.lume-mtp.part`, na pasta
+de destino, e só ganha o nome dele inteiro. Fica de fora a edição de um arquivo no lugar (a extensão do Android), que muda o
+próprio arquivo.
+
 As linhas da tabela 5.2 depois do `state` são estado interno do `usb-gadget`, sem leitor fora dele (a FIFO `wake` é a
 exceção: a regra do udev e o comando `usb-gadget` escrevem nela); estão aqui porque moram na mesma pasta que o
 `state`. Os logs de diagnóstico `link.<if>.log` e `umtprd.log`, sem leitor, estão na seção 16 (decisão 8b).
@@ -601,7 +609,8 @@ case $n in '' | 0* | *[!0-9]* | ??????????*) id= ;; esac
 
 Um `umount` que funciona não prova que ninguém precisa do cartão: um jogo de cartucho pode não ter nenhum arquivo aberto. Por
 isso quem usa o cartão 2 segura uma trava (`flock`) num arquivo de `/run/lume/card/use/`: `game` (o `lume-run`, do antes de
-abrir ao fim do jogo), `copy` (o app de arquivos, tarefa 4.1) e `pc` (o MTP, tarefa 2.6). O `lume-card` cria a pasta
+abrir ao fim do jogo), `copy` (o app de arquivos, tarefa 4.1) e `pc` (o `umtprd`, tarefa 2.6: só durante um pedido do PC
+que toca o cartão 2, do anúncio de um arquivo ao fim da cópia dele). O `lume-card` cria a pasta
 (`root:game` `0750`) e os três arquivos (`root:game` `0660`), vazios, antes de criar o `cmd`; ninguém os apaga nem troca.
 
 - **Quem usa:** abre o arquivo com `O_CLOEXEC`, pega a trava **compartilhada** sem esperar, e **só depois** lê o `state`. Só
@@ -617,7 +626,7 @@ abrir ao fim do jogo), `copy` (o app de arquivos, tarefa 4.1) e `pc` (o MTP, tar
 
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
-| `/run/lume/card/state` | arquivo, trocado inteiro (rename) | `card-event` (a partir das partes: `publish`, `set_part`), `slot2` (as chaves da 9.1), `card2` (a chave `card2`) | `lume-ui` (`app.rs`, `cardreq::read_plan` e `read_card2_status`; `app/slot2.rs` e `watch.rs`, `read_card2_seen`), `lume-ctl status` | as linhas do exemplo acima | `version 1`; outra versão = serviço indisponível (registrado uma vez) | do start do serviço até parar; apagado ao parar |
+| `/run/lume/card/state` | arquivo, trocado inteiro (rename) | `card-event` (a partir das partes: `publish`, `set_part`), `slot2` (as chaves da 9.1), `card2` (a chave `card2`) | `usb-gadget` (`card2_watch`), `lume-ui` (`app.rs`, `cardreq::read_plan` e `read_card2_status`; `app/slot2.rs` e `watch.rs`, `read_card2_seen`), `lume-ctl status` | as linhas do exemplo acima | `version 1`; outra versão = serviço indisponível (registrado uma vez) | do start do serviço até parar; apagado ao parar |
 | `/run/lume/card/cmd` | FIFO `root:game` `0620` | `lume-ui` (`app.rs`: `plan-expand` ao abrir o painel com espaço sobrando, `build-card2` ao confirmar; `app/slot2.rs`: `eject-card2` e `mount-card2`), `lume-ctl card <pedido>` | `lume-card` (`card`, `read` bloqueado; um tratador `card-event request <verbo>` por linha) | uma linha: `trim`, `plan-expand`, `build-card2`, `eject-card2` ou `mount-card2`; outro verbo, ou um verbo com argumento, é recusado com o evento `card FAIL refused request: <nome>`. Uma linha vazia (udev, `slot2`) manda olhar o slot 2 | não tem (os verbos são os de `cardreq::Verb`; o `format-card2` é recusado até a tarefa 2.10) | do start do serviço até parar; sem resposta no canal (o resultado é o `state`) |
 | `/run/lume/card-work/` | pasta (root, `0700`) | `lume-card` (cria e limpa no start) | `state_publish` | as partes do `state`, mais a pasta `.lock` enquanto um escritor publica | não tem | do start do serviço |
 | `/run/lume/card-work/{trim,plan,card2}` | arquivos (rename), uma linha | `card-event` (`trim`: o trabalhador do `trim`; `plan`; `card2` = `running` ao aceitar o pedido), `card2` (o fim) | `state_publish` | `ok 1288490188`, `part 3758096384`, `running`, `fail write`... (o texto cortado ao ASCII imprimível, sem espaço nas pontas) | não tem | da primeira vez que a chave é posta até o serviço parar ou recomeçar |
