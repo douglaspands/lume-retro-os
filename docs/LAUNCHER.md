@@ -696,6 +696,8 @@ do PC é desligado e por "Atualizar listas", no item Games das Configurações.
   `.zip` tiver todos os arquivos que o MAME pede; senão fica no FB Alpha. O core escolhido por você
   vence aqui também, e a partida com outro console continua no FB Alpha
   (`docs/tuning/arcade-core-por-placa.md`).
+- No R36S, um cartucho de Mega Drive com o chip SVP abre no PicoDrive (`chip_cores` em `docs/CATALOG.md`), porque o Genesis Plus GX não alcança a velocidade dele. O launcher lê o chip no começo do arquivo, também dentro de um `.zip`; num `.7z` ou `.smd` ele não lê, e o jogo fica no Genesis Plus GX. O core escolhido por você vence, e a partida com outro console continua no Genesis Plus GX.
+- Quando o Slot 1 tem um save state de outro core, "Iniciar jogo" começa no primeiro slot do core atual, ou num livre, para o Fn+R1 não gravar por cima. O state antigo fica no cartão e volta a abrir no core dele.
 - Um jogo que já está no XML nunca é reescrito: nome, capa, descrição e os campos de um scraper
   ficam como estão.
 - Um jogo cuja ROM sumiu sai da lista, mas a entrada e as imagens ficam. Se a ROM voltar, ele
