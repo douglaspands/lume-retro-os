@@ -1,0 +1,47 @@
+--- a/yabause/src/vidsoft.c
++++ b/yabause/src/vidsoft.c
+@@ -206,6 +206,7 @@
+ 
+ static void VidsoftNeedFrameBuffers(void);
+ static void VidsoftWaitForPicture(void);
++static void VidsoftShowPicture(void);
+ 
+ /* What the VDP2's jobs draw. */
+ static struct
+@@ -4686,17 +4687,21 @@
+  * 1: it is not ready and there is no time to wait, this field has no picture of its own. */
+ int VIDSoftPictureIsLate(void)
+ {
+-   if (frame_open)
+-      VIDSoftVdp2DrawEnd();
++   if (frame_open && !(emulation_behind && !WorkersDone(vdp2_workers)))
++      VidsoftShowPicture();
+    return frame_open;
+ }
+ 
++/* At the start of the vertical blank a picture that is ready is shown. One that is not has until the end
++ * of the blank, where what it is made from is needed again: the emulation goes on meanwhile. */
+ void VIDSoftVdp2DrawEnd(void)
+ {
+-   if (!frame_open)
+-      return;
+-   if (emulation_behind && !WorkersDone(vdp2_workers))
+-      return;
++   if (frame_open && WorkersDone(vdp2_workers))
++      VidsoftShowPicture();
++}
++
++static void VidsoftShowPicture(void)
++{
+    VidsoftWaitForPicture();
+    frame_open = 0;
+ 
+@@ -4822,7 +4827,7 @@
+    TitanSetRegs(frame.regs);
+ }
+ 
+-//starts the jobs: the layers, then the mix of them. VIDSoftVdp2DrawEnd waits
++//starts the jobs: the layers, then the mix of them. VidsoftShowPicture waits
+ static void VidsoftStartFrame(void)
+ {
+    int i, list = -1;
