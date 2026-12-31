@@ -303,7 +303,15 @@ class DriverBench(PictureCheck):
             if self.sh(f"cat {SCHED}/{key}").strip() != str(int(value)):
                 raise RuntimeError(f"{key} did not take {value}")
 
+    def own_file(self, path: str) -> None:
+        """A mount over a link covers the file the link points to, and the end looks for it by the name of the link: a
+        bench that left the PSP emulator as a link (2026-12-31) got it covered after the end."""
+        real = self.sh(f"readlink -f {path}").strip()
+        if real != path:
+            raise RuntimeError(f"{path} is a link to {real or 'nothing'}: another test changed it")
+
     def mount(self, source: str, path: str) -> None:
+        self.own_file(path)
         self.sh(f"mount --bind {source} {path}")
         if self.sh(f"cmp {source} {path} && echo same || true").strip() != "same":
             raise RuntimeError(f"{path}: the mount did not take")

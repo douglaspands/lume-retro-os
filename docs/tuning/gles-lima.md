@@ -57,7 +57,7 @@ custo por ponto; **fora** = só com o processador, ou a GPU não faz.
 | 2 | Ler o ponto já desenhado, no lima, e o PPSSPP usando em ES 2 | uma cópia de tela e uma quebra de passada a menos por desenho desse tipo; zero nos jogos que não usam a mistura | médio: ordem dos desenhos e arredondamento em 565 | 200 a 300 linhas no driver e poucas no PPSSPP (estimativa) | **não fazer**: a sessão do PSP contou zero cópias em 9.899 quadros, 6 cenas de 3 jogos (`codigo-emuladores.md`) |
 | 3 | Escrita em buffer sem esperar quando a faixa nunca foi escrita, ou quando dá para trocar de bloco | espera a menos; pode ser zero, porque o PPSSPP e o SDL já alternam buffers | baixo | 30 a 80 linhas (estimativa) | **antes do código**, contar no GA36: `drm_calls.py` mostra as esperas do lima e o tempo delas ("wait, not a question") |
 
-O 1 está feito, o 2 está fora e o 3 espera a contagem. **No PPSSPP, fora do driver:** descartar a profundidade no fim da
+O 1 está feito e o 2 e o 3 estão fora: o 3 foi contado no GA36 em 2026-12-31 e não há tempo a ganhar (`ga36.md`, "Esperas reais do lima"). **No PPSSPP, fora do driver:** descartar a profundidade no fim da
 passada não é seguro: só no quadro seguinte se sabe que ninguém a leu (sessão do PSP, 2026-12-31).
 
 ## `lume-gpu-0008`: a prova no PC

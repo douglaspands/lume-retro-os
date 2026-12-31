@@ -170,6 +170,8 @@ def main() -> int:
     c.lib = c.sh("ls /usr/lib/libgallium-*.so").strip()
     if c.running() or c.sh(f"[ -e {WORK} ] && echo yes || true").strip():
         raise SystemExit("the console is in use, or a run was cut short: nothing was done")
+    for system in Calls.systems:
+        c.own_file(c.program(system))
     around = Around(c.sh, lambda x: dev.ssh_argv(c.host, x), args.console)
     try:
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states {WORK}/bin {WORK}/psp "
