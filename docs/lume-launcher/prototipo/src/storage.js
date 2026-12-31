@@ -101,16 +101,22 @@
   const note = (x, h, text, t) => ({ k: 'note', x, h, text, opts: [['ok', t('st_ok')]], i: 0 });
   function confirm(k, x, t, why) {
     const o = k === 'twin' ? x.card : other(x), room = CARDS[o - 1].size - CARDS[o - 1].used;
-    const goes = st.kind === 'games' ? t('st_goes') : st.kind === 'saves' ? '' : t('st_slot').replace('{s}', 3).replace('{n}', o);
+    const goes = st.kind === 'games' ? t(why === 'common' ? 'st_goesNoSave' : 'st_goes') : st.kind === 'saves' ? '' : t('st_slot').replace('{s}', 3).replace('{n}', o);
     const free = t('st_room').replace('{x}', size(x.mb)).replace('{y}', size(room)).replace('{n}', o);
     if (k === 'del' && st.kind === 'games') return { k, x, h: t('st_delAsk'), text: esc(x.name) + sd(x) + '<br>' + t('st_delNote'), opts: [['all', t('st_delAll')], ['game', t('st_delGame')], ['no', t('no')]], i: 2 };
+    if (k === 'all' || k === 'game') {   // what leaves the card, by name, and what stays
+      const more = [x.save ? t('st_wSave') : '', x.states ? t(x.states === 1 ? 'st_wState' : 'st_wStates').replace('{n}', x.states) : ''].filter(Boolean);
+      const gone = [t('st_wGame')].concat(k === 'all' ? more : []).join(', ');
+      return ask('sure', x, t(k === 'all' ? 'st_delAllAsk' : 'st_delGameAsk'), esc(x.name) + sd(x) + '<br>' + t('st_delGone').replace('{n}', x.card).replace('{w}', gone) +
+        (k === 'game' && more.length ? '<br>' + t('st_delStay').replace('{w}', more.join(', ')) : '') + '<br>' + t('st_delOne'), t('st_del'), t);
+    }
     if (k === 'del') return ask(k, x, t(st.kind === 'saves' ? 'st_delSave' : 'st_delState'), esc(x.name) + sd(x) + (x.slot ? ' · ' + t('slot') + ' ' + x.slot : '') + '<br>' + t('st_delOne'), t('st_del'), t);
     if (k === 'old') return ask(k, x, t('st_oldAsk'), t('st_oldNote'), t('st_oldYes'), t);
     const move = k === 'move', yes = t(move ? 'st_move' : 'st_copy');
     const h = t(k === 'twin' ? 'st_askHere' : move ? 'st_askMove' : 'st_askCopy').replace('{n}', o);
     const warn = why === 'common' ? t(move ? 'st_commonMove' : 'st_common') : why === 'over' || (st.kind === 'saves' && x.two) ? t('st_over').replace('{n}', o)
       : k === 'twin' || (st.kind === 'games' && x.two) ? t('st_number').replace('{x}', esc(x.name.length > 24 ? x.name.slice(0, 22) + '…' : x.name) + ' 2') : '';
-    return ask(k, x, h, [goes, free].filter(Boolean).join('<br>'), why === 'over' || (st.kind === 'saves' && x.two) ? t('st_replace') : yes, t, { warn });
+    return ask(k, x, h, [goes, free, move ? t('st_moveSafe') : ''].filter(Boolean).join('<br>'), why === 'over' || (st.kind === 'saves' && x.two) ? t('st_replace') : yes, t, { warn });
   }
   function fail(why, x, t) {
     const o = other(x), v = { room: ['st_fRoom', 'st_fRoomT'], fat: ['st_fFat', 'st_fFatT'], twin: ['st_fTwin', 'st_fTwinT'], verify: ['st_fVerify', 'st_fVerifyT'], out: ['st_fOut', 'st_fOutT'], write: ['st_fWrite', 'st_fWriteT'] }[why];
@@ -143,10 +149,11 @@
         if (s.k === 'actions') st.sheet = id === 'twin' && SYS[st.sys][0] === 'arcade' ? fail('twin', s.x, t) : confirm(id, s.x, t);
         else if (s.k === 'stop') { st.sheet = null; if (id === 'yes') { st.work = null; return { toast: t('st_stopped') }; } }
         else if (id === 'no') st.sheet = actions(s.x, t);
+        else if (id === 'all' || id === 'game') st.sheet = confirm(id, s.x, t);
         else if (s.k === 'note') st.sheet = null;
         else {
           st.sheet = null;
-          if (s.k === 'del') return { toast: t('st_removed') };
+          if (s.k === 'del' || s.k === 'sure') return { toast: t('st_removed') };
           if (s.k === 'old') return { toast: t('st_oldDone') };
           st.work = { move: s.k === 'move', to: s.k === 'twin' ? s.x.card : other(s.x), name: s.x.name, mb: s.x.mb, p: 0 };
         }
@@ -182,7 +189,7 @@
   }
 
   const DEMO = ['inicio', 'consoles', 'jogos', 'tamanho', 'cartao2', 'saves', 'states', 'opcoes', 'opcoes-save', 'copiar', 'mover', 'numerada', 'comum', 'comum-mover', 'save-troca',
-    'state-copiar', 'apagar', 'apagar-save', 'voltar-save', 'copiando', 'conferindo', 'parar', 'pronto', 'sem-espaco', 'fat32', 'recusa', 'conferencia', 'saiu', 'gravacao'];
+    'state-copiar', 'apagar', 'apagar-tudo', 'apagar-jogo', 'apagar-save', 'voltar-save', 'copiando', 'conferindo', 'parar', 'pronto', 'sem-espaco', 'fat32', 'recusa', 'conferencia', 'saiu', 'gravacao'];
   function demo(n, t) {
     open(); st.at = 'items'; st.kind = /save/.test(n) ? 'saves' : /state/.test(n) ? 'states' : 'games'; st.sys = 0;
     const l = list(), at = f => { st.i = Math.max(0, l.findIndex(f)); return l[st.i]; }, one = at(x => x.save && x.states > 1 && !x.two) || l[0];
@@ -201,6 +208,7 @@
     else if (n === 'save-troca') st.sheet = confirm('copy', at(x => x.two), t);
     else if (n === 'state-copiar') st.sheet = confirm('copy', l[0], t);
     else if (n === 'apagar' || n === 'apagar-save') st.sheet = confirm('del', one, t);
+    else if (n === 'apagar-tudo' || n === 'apagar-jogo') st.sheet = confirm(n === 'apagar-tudo' ? 'all' : 'game', one, t);
     else if (n === 'voltar-save') st.sheet = confirm('old', at(x => x.old), t);
     else if (n === 'copiando' || n === 'conferindo' || n === 'parar') {
       st.work = { move: n === 'conferindo', to: 2, name: NAMES[10], mb: 412, p: n === 'conferindo' ? 78 : 30, hold: true };

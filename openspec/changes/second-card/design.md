@@ -100,7 +100,8 @@ saves do jogo: tecnicamente dá, mas o save não diz de qual jogo é, então o a
 3. Lê de volta do cartão, sem o cache do kernel, e compara com a origem.
 4. Troca os nomes temporários pelos definitivos; o save e os arquivos ao lado dele
    entram juntos, e a ROM é a última, então a lista nunca mostra uma cópia incompleta.
-5. Só ao mover: apaga a origem, com a ROM primeiro.
+5. Só ao mover, e só depois de **todos** os arquivos conferidos: apaga a origem, com a ROM primeiro. Se a conferência falha (cartão
+   falso ou com leitura ruim), a cópia é apagada e a origem fica.
 
 Um diário em `system/lume/` guarda o trabalho em andamento. Depois de um corte, o launcher apaga os temporários ou
 termina a remoção do que já foi conferido. Durante o trabalho, o console não suspende (como no `card2`), e B cancela.
