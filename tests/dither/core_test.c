@@ -6,6 +6,7 @@
  *   core_test <folder for the programs> <prefix of the options> <core without the patch> <core> [bench]
  *
  * Run by tests/dither/run_tests.sh. */
+#include <dirent.h>
 #include <dlfcn.h>
 #include <stdio.h>
 #include <sys/mman.h>
@@ -431,10 +432,32 @@ static void start(struct core *c, const char *name)
 	}
 }
 
+static unsigned most_threads, threads_left;
+
+static unsigned threads(void)
+{
+	DIR *d = opendir("/proc/self/task");
+	unsigned n = 0;
+
+	for (struct dirent *e; d && (e = readdir(d));)
+		n += e->d_name[0] != '.';
+	if (d)
+		closedir(d);
+	return n;
+}
+
+/* The frontend unloads the code of the core after this: no thread of the filter may stay in it */
 static void stop(struct core *c)
 {
+	unsigned now = threads();
+
+	if (now > most_threads)
+		most_threads = now;
 	c->unload_game();
 	c->deinit();
+	for (int wait = 0; threads() > 1 && wait < 100; wait++) /* the kernel lists a thread a little after its end */
+		usleep(10000);
+	threads_left += threads() - 1;
 }
 
 /* --- checks --- */
@@ -449,6 +472,7 @@ static unsigned record(struct core *plain, const char *name)
 		plain->run();
 		reference_frames[n] = shown;
 		changed += reference(shown.px, shown.width, shown.width, shown.height, wanted.px, NULL);
+		changed += reference_gradient(wanted.px, shown.px, shown.width, shown.width, shown.height);
 		changed += reference_columns(wanted.px, shown.px, shown.width, shown.width, shown.height);
 	}
 	stop(plain);
@@ -464,6 +488,7 @@ static bool right(int n, bool joined)
 		return false;
 	if (joined) {
 		reference(r->px, r->width, r->width, r->height, wanted.px, NULL);
+		reference_gradient(wanted.px, r->px, r->width, r->width, r->height);
 		reference_columns(wanted.px, r->px, r->width, r->width, r->height);
 	} else
 		memcpy(wanted.px, r->px, r->width * r->height * 2);
@@ -512,6 +537,12 @@ static void system_case(struct core *plain, struct core *c, const char *name, co
 	set("dither_blend", "enabled");
 	wrong = wrong_frames(c, name, joined);
 	snprintf(what, sizeof(what), "%s: enabled (%u wrong)", title, wrong);
+	check(!wrong, what);
+	set("dither_blend", "full");
+	whole = true;
+	wrong = wrong_frames(c, name, joined);
+	whole = false;
+	snprintf(what, sizeof(what), "%s: full (%u wrong)", title, wrong);
 	check(!wrong, what);
 	set("dither_blend", "disabled");
 	wrong = wrong_frames(c, name, false);
@@ -690,7 +721,8 @@ static void texts(struct core *c)
 		us = find_option(us_options);
 		local = find_option(local_options);
 		check(us && !strcmp(us->default_value, "enabled") && !strcmp(us->category_key, "video") &&
-		      !strcmp(us->values[0].value, "enabled") && !strcmp(us->values[1].value, "disabled") && !us->values[2].value,
+		      !strcmp(us->values[0].value, "enabled") && !strcmp(us->values[1].value, "full") &&
+		      !strcmp(us->values[2].value, "disabled") && !us->values[3].value,
 		      "the option is offered, on by default");
 		check(us && local && strcmp(us->desc, local->desc) && strcmp(us->info, local->info) &&
 		      !strcmp(local->default_value, "enabled"), n ? "with text in Spanish" : "with text in Portuguese");
@@ -784,6 +816,8 @@ int main(int argc, char **argv)
 	puts("during play");
 	during_play(&plain, &patched, "test.md");
 
+	printf("     threads in a game: up to %u, left after it: %u\n", most_threads, threads_left);
+	check(most_threads > 1 && !threads_left, "the threads of the filter end with the core");
 	printf("%d failures\n", failures);
 	return failures != 0;
 }

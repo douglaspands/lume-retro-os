@@ -139,7 +139,7 @@ Em 910 cenas no PC a média foi de 83 µs e o pior caso, 228 µs.
 O filtro anterior juntava cada linha sozinha, e o degradê virava faixas claras e escuras. No degradê gerado do teste, a
 diferença que sobe e desce de uma linha para a outra caiu 95%. Letras, tijolo e grade saem iguais aos do jogo.
 
-Tempo no PC, 411 cenas de 137 jogos, o melhor de nove voltas; **falta medir nos consoles**:
+Tempo no PC, 411 cenas de 137 jogos, o melhor de nove voltas; nos consoles, ver o item seguinte:
 
 | Versão | média | trechos | degradê | colunas | pior cena |
 |---|---|---|---|---|---|
@@ -147,6 +147,55 @@ Tempo no PC, 411 cenas de 137 jogos, o melhor de nove voltas; **falta medir nos 
 | nova | 121 µs | 30 | 36 | 54 | 427 µs |
 
 O valor `full` custa o mesmo. Ele também junta desenho feito em colunas fortes de um ponto, como janelas de prédio.
+
+### O filtro em faixas, com três núcleos (2.12)
+
+A versão nova, numa thread só, custava até 8,5 ms num quadro do GA36. Agora a imagem é dividida em faixas de 32 linhas e
+duas threads ajudam a principal. A imagem é a mesma, ponto a ponto (2877 cenas gravadas e 3276 inventadas).
+
+- As ajudantes só são chamadas na primeira etapa se o quadro anterior tinha algo a juntar. Jogo sem malha quase não paga.
+- A principal procura as áreas de colunas enquanto as ajudantes tiram as listras do degradê.
+- Entre as etapas de um mesmo quadro as threads esperam acordadas por até 0,3 ms: acordar um núcleo do R36S leva até
+  0,2 ms. Entre um quadro e outro elas dormem.
+
+Ms por quadro **no R36S, a 1296 MHz**, no ritmo de um jogo, em 2026-12-31 (cenas gravadas, fora do core):
+
+| Cenas | anterior | nova, 1 thread | faixas, 1 | faixas, 2 | faixas, 3 |
+|---|---|---|---|---|---|
+| média de 35 comuns | 1,08 | 2,06 | 1,71 | 1,05 | 0,89 |
+| média das 10 piores de Mega Drive | 2,67 | 5,89 | 5,52 | 3,03 | 2,58 |
+| pior de Mega Drive | 4,57 | 7,40 | 7,21 | 4,21 | 3,84 |
+| média das 10 piores de 32X | 2,11 | 4,87 | 4,59 | 2,55 | 2,09 |
+| pior de 32X | 4,56 | 7,43 | 7,24 | 4,16 | 3,83 |
+
+A régua: o p99 do jogo mais pesado medido, sem filtro, mais a pior cena do mesmo sistema, até 14 ms por quadro. No R36S
+dá 9,2 ms no Mega Drive (5,4 + 3,8) e 13,4 no 32X (9,6 + 3,8). A soma junta dois piores casos que ninguém viu juntos.
+
+**No GA36, a 1200 MHz**, a pior cena custa 3,65 ms no Mega Drive (a do filtro anterior, 4,84) e 3,63 no 32X (4,83); a média
+das comuns vai de 1,32 para 0,93. Pela régua dá 10,6 ms no Mega Drive (6,9 + 3,7) e 15,4 no 32X (11,8 + 3,6). O 32X do GA36 passa dos
+14 ms, como já passava com o filtro anterior (16,6); para ele valeu a regra de não custar mais que o anterior.
+
+**Com o core pronto** (treinado, jogo aberto pelo launcher, cena em movimento, 40 s, A,B,C,C,B,A, no carregador), média das duas voltas:
+
+| Console, sistema | anterior | nova, metade | nova, inteira |
+|---|---|---|---|
+| GA36, Mega Drive | 912 MHz, 91% | 912 MHz, 108% | 912 MHz, 107% |
+| R36S, Mega Drive | 1138 MHz, 89% | 1081 MHz, 113% | 1089 MHz, 106% |
+| GA36, 32X pesado | 1170 MHz, 80% | 1170 MHz, 87% | 1177 MHz, 85% |
+| R36S, 32X pesado | 1215 MHz, 95% | 1213 MHz, 93% | 1214 MHz, 97% |
+
+Velocidade cheia e nenhuma falha de som nas 24 aberturas. O porcento é o uso somado dos núcleos (100% = um núcleo inteiro). **O clock não
+sobe, mas no Mega Drive o uso somado sobe perto de 20%**, e o clock médio sozinho não mostra isso. A causa não foi separada: a espera acordada
+entre etapas ou a conta maior do filtro novo. A bateria não foi medida.
+
+**Partida a dois:** a volta de estado, de 0 e de 3 quadros, dá o mesmo estado com as threads ligadas, sem corrida entre threads nos cores
+inteiros. O estado é o mesmo em armv7 e aarch64, e o do core anterior abre no novo (6 jogos de Mega Drive e 5 de 32X, no PC).
+
+Entre os dois consoles, em 2026-12-31, cinco partidas de 60 s com os cores treinados: nenhuma perda de sincronia. Falhas de som no R36S / no
+GA36: Mega Drive 0 / 0 com o filtro ligado e desligado; 32X, um jogo com 0 / 0 (ligado) e outro com 0 / 5 ligado e 0 / 6 desligado.
+
+**Falta:** baixar o uso somado nas cenas leves; medir um Mega Drive sem malha nenhuma, o caso mais comum; a
+bateria fora do carregador; Sega CD num console.
 
 ### Alternância
 

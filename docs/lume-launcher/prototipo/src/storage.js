@@ -80,7 +80,7 @@
       if (st.at === 'sys') return row(sel, x[1], x[2]);
       return row(sel, x.name + (x.slot ? ' · ' + t('slot') + ' ' + x.slot : ''), size(x.mb), TWO ? 'SD' + x.card : '');
     }).join('');
-    return { head: title(t), count: (TWO ? cardOf : '') + `<span>${st.i + 1} / ${n}</span>`, body,
+    return { head: title(t), count: (TWO ? cardOf : '<span></span>') + `<span>${st.i + 1} / ${n}</span>`, body,
       hints: st.at === 'sys' ? [['▲▼', t('move')], ['B', t('back')], ['A', t('openf')]]
         : [['▲▼', t('move')], ['X', t(st.bySize ? 'st_byName' : 'st_bySize')], ['B', t('back')], ['A', t('st_opts')]] };
   }
@@ -119,7 +119,8 @@
     return ask(k, x, h, [goes, free, move ? t('st_moveSafe') : ''].filter(Boolean).join('<br>'), why === 'over' || (st.kind === 'saves' && x.two) ? t('st_replace') : yes, t, { warn });
   }
   function fail(why, x, t) {
-    const o = other(x), v = { room: ['st_fRoom', 'st_fRoomT'], fat: ['st_fFat', 'st_fFatT'], twin: ['st_fTwin', 'st_fTwinT'], verify: ['st_fVerify', 'st_fVerifyT'], out: ['st_fOut', 'st_fOutT'], write: ['st_fWrite', 'st_fWriteT'] }[why];
+    const o = other(x), v = { room: ['st_fRoom', 'st_fRoomT'], fat: ['st_fFat', 'st_fFatT'], twin: ['st_fTwin', 'st_fTwinT'], verify: ['st_fVerify', 'st_fVerifyT'], out: ['st_fOut', 'st_fOutT'], write: ['st_fWrite', 'st_fWriteT'],
+      kept: ['st_fKept', 'st_fKeptT'], taken: ['st_fTaken', 'st_fTakenT'], shared: ['st_fShared', 'st_fSharedT'] }[why];
     return note(x, t(v[0]).replace('{n}', o), t(v[1]).replace('{x}', size(412)).replace('{n}', o), t);
   }
   function sheetHtml(t) {
@@ -131,8 +132,8 @@
   function workHtml(t) {
     const w = st.work, p = w.p, check = p > 50, done = w.mb * (check ? p - 50 : p) / 50;
     return `<div class="sbody sto sto-work"><h2>${t(w.move ? 'st_moving' : 'st_copying').replace('{n}', w.to)}</h2><div class="sub nm">${esc(w.name)}</div><div class="bar"><i style="width:${p}%"></i></div>` +
-      `<div class="sto-cl"><span>${t(check ? 'st_checking' : 'st_writing')}</span><span>${t('st_of').replace('{x}', size(done)).replace('{y}', size(w.mb))}</span></div><p class="note">${t('ld_keepon')}</p>` +
-      `<div class="hints"><span><b>B</b>${t('no')}</span></div></div>`;
+      `<div class="sto-cl"><span>${t(check ? 'st_checking' : 'st_writing')}</span><span>${t('st_of').replace('{x}', size(done)).replace('{y}', size(w.mb))}</span></div><p class="note">${t('st_keepOn')}</p>` +
+      `<div class="hints"><span><b>B</b>${t('st_stop')}</span></div></div>`;
   }
   const over = t => (st.sheet ? sheetHtml(t) : st.work ? workHtml(t) : '');
 
@@ -227,7 +228,7 @@
   .sto-tag { flex: none; font-size: .8em; font-weight: 700; color: var(--accent); }
   .frow.sel .sto-tag { color: inherit; }
   .sto-pick { color: var(--fg); white-space: nowrap; }
-  #s-store .ghead .r { white-space: nowrap; }
+  #sfoot { display: flex; justify-content: space-between; gap: 1em; padding: 0 1.2em 0 1em; font-size: var(--fs-s); line-height: 1.2; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .sto h2 .sd { color: var(--accent); white-space: nowrap; }
   .sto .sub { line-height: 1.3; }
   .sto .sub.nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

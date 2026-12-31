@@ -14,6 +14,7 @@
 //! [`merge::merge`] makes one list out of both indexes (second-card 2.3).
 
 pub mod card2;
+pub mod entry;
 pub mod gamelist;
 pub mod index;
 pub mod keep;

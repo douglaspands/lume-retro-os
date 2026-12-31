@@ -129,6 +129,12 @@ SL_CARD2_JOB=${SL_CARD2_JOB:-180000}
 SL_CARD2_BUSY=$SL_RUN/sleep.card2-busy
 # a request kept until that job ends: the pid of who waits, gone when the request is served
 SL_CARD2_WAIT=$SL_RUN/sleep.card2-wait
+# the launcher copies, moves or deletes files of the cards: it holds this lock, shared, and
+# touches the file as the copy goes on. One that did not advance for SL_COPY_JOB (10 min) hangs, and no
+# longer keeps the console awake. Only the sleep waits: a power off and the low battery never do
+SL_COPY=$SL_RUN/card/use/copy
+SL_COPY_JOB=${SL_COPY_JOB:-60000}
+SL_COPY_BUSY=$SL_RUN/sleep.copy-busy
 SL_UDC_FILE=$SL_SYS/kernel/config/usb_gadget/lume/UDC
 SL_TEST_WAKE=${SL_TEST_WAKE:-$SL_RUN/sleep.test-wake}
 SL_RTC_DIR=${SL_RTC_DIR:-$SL_SYS/class/rtc/rtc0}
@@ -484,6 +490,25 @@ sl_card2_old() {
 	[ $((SL_UP - since)) -ge "$SL_CARD2_JOB" ]
 }
 
+# sl_copying: files are being copied between the cards, and the copy advances
+sl_copying() {
+	local was= since= now
+	if [ ! -f "$SL_COPY" ] || flock -xn "$SL_COPY" true; then
+		rm -f "$SL_COPY_BUSY"
+		return 1
+	fi
+	sl_uptime
+	now=$(stat -c %Y "$SL_COPY" 2>/dev/null)
+	{ read -r was since <"$SL_COPY_BUSY"; } 2>/dev/null
+	[ -n "$since" ] && [ "$was" = "$now" ] || { since=$SL_UP; echo "$now $since" >"$SL_COPY_BUSY"; }
+	[ $((SL_UP - since)) -lt "$SL_COPY_JOB" ]
+}
+
+# sl_card2_busy: a job of slot2 holds its lock
+sl_card2_busy() {
+	[ -e "$SL_SLOT2_WORK/lock" ] && ! flock -xn "$SL_SLOT2_WORK/lock" true
+}
+
 # sl_card2_cancel: a tap of the button ($SL_TAP) while a request waits for card 2 takes it back, and the
 # screen says so (phase `stay <n>`). 1: no tap, or nothing waits
 sl_card2_cancel() {
@@ -500,13 +525,13 @@ sl_card2_cancel() {
 	sl_phase "stay $SL_UP"
 }
 
-# sl_card2_wait: the request is not lost. The screen says that card 2 is in use and that the console
+# sl_card2_wait [why]: the request is not lost. The screen says that card 2 is in use and that the console
 # sleeps by itself (phase `wait <n>`, another n each time), and the request is made again when the job
 # ends, or when it is old enough to be given up. In the background: the button held still powers off,
 # and a new tap cancels it (sl_card2_cancel)
 sl_card2_wait() {
 	local pid= end
-	sl_kmsg "suspend request kept: a job on card 2 is running"
+	sl_kmsg "suspend request kept: ${1:-a job on card 2 is running}"
 	sl_uptime
 	sl_phase "wait $SL_UP"
 	{ read -r pid <"$SL_CARD2_WAIT"; } 2>/dev/null
@@ -514,7 +539,7 @@ sl_card2_wait() {
 	end=$((SL_UP + SL_CARD2_JOB + 100))
 	: >"$SL_CARD2_WAIT"   # before who waits looks for it
 	(
-		while [ -e "$SL_CARD2_WAIT" ] && ! flock -xn "$SL_SLOT2_WORK/lock" true; do
+		while [ -e "$SL_CARD2_WAIT" ] && { sl_card2_busy || sl_copying; }; do
 			sl_uptime
 			[ "$SL_UP" -lt "$end" ] || break
 			sleep 1
@@ -876,6 +901,11 @@ sl_suspend() {
 	# a job on card 2 (a repair, an umount, a mount) ends first: asleep in the middle of its writes,
 	# it would go on at the wake on a card that may be another
 	SL_C2_OLD=
+	# the same for the files the launcher copies, moves or deletes, on card 1 too
+	if sl_copying; then
+		sl_card2_wait "files are being copied"
+		return 0
+	fi
 	if ! sl_card2_take; then
 		if ! sl_card2_old; then
 			sl_card2_wait

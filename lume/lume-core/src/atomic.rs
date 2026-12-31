@@ -11,10 +11,40 @@ fn tmp_path(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{name}.tmp{}", std::process::id()))
 }
 
+/// After a rename on FAT, the new entry has the size and the place of the data only when the file (or
+/// folder) itself is synced: the sync of the folder alone leaves, after a power cut, an empty file or the
+/// one that was replaced with its data gone. exFAT moves the whole entry.
+pub fn settle(path: &Path) -> io::Result<()> {
+    let f = File::open(path)?;
+    // SAFETY: a zeroed statfs to be filled, of an open file
+    let fat = unsafe {
+        let mut s: libc::statfs = std::mem::zeroed();
+        libc::fstatfs(std::os::fd::AsRawFd::as_raw_fd(&f), &mut s) == 0 && s.f_type as i64 == 0x4d44
+    };
+    if fat { f.sync_all() } else { Ok(()) }
+}
+
+/// The folder, made if it is not there. On FAT a new one is on the card, with its name in the folder above,
+/// before it gets a file: a power cut took it away with the files that had moved into it.
+pub fn make_folder(dir: &Path) -> io::Result<()> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    let old = dir.ancestors().find(|d| d.is_dir());
+    fs::create_dir_all(dir)?;
+    for d in dir.ancestors().take_while(|d| !d.as_os_str().is_empty()) {
+        settle(d)?;
+        if Some(d) == old {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// Writes `data` to `path` atomically, creating the parent folder if needed.
 pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    fs::create_dir_all(dir)?;
+    make_folder(dir)?;
     let tmp = tmp_path(path);
     let result = (|| {
         let mut f = OpenOptions::new().write(true).create(true).truncate(true).open(&tmp)?;
@@ -22,6 +52,7 @@ pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
         f.sync_all()?;
         drop(f);
         fs::rename(&tmp, path)?;
+        settle(path)?;
         // exFAT and vfat accept fsync on a folder; a filesystem that refuses it still has
         // the rename, so the error is not fatal
         if let Ok(d) = File::open(dir) {

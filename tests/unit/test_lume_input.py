@@ -1013,7 +1013,7 @@ def test_the_settings_of_the_launcher_and_a_step_taken_back_are_told_too(daemon_
     for pct in (55, 20, 60):        # lume-ui writes a hidden file and renames it
         (tmp_path / "display/.new").write_text(f"{pct}\n")
         os.replace(tmp_path / "display/.new", tmp_path / "display/brightness")
-        time.sleep(0.1)
+        time.sleep(0.5)             # a busy PC reads the file late; the gesture ends only after BRIGHT_QUIET_MS
     d.stop()                        # the end of the daemon does not lose an open gesture
     events = _display_events(tmp_path)
     assert len(events) == 1

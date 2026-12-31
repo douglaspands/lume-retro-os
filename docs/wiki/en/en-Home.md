@@ -47,15 +47,16 @@ The **same card** boots on any of them: you can move the card from one console t
 7. [Effects the games counted on](en-Effects-the-games-counted-on): transparencies and slow screens, and how to turn them off.
 8. [Save states and save copies](en-Save-states-and-save-copies): the slots and the copies kept before each match.
 9. [Photos](en-Photos): the pictures taken with Fn+Y.
-10. [Settings](en-Settings): every item, from Wi-Fi to Games.
-11. [Play with another console](en-Play-with-another-console): two consoles on one USB-C cable.
-12. [Play with another console through the PC](en-Play-with-another-console-through-the-PC): both consoles on a PC's cables.
-13. [Update over the PC cable](en-Update-over-the-PC-cable): a new version without taking the card out.
-14. [Changelog](Changelog): what has been done, month by month.
+10. [Storage](en-Storage): copy, move and delete games, saves and save states.
+11. [Settings](en-Settings): every item, from Wi-Fi to Games.
+12. [Play with another console](en-Play-with-another-console): two consoles on one USB-C cable.
+13. [Play with another console through the PC](en-Play-with-another-console-through-the-PC): both consoles on a PC's cables.
+14. [Update over the PC cable](en-Update-over-the-PC-cable): a new version without taking the card out.
+15. [Changelog](Changelog): what has been done, month by month.
 
 ## For developers
 
-15. [Development](en-Development): how to build the image, what it contains and every `lume` command.
-16. [Video drivers](en-Video-drivers): what the driver of a new console needs, and how to check it.
+16. [Development](en-Development): how to build the image, what it contains and every `lume` command.
+17. [Video drivers](en-Video-drivers): what the driver of a new console needs, and how to check it.
 
 Other languages: [Português](pt-Home) · [Español](es-Home)

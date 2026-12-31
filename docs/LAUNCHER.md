@@ -470,7 +470,7 @@ sozinho e os clientes recebem `resume <seq>`.
 ## Dock
 
 Favoritos (primeiro), os consoles que têm jogos, Recentes, [Fotos](#fotos) (só com ao menos uma
-foto do Fn+Y) e Configurações (último). Um console sem jogos não aparece. Cada console é um tile com a sigla dele; os logos fazem parte do tema,
+foto do Fn+Y), [Armazenamento](#armazenamento) e Configurações (último). Um console sem jogos não aparece. Cada console é um tile com a sigla dele; os logos fazem parte do tema,
 na pasta `icons/` dele no cartão (`ROMS/system/lume/themes/<tema>/icons/<id>.png`). Um tema sem
 `icons/` usa os do tema de quem herda e, por último, os do tema padrão, então um tema copiado
 do modelo continua com os logos até trazer os próprios (a imagem não traz logo de fabricante;
@@ -479,9 +479,9 @@ ver o [formato de tema](lume-launcher/formato-de-tema.md)).
 ## Fotos
 
 As fotos do Fn+Y (change `launcher-adjustments`, 21.2; protótipo aprovado da 21.1, `?tela=fotos*`).
-O item "Fotos" (en "Screenshots", es "Capturas") fica no Dock entre Recentes e Configurações, com
+O item "Fotos" (en "Screenshots", es "Capturas") fica no Dock entre Recentes e Armazenamento, com
 o número de fotos embaixo, e só existe com ao menos uma foto em `ROMS/screenshots/`; quando a
-última é apagada, ele some e o foco vai para Configurações.
+última é apagada, ele some e o foco vai para o item seguinte.
 
 - **Grade:** a da grade de jogos, com 3 fotos por linha (as fotos são 4:3), da mais nova para a
   mais velha. Embaixo, o jogo e o sistema da foto em foco e, na linha do contador, a data à
@@ -511,6 +511,36 @@ quadro; uma foto ilegível fica marcada e não é lida de novo). Só os quadros 
 tela cheia têm textura; sair das Fotos solta tudo. Ao entrar nas Fotos, as miniaturas de fotos
 que não existem mais saem do cartão. Como o launcher sai da memória durante o jogo, a foto nova
 do Fn+Y aparece na leitura da volta.
+
+## Armazenamento
+
+O app que copia, muda de cartão e apaga jogos, saves e save states (change `second-card`, D7 a D10, tarefa 4.3; protótipo
+`?tela=arm-*`, medidas em [`design-das-telas.md`](lume-launcher/design-das-telas.md)). Fica no Dock logo antes de
+Configurações, sempre. Um item por vez.
+
+- **Caminho:** espaço de cada cartão e o tipo (Jogos, Saves, Save states) -> console -> lista -> opções do item. ◀▶ escolhe
+  os dois cartões, só o 1 ou só o 2; X troca entre nome e tamanho; L1/R1 saltam uma página. Sem cartão 2, somem a
+  escolha, o SD1/SD2 e o que depende dele.
+- **Jogo:** copiar ou mover para o outro cartão, fazer outra cópia no mesmo cartão, apagar. Vão juntos a capa, o save, os
+  states e as opções dele. O que não vai é dito na pergunta. Se já há um igual, a cópia ganha um número.
+- **Save:** copiar ou mover. O que estava no destino fica guardado, e "Voltar ao save anterior" troca os dois de lugar.
+- **Save state:** vai para o primeiro slot livre; nunca toma o lugar de outro.
+- **Apagar um jogo:** pergunta o quê (tudo, ou só o jogo) e pergunta de novo, com o nome do que some e do que fica.
+- **Toda pergunta** tem a ação em cima e Cancelar embaixo, com o foco.
+- **Mover só apaga o original depois de a cópia ser lida de volta e conferida.** O motor é o `lume_core::cardjob`, com um
+  diário no cartão: um corte de energia é desfeito ou terminado no começo seguinte do launcher, depois da primeira tela.
+  Se o original mudou durante a cópia, ele fica. Uma remoção cortada nunca apaga saves nem states depois.
+- **Dois jogos com o mesmo save** (mesmo nome de arquivo, ou o mesmo disco): o save e os states nunca saem de quem fica.
+
+**Durante uma cópia** (para quem programa: `lume-ui/src/storage.rs` e `app/storage_panel.rs`):
+
+- O trabalho roda numa thread, e a tela mostra uma barra: metade copiando, metade conferindo. B pergunta antes de parar.
+- Nada mais abre: nem jogo, nem menu do Fn, nem convite de partida, que espera o fim. Brilho e volume continuam.
+- Ele segura a trava `use/copy` do cartão 2 ([`SERVICOS.md`](SERVICOS.md), 9.3), também quando só o cartão 1 muda, e a dos
+  jogos: com um jogo aberto, ou com o cartão 2 saindo, responde "O cartão está em uso" e nada muda.
+- A programação dos bichinhos virtuais (`lume-pet-live`) para antes e volta depois, porque escreve nos mesmos saves.
+- O console não dorme: um pedido de sono espera o fim (SERVICOS.md, 9.5).
+- Cada resposta é do cartão 2 que estava lá na pergunta: se ele saiu ou é outro, nada é feito.
 
 ## Menu do jogo
 
@@ -1342,7 +1372,9 @@ outro). A partir da raiz, os caminhos são os mesmos nos dois. No código, `path
 | `keys()` | `system/lume/keys/` | teclas de cada jogo do MSX e do ColecoVision |
 | `power_conf()` | `system/lume/power.conf` | Overclock e Desempenho de cada jogo (no cartão 2 só essas linhas valem) |
 | `cache()` | `system/lume/cache/` | índice e miniaturas |
-| `journal()` | `system/lume/work-journal` | diário da cópia em andamento (D9) |
+| `journal()` | `system/lume/work-journal` | diário da cópia em andamento, no cartão de destino (D9) |
+| | `system/lume/work/`, `system/lume/work-origin` | os arquivos da cópia antes da conferência, e o número do trabalho no cartão de origem; somem no fim ou na recuperação |
+| | `system/lume/codes/` | código do disco de cada jogo do PSP e do Saturn (R36S), que dá nome ao save e aos states |
 | `retroarch_config()`, `retroarch_remaps()` | `system/retroarch/config/`, `system/retroarch/config/remaps/` | opções dos cores e mapeamentos (no cartão 1 o RetroArch usa a cópia em RAM do `lume-persist`) |
 | `mark()` | `.lume-card` | identidade, só no cartão 2 ([`SERVICOS.md`](SERVICOS.md), 9.2) |
 
@@ -1453,6 +1485,7 @@ cartão só, arquivos, ordem e saída são os mesmos de antes.
 | `lume-index [--card 1]` | o cartão 1, como sempre |
 | `lume-index --card 2` | só o cartão 2 |
 | `lume-index --card all` | o cartão 1 e, se estiver pronto, o 2 ("Atualizar as listas de jogos") |
+| `lume-index --touch SISTEMA CAMINHO [--card 2] --code CÓDIGO --code-slots N` | o nome que o emulador de fora do RetroArch dá aos arquivos do jogo, em `system/lume/codes/` do cartão do jogo |
 | `lume-index --touch SISTEMA CAMINHO [--card 2]`, `--favorite SISTEMA CAMINHO [--card 2] on\|off` | a última vez jogado e o favorito, no `gamelist.xml` do cartão do jogo |
 
 - **Cartão 2 que não está `ready`:** erro, e nada é gravado em lugar nenhum. O estado, o `slot2-id` e o ponto de montagem

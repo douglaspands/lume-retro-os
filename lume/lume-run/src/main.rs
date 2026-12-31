@@ -1059,7 +1059,7 @@ impl Run {
         // before --touch: the background gives it a moment to go first
         drop(game_lock);
         if !l.menu && !l.path.is_empty() && !card_out && answers {
-            self.touch(l, &states::changed(&l.states, &before));
+            self.touch(l, &states::changed(&l.states, &before), ov.slots.as_ref().and_then(slots::Slots::code));
         }
         // the interface comes next; it ends this task at its first frame (5.3)
         if let Some(x) = exit_steps.as_mut() {
@@ -1360,14 +1360,18 @@ impl Run {
         }
     }
 
-    /// playcount, lastplayed and the core of the changed save state slots, in the background.
-    fn touch(&mut self, l: &Launch, slots: &[String]) {
+    /// playcount, lastplayed, the core of the changed save state slots and the code an external
+    /// emulator names the files of the game with, in the background.
+    fn touch(&mut self, l: &Launch, slots: &[String], code: Option<lume_core::gamefiles::Code>) {
         let mut argv = vec![self.index.to_string_lossy().into_owned(), "--touch".into(), l.system.clone(), l.path.clone()];
         // the card of the game (second-card D4); a lume-index that does not know the option
         // refuses it, and the entry of the same name on card 1 is not touched
         if l.card != lume_core::gameid::Card::One {
             argv.push("--card".into());
             argv.push(l.card.name().into());
+        }
+        if let Some(c) = code {
+            argv.extend(["--code".into(), c.states, "--code-slots".into(), c.slots.to_string()]);
         }
         if !l.core.is_empty() && !slots.is_empty() {
             argv.push("--core".into());

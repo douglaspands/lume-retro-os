@@ -78,8 +78,8 @@ fica visível mesmo com o nome cortado. SD1 vem antes do SD2. As cópias numerad
   dentro. Como o RetroArch separa os saves pela pasta, ela já fica com os seus.
 - **Marca:** a entrada nova do `gamelist.xml` diz que é uma cópia, para a tela não confundir com uma continuação.
 - **No mesmo cartão, só onde a 1.2 provou que abre e separa o save** (tabela dela). Nos outros o app recusa e explica (decisão
-  do usuário, 2026-12-29, para os casos em que não dá). A lista de recusas ficou maior que os exemplos dele; é provisória, e
-  ele decide na 2ª entrega, depois da 1.4. De um cartão para o outro sem repetição, o nome não muda e a cópia vale.
+  do usuário, 2026-12-29, para os casos em que não dá). Depois da 1.4 recusam só: arcade, CPS e Neo Geo, Sega CD, Saturn do
+  R36S, PSP, ports, LÖVE, e MSX e ColecoVision em `.zip`. De um cartão para o outro sem repetição, o nome não muda e a cópia vale.
 
 ### D8. O que acompanha um jogo
 Uma função única responde quais arquivos são de um jogo: a ROM e os arquivos que ela cita, a capa e a entrada do
@@ -105,6 +105,56 @@ saves do jogo: tecnicamente dá, mas o save não diz de qual jogo é, então o a
 
 Um diário em `system/lume/` guarda o trabalho em andamento. Depois de um corte, o launcher apaga os temporários ou
 termina a remoção do que já foi conferido. Durante o trabalho, o console não suspende (como no `card2`), e B cancela.
+
+**Como ficou na 4.1** (`lume-core/src/cardjob.rs` e `gamefiles.rs`, `lume-index/src/entry.rs`):
+- Os temporários ficam em `system/lume/work/` do destino, e o diário (`work-journal`) também. Os dois lados são relidos do cartão,
+  com o cache solto, e comparados byte a byte, com uma segunda leitura se diferirem. Ficam sempre livres 16 MB.
+- Ao mover, a origem guarda o número do trabalho (`work-origin`). O destino pode voltar em outro console: sem o mesmo número na
+  origem, nada é apagado lá. Depois de um corte, a origem é comparada de novo antes de ser apagada.
+- As opções do jogo e a entrada do `gamelist.xml` são gravadas entre a conferência e os nomes: sem a ROM, elas não aparecem.
+- **Destino sem o jogo, mas com um save dele:** o save de lá vai para a pasta de cópias (`saves/.link-copies/`) e é trocado; o app
+  avisa. Um state nunca é trocado: vai para o primeiro slot livre.
+- **Destino com o jogo**, ou com outro arquivo do mesmo nome (que usaria o mesmo save): cópia numerada, ou a recusa da D7.
+- **Disco citado por uma lista (`m3u`):** não pode ser movido nem excluído sozinho; o app diz qual lista o usa. Uma lista que cita um
+  arquivo fora da pasta é recusada.
+- **PSP e Saturn do R36S:** o código do disco só é conhecido depois que o jogo foi aberto uma vez (`system/lume/codes/`). Antes disso
+  o jogo vai sem o save, e o app avisa.
+- Um overclock ligado no cartão 2 não vai para o cartão 1 (D19). A cópia numerada começa sem estrela e sem tempo de jogo.
+
+**Depois da 1ª leitura da 6.9:**
+- **Save de dois jogos.** O nome do save vem só da última pasta e do nome do jogo (ou do código do disco), então dois arquivos com
+  o mesmo nome dividem o save. O motor procura o outro jogo nas ROMs do cartão. Achou: ao mover, o save é copiado e fica também
+  na origem; ao apagar tudo, fica; no destino, a cópia ganha um número; o save ou state sozinho é recusado, com o nome do outro.
+- **Original que mudou durante a cópia:** nenhum original é apagado. Antes dos nomes, a cópia é desfeita; depois deles, ela fica e o
+  app diz "Copiado, mas não movido". Até 4 MB o arquivo é relido inteiro; acima disso valem o tamanho e a data.
+- **Remoção cortada:** a recuperação só termina os arquivos do jogo (`roms/`), e só se nada voltou ao lugar. Save e state nunca
+  são apagados por uma recuperação.
+- **Nome tomado no meio do trabalho:** um arquivo que chegou depois da pergunta nunca é trocado (`RENAME_NOREPLACE`), e a cópia é
+  desfeita. Um nome que o cartão não aceita também desfaz, em vez de travar o cartão.
+- **Gravação perdida:** o cartão fica aberto do começo ao fim, para o erro do `syncfs` chegar a quem copia, e a montagem é conferida.
+- **Bichinho virtual que não para em 10 s:** o trabalho não começa.
+- **Limite aceito:** se a origem não está no console na recuperação, o que faltava apagar nela fica lá. Sobra, nunca falta.
+
+**Depois da 2ª leitura da 6.9:**
+- **Quem divide o save:** no MSX e no ColecoVision também contam o jogo de dentro do `.zip` e os discos de uma lista. No PSP e no
+  Saturn, uma imagem já jogada mas ainda sem o código gravado é uma dúvida: o save fica até ela ser aberta uma vez.
+- **Antes de apagar cada arquivo** ele é conferido de novo, porque apagar um disco demora: um save gravado nesse meio tempo fica.
+- **O que mudou desde a pergunta não é trocado:** o plano guarda o tamanho e a data exatos do arquivo que vai dar lugar. A folga de
+  2 s do FAT só vale depois de um corte.
+- **Nome tomado no meio:** os nomes novos já dados são desfeitos. O arquivo do jogo é sempre o último a ganhar nome.
+- **Outro cartão no mesmo lugar:** o motor apaga pela pasta do cartão que abriu no começo, nunca pela que está montada agora.
+- **Original que não lê depois de um corte:** fica onde está e não trava mais o outro cartão.
+- **Tabela estragada** (códigos dos discos, cores dos states): é guardada como `.bad`, e uma nova começa.
+
+**Prova em sistemas de arquivos de verdade** (`tests/card/realfs_vm.py`: uma máquina virtual com o exFAT e o FAT32 do kernel do PC,
+em arquivos de imagem, e a energia cortada em cada passo). Vale para o motor, não para os consoles.
+- **Resultado (2026-12-31):** exFAT para exFAT, exFAT para FAT32 e FAT32 para exFAT, com 32 cortes ao mover e 6 ao remover em cada par:
+  sempre um dos cartões com o jogo inteiro, e o save trocado guardado. Nenhum precisou de conserto no PC.
+- **O que ela achou, só no FAT32:** o nome novo só vale depois que o próprio arquivo é gravado, e uma pasta nova só depois que a
+  pasta de cima é gravada. O motor agora grava cada um antes de seguir (`atomic::settle`, `made_folder`).
+- **Limite do FAT32:** ele é montado sem conferência depois de um corte (D2). Um corte no meio da gravação de um nome, que esta prova
+  não alcança (ela corta entre os passos), pode deixar dois nomes para os mesmos dados. O exFAT é conferido pelo `lume-card` antes
+  de montar, mais um motivo para ele ser o recomendado.
 
 ### D10. O motor fica no `lume-core`, e o trabalho no `lume-ui`
 O usuário `game` já é dono dos arquivos dos dois cartões, então o app não precisa de root nem de serviço novo. O motor é
@@ -249,6 +299,14 @@ A divisão é entre o que é **do jogo**, que viaja com o cartão, e o que é **
 - **Ports do PortMaster, 1ª entrega: só abrem do cartão 1** (coordenadora, 2026-12-29, pelo achado da 1.2). Hoje os caminhos do
   cartão 1 são fixos neles, e um port do cartão 2 poderia gravar na cópia do cartão 1. Ele aparece na lista e, ao abrir, a
   tela diz para copiá-lo para o cartão 1. A recusa vem antes de qualquer gravação. O suporte é a tarefa 2.12.
+- **Ports do PortMaster, 2ª entrega (2.12):** o port do cartão 2 joga e salva só no cartão 2.
+  - O `port-run` descobre o cartão pelo caminho real do script e diz ao `control.txt` qual é a pasta de jogos (`$directory`). O
+    `pm_launch.txt` e o `lume-glibc` seguem o mesmo cartão. Um runtime que só existe no cartão 1 é lido de lá.
+  - O `~` do port do cartão 2 é outra pasta da memória, guardada em `system/home/` do cartão 2. Ela vale para um cartão posto uma
+    vez (`slot2-id`): com outro cartão no lugar, o que está na memória é descartado, nunca gravado.
+  - **Um script com `/storage/` escrito dentro é recusado**, com aviso na tela, porque gravaria no cartão 1.
+  - Um script simples (`sh`) continua só no cartão 1. O app Armazenamento segue sem copiar nem apagar ports (D7).
+  - O `lume-glibc` roda como root: aceita duas pastas fixas, `/storage/roms/ports/` e `/storage2/roms/ports/`, e nada mais.
 - **Recusado:** guardar isso no cartão 1 com o identificador do cartão 2, porque ao trocar de console tudo se perderia.
 
 ### D20. Qual aparelho é o cartão 2
@@ -418,17 +476,23 @@ state avulso vai para a mesma `<pasta>` com o mesmo `<nome>`, e nunca por cima d
 | PlayStation | `pcsx-card2.mcd`: memory card 2, **de todos os jogos da pasta**; `.ldci` | padrão; o card 2 só se o destino não tem | **permitir**: arquivo único renomeado, conjunto em subpasta | `.srm`; nunca o card 2 | [T] |
 | MSX, MSX2, ROM solta | `<nome>.sram`; `.cmos`, `S1985.SRAM` e outros **da máquina, de todos** | `.sram`; os da máquina só se o destino não tem | **permitir**, renomeando | `.sram` | `.sram`, `.cmos` e state [T]; outros [C] |
 | MSX, MSX2, ROM em `.zip` | `.sram` com o nome do arquivo **de dentro** do zip | `.sram` pelo nome de dentro | **recusar**: o zip renomeado divide o `.sram` | `.sram` pelo nome de dentro | [T] |
-| MSX, MSX2, disquete | `<disco com extensão>.sav` (o que o jogo gravou no disco) | levar o `.sav` | **recusar** até provar | `.sav` | [C] |
-| ColecoVision | `.sram`, `SaveRam` (de todos) | como o MSX | **recusar** até provar | como o MSX | [C] |
-| Mega 32X | nenhum | padrão | **recusar** até provar; deve servir renomear | padrão | [C] |
-| Nintendo 64 | tudo num `.srm`; `<rom GB>.portN.sav` (Transfer Pak) | padrão | **recusar** até provar; deve servir renomear | padrão | [C]; o teste travou no qemu |
-| PC Engine CD | `.ldci` | padrão | **recusar** até provar; deve servir a regra do PlayStation | `.srm` | [C] |
+| MSX, MSX2, disquete | `<disco com extensão>.sav` (o que o jogo gravou no disco) | levar o `.sav` | **permitir**: imagem solta renomeada com o `.sav`, conjunto em subpasta; em `.zip`, **recusar** | `.sav` | [T]; gravação pelo jogo [C] |
+| ColecoVision | `.sram`, só nos cartuchos com memória; `SaveRam` não existe na máquina que usamos | como o MSX | **permitir**, renomeando; em `.zip`, **recusar**, como o MSX | como o MSX | [T]; `.zip` [C] |
+| Mega 32X | nenhum | padrão | **permitir**, renomeando | padrão | [T] |
+| Nintendo 64 | tudo num `.srm`; `<rom GB>.portN.sav` (Transfer Pak) | padrão | **permitir**, renomeando | padrão | [T]; Transfer Pak [C] |
+| PC Engine CD | `.ldci` | padrão | **permitir**: arquivo único renomeado, conjunto em subpasta | `.srm` | [T] |
 | Sega CD | `scd_U.brm`, `scd_E.brm`, `scd_J.brm` e `<N>bit_cart.brm`, **de todos os jogos da pasta** | `.brm` só se o destino não tem; senão, avisar | **recusar**: renomear divide a memória; a subpasta separa, mas falta provar | só states; nunca o `.brm` | [C] |
 | Arcade, CPS1, CPS2, CPS3, Neo Geo | ver abaixo | com os zips pai e de BIOS | **recusar** | por romset | [T] e [C] |
-| Saturn, GA36 | `<nome>.srm` de 64 KiB, um por jogo | padrão, **só entre GA36** | **recusar** até provar; deve servir renomear | `.srm` | [C] |
+| Saturn, GA36 | `<nome>.srm` de 64 KiB, um por jogo | padrão, **só entre GA36** | **permitir**: arquivo único renomeado, conjunto em subpasta | `.srm` | [T] |
 | Saturn, R36S | `backup.bin` de todos; states por código do disco | ver Saturn | **recusar** | ver Saturn | [C] |
 | PSP | por código do jogo | ver PSP | **recusar** | ver PSP | [C] |
 | Ports, LÖVE | do próprio programa | ver Ports | **recusar** | não oferecer | [C]; LÖVE [T] |
+
+**Os seis sistemas da 1.4 (2026-12-31).** Provados com os programas das duas imagens (Saturn só no GA36), com jogos e BIOS mínimos
+feitos por nós e um disco livre. Em cada um: o jogo grava, a cópia recebe os arquivos renomeados e um save marcado, abre, mantém a
+marca e carrega o próprio state; nenhum arquivo do original muda, nem quando o original é aberto de novo. A lista de arquivos que
+o emulador abre em `saves/` e `states/` só tem os da cópia. No MSX sobram os da máquina (`.cmos` e `Pac.sram`), que já eram de
+todos os jogos da pasta. Nada disso prova a imagem na tela de um jogo real, que fica para a 6.3.
 
 ### Arcade, CPS e Neo Geo
 O nome do zip é o do romset, e o save usa o nome do romset **[C]**:

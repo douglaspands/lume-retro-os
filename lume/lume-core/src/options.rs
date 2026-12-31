@@ -90,6 +90,35 @@ fn read_toml<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> T {
     }
 }
 
+/// The choices of a game for its copy: the same, or none when the game has none. `from` and `to` are the
+/// `system/lume` of their cards. The text of the entry is kept, also what this version does not know.
+pub fn copy_game(from: &Path, to: &Path, id: &str, from_path: &str, to_path: &str) -> io::Result<()> {
+    let file = |root: &Path| root.join("games").join(format!("{id}.toml"));
+    let layer = read_toml::<toml::Table>(&file(from)).remove(from_path);
+    // a file that does not read is not replaced by one with this game alone
+    let old = match std::fs::read_to_string(file(to)) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let mut games: toml::Table = match &old {
+        Some(t) => toml::from_str(t).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.message().to_string()))?,
+        None => toml::Table::new(),
+    };
+    let before = games.get(to_path).cloned();
+    if before == layer {
+        return Ok(());
+    }
+    match layer {
+        Some(l) => games.insert(to_path.into(), l),
+        None => games.remove(to_path),
+    };
+    if games.is_empty() {
+        return atomic::remove(&file(to));
+    }
+    atomic::write(&file(to), toml::to_string(&games).expect("games serialize").as_bytes())
+}
+
 impl Options {
     /// `root` is `ROMS/system/lume`.
     pub fn new(root: impl Into<PathBuf>) -> Options {
@@ -252,6 +281,29 @@ mod tests {
         // the game of the same name on card 1 is another one
         assert!(!one.resolve(&s, "aarch64", "./a.sfc").has_game_options);
         assert!(d.join("card2/games/snes.toml").is_file() && !d.join("games").exists());
+    }
+
+    #[test]
+    fn a_copy_of_a_game_has_its_choices_or_none() {
+        let (_o, d) = tmp("copy-game");
+        let (one, two) = (d.join("1"), d.join("2"));
+        let put = |root: &Path, text: &str| atomic::write(&root.join("games/snes.toml"), text.as_bytes()).unwrap();
+        let read = |root: &Path| std::fs::read_to_string(root.join("games/snes.toml")).ok();
+        put(&one, "[\"a.sfc\"]\naspect = \"4:3\"\nfuture = 7\n");
+        copy_game(&one, &two, "snes", "a.sfc", "a.sfc").unwrap();
+        assert_eq!(read(&two).unwrap(), "[\"a.sfc\"]\naspect = \"4:3\"\nfuture = 7\n", "with what this version does not know");
+        copy_game(&two, &two, "snes", "a.sfc", "a 2.sfc").unwrap();
+        assert_eq!(Options::new(&two).games("snes").len(), 2);
+        // a game without choices leaves none of an older game of that name
+        copy_game(&one, &two, "snes", "other.sfc", "a.sfc").unwrap();
+        assert_eq!(Options::new(&two).games("snes").keys().collect::<Vec<_>>(), ["a 2.sfc"]);
+        copy_game(&one, &two, "snes", "other.sfc", "a 2.sfc").unwrap();
+        assert_eq!(read(&two), None);
+        copy_game(&one, &two, "snes", "other.sfc", "a.sfc").unwrap();
+        // a broken file of the destination is not thrown away
+        put(&two, "[broken");
+        assert!(copy_game(&one, &two, "snes", "a.sfc", "a.sfc").is_err());
+        assert_eq!(read(&two).unwrap(), "[broken");
     }
 
     #[test]

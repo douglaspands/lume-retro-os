@@ -103,6 +103,11 @@ fn game_in_zip(rom: &Path, extensions: &[String]) -> Option<crate::zipnames::Ent
     crate::zipnames::entries(rom)?.into_iter().filter(|e| game(&e.name)).min_by_key(|e| e.name.to_ascii_lowercase())
 }
 
+/// The name of the game of a `.zip` that RetroArch opens, without the folders inside the archive.
+pub(crate) fn name_in_zip(rom: &Path, extensions: &[String]) -> Option<String> {
+    game_in_zip(rom, extensions).map(|e| e.name.rsplit('/').next().unwrap_or(&e.name).to_string())
+}
+
 /// Whether a `.zip` opens by a list of disks: RetroArch extracts the list alone.
 pub(crate) fn list_in_zip(rom: &Path, extensions: &[String]) -> bool {
     ext_of(rom) == "zip" && game_in_zip(rom, extensions).is_some_and(|e| ext_of(Path::new(&e.name)) == "m3u")

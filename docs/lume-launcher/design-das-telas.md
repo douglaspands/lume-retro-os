@@ -1693,6 +1693,17 @@ Protótipo: `index.html?res=640x480&tema=lume&idioma=pt-BR&hora=14:35&relogio=b&
   foi lido, menos o de identificador repetido. A opção diz "Formatar e apagar tudo". Uma falha avisa que o cartão pode ficar
   sem leitura até ser formatado de novo.
 
+**Como ficou no launcher (tarefa 4.3).** O protótipo acompanha estas diferenças, já alinhadas nele:
+
+- O cabeçalho é o de sempre (nome à esquerda, relógio e bateria), e a escolha do cartão ("◀ Os dois ▶") e a posição
+  ("3 / 5") ficam na linha do contador, logo acima das dicas, como nas Fotos. No cabeçalho não cabiam com o relógio, a
+  rede e a bateria.
+- Na cópia, o botão que interrompe diz "Parar", e a frase é "Não desligue o aparelho.".
+- Uma leitura que passa de 0,25 s mostra "Lendo…". Antes disso a tela não muda.
+- Um port aparece na lista, e A explica que ele se copia e se apaga pelo PC.
+- Avisos que o protótipo não tinha: state sem slot livre, save que o console ainda não sabe achar, arquivo usado por
+  outro jogo, cartão em uso, cópia de antes por terminar.
+
 Google Chrome sem janela, em 2026-12-31: 41 telas × 3 idiomas, no tema Lume e, menos o progresso, em mais 3 temas (483
 imagens). Nenhum erro de script, nada fora dos 640 × 480 nem do painel, nenhuma opção quebrada em duas linhas. Só o nome
 comprido de um jogo é cortado, com reticências. Os retângulos não mudam com o tema. Px, origem no canto da tela.
@@ -1703,6 +1714,7 @@ comprido de um jogo é cortado, com reticências. Os retângulos não mudam com 
 | Início: jogos, saves, save states | 16 | 161,1; 205,6; 250,2 | 608 | 42,2 | |
 | Listas: 8 linhas | 16 | 54,8 a 366,8 | 608 | 42,2 | a cada 44,6; nome em 22,4 px |
 | Dicas | 0 | 439,6 | 640 | 40,4 | |
+| Cartão escolhido e posição | 16 | 417 | 608 | 23 | na linha acima das dicas |
 | Folha das opções de um jogo | 32 | 105,5 | 576 | 269 | 4 opções de 42,2, a partir de y 191,3 |
 | Folha de copiar | 32 | 135,2 | 576 | 209,6 | em inglês, uma linha a mais: y 122,7 e 234,5 |
 | Folha de mover | 32 | 122,7 | 576 | 234,5 | em inglês: y 110,3 e 259,5 |

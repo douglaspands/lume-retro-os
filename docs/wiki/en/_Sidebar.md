@@ -10,6 +10,7 @@
 - [Effects the games counted on](en-Effects-the-games-counted-on)
 - [Save states and save copies](en-Save-states-and-save-copies)
 - [Photos](en-Photos)
+- [Storage](en-Storage)
 - [Settings](en-Settings)
 - [Play with another console](en-Play-with-another-console)
 - [Play with another console through the PC](en-Play-with-another-console-through-the-PC)

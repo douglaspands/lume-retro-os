@@ -47,6 +47,9 @@ pub use link_panel::{warn_color, LinkStep};
 /// The Photos: the pictures of Fn+Y (launcher-adjustments 21.2).
 mod shots_panel;
 pub use shots_panel::{ShotsUi, SHOT_COLS};
+/// The Storage app: games, saves and states between the cards (second-card 4.3).
+mod storage_panel;
+use storage_panel::StorageUi;
 /// The Wi-Fi panel of the Settings and the password keyboard (launcher-adjustments 6.3).
 mod wifi_panel;
 pub use wifi_panel::{LastKey, PassKb, WItem, WSheet, PASS_MAX, PASS_MIN};
@@ -123,6 +126,8 @@ pub enum Ev {
     Shots(Vec<lume_core::shots::Shot>),
     /// a request line read from the launcher's `cmd` (lume-integration 4.3, [`lume_core::ui`])
     Control(String),
+    /// what a thread of the Storage app read or did (second-card 4.3)
+    Storage(crate::storage::Answer),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,6 +137,8 @@ pub enum DockItem {
     Recent,
     /// the pictures of Fn+Y (launcher-adjustments 21.2), only with at least one
     Shots,
+    /// the games, saves and states of the cards (second-card 4.3)
+    Storage,
     Settings,
 }
 
@@ -149,6 +156,8 @@ pub enum Screen {
     Settings,
     /// the Photos: the grid of the pictures, their full view and the delete confirmation (21.2)
     Shots,
+    /// the Storage app, with its sheets and the job that runs (second-card 4.3)
+    Storage,
 }
 
 pub struct Grid {
@@ -925,6 +934,7 @@ pub struct App<S: SystemAdapter> {
     pub usb_role_class: PathBuf,
     /// the Photos (21.2): the pictures as last read, the focus, the full view, the textures
     pub shots: ShotsUi,
+    storage: StorageUi,
     /// the Dock item the saved state was on, still to come (the Photos item appears only once
     /// the folder was read, after the first frame)
     pending_dock: Option<String>,
@@ -1106,6 +1116,7 @@ impl<S: SystemAdapter> App<S> {
             link_search_for: link_panel::SEARCH_FOR,
             usb_role_class: lume_core::usb::role_class(),
             shots,
+            storage: StorageUi::default(),
             pending_dock: None,
             pending_state: None,
         };
@@ -1139,20 +1150,20 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// The Dock: Favorites, the systems with games, Recent, the Photos (only with a picture,
-    /// 21.2) and Settings. The focus stays on its item when the list changes under it.
+    /// 21.2), Storage and Settings. The focus stays on its item when the list changes under it.
     fn build_dock(&mut self) {
         let was = self.dock.get(self.dock_focus).copied();
         self.dock = std::iter::once(DockItem::Favorites)
             .chain((0..self.lib.systems.len()).map(DockItem::System))
             .chain([DockItem::Recent])
             .chain((!self.shots.list.is_empty()).then_some(DockItem::Shots))
-            .chain([DockItem::Settings])
+            .chain([DockItem::Storage, DockItem::Settings])
             .collect();
         match was.and_then(|w| self.dock.iter().position(|d| *d == w)) {
             // (a system index may name another system after a reload: restore() puts it right)
             Some(i) => self.dock_focus = i,
-            // the Photos item went away: the focus on the item that took its place (Settings)
-            None if was == Some(DockItem::Shots) => self.dock_focus = self.dock.len() - 1,
+            // the Photos item went away: the focus on the item that took its place (Storage)
+            None if was == Some(DockItem::Shots) => self.dock_focus = self.dock.len() - 2,
             None => self.dock_focus = self.dock_focus.min(self.dock.len() - 1),
         }
     }
@@ -1162,6 +1173,7 @@ impl<S: SystemAdapter> App<S> {
             DockItem::Favorites => "favorites".into(),
             DockItem::Recent => "recent".into(),
             DockItem::Shots => "shots".into(),
+            DockItem::Storage => "storage".into(),
             DockItem::Settings => "settings".into(),
             DockItem::System(s) => format!("sys:{}", self.lib.systems[s].id),
         }
@@ -1186,8 +1198,8 @@ impl<S: SystemAdapter> App<S> {
     pub fn current_state(&self) -> State {
         let mut st = State {
             screen: match self.screen {
-                // the Photos open no game: the next start comes back to their Dock item
-                Screen::Dock | Screen::Shots => "dock",
+                // the Photos and Storage open no game: the next start comes back to their Dock item
+                Screen::Dock | Screen::Shots | Screen::Storage => "dock",
                 Screen::Grid => "grid",
                 Screen::Settings => "settings",
             }
@@ -1255,6 +1267,8 @@ impl<S: SystemAdapter> App<S> {
                     self.wifi_preview();
                 }
             }
+            // (the lists changing under the Storage app do not close it)
+            _ if self.screen == Screen::Storage => {}
             _ => self.screen = Screen::Dock,
         }
     }
@@ -1367,7 +1381,7 @@ impl<S: SystemAdapter> App<S> {
     /// An event while suspended: never a frame. Input and the timers are dropped (lume-input
     /// already drops the input; this is defence in depth), the data events still update the state.
     fn handle_asleep(&mut self, ev: Ev) -> bool {
-        if matches!(ev, Ev::Battery(..) | Ev::Network(..) | Ev::Reload | Ev::Card2(_) | Ev::Slot2(_) | Ev::Progress(..) | Ev::UpdateDone(_) | Ev::LongTask(_) | Ev::Link(_) | Ev::Shots(_)) {
+        if matches!(ev, Ev::Battery(..) | Ev::Network(..) | Ev::Reload | Ev::Card2(_) | Ev::Slot2(_) | Ev::Progress(..) | Ev::UpdateDone(_) | Ev::LongTask(_) | Ev::Link(_) | Ev::Shots(_) | Ev::Storage(_)) {
             self.sleeping = false;
             self.handle(ev);
             self.sleeping = true;
@@ -1406,6 +1420,10 @@ impl<S: SystemAdapter> App<S> {
             Ev::Tick => {
                 let mut redraw = self.plan_poll(now);
                 if self.link_expire(now) {
+                    redraw = true;
+                }
+                // "Reading…" of the Storage app
+                if self.screen == Screen::Storage && self.storage_wait(now).is_none() {
                     redraw = true;
                 }
                 if !self.idle && self.idle_wait().is_some_and(|d| d.is_zero()) {
@@ -1513,6 +1531,10 @@ impl<S: SystemAdapter> App<S> {
             Ev::Reload => {
                 if self.lib.changed() {
                     self.reload_library();
+                    // (its own job reads the list again when it ends)
+                    if !self.storage_working() {
+                        self.storage_refresh();
+                    }
                     return true;
                 }
                 false
@@ -1610,7 +1632,13 @@ impl<S: SystemAdapter> App<S> {
                 changed
             }
             // the other console: the game menu's line, an invitation, the start of a match
+            // while files are copied between the cards nothing opens: looked at when that ends
+            Ev::Link(st) if self.storage_working() => {
+                self.link = st.map(|s| *s);
+                false
+            }
             Ev::Link(st) => self.link_update(st.map(|s| *s)),
+            Ev::Storage(a) => self.storage_answer(a),
             // the pictures folder read again (21.2): the Dock item, the grid, the full view
             Ev::Shots(list) => self.shots_update(list),
             // a keyboard's key: typed into the open password keyboard, else its action
@@ -1631,6 +1659,10 @@ impl<S: SystemAdapter> App<S> {
                 // the first button after the idle state only brings the light back
                 if self.wake() {
                     return false;
+                }
+                if self.storage_working() && self.long_task.is_none() && self.updating.is_none() {
+                    self.storage_work_key(a);
+                    return true;
                 }
                 if self.busy() {
                     return false; // the lists are being rebuilt, or a long task runs
@@ -1814,6 +1846,9 @@ impl<S: SystemAdapter> App<S> {
             min(t.saturating_duration_since(now));
         }
         if let Some(d) = self.arrival_wait(now) {
+            min(d);
+        }
+        if let Some(d) = self.storage_wait(now) {
             min(d);
         }
         if let Some((_, t)) = &self.volume_bar {
@@ -2123,6 +2158,7 @@ impl<S: SystemAdapter> App<S> {
             Screen::Grid => self.grid_input(a, repeat, now),
             Screen::Settings => self.settings_input(a, repeat),
             Screen::Shots => self.shots_input(a),
+            Screen::Storage => self.storage_input(a),
         }
     }
 
@@ -2267,6 +2303,7 @@ impl<S: SystemAdapter> App<S> {
                 DockItem::Recent => self.enter(ListKind::Recent),
                 DockItem::System(s) => self.enter(ListKind::System(s)),
                 DockItem::Shots => self.open_shots(),
+                DockItem::Storage => self.open_storage(),
             },
             _ => {}
         }
@@ -3136,9 +3173,10 @@ impl<S: SystemAdapter> App<S> {
         (l.fill.unwrap_or(0.0) * 1000.0).round() as i32
     }
 
-    /// The lists being rebuilt or a long task running: the launcher takes no button.
+    /// The lists being rebuilt, a long task or a job of the Storage app running: the launcher takes no
+    /// button, but for the ones of that job.
     fn busy(&self) -> bool {
-        self.updating.is_some() || self.long_task.is_some()
+        self.updating.is_some() || self.long_task.is_some() || self.storage_working()
     }
 
     fn apply_theme(&mut self) {
@@ -3691,6 +3729,7 @@ impl<S: SystemAdapter> App<S> {
             Screen::Dock => self.draw_dock(c, w, h),
             Screen::Grid => self.draw_grid(c, w, h),
             Screen::Shots => self.draw_shots(c, w, h),
+            Screen::Storage => self.draw_storage(c, w, h),
             // the Wi-Fi password keyboard takes the whole screen (6.3)
             Screen::Settings if self.wifi_kb().is_some() => self.draw_wifi_keyboard(c, w, h),
             Screen::Settings => {
@@ -3925,6 +3964,7 @@ impl<S: SystemAdapter> App<S> {
             DockItem::Favorites => (self.tr("favorites"), self.tr("dock_favorites")),
             DockItem::Recent => (self.tr("recent"), self.tr("dock_recent")),
             DockItem::Shots => (self.tr("shots"), self.tr("dock_shots")),
+            DockItem::Storage => (self.tr("st_title"), self.tr("dock_storage")),
             DockItem::Settings => (self.tr("settings"), self.tr("dock_settings")),
             DockItem::System(s) => (self.lib.systems[s].name.clone(), self.lib.systems[s].abbr.clone()),
         }
@@ -4017,6 +4057,7 @@ impl<S: SystemAdapter> App<S> {
                 DockItem::Settings => ("@gear".to_string(), DOCK_SYMBOL, 0.0),
                 DockItem::Recent => ("@clock".to_string(), DOCK_SYMBOL, 0.0),
                 DockItem::Shots => ("@photo".to_string(), DOCK_SYMBOL, 0.0),
+                DockItem::Storage => ("@card".to_string(), DOCK_SYMBOL, 0.0),
             };
             let icon = if share > 0.0 { self.symbol(c, &key).map(|(tex, size)| Logo { tex, size, color: false }) } else { self.icon(c, &key) };
             match icon {
@@ -4059,6 +4100,7 @@ impl<S: SystemAdapter> App<S> {
             DockItem::Favorites => self.games_count(self.lib.favorites().len()),
             DockItem::Recent => self.games_count(self.lib.recents(RECENT_MAX).len()),
             DockItem::Shots => self.shots_count(self.shots.list.len()),
+            DockItem::Storage => self.tr("st_sub"),
             DockItem::Settings => self.tr("dock_settings_sub"),
         };
         c.text(&sub, w / 2, name_y + (2.62 * em).round() as i32, sub_px, th.color("muted"), Align::Center, w - 2 * em as i32);
@@ -4093,6 +4135,8 @@ impl<S: SystemAdapter> App<S> {
             "@bt_other" => (N, N, crate::glyphs::bt_other(N)),
             // the Photos item of the Dock (21.2)
             "@photo" => (N, N, crate::glyphs::photo(N)),
+            // the Storage item (second-card 4.3)
+            "@card" => (N, N, crate::glyphs::card(N)),
             _ => (N, N, crate::glyphs::clock(N)),
         };
         let made = c.texture_mask(w, h, &alpha).map(|t| (t, Rect::new(0, 0, w as i32, h as i32)));
