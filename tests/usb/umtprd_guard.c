@@ -253,7 +253,54 @@ static char fill_path[] = "/card/other";
 static void fill_now( void ) { fill( fill_path, 0 ); }
 static void fill_roms( void ) { fill( "/roms/other", 0 ); }
 
-int main( void )
+/*
+ * The power cut (tests/usb/umtprd_cut_vm.py), on a real FAT32 at /card: a file goes over one of the same
+ * name and the machine is reset before the step `cut_at` (the wrapped calls), or right after the answer.
+ */
+static int cut_at = -1, cut_step;
+
+static void step( void )
+{
+	int fd;
+
+	if( cut_at < 0 || cut_step++ != cut_at )
+		return;
+	fd = open( "/proc/sysrq-trigger", O_WRONLY );
+	if( write( fd, "b", 1 ) == 1 )
+		sleep( 10 );
+	_exit( 3 );
+}
+
+#ifdef CUT
+int __real_rename( const char * from, const char * to );
+int __real_fsync( int fd );
+int __wrap_rename( const char * from, const char * to ) { step(); return __real_rename( from, to ); }
+int __wrap_fsync( int fd ) { step(); return __real_fsync( fd ); }
+#endif
+
+static int cut_main( const char * what )
+{
+	uint32_t r;
+
+	if( !strcmp( what, "after" ) )
+	{
+		int old = same( "/card/game", 1000 ), new = same( "/card/game", 3000000 );
+
+		printf( "AFTER %s\n", old ? "old" : new ? "new" : "LOST" );
+		return 0;
+	}
+	if( send_file( CARD, "game", 1000 ) != MTP_RESPONSE_OK )
+		return 1;
+	sync();
+	cut_at = atoi( what );
+	r = send_file( CARD, "game", 3000000 );
+	printf( "ANSWERED %x\n", r );
+	cut_step = cut_at;
+	step();
+	return 1;
+}
+
+int main( int argc, char ** argv )
 {
 	long i;
 	int fd;
@@ -281,6 +328,12 @@ int main( void )
 	mtp_add_storage_from_line( mtp_context, card, 0 );
 	command( MTP_OPERATION_OPEN_SESSION, 1, 0, 0 );
 	usleep( 200000 );
+
+	if( argc > 1 )
+	{
+		send_message_queue( "mount:ROMS SD2" );
+		return soon( mounted ) ? cut_main( argv[1] ) : 2;
+	}
 
 	printf( "### no card 2: as before\n" );
 	check( "one storage only, also with an old command in the queue", storages() == 1 && hidden() );

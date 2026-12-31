@@ -11,7 +11,7 @@
 # Alpine's plus 100, so the local repository wins.
 pkgname=umtprd
 pkgver=1.8.1
-pkgrel=101
+pkgrel=102
 pkgdesc="Lightweight USB Media Transfer Protocol (MTP) responder daemon (Lume Retro OS: a card that comes and goes)"
 url="https://github.com/viveris/uMTP-Responder/"
 arch="armv7 aarch64 x86_64"
@@ -33,5 +33,5 @@ package() {
 
 sha512sums="
 4641f6c3a3693c089ea9689883d9d5639bb1da1e6ed6eb066ba598110418fdab06ffdc9c26dc1294506be7b91bc40be4b455758518ea693643b9e1c9814682ad  umtprd-1.8.1.tar.gz
-5b3c2dcca61ca96ad2b4d86ca12045a8cb1848c0794b9dcb6cc922e86c7d5433e9524de2ab8117bc9e01eaeccba80256ae0cc43fd1fb421835d0a1b6cc21b38f  lume-0001-guarded-storages-and-events.patch
+7719db08e17d9731eb55114d0a3a168a84b8eab123d89c6b5fc3ff58e39868f59c49d2274c205583ef2c5c5cc2cf8c79080ab0b5d56d356a225edbcc6566b8c8  lume-0001-guarded-storages-and-events.patch
 "

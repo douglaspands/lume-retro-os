@@ -27,4 +27,7 @@ for o in obj/*.o; do
 done
 gcc -I./inc -Wall -O2 -g -o guard /src/tests/usb/umtprd_guard.c $objs -lpthread -lrt
 ./guard || rc=1
+# for tests/usb/umtprd_cut_vm.py, which cuts the power
+[ ! -d /cut ] || gcc -I./inc -Wall -O2 -DCUT -static -Wl,--wrap=rename,--wrap=fsync -o /cut/guard-cut \
+	/src/tests/usb/umtprd_guard.c $objs -lpthread -lrt || rc=1
 exit $rc
