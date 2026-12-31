@@ -171,12 +171,28 @@ Ms por quadro **no R36S, a 1296 MHz**, no ritmo de um jogo, em 2026-12-31 (cenas
 A régua: o p99 do jogo mais pesado medido, sem filtro, mais a pior cena do mesmo sistema, até 14 ms por quadro. No R36S
 dá 9,2 ms no Mega Drive (5,4 + 3,8) e 13,4 no 32X (9,6 + 3,8). A soma junta dois piores casos que ninguém viu juntos.
 
-**No GA36, a 1200 MHz**, a primeira versão em faixas, sem os dois últimos itens da lista, custava 5,04 ms na pior cena de
-Mega Drive e 5,06 na de 32X; a anterior, 4,87 e 4,85. A versão de agora ainda não foi medida nele.
+**No GA36, a 1200 MHz**, a pior cena custa 3,65 ms no Mega Drive (a do filtro anterior, 4,84) e 3,63 no 32X (4,83); a média
+das comuns vai de 1,32 para 0,93. Pela régua dá 10,6 ms no Mega Drive (6,9 + 3,7) e 15,4 no 32X (11,8 + 3,6). O 32X do GA36 passa dos
+14 ms, como já passava com o filtro anterior (16,6); para ele valeu a regra de não custar mais que o anterior.
 
-**Partida a dois:** a volta de estado, de 0 e de 3 quadros, dá o mesmo estado com as threads ligadas (no PC, 8 jogos de
-Mega Drive e 5 de 32X), sem corrida entre threads nos cores inteiros. **Falta:** o core pronto nos consoles, uma partida
-entre eles e o clock médio, que diz o gasto de bateria: o quadro fica mais curto, mas com três núcleos trabalhando.
+**Com o core pronto** (treinado, jogo aberto pelo launcher, cena em movimento, 40 s, A,B,C,C,B,A, no carregador), média das duas voltas:
+
+| Console, sistema | anterior | nova, metade | nova, inteira |
+|---|---|---|---|
+| GA36, Mega Drive | 912 MHz, 91% | 912 MHz, 108% | 912 MHz, 107% |
+| R36S, Mega Drive | 1138 MHz, 89% | 1081 MHz, 113% | 1089 MHz, 106% |
+| GA36, 32X pesado | 1170 MHz, 80% | 1170 MHz, 87% | 1177 MHz, 85% |
+| R36S, 32X pesado | 1215 MHz, 95% | 1213 MHz, 93% | 1214 MHz, 97% |
+
+Velocidade cheia e nenhuma falha de som nas 24 aberturas. O porcento é o uso somado dos núcleos (100% = um núcleo inteiro). **O clock não
+sobe, mas no Mega Drive o uso somado sobe perto de 20%**, e o clock médio sozinho não mostra isso. A causa não foi separada: a espera acordada
+entre etapas ou a conta maior do filtro novo. A bateria não foi medida.
+
+**Partida a dois:** a volta de estado, de 0 e de 3 quadros, dá o mesmo estado com as threads ligadas, sem corrida entre threads nos cores
+inteiros. O estado é o mesmo em armv7 e aarch64, e o do core anterior abre no novo (6 jogos de Mega Drive e 5 de 32X, no PC).
+
+**Falta:** a partida entre os consoles; baixar o uso somado nas cenas leves; medir um Mega Drive sem malha nenhuma, o caso mais comum; a
+bateria fora do carregador; Sega CD num console.
 
 ### Alternância
 
