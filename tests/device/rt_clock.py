@@ -14,6 +14,9 @@ emulator, speed, pictures by number of refreshes, longest time without a new pic
 a trace of --trace seconds, apart so that it costs nothing to the measure: how often each real-time thread
 wakes and how long it waits to run (the answer to an interrupt of the GPU).
 
+With --battery the power that leaves the battery in the same frames is read too, once a second. The console
+must be off the charger (the R36S does not charge from the cable of the PC) and above --least %.
+
 The value is of the running system: it goes back in the end, and a reboot undoes it too. Saves and states go
 to a folder in RAM, and the retroarch.cfg files are kept, compared and put back. Games are positions in the
 launcher's list: no name is printed.
@@ -42,6 +45,16 @@ CONFIGS = "find /home/*/.config/retroarch /storage/system -maxdepth 3 -name 'ret
 IDLE_S = 5
 TRIES = 4           # games of a system to open until one runs on schedutil
 BUSY = 25.0         # % of one core in the launcher: more is something left of another test
+SUPPLIES = "/sys/class/power_supply"
+BATTERY = r"""
+b= ; for d in @SUPPLIES@/* ; do [ "$(cat $d/type 2>/dev/null)" != Battery ] || { b=$d ; break ; } ; done
+[ -n "$b" ] || { echo "error no battery" ; exit 0 ; }
+v=$b/voltage_now ; [ -r $v ] || v=$b/voltage_avg ; i=$b/current_now ; [ -r $i ] || i=$b/current_avg
+echo "state $(cat $b/status) $(cat $b/capacity)"
+power() { echo "power $(cat $v) $(cat $i)" ; }
+"""
+# the reader ends with the command it goes along with, also when the cable goes
+ALONG = "while sleep 1 ; do power ; done & p=$! ; trap 'kill $p 2>/dev/null' EXIT ; trap 'exit 130' INT TERM HUP PIPE\n@COMMAND@\n"
 TRACE = r"""
 T=/sys/kernel/tracing ; I=$T/instances/lume-rt ; mounted=
 off() { [ ! -d "$I" ] || { echo 0 > "$I/tracing_on" ; echo 0 > "$I/events/enable" ; rmdir "$I" ; } ; [ -z "$mounted" ] || umount "$T" ; }
@@ -85,6 +98,19 @@ def waits_text(found: dict[str, list[float]], seconds: float, top: int = 6) -> s
                      f"longest {v[-1]:.0f}" for name, v in rows) or "no real-time thread woke"
 
 
+def battery(text: str) -> tuple[str, int, list[float]]:
+    """(status, charge in %, mW of each reading; the sign of the current changes with the driver)."""
+    m = re.search(r"^state (.+) (\d+)$", text, re.M)
+    if not m:
+        raise RuntimeError("the battery was not read")
+    return m[1], int(m[2]), [abs(int(v) * int(i)) / 1e9 for v, i in re.findall(r"^power (\d+) (-?\d+)$", text, re.M)]
+
+
+def off_the_charger(status: str, charge: int, least: int) -> None:
+    if status != "Discharging" or charge < least:
+        raise RuntimeError(f"the battery is {status} at {charge}%: it must be discharging, at {least}% or more")
+
+
 def verdict(rows: list[dict]) -> list[str]:
     """Each value against the image's: the means of its rounds."""
     def mean(value: str, key: str) -> float:
@@ -96,6 +122,7 @@ def verdict(rows: list[dict]) -> list[str]:
         return []
     return [f"   {n} against image: clock {mean('image', 'mhz'):.0f} -> {mean(n, 'mhz'):.0f} MHz, speed {mean('image', 'fps'):.2f} -> {mean(n, 'fps'):.2f} fps, "
             f"longest picture {mean('image', 'longest'):.0f} -> {mean(n, 'longest'):.0f} ms, sound failures {mean('image', 'short'):.1f} -> {mean(n, 'short'):.1f}"
+            + (f", battery {mean('image', 'mw'):.0f} -> {mean(n, 'mw'):.0f} mW" if all("mw" in r for r in rows) else "")
             for n in names if n != "image"]
 
 
@@ -110,6 +137,7 @@ class OtherGovernor(RuntimeError):
 
 class RtBench(DriverBench):
     first = ""
+    least = 0            # % of charge the battery must have; 0: the battery is not read
 
     def write(self, value: str) -> None:
         wanted = self.first if value == "image" else str(int(value))
@@ -135,7 +163,13 @@ class RtBench(DriverBench):
                           f"{{ cp -p ${{p%.path}} $f ; echo $f ; }} ; done").split()
         print(f"retroarch.cfg: {len(changed)} changed by the test and put back" if changed else "retroarch.cfg: the same as before", flush=True)
 
+    def power(self, command: str = "") -> str:
+        """The battery, and its power each second while `command` runs."""
+        return self.sh(BATTERY.replace("@SUPPLIES@", SUPPLIES) + (ALONG.replace("@COMMAND@", command) if command else ""))
+
     def round(self, system: str, position: int, value: str, f1: int, f2: int, seconds: int) -> dict:
+        if self.least:
+            off_the_charger(*battery(self.power())[:2], self.least)
         self.write(value)
         self.driver.open(system, position)
         if not self.until(self.running, 60):
@@ -148,17 +182,27 @@ class RtBench(DriverBench):
         # a position moves when the card or the list changes: the core tells another game was opened, with no name
         core = self.sh(f"grep -o '[^/]*_libretro.so' /proc/{pid}/maps | head -n 1").strip()
         a, spent = self.sh(SAMPLE), self.sh(f"cat {TIMES}")
-        r = parse(self.sh(f"{WORK}/framecost {pid} {f1} {f2} 180 -w"))
+        measure = f"{WORK}/framecost {pid} {f1} {f2} 180 -w"
+        text = self.power(measure) if self.least else self.sh(measure)
+        r = parse(text)
         changes, sugov = between(a, self.sh(SAMPLE))
         mhz = mean_mhz(spent, self.sh(f"cat {TIMES}"))
         seen = snap(self.sh(SNAP))
         found, lost = waits(self.sh(TRACE.replace("@SECONDS@", str(seconds))))
         total = sum(r.get("pace", [])) or 1
         row = {"value": value, "mhz": mhz, "fps": r["frames"] / r["wall"], "longest": r.get("screen", (0, 0.0))[1], "short": r.get("short", 0)}
+        drawn = ""
+        if self.least:
+            status, charge, mw = battery(text)
+            off_the_charger(*battery(self.power())[:2], self.least)      # the charger may have come in the middle
+            if not mw:
+                raise RuntimeError("no reading of the battery in the measured frames")
+            row["mw"] = sum(mw) / len(mw)
+            drawn = f", battery {row['mw']:.0f} mW ({min(mw):.0f} to {max(mw):.0f}, {len(mw)} readings, {charge}%)"
         print(f"   {core or 'core not seen'}, rt asks {self.sh(f'cat {VALUE}').strip()}: mean {mhz:.0f} MHz, {changes:.0f} clock changes/s, sugov {sugov:.1f}%, "
               f"emulator {sum(t[0] for t in r['threads'].values()) / 1e7 / r['wall']:.1f}% of a core, {row['fps']:.2f} fps, pictures by refreshes "
               f"{'/'.join(f'{100 * n / total:.1f}' for n in r.get('pace', []))}%, longest {row['longest']:.0f} ms, "
-              f"sound failures {r.get('short', 'not counted')}, {seen['temp']:.0f} C\n"
+              f"sound failures {r.get('short', 'not counted')}, {seen['temp']:.0f} C{drawn}\n"
               f"      {waits_text(found, seconds)}" + (f"; {lost} EVENTS LOST" if lost else ""), flush=True)
         if not self.close():
             raise RuntimeError("the game did not close")
@@ -177,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--frames", type=int, default=1800)
     ap.add_argument("--trace", type=int, default=8)
     ap.add_argument("--cool", type=float, default=58.0)
+    ap.add_argument("--battery", action="store_true", help="read the power of the battery too (off the charger)")
+    ap.add_argument("--least", type=int, default=35, help="%% of charge below which --battery stops")
     args = ap.parse_args(argv)
     asked = [(x.split(":") + ["0"])[:2] for x in args.systems]
     DriverBench.systems = tuple(dict.fromkeys(s for s, _ in asked))
@@ -188,6 +234,9 @@ def main(argv: list[str] | None = None) -> int:
     c.first = c.sh(f"cat {VALUE} 2>/dev/null || true").strip()
     if not c.first:
         raise SystemExit("this kernel has no such value (CONFIG_UCLAMP_TASK)")
+    if args.battery:
+        c.least = args.least
+        off_the_charger(*battery(c.power())[:2], c.least)
     c.idle()
     try:
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states {WORK}/bin-image ; chmod 777 {WORK} {WORK}/saves {WORK}/states")

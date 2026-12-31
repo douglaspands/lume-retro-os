@@ -46,6 +46,44 @@ def test_the_trace_script_is_good_shell():
     assert subprocess.run(["sh", "-n"], input=script, text=True, check=False).returncode == 0
 
 
+def supply(folder: Path, **files: str) -> None:
+    folder.mkdir(parents=True)
+    for name, text in files.items():
+        (folder / name).write_text(text + "\n")
+
+
+def run_battery(root: Path, command: str = "") -> str:
+    script = rt_clock.BATTERY.replace("@SUPPLIES@", str(root)) + (rt_clock.ALONG.replace("@COMMAND@", command) if command else "")
+    # the pipe closes only when the reader is gone too: one left behind makes this time out
+    return subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=10, check=True).stdout
+
+
+def test_the_battery_is_read_while_the_command_runs_and_not_after(tmp_path):
+    supply(tmp_path / "charger", type="Mains", online="0")
+    supply(tmp_path / "gauge", type="Battery", status="Discharging", capacity="71", voltage_avg="3800000", current_avg="-500000")
+    status, charge, mw = rt_clock.battery(run_battery(tmp_path, "sleep 2.5 ; echo done"))
+    assert (status, charge) == ("Discharging", 71)
+    assert mw == pytest.approx([1900.0] * 2)
+    assert rt_clock.battery(run_battery(tmp_path))[2] == []
+
+
+def test_a_battery_on_the_charger_or_too_low_stops_the_run(tmp_path):
+    rt_clock.off_the_charger("Discharging", 35, 35)
+    for status, charge in (("Charging", 80), ("Not charging", 80), ("Full", 100), ("Discharging", 34)):
+        with pytest.raises(RuntimeError, match="must be discharging"):
+            rt_clock.off_the_charger(status, charge, 35)
+    supply(tmp_path / "charger", type="Mains", online="1")
+    with pytest.raises(RuntimeError, match="not read"):
+        rt_clock.battery(run_battery(tmp_path))
+
+
+def test_the_power_is_compared_only_when_every_round_has_it():
+    rows = [{"value": v, "mhz": 1.0, "fps": 60.0, "longest": 34.0, "short": 0, "mw": p} for v, p in (("image", 1900.0), ("512", 1800.0))]
+    assert "battery 1900 -> 1800 mW" in rt_clock.verdict(rows)[0]
+    del rows[1]["mw"]
+    assert "battery" not in rt_clock.verdict(rows)[0]
+
+
 def test_a_game_asked_for_has_no_other_in_its_place():
     assert rt_clock.choices(7, [1, 2, 3]) == [7]
     assert rt_clock.choices(0, [2, 5, 6, 8, 9]) == [2, 5, 6, 8]
