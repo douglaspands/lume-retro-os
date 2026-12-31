@@ -5,20 +5,23 @@
 
 The game keeps the size and the place it always had; RetroArch (patch 0034) and PPSSPP show only
 the parts of the art outside of the picture. The art is painted under the picture too, so a
-rounding of one pixel in an emulator never leaves a black line.
+rounding of one pixel in an emulator never leaves a black line. The screen is a cut-out of the
+handheld: where the picture reaches the edge of the screen the glass goes straight on outside of
+it, with no corner drawn there (the user, 2026-12-31).
 Own drawings: no brand, name or logo of a maker. Drawn 4 times larger and reduced once.
 """
 from __future__ import annotations
 
-import random
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 W, H, S = 640, 480, 4
 # OFL; the package julietaula-montserrat-fonts of Fedora
 FONT = "/usr/share/fonts/julietaula-montserrat-fonts/Montserrat-Light.otf"
+BOLD = "/usr/share/fonts/julietaula-montserrat-fonts/Montserrat-SemiBold.otf"
+FAR = 60                   # how far outside the screen a shape goes on
 
 # art: (label, width / height of the picture); "-up" is the art of a picture taller than wide
 SCREENS = {
@@ -35,14 +38,14 @@ SCREENS = {
 
 # shell, darker shell, glass around the screen (psp: edge of the screen, next to the picture, name)
 COLORS = {
-    "gb": ("#c9c6bf", "#a3a099", "#646875"),
-    "gbc": ("#7a58b5", "#533a86", "#1a1a20"),
-    "gba": ("#6058ae", "#403a86", "#17171d"),
-    "ngp": ("#a9b0ba", "#7b828d", "#24262d"),
-    "ngpc": ("#3b6fb0", "#264b7d", "#17191f"),
-    "wonderswan": ("#d5dbe3", "#a3acb8", "#262a32"),
-    "wonderswan-up": ("#d5dbe3", "#a3acb8", "#262a32"),
-    "tamagotchi": ("#f29ac0", "#d8699b", "#fff3c4"),
+    "gb": ("#cbc8c0", "#b3b0a8", "#5d6070"),
+    "gbc": ("#6b4fae", "#59409a", "#131317"),
+    "gba": ("#5a52a8", "#4a4394", "#15151a"),
+    "ngp": ("#b4bac3", "#9299a4", "#2a2c33"),
+    "ngpc": ("#2f63a8", "#25508c", "#1b1d23"),
+    "wonderswan": ("#dfe4ea", "#c3cad4", "#1f2229"),
+    "wonderswan-up": ("#dfe4ea", "#c3cad4", "#1f2229"),
+    "tamagotchi": ("#f29ac0", "#e27fab", "#fff3c4"),
     "psp": ("#101114", "#08080a", "#d6d9df"),
 }
 
@@ -79,13 +82,6 @@ def disc(cx, cy, r):
     return lambda d: d.ellipse([(cx - r) * S, (cy - r) * S, (cx + r) * S, (cy + r) * S], fill=255)
 
 
-def cross(cx, cy, r, arm):
-    def draw(d):
-        rrect(cx - r, cy - arm, cx + r, cy + arm, 2.5)(d)
-        rrect(cx - arm, cy - r, cx + arm, cy + r, 2.5)(d)
-    return draw
-
-
 def word(text, cx, cy, size, gap):
     """A name in plain letters, centred on the point, with `gap` between them."""
     font = ImageFont.truetype(FONT, size * S)
@@ -105,15 +101,8 @@ class Art:
         self.shell = shell
         self.im = Image.new("RGB", (W * S, H * S))
         d = ImageDraw.Draw(self.im)
-        for y in range(H * S):
-            d.line([(0, y), (W * S, y)], fill=mix(light(shell, 0.12), mix(shell, edge, 0.7), y / (H * S)))
-        # the plastic: a faint even grain, the same at every run
-        noise = bytes(112 + b % 33 for b in random.Random(1).randbytes(W * H))
-        grain = Image.frombytes("L", (W, H), noise).resize((W * S, H * S), Image.BILINEAR).convert("RGB")
-        self.im = Image.blend(self.im, ImageChops.overlay(self.im, grain), 0.35)
-        # the rounded edge of the body, all around the screen of the console
-        self.paint(lambda d: d.rectangle([0, 0, W * S - 1, H * S - 1], outline=255, width=5 * S), "#000000", 2.5, alpha=0.45)
-        self.paint(lambda d: d.rectangle([2 * S, 2 * S, (W - 2) * S, (H - 2) * S], outline=255, width=S), light(shell, 0.6), 0.6, alpha=0.6)
+        for y in range(H * S):               # no edge around the screen: the body goes on outside of it
+            d.line([(0, y), (W * S, y)], fill=mix(light(shell, 0.08), edge, y / (H * S)))
 
     def paint(self, shape, color, blur=0.0, offset=(0, 0), alpha=1.0):
         mask = Image.new("L", self.im.size)
@@ -143,11 +132,6 @@ class Art:
         self.raised(disc(cx, cy, r), color)
         self.paint(disc(cx - r * 0.25, cy - r * 0.35, r * 0.4), "#ffffff", r * 0.25, alpha=0.3)
 
-    def pad(self, cx, cy, r, color):
-        self.sunk(disc(cx, cy, r + 4), dark(self.shell, 0.14))
-        self.raised(cross(cx, cy, r, r * 0.34), color)
-        self.paint(disc(cx, cy, r * 0.2), dark(color, 0.35))
-
     def pill(self, x, y, w, h, color):
         self.raised(rrect(x, y, x + w, y + h, h / 2), color, 1.1)
 
@@ -160,6 +144,29 @@ class Art:
         self.paint(disc(cx, cy, r), color)
         self.paint(disc(cx - r * 0.3, cy - r * 0.3, r * 0.4), "#ffffff", 0.4, alpha=0.8)
 
+    def text(self, words, cx, cy, size, color, alpha=1.0):
+        font = ImageFont.truetype(BOLD, round(size * S))
+        self.paint(lambda d: d.text((cx * S, cy * S), words, font=font, fill=255, anchor="mm"), color, alpha=alpha)
+
+    def glass(self, x0, y0, x1, y1, color):
+        """The window over the screen: a groove, the glass and a soft shine down its outer edge."""
+        self.paint(rrect(x0 - 3, y0 - 3, x1 + 3, y1 + 3, 2), "#000000", 2.2, alpha=0.4)
+        self.paint(rrect(x0 - 1.6, y0 - 1.6, x1 + 1.6, y1 + 1.6, 2), light(self.shell, 0.45))
+        self.paint(rrect(x0, y0, x1, y1, 1), dark(color, 0.45))
+        self.paint(rrect(x0 + 1.5, y0 + 1.5, x1 - 1.5, y1 - 1.5, 1), color)
+
+    def sides(self, w):
+        """The body turns away at the left and the right edge of the screen."""
+        for x in (0, W):
+            self.paint(rrect(x - w, -FAR, x + w, H + FAR, 0), "#000000", w * 0.8, alpha=0.30)
+
+    def arcs(self, cx, cy, n, color):
+        def draw(d):
+            for i in range(n):
+                r = 6 + i * 4
+                d.arc([(cx - r) * S, (cy - r) * S, (cx + r) * S, (cy + r) * S], -42, 42, fill=255, width=round(1.3 * S))
+        self.paint(draw, color)
+
     def done(self, sid):
         x0, y0, x1, y1 = picture(sid)
         # a thin dark step into the picture, softened outwards
@@ -171,84 +178,77 @@ class Art:
 def art(sid: str) -> Image.Image:
     shell, edge, glass = COLORS[sid]
     x0, y0, x1, y1 = picture(sid)
-    a = Art(shell, edge)
-    mid = H // 2
+    a, mid = Art(shell, edge), H // 2
 
-    if sid in ("gb", "gbc"):                      # 53 px on each side
-        gx = 34
-        a.sunk(rrect(x0 - gx, 9, x1 + gx, H - 9, 14), glass)
-        a.paint(rrect(x0 - gx + 1, 10, x1 + gx - 1, 60, 13), "#ffffff", 14, alpha=0.10)
-        cl, cr = x0 - gx / 2 - 1, x1 + gx / 2 + 1
+    if sid in ("gb", "gbc"):
+        a.sides(5)
+        a.glass(x0 - 42, -FAR, x1 + 42, H + FAR, glass)
+        cl, cr = x0 - 21, x1 + 21
         if sid == "gb":
-            for i, c in enumerate(("#93265a", "#2f3f86")):
-                a.paint(rrect(cl - 11, 34 + i * 8, cl + 11, 37 + i * 8, 1), c)
-                a.paint(rrect(cr - 11, 34 + i * 8, cr + 11, 37 + i * 8, 1), c)
-        a.lamp(cl, 170, "#ff3b30")
-        a.paint(rrect(cl - 8, 184, cl + 8, 186, 1), light(glass, 0.45))
-        for i in range(3):                        # the marks of the battery light
-            a.paint(rrect(cl - 5 + i * 4, 191, cl - 3 + i * 4, 193, 1), light(glass, 0.35))
-        for i in range(6):                        # the ridges of the body, at the outer edge
-            for x in (4.5, W - 13.5):
-                a.sunk(rrect(x, mid - 50 + i * 18, x + 9, mid - 46 + i * 18, 2), dark(shell, 0.35))
-    elif sid == "gba":                            # 27 px above and below
-        a.paint(rrect(0, y0 - 9, W, y1 + 9, 0), dark(shell, 0.4), 1)
-        a.paint(rrect(0, y0 - 8, W, y1 + 8, 0), glass)
-        for x in (-20, W - 130):
-            a.raised(rrect(x, -10, x + 150, 13, 9), "#b9bac8")
-        a.pill(W / 2 - 45, 5, 90, 6, dark(shell, 0.35))
-        a.lamp(26, H - 9, "#4cd964", 3)
-        a.lamp(42, H - 9, "#5a2a22", 3)
-        a.pill(80, H - 14, 34, 9, "#8d8bb8")
-        a.pill(122, H - 14, 34, 9, "#8d8bb8")
-        a.slots(W - 130, H - 15, 10, 11, 5, 11)
-    elif sid in ("ngp", "ngpc"):                  # 67 px on each side
-        a.sunk(rrect(x0 - 13, 8, x1 + 13, H - 8, 10), glass)
-        cl, cr = (x0 - 13) / 2 + 1, W - (x0 - 13) / 2 - 1
-        a.sunk(disc(cl, mid - 40, 24), dark(shell, 0.35))
-        a.raised(disc(cl, mid - 40, 18), "#2b2d33", 2.2)
-        a.sunk(disc(cl, mid - 40, 9), "#1d1f24")
-        a.button(cr + 9, mid - 58, 11.5, "#2b2d33")
-        a.button(cr - 9, mid - 26, 11.5, "#2b2d33")
-        a.pill(cr - 14, mid + 40, 28, 10, light(shell, 0.3))
-        a.lamp(cr, 52, "#ff3b30", 3)
-        for i in range(6):
-            a.slots(cl - 14, H - 100 + i * 10, 1, 1, 28, 4)
-        a.pill(cl - 13, 34, 26, 9, light(shell, 0.3))
-    elif sid == "wonderswan":                     # 35 px above and below
-        a.paint(rrect(0, y0 - 10, W, y1 + 10, 0), dark(shell, 0.4), 1)
-        a.paint(rrect(0, y0 - 9, W, y1 + 9, 0), glass)
-        a.pill(34, 8, 60, 10, "#7d8794")
-        a.pill(W - 94, 8, 60, 10, "#7d8794")
-        a.sunk(rrect(W / 2 - 70, 7, W / 2 + 70, 18, 5), dark(shell, 0.16))
-        a.lamp(30, H - 12, "#ff3b30", 3)
-        a.pill(60, H - 17, 40, 10, "#7d8794")
-        a.pill(110, H - 17, 40, 10, "#7d8794")
-        a.slots(W - 130, H - 18, 10, 11, 5, 12)
-    elif sid == "wonderswan-up":                  # 165 px on each side: the console on its side
-        a.sunk(rrect(x0 - 16, 8, x1 + 16, H - 8, 10), glass)
-        cl, cr = (x0 - 16) / 2, W - (x0 - 16) / 2
-        for cy in (140, 340):
-            a.sunk(disc(cl, cy, 52), dark(shell, 0.08))
-            for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
-                a.button(cl + dx * 29, cy + dy * 29, 14, "#7d8794")
-        a.button(cr + 22, 318, 19, "#7d8794")
-        a.button(cr - 22, 362, 19, "#7d8794")
-        a.pill(cr - 30, 236, 60, 13, "#98a2af")
-        for i in range(9):
-            a.slots(cr - 38, 62 + i * 13, 1, 1, 76, 5)
-        a.lamp(cl, 36, "#ff3b30", 3.4)
-    elif sid == "tamagotchi":                     # 80 px on each side, for most of the toys
-        a.sunk(rrect(x0 - 17, 10, x1 + 17, H - 10, 26), glass)
-        a.paint(lambda d: d.rounded_rectangle([(x0 - 12) * S, 15 * S, (x1 + 12) * S, (H - 15) * S], 22 * S, outline=255, width=2 * S), "#f2b632")
-        cl, cr = (x0 - 17) / 2, W - (x0 - 17) / 2
+            # the two lines of the glass pass behind the picture
+            for i, c in enumerate(("#8e2a58", "#2c3a80")):
+                for cx in (cl, cr):
+                    a.paint(rrect(cx - 17, 26 + i * 8, cx + 17, 29.5 + i * 8, 0), c)
+            a.lamp(cl, 168, "#ff2a1f", 4)
+            a.text("BATTERY", cl, 184, 7.6, "#c9cbd6")
+        else:
+            a.lamp(cl - 7, 168, "#ff2a1f", 4)
+            a.arcs(cl - 5, 168, 3, "#c9c9d2")
+            a.text("POWER", cl, 185, 8, "#c9c9d2")
+    elif sid == "gba":
+        for x in (-40, W - 150):                    # the shoulder buttons, behind the top of the body
+            a.paint(rrect(x, -30, x + 190, 7, 6), dark(shell, 0.45), 1)
+            a.paint(rrect(x, -30, x + 190, 5.5, 6), "#a9aabb")
+        a.glass(-FAR, y0 - 13, W + FAR, y1 + 13, glass)
+        a.lamp(W - 34, H - 7, "#58e06a", 3)
+        a.text("POWER", W - 60, H - 7, 7.6, light(shell, 0.6))
+    elif sid in ("ngp", "ngpc"):
+        a.sides(5)
+        a.glass(x0 - 14, -FAR, x1 + 14, H + FAR, glass)
+        cl, cr = (x0 - 14) / 2, W - (x0 - 14) / 2
+        a.sunk(disc(cl, mid - 30, 23), dark(shell, 0.3))     # the small stick
+        a.raised(disc(cl, mid - 30, 17), "#2b2d33", 2.4)
+        a.sunk(disc(cl, mid - 30, 10), "#212329")
+        for n, dx, dy in (("B", -7, -12), ("A", 7, -48)):
+            a.button(cr + dx, mid + dy, 11.5, "#2b2d33")
+            a.text(n, cr + dx, mid + dy, 9, "#d5d8de")
+        a.pill(cr - 15, mid + 46, 30, 10, "#4a4d56")
+        a.text("OPTION", cr, mid + 66, 7.2, dark(shell, 0.55) if sid == "ngp" else light(shell, 0.65))
+        a.lamp(cl, 60, "#ff2a1f", 3)
+        a.text("POWER", cl, 73, 7.2, dark(shell, 0.55) if sid == "ngp" else light(shell, 0.65))
+    elif sid == "wonderswan":
+        a.glass(-FAR, y0 - 14, W + FAR, y1 + 14, glass)
+        for x, n in ((60, "SOUND"), (130, "START")):
+            a.pill(x - 14, H - 14.5, 28, 8, "#8a94a1")
+            a.text(n, x + 34, H - 10.5, 7.2, dark(shell, 0.55))
+        a.slots(W - 110, H - 16, 8, 9, 4, 11)
+        a.lamp(30, 10, "#ff2a1f", 3)
+    elif sid == "wonderswan-up":
+        a.sides(6)
+        a.glass(x0 - 18, -FAR, x1 + 18, H + FAR, glass)
+        cl, cr = (x0 - 18) / 2, W - (x0 - 18) / 2
+        for name, cy in (("Y", 140), ("X", 340)):    # the two groups of four separate buttons
+            for i, (dx, dy) in enumerate(((0, -1), (1, 0), (0, 1), (-1, 0))):
+                a.button(cl + dx * 30, cy + dy * 30, 14.5, "#8a94a1")
+                a.text(f"{name}{i + 1}", cl + dx * 30, cy + dy * 30, 9, "#eef1f5")
+        for n, dx, dy in (("A", 24, 318), ("B", -24, 356)):
+            a.button(cr + dx, dy, 19, "#8a94a1")
+            a.text(n, cr + dx, dy, 13, "#eef1f5")
+        for i in range(8):
+            a.slots(cr - 34, 70 + i * 12, 1, 1, 68, 5)
+        a.lamp(cl, 34, "#ff2a1f", 3.4)
+    elif sid == "tamagotchi":
+        a.sides(10)
+        a.glass(x0 - 20, -FAR, x1 + 20, H + FAR, glass)
+        for x in (x0 - 13, x1 + 11):                 # the frame printed around the window
+            a.paint(rrect(x, -FAR, x + 2, H + FAR, 0), "#f2b632")
+        cl, cr = (x0 - 20) / 2, W - (x0 - 20) / 2
         for i, c in enumerate(("#ffe27a", "#8fe0e8", "#ffffff", "#ffe27a", "#8fe0e8")):
             for cx in (cl, cr):
-                sway = 9 if i % 2 else -9
-                a.paint(disc(cx + sway, 50 + i * 62, 6.5), "#000000", 1.6, (0, 1), 0.25)
-                a.paint(disc(cx + sway, 50 + i * 62, 6.5), c)
+                a.paint(disc(cx + (8 if i % 2 else -8), 46 + i * 62, 6.5), c)
         for i, cy in enumerate((H - 122, H - 82, H - 42)):
             a.button(cr, cy, 11, "#ffd23f")
-            a.paint(disc(cl + (9 if i % 2 else -9), cy, 6.5), ("#ffffff", "#ffe27a", "#8fe0e8")[i])
+            a.paint(disc(cl + (8 if i % 2 else -8), cy, 6.5), ("#ffffff", "#ffe27a", "#8fe0e8")[i])
     elif sid == "psp":                            # 58 px above and below: plain, only the name
         d = ImageDraw.Draw(a.im)
         for y in range(H * S):                    # each bar from the edge of the screen to the picture
