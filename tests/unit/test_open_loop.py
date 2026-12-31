@@ -72,26 +72,45 @@ def test_a_game_of_the_user_runs_as_always(tmp_path, monkeypatch):
     work = tmp_path / "work"
     (work / "bin-image").mkdir(parents=True)
     real = work / "bin-image/retroarch"
-    real.write_text('#!/bin/sh\necho "note=$CRASH_NOTE args=$*"\n')
+    real.write_text(open_loop.STUB)
     real.chmod(0o755)
     config = tmp_path / "retroarch.cfg"
     config.write_text('savefile_directory = "/card"\nother = "1"\n')
     for name in ("WORK", "NOTE", "MINE", "USER"):
         monkeypatch.setattr(open_loop, name, getattr(open_loop, name).replace("/run/lume-driver-ab", str(work)))
     text = open_loop.launch_script("image", {"savefile_directory": "/ram"}).replace("/run/lume-driver-ab", str(work))
-    # the library is not there in this test: the loader would only complain
+    # the library is not there in this test
     script = work / "start"
-    script.write_text(text.replace("export LD_PRELOAD", "NO_PRELOAD"))
+    script.write_text(text.replace("export LD_PRELOAD=", "NO_PRELOAD="))
     script.chmod(0o755)
 
     def start():
-        return subprocess.run([script, "--config", config, "game"], check=True, capture_output=True, text=True).stdout.strip()
-    (work / "mine").touch()
-    assert start() == f"note={work}/crash-note args=--config {config} game --config {work}/config.cfg"
+        return subprocess.run([script, "--config", config, "/roms/a b.chd"], check=True, capture_output=True, text=True).stdout.strip()
+    (work / "mine").write_text("a b.chd\n")
+    assert start() == f"note={work}/crash-note preload= args=--config {config} /roms/a b.chd --config {work}/config.cfg"
     assert (work / "config.cfg").read_text() == 'other = "1"\nsavefile_directory = "/ram"\n'
     assert not (work / "mine").exists() and not (work / "user").exists()
-    # nobody left the mark: the user opened it
-    assert start() == f"note= args=--config {config} game" and (work / "user").exists()
+    # nobody left the mark, or it is of another game: the user opened it
+    for mark in ("", "b.chd", "other.chd", "*"):
+        (work / "user").unlink(missing_ok=True)
+        if mark:
+            (work / "mine").write_text(mark + "\n")
+        assert start() == f"note= preload= args=--config {config} /roms/a b.chd", mark
+        assert (work / "user").exists() and not (work / "mine").exists()
+
+
+def test_only_the_buttons_of_somebody_else_stop_it():
+    class Seen:
+        def feed(self, data):
+            return ["A"] * len(data)
+
+    def touch(sending):
+        t = open_loop.Touch(["printf", "xy"], 64)
+        t.seen, t.sending = Seen(), sending
+        t.run()
+        t.stop()
+        return t.pressed, t.ended
+    assert touch(False) == (2, True) and touch(True) == (0, True)
 
 
 def test_the_loop_only_opens_and_closes():

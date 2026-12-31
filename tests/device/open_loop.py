@@ -7,8 +7,9 @@ crash_note.c keeps a few KB in RAM at a crash; no core dump is made. --core is t
 PC: the console's copy is compared with it at the start and at a crash, as it is in memory and read from the
 card again, and so is the code that was running. The openings stop at the first crash. It only opens and
 closes: no key of the game is pressed, and saves and states go to RAM. No picture is taken.
-It stops with the charger off, and when somebody opens a game: that one runs as always, with its saves on the
-card, and is never closed from here.
+It stops with the charger off, at any button pressed on the console, and when somebody opens a game: that one
+runs as always, with its saves on the card, and is never closed from here. That is proved on the console before
+the first opening, with a program that only says what it was given.
 """
 
 from __future__ import annotations
@@ -18,12 +19,16 @@ import hashlib
 import re
 import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 
+from button_read import FIND
 from driver_ab import RETROARCH, WORK, kept_saves, start_script
 from driver_soak import ALIVE, HOT, LOWEST, REPO, Soak, guard_script, stop
 from msx_check import HOSTS
+
+from lume_tool import button_read
 
 SOURCE = Path(__file__).with_name("crash_note.c")
 NOTE = f"{WORK}/crash-note"
@@ -32,14 +37,39 @@ PLATFORM = {"ga36": ("arm/v7", "armv7"), "r36s": ("arm64", "aarch64")}
 
 
 class SomebodyPlays(RuntimeError):
-    """A game that was not opened from here."""
+    """A game that was not opened from here, or a button pressed on the console."""
 
 
 def launch_script(side: str, keys: dict[str, str]) -> str:
-    """Only the opening that left MINE has the test's settings; any other one is of the user, and runs as always."""
+    """Only the opening of the game named in MINE has the test's settings, and once; any other is of the user, as always."""
     ours = start_script(side, keys, False, f"{WORK}/crash_note.so", {"CRASH_NOTE": NOTE})
     return ("#!/bin/sh\n"
-            f"if ! rm {MINE} 2>/dev/null ; then : > {USER} ; exec {WORK}/bin-image/retroarch \"$@\" ; fi\n" + ours.split("\n", 1)[1])
+            f"want= ; ours=\n[ -e {MINE} ] && read -r want < {MINE}\nrm -f {MINE}\n"
+            'for a in "$@" ; do case "$a" in */"$want") [ -n "$want" ] && ours=1 ;; esac ; done\n'
+            f"if [ -z \"$ours\" ] ; then : > {USER} ; exec {WORK}/bin-image/retroarch \"$@\" ; fi\n" + ours.split("\n", 1)[1])
+
+
+STUB = '#!/bin/sh\necho "note=$CRASH_NOTE preload=$LD_PRELOAD args=$*"\n'
+
+
+class Touch(threading.Thread):
+    """The buttons pressed on the console while this program sends none."""
+
+    def __init__(self, argv: list[str], bits: int):
+        super().__init__(daemon=True)
+        self.seen, self.sending, self.pressed, self.ended = button_read.Presses(bits), False, 0, False
+        self.reader = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+
+    def run(self) -> None:
+        while data := self.reader.stdout.read1(4096):
+            names = list(self.seen.feed(data))
+            if not self.sending:
+                self.pressed += len(names)
+        self.ended = True
+
+    def stop(self) -> None:
+        self.reader.terminate()
+        self.reader.wait()
 
 
 def read_note(text: str) -> dict:
@@ -104,6 +134,9 @@ def build(console: str, out: Path) -> bytes:
 
 
 class Loop(Soak):
+    touch: Touch | None = None
+    proved = False
+
     def sums(self, path: str) -> tuple[str, str]:
         """The sha256 of a file as it is in memory now, and read from the card again."""
         held = self.sh(f"touch {ALIVE} ; sha256sum {path}").split()[0]
@@ -115,6 +148,47 @@ class Loop(Soak):
     def alone(self) -> None:
         if self.sh(f"touch {ALIVE} ; [ -e {USER} ] && echo yes || true").strip():
             raise SomebodyPlays("somebody opened a game")
+        if self.touch and self.touch.pressed:
+            raise SomebodyPlays("a button was pressed on the console")
+        if self.touch and self.touch.ended:
+            raise RuntimeError("the buttons are not being read any more: stopped")
+
+    def ours(self) -> bool:
+        """The game that is open was opened from here."""
+        return self.sh(f"[ ! -e {USER} ] && [ ! -e {MINE} ] && pidof retroarch > /dev/null && ! pidof PPSSPPSDL > /dev/null "
+                       "&& echo yes || true").strip() == "yes"
+
+    def close(self) -> bool:
+        if not self.ours():
+            return False
+        self.sending(True)
+        try:
+            return super().close()
+        finally:
+            self.sending(False)
+
+    def sending(self, now: bool) -> None:
+        if self.touch:
+            if not now:
+                time.sleep(1)
+            self.touch.sending = now
+
+    def proof(self, start: str) -> None:
+        """A game of the user gets just what the frontend gave it; the saves of the test are another matter."""
+        given = "--config /storage/x.cfg --verbose -L core /storage/roms/a/game.zip"
+        self.send(STUB.encode(), f"{WORK}/bin-image/retroarch", "755")
+        for what, mark in (("without the mark", ""), ("with the mark of another game", "another.chd")):
+            self.sh(f"rm -f {MINE} {USER}" + (f" ; echo {mark} > {MINE}" if mark else ""))
+            got = self.sh(f"{start} {given}").strip()
+            if not self.result(f"a game of the user, {what}, runs as always", got == f"note= preload= args={given}"
+                               and self.sh(f"[ -e {USER} ] && [ ! -e {MINE} ] && echo yes || true").strip() == "yes"):
+                raise RuntimeError("a game of the user would be changed: nothing was opened")
+        self.sh(f"rm -f {MINE} {USER} {WORK}/bin-image/retroarch")
+
+    def card_folder(self) -> str:
+        """Where the configuration the frontend gave this game keeps the saves."""
+        return self.sh(f"f=$(tr '\\0' '\\n' < /proc/{self.pid()}/cmdline | sed -n '/^--config$/{{n;p;q}}') ; "
+                       "sed -n 's/^savefile_directory *= *\"\\(.*\\)\"/\\1/p' \"$f\"").strip()
 
     def charger(self) -> bool:
         return "1" in self.sh("cat /sys/class/power_supply/*/online 2>/dev/null || true").split()
@@ -124,9 +198,13 @@ class Loop(Soak):
         self.alone()
         if self.running():
             raise SomebodyPlays("a game is open")
-        self.sh(f"touch {ALIVE} {MINE} ; chmod 666 {MINE}")
+        self.send((Path(self.games(system)[position - 1]).name + "\n").encode(), MINE, "666")
+        self.sending(True)
         self.driver.open(system, position)
-        if not self.until(self.running, 60):
+        opened = self.until(self.running, 30)
+        self.sending(False)
+        if not opened:
+            self.sh(f"rm -f {MINE}")
             return "did not open"
         end = time.monotonic() + seconds
         while time.monotonic() < end:
@@ -135,6 +213,11 @@ class Loop(Soak):
             if self.note() or not self.running():
                 return "crashed" if self.note() else "ended by itself"
         self.alone()
+        if not self.proved:
+            folder = self.card_folder()
+            self.proved = self.result("the frontend gives every game the saves of the card", folder.startswith("/storage/"), folder)
+            if not self.proved:
+                raise RuntimeError("the saves of a game of the user are not on the card: stopped")
         if not self.close():
             return "did not close"
         return "crashed at the end" if self.note() else ""
@@ -174,8 +257,11 @@ def main(argv: list[str] | None = None) -> int:
         c.send(lib, f"{WORK}/crash_note.so", "755")
         for side in sides:
             c.sh(f"mkdir -p {WORK}/bin-{side}")
-            c.sh(f"cp {RETROARCH} {WORK}/bin-{side}/retroarch")
             c.send(launch_script(side, keys).encode(), f"{WORK}/start-{side}", "755")
+        for side in sides:
+            c.proof(f"{WORK}/start-{side}")
+        for side in sides:
+            c.sh(f"cp {RETROARCH} {WORK}/bin-{side}/retroarch")
         if args.bin:
             c.send(args.bin.read_bytes(), f"{WORK}/bin-other/retroarch", "755")
         c.send(guard_script().encode(), f"{WORK}/guard", "755")
@@ -185,6 +271,11 @@ def main(argv: list[str] | None = None) -> int:
         c.result("the core of the console is the one of the package", held == card == want,
                  f"in memory {right(held)}, from the card {right(card)}")
         c.driver.wait_ready()
+        event = c.sh(FIND).strip()
+        if not event.startswith("event"):
+            raise RuntimeError("the gamepad of lume-input is not there")
+        c.touch = Touch(c.dev.ssh_argv(c.host, f"timeout 21600 cat /dev/input/{event}"), 32 if args.console == "ga36" else 64)
+        c.touch.start()
         for n in range(args.times * len(sides)):
             side = sides[n % len(sides)]
             c.umount()
@@ -210,15 +301,17 @@ def main(argv: list[str] | None = None) -> int:
                 raise RuntimeError("the charger is off: stopped")
             c.driver.wait_ready()
     except SomebodyPlays as e:
-        plays = True
-        print(f"{e}: stopped, that game is left alone", flush=True)
+        plays = not c.ours() and c.running()
+        print(f"{e}: stopped" + (", that game is left alone" if plays else ""), flush=True)
     finally:
         print("good openings: " + ", ".join(f"{k} {v}" for k, v in done.items()), flush=True)
         # the user may have opened one while the test was stopping for another reason
-        plays = plays or bool(c.sh(f"[ -e {USER} ] && echo yes || true").strip())
+        c.umount()
+        plays = plays or (c.running() and not c.ours())
         if not plays and c.running():
             c.close()
-        c.umount()
+        if c.touch:
+            c.touch.stop()
         # clean() closes what is open and puts the lists of games back: not over somebody who plays
         if not plays:
             c.clean()
