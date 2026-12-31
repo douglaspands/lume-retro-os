@@ -26,7 +26,7 @@
 # LLVM follows Alpine's choice for this Mesa (llvm23 in v3.25); the consoles install none of it.
 pkgname=mesa
 pkgver=26.3.1
-pkgrel=105
+pkgrel=108
 pkgdesc="Mesa DRI OpenGL library (Lume Retro OS: lima, panfrost and PanVK, virgl on the vm)"
 url="https://www.mesa3d.org"
 arch="x86_64 armv7 aarch64"
@@ -236,3 +236,16 @@ ce098ed8b5db174663a14fd0ee58d0c117b9964ee9c0b4a3299bceae431173c0dd3e567d12348044
 ec31e9b6c6e50903de39f4ee53bc0e2e24ae57d3bf66deb9c02f982107548dc4b413ffc84acbaa866676fc04f6325cf3e5df6fe6cb87454378938feeae21e158  lume-gpu-0005-lima-let-mesa-draw-from-a-second-thread.patch
 1e24a2dda18c5ef451116c8b56d407a20679183834c3899847c507f42a1cbe5ce4a72c741d55098b91882148a36c0985cf42c204bb19971e0f988514a62565ac  lume-gpu-0006-panfrost-let-mesa-draw-from-a-second-thread.patch
 "
+
+# armv7 (GA36) only: lima. The tree of aarch64 and the one of the glibc base, which reads the
+# first source= alone, stay as they were.
+case "$CARCH" in
+armv7)
+	source="$source
+	lume-gpu-0008-lima-hide-the-shadow-samplers-of-es.patch
+	"
+	sha512sums="$sha512sums
+a3afe40c50b26b728f72952e113aebc25d4915c28a5a7002108e7dd544088313aa99f4a390c231451847da492cb00e238c81632f49fc26a8e1ff6700002fd3df  lume-gpu-0008-lima-hide-the-shadow-samplers-of-es.patch
+"
+	;;
+esac

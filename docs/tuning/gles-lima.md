@@ -1,6 +1,7 @@
 # "OpenGL ES 2.5" no GA36: o que o driver lima já faz e o que falta
 
-Estudo de 2026-12-31 (change `gpu-driver-tuning`), só no PC. Nada mudou no driver. Mesa 26.3.1, Mali-400.
+Estudo de 2026-12-31 (change `gpu-driver-tuning`), só no PC. Mesa 26.3.1, Mali-400. Do estudo saiu um patch,
+`lume-gpu-0008` (item 1, aprovado pelo usuário em 2026-12-31): o lima deixa de anunciar a textura de sombra.
 
 **Resposta curta: ele já existe quase todo.** O lima anuncia ES 2.0 mais 73 extensões, e entre elas está a maior parte do
 que se queria do ES 3: mapear buffer por faixa, cercas, descarte, texture storage, envio parcial, multisample direto e
@@ -33,7 +34,7 @@ custo por ponto; **fora** = só com o processador, ou a GPU não faz.
 | Programas compilados guardados | sim, 1 formato | cache do próprio Mesa | tem |
 | Vertex array, mínimo e máximo na mistura, segunda cor de mistura | sim | PPSSPP usa os dois últimos | tem |
 | **Ler o ponto já desenhado** (`framebuffer_fetch`) | não; a instrução existe (`codegen.h`, `fb_read`), o compilador nunca a gera | PPSSPP: **copia o framebuffer** a cada desenho com mistura que a GPU não tem (dobro do alfa) | **driver** |
-| **Textura de sombra** (`EXT_shadow_samplers`) | **anunciada e quebrada**: o compilador recusa o shader ("unsupported texture source type") e nada é desenhado | LÖVE (`isDepthCompareSampleSupported`) acredita no anúncio | tirar o anúncio, ou **barato** |
+| **Textura de sombra** (`EXT_shadow_samplers`) | era anunciada e quebrada: o compilador recusa o shader ("unsupported texture source type") e nada é desenhado. **Desde o `lume-gpu-0008`, não é anunciada** | LÖVE (`isDepthCompareSampleSupported`): avisa o jogo que não há | **barato**, se um dia fizer falta |
 | Escolher o nível da textura no shader | não no ES, embora o lima o aceite | PPSSPP só o usa com ES 3 | driver, sem uso |
 | Instanciamento | não | PPSSPP: só para curvas na GPU, que pedem também textura no vértice; LÖVE: avisa o jogo que não há | barato na forma de vários desenhos; sem ganho |
 | Desenhar em meio float | textura sim, alvo de desenho não | LÖVE, se o jogo pedir | driver, sem uso nosso |
@@ -52,12 +53,24 @@ custo por ponto; **fora** = só com o processador, ou a GPU não faz.
 
 | # | Mudança | Ganho esperado | Risco para a imagem | Tamanho | Como medir |
 |---|---|---|---|---|---|
-| 1 | Não anunciar a textura de sombra | nenhum em velocidade; o jogo LÖVE recebe "não há" em vez de um desenho que some | nenhum: o que muda já não aparece | 1 linha | um jogo LÖVE de teste com sombra, antes e depois |
+| 1 | Não anunciar a textura de sombra | nenhum em velocidade; o jogo LÖVE recebe "não há" em vez de um desenho que some | nenhum: o que muda já não aparece | 10 linhas | **feito** (abaixo) |
 | 2 | Ler o ponto já desenhado, no lima, e o PPSSPP usando em ES 2 | uma cópia de tela e uma quebra de passada a menos por desenho desse tipo; zero nos jogos que não usam a mistura | médio: ordem dos desenhos e arredondamento em 565 | 200 a 300 linhas no driver e poucas no PPSSPP (estimativa) | **antes do código**, contar no PC `numCopiesForShaderBlend` nos quadros gravados; se for zero nas cenas pesadas, não fazer |
 | 3 | Escrita em buffer sem esperar quando a faixa nunca foi escrita, ou quando dá para trocar de bloco | espera a menos; pode ser zero, porque o PPSSPP e o SDL já alternam buffers | baixo | 30 a 80 linhas (estimativa) | **antes do código**, contar no GA36 as esperas de `lima_transfer_map` e o tempo delas |
 
 Recomendação: aprovar o 1, contar o 2 e o 3, e só então decidir. **No PPSSPP, fora do driver:** descartar a profundidade no
 fim da passada pouparia memória numa GPU de blocos, mas ele precisaria saber que ninguém a lê depois. É da sessão do PSP.
+
+## `lume-gpu-0008`: a prova no PC
+
+O pacote armv7 de verdade, com a GPU simulada, contra o driver da imagem de hoje:
+
+- **OpenGL ES:** a lista difere só em `GL_EXT_shadow_samplers` (72 no lugar de 73), e o shader de sombra é recusado com erro.
+- **OpenGL de mesa:** nada difere. Tirar o recurso inteiro baixaria a versão de 2.1 para 1.3; por isso só o nome do ES sai.
+- **LÖVE da imagem:** o pedido de sombra responde "Depth comparison sampling in shaders is not supported on this system";
+  o resto (formatos, limites, telas, shaders) é igual, sem erro novo.
+- **RetroArch, PPSSPP e SDL:** nenhum decide nada por essa extensão. O nome só aparece neles em bibliotecas de tradução.
+- **Só no armv7.** O R36S e a base glibc dos ports ficam como estavam. A base tem a mesma fonte e segue anunciando; o LÖVE dos
+  ports é o do sistema e recebe a correção.
 
 ## O perigo de anunciar uma extensão
 
@@ -77,7 +90,7 @@ fim da passada pouparia memória numa GPU de blocos, mas ele precisaria saber qu
 
 ## A lista inteira
 
-**GL (73):** ANGLE_pack_reverse_row_order, ANGLE_texture_compression_dxt3, ANGLE_texture_compression_dxt5, APPLE_sync, APPLE_texture_max_level, EXT_blend_func_extended, EXT_blend_minmax, EXT_clip_control, EXT_compressed_ETC1_RGB8_sub_texture, EXT_debug_label, EXT_discard_framebuffer, EXT_draw_buffers, EXT_draw_elements_base_vertex, EXT_frag_depth, EXT_map_buffer_range, EXT_multi_draw_arrays, EXT_multisampled_render_to_texture, EXT_multisampled_render_to_texture2, EXT_read_format_bgra, EXT_sRGB, EXT_separate_shader_objects, EXT_shadow_samplers, EXT_texture_border_clamp, EXT_texture_compression_dxt1, EXT_texture_compression_s3tc, EXT_texture_compression_s3tc_srgb, EXT_texture_filter_anisotropic, EXT_texture_format_BGRA8888, EXT_texture_rg, EXT_texture_storage, EXT_unpack_subimage, KHR_context_flush_control, KHR_debug, KHR_no_error, KHR_parallel_shader_compile, KHR_texture_compression_astc_ldr, KHR_texture_compression_astc_sliced_3d, MESA_bgra, MESA_sampler_objects, NV_draw_buffers, NV_fbo_color_attachments, NV_generate_mipmap_sRGB, NV_pack_subimage, NV_pixel_buffer_object, NV_read_buffer, NV_read_depth, NV_read_depth_stencil, NV_read_stencil, NV_texture_barrier, OES_EGL_image, OES_EGL_image_external, OES_EGL_sync, OES_compressed_ETC1_RGB8_texture, OES_depth24, OES_depth_texture, OES_draw_elements_base_vertex, OES_element_index_uint, OES_fbo_render_mipmap, OES_get_program_binary, OES_mapbuffer, OES_packed_depth_stencil, OES_required_internalformat, OES_rgb8_rgba8, OES_standard_derivatives, OES_stencil8, OES_surfaceless_context, OES_texture_3D, OES_texture_border_clamp, OES_texture_half_float, OES_texture_half_float_linear, OES_texture_npot, OES_vertex_array_object, OES_vertex_half_float.
+**GL (73 antes do `lume-gpu-0008`; ele tira `EXT_shadow_samplers`):** ANGLE_pack_reverse_row_order, ANGLE_texture_compression_dxt3, ANGLE_texture_compression_dxt5, APPLE_sync, APPLE_texture_max_level, EXT_blend_func_extended, EXT_blend_minmax, EXT_clip_control, EXT_compressed_ETC1_RGB8_sub_texture, EXT_debug_label, EXT_discard_framebuffer, EXT_draw_buffers, EXT_draw_elements_base_vertex, EXT_frag_depth, EXT_map_buffer_range, EXT_multi_draw_arrays, EXT_multisampled_render_to_texture, EXT_multisampled_render_to_texture2, EXT_read_format_bgra, EXT_sRGB, EXT_separate_shader_objects, EXT_shadow_samplers, EXT_texture_border_clamp, EXT_texture_compression_dxt1, EXT_texture_compression_s3tc, EXT_texture_compression_s3tc_srgb, EXT_texture_filter_anisotropic, EXT_texture_format_BGRA8888, EXT_texture_rg, EXT_texture_storage, EXT_unpack_subimage, KHR_context_flush_control, KHR_debug, KHR_no_error, KHR_parallel_shader_compile, KHR_texture_compression_astc_ldr, KHR_texture_compression_astc_sliced_3d, MESA_bgra, MESA_sampler_objects, NV_draw_buffers, NV_fbo_color_attachments, NV_generate_mipmap_sRGB, NV_pack_subimage, NV_pixel_buffer_object, NV_read_buffer, NV_read_depth, NV_read_depth_stencil, NV_read_stencil, NV_texture_barrier, OES_EGL_image, OES_EGL_image_external, OES_EGL_sync, OES_compressed_ETC1_RGB8_texture, OES_depth24, OES_depth_texture, OES_draw_elements_base_vertex, OES_element_index_uint, OES_fbo_render_mipmap, OES_get_program_binary, OES_mapbuffer, OES_packed_depth_stencil, OES_required_internalformat, OES_rgb8_rgba8, OES_standard_derivatives, OES_stencil8, OES_surfaceless_context, OES_texture_3D, OES_texture_border_clamp, OES_texture_half_float, OES_texture_half_float_linear, OES_texture_npot, OES_vertex_array_object, OES_vertex_half_float.
 
 **EGL (29):** ANDROID_blob_cache, ANDROID_native_fence_sync, EXT_config_select_group, EXT_image_dma_buf_import, EXT_image_dma_buf_import_modifiers, EXT_pixel_format_float, EXT_surface_compression, KHR_cl_event2, KHR_config_attribs, KHR_context_flush_control, KHR_create_context, KHR_create_context_no_error, KHR_fence_sync, KHR_get_all_proc_addresses, KHR_gl_colorspace, KHR_gl_renderbuffer_image, KHR_gl_texture_2D_image, KHR_gl_texture_3D_image, KHR_gl_texture_cubemap_image, KHR_image_base, KHR_no_config_context, KHR_partial_update, KHR_reusable_sync, KHR_surfaceless_context, KHR_wait_sync, MESA_configless_context, MESA_gl_interop, MESA_query_driver, MESA_x11_native_visual_id.
 
