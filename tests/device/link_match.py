@@ -71,7 +71,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from link_guard import (CARD_FILES, Health, SomebodyPlays, Touch, Unwell, WrongGame, card_files, dispatcher, folder_keys,
-                        health_loop, in_ram)
+                        health_loop, in_ram, nobody_watches, touch_loop)
 
 PORT = 55435
 # `lume` in this Python: `uv run` in a worktree makes another .venv there first
@@ -697,7 +697,7 @@ class Console:
         event = self.sh(FIND).strip()
         if not re.fullmatch(r"event\d+", event):
             raise SystemExit(f"{self.name}: the gamepad of lume-input is not there")
-        self.touch = Touch(self._ssh(f"timeout 21600 cat /dev/input/{event}"), 32 if self.arch() == "armv7" else 64)
+        self.touch = Touch(self._ssh(touch_loop(event, WORK)), 32 if self.arch() == "armv7" else 64)
         self.touch.start()
 
     def watch_health(self, least: int) -> None:
@@ -1067,6 +1067,8 @@ def run_match(args: argparse.Namespace) -> Outcome:
     check, both = Check(), (center, member)
     result = Outcome(check, roles={center.name: "center", member.name: "member"},
                      speeds={c.name: [] for c in both}, match_on={c.name: False for c in both})
+    for c in both:
+        nobody_watches(c.name, c.sh)
     if getattr(args, "home", False):
         for c in both:
             if c.in_game():
