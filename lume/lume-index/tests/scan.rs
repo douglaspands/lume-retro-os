@@ -326,6 +326,19 @@ fn a_cut_between_the_writes_loses_no_list() {
     fs::write(at("prev"), &now).unwrap();
     lume_index::touch(&ctx, "snes", ALPHA, 1_800_000_000).unwrap();
     assert_eq!(fs::read_to_string(at("prev")).unwrap(), now);
+    // the power cut between the write and the swap: half of the new file beside the list, at each of
+    // the two swaps of a change. What the launcher reads is the list of now, and the next change works
+    for (end, half) in [("prev", &now[..now.len() / 2]), ("", &now[..now.len() / 3])] {
+        let name = if end.is_empty() { ".gamelist.xml.tmp999999".to_string() } else { format!(".gamelist.xml.{end}.tmp999999") };
+        fs::write(snes_dir(&ctx).join(&name), half).unwrap();
+        let before = fs::read_to_string(&gl).unwrap();
+        scan(&ctx);
+        assert_eq!(fs::read_to_string(&gl).unwrap(), before);
+        lume_index::touch(&ctx, "snes", ALPHA, 1_800_000_100 + half.len() as u64).unwrap();
+        assert_ne!(fs::read_to_string(&gl).unwrap(), before);
+        assert_eq!(fs::read_to_string(at("prev")).unwrap(), before);
+        fs::remove_file(snes_dir(&ctx).join(&name)).unwrap();
+    }
     // the recovery cut after the bad file was set aside, before the list came back
     fs::write(at("prev"), &prev).unwrap();
     fs::write(at("bad"), JUNK).unwrap();
