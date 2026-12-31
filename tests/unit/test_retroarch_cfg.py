@@ -1001,6 +1001,8 @@ def test_new_defaults_list_names_keys_of_the_factory_files():
         # the green screen of the Game Boy (the user, 2026-12-31)
         ("opt:Gambatte", "gambatte_gb_colorization"), ("opt:Gambatte", "gambatte_gb_internal_palette"),
         ("opt:Gambatte", "gambatte_gb_palette_twb64_1"),
+        # the vivid colors of the Game Boy Color (the user, 2026-12-31)
+        ("opt:Gambatte", "gambatte_gbc_color_correction"),
         ("opt:Genesis Plus GX", "genesis_plus_gx_bios"),
         ("opt:PCSX-ReARMed", "pcsx_rearmed_bios"),
         ("opt:PCSX-ReARMed", "pcsx_rearmed_show_bios_bootlogo"),
@@ -1294,12 +1296,14 @@ def test_the_game_boy_ships_the_green_screen_and_a_later_choice_stays(tmp_path, 
     # the user, 2026-12-31
     text = (FACTORY_OPT_DIR / "Gambatte/Gambatte.opt").read_text()
     green = ['gambatte_gb_colorization = "internal"', 'gambatte_gb_internal_palette = "TWB64 - Pack 1"',
-             'gambatte_gb_palette_twb64_1 = "TWB64 022 - Greenscale Ver."']
+             'gambatte_gb_palette_twb64_1 = "TWB64 022 - Greenscale Ver."',
+             'gambatte_gbc_color_correction = "disabled"']   # the vivid colors of the Color
     assert text.splitlines()[2:] == green
     env = _opt_env(tmp_path, {"Gambatte": text})
     opt = _user_opt(tmp_path, "Gambatte")
     opt.parent.mkdir(parents=True)
-    opt.write_text(f'gambatte_gb_colorization = "{card}"\n' if card else "")
+    opt.write_text('gambatte_gbc_color_correction = "GBC only"\n'
+                   + (f'gambatte_gb_colorization = "{card}"\n' if card else ""))
     _frontend(tmp_path, "ga36", "", args=GB, env_extra=env)
     assert set(green) <= set(opt.read_text().splitlines())
     opt.write_text(opt.read_text().replace(green[0], 'gambatte_gb_colorization = "disabled"'))

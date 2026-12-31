@@ -41,6 +41,9 @@ opt:Gambatte gambatte_mix_frames
 opt:Gambatte gambatte_gb_colorization
 opt:Gambatte gambatte_gb_internal_palette
 opt:Gambatte gambatte_gb_palette_twb64_1
+# The colors of the Game Boy Color as the games have them, not washed as its screen showed them (the
+# user, 2026-12-31, after seeing both).
+opt:Gambatte gambatte_gbc_color_correction
 opt:Genesis Plus GX genesis_plus_gx_bios
 opt:PCSX-ReARMed pcsx_rearmed_bios
 opt:PCSX-ReARMed pcsx_rearmed_show_bios_bootlogo
