@@ -18,6 +18,9 @@ With --battery the power that leaves the battery in the same frames is read too.
 new reading each 8 s (rk817_charging_monitor), so ask for 90 s of frames: --frames 5400. The console must
 be off the charger (the R36S does not charge from the cable of the PC) and above --least %.
 
+The service (lume-power) sets the value of the system's profile as the game opens (rt_min), so a round writes its
+own after that; `image` is what the menu has, not the profile's.
+
 The value is of the running system: it goes back in the end, and a reboot undoes it too. Saves and states go
 to a folder in RAM, and the retroarch.cfg files are kept, compared and put back. Games are positions in the
 launcher's list: no name is printed.
@@ -205,7 +208,6 @@ class RtBench(DriverBench):
     def round(self, system: str, position: int, value: str, f1: int, f2: int, seconds: int) -> dict:
         if self.least:
             off_the_charger(*battery(self.power())[:2], self.least)
-        self.write(value)
         self.driver.open(system, position)
         if not self.until(self.running, 60):
             raise RuntimeError("the game did not open")
@@ -214,11 +216,15 @@ class RtBench(DriverBench):
         governor = self.sh(f"cat {GOVERNOR}").strip()
         if governor != "schedutil":
             raise OtherGovernor(f"this game runs on {governor}: the value changes nothing in it")
+        self.write(value)
         # a position moves when the card or the list changes: the core tells another game was opened, with no name
         core = self.sh(f"grep -o '[^/]*_libretro.so' /proc/{pid}/maps | head -n 1").strip()
         a, spent = self.sh(SAMPLE), self.sh(f"cat {TIMES}")
         measure = f"{WORK}/framecost {pid} {f1} {f2} 180 -w"
         text = self.power(measure) if self.least else self.sh(measure)
+        wanted = self.first if value == "image" else value
+        if (now := self.sh(f"cat {VALUE}").strip()) != wanted:
+            raise RuntimeError(f"the value became {now} during the measure, not {wanted}")
         r = parse(text)
         changes, sugov = between(a, self.sh(SAMPLE))
         mhz = mean_mhz(spent, self.sh(f"cat {TIMES}"))
@@ -274,6 +280,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.battery:
         c.least = args.least
         off_the_charger(*battery(c.power())[:2], c.least)
+    if c.first in tuple("123456789"):
+        raise SystemExit(f"the value is {c.first}, left by the first version of rt_min: restart the console")
     c.idle()
     try:
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states {WORK}/bin-image ; chmod 777 {WORK} {WORK}/saves {WORK}/states")
