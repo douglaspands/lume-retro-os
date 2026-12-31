@@ -259,6 +259,33 @@ partida sem ele, e salvar estado também não funciona. Lido no código, não vi
 
 Falta a medida nos consoles, com e sem o pulo.
 
+## PS1: por que o estado nunca batia (31/12, só no PC, rascunho)
+
+Com o core dos consoles (aarch64, em QEMU), 6 jogos com botões e voltas de 3 quadros: **toda** conferência dava estado
+diferente, e a imagem depois da volta também mudava. Numa partida, são 4 MB reenviados sem parar. Causas achadas:
+
+1. O estado leva quantos estados o console já gravou (`save_counter`) e memória não limpa na parte do som.
+2. O registrador GP1(02h) da GPU volta com outro valor.
+3. `psxRcntFreeze` recalcula um contador acima de `0x1000` e perde o resto da divisão: o relógio do jogo muda e os
+   sorteios saem outros. Vale também para quem carrega um estado sozinho.
+4. O estado leva a lista de blocos do recompilador, que é de cada console.
+5. Toda carga avisa o jogo de que o cartão de memória foi trocado.
+6. O tamanho da fila do CD é recalculado pelo modo atual.
+
+Rascunho: `link-ps1-estado-rascunho.patch`. **Não está em nenhum pacote.** Com as causas 1 a 5 corrigidas, 240 quadros:
+5 de 6 jogos com 0 diferentes, e nesses a imagem quase não muda (no máximo 2 de 141 quadros). Com as 6, 1800 quadros:
+
+| jogo | estados diferentes |
+|---|---|
+| 1 e 2 | sem resultado: o processo foi morto (código 137), causa não vista; repetir um de cada vez |
+| 3 e 5 | 0 |
+| 4 | 548, a partir do quadro 1253: 16 bytes no começo da RAM do som (3774809 a 3774824) |
+| 6 | 650, a partir do quadro 1151: um contador com 1 de diferença (4379395 e 4379399) |
+
+Falta: os jogos 4 e 6, repetir 1 e 2, o armv7, carregar um estado antigo e um estado entre as duas arquiteturas.
+O pulo do desenho não serve ao PS1: o jogo desenha na VRAM, que é parte do estado. Pular só a cópia para a tela poupou
+35% do quadro refeito no PC, mas a imagem piorou no protótipo (`psx_skip.py`); só vale voltar a ele com o estado certo.
+
 ## Melhorias, por ganho provável
 
 | # | O quê | Lido no código | Ganho (estimado) | Risco | Desfazer |
