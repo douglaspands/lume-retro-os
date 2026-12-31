@@ -7,10 +7,11 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
 - a storage with guard=<file> is used only while it is mounted and with a shared lock on the file; a
   file from the PC is received under another name and renamed when it is whole, and a write
   error, a cut transfer or a wrong size is an error for the PC. A storage without guard= is
-  received as before.
+  received as before, but a write error (a full card) is told to the PC too: it was taken for a
+  copy that went well.
 
---- a/inc/mtp.h	2025-10-29 16:39:46.000000000 -0300
-+++ b/inc/mtp.h	2026-12-31 02:12:17.489972060 -0300
+--- a/inc/mtp.h
++++ b/inc/mtp.h
 @@ -84,6 +84,7 @@
  	uint32_t flags;
  	int uid;
@@ -37,9 +38,9 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
  	int no_inotify;
  
  	int sync_when_close;
---- a/inc/storage_guard.h	1969-12-31 21:00:00.000000000 -0300
-+++ b/inc/storage_guard.h	2026-12-31 02:12:17.489117370 -0300
-@@ -0,0 +1,32 @@
+--- a/inc/storage_guard.h
++++ b/inc/storage_guard.h
+@@ -0,0 +1,35 @@
 +/*
 + * uMTP Responder - guarded storages (Lume Retro OS)
 + *
@@ -69,11 +70,14 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
 +// the PC, the session or the card is gone: no lock is left behind
 +void storage_guard_drop( mtp_ctx * ctx );
 +
++// writes all of it; returns 0 or the errno
++int storage_write_all( int file, const unsigned char * data, int size );
++
 +uint32_t storage_guard_receive( mtp_ctx * ctx, fs_entry * entry, unsigned char * first, int first_size );
 +
 +#endif
---- a/src/fs_handles_db.c	2025-10-29 16:39:46.000000000 -0300
-+++ b/src/fs_handles_db.c	2026-12-31 02:12:17.492483249 -0300
+--- a/src/fs_handles_db.c
++++ b/src/fs_handles_db.c
 @@ -42,6 +42,7 @@
  #include "fs_handles_db.h"
  #include "inotify.h"
@@ -101,8 +105,8 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
  		return full_path;
  
  	curentry = entry;
---- a/src/inotify.c	2025-10-29 16:39:46.000000000 -0300
-+++ b/src/inotify.c	2026-12-31 02:12:17.493013165 -0300
+--- a/src/inotify.c
++++ b/src/inotify.c
 @@ -43,6 +43,7 @@
  #include "fs_handles_db.h"
  #include "inotify.h"
@@ -120,8 +124,8 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
  				{
  					if ( ( event->mask & IN_CREATE ) || ( event->mask & IN_MOVED_TO ) )
  					{
---- a/src/msgqueue.c	2025-10-29 16:39:46.000000000 -0300
-+++ b/src/msgqueue.c	2026-12-31 02:12:17.494672224 -0300
+--- a/src/msgqueue.c
++++ b/src/msgqueue.c
 @@ -40,6 +40,7 @@
  #include <limits.h>
  #include <stdio.h>
@@ -270,8 +274,8 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
  			if(ret != 0)
  			{
  				PRINT_ERROR("%s : msgqueue_thread thread creation failed ! (error %d)", __func__, ret);
---- a/src/mtp.c	2025-10-29 16:39:46.000000000 -0300
-+++ b/src/mtp.c	2026-12-31 02:12:17.491075672 -0300
+--- a/src/mtp.c
++++ b/src/mtp.c
 @@ -35,6 +35,8 @@
  #include <sys/stat.h>
  #include <unistd.h>
@@ -380,8 +384,8 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
  				return ctx->storages[i].root_path;
  			}
  		}
---- a/src/mtp_cfg.c	2025-10-29 16:39:46.000000000 -0300
-+++ b/src/mtp_cfg.c	2026-12-31 02:12:17.491780211 -0300
+--- a/src/mtp_cfg.c
++++ b/src/mtp_cfg.c
 @@ -283,6 +283,7 @@
  	char storagepath[MAX_CFG_STRING_SIZE];
  	char options[MAX_CFG_STRING_SIZE];
@@ -418,9 +422,17 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
  	}
  }
  
---- a/src/mtp_operations/mtp_op_sendobject.c	2025-10-29 16:39:46.000000000 -0300
-+++ b/src/mtp_operations/mtp_op_sendobject.c	2026-12-31 02:12:17.493471710 -0300
-@@ -41,6 +41,7 @@
+--- a/src/mtp_operations/mtp_op_sendobject.c
++++ b/src/mtp_operations/mtp_op_sendobject.c
+@@ -31,6 +31,7 @@
+ #include <fcntl.h>
+ #include <pthread.h>
+ #include <stdio.h>
++#include <string.h>
+ #include <sys/stat.h>
+ 
+ #include "logs_out.h"
+@@ -41,6 +42,7 @@
  #include "mtp_operations.h"
  
  #include "usb_gadget_fct.h"
@@ -428,7 +440,15 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
  
  uint32_t mtp_op_SendObject(mtp_ctx * ctx,MTP_PACKET_HEADER * mtp_packet_hdr, int * size,uint32_t * ret_params, int * ret_params_size)
  {
-@@ -84,6 +85,12 @@
+@@ -51,6 +53,7 @@
+ 	int flags;
+ 	mode_t mode;
+ 	int sz;
++	int err = 0; // of the first write that failed: the rest is only read from the PC
+ 
+ 	if(!ctx->fs_db)
+ 		return MTP_RESPONSE_SESSION_NOT_OPEN;
+@@ -84,6 +87,12 @@
  						return response_code;
  					}
  
@@ -441,7 +461,32 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
  					if( mtp_packet_hdr->code == MTP_OPERATION_SEND_PARTIAL_OBJECT )
  					{
  						flags = O_RDWR | O_LARGEFILE;
-@@ -147,7 +154,8 @@
+@@ -109,10 +118,7 @@
+ 
+ 						if(sz > 0)
+ 						{
+-							if( write(file, tmp_ptr, sz) != sz)
+-							{
+-								// TODO : Handle this error case properly
+-							}
++							err = storage_write_all( file, tmp_ptr, sz );
+ 
+ 							ctx->SendObjInfoSize -= sz;
+ 						}
+@@ -134,10 +140,8 @@
+ 
+ 							if( sz >= 0 )
+ 							{
+-								if( write(file, tmp_ptr, sz) != sz)
+-								{
+-									// TODO : Handle this error case properly
+-								}
++								if( !err )
++									err = storage_write_all( file, tmp_ptr, sz );
+ 
+ 								ctx->SendObjInfoSize -= sz;
+ 							}
+@@ -147,7 +151,8 @@
  
  						ctx->transferring_file_data = 0;
  
@@ -451,8 +496,20 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
  							entry_close(ctx->fs_db, entry);
  
  						if(ctx->cancel_req)
---- a/src/mtp_operations/mtp_ops_helpers.c	2025-10-29 16:39:46.000000000 -0300
-+++ b/src/mtp_operations/mtp_ops_helpers.c	2026-12-31 02:12:17.493777475 -0300
+@@ -159,7 +164,10 @@
+ 							return MTP_RESPONSE_NO_RESPONSE;
+ 						}
+ 
+-						response_code = MTP_RESPONSE_OK;
++						if( err )
++							PRINT_WARN( "file not received whole (%s)", strerror( err ) );
++
++						response_code = err ? posix_to_mtp_errcode( err ) : MTP_RESPONSE_OK;
+ 					}
+ 				}
+ 				else
+--- a/src/mtp_operations/mtp_ops_helpers.c
++++ b/src/mtp_operations/mtp_ops_helpers.c
 @@ -40,6 +40,7 @@
  #include "inotify.h"
  
@@ -471,8 +528,8 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
  		}
  	}
  
---- a/src/storage_guard.c	1969-12-31 21:00:00.000000000 -0300
-+++ b/src/storage_guard.c	2026-12-31 02:12:17.489247911 -0300
+--- a/src/storage_guard.c
++++ b/src/storage_guard.c
 @@ -0,0 +1,275 @@
 +/*
 + * uMTP Responder - guarded storages (Lume Retro OS)
@@ -587,7 +644,7 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
 +	storage_guard_drop( ctx );
 +}
 +
-+static int write_all( int file, const unsigned char * data, int size )
++int storage_write_all( int file, const unsigned char * data, int size )
 +{
 +	ssize_t n;
 +
@@ -659,7 +716,7 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
 +	if( sz > 0 )
 +	{
 +		if( !err )
-+			err = write_all( file, first, sz );
++			err = storage_write_all( file, first, sz );
 +		received = sz;
 +	}
 +
@@ -675,7 +732,7 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
 +			lost = 1;
 +			break;
 +		}
-+		err = write_all( file, ctx->rdbuffer2, sz );
++		err = storage_write_all( file, ctx->rdbuffer2, sz );
 +		received += sz;
 +		if( !err && received >= next_step )
 +		{
@@ -749,8 +806,8 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
 +
 +	return response;
 +}
---- a/src/umtprd.c	2025-10-29 16:39:46.000000000 -0300
-+++ b/src/umtprd.c	2026-12-31 02:12:17.495235301 -0300
+--- a/src/umtprd.c
++++ b/src/umtprd.c
 @@ -46,6 +46,7 @@
  #include "logs_out.h"
  
@@ -781,8 +838,8 @@ Lume Retro OS: a second card that comes and goes with the cable in (second-card 
  			PRINT_MSG("Sending command : %s", cmd);
  			retcode = send_message_queue(cmd);
  			if (retcode)
---- a/src/usb_gadget.c	2025-10-29 16:39:46.000000000 -0300
-+++ b/src/usb_gadget.c	2026-12-31 02:12:17.496255282 -0300
+--- a/src/usb_gadget.c
++++ b/src/usb_gadget.c
 @@ -59,6 +59,7 @@
  #include "usb_gadget_fct.h"
  
