@@ -245,12 +245,13 @@ static void fill( const char * path, int leave_kb )
 	struct statvfs v;
 	int fd = open( path, O_CREAT | O_WRONLY, 0666 );
 
-	while( !statvfs( "/card", &v ) && v.f_bavail * v.f_frsize > (unsigned long)leave_kb * 1024 && write( fd, block, 1024 ) == 1024 );
+	while( !fstatvfs( fd, &v ) && v.f_bavail * v.f_frsize > (unsigned long)leave_kb * 1024 && write( fd, block, 1024 ) == 1024 );
 	close( fd );
 }
 
 static char fill_path[] = "/card/other";
 static void fill_now( void ) { fill( fill_path, 0 ); }
+static void fill_roms( void ) { fill( "/roms/other", 0 ); }
 
 int main( void )
 {
@@ -364,6 +365,13 @@ int main( void )
 	check( "an error, and nothing in the empty folder", r != MTP_RESPONSE_OK && r != 0 && !there( "/card/gone" ) && !there( PART ) );
 	check( "nothing goes to the empty folder, before anybody hides it", send_file( CARD, "gone", 1000 ) == MTP_RESPONSE_STORE_NOT_AVAILABLE && !there( "/card/gone" ) && can_leave() );
 	check( "card 1 goes on", send_file( ROMS, "d", 1000 ) == MTP_RESPONSE_OK && same( "/roms/d", 1000 ) );
+
+	printf( "### card 1 fills up\n" );
+	check( "a small card 1", !mount( "tmpfs", "/roms", "tmpfs", 0, "size=4m" ) );
+	hook = fill_roms; hook_at = 100000;
+	check( "the PC gets the error", send_file( ROMS, "full", 1000000 ) == MTP_RESPONSE_STORAGE_FULL );
+	unlink( "/roms/other" );
+	check( "and the next one goes", send_file( ROMS, "full", 1000000 ) == MTP_RESPONSE_OK && same( "/roms/full", 1000000 ) );
 
 	printf( fails ? "%d FAILED\n" : "all passed\n", fails );
 	return !!fails;

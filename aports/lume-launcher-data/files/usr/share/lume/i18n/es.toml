@@ -386,6 +386,8 @@ bios_tape = "Los juegos en cinta necesitan la BIOS original."
 bios_all = "El {s} necesita la BIOS original."
 bios_copy = "Copia estos archivos en la carpeta {d} de la tarjeta:"
 bios_copy1 = "Copia este archivo en la carpeta {d} de la tarjeta:"
+bios_join = "Pon estos archivos junto a los otros, en la carpeta {d} de la misma tarjeta:"
+bios_join1 = "Pon este archivo junto a los otros, en la carpeta {d} de la misma tarjeta:"
 bios_ok = "OK"
 # a game that lives by the clock while the console does not know the time (tamagotchi-core D4)
 clock_wrong_t = "El reloj está mal"

@@ -12,22 +12,22 @@ PAD = GAMES / "usr/share/lume/factory/saturn/es_input.cfg"
 PERSONA_DB = GAMES / "usr/share/lume/ports/control/gamecontrollerdb.txt"
 
 
-def _run(tmp_path, *args, bios=(), persona=False):
+def _run(tmp_path, *args, bios=(), persona=False, folder="bios"):
     fake = tmp_path / "yabasanshiro"
     fake.write_text('#!/bin/sh\necho "args $*"\necho "home $HOME"\necho "cache $XDG_CACHE_HOME"\n'
                     'echo "egl $SDL_VIDEO_EGL_DRIVER $SDL_VIDEO_GL_DRIVER"\n'
                     'echo "atomic $SDL_KMSDRM_ATOMIC"\n')
     fake.chmod(0o755)
-    (tmp_path / "bios").mkdir(exist_ok=True)
+    (tmp_path / folder).mkdir(exist_ok=True)
     for name in bios:
-        (tmp_path / "bios" / name).write_text("x")
+        (tmp_path / folder / name).write_text("x")
     if persona:
         p = tmp_path / "persona"
         p.write_text('#!/bin/sh\necho "persona $1"\nshift\nexec "$@"\n')
         p.chmod(0o755)
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path / "home"), "LUME_SATURN_BIN": str(fake),
            "LUME_SATURN_PAD": str(PAD), "LUME_SAVES": str(tmp_path / "saves"),
-           "LUME_BIOS": str(tmp_path / "bios"), "LUME_PERSONA": str(tmp_path / "persona")}
+           "LUME_BIOS": str(tmp_path / folder), "LUME_PERSONA": str(tmp_path / "persona")}
     r = subprocess.run(["/bin/sh", str(RUN), *args], env=env, capture_output=True, text=True,
                        cwd=tmp_path)
     return r.returncode, dict(x.split(" ", 1) for x in r.stdout.splitlines()), r.stderr
@@ -66,6 +66,9 @@ def test_the_original_bios_when_the_card_has_it(tmp_path):
     assert _run(tmp_path, str(disc), bios=["mpr-17933.bin"])[1]["args"].endswith("/bios/mpr-17933.bin")
     out = _run(tmp_path, str(disc), bios=["sega_101.bin", "saturn_bios.bin"])[1]
     assert out["args"].endswith(f"-b {tmp_path}/bios/saturn_bios.bin")
+    # the folder the launcher says (second-card D17)
+    out = _run(tmp_path, str(disc), bios=["sega_101.bin"], folder="two")[1]
+    assert out["args"].endswith(f"-b {tmp_path}/two/sega_101.bin")
 
 
 def test_through_the_persona(tmp_path):

@@ -152,7 +152,7 @@ def test_saturn_in_leiame():
     saturn = _section(leiame.render(), "saturn")
     assert ".chd, .cue, .ccd, .mds, .m3u" in saturn
     assert "Prefira o disco em .chd" in saturn and "crie um .m3u" in saturn
-    assert "BIOS original é opcional" in saturn and "BIOS (" not in saturn
+    assert "BIOS (opcional), em bios/" in saturn and "BIOS (obrigatória" not in saturn
     assert "Em preparação" not in saturn and "não aparece" not in saturn
     assert "Em preparação" not in _section(leiame.render(), "sega32x")
 

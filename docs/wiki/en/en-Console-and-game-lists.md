@@ -78,6 +78,8 @@ Lume does not ship the original BIOS files; you supply them yourself. They go lo
 - `MSX2PMUS.rom` is optional (FM sound).
 - **ColecoVision** needs `coleco.rom` for every game: there is no free one.
 
+**With two cards**, the BIOS can be in the `bios/` folder of either one and serves the games of both. Lume uses the one of card 1 and, if it lacks what the game asks for, the one of card 2. The files of one set all have to be on the same card.
+
 If a file is missing, a notice shows instead of the game, with the missing names; **OK** (A or B) goes back to the list. For a disk or tape inside a `.7z` the notice does not show.
 
 ![MSX files are missing](images/en/bios-missing.png)
