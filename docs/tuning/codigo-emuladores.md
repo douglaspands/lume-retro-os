@@ -360,7 +360,8 @@ Contagem no PC, caminho OpenGL ES 2, com o que o lima oferece (sem leitura do po
 telas). Seis cenas gravadas, 9.899 quadros: futebol (4 cenas), mundo aberto e jogo leve. Nada foi medido em console.
 
 **Cópias da tela para mistura no shader: zero em todas as cenas**, e zero pontos copiados. Também não houve cópia por o jogo
-usar a própria tela como textura. Para estes jogos, ler o ponto já desenhado no lima não traria ganho.
+usar a própria tela como textura. Por isso, ler o ponto já desenhado no lima saiu da lista (coordenadora, 2026-12-31).
+**Limite: são só três jogos**; outro jogo que use essa mistura faria cópias, e a contagem teria de ser refeita com ele.
 
 **Descartar a profundidade no fim da passada: não dá para saber na hora.**
 
@@ -381,6 +382,18 @@ usar a própria tela como textura. Para estes jogos, ler o ponto já desenhado n
 
 **Achado no caminho:** a limpeza de profundidade do mundo aberto não vira limpeza de verdade. O jogo pede um recorte de
 513 × 321 e desenha 512 × 320, a tela inteira; `IsReallyAClear` compara com o recorte e recusa por 1 ponto. A GPU então carrega
-a profundidade antiga e desenha a limpeza como geometria, uma vez por quadro. Limitar o recorte ao tamanho da tela serviria a
-todos os jogos no OpenGL ES. No Vulkan (R36S) não basta: o jogo limpa alfa sem limpar cor, e o Vulkan recusa esse caso à parte.
-O ganho não foi medido.
+a profundidade antiga e desenha a limpeza como geometria, uma vez por quadro.
+
+## PSP: `ppsspp-standalone`, patch 0023 (tarefa 2.14)
+
+Corrige o achado acima, só no OpenGL ES (GA36), para todos os jogos. O recorte que passa do alvo conta até o tamanho do alvo, e
+o desenho vira limpeza de verdade se cobrir o alvo inteiro. Continuam desenhados: recorte que não começa em 0,0, retângulo
+curto, stencil com máscara, alvo deslocado e profundidade que não seja 0 nem 1.
+
+- **Prova no PC:** cor, profundidade e stencil do alvo, no fim de cada passada, iguais com e sem o patch: 19.385 passadas,
+  as 6 cenas sem mudança e 12 variações forçadas da limpeza em 3 delas (recorte parcial, só alfa e stencil, só profundidade,
+  só cor, retângulo curto, máscara; alvos de 480 × 272, 512 × 320 e 127 × 127). Um erro de 1 no stencil, posto de propósito, foi visto.
+- **O que a prova achou:** com profundidade 0,5, a limpeza e o desenho arredondavam diferente. Por isso a regra só aceita 0 e 1.
+- **Efeito contado:** no mundo aberto, 569 de 569 limpezas passaram a ser de verdade. Futebol e jogo leve já eram assim: nada muda.
+- **Falta:** medir no GA36 a velocidade, o som e a imagem. O ganho é desconhecido, e o único jogo do teste que muda é o mundo
+  aberto. O Vulkan (R36S) fica para depois dessa medida: ali o jogo limpa alfa sem limpar cor, e o PPSSPP recusa esse caso à parte.

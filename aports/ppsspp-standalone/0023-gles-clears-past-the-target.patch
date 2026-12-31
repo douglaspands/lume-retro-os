@@ -1,0 +1,76 @@
+A clear whose scissor ends past the render target is a real clear (emulator-code-tuning 2.14).
+
+Why: PPSSPP turns a rectangle that clears the screen into a clear of the GPU only if it covers the scissor. An open world
+asks for a scissor of 513x321 and covers its whole target, 512x320. It was drawn as geometry, once per picture, so the GPU
+loaded the old depth and stencil from memory just to overwrite them.
+What: OpenGL ES only. The rectangle is a clear also when the scissor starts at 0,0 and reaches the end of the target or
+more, and the rectangle covers the whole target. Everything else is as before: an offset target, a stencil write mask, a
+rectangle that is short, and a depth other than 0 or 1, which a clear may round in another way, are still drawn.
+Gain (GA36): not measured yet. In that game one load of depth and stencil less per picture, 640 KB; none in the others tried.
+Picture: color, depth and stencil after every pass are equal with and without it: 19385 passes, 6 scenes of 3 games, and the
+clears of 3 of them changed on purpose (partial scissor, one channel only, short rectangle, target of 127x127, depths, masks).
+Origin: written for Lume Retro OS.
+After an upgrade: check that IsReallyAClear() still takes the end of the area to cover, and that nothing but the safe size
+is found after the clear in SoftwareTransform::Transform().
+
+--- a/GPU/Common/SoftwareTransformCommon.cpp
++++ b/GPU/Common/SoftwareTransformCommon.cpp
+@@ -371,6 +371,7 @@
+ 	// TODO: This bleeds outside the play area in non-buffered mode. Big deal? Probably not.
+ 	// TODO: Allow creating a depth clear and a color draw.
+ 	bool reallyAClear = false;
++	bool clearsWholeTarget = false;
+ 	if (numDecodedVerts > 1 && prim == GE_PRIM_RECTANGLES && gstate.isModeClear() && throughmode) {
+ 		int scissorX2 = gstate.getScissorX2() + 1;
+ 		int scissorY2 = gstate.getScissorY2() + 1;
+@@ -380,8 +381,18 @@
+ 			result->safeWidth = scissorX2;
+ 			result->safeHeight = scissorY2;
+ 		}
++		// Lume: some games set a scissor that ends past the render target, where there is nothing to clear, and cover only
++		// the target. Drawn as geometry, that makes a tiled GPU load the old depth just to overwrite it.
++		// A depth between the ends stays a draw: a clear may round it in another way.
++		const bool depthIsExact = !gstate.isClearModeDepthMask() || transformed[1].z == 0.0f || transformed[1].z == 1.0f;
++		if (!reallyAClear && params_.allowClearPastTarget && depthIsExact && gstate.getScissorX1() == 0 && gstate.getScissorY1() == 0 &&
++			gstate_c.curRTOffsetX == 0 && gstate_c.curRTOffsetY == 0) {
++			const int targetW = params_.fbman->GetTargetBufferWidth();
++			const int targetH = params_.fbman->GetTargetBufferHeight();
++			clearsWholeTarget = scissorX2 >= targetW && scissorY2 >= targetH && IsReallyAClear(transformed, numDecodedVerts, targetW, targetH);
++		}
+ 	}
+-	if (params_.allowClear && reallyAClear && gl_extensions.gpuVendor != GPU_VENDOR_IMGTEC) {
++	if (params_.allowClear && (reallyAClear || clearsWholeTarget) && gl_extensions.gpuVendor != GPU_VENDOR_IMGTEC) {
+ 		// If alpha is not allowed to be separate, it must match for both depth/stencil and color.  Vulkan requires this.
+ 		bool alphaMatchesColor = gstate.isClearModeColorMask() == gstate.isClearModeAlphaMask();
+ 		bool depthMatchesStencil = gstate.isClearModeAlphaMask() == gstate.isClearModeDepthMask();
+@@ -394,7 +405,9 @@
+ 			result->depth = depthScale.EncodeFromU16((float)(int)(transformed[1].z * 65535.0f));
+ 			result->action = SW_CLEAR;
+ 			gpuStats.numClears++;
+-			return;
++			if (!clearsWholeTarget)
++				return;
++			// The safe size is still found below, as when this was drawn.
+ 		}
+ 	}
+ 
+--- a/GPU/Common/SoftwareTransformCommon.h
++++ b/GPU/Common/SoftwareTransformCommon.h
+@@ -58,6 +58,7 @@
+ 	TextureCacheCommon *texCache;
+ 	bool allowClear;
+ 	bool allowSeparateAlphaClear;
++	bool allowClearPastTarget;  // Lume: a scissor that reaches past the render target may still be a clear.
+ 	bool flippedY;
+ 	bool usesHalfZ;
+ };
+--- a/GPU/GLES/DrawEngineGLES.cpp
++++ b/GPU/GLES/DrawEngineGLES.cpp
+@@ -359,6 +359,7 @@
+ 		params.texCache = textureCache_;
+ 		params.allowClear = true;  // Clear in OpenGL respects scissor rects, so we'll use it.
+ 		params.allowSeparateAlphaClear = true;
++		params.allowClearPastTarget = framebufferManager_->UseBufferedRendering();
+ 		params.flippedY = framebufferManager_->UseBufferedRendering();
+ 		params.usesHalfZ = false;
+ 

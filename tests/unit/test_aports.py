@@ -248,6 +248,7 @@ PPSSPP_CPU_PATCHES = {
     "0019-arm64-vertices-reuse-the-bone-matrix.patch": "Arm64Gen::FixupBranch Jit_SkipSameWeights(int weightSize);",
     "0020-draws-off-the-screen-are-dropped.patch": "bool DrawEngineCommon::CullDeferredDraws()",
     "0022-frame-skip-waits-for-a-real-delay.patch": "static constexpr double autoFrameSkipSlack = 0.5;",
+    "0023-gles-clears-past-the-target.patch": "clearsWholeTarget = scissorX2 >= targetW && scissorY2 >= targetH",
 }
 
 
