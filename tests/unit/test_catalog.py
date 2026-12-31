@@ -298,6 +298,22 @@ def test_msx_bios_by_game_type(sid):
     assert fm["files"] == ["MSX2PMUS.rom"] and "extensions" not in fm
 
 
+def test_optional_bios_are_listed_and_block_nothing():
+    # second-card D17: the launcher picks the card by this list, so what a core takes when it is
+    # there is in it, although the game opens without it
+    by_id = {s["id"]: s["bios"] for s in CAT["systems"]}
+    for sid, files in {
+            "nes": ["disksys.rom"], "gb": ["gb_bios.bin"], "gbc": ["gbc_bios.bin"],
+            "gba": ["gba_bios.bin"], "megadrive": ["bios_MD.bin"], "gamegear": ["bios.gg"],
+            "mastersystem": ["bios_E.sms", "bios_U.sms", "bios_J.sms"],
+            "saturn": ["saturn_bios.bin", "sega_101.bin", "mpr-17933.bin"]}.items():
+        [item] = by_id[sid]
+        assert item["files"] == files and item["required"] is False, sid
+    # saturn-run looks for the same names, in the same order
+    run = (REPO_ROOT / "aports/lume-games/files/usr/libexec/lume/saturn-run").read_text()
+    assert f"for name in {' '.join(by_id['saturn'][0]['files'])}; do" in run
+
+
 def test_other_systems_bios_have_no_new_field():
     for s in CAT["systems"]:
         if s["id"] not in ("msx", "msx2", "colecovision"):
@@ -639,7 +655,7 @@ def test_saturn_is_offered_on_both_consoles():
     s = saturn_of(CAT)
     assert (s["name"], s["abbr"], s["screen_aspect"]) == ("Sega Saturn", "SAT", "4:3")
     assert s["extensions"] == ["chd", "cue", "ccd", "mds", "m3u"]
-    assert s["bios"] == []    # the choice of the BIOS is task 3.2
+    assert [b["required"] for b in s["bios"]] == [False]    # the choice of the BIOS is task 3.2
     assert shown_on(s) == {"aarch64", "armv7"}
     # every system is offered somewhere, and one without emulators would be hidden, not an error
     assert [x["id"] for x in CAT["systems"] if not shown_on(x)] == []

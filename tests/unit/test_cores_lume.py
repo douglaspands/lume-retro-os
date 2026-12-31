@@ -1,6 +1,7 @@
 """game-experience-tuning 11.1: the `_lume` builds of the cores (lume_tool.cores_lume)."""
 
 import hashlib
+import json
 import re
 import stat
 import subprocess
@@ -462,6 +463,34 @@ def test_snes9x2005_version_of_the_lume_build():
     for v in cl.VARIANTS:
         if v.upstream == "libretro-snes9x2005-plus" and cl.lume_patches(v):
             assert 'display_version = "v1.36-lume1"' in cl.target_path(v).read_text(), v.package
+
+
+# The patches of each core that plays matches by the input of the two (`how` input) or on the cable,
+# as they were when somebody last looked at what they do to a match
+LINK_PATCHES = {
+    "libretro-fbalpha2012": "abd1be0c47830ba3",
+    "libretro-fbneo": "c5dd99d0100e3977",
+    "libretro-fceumm": "48114fe9314f6550",
+    "libretro-gambatte": "b6b779e931e45f38",
+    "libretro-genesis-plus-gx": "45c0d7cd6f2862af",
+    "libretro-gpsp": "bf9e95bc670dec7a",
+    "libretro-parallel-n64": "d28dc57c737d8505",
+    "libretro-picodrive": "59cdfabbc3abc59a",
+    "libretro-snes9x2005-plus": "7ce8c4a9dd24ff6d",
+}
+
+
+def test_a_changed_patch_of_a_core_that_links_is_looked_at():
+    # two consoles with images of different days compare only display_version (linkmatch.rs): a patch
+    # that changes the state, what the game sees or the messages of the cable must raise the "-lumeN"
+    # of the core in INFO_OVERRIDES, and one that only makes it faster must not (a good match would be
+    # refused). Decide that, then write the new digest here.
+    cat = json.loads((REPO_ROOT / "aports/lume-games/files/usr/share/lume/systems.json").read_text())
+    packages = {c["package"] for c in cat["cores"].values() if c.get("link")}
+    linked = {v.upstream for v in cl.VARIANTS if v.package in packages and cl.lume_patches(v)}
+    now = {name: hashlib.sha256(b"".join(p.read_bytes() for p in sorted((cl.LUME_PATCH_DIR / name).glob("*.patch"))))
+           .hexdigest()[:16] for name in linked}
+    assert now == LINK_PATCHES, "raise display_version in INFO_OVERRIDES if a match changes; then this table"
 
 
 def test_patch_marker_is_checked_in_the_patched_builds():

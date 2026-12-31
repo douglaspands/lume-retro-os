@@ -50,6 +50,18 @@ pub const LOADED_MS: u32 = 2000;
 pub const SLOT_MS: u32 = 1500;
 pub const FAIL_MS: u32 = 3000;
 
+/// With less than this free, a state that was not written is said to have had no room: the
+/// largest ones measured (PSP) have 12.8 MB
+const STATE_ROOM: u64 = 16 << 20;
+
+/// The bytes a program may still write where `dir` is (the kernel answers from memory).
+fn free_bytes(dir: &std::path::Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    (unsafe { libc::statvfs(c.as_ptr(), &mut st) } == 0).then(|| st.f_bavail as u64 * st.f_frsize as u64)
+}
+
 /// mtime (s, ns) and size of a file
 pub type Stamp = (i64, i64, u64);
 
@@ -273,12 +285,24 @@ impl Slots {
         }
     }
 
+    /// The card of the states has less room than a state may need ([`STATE_ROOM`]).
+    fn no_room(&self, slot: u32) -> bool {
+        let file = self.file(slot);
+        file.parent().and_then(free_bytes).is_some_and(|b| b < STATE_ROOM)
+    }
+
     pub fn notice_not_saved(&self, lang: &str, slot: u32) -> Notice {
+        // a card that is full is not a bad one
+        let why = if self.no_room(slot) { text(lang, Text::CardFullT, "").to_lowercase() } else { text(lang, Text::CardError, "") };
+        self.failed(lang, slot, &why)
+    }
+
+    fn failed(&self, lang: &str, slot: u32, why: &str) -> Notice {
         Notice {
             kind: Kind::Fail,
             ms: FAIL_MS,
             title: text(lang, Text::CouldNotSave, ""),
-            sub: format!("{} · {}", label(lang, slot), text(lang, Text::CardError, "")),
+            sub: format!("{} · {why}", label(lang, slot)),
             pic: None,
         }
     }
@@ -478,9 +502,14 @@ mod tests {
             ("es", "Nada que cargar|Slot 6 · vacío", "No se pudo guardar|Slot 6 · error en la tarjeta", "◀ Slot 6 ▶|Vacío"),
         ] {
             assert_eq!(s.notice_nothing_to_load(lang, 5).line(), format!("note fail 3000 {fail}|"));
-            assert_eq!(s.notice_not_saved(lang, 5).line(), format!("note fail 3000 {write}|"));
+            assert_eq!(s.failed(lang, 5, &text(lang, Text::CardError, "")).line(), format!("note fail 3000 {write}|"));
+            let full = s.failed(lang, 5, &text(lang, Text::CardFullT, "").to_lowercase()).sub;
+            assert_eq!(full, match lang { "pt" => "Slot 6 · cartão cheio", "es" => "Slot 6 · tarjeta llena", _ => "Slot 6 · card full" });
             assert_eq!(s.notice_slot(lang).line(), format!("note slot 1500 {slot}|"), "empty: no picture");
         }
+        // no folder at all: nothing is known of its room, so it is an error of the card
+        let gone = Slots::new(&d.join("none/G").to_string_lossy(), 0);
+        assert!(!gone.no_room(0) && gone.notice_not_saved("en", 0).sub.ends_with("card error"));
         // a saved slot: its date and its picture
         std::fs::write(s.file(5), b"state").unwrap();
         std::fs::write(s.picture(5), b"png").unwrap();

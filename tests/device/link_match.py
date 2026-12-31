@@ -70,9 +70,12 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from link_guard import CARD_FILES, SomebodyPlays, Touch, card_files, dispatcher, folder_keys, in_ram
+from link_guard import (CARD_FILES, Health, SomebodyPlays, Touch, Unwell, WrongGame, card_files, dispatcher, folder_keys,
+                        health_loop, in_ram)
 
 PORT = 55435
+# `lume` in this Python: `uv run` in a worktree makes another .venv there first
+LUME = (sys.executable, "-m", "lume_tool.cli")
 SCRIPT = "/usr/libexec/lume/frontends/retroarch"
 WORK = "/run/lume-link-test"
 RAM_CFG = "/home/game/.config/retroarch/retroarch.cfg"
@@ -323,6 +326,11 @@ def netplay_stats(lines: list[str]) -> NetplayStats | None:
         return None
     each = [sum(r[i] for r in rows) / len(rows) / STATS_S for i in range(5)]
     return NetplayStats(each[0], each[1], each[3], each[4], rows[-1][5])
+
+
+def full_waits(lines: list[str]) -> int:
+    """The frames a console waited because it was as far ahead of the other as its states allow (`fast`)."""
+    return sum(int(m[1]) for s in lines if (m := re.search(r"Lume stats: .*, fast (\d+)\)", s)))
 
 
 def by_lockstep(core: str | None) -> bool:
@@ -619,6 +627,7 @@ class Check:
 
 class Console:
     touch: Touch | None = None
+    health: Health | None = None
     prepared = False
     not_ours = False
 
@@ -691,6 +700,11 @@ class Console:
         self.touch = Touch(self._ssh(f"timeout 21600 cat /dev/input/{event}"), 32 if self.arch() == "armv7" else 64)
         self.touch.start()
 
+    def watch_health(self, least: int) -> None:
+        """From here on heat, a card error or less than `least` MB free ends the game of the match."""
+        self.health = Health(self._ssh(health_loop(WORK, least)))
+        self.health.start()
+
     @contextlib.contextmanager
     def sending(self):
         """The buttons of this time are of this program."""
@@ -706,12 +720,16 @@ class Console:
 
     def alone(self) -> None:
         """SomebodyPlays when the console is not only of this test any more."""
+        if self.sh(f"[ -e {WORK}/wrong ] && echo yes || true").strip():
+            raise WrongGame(f"{self.name}: the launcher chose another game than the one asked for: not started")
         if self.sh(f"[ -e {WORK}/user ] && echo yes || true").strip():
             raise SomebodyPlays(f"{self.name}: somebody opened a game")
         if self.touch and self.touch.pressed:
             raise SomebodyPlays(f"{self.name}: a button was pressed on the console")
         if self.touch and self.touch.ended:
             raise SomebodyPlays(f"{self.name}: the buttons cannot be watched any more")
+        if self.health and (why := self.health.trouble()):
+            raise Unwell(f"{self.name}: {why}")
 
     def ours(self) -> bool:
         """The game that is open was opened by this match."""
@@ -785,7 +803,7 @@ class Console:
 
     def _run(self, toml: Path) -> bool:
         with self.sending():
-            r = subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "run", "--console",
+            r = subprocess.run([*LUME, "dev", "--host", self.host, "run", "--console",
                                 self.name.lower(), str(toml)], capture_output=True, text=True)
         self.last_error = "" if r.returncode == 0 else step_failure(r.stdout + r.stderr)
         return r.returncode == 0
@@ -934,24 +952,24 @@ class Console:
     def play(self, file: Path) -> bool:
         """Play a recording of this console's buttons (`lume dev play`)."""
         with self.sending():
-            return subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "play", "--console",
+            return subprocess.run([*LUME, "dev", "--host", self.host, "play", "--console",
                                    self.name.lower(), str(file)], capture_output=True).returncode == 0
 
     def press(self, sequence: str) -> bool:
         """Press a key sequence on this console (`lume dev keys`)."""
         with self.sending():
-            return subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "keys", sequence],
+            return subprocess.run([*LUME, "dev", "--host", self.host, "keys", sequence],
                                   capture_output=True).returncode == 0
 
     def record(self) -> bool:
-        return subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "record"],
+        return subprocess.run([*LUME, "dev", "--host", self.host, "record"],
                               capture_output=True).returncode == 0
 
     def keep(self, folder: Path) -> None:
         """The recording and the saves as the match left them, on the PC."""
         from kept_saves import fetch_ram
 
-        r = subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "record", "--stop"],
+        r = subprocess.run([*LUME, "dev", "--host", self.host, "record", "--stop"],
                            capture_output=True, text=True)
         print(f"  {self.name}: {(r.stdout + r.stderr).strip().splitlines()[-1:]}")
         fetch_ram(self._ssh, WORK, self.name.lower(), folder)
@@ -962,6 +980,9 @@ class Console:
         if self.touch:
             self.touch.stop()
             self.touch = None
+        if self.health:
+            self.health.stop()
+            self.health = None
         self.sh(f"for m in $(grep -o ' {CORES}/[^ ]*_libretro.so ' /proc/mounts) ; do umount -l $m ; done ; "
                 f"for m in $(grep -o ' {INFO}/[^ ]*_libretro.info ' /proc/mounts) ; do umount -l $m ; done ; "
                 f"while grep -q ' {SCRIPT} ' /proc/mounts ; do umount -l {SCRIPT} || break ; done ; rm -rf {WORK}")
@@ -1016,7 +1037,7 @@ def run_match(args: argparse.Namespace) -> Outcome:
     at the end whatever happens, and the mode seen in effect), `open_timeout` (seconds the open
     step waits for the game, default the dev tool's 60) and `cut_by_proxy` (the proxy cuts the
     connections when the hold ends, so their traffic is known, and each game alone must keep its
-    speed)."""
+    speed) and `min_free` (the match ends when a console has less free memory than this, in MB)."""
     import threading
 
     from lume_tool.dev import cmd_shot
@@ -1031,6 +1052,7 @@ def run_match(args: argparse.Namespace) -> Outcome:
     want_match_on = bool(getattr(args, "match_on", False))
     by_proxy = bool(args.cut and getattr(args, "cut_by_proxy", False))
     open_timeout = float(getattr(args, "open_timeout", None) or OPEN_TIMEOUT)
+    min_free = getattr(args, "min_free", None)
     global INCLUDE_PAUSED, RETROARCH_OVERRIDES
     INCLUDE_PAUSED = bool(getattr(args, "include_paused", False))
     RETROARCH_OVERRIDES = retroarch_overrides(getattr(args, "retroarch", None) or [])
@@ -1109,6 +1131,7 @@ def run_match(args: argparse.Namespace) -> Outcome:
                 print(f"  {c.name}: core under test over {', '.join(c.mount_core(args.core))}")
             if not args.keep_open:
                 c.watch_buttons()
+            c.watch_health(min_free or 0)
         opened(center, "the centre opens the game")
         start_replay(center)
         check("the centre listens", wait(lambda: f":{port} " in center.sh(f"netstat -tln | grep ':{port} ' || true"), 20),
@@ -1155,6 +1178,13 @@ def run_match(args: argparse.Namespace) -> Outcome:
         result.shorts = {c.name: (short[c.name], c.short_periods()) for c in both}
         check(f"still connected after {held:.0f} s", all(c.linked(port) and c.running() for c in both),
               kind="connect")
+        for c in both:
+            low = c.health.lowest
+            print(f"  {c.name}: at most {c.health.hottest} C, at least {low} MB of free memory", flush=True)
+            if not min_free:
+                continue
+            check(f"{c.name}: at least {min_free} MB of free memory", low is not None and low >= min_free,
+                  f"the least was {low} MB", kind="run")
         result.speed = match_speed(result.speeds[center.name], result.speeds[member.name])
         for c in both:
             fps, nominal = mean_speed(result.speeds[c.name])
@@ -1177,6 +1207,7 @@ def run_match(args: argparse.Namespace) -> Outcome:
             else:
                 log = c.netplay_log()
                 print("\n".join("    " + s for s in log if "Lume check: same" not in s))
+                print(f"  {c.name}: waited {full_waits(log)} frames with its states full", flush=True)
                 check(f"{c.name}: netplay reports no unsupported core and no desync", not trouble(log),
                       kind="desync")
                 if c is member and (mode or {}).get("how") == "input":
@@ -1240,6 +1271,8 @@ def run_match(args: argparse.Namespace) -> Outcome:
                     check(f"{c.name}: alone at its speed (at most {ALONE_MAX:.0%} of the nominal)",
                           alone_ok(fps, nominal), f"{fps} of {nominal} fps" + (f" ({why})" if why else ""),
                           kind="cut")
+            for c in both:
+                c.alone()
     except KeyboardInterrupt:
         print()
     finally:
@@ -1292,6 +1325,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="a core option on both consoles for this match only (repeatable)")
     ap.add_argument("--include-paused", action="store_true",
                     help="play a system whose match the catalog pauses (a measurement only)")
+    ap.add_argument("--min-free", type=int, metavar="MB",
+                    help="end the match when a console has less free memory than this")
     ap.add_argument("--retroarch", action="append", default=[], metavar="KEY=VALUE",
                     help="a RetroArch setting of the link mode replaced for this match (repeatable)")
     try:

@@ -148,7 +148,7 @@ pub fn table() -> Vec<View> {
             dir: cardreq::request_dir,
             contract: Some(cardreq::VERSIONS),
             legacy: Legacy::Folder,
-            requests: "trim | plan-expand | eject-card2 | mount-card2 | check-card2 (build-card2 formats the card in slot 2: from the launcher only)",
+            requests: "trim | plan-expand | eject-card2 | mount-card2 | check-card2 (build-card2 and format-card2 erase the card in slot 2: from the launcher only)",
             send: None,
         },
         View {

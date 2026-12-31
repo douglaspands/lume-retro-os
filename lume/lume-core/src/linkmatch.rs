@@ -88,7 +88,11 @@ pub fn offer_of(catalog: &Catalog, system: &str, core: &str, rom: &Path, dirs: &
     } else {
         game_code(rom)
     };
-    let bios = modes.iter().find_map(|m| m.bios_same.get(system)).map(|files| linkfit::bios_print(files, &crate::catalog::bios_dirs(&dirs.bios)));
+    let bios = modes.iter().find_map(|m| m.bios_same.get(system)).map(|files| {
+        // the folder the game opens with
+        let dir = catalog.system(system).map_or(dirs.bios.one.as_path(), |s| dirs.bios.of(s, rom));
+        linkfit::bios_print(files, &crate::catalog::bios_dirs(dir))
+    });
     let options = modes.iter().find(|m| !m.options_same.is_empty()).and_then(|m| linkfit::options_print(&m.options_same, dirs, core, rom));
     let offer = Offer {
         system: system.into(),
@@ -360,7 +364,7 @@ mod tests {
     }
 
     fn at(d: &Path) -> Dirs {
-        Dirs { info: d.into(), bios: d.join("bios"), config: d.join("retroarch"), start: None }
+        Dirs { info: d.into(), bios: d.join("bios").into(), config: d.join("retroarch"), start: None }
     }
 
     #[test]
@@ -382,6 +386,14 @@ mod tests {
         std::fs::write(d.join("bios/MSX.rom"), b"x").unwrap();
         assert_ne!(of(&cat, "msx").unwrap().bios, first.bios);
         assert_eq!(of(&cat, "colecovision").unwrap().bios, col.bios);
+        // the same files, on card 2 only: the same print (second-card D17)
+        let one = of(&cat, "msx").unwrap().bios;
+        std::fs::write(d.join("bios/MSX.rom"), b"other").unwrap();
+        std::fs::remove_file(d.join("bios/MSX.rom")).unwrap();
+        std::fs::create_dir_all(d.join("two")).unwrap();
+        std::fs::write(d.join("two/MSX.rom"), b"x").unwrap();
+        let two = Dirs { bios: crate::catalog::BiosDirs { one: d.join("bios"), two: d.join("two") }, ..at(&d) };
+        assert_eq!(offer_of(&cat, "msx", core, &d.join("a.rom"), &two, "A", |_| true).unwrap().bios, one);
         std::fs::write(d.join("retroarch/config/blueMSX/blueMSX.opt"), "bluemsx_msxtype = \"MSX2\"\n").unwrap();
         assert_ne!(of(&cat, "msx").unwrap().options, first.options);
         // no other mode tells them

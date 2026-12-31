@@ -68,7 +68,8 @@ Outro frontend pode tomar o lugar dos dois sem mexer na distro nem no contrato d
    copia para `ROMS/bios/` só os arquivos que faltam, um a um com escrita atômica, sem nunca
    sobrescrever um arquivo do cartão; um arquivo apagado volta no boot seguinte. Sem nada
    faltando o custo é um `find` na pasta de fábrica e um `stat` por arquivo. Log:
-   `bios: <n> factory files copied to /storage/bios`.
+   `bios: <n> factory files copied to /storage/bios`. No cartão 2 só o blueMSX precisa deles (`Machines/`): o script do
+   RetroArch copia os que faltam quando abre um jogo com a BIOS de lá (`card2_bios`).
 
 ## lume-launcher (padrão)
 

@@ -2453,7 +2453,7 @@ fn card2_line_only_with_a_card_in_slot_2() {
     assert!(!draw_texts(&mut a).has_text("Install on card 2"));
     assert_eq!(a.panel_rows(SetRow::Card).len(), 1);
     let mut a = open_card2(&c, "en", None);
-    assert_eq!(a.panel_rows(SetRow::Card).len(), 2, "Optimize now and Install on card 2");
+    assert_eq!(a.panel_rows(SetRow::Card).len(), 3, "Optimize now, Format card 2 and Install on card 2");
     let cv = draw_texts(&mut a);
     assert!(cv.has_text("Install on card 2") && cv.has_text("31.9 GB"));
     let y = |cv: &FakeCanvas, s: &str| cv.texts.iter().find(|(t, r)| t == s && r.x > 280).map(|(_, r)| r.y).unwrap_or_else(|| panic!("{s}"));
@@ -2462,18 +2462,22 @@ fn card2_line_only_with_a_card_in_slot_2() {
     // the focus on it: its note at the foot, the hint to select it
     press(&mut a, Action::A);
     press(&mut a, Action::Down);
+    press(&mut a, Action::Down);
     let cv = draw_texts(&mut a);
     assert!(pill_on(&a, &cv, "Install on card 2"), "{}", all_texts(&cv));
     assert!(all_texts(&cv).contains("Erases everything on card 2"), "{}", all_texts(&cv));
     assert!(cv.has_text("Navigate") && cv.has_text("Select"));
-    // with the expansion offered too, it is the third action
+    // with the expansion offered too, it is the fourth action
     let mut a = open_card2(&c, "en", Some(3_700_000_000));
     answer_plan(&mut a, "all 3700000000\n");
-    assert_eq!(a.panel_rows(SetRow::Card).len(), 3);
+    assert_eq!(a.panel_rows(SetRow::Card).len(), 4);
     press(&mut a, Action::A);
     press(&mut a, Action::Down);
     let cv = draw_texts(&mut a);
     assert!(pill_on(&a, &cv, "Expand to the end of the card"));
+    press(&mut a, Action::Down);
+    let cv = draw_texts(&mut a);
+    assert!(pill_on(&a, &cv, "Format card 2"));
     press(&mut a, Action::Down);
     let cv = draw_texts(&mut a);
     assert!(pill_on(&a, &cv, "Install on card 2"));
@@ -2487,6 +2491,7 @@ fn card2_confirms_then_asks_the_service_without_a_restart() {
     card_state(&a.card_run, "card2 fail write\n"); // an earlier run
     card_requests(&a.card_run);
     press(&mut a, Action::A);
+    press(&mut a, Action::Down);
     press(&mut a, Action::Down);
     press(&mut a, Action::A);
     let cv = draw_texts(&mut a);
@@ -2520,6 +2525,7 @@ fn card2_runs_as_a_long_task_then_shows_its_result() {
     let mut a = open_card2(&c, "en", None);
     a.clock_cs = Some(1000);
     press(&mut a, Action::A);
+    press(&mut a, Action::Down);
     press(&mut a, Action::Down);
     // the service's steps cover the launcher (the task card2 of lume-card)
     let p = Progress::steps(2, 4, "ld_c2").with_title("ld_tcard2");
@@ -2598,7 +2604,7 @@ fn card2_fits_the_panel_in_every_language() {
                 let mut a = open_card2(&c, lang, Some(3_700_000_000));
                 answer_plan(&mut a, "all 3700000000\n");
                 press(&mut a, Action::A);
-                for _ in 0..2 {
+                for _ in 0..3 {
                     press(&mut a, Action::Down);
                 }
                 let what = format!("{lang} expansion {expanded:?} card2 {status:?}");

@@ -1,0 +1,188 @@
+Subject: netplay: fewer states when they are big
+
+The input-sync netplay keeps a state and the buttons of each frame it may be ahead or behind: 62
+frames, and 124 on the host. With the 4.25 MB of a PlayStation state that is 264 MB and 527 MB, more
+than a console with 512 MB has.
+
+The buttons are small and all of them stay. The states of a frame are now had only for the last ones,
+64 MB of them and never less than 16: frame n uses the state of slot n modulo that number. A console
+then stops to wait for the other after 14 frames (0.23 s) instead of 60, so a rollback never needs an
+older one. A state asked for and gone (a check of the other console that came late) is not compared,
+as upstream does with a frame it no longer has. States up to 1 MB are as in upstream, and so is a core
+that only knows its size after some frames.
+
+Nothing changes between the consoles: one with this patch plays with one without it.
+
+--- a/network/netplay/netplay_frontend.c
++++ b/network/netplay/netplay_frontend.c
+@@ -3209,10 +3209,20 @@
+    return ret;
+ }
+ 
++/* Lume: is the state of this frame, already run, still there? A newer frame may
++ * have taken its slot */
++static bool netplay_lume_state_kept(netplay_t *netplay, uint32_t frame)
++{
++   return    netplay->state_slots >= netplay->buffer_size
++          || frame + netplay->state_slots > netplay->run_frame_count;
++}
++
+ static void netplay_handle_frame_hash(netplay_t *netplay,
+       struct delta_frame *delta)
+ {
+    NETPLAY_ASSERT_MODUS(NETPLAY_MODUS_INPUT_FRAME_SYNC);
++   if (!netplay_lume_state_kept(netplay, delta->frame))
++      return;
+    if (netplay->is_server)
+    {
+       if (netplay->check_frames && (delta->frame % netplay->check_frames) == 0)
+@@ -5988,7 +5998,7 @@
+             } while (tmp_ptr != netplay->run_ptr);
+ 
+             /* Oh well, we got rid of it! */
+-            if (!found)
++            if (!found || !netplay_lume_state_kept(netplay, buffer[0]))
+                break;
+ 
+             if (buffer[0] <= netplay->other_frame_count)
+@@ -6132,6 +6142,11 @@
+                netplay->state_size = state_size;
+                for (i = 0; i < netplay->buffer_size; i++)
+                {
++                  if (i >= netplay->state_slots)
++                  {
++                     netplay->buffer[i].state = netplay->buffer[i - netplay->state_slots].state;
++                     continue;
++                  }
+                   netplay->buffer[i].state = realloc(netplay->buffer[i].state, netplay->state_size);
+                   if (!netplay->buffer[i].state)
+                      return false;
+@@ -6143,6 +6158,7 @@
+             if (     load_frame_count < netplay->run_frame_count
+                   && netplay->buffer[load_ptr].used
+                   && netplay->buffer[load_ptr].frame == load_frame_count
++                  && netplay_lume_state_kept(netplay, load_frame_count)
+                   && (lume_own = (uint8_t*)malloc(state_size)))
+                memcpy(lume_own, netplay->buffer[load_ptr].state, state_size);
+ 
+@@ -7230,6 +7246,11 @@
+ 
+    for (i = 0; i < netplay->buffer_size; i++)
+    {
++      if (i >= netplay->state_slots)
++      {
++         netplay->buffer[i].state = netplay->buffer[i - netplay->state_slots].state;
++         continue;
++      }
+       netplay->buffer[i].state = calloc(1, netplay->state_size);
+       if (!netplay->buffer[i].state)
+          return false;
+@@ -7309,6 +7330,17 @@
+    return false;
+ }
+ 
++/* Lume: how many states of this size (0: not known) to keep, of the `frames` of
++ * upstream */
++static size_t netplay_lume_state_slots(size_t state_size, size_t frames)
++{
++   size_t states = state_size ? NETPLAY_LUME_STATES_BYTES / state_size : 0;
++
++   if (!state_size || states >= NETPLAY_MAX_STALL_FRAMES + 2)
++      return frames;
++   return MAX(states, NETPLAY_LUME_MIN_STATES);
++}
++
+ static bool netplay_init_buffers(netplay_t *netplay)
+ {
+    /* Enough to get ahead or behind by MAX_STALL_FRAMES frames,
+@@ -7320,6 +7352,25 @@
+       we need enough to get ahead AND behind by MAX_STALL_FRAMES frame. */
+    if (netplay->is_server)
+       netplay->buffer_size *= 2;
++
++   netplay->stall_frames = NETPLAY_MAX_STALL_FRAMES;
++   netplay->state_slots  = netplay->buffer_size;
++   if (   netplay->modus == NETPLAY_MODUS_INPUT_FRAME_SYNC
++       && !(netplay->quirks & NETPLAY_QUIRK_INITIALIZATION))
++   {
++      size_t lume_size     = core_serialize_size_special();
++      netplay->state_slots = netplay_lume_state_slots(lume_size,
++            netplay->buffer_size);
++      if (netplay->state_slots < netplay->buffer_size)
++      {
++         netplay->stall_frames = (uint32_t)netplay->state_slots - 2;
++         netplay->buffer_size += netplay->state_slots - 1;
++         netplay->buffer_size -= netplay->buffer_size % netplay->state_slots;
++         RARCH_LOG("[Netplay] Lume: %u states of %u KB for %u frames, a stall after %u.\n",
++               (unsigned)netplay->state_slots, (unsigned)(lume_size / 1024),
++               (unsigned)netplay->buffer_size, (unsigned)netplay->stall_frames);
++      }
++   }
+ 
+    netplay->buffer = (struct delta_frame*)calloc(netplay->buffer_size,
+       sizeof(*netplay->buffer));
+@@ -7384,6 +7435,8 @@
+ 
+    if (netplay->buffer)
+    {
++      for (i = netplay->state_slots; i < netplay->buffer_size; i++)
++         netplay->buffer[i].state = NULL; /* Lume: the one of an earlier frame */
+       for (i = 0; i < netplay->buffer_size; i++)
+          netplay_delta_frame_free(&netplay->buffer[i]);
+ 
+@@ -8319,7 +8372,7 @@
+    switch (netplay->stall)
+    {
+       case NETPLAY_STALL_RUNNING_FAST:
+-         if ((netplay->unread_frame_count + NETPLAY_MAX_STALL_FRAMES - 2) >
++         if ((netplay->unread_frame_count + netplay->stall_frames - 2) >
+                netplay->self_frame_count)
+          {
+             struct netplay_connection *connection;
+@@ -8394,10 +8447,10 @@
+ 
+       /* Are we too far ahead? */
+       if (netplay->stall == NETPLAY_STALL_NONE &&
+-            netplay->self_frame_count >= NETPLAY_MAX_STALL_FRAMES)
++            netplay->self_frame_count >= netplay->stall_frames)
+       {
+          uint32_t min_frame_count = netplay->self_frame_count -
+-            NETPLAY_MAX_STALL_FRAMES;
++            netplay->stall_frames;
+ 
+          if (netplay->unread_frame_count <= min_frame_count)
+          {
+@@ -9597,7 +9650,8 @@
+     * nothing else, so we have to free them directly */
+    for (i = 0; i < netplay->buffer_size; i++)
+    {
+-      free(netplay->buffer[i].state);
++      if (i < netplay->state_slots)
++         free(netplay->buffer[i].state);
+       netplay->buffer[i].state = NULL;
+    }
+ 
+--- a/network/netplay/netplay_private.h
++++ b/network/netplay/netplay_private.h
+@@ -58,6 +58,9 @@
+ #define RETRO_DEVICE_NETPLAY_KEYBOARD RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_KEYBOARD, 65535)
+ 
+ #define NETPLAY_MAX_STALL_FRAMES        60
++/* Lume: big states: the bytes they may take, and the fewest of them */
++#define NETPLAY_LUME_STATES_BYTES       (64 * 1024 * 1024)
++#define NETPLAY_LUME_MIN_STATES         16
+ #define NETPLAY_FRAME_RUN_TIME_WINDOW   120
+ #define NETPLAY_MAX_REQ_STALL_TIME      60
+ #define NETPLAY_MAX_REQ_STALL_FREQUENCY 120
+@@ -537,6 +540,11 @@
+ 
+    size_t connections_size;
+    size_t buffer_size;
++   /* Lume: how many states there are; the frames of the buffer share them when
++    * they are fewer. The buffer is a multiple of it. */
++   size_t state_slots;
++   /* Lume: frames ahead before a stall, up to NETPLAY_MAX_STALL_FRAMES */
++   uint32_t stall_frames;
+    size_t zbuffer_size;
+    /* The size of our packet buffers */
+    size_t packet_buffer_size;

@@ -22,10 +22,10 @@ pub(super) struct BiosSheet {
 }
 
 impl<S: SystemAdapter> App<S> {
-    /// The sheet of the game `g` when its BIOS is not on the card; None: it can open.
+    /// The sheet of the game `g` when its BIOS is on neither card; None: it can open.
     pub(super) fn missing_bios(&self, g: GameRef) -> Option<BiosSheet> {
         let s = self.system_of(g.sys);
-        let missing = s.missing_for(&self.rom_of(g), &self.dirs.storage.join("bios"))?;
+        let missing = self.dirs.bios().missing(s, &self.rom_of(g))?;
         lume_core::log::line("lume-ui", &format!("game not opened: system {}, BIOS missing: {}", s.id, missing.files.join(" ")));
         Some(BiosSheet { id: s.id.clone(), system: s.name.clone(), missing })
     }
@@ -43,7 +43,13 @@ impl<S: SystemAdapter> App<S> {
             "cas" => self.tr("bios_tape"),
             _ => self.tr("bios_all"),
         };
-        let copy = self.tr(if one { "bios_copy1" } else { "bios_copy" });
+        let copy = self.tr(match (s.missing.apart, one) {
+            (false, true) => "bios_copy1",
+            (false, false) => "bios_copy",
+            // some are on the other card: a core takes the files of one card (second-card D17)
+            (true, true) => "bios_join1",
+            (true, false) => "bios_join",
+        });
         let text = format!("{why} {copy}").replace("{s}", &s.system);
         let (before, after) = text.split_once("{d}").unwrap_or((&text, ""));
         let seg = |text: &str, bold: bool| Seg { text: text.to_string(), bold, nowrap: bold };

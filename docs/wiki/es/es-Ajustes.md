@@ -146,6 +146,12 @@ Con una tarjeta exFAT o FAT32 en la **ranura 2**, los juegos de su `roms/<consol
 
 **Reparación.** Una tarjeta sacada sin retirarla se comprueba al volver. Si la reparación quita o cambia archivos de partidas o estados, el aviso dice cuántos y dónde está la copia hecha antes, en la carpeta `recovery/` de la tarjeta 1, o que no hay copia. Esa copia solo la borras tú.
 
+### Formatear la tarjeta 2
+
+- **Formatear la tarjeta 2**: deja la tarjeta de la **ranura 2** vacía y lista para recibir juegos, en exFAT. Sirve también para una tarjeta que la consola no pudo leer. **Borra todo** en ella y no se puede recuperar. La pregunta dice cuántos juegos y partidas hay en la tarjeta ("Formatear y borrar todo" arriba, Cancelar con el foco). Al terminar, la tarjeta ya queda en uso, con las carpetas `roms/`, `bios/`, `saves/` y `states/`.
+- Una tarjeta formateada así **no arranca la consola**: para eso, usa "Instalar en la tarjeta 2".
+- Si el formateo se corta, la tarjeta puede no leerse hasta que se formatee de nuevo. No cambia nada en la tarjeta del sistema.
+
 ### Instalar en la tarjeta 2
 
 - **Instalar en la tarjeta 2**: aparece con una tarjeta en la **ranura 2**, en uso o no (salvo con el identificador repetido). **Borra todo** en la tarjeta 2 e instala en ella Lume de las dos consolas, con una partición de juegos vacía hasta el final. Nada de los juegos, partidas o ajustes de la tarjeta del sistema va con ella. Pide confirmación ("Formatear e instalar" arriba, Cancelar con el foco) y muestra el progreso. Al terminar, la tarjeta 2 ya arranca en la ranura 1 de la GA36 y de la R36S.

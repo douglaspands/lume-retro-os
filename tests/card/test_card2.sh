@@ -312,6 +312,91 @@ fake_run
 check "test switch: Lume built on the loop device, the real card untouched" '[ "$(status | cut -d" " -f1)" = ok ] && [ "$(bytes "$L" 440 4)" = 324d554c ] && real_untouched'
 rm -rf "$F" "$L" "$W/sys"/loop7*
 
+### 4c. "Format card 2" (second-card 2.10, D16): one partition for games, nothing of the system. The folders
+### and .lume-card come from slot2 when it mounts the card (test_slot2.sh)
+fkey() { sed -n 's/^format-card2 //p' "$W/card/state" 2>/dev/null; }
+forget() { rm -rf "$W/parts" "$W/card/state"; }
+fmt() { forget; env "$@" busybox sh "$C2" format > "$W/out" 2>&1; RC=$?; }
+FAT=32768
+part1() { dd if="$D" of="$W/fp1" bs=512 skip=$FAT 2>/dev/null; }
+formatted() {   # <sectors of the card>
+	part1
+	[ $RC = 0 ] && [ "$(p 1 start)" = $FAT ] && [ "$(p 1 size)" = $(($1 - FAT)) ] && [ "$(p 1 type)" = 7 ] && [ -z "$(p 2 start)$(p 3 start)$(p 4 start)" ] &&
+		[ "$(dd if="$D" bs=512 skip=1 count=$((FAT - 1)) 2>/dev/null | tr -d '\000' | wc -c)" = 0 ] &&
+		fsck.exfat -n "$W/fp1" > /dev/null 2>&1 && exfatlabel "$W/fp1" 2>/dev/null | grep -q "ROMS SD2"
+}
+signed() { case $(bytes "$D" 440 4) in 00000000 | 324d554c | 464d5432) return 1 ;; esac; }
+newcard 300; fmt SLOT2_FAKE=/none
+check "format: a used card: one clean exFAT from 16 MiB to the end, nothing before it, the system card untouched" 'formatted $((300 * 2048)) && untouched'
+check "format: a signature of its own, not Lume's" signed
+check "format: the result stays running: slot2 gives it once the card is mounted; no word of the install" '[ "$(fkey)" = running ] && [ -z "$(status)" ] && grep -qx "slot2 formatting 2 3" "$W/card/state"'
+check "format: the long task goes on, for slot2 to end" 'grep -qx "state=run" "$W/progress/format2" && grep -qx "step=2" "$W/progress/format2" && grep -qx "total=3" "$W/progress/format2" && grep -qx "title=ld_tformat2" "$W/progress/format2"'
+check "format: nothing left behind, never mounted" '[ ! -e "$W/work" ] && [ ! -e "$W/card2.pid" ] && [ ! -s "$W/mount.log" ]'
+check "format: the initramfs does not take it for a Lume card" '[ "$(bytes "$D" 440 4)" != "$(bytes "$SRC" 440 4)" ]'
+SIG1=$(bytes "$D" 440 4); fmt SLOT2_FAKE=/none
+check "format again: another signature" 'formatted $((300 * 2048)) && signed && [ "$(bytes "$D" 440 4)" != "$SIG1" ]'
+newcard 300; run; fmt SLOT2_FAKE=/none
+check "format over a Lume card: no boot chain is left" 'formatted $((300 * 2048)) && signed && untouched'
+rm -f "$D"; truncate -s 200M "$D"; mkfs.exfat -L WHOLE "$D" > /dev/null 2>&1; fmt SLOT2_FAKE=/none
+check "format a card without a table (exFAT in the whole disk)" 'formatted $((200 * 2048)) && signed'
+rm -f "$D"; truncate -s 200M "$D"; tr '\000' '\377' < /dev/zero | dd of="$D" bs=1M count=40 conv=notrunc iflag=fullblock 2>/dev/null; fmt SLOT2_FAKE=/none
+check "format a card of garbage" 'formatted $((200 * 2048)) && signed'
+rm -f "$D"; truncate -s 200M "$D"; fmt SLOT2_FAKE=/none
+check "format an empty card" 'formatted $((200 * 2048)) && signed'
+
+# refused: not one byte
+frefused() {  # <name> <code>
+	R=$(fkey) CODE=$2
+	check "format refused, $1: fail $2, both cards untouched" '[ $RC = 1 ] && [ "$R" = "fail $CODE" ] && [ -z "$(status)" ] && [ "$(sum "$D")" = "$SUM" ] && untouched && [ ! -e "$W/card2.pid" ] && [ ! -e "$W/work" ]'
+}
+newcard 60; SUM=$(sum "$D"); fmt A=; frefused "too small" small
+newcard 300; SUM=$(sum "$D")
+mounts "$W/dev/mmcblk1p2 /media/x exfat rw 0 0
+"; fmt A=; frefused "a mounted partition" mounted
+mounts "$W/dev/mmcblk1p1 /storage2 exfat rw 0 0
+"; fmt A=; frefused "still mounted as card 2" mounted
+mounts "$W/dev/mmcblk1p1 /storage vfat rw 0 0
+"; fmt A=; frefused "the disk of /storage" system
+printf '%sp1 %s vfat ro 0 0\n%sp2 /storage exfat rw 0 0\n' "$D" "$B" "$SRC" > "$W/mounts"; fmt A=; frefused "the disk of /boot" system
+printf '%sp1 %s vfat ro 0 0\n%sp2 /storage exfat rw 0 0\n' "$D" "$B" "$D" > "$W/mounts"; fmt A=; frefused "the slots swapped" system
+printf '%sp1 %s vfat ro 0 0\n' "$SRC" "$B" > "$W/mounts"; fmt A=; frefused "/storage not found" other
+printf '%sp2 /storage exfat rw 0 0\n' "$SRC" > "$W/mounts"; fmt A=; frefused "/boot not found" other
+mounts
+echo MMC > "$W/sys/mmcblk1/device/type"; fmt A=; frefused "not an SD card" notsd; echo SD > "$W/sys/mmcblk1/device/type"
+echo $CID0 > "$W/sys/mmcblk1/device/cid"; fmt A=; frefused "the CID of the system card" samecid
+rm "$W/sys/mmcblk1/device/cid"; fmt A=; frefused "no CID" read; echo $CID1 > "$W/sys/mmcblk1/device/cid"
+rm "$W/sys/mmcblk0/device/cid"; fmt A=; frefused "no CID on the system card" other; echo $CID0 > "$W/sys/mmcblk0/device/cid"
+echo 1 > "$W/sys/mmcblk1/ro"; fmt A=; frefused "a card that only reads" readonly
+forget; run; check "install refused, a card that only reads: readonly" '[ "$(status)" = "fail readonly" ] && [ "$(sum "$D")" = "$SUM" ] && untouched'
+rm "$W/sys/mmcblk1/ro"
+fmt CARD2_SEEN="$CID0 6"; frefused "another card than the one of the question" gone
+fmt CARD2_BEFORE_WRITE="$W/bin/reinsert"; frefused "taken out and put back before the first write" gone; echo 6 > "$W/sys/mmcblk1/diskseq"
+fmt CARD2_BEFORE_WRITE="$W/bin/swap"; frefused "another card before the first write" gone; echo $CID1 > "$W/sys/mmcblk1/device/cid"
+fmt CARD2_BEFORE_WRITE="$W/bin/same"; frefused "the system's CID before the first write" samecid; echo $CID1 > "$W/sys/mmcblk1/device/cid"
+mv "$D" "$D.away"; fmt A=; mv "$D.away" "$D"; frefused "no card" nocard
+forget; mounts "$W/dev/mmcblk1p1 /storage2 exfat rw 0 0
+"; busybox sh "$C2" format-check; RC=$?; mounts
+check "format-check: passes with card 2 in use, nothing written" '[ $RC = 0 ] && [ "$(fkey)" = running ] && [ "$(sum "$D")" = "$SUM" ] && [ ! -e "$W/card2.pid" ] && [ ! -e "$W/work" ]'
+# the running /boot is not asked for anything: a push that runs does not refuse a format
+printf '%sp1 %s vfat rw 0 0\n%sp2 /storage exfat rw 0 0\n' "$SRC" "$B" "$SRC" > "$W/mounts"; fmt A=; mounts
+check "format while a push runs: done" 'formatted $((300 * 2048)) && untouched'
+
+# a cut at each step: no games of before, no signature of a finished card
+for n in 1 2 3 4; do
+	newcard 300; fmt A=; newtable=$(bytes "$D" 440 4)   # over a card of the same shape: the old file system must not come back
+	fmt CARD2_STOP_AFTER=$n
+	part1
+	check "format cut after step $n: fail write, a card that is not used" '[ $RC = 2 ] && [ "$(fkey)" = "fail write" ] && ! signed && untouched && grep -qx "state=fail" "$W/progress/format2" && [ ! -e "$W/work" ] && [ ! -e "$W/card2.pid" ] && { [ $n -gt 2 ] || [ "$(bytes "$W/fp1" 3 5)" = 0000000000 ]; }'
+	check "format cut after step $n: the one before had a signature" '[ "$newtable" != 464d5432 ]'
+	fmt A=
+	check "format again after the cut at step $n: done" 'formatted $((300 * 2048)) && signed'
+done
+newcard 300; fmt MKFS_EXFAT="$W/bin/false"
+check "format: mkfs fails: fail write" '[ $RC = 2 ] && [ "$(fkey)" = "fail write" ] && ! signed && untouched'
+newcard 300; fmt FSCK_EXFAT="$W/bin/false"
+check "format: the check fails: fail verify" '[ $RC = 2 ] && [ "$(fkey)" = "fail verify" ] && ! signed && untouched && events | grep -q "card FAIL card2: format: the check of the file system failed$"'
+rm -f "$D"; newcard 300; forget
+
 ### 5. the request of the launcher through card-event
 newcard 300
 # slot2, which releases the card and mounts the new ROMS around card2, has its own suite

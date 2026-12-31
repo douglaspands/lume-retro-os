@@ -1,0 +1,66 @@
+lima: do not announce GL_EXT_shadow_samplers. The compiler of the Mali-400's fragment shaders refuses a
+texture read with a comparison ("ppir: unsupported texture source type"), no error reaches the program,
+and nothing is drawn. A program that believes the extension (LOVE) loses the picture; without it, it is
+told that there is no such thing.
+
+Only the extension of OpenGL ES goes. texture_shadow_map stays, because desktop OpenGL would fall from
+2.1 to 1.3. panfrost announces what it did before.
+
+Proof on the PC, with Mesa's simulated GPU: the lists of extensions before and after differ in that
+line alone, in OpenGL ES and in OpenGL.
+
+Written by an AI (biblioklept) at the request of the owner of Lume, for Lume only: never send it
+upstream.
+
+Generated-by: LLM
+
+diff --git a/src/gallium/include/pipe/p_defines.h b/src/gallium/include/pipe/p_defines.h
+--- a/src/gallium/include/pipe/p_defines.h
++++ b/src/gallium/include/pipe/p_defines.h
+@@ -898,6 +898,7 @@
+    bool occlusion_query;
+    bool query_time_elapsed;
+    bool texture_shadow_map;
++   bool hide_es_shadow_samplers;
+    bool texture_swizzle;
+    bool texture_mirror_clamp;
+    bool blend_equation_separate;
+diff --git a/src/gallium/drivers/lima/lima_screen.c b/src/gallium/drivers/lima/lima_screen.c
+--- a/src/gallium/drivers/lima/lima_screen.c
++++ b/src/gallium/drivers/lima/lima_screen.c
+@@ -202,6 +202,11 @@
+    caps->prefer_pot_aligned_varyings = true;
+ 
+    caps->max_dual_source_render_targets = true;
++
++   /* The PP compiler refuses a comparator, and the draw is lost. The cap itself stays:
++    * without it desktop OpenGL falls from 2.1 to 1.3.
++    */
++   caps->hide_es_shadow_samplers = true;
+ 
+    caps->min_line_width =
+    caps->min_line_width_aa =
+diff --git a/src/mesa/main/extensions_table.h b/src/mesa/main/extensions_table.h
+--- a/src/mesa/main/extensions_table.h
++++ b/src/mesa/main/extensions_table.h
+@@ -310,7 +310,7 @@
+ EXT(EXT_shader_realtime_clock               , EXT_shader_realtime_clock              , GLL, GLC,  x ,  31, 2018)
+ EXT(EXT_shader_samples_identical            , EXT_shader_samples_identical           , GLL, GLC,  x ,  31, 2015)
+ EXT(EXT_shadow_funcs                        , ARB_shadow                             , GLL,  x ,  x ,  x , 2002)
+-EXT(EXT_shadow_samplers                     , ARB_shadow                             ,  x ,  x ,  x , ES2, 2012)
++EXT(EXT_shadow_samplers                     , EXT_shadow_samplers                    ,  x ,  x ,  x , ES2, 2012)
+ EXT(EXT_stencil_two_side                    , EXT_stencil_two_side                   , GLL,  x ,  x ,  x , 2001)
+ EXT(EXT_stencil_wrap                        , dummy_true                             , GLL,  x ,  x ,  x , 2002)
+ EXT(EXT_subtexture                          , dummy_true                             , GLL,  x ,  x ,  x , 1995)
+diff --git a/src/mesa/state_tracker/st_extensions.c b/src/mesa/state_tracker/st_extensions.c
+--- a/src/mesa/state_tracker/st_extensions.c
++++ b/src/mesa/state_tracker/st_extensions.c
+@@ -1095,6 +1095,8 @@
+    EXT_CAP(ARB_shader_texture_image_samples, texture_query_samples);
+    EXT_CAP(ARB_shader_texture_lod,           fragment_shader_texture_lod);
+    EXT_CAP(ARB_shadow,                       texture_shadow_map);
++   extensions->EXT_shadow_samplers =
++      screen->caps.texture_shadow_map && !screen->caps.hide_es_shadow_samplers;
+    EXT_CAP(ARB_sparse_buffer,                sparse_buffer_page_size);
+    EXT_CAP(ARB_sparse_texture,               max_sparse_texture_size);
+    EXT_CAP(ARB_sparse_texture2,              query_sparse_texture_residency);

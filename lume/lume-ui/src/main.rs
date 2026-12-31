@@ -36,6 +36,7 @@ fn main() -> ExitCode {
         let loaded = lume_core::catalog::load_all("lume-ui", true)?;
         let paths = Paths {
             storage: lume_core::paths::storage(),
+            storage2: lume_core::paths::storage2(),
             share: lume_core::paths::share(),
             cores: lume_core::paths::cores_dir(),
             runtime: lume_core::paths::runtime(),

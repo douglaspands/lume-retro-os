@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 pub struct Dirs {
     /// the .info files of the installed cores
     pub info: PathBuf,
-    /// the BIOS folder of the card
-    pub bios: PathBuf,
+    /// the BIOS folders of the cards; the game's is picked from them (second-card D17)
+    pub bios: crate::catalog::BiosDirs,
     /// RetroArch's config folder (`$HOME/.config/retroarch`; for a game of card 2, that card's
     /// `system/retroarch`)
     pub config: PathBuf,
@@ -29,14 +29,14 @@ impl Dirs {
     pub fn console() -> Dirs {
         Dirs {
             info: crate::paths::info_dir(),
-            bios: crate::paths::storage().join("bios"),
+            bios: crate::catalog::BiosDirs::console(),
             config: crate::paths::retroarch_cfg().parent().map(Path::to_path_buf).unwrap_or_default(),
             start: None,
         }
     }
 
     /// The same folders for a game of the card of `root` (second-card D19): its core options are
-    /// the ones of its card. The BIOS is the console's.
+    /// the ones of its card. The BIOS may be of either card, whatever the game's.
     pub fn of(self, root: &crate::paths::Root) -> Dirs {
         if root.card == crate::gameid::Card::One {
             return self;
@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn an_option_counts_as_the_core_would_open_it() {
         let d = TestDir::create("lume-linkfit-options");
-        let dirs = Dirs { info: d.join("info"), bios: d.join("bios"), config: d.join("ra"), start: None };
+        let dirs = Dirs { info: d.join("info"), bios: d.join("bios").into(), config: d.join("ra"), start: None };
         let same: BTreeMap<String, String> = [("msxtype", "Auto"), ("ym2413", "enabled")].map(|(k, v)| (k.to_string(), v.to_string())).into();
         let rom = Path::new("/storage/roms/msx/Game.rom");
         let print = || options_print(&same, &dirs, "c_lume", rom);
@@ -298,10 +298,10 @@ mod tests {
         use crate::gameid::Card;
         use crate::paths::Root;
         let d = TestDir::create("lume-linkfit-card2");
-        let console = || Dirs { info: d.join("info"), bios: d.join("storage/bios"), config: d.join("ra"), start: None };
+        let console = || Dirs { info: d.join("info"), bios: d.join("storage/bios").into(), config: d.join("ra"), start: None };
         assert_eq!(console().of(&Root::at(Card::One, d.join("storage"))), console());
         let two = console().of(&Root::at(Card::Two, d.join("storage2")));
-        assert_eq!((&two.bios, &two.config), (&d.join("storage/bios"), &d.join("storage2/system/retroarch")));
+        assert_eq!((&two.bios.one, &two.config), (&d.join("storage/bios"), &d.join("storage2/system/retroarch")));
         let put = |p: PathBuf, text: &str| {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, text).unwrap();

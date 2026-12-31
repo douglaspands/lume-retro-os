@@ -334,7 +334,7 @@ echo "panvk=${PAN_I_WANT_A_BROKEN_VULKAN_DRIVER:-} vkver=${MESA_VK_VERSION_OVERR
 echo "dmabuf=${LUME_FRAME_DMABUF:-} pandebug=${PAN_MESA_DEBUG:-}"
 echo "glthread=${mesa_glthread:-}"
 cfg=$(echo "$@" | sed 's/.*--config \\([^ ]*\\).*/\\1/')
-grep -E '^(aspect_ratio_index|state_slot|video_threaded|content_show_settings|menu_show_load_core|lume_menu_lock|lume_language_from_launcher|notification_show_[a-z_]+) ' "$cfg" | sed 's/^/during: /'
+grep -E '^(system_directory|aspect_ratio_index|state_slot|video_threaded|content_show_settings|menu_show_load_core|lume_menu_lock|lume_language_from_launcher|notification_show_[a-z_]+) ' "$cfg" | sed 's/^/during: /'
 # what RetroArch does with -e: the slot becomes the current one, saved with the config
 case " $* " in *" -e "*) echo 'state_slot = "3"' >> "$cfg" ;; esac
 [ -n "$FAKE_DIE" ] && kill -KILL $PPID
@@ -1603,6 +1603,53 @@ def test_a_lume_card_in_slot_2_keeps_its_files(tmp_path):
         assert (card / rel).read_text() == text, rel
     new = {str(p.relative_to(card)) for p in card.rglob("*") if p.is_file()} - set(own)
     assert new == {"system/retroarch/config/.lume-applied"}
+
+
+BLUEMSX = ("-L", "/usr/lib/libretro/bluemsx_lto_lume_libretro.so", "/storage/roms/msx/x.rom")
+MACHINES = ("Machines/MSX2+/config.ini", "Machines/MSX2+ - C-BIOS/cbios_sub.rom")
+
+
+def _bios2(tmp_path, args):
+    """The arguments of a game of card 1 whose BIOS is on card 2 (D17), and that folder."""
+    bios = tmp_path / "storage2/bios"
+    _write(bios / "MSX2P.rom", "of the user")
+    return bios, ("--lume-set", f"system_directory={bios}", *args)
+
+
+def _seed(tmp_path):
+    for rel in (*MACHINES, "prboom.wad", "PPSSPP/font"):
+        _write(tmp_path / "share/bios-seed" / rel, rel)
+
+
+def test_the_bios_folder_of_card_2_is_of_the_run_and_gets_the_machines_of_bluemsx(tmp_path):
+    env = _env2(tmp_path, {})
+    _seed(tmp_path)
+    bios, args = _bios2(tmp_path, BLUEMSX)
+    out, cfg, _ = _frontend(tmp_path, "ga36", "", args=args, env_extra=env)
+    assert f'during: system_directory = "{bios}"' in out
+    assert 'system_directory = "/storage/bios"' in cfg.splitlines() and str(bios) not in cfg
+    assert {str(p.relative_to(bios)) for p in bios.rglob("*") if p.is_file()} == {*MACHINES, "MSX2P.rom"}
+    # nothing that is there is written over
+    (bios / MACHINES[0]).write_text("of the user")
+    two = _tree(bios)
+    _frontend(tmp_path, "ga36", args=args, env_extra=env)
+    assert _tree(bios) == two
+    # another core takes the folder as it is
+    shutil.rmtree(bios)
+    bios, args = _bios2(tmp_path, GPGX)
+    out, _, _ = _frontend(tmp_path, "ga36", args=args, env_extra=env)
+    assert f'during: system_directory = "{bios}"' in out
+    assert [p.name for p in bios.iterdir()] == ["MSX2P.rom"]
+
+
+def test_with_no_room_for_the_machines_the_run_has_the_bios_folder_of_card_1(tmp_path):
+    env = _env2(tmp_path, {})
+    _seed(tmp_path)
+    bios, args = _bios2(tmp_path, BLUEMSX)
+    (bios / "Machines").write_text("")      # no folder can be made
+    out, cfg, _ = _frontend(tmp_path, "ga36", "", args=args, env_extra=env)
+    assert 'during: system_directory = "/storage/bios"' in out and str(bios) not in out + cfg
+    assert (bios / "MSX2P.rom").read_text() == "of the user"
 
 
 def test_the_config_of_card_1_never_keeps_a_path_of_card_2(tmp_path):

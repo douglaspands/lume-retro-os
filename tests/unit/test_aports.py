@@ -1,5 +1,6 @@
 import hashlib
 import io
+import os
 import re
 import subprocess
 import tarfile
@@ -427,6 +428,19 @@ def test_eudev_is_alpines_release_with_the_crash_fix():
         assert "eudev" in local_aports(get_target(t))
 
 
+def test_umtprd_is_alpines_release_with_our_patch():
+    # card 2 as a second storage that comes and goes (second-card 2.6)
+    text = _apkbuild("umtprd")
+    folder = REPO_ROOT / "aports/umtprd"
+    assert re.search(r"^pkgver=1\.8\.1$", text, re.M)
+    assert int(re.search(r"^pkgrel=(\d+)$", text, re.M).group(1)) >= 100
+    assert "subpackages=" not in text
+    patch = folder / "lume-0001-guarded-storages-and-events.patch"
+    assert f"{hashlib.sha512(patch.read_bytes()).hexdigest()}  {patch.name}" in text
+    for t in ("r36s", "ga36"):
+        assert "umtprd" in local_aports(get_target(t))
+
+
 def test_mesa_vm_keeps_its_set(tmp_path):
     calls = _mesa_build(tmp_path, "x86_64")
     setups = [c for c in calls if c[0] == "abuild-meson"]
@@ -596,27 +610,42 @@ def test_mesa_packages_never_link_llvm():
     assert "-C output\n" in package and "output-clc" not in package
 
 
+# lume-gpu patches of one architecture, added to source= after the common series
+MESA_ARCH_PATCHES = {"armv7": ["lume-gpu-0008-lima-hide-the-shadow-samplers-of-es.patch"], "aarch64": [], "x86_64": []}
+# numbers that are not in the package and are not used again: 0007 is kept as a document (gpu-driver-tuning)
+MESA_NUMBERS_LEFT_OUT = {7}
+
+
 def test_mesa_patch_series():
-    # the pinned tarball, Alpine's patches, then the project's numbered lume-gpu series
+    # the pinned tarball, Alpine's patches, the project's numbered lume-gpu series, then the
+    # ones of a single architecture, as the shell of abuild reads them
     text = _apkbuild("mesa")
     folder = REPO_ROOT / "aports/mesa"
-    source = re.search(r'^source="([^"]*)"$', text, re.M).group(1).split()
-    assert source[0] == "https://mesa.freedesktop.org/archive/mesa-${pkgver/_/-}.tar.xz"
-    patches = source[1:]
+    common = re.search(r'^source="([^"]*)"$', text, re.M).group(1).split()
+    assert common[0] == "https://mesa.freedesktop.org/archive/mesa-${pkgver/_/-}.tar.xz"
+    patches = common[1:]
     assert patches[:len(MESA_ALPINE_PATCHES)] == MESA_ALPINE_PATCHES
     lume = patches[len(MESA_ALPINE_PATCHES):]
     assert lume, "the lume-gpu series starts with the PanVK display device"
-    for i, name in enumerate(lume, start=1):
-        assert re.fullmatch(rf"lume-gpu-{i:04d}-[a-z0-9-]+\.patch", name), name
     assert lume[0] == "lume-gpu-0001-panvk-display-device-for-khr-display.patch"
-    assert sorted(p.name for p in folder.iterdir()) == sorted(["APKBUILD", *patches])
-    # one sha512 per source, in the source order; the tarball's is the pinned one
-    sums = re.findall(r"^(\S+)  (\S+)$", text.split('sha512sums="', 1)[1], re.M)
-    assert [n for _, n in sums] == ["mesa-26.3.1.tar.xz", *patches]
-    assert all(re.fullmatch(r"[0-9a-f]{128}", h) for h, _ in sums)
-    assert sums[0][0].startswith("9d56fe98a0b3199f")
-    for h, p in sums[1:]:
-        assert hashlib.sha512((folder / p).read_bytes()).hexdigest() == h, p
+    for carch, own in MESA_ARCH_PATCHES.items():
+        out = subprocess.run(["bash", "-c", '. ./APKBUILD && printf "%s\\n@@\\n%s\\n" "$source" "$sha512sums"'], cwd=folder,
+                             env={"PATH": os.environ["PATH"], "CARCH": carch}, check=True, capture_output=True, text=True).stdout
+        source, sums = (x.split() for x in out.split("@@"))
+        assert source[1:] == [*patches, *own], carch
+        # one sha512 per source, in the source order; the tarball's is the pinned one
+        assert sums[1::2] == ["mesa-26.3.1.tar.xz", *patches, *own], carch
+        assert all(re.fullmatch(r"[0-9a-f]{128}", h) for h in sums[::2])
+        assert sums[0].startswith("9d56fe98a0b3199f")
+        for h, name in zip(sums[2::2], sums[3::2], strict=True):
+            assert hashlib.sha512((folder / name).read_bytes()).hexdigest() == h, name
+    # every file of the folder is used once, and no number is skipped or used twice
+    alone = [name for own in MESA_ARCH_PATCHES.values() for name in own]
+    assert sorted(x.name for x in folder.iterdir()) == sorted(["APKBUILD", *patches, *alone])
+    for name in lume + alone:
+        assert re.fullmatch(r"lume-gpu-\d{4}-[a-z0-9-]+\.patch", name), name
+    numbers = [int(name.split("-")[2]) for name in lume + alone]
+    assert numbers == [n for n in range(1, max(numbers) + 1) if n not in MESA_NUMBERS_LEFT_OUT]
 
 
 def test_mesa_panvk_display_patch():
