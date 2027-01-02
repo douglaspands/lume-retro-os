@@ -59,10 +59,9 @@ def test_the_arcade_core_joins_the_dots_of_what_0008_joined():
     assert "+      lume_dither_show(lume_video_cb, environ_cb, data, width, height, pitch / 2, lume_alternate_board);\n" in text
     assert "+   video_cb      = lume_video;\n" in text
     assert text.count("+      lume_dither_option(environ_cb, LUME_DITHER_KEY);\n") == 2
-    # the values of the other cores in three languages; the first one is the default: off only on the 32-bit ARM build
+    # the values of the other cores in three languages; the first one is the default: off
     assert text.count('"fbneo-dither-blend", ') == 3 and text.count('; " LUME_DITHER_VALUES };') == 3
-    assert ('+#ifdef __arm__\n+#define LUME_DITHER_VALUES "disabled|enabled|half"\n+#else\n'
-            '+#define LUME_DITHER_VALUES "enabled|half|disabled"\n+#endif\n') in text
+    assert text.count("+#define LUME_DITHER_VALUES ") == 1 and '+#define LUME_DITHER_VALUES "disabled|enabled|half"\n' in text
     assert "Juntar o pontilhado" in text and "Unir el tramado" in text
 
 
@@ -70,11 +69,11 @@ CC = shutil.which("cc") or shutil.which("gcc")
 
 
 @pytest.mark.skipif(not CC, reason="no C compiler")
-@pytest.mark.parametrize("flag, factory", [("-D__arm__", "0"), ("-U__arm__", "1")], ids=["ga36", "r36s"])
+@pytest.mark.parametrize("flag, factory", [("-D__arm__", "0"), ("-U__arm__", "0")], ids=["ga36", "r36s"])
 def test_the_arcade_filter_of_each_console(tmp_path, flag, factory):
     """The factory value of each build, and then what the player saved: the core does what the frontend says."""
     added = [line[1:] for line in ARCADE.read_bytes().decode().splitlines() if line.startswith("+")]
-    values = added[added.index("#ifdef __arm__"):]
+    values = [line for line in added if line.startswith("#define LUME_DITHER_VALUES ")]
     option = added[added.index("static void lume_dither_option(retro_environment_t environ_cb, const char *key)"):]
     (tmp_path / "t.c").write_text("""#include <stdbool.h>
 #include <stdio.h>
@@ -84,7 +83,7 @@ struct retro_variable { const char *key, *value; };
 typedef bool (*retro_environment_t)(unsigned cmd, void *data);
 static bool lume_dither_on, lume_dither_full;
 static const char *saved;
-""" + "\n".join(values[:values.index("#endif") + 1] + option[:option.index("}") + 1]) + """
+""" + "\n".join(values + option[:option.index("}") + 1]) + """
 static bool environment(unsigned cmd, void *data)
 {
    static char first[64];
