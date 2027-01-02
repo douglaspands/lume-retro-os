@@ -344,7 +344,8 @@ Registro completo: `docs/referencia/link-perf-plano.md`. Janela nos dois console
   `lume-link/src/compat.rs` já recusa jogos diferentes; `game_id = "content"` (`docs/CATALOG.md`) troca o código pelos bytes.
   Falta: ligar isso nos outros modos `pads`; ler os dados do `.zip`, porque `content_id` (`linkfit.rs`) usa o CRC do índice e
   não veria este arquivo; e um motivo próprio na tela. Medir o tempo de leitura: nada pesado ao abrir um jogo.
-- [ ] 14.14 (USUARIO) O arquivo do jogo 9 de Mega Drive no cartão do GA36 está estragado (erro de CRC): copiar de novo no cartão
+- [ ] 14.14 (USUARIO) O jogo 9 de Mega Drive é lido errado no cartão do GA36 (erro de CRC; não se sabe se é o arquivo ou a
+  leitura, pois este cartão tem páginas fracas): copiar de novo do PC no cartão
   novo. Os outros 60 de Mega Drive são iguais aos do R36S; os outros sistemas não foram conferidos.
 - [ ] 14.5 (depois, sem pressa) CPS-2 e Neo Geo: numa volta de N quadros, desenhar só os 2 últimos, com a mesma prova.
 - [ ] 14.6 (futura, não começar sem pedido) Placa Irem M72 do FBAlpha2012: não tem função de estado. Tamanho estimado: um

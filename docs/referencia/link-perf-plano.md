@@ -319,6 +319,7 @@ Mega Drive, 5 ou 6 conferências do estado em cada partida:
 | 9 | instalado | bom | em sincronia |
 | 4 e 10 | com o patch, treinado | o do cartão, igual ao do R36S | em sincronia |
 
+- "Estragado" é como o GA36 lê o arquivo (erro de CRC): pode ser o arquivo ou a leitura, pois este cartão tem páginas fracas.
 - **O jogo tem de ser o mesmo:** uma perda de sincronia em toda conferência pode ser só um arquivo diferente num dos cartões.
   Comparar o sha256 nos dois consoles vem antes de procurar a falha no core.
 - **O ganho do patch 0006 nos consoles não foi mostrado**, só que ele não piora (14.13).
