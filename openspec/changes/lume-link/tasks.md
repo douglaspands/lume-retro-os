@@ -306,23 +306,16 @@ Pedido do usuário (2026-12-23): validar uma partida de LÖVE entre os consoles,
 
 ## 14. Desempenho das partidas (sessão link, branch `wt/link-perf`)
 
-Registro completo: `docs/referencia/link-perf-plano.md`. Retomado em 2027-01-01; janela nos dois consoles em 2027-01-02,
-2h às 2h45. **Nenhum console sem um novo pedido da coordenadora.** Ordem: 14.1, 14.2, 14.3 e depois 14.4.
+Registro completo: `docs/referencia/link-perf-plano.md`. Janela nos dois consoles feita em 2027-01-02, 2h01 às 2h48.
+**Nenhum console sem um novo pedido da coordenadora.**
 
-- [ ] 14.1 (GA36 e R36S, ~10 min) Partida final com a imagem instalada, nada montado: Mega Drive, 32X e SNES, uma de cada.
-  Na worktree `out/worktrees/link-perf`, com o Python do `.venv`: `cache/tmp/scripts/skip_window.py final`. A ferramenta
-  ainda não rodou nos consoles. Ela anota o `sched_util_clamp_min_rt_default` a cada segundo (no R36S, dentro do jogo,
-  deve ser 512 ou 0).
-- [ ] 14.2 (GA36 e R36S, ~15 min) A/B do pulo do quadro refeito: `skip_window.py skip` (32X com a trama e arcade, A,B,B,A
-  em cada um, a partir de um estado salvo). Cores em `cache/tmp/state-out/arm/`, com as mesmas flags: A =
-  `picodrive-tubefull-<arch>.so` (o filtro novo da sessão snes, sem o pulo) e `fba-image-<arch>.so`; B =
-  `picodrive-tube-<arch>.so` (o mesmo filtro, com o pulo corrigido em 2027-01-02) e `fba-hidden-<arch>.so` (o pulo mais o
-  conserto dos estados), `<arch>` = `armv7` e `aarch64`. O `cache/` não vai para o git: se sumir, refazer com
-  `cache/tmp/scripts/tube_cross.py` e `cross_all.py` ou pelos pacotes de `wt/link-perf`. **Entra se:** falhas de som do GA36 em no máximo 2 em cada caso, sem perda de
-  sincronia, R36S não pior, e o tempo do quadro refeito cai como no PC.
-- [ ] 14.3 Resultado da 14.2. Se passar: a coordenadora junta `wt/link-perf`, e a sessão snes treina o PicoDrive uma vez,
-  com o filtro dela e o pulo. Se não passar: separar só o conserto dos estados (`cedd8de3`, patch 0013 do FBAlpha2012,
-  já aceito para a próxima imagem). Nos dois casos, avisar a snes e instalar os dois consoles juntos (`lume2`).
+- [x] 14.1 (GA36 e R36S, 2027-01-02) Partida final com a imagem instalada: Mega Drive (jogo 9), 32X e SNES aprovados, em
+  sincronia e com 0 falhas de som. No 32X houve só 1 quadro refeito: essa partida exigiu pouco.
+- [x] 14.2 (GA36 e R36S, 2027-01-02) A/B do pulo do quadro refeito, falhas de som do GA36: arcade 20 e 23 sem, 2, 6 e 6 com;
+  32X 1 e 5 sem, 2 e 2 com. Nenhuma perda de sincronia, R36S sem falhas. O arcade passa do limite de 2 em duas das três
+  partidas; a sessão link recomendou manter. Números em `docs/referencia/link-perf-plano.md`.
+- [ ] 14.3 O pulo fica, com o arcade acima do limite como exceção (coordenadora, 2027-01-02). Falta instalar os dois consoles
+  juntos: `lume2` no Mega Drive, no 32X e no arcade. Não medido: o PicoDrive treinado (`42e4b0bc`).
 - [ ] 14.4 (PC) Estado do PS1 igual depois de uma volta: seguir o rascunho `docs/referencia/link-ps1-estado-rascunho.patch`
   (seção "PS1" do registro; faltam os jogos 4 e 6, repetir o 1 e o 2, armv7, estado antigo e entre arquiteturas).
 - [ ] 14.7 (PC) Arcade, jogo 8 do conjunto de teste: 3 perdas de sincronia numa partida de 20 s entre dois RetroArch
@@ -342,6 +335,17 @@ Registro completo: `docs/referencia/link-perf-plano.md`. Retomado em 2027-01-01;
 - [ ] 14.11 (próxima change) FBAlpha2012: a EEPROM da placa (`eeprom_data`, arquivo `.nv` de cada console) não vai no estado.
   Com arquivos diferentes, os dois lados podem seguir caminhos diferentes, e reenviar o estado não corrige. Conserto: a
   EEPROM na parte extra do estado, com os estados antigos abrindo. Efeito visto entre processos no PC, não numa partida.
+- [ ] 14.12 (próxima change) Arcade: as até 6 falhas de som que sobram no GA36 com o pulo.
+- [ ] 14.13 (próxima change, GA36 e R36S) O ganho do patch `0006` do Mega Drive só apareceu no PC: no console o jogo 9 fica em
+  sincronia com ele e sem ele. O teste só aperta uma direção às vezes; fazer um que aperte botões dos dois lados sem parar,
+  e comparar antes o sha256 do jogo nos dois cartões.
+- [ ] 14.15 (próxima change, só a ideia) Conferir o jogo dos dois consoles antes da partida: um arquivo estragado avisa, em vez de
+  perder a sincronia. Lugar: o convite já leva o código do jogo (`offer_of` em `lume-core/src/linkmatch.rs`), e `choose` em
+  `lume-link/src/compat.rs` já recusa jogos diferentes; `game_id = "content"` (`docs/CATALOG.md`) troca o código pelos bytes.
+  Falta: ligar isso nos outros modos `pads`; ler os dados do `.zip`, porque `content_id` (`linkfit.rs`) usa o CRC do índice e
+  não veria este arquivo; e um motivo próprio na tela. Medir o tempo de leitura: nada pesado ao abrir um jogo.
+- [ ] 14.14 (USUARIO) O arquivo do jogo 9 de Mega Drive no cartão do GA36 está estragado (erro de CRC): copiar de novo no cartão
+  novo. Os outros 60 de Mega Drive são iguais aos do R36S; os outros sistemas não foram conferidos.
 - [ ] 14.5 (depois, sem pressa) CPS-2 e Neo Geo: numa volta de N quadros, desenhar só os 2 últimos, com a mesma prova.
 - [ ] 14.6 (futura, não começar sem pedido) Placa Irem M72 do FBAlpha2012: não tem função de estado. Tamanho estimado: um
   arquivo (`d_m72.cpp`), de 1 a 2 centenas de linhas com a prova nos jogos da placa. Sem isso, salvar estado não
