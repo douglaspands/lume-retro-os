@@ -67,12 +67,19 @@ opt:Beetle WonderSwan wswan_lcd_ghosting
 opt:Beetle WonderSwan wswan_lcd_ghosting="enabled"
 #
 # What the tube hid at the edges of the picture (the user, 2027-01-01, game-integrity-effects 2.16):
-# the 8 columns on the right of the NES (the left ones stay, games write there), the empty left
+# 8 columns on each side and 16 lines at the top and bottom of the NES, so that the rest fills the
+# screen with no stretch (the user, 2027-01-02: "as a zoom, without the borders"), the empty left
 # column of the Master System games that blank it, and the first 4 and last 7 lines of the PC
 # Engine. The Neo Geo cut is the default of the core itself (Lume patch). Each second line of a
 # pair names the value the core had saved by itself: another one is the player's.
 opt:FCEUmm fceumm_overscan_h_right
 opt:FCEUmm fceumm_overscan_h_right="0"
+opt:FCEUmm fceumm_overscan_h_left
+opt:FCEUmm fceumm_overscan_h_left="0"
+opt:FCEUmm fceumm_overscan_v_top
+opt:FCEUmm fceumm_overscan_v_top="8"
+opt:FCEUmm fceumm_overscan_v_bottom
+opt:FCEUmm fceumm_overscan_v_bottom="8"
 opt:Genesis Plus GX genesis_plus_gx_left_border
 opt:Genesis Plus GX genesis_plus_gx_left_border="disabled"
 opt:Beetle PCE Fast pce_fast_initial_scanline
