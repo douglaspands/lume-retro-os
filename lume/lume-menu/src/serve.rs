@@ -7,6 +7,7 @@
 //! ```text
 //! stdin   menu TITLE|ITEM|...|FOCUS   open the menu (the game already stopped) or redraw it
 //!         keys LIST|GRID...           the Controls screens over the open menu (keys.rs)
+//!         pads TITLE|HINTS|...        the button profile over the open menu (pads.rs)
 //!         menu -                      give the screen back to the game
 //!         bar TEXT | bar -            the status bar, renewed every second, or off
 //!         hint TEXT | hint -          the chord hint ("Fn+B\tName|..."), or off
@@ -31,6 +32,7 @@ use crate::bar;
 use crate::draw::{self, Fonts, Image};
 use crate::keys::{self, Keys};
 use crate::note;
+use crate::pads::{self, Pads};
 use crate::drm::{self, Buffer, Card, FbCmd2, GameFile, PlaneSet};
 use std::time::{Duration, Instant};
 
@@ -198,10 +200,11 @@ pub struct Server<G: Gpu> {
     note: Option<note::Note>,
 }
 
-/// A picture that covers the stopped game: the menu, or the Controls screens over it.
+/// A picture that covers the stopped game: the menu, or the screens it opens.
 enum Picture {
     Menu(draw::MenuState),
     Keys(Keys),
+    Pads(Pads),
 }
 
 impl Picture {
@@ -211,6 +214,7 @@ impl Picture {
         match self {
             Picture::Menu(st) => format!("{}\t{}\t{}|{}", st.title, st.mark.as_deref().unwrap_or(""), st.sub.as_deref().unwrap_or(""), st.items.join("|")),
             Picture::Keys(k) => k.base_key(),
+            Picture::Pads(p) => p.base_key(),
         }
     }
 }
@@ -347,6 +351,10 @@ impl<G: Gpu> Server<G> {
                 Some(k) if self.menu_open => self.paint(&Picture::Keys(k), out),
                 _ => eprintln!("lume-menu: keys line not drawn (broken, or no menu open)"),
             },
+            "pads" => match pads::parse(arg) {
+                Some(p) if self.menu_open => self.paint(&Picture::Pads(p), out),
+                _ => eprintln!("lume-menu: pads line not drawn (broken, or no menu open)"),
+            },
             "bar" => self.bar(arg),
             "hint" => self.hint(arg),
             "level" => self.level(arg, Instant::now()),
@@ -426,6 +434,7 @@ impl<G: Gpu> Server<G> {
             match pic {
                 Picture::Menu(st) => draw::draw_base(&mut img, &self.fonts, st),
                 Picture::Keys(k) => k.draw_base(&mut img, &self.fonts),
+                Picture::Pads(p) => p.draw_base(&mut img, &self.fonts),
             }
             self.base_key = Some(key);
         }
@@ -434,6 +443,7 @@ impl<G: Gpu> Server<G> {
         match pic {
             Picture::Menu(st) => draw::draw_items(&mut img, &self.fonts, st, (&self.hints.0, &self.hints.1), self.warn.as_deref()),
             Picture::Keys(k) => k.draw_over(&mut img, &self.fonts),
+            Picture::Pads(p) => p.draw_over(&mut img, &self.fonts),
         }
         // the first picture fades in over a few frames (the user asked for a smoother
         // appearance, J2 on the GA36); later ones are drawn off the screen and swapped in
