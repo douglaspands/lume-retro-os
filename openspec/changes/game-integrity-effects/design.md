@@ -357,7 +357,7 @@ Color, no Game Gear, Neo Geo Pocket, Neo Geo Pocket Color e WonderSwan (os dois,
   valor de antes, menor que o do `ghost`, e custa no GA36 o mesmo. Limite aceito: uma figura que troca de pose a cada
   dois quadros pode mostrar a pose antiga por cima da nova. Os `.opt` de fábrica e a ordem do catálogo mudam juntos: a linha mostra esse valor como o
   herdado. O usuário viu a imagem no R36S em 2027-01-02 e aprovou ("ficou ótimo").
-  Falta medir a velocidade no R36S.
+  Velocidade cheia também no R36S (2027-01-02, `docs/tuning/screen-effects.md`).
 - **A linha fica** (usuário, 2027-01-02): não há chave para escondê-la. O catálogo aceita um tipo de tela de um sistema só.
 - **Game Boy, Game Boy Color e Game Boy Advance** ficam como estão.
 

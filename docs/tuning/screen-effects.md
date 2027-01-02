@@ -527,7 +527,7 @@ escrita é perto do dobro. As instruções no aarch64 não foram contadas.
 `tests/device/driver_ab.py` com `--opt`: jogo aberto pelo launcher, todas as rodadas do mesmo estado salvo, ordem
 A,B,B,A, 20 s cada, clock do governador. A é o valor de antes (metade do quadro anterior) e B o `steady`. Trabalho é o tempo da thread da
 emulação vezes o clock, em milhões de ciclos por quadro: é ele que se compara, porque o governador muda o clock.
-**O R36S não foi medido.**
+O R36S está logo abaixo.
 
 | Sistema | Cena | Velocidade, A e B | Trabalho, A → B | Clock médio, A → B (MHz) |
 |---|---|---|---|---|
@@ -553,8 +553,31 @@ mostrou com a pose antiga por cima (1,3% da imagem), onde o valor de antes já o
 em animação rápida, que a medição no PC conta nos 0,2% de rastro além de um quadro.
 
 **MSX:** fica com o valor de hoje. O `steady` tira mais do piscar (sobra de 31,1% para 6,9% no PC) e não custa
-velocidade no GA36, mas falta o R36S, nenhuma imagem do MSX com o piscar foi vista no console, e o usuário não o
+velocidade no GA36, mas no R36S ele não foi medido, nenhuma imagem do MSX com o piscar foi vista no console, e o usuário não o
 pediu. Continua como escolha.
+
+### Custo, medido no R36S (2027-01-02)
+
+A mesma medida, com os cores novos montados da RAM e cenas que se movem. 100% é a velocidade do aparelho original; a tela do
+R36S faz 59,02 Hz, e é ela que segura os dois valores em 98 a 99%.
+
+| Sistema | Cena | Velocidade, A e B | Trabalho, A → B | Clock médio, A → B (MHz) |
+|---|---|---|---|---|
+| Neo Geo Pocket Color | luta, a câmera anda | 97,8% a 97,9% | 8,10 → 8,12 | 845 → 840 |
+| Neo Geo Pocket Color | tela preta no fim, o resto não foi visto | 97,8% a 97,9% | 8,07 → 8,13 | 840 → 851 |
+| WonderSwan | abertura com estrelas andando | 98,0% a 98,1% | 5,71 → 5,83 | 721 → 739 |
+| WonderSwan | luta | 98,1% | 5,67 → 6,01 | 721 → 736 |
+| Game Gear | nave, até a tela de fim de jogo com estrelas | 98,8% a 98,9% | 3,35 → 3,22 | 696 → 696 |
+| Game Gear | luta de rua | 98,8% a 98,9% | 3,27 → 3,02 | 696 → 694 |
+
+**Velocidade cheia nos três sistemas, e nenhuma falha de som nas 26 rodadas.** O trabalho vai de 8% a menos a 6% a mais, 64 C no
+máximo, e o maior tempo sem imagem nova é o mesmo (37 ms com o `steady`, 36 ms com o valor de antes).
+
+- **Uma rodada fora da conta:** a primeira da luta do Neo Geo Pocket Color, com o valor de antes, correu a 1130 MHz (trabalho 8,63) e
+  fez o bench recusar o par. A luta foi repetida com o `steady` primeiro, e os dois ficaram iguais (848 e 847 MHz). A
+  tabela junta as outras cinco rodadas dela.
+- **O limite se repete aqui:** em 3 de 8 quadros seguidos da luta, 1,3% da imagem difere do valor de antes, como no GA36. No Game Gear a
+  diferença fica entre 0,2% e 0,6% na cena de estrelas e quase zero na luta de rua; nas duas do WonderSwan não há nenhuma.
 
 ### O `ghost` no GA36 (2027-01-02)
 
