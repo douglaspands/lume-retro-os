@@ -279,6 +279,8 @@ struct Overlay {
     search: Option<Instant>,
     /// the Controls screen (msx-core 5.3); None: no line for this game
     controls: Option<run::keys::Controls>,
+    /// the button profiles of the open game (controller-profiles 3.2); None: no line
+    buttons: Option<run::pads::Buttons>,
     /// a native game called and closes to open again in the match: the invitation, its `link=`
     restart: Option<(u32, String)>,
     /// another console's invitation on the screen over this game, the last one shown, and the
@@ -671,6 +673,7 @@ impl Run {
             match_power: linkrun::MatchPower::default(),
             call_game: catalog.as_ref().and_then(|c| self.call_game_of(c, l)),
             controls: catalog.as_ref().and_then(|c| run::keys::Controls::of(c, l)),
+            buttons: None,
             call: None,
             call_since: None,
             call_copied: false,
@@ -698,6 +701,9 @@ impl Run {
         // a match (D8): no Reset and no Load state in the menu
         ov.menu.set_linked(self.link.is_some());
         ov.menu.set_controls(ov.controls.is_some());
+        let (buttons, pads) = run::pads::Buttons::of(catalog.as_ref(), l, self.link.as_ref().and_then(|s| s.pad.as_deref()), &ov.lang).unzip();
+        ov.buttons = buttons;
+        ov.menu.set_pads(pads);
         // lume-menu now, so its buffers are made as soon as the game has a screen, before the
         // game fills the CMA (device-fixes 9.14); idle on its stdin after that
         if self.menu_bin().is_some() {
@@ -1266,6 +1272,7 @@ impl Run {
                 if let Some(p) = ov.paused.take() {
                     ov.left_paused = !actions::resume(p, self.ra_port, pid, &log);
                 }
+                self.pads_commit(ov, pid);
                 // the unpause reaches RetroArch before any slot command
                 ov.queue.hold_until(Instant::now() + slots::GAP);
             }

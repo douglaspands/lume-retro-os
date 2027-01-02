@@ -6,6 +6,7 @@
 //! - `overlay`: what the system draws over the game (bar, level line, menu, hint, notices,
 //!   Fn+Y) and the renewal of every second
 //! - `keys`: the Controls screen, the key of each button per game (msx-core 5.3)
+//! - `pads`: the button profile of the open game (controller-profiles 3.2)
 //! - `slots`: the save state slots of the running game
 //! - `card2`: card 2 taken before one of its games and let go after it (second-card)
 
@@ -15,4 +16,5 @@ pub(crate) mod invited;
 pub(crate) mod keys;
 mod link;
 mod overlay;
+pub(crate) mod pads;
 mod slots;

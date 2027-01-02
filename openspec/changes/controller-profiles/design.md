@@ -196,6 +196,21 @@ O comando é `LUME_PAD_MAP <mapa>`, na porta de comandos do RetroArch (patch 004
 do quadro seguinte em diante, também em pausa, e só troca os botões. Para voltar ao "sem escolha" manda-se o mapa do
 perfil de fábrica. No TurboGrafx de 2 botões o turbo continua, e só há um perfil.
 
+**Como ficou (3.2, 2027-01-02):**
+
+- **Quando age:** ao fechar o menu. O jogo fica parado embaixo do menu e o RetroArch não responde até voltar a rodar.
+  O perfil só vai para o cartão depois do `OK`. Com erro ou sem resposta nada é gravado, a linha volta ao perfil
+  anterior e um aviso diz que os botões não mudaram. Sem resposta, o mapa antigo é mandado de novo, para um comando
+  atrasado não deixar o jogo com um perfil que a tela não mostra.
+- **Tela:** a linha mostra o perfil em uso, e A abre o desenho do protótipo, sem a linha "Controle" (o tipo só muda no
+  launcher). Na tela, ◀▶ passam pelos perfis, A escolhe e B não. Fechar com o Fn também não escolhe.
+- **Partida:** o jogo não para e quem desenha é o RetroArch, só com texto. ◀▶ trocam o perfil na própria linha
+  (`Botões: < Luta >`), e ele vale ao fechar o menu. Os perfis são os do controle da partida (D6).
+- **Partida com outro controle que o do cartão:** o perfil vale só nela e não é gravado, porque o arquivo do jogo guarda
+  um controle só e gravar trocaria o tipo. O aviso diz "Só nesta partida".
+- **Saturn do R36S:** a tela do desenho diz que o perfil vale na próxima abertura, e o aviso repete ao fechar.
+- **Gravação:** a mesma do launcher (`Options::set_game`); escolher o que o console já tem tira a exceção do jogo.
+
 ## Risks / Trade-offs
 
 - **Seis botões forçado estraga um jogo antigo** → o de fábrica não muda; a tela diz que é para jogos que pedem.

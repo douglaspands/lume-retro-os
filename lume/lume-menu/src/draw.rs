@@ -153,6 +153,48 @@ fn triangle(way: Way, size: f32) -> (fontdue::Metrics, Vec<u8>) {
     (m, bitmap)
 }
 
+/// The symbols of a pad's buttons (controller-profiles): drawn, since Roboto lacks them.
+fn is_symbol(c: char) -> bool {
+    matches!(c, '□' | '△' | '○' | '✕')
+}
+
+fn symbol_advance(size: f32) -> f32 {
+    (0.68 * size).round() + 0.1 * size
+}
+
+/// A symbol in lines, as a glyph as high as a capital letter (4x4 supersampled).
+fn symbol(c: char, size: f32) -> (fontdue::Metrics, Vec<u8>) {
+    let side = (0.68 * size).round().max(3.0);
+    let half = (0.13 * size / 2.0).max(0.5);
+    // the lines between the corners, inside the square by half their width
+    let (lo, hi, mid) = (half, side - half, side / 2.0);
+    let low = lo + (hi - lo) * 0.9;
+    let lines: &[[f32; 4]] = match c {
+        '□' => &[[lo, lo, hi, lo], [hi, lo, hi, hi], [hi, hi, lo, hi], [lo, hi, lo, lo]],
+        '△' => &[[mid, lo, hi, low], [hi, low, lo, low], [lo, low, mid, lo]],
+        '✕' => &[[lo, lo, hi, hi], [hi, lo, lo, hi]],
+        _ => &[],
+    };
+    let from_line = |x: f32, y: f32, l: &[f32; 4]| {
+        let (dx, dy) = (l[2] - l[0], l[3] - l[1]);
+        let t = (((x - l[0]) * dx + (y - l[1]) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        (x - l[0] - t * dx).hypot(y - l[1] - t * dy)
+    };
+    let inside = |x: f32, y: f32| match lines {
+        [] => ((x - mid).hypot(y - mid) - (hi - mid)).abs() <= half,
+        _ => lines.iter().any(|l| from_line(x, y, l) <= half),
+    };
+    let n = side as usize;
+    let mut bitmap = Vec::with_capacity(n * n);
+    for i in 0..n * n {
+        let at = |o: usize, s: usize| o as f32 + (s as f32 + 0.5) / 4.0;
+        let hits = (0..16).filter(|s| inside(at(i % n, s % 4), at(i / n, s / 4))).count() as u32;
+        bitmap.push((hits * 255 / 16) as u8);
+    }
+    let m = fontdue::Metrics { xmin: (0.05 * size).round() as i32, ymin: 0, width: n, height: n, advance_width: symbol_advance(size), ..Default::default() };
+    (m, bitmap)
+}
+
 /// Parses `title|item|...|focus`; None for anything shorter or a bad focus.
 pub fn parse(line: &str) -> Option<MenuState> {
     let parts: Vec<&str> = line.trim_end_matches(['\n', '\r']).split('|').collect();
@@ -298,7 +340,7 @@ impl Fonts {
     /// Before drawing `text`: the whole faces take the place of the small ones if it has a
     /// character they lack (a game's name in Greek or Cyrillic).
     pub fn cover(&mut self, text: &str) {
-        let lacks = |c: char| !c.is_control() && triangle_of(c).is_none() && self.regular.lookup_glyph_index(c) == 0;
+        let lacks = |c: char| !c.is_control() && triangle_of(c).is_none() && !is_symbol(c) && self.regular.lookup_glyph_index(c) == 0;
         if self.whole.is_none() || !text.chars().any(lacks) {
             return;
         }
@@ -322,6 +364,7 @@ impl Fonts {
         let mut cache = self.cache.borrow_mut();
         let (m, bitmap) = cache.entry(key).or_insert_with(|| match triangle_of(c) {
             Some(way) if font.lookup_glyph_index(c) == 0 => triangle(way, size),
+            _ if is_symbol(c) => symbol(c, size),
             _ => font.rasterize(c, size),
         });
         f(m, bitmap)
@@ -447,6 +490,7 @@ pub fn text_width(font: &fontdue::Font, s: &str, size: f32) -> f32 {
     s.chars()
         .map(|c| match triangle_of(c) {
             Some(_) if font.lookup_glyph_index(c) == 0 => triangle_advance(size),
+            _ if is_symbol(c) => symbol_advance(size),
             _ => font.metrics(c, size).advance_width,
         })
         .sum()

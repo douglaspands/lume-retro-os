@@ -29,7 +29,7 @@ os atalhos e **segurar + outro botão** faz o atalho. Um atalho nunca vira toque
 
 | Gesto | O que faz |
 |---|---|
-| Tocar no Fn | abre e fecha o **menu do Lume** sobre o jogo, com o jogo pausado: Voltar ao jogo, Gravar estado, Carregar estado, ◀ Slot N ▶, Encerrar jogo, Reiniciar e, com o Menu completo ligado, Menu do RetroArch (Reiniciar e Encerrar pedem confirmação: Sim em cima, Não embaixo e em foco). No MSX, MSX2 e ColecoVision há também **Controles**, a tecla de cada botão por jogo (fora das partidas e dos jogos em `.7z`). Com o menu aberto, os botões não chegam ao jogo |
+| Tocar no Fn | abre e fecha o **menu do Lume** sobre o jogo, com o jogo pausado: Voltar ao jogo, Gravar estado, Carregar estado, ◀ Slot N ▶, Encerrar jogo, Reiniciar e, com o Menu completo ligado, Menu do RetroArch (Reiniciar e Encerrar pedem confirmação: Sim em cima, Não embaixo e em foco). No MSX, MSX2 e ColecoVision há também **Controles**, a tecla de cada botão por jogo (fora das partidas e dos jogos em `.7z`). Nos sistemas com mais de um perfil de botões há **Botões**, que troca o perfil do jogo ao fechar o menu, também numa partida; no Saturn do R36S ele vale na próxima abertura. Com o menu aberto, os botões não chegam ao jogo |
 | Segurar o Fn (meio segundo) | mostra a lista dos atalhos que valem neste jogo, com o slot atual na linha do Fn+◀▶; soltar a esconde |
 | Fn+B | menu do programa do jogo (abre e fecha): o do PSP e o do Saturn no R36S; o do RetroArch, só com o Menu completo ligado ou num jogo de vários discos (`.m3u`) |
 | Fn+R1 / Fn+L1 | grava / carrega o estado no slot atual (o slot com que o jogo abriu, o Slot 1 pela grade, ou o escolhido pelo Fn+◀▶ ou no menu do Lume), com um aviso na tela |
