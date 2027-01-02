@@ -1,0 +1,396 @@
+From: Lume Retro OS
+Subject: [PATCH] input: lume_pad_map, lume_pad_type_pN and lume_core_options
+
+The launcher lets the player choose the pad of a system and what each button of
+the console does (controller-profiles). Four keys of the config, all absent by
+default (upstream behaviour):
+
+  lume_pad_map         "y:l,x:x,l2:-": the button or half axis y acts as l, l2
+                       as nothing. On every local port, in the table of the
+                       remap files (input_remap_ids), so before lume_turbo_xy
+                       and before the netplay. Not understood, it is left out
+                       whole, with a line in the log.
+  lume_pad_type_p1/_p2 the libretro device of the port: upstream reads
+                       input_libretro_device_pN only from a remap file.
+  lume_core_options    "name=value;name=value": what the core is answered, in
+                       place of its options file. A value that the core does
+                       not have is left out.
+
+They act after the remap file is loaded and, when there is a map, let that file
+go: RetroArch writes the one in force again at the end, with the table and the
+pad types of that moment, and the profile would stay on the card. For the same
+reason they are no settings of RetroArch (config_save_file does not know them)
+and the value of an option changes only in the answer to the core.
+
+Network command, for the menu of the running game:
+
+  LUME_PAD_MAP <map>   another map from the next frame on, also while paused;
+                       the pad types stay
+  -> LUME_PAD_MAP OK | LUME_PAD_MAP ERROR no-game | LUME_PAD_MAP ERROR map
+
+diff --git a/command.c b/command.c
+--- a/command.c
++++ b/command.c
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include "input/input_driver.h"
++#include "input/input_remapping.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <stddef.h>
+@@ -774,7 +775,31 @@ bool command_lume_menu(command_t *cmd, c
+ #endif
+    return true;
+ }
++/* LUME_PAD_MAP <map>
++ *
++ * Lume: another button profile for the running game, from its next frame on,
++ * in the format of lume_pad_map. Nothing is written. It answers
++ *    LUME_PAD_MAP OK
++ *    LUME_PAD_MAP ERROR no-game
++ *    LUME_PAD_MAP ERROR map          not understood: the old one stays */
++bool command_lume_pad_map(command_t *cmd, const char* arg)
++{
++   char reply[64];
++   const char *reason = NULL;
++
++   if (     !(runloop_state_get_ptr()->flags & RUNLOOP_FLAG_CORE_RUNNING)
++         || retroarch_ctl(RARCH_CTL_IS_DUMMY_CORE, NULL))
++      reason = "no-game";
++   else if (!input_lume_pad_set_map(arg))
++      reason = "map";
+ 
++   if (reason)
++      snprintf(reply, sizeof(reply), "LUME_PAD_MAP ERROR %s\n", reason);
++   else
++      strlcpy(reply, "LUME_PAD_MAP OK\n", sizeof(reply));
++   cmd->replier(cmd, reply, strlen(reply));
++   return (reason == NULL);
++}
+ 
+ bool command_load_state_slot(command_t *cmd, const char *arg)
+ {
+diff --git a/command.h b/command.h
+--- a/command.h
++++ b/command.h
+@@ -428,6 +428,7 @@ bool command_get_config_param(command_t
+ bool command_show_osd_msg(command_t *cmd, const char* arg);
+ bool command_lume_level(command_t *cmd, const char* arg);
+ bool command_lume_menu(command_t *cmd, const char* arg);
++bool command_lume_pad_map(command_t *cmd, const char* arg);
+ bool command_load_state_slot(command_t *cmd, const char* arg);
+ bool command_play_replay_slot(command_t *cmd, const char* arg);
+ bool command_seek_replay(command_t *cmd, const char *arg);
+@@ -454,6 +455,7 @@ static const struct cmd_action_map actio
+    { "SHOW_MSG",         command_show_osd_msg,     "No argument" },
+    { "LUME_LEVEL",       command_lume_level,       "<left|right> <percent> <rrggbb> [<zone> <rrggbb>]" },
+    { "LUME_MENU",        command_lume_menu,        "<title|item|...|focus> (- hides)" },
++   { "LUME_PAD_MAP",     command_lume_pad_map,     "<from:to,...> (- is nothing)" },
+ #if defined(HAVE_CHEEVOS)
+    /* These functions use achievement addresses and only work if a game with achievements is
+     * loaded. READ_CORE_MEMORY and WRITE_CORE_MEMORY are preferred and use system addresses. */
+diff --git a/configuration.c b/configuration.c
+--- a/configuration.c
++++ b/configuration.c
+@@ -3946,6 +3946,11 @@ static bool config_load_file(global_t *g
+    if (rarch_flags & RARCH_FLAGS_HAS_SET_USERNAME)
+       override_username = strdup(settings->paths.username);
+ 
++   /* Lume: the button profile of this run. Not settings of RetroArch, so that
++    * config_save_file never writes them. */
++   if (settings == config_st)
++      input_lume_pad_read(conf);
++
+    /* Boolean settings */
+ 
+    for (i = 0; i < (unsigned)bool_settings_size; i++)
+diff --git a/input/input_driver.c b/input/input_driver.c
+--- a/input/input_driver.c
++++ b/input/input_driver.c
+@@ -30,6 +30,8 @@
+ 
+ #include "input_driver.h"
+ #include "lume_turbo.h"
++#include "lume_pad.h"
++#include <file/config_file.h>
+ #include "input_keymaps.h"
+ #include "input_remapping.h"
+ #include "input_osk.h"
+@@ -6786,6 +6788,85 @@ void input_remapping_set_defaults(bool c
+    input_remapping_restore_global_config(clear_cache, true);
+ }
+ 
++/* Lume: the button profile of this run */
++static lume_pad_t lume_pad_st;
++
++void input_lume_pad_read(void *data)
++{
++   unsigned i;
++   config_file_t *conf = (config_file_t*)data;
++
++   memset(&lume_pad_st, 0, sizeof(lume_pad_st));
++   config_get_array(conf, "lume_pad_map", lume_pad_st.map, sizeof(lume_pad_st.map));
++   config_get_array(conf, "lume_core_options", lume_pad_st.options,
++         sizeof(lume_pad_st.options));
++
++   for (i = 0; i < LUME_PAD_PORTS; i++)
++   {
++      char key[32];
++      char type[16];
++      type[0] = '\0';
++      snprintf(key, sizeof(key), "lume_pad_type_p%u", i + 1);
++      config_get_array(conf, key, type, sizeof(type));
++      lume_pad_st.type[i] = lume_pad_parse_type(type);
++   }
++}
++
++bool input_lume_pad_set_map(const char *map)
++{
++   unsigned i, j;
++   unsigned to[LUME_PAD_IDS];
++   unsigned device[MAX_USERS];
++   settings_t *settings = config_get_ptr();
++
++   if (!lume_pad_parse(map, to) || strlen(map) >= sizeof(lume_pad_st.map))
++      return false;
++
++   /* a core started again (a match) keeps the last one */
++   if (map != lume_pad_st.map)
++      strlcpy(lume_pad_st.map, map, sizeof(lume_pad_st.map));
++
++   /* The remap file goes first and is not written: at the end RetroArch writes
++    * the one in force with the table and the pad types of that moment. The
++    * core keeps the pads it was given. */
++   for (i = 0; i < MAX_USERS; i++)
++      device[i] = settings->uints.input_libretro_device[i];
++   input_remapping_deinit(false);
++   input_remapping_set_defaults(false);
++
++   for (i = 0; i < MAX_USERS; i++)
++   {
++      input_config_set_device(i, device[i]);
++      for (j = 0; j < LUME_PAD_IDS; j++)
++         configuration_set_uint(settings, settings->uints.input_remap_ids[i][j],
++               (to[j] == LUME_PAD_NOWHERE) ? RARCH_UNMAPPED : to[j]);
++   }
++
++   RARCH_LOG("[Input] Lume button map: %s\n", lume_pad_st.map);
++   return true;
++}
++
++void input_lume_pad_apply(void)
++{
++   unsigned i;
++
++   if (*lume_pad_st.map && !input_lume_pad_set_map(lume_pad_st.map))
++      RARCH_ERR("[Input] Lume button map not understood: %s\n", lume_pad_st.map);
++
++   for (i = 0; i < LUME_PAD_PORTS; i++)
++      if (lume_pad_st.type[i])
++      {
++         input_config_set_device(i, lume_pad_st.type[i]);
++         RARCH_LOG("[Input] Lume pad type of port %u: %u\n", i + 1,
++               lume_pad_st.type[i]);
++      }
++}
++
++bool input_lume_core_option(const char *key, char *s, size_t len)
++{
++   return lume_core_option(lume_pad_st.options, key, s, len);
++}
++
+ void input_driver_collect_system_input(input_driver_state_t *input_st,
+       settings_t *settings, input_bits_t *current_bits)
+ {
+diff --git a/input/input_remapping.h b/input/input_remapping.h
+--- a/input/input_remapping.h
++++ b/input/input_remapping.h
+@@ -93,6 +93,33 @@ void input_remapping_deinit(bool save_re
+ void input_remapping_set_defaults(bool clear_cache);
+ 
+ /**
++ * Lume: reads the button profile of this run from the config file (the keys are
++ * in lume_pad.h). A file without a key leaves that part as upstream has it.
++ *
++ * @param data The config_file_t.
++ */
++void input_lume_pad_read(void *data);
++
++/**
++ * Lume: puts the profile of this run in force. Called at each core init, after
++ * the remap file, which is let go without being written. Without the keys it
++ * does nothing.
++ */
++void input_lume_pad_apply(void);
++
++/**
++ * Lume: another button map for the running game, at once. The pad types stay.
++ *
++ * @return false when the map is not understood; nothing changed then.
++ */
++bool input_lume_pad_set_map(const char *map);
++
++/**
++ * Lume: the value of a core option given for this run, or false.
++ */
++bool input_lume_core_option(const char *key, char *s, size_t len);
++
++/**
+  * Checks `input_config_bind_map` for the requested `input_bind_map`, and if
+  * the bind has been registered, returns its base.
+  *
+diff --git a/input/lume_pad.h b/input/lume_pad.h
+new file mode 100644
+--- /dev/null
++++ b/input/lume_pad.h
+@@ -0,0 +1,108 @@
++/* Lume: the button profile and the pad of one game (lume_pad_map,
++ * lume_pad_type_p1, lume_pad_type_p2, lume_core_options). Only plain C here,
++ * so a test compiles it alone (tests/unit/test_retroarch_pads.py). */
++
++#ifndef __LUME_PAD_H
++#define __LUME_PAD_H
++
++#include <stdlib.h>
++#include <string.h>
++#include <boolean.h>
++#include <retro_inline.h>
++
++/* The 16 buttons and the 8 half axes, in the order of input_remap_ids */
++#define LUME_PAD_IDS     24
++#define LUME_PAD_NOWHERE LUME_PAD_IDS
++#define LUME_PAD_PORTS   2
++#define LUME_PAD_TEXT    1024
++
++typedef struct lume_pad
++{
++   char     map[LUME_PAD_TEXT];      /* empty: the buttons are upstream's */
++   char     options[LUME_PAD_TEXT];  /* empty: the core gets its own options */
++   unsigned type[LUME_PAD_PORTS];    /* 0: the type is upstream's */
++} lume_pad_t;
++
++static INLINE int lume_pad_id(const char *s, size_t len)
++{
++   static const char *const names[LUME_PAD_IDS] = {
++      "b",    "y",    "select", "start", "up",   "down", "left", "right",
++      "a",    "x",    "l",      "r",     "l2",   "r2",   "l3",   "r3",
++      "l_x+", "l_x-", "l_y+",   "l_y-",  "r_x+", "r_x-", "r_y+", "r_y-"
++   };
++   int i;
++   for (i = 0; i < LUME_PAD_IDS; i++)
++      if (strlen(names[i]) == len && !memcmp(names[i], s, len))
++         return i;
++   return -1;
++}
++
++/* "from:to,from:to": what each button or half axis acts as, "-" for nothing.
++ * One that is not named stays itself. False, and nothing to use, when any
++ * part is not understood: half a profile would be worse than none. */
++static INLINE bool lume_pad_parse(const char *map, unsigned to[LUME_PAD_IDS])
++{
++   unsigned i, seen = 0;
++
++   for (i = 0; i < LUME_PAD_IDS; i++)
++      to[i] = i;
++   if (!map || !*map)
++      return false;
++
++   for (;;)
++   {
++      int         from, target;
++      size_t      len   = strcspn(map, ",");
++      const char *colon = (const char*)memchr(map, ':', len);
++
++      if (!colon)
++         return false;
++      from   = lume_pad_id(map, (size_t)(colon - map));
++      target = (map + len == colon + 2 && colon[1] == '-')
++            ? LUME_PAD_NOWHERE
++            : lume_pad_id(colon + 1, (size_t)(map + len - colon - 1));
++      if (from < 0 || target < 0 || (seen & (1u << from)))
++         return false;
++      seen    |= 1u << from;
++      to[from] = (unsigned)target;
++      if (!map[len])
++         return true;
++      map     += len + 1;
++   }
++}
++
++/* A device number of libretro; 0 when it is not one */
++static INLINE unsigned lume_pad_parse_type(const char *s)
++{
++   char *end       = NULL;
++   unsigned long n = (s && *s >= '0' && *s <= '9') ? strtoul(s, &end, 10) : 0;
++   return (end && !*end && n <= 0xffff) ? (unsigned)n : 0;
++}
++
++/* The value of `key` in "name=value;name=value", copied to s; false when it
++ * is not there */
++static INLINE bool lume_core_option(const char *options, const char *key,
++      char *s, size_t size)
++{
++   size_t key_len = strlen(key);
++
++   while (*options)
++   {
++      size_t len = strcspn(options, ";");
++      if (     len > key_len
++            && options[key_len] == '='
++            && !memcmp(options, key, key_len))
++      {
++         len -= key_len + 1;
++         if (!len || len >= size)
++            return false;
++         memcpy(s, options + key_len + 1, len);
++         s[len] = '\0';
++         return true;
++      }
++      options += len + (options[len] ? 1 : 0);
++   }
++   return false;
++}
++
++#endif
+diff --git a/runloop.c b/runloop.c
+--- a/runloop.c
++++ b/runloop.c
+@@ -1414,9 +1414,28 @@ bool runloop_environment_cb(unsigned cmd
+ 
+             if (core_option_manager_get_idx(runloop_st->core_options,
+                   var->key, &opt_idx))
++            {
++               /* Lume: the value of this run (lume_core_options). Only the
++                * answer changes: the option itself, which RetroArch writes
++                * in the options file of the core, is still the player's. */
++               size_t lume_idx;
++               char lume_val[256];
++
+                var->value = core_option_manager_get_val(
+                      runloop_st->core_options, opt_idx);
+ 
++               if (input_lume_core_option(var->key, lume_val, sizeof(lume_val)))
++               {
++                  if (core_option_manager_get_val_idx(runloop_st->core_options,
++                        opt_idx, lume_val, &lume_idx))
++                     var->value = runloop_st->core_options->opts[opt_idx]
++                           .vals->elems[lume_idx].data;
++                  else
++                     RARCH_ERR("[Environ] Lume: %s has no value \"%s\".\n",
++                           var->key, lume_val);
++               }
++            }
++
+             if (!var->value)
+             {
+                RARCH_ERR("[Environ] GET_VARIABLE: %s - %s.\n",
+@@ -4794,6 +4813,8 @@ bool runloop_event_init_core(
+    if (auto_remaps_enable)
+       config_load_remap(dir_input_remapping, &runloop_st->system);
+ #endif
++   /* Lume: a profile chosen in the launcher wins over the remap file */
++   input_lume_pad_apply();
+ 
+    video_st->frame_cache_data              = NULL;
+ 

@@ -4,16 +4,20 @@
 # per-CPU flags: they wait for P-10. The commit is the newest of
 # libretro/beetle-pce-fast-libretro master (2026-10-30). The info file comes from
 # libretro-core-info (mednafen_pce_fast_libretro.info), copied by rootfs/configure.sh.
+# 0001: the pad (2 or 6 buttons) is the one of the options also after a save state is loaded, and L2
+# does not change it in the middle of a game (controller-profiles 2.2).
 pkgname=libretro-mednafen-pce-fast
 pkgver=0_git20261030
-pkgrel=1
+pkgrel=2
 _commit="2de1ce1c3f237b161c126c54ba407990bb86d1e9"
 pkgdesc="PC Engine / TurboGrafx-16 and PCE-CD core for libretro (Beetle PCE Fast)"
 url="https://github.com/libretro/beetle-pce-fast-libretro"
 arch="all"
 license="GPL-2.0-or-later"
 makedepends="linux-headers"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-pce-fast-libretro/archive/$_commit.tar.gz"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-pce-fast-libretro/archive/$_commit.tar.gz
+	0001-lume-the-pad-of-the-options-stays.patch
+	"
 builddir="$srcdir/beetle-pce-fast-libretro-$_commit"
 options="!check" # No tests
 
@@ -26,4 +30,5 @@ package() {
 }
 sha512sums="
 ded42a260f5bcad8e36af8f011df7d39c0cee6d25059d7643d73aef349d4b94c79c14e24fdf06fb349b385bbe67958dea4fe9ed24c97bc922c51aebe23500c9b  libretro-mednafen-pce-fast-2de1ce1c3f237b161c126c54ba407990bb86d1e9.tar.gz
+061ddcbca16bc2ffb9bb636d43684c4bad1c6fe5575d15751137d87e2625291a66c481cbf455335333a50ce91e356e8dd3c852da65a0edcf4a2e3e60934034c3  0001-lume-the-pad-of-the-options-stays.patch
 "
