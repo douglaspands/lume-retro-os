@@ -20,15 +20,17 @@
 # the 60 Hz mode does not show is mixed too.
 # 0004-lume-steady-transparency.patch (game-integrity-effects 2.4): the value "steady" of that option,
 # not the default: what is shown for two frames and hidden for two becomes one steady colour too.
+# 0005-lume-longer-trail.patch (game-integrity-effects 2.17): the value "ghost", not the default: the four
+# frames before are mixed too, each one less, as the Game Boy Color core does.
 pkgname=libretro-mednafen-wswan
 pkgver=0_git20261225
-pkgrel=3
+pkgrel=4
 _commit="77d26500ac23f7d30ecfd4014a9ce2bdcbe67963"
 pkgdesc="WonderSwan and WonderSwan Color core for libretro (Beetle WonderSwan)"
 url="https://github.com/libretro/beetle-wswan-libretro"
 arch="all"
 license="GPL-2.0-or-later"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-wswan-libretro/archive/$_commit.tar.gz 0001-lume-orientation.patch 0002-lume-link-cable.patch 0003-lume-lcd-ghosting.patch 0004-lume-steady-transparency.patch"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-wswan-libretro/archive/$_commit.tar.gz 0001-lume-orientation.patch 0002-lume-link-cable.patch 0003-lume-lcd-ghosting.patch 0004-lume-steady-transparency.patch 0005-lume-longer-trail.patch"
 builddir="$srcdir/beetle-wswan-libretro-$_commit"
 options="!check" # tests/wswan/run_tests.sh runs the upstream tests and ours
 
@@ -45,4 +47,5 @@ c8ff0967b6ef8bda76e52cd272d3ff82178139271141ab09adb423855e42a0ac884ac2e9bbd64fe8
 2f0f28cb4f4024f2bcdcd29e52c3278640ec3ba21d425dc139d530b19917efc873ecc25d39ea35c3706f9d8274580d22f157648407d256a3bc67e7d6052a301d  0002-lume-link-cable.patch
 041aa997a5412dc462b79c9b783c56428f277639305a523629f38c482d01f6e39a29da2981828c6d12947ef97e01a1cfef21db58c07a755f90e004a949c2d416  0003-lume-lcd-ghosting.patch
 dd87052dac6b2dc200b5db76be79239661ba51e89ee6493079c4468cebe0eda22a2d9de0f5d53266e08b3035e361ea4be116a6b38ed8d8e0ecb69582ac65693f  0004-lume-steady-transparency.patch
+1d44f0aa13cefd98702e4374c9eccbb26f35599ff078cb8743d676e94aedc51736cf7ea3b83b4ab9c1b0d2694d654d13d4e56ada9f5f9c47f9c3a9cdfbd3a873  0005-lume-longer-trail.patch
 "

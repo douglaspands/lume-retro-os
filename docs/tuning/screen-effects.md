@@ -489,6 +489,26 @@ escrita é perto do dobro. **O tempo nos consoles não foi medido** (3.3), nem a
 - ColecoVision: usa o mesmo core do MSX, sem medição própria.
 - WonderSwan em 24 bits: só o `lume_flicker.h` foi testado nessa profundidade.
 
+## Rastro mais longo nos outros portáteis: o valor `ghost` (tarefa 2.17)
+
+Valor novo no Game Gear, Neo Geo Pocket, Neo Geo Pocket Color e WonderSwan, para o usuário comparar com o de hoje (D22
+da change `game-integrity-effects`). **Não é o padrão.** É a conta do `lcd_ghosting` do Gambatte, com o verde em 6 bits
+onde o core tem 6. O mesmo `lume_ghost.h` está nos três cores.
+
+Provado no PC, contra a conta feita em ponto flutuante: cada ponto igual em 15 e 16 bits, na imagem ao acaso e dentro
+dos três cores. Em 24 bits, que os consoles não usam, 4 pontos em 2,4 milhões arredondam uma metade para o outro lado. Save state
+e som iguais com e sem. Um quadro pulado não entra na mistura, como nos outros valores.
+
+Tempo por quadro no PC (x86_64), de hoje → `ghost`:
+
+| Imagem | Neo Geo Pocket | WonderSwan | Game Gear |
+|---|---|---|---|
+| parada | 10,8 → 2,8 µs | 14,0 → 3,2 µs | 9,8 → 2,5 µs |
+| um sprite pisca | 10,9 → 31 µs | 13,5 → 40 µs | 9,9 → 32 µs |
+| tudo muda | 11,1 → 145 µs | 13,5 → 172 µs | 10,5 → 135 µs |
+
+A linha que não mudou nos cinco últimos quadros custa só uma comparação. **O tempo nos consoles não foi medido.**
+
 ## Limites que valem para todos
 
 - Amostra pequena por sistema, escolhida entre os jogos do conjunto de teste e não ao acaso: as

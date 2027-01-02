@@ -259,6 +259,7 @@ Commit `b72b8c96`. PGO aarch64 (5,6 a 8,7% por quadro em sete jogos); o GA36 ain
 | 0004 | tela lenta do Game Gear | sprite que piscava fica transparente |
 | 0005 | junta o pontilhado que a TV misturava, em faixas de 3 threads | pior cena: GA36 4,84 → 3,65 ms, R36S 4,57 → 3,84 ms |
 | 0006 | valor `steady` contra o piscar de dois em dois | opção, não é o padrão |
+| 0007 | valor `ghost`: o rastro mais longo do core do Game Boy Color, só no Game Gear | opção, para o usuário comparar |
 
 **Patches em `aports/_lume_patches/libretro-genesis-plus-gx`:**
 
@@ -270,7 +271,8 @@ Commit `b72b8c96`. PGO aarch64 (5,6 a 8,7% por quadro em sete jogos); o GA36 ain
 | 0004 | carga rápida mantém o tempo do som | idem |
 | 0005 | quadros sem imagem e carga não perdem nada | falhas de som do GA36 na partida, com a RetroArch 0043: ~68 → 0 a 1 por minuto |
 
-- `lume_dither.h` é o mesmo arquivo do PicoDrive: mudar nos dois. O mesmo vale para `lume_flicker.h` nos quatro cores que o têm.
+- `lume_dither.h` é o mesmo arquivo do PicoDrive: mudar nos dois. O mesmo vale para `lume_flicker.h` nos quatro cores que o têm
+  e para `lume_ghost.h` nos três que o têm (ele usa partes do `lume_flicker.h`).
 
 ## 32X: `libretro-picodrive`
 
@@ -449,6 +451,7 @@ Commit `a50d5ac2`, build com LTO (GA36: 1152 MHz contra 1200; R36S: 1003 contra 
 | 0003 | tela lenta do portátil | sprites que piscavam |
 | 0004 | valor `steady` | opção |
 | 0005 | menos trabalho na memória, no Z80 e no vídeo | cerca de -14% por quadro no PC, mesma imagem e som |
+| 0006 | valor `ghost`: o rastro mais longo do core do Game Boy Color | opção, para o usuário comparar |
 
 ## WonderSwan: `libretro-mednafen-wswan`
 
@@ -462,6 +465,7 @@ Commit `77d26500`.
 | 0002 | cabo link | recurso |
 | 0003 | tela lenta do portátil | sprites que piscavam |
 | 0004 | valor `steady` | opção |
+| 0005 | valor `ghost`: o rastro mais longo do core do Game Boy Color | opção, para o usuário comparar |
 
 ## Tamagotchi: `libretro-tamagotchi`
 
