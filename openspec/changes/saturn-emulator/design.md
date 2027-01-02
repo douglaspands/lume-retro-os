@@ -826,6 +826,21 @@ Relato do usuário: na corrida 3D, os adversários viram ou mudam de faixa rápi
 campo, nada muda. Risco: um fundo do VDP2 que ande mais vezes que os sprites passa a andar junto com eles enquanto o core está atrasado. A medida certa é a de imagens **diferentes** por segundo; "imagens novas"
 conta as repetidas e vai cair.
 
+**Prova no PC (2027-01-02), core de hoje contra a regra:**
+
+- Pulo desligado: imagem, som e RAM iguais nos seis trechos (23.000 campos).
+- Pulo ligado, com o tempo da emulação simulado: som e RAM iguais em 4.897 campos da corrida e em 3.000 de cada um dos outros quatro jogos.
+- Imagens diferentes por segundo: corrida (~20 do jogo) 19,5 → 19,8; tiro (~23) 23,0 → 23,0; luta (~57), 2D europeu (50) e filme (~58) sem mudança.
+- Jogo de 30 por segundo: não há um inteiro entre os trechos, mas o tiro troca a cada 2 campos em ~900 imagens. Ali nenhuma se perde, antes nem depois, e o core desenha de 2 a 4% menos imagens repetidas.
+- A simulação não reproduz os saltos da corrida nem com o core de hoje. Ela mostra que a regra não piora; o ganho só o GA36 mostra.
+
+**O número que decide, escrito antes da medida no GA36:** passos duplos por minuto na corrida, isto é, quantas vezes a tela passa de uma imagem do jogo para outra que não é a seguinte. Contados, não estimados: uma
+segunda sonda lê o framebuffer da frente, que troca a cada imagem do jogo. Na conta entram 1.200 campos por rodada, 4 rodadas de cada lado. A regra só entra na imagem se:
+
+1. a média de passos duplos cair pelo menos 25%, **e** a pior rodada da regra ficar abaixo da média de hoje;
+2. a velocidade não ficar mais de 0,15 ponto abaixo, os silêncios não subirem mais de 0,2/s e o segundo mais lento não piorar mais de 1 ponto;
+3. a luta (2+2) ficar dentro dos mesmos limites da linha 2 e sem mais passos duplos.
+
 **Fim do VDP1 avisado na hora, para outra change:** `Vdp1Draw` marca o desenho como pronto e manda a interrupção na mesma instrução em que começa; o core do R36S também não conta o tempo do VDP1. Nesta corrida não muda
 nada: a lista leva de 0,2 a 0,65 campo pela estimativa e o jogo espera 3 campos de qualquer forma. Um jogo que só espera o fim do desenho poderia andar rápido demais. Nenhum outro jogo foi testado, e a correção
 mexe no tempo de todos.
