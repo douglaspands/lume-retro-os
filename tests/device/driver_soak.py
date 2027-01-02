@@ -41,7 +41,7 @@ SHOWN = "lume-menu: shown in"
 FRAMES = "printf GET_STATUS | nc -u -w1 127.0.0.1 55355 | sed -n 's/.*frames=\\([0-9]*\\).*/\\1/p' | head -n 1"
 HOT = 80.0
 GUARD_S = 180
-LOWEST = 35         # percent of battery
+LOWEST = 5          # percent of battery: the development limit (the user, 2027-01-01)
 ALIVE = f"{WORK}/alive"
 GEMS = "cat /sys/kernel/debug/dri/*/gems"
 NAMED = {"PAN_MESA_DEBUG": "cs"}

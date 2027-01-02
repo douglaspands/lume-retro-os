@@ -12,7 +12,7 @@ not written (the program that writes it is covered while the game is open). The 
 twice from the card, without the cache, and must be the same (and the same as --sha256 if given).
 
 It writes nothing on the card, installs nothing and restarts nothing; the system goes on with its own logs. It
-refuses to start above --hottest or under 35% of battery. No game is named. --save keeps the raw answer (names of
+refuses to start above --hottest or under 5% of battery. No game is named. --save keeps the raw answer (names of
 programs only) under cache/.
 """
 from __future__ import annotations
