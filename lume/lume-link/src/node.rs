@@ -65,6 +65,8 @@ struct Conn {
     /// the member at the other end; on a member, [`CENTER`]; [`NO_MEMBER`] before its hello
     n: u8,
     console: Option<Console>,
+    /// center: it opens a match with the pad of the host (`takes_pad`)
+    takes_pad: bool,
     rx: Instant,
     tx: Instant,
 }
@@ -89,6 +91,8 @@ struct Pending {
     players: Vec<u8>,
     ready: Vec<u8>,
     serving: Option<u16>,
+    /// center: the pad its own game opened with; a member: the one of the `start`
+    pad: Option<String>,
     start: Option<Start>,
     /// an automatic invitation of the direct cable (task 5.5)
     auto: bool,
@@ -96,7 +100,7 @@ struct Pending {
 
 impl Pending {
     fn new(invite: u32, from: u8, offer: Offer, port: Option<u16>) -> Pending {
-        Pending { invite, from, offer, port, invitees: Vec::new(), accepts: Vec::new(), last: Reason::Refused, deadline: None, mode: None, players: Vec::new(), ready: Vec::new(), serving: None, start: None, auto: false }
+        Pending { invite, from, offer, port, invitees: Vec::new(), accepts: Vec::new(), last: Reason::Refused, deadline: None, mode: None, players: Vec::new(), ready: Vec::new(), serving: None, pad: None, start: None, auto: false }
     }
 }
 
@@ -255,6 +259,8 @@ impl Node {
         st.play = self.play.as_ref().map(|p| Play { invite: p.invite, from: p.from, offer: p.offer.clone(), start: p.start.clone(), auto: p.auto });
         st.reason = self.reason;
         st.other = self.other.clone();
+        st.takes_pad = self.players_take_pad();
+        st.pad = self.play.as_ref().filter(|_| !self.center() && self.phase == Phase::Match).and_then(|p| p.pad.clone());
         let text = st.format();
         if text == self.written {
             return;
@@ -263,6 +269,14 @@ impl Node {
             Ok(()) => self.written = text,
             Err(e) => note(&format!("state not written ({e}): phase {:?}", self.phase)),
         }
+    }
+
+    /// This center hosts, and every other player opens with the pad it says.
+    fn players_take_pad(&self) -> bool {
+        self.center()
+            && self.play.as_ref().is_some_and(|p| {
+                p.players.first() == Some(&CENTER) && p.players[1..].iter().all(|n| self.conn_of(*n).is_some_and(|c| c.takes_pad))
+            })
     }
 
     fn center_members(&self) -> Vec<Member> {
@@ -365,7 +379,7 @@ impl Node {
         let id = self.next_id;
         io::reader(id, r, self.tx.clone());
         let now = Instant::now();
-        self.conns.push(Conn { id, s, peer, local, n, console: None, rx: now, tx: now });
+        self.conns.push(Conn { id, s, peer, local, n, console: None, takes_pad: false, rx: now, tx: now });
         Some(id)
     }
 
@@ -521,6 +535,11 @@ impl Node {
                 }
             }
             Body::End { invite, reason } if pending(self, invite) && self.involves(n) => self.end_play(reason, Some(n)),
+            Body::TakesPad => {
+                if let Some(c) = self.conns.iter_mut().find(|c| c.n == n) {
+                    c.takes_pad = true;
+                }
+            }
             _ => {}
         }
     }
@@ -648,9 +667,10 @@ impl Node {
                 }
             }
             Request::Ready { invite } => self.ready(invite, CENTER),
-            Request::Serving { invite, port } => {
+            Request::Serving { invite, port, pad } => {
                 if let Some(p) = self.play.as_mut().filter(|p| p.invite == invite && p.mode.is_some() && p.players.first() == Some(&CENTER)) {
                     p.serving = Some(port);
+                    p.pad = pad;
                     self.try_start();
                 }
             }
@@ -671,11 +691,24 @@ impl Node {
         self.conn_of(n).and_then(|c| c.console.as_ref()).map(|c| c.arch.clone()).unwrap_or_default()
     }
 
-    /// The mode for who invited, who accepted and, if given, one more.
-    fn choose(&mut self, extra: Option<(u8, &Offer)>) -> Result<Mode, Reason> {
+    fn read_catalog(&mut self) {
         if self.catalog.is_none() {
             self.catalog = Some(Catalog::load(&self.cfg.catalog).ok());
         }
+    }
+
+    /// The pad of the host as this console's catalog has it for the game of the match: its own id,
+    /// never the text received. None = not there.
+    fn catalog_pad(&mut self, id: &str) -> Option<String> {
+        self.read_catalog();
+        let offer = &self.play.as_ref()?.offer;
+        let pad = self.catalog.as_ref()?.as_ref()?.system(&offer.system)?.pad(id)?;
+        pad.select.contains_key(&offer.core).then(|| pad.id.clone())
+    }
+
+    /// The mode for who invited, who accepted and, if given, one more.
+    fn choose(&mut self, extra: Option<(u8, &Offer)>) -> Result<Mode, Reason> {
+        self.read_catalog();
         let p = self.play.as_ref().ok_or(Reason::Other)?;
         let mut who: Vec<(u8, &Offer)> = vec![(p.from, &p.offer)];
         who.extend(p.accepts.iter().map(|(n, o)| (*n, o)));
@@ -815,9 +848,9 @@ impl Node {
     fn try_start(&mut self) {
         let Some(p) = self.play.as_ref().filter(|p| self.phase == Phase::Starting && p.players.iter().all(|k| p.ready.contains(k))) else { return };
         let (Some(port), Some(mode)) = (p.serving, p.mode.clone()) else { return };
-        let (invite, players) = (p.invite, p.players.clone());
+        let (invite, players, pad) = (p.invite, p.players.clone(), p.pad.clone());
         let host = players[0];
-        let m = Message::new(CENTER, Body::Start { invite, mode: mode.clone(), players: players.clone(), port });
+        let m = Message::new(CENTER, Body::Start { invite, mode: mode.clone(), players: players.clone(), port, pad });
         for q in players.iter().filter(|q| **q != CENTER) {
             self.write(*q, &m);
         }
@@ -942,6 +975,8 @@ impl Node {
                 self.search_until = None;
                 self.reason = None;
                 event(true, &format!("joined the session as member {you}"));
+                // before any invitation: the center knows it when a match forms
+                self.write_id(id, &Message::new(you, Body::TakesPad));
                 // a game that links by itself is already open here (task 5.5)
                 self.auto_invite();
             }
@@ -971,11 +1006,16 @@ impl Node {
                 self.phase = Phase::Session;
                 self.reason = Some(r);
             }
-            Body::Start { invite, mode, players, port } if ours(self, invite) && players.contains(&self.me) => {
+            Body::Start { invite, mode, players, port, pad } if ours(self, invite) && players.contains(&self.me) => {
                 let Some(c) = self.conns.iter().find(|c| c.id == id) else { return };
                 let ip = if players.first() == Some(&self.me) { c.local.ip() } else { c.peer.ip() };
                 event(true, &format!("match {invite} started: {mode}, members {}, port {port}", list(&players)));
+                let known = pad.as_deref().and_then(|id| self.catalog_pad(id));
+                if pad.is_some() && known.is_none() {
+                    event(false, &format!("match {invite}: the pad of the host is not one of this catalog: the factory pad"));
+                }
                 if let Some(p) = self.play.as_mut() {
+                    p.pad = known;
                     p.start = Some(Start { mode, players, server: SocketAddr::new(ip, port) });
                 }
                 self.phase = Phase::Match;
@@ -1047,7 +1087,7 @@ impl Node {
             Request::Ready { invite } if self.phase == Phase::Starting && current.is_some_and(|(i, _)| i == invite) => {
                 self.write(CENTER, &Message::new(me, Body::Ready { invite }));
             }
-            Request::Serving { invite, port } if self.phase == Phase::Starting && self.play.as_ref().is_some_and(|p| p.invite == invite && p.start.as_ref().is_some_and(|s| s.players.first() == Some(&me))) => {
+            Request::Serving { invite, port, .. } if self.phase == Phase::Starting && self.play.as_ref().is_some_and(|p| p.invite == invite && p.start.as_ref().is_some_and(|s| s.players.first() == Some(&me))) => {
                 // the server of a match this member hosts is up (P-150)
                 self.write(CENTER, &Message::new(me, Body::Serving { invite, port }));
                 note(&format!("invite {invite}: serving on port {port}"));

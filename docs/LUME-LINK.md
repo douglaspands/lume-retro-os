@@ -101,6 +101,7 @@ Formato congelado em `lume/lume-core/src/link.rs` (`VERSION` = 1). Mudar uma lin
 | `ping` | qualquer membro | | ainda aqui; não tem resposta |
 | `host` | centro | `invite`, `mode`, `players` | (P-150) o membro que convidou sem `port` hospeda: abre o servidor da partida nesse modo |
 | `serving` | o membro de um `host` | `invite`, `port` | (P-150) o servidor dele está de pé nessa porta |
+| `takes_pad` | membro, uma vez, depois do `welcome` | | (controller-profiles 3.3) este console abre a partida com o controle do `start` |
 
 **Oferta:** `system`, `core`, `core_version`, `modes` (lista de `id` e `max`, o preferido primeiro), `game` (código do cabeçalho da ROM) e `title` (para a tela do outro; nunca vai a um log). O centro escolhe o primeiro modo do convite que todos os jogadores têm. É assim que um jogo só com cabo força o modo de cabo nos dois.
 
@@ -121,6 +122,13 @@ Formato congelado em `lume/lume-core/src/link.rs` (`VERSION` = 1). Mudar uma lin
 ```
 
 **Acréscimos da `neogeo-pocket-core` 4.4** (nenhuma linha congelada muda): `bios` e `options` na oferta, um resumo de 16 letras cada, só quando um modo dela os pede (`bios_same` e `options_same` no catálogo), e os motivos `bios` e `options`. Nenhum nome ou conteúdo de arquivo vai no convite. Ver "O convite de MSX e ColecoVision (4.4)".
+
+**Acréscimos da `controller-profiles` 3.3** (nenhuma linha congelada muda): o tipo `takes_pad` (acima; uma versão sem ele o pula) e `pad` no `start`, o id no catálogo do controle com que quem hospeda abriu o jogo. Sem `pad`, ou com um valor fora do formato ou do catálogo, vale o controle de fábrica, e a partida começa do mesmo jeito. O perfil dos botões nunca é mandado. Ver "O controle da partida".
+
+```
+{"v":1,"from":2,"type":"takes_pad"}
+{"v":1,"from":1,"type":"start","invite":7,"mode":"pads","players":[1,2],"port":55435,"pad":"6btn"}
+```
 
 **Exemplo:** o membro 2 convida, com três consoles na sessão, e o jogo é para dois.
 
@@ -159,6 +167,8 @@ Escrito pelo `lume-link` e lido pelo launcher e pelo `lume-run`. É um objeto JS
 - `play`: `invite`, `from` (quem convidou), a oferta dele e, a partir do início, `start` com `mode`, `players` e `server` (endereço e porta; o centro escuta nele, os outros conectam).
 - `reason`: por que o último convite ou partida acabou.
 - `other`: `v` e, se ele se apresentou, `console`.
+- `takes_pad`: `true` no centro que hospeda quando todos os outros jogadores abrem com o controle que ele disser. Ausente: um deles é de uma versão antiga, e o jogo abre com o de fábrica.
+- `pad`: em `match`, no membro, o controle de quem hospeda (um id do catálogo deste console). Ausente: o de fábrica.
 
 Um arquivo de outra versão, cortado ou sem o que a fase garante é lido como se não existisse. Também o de um `lume-link` que morreu sem apagá-lo (o `pid` não roda mais, ou é um zumbi): a partida dele acabou, e o `lume-run` mostra o aviso de queda e sai do modo desempenho (achado pelos testes de ponta a ponta, 9.6). O `title` do jogo fica neste arquivo, que está em RAM; nenhum log o copia.
 
@@ -200,7 +210,7 @@ Uma linha JSON por pedido, com `v` (`REQUEST_VERSION` = 1) e `req`, escrita sem 
 | `refuse` | launcher | `invite` | `invite` de outro console |
 | `cancel` | launcher, `lume-menu` | `invite` | o próprio convite, antes do início |
 | `ready` | `lume-run` | `invite` | `starting`: o save foi copiado (6.2) |
-| `serving` | `lume-run` de quem hospeda | `invite`, `port` | `starting`, com `play.start` de porta 0 (desde a P-150 também num membro que hospeda: vai ao centro como a mensagem `serving`) |
+| `serving` | `lume-run` de quem hospeda | `invite`, `port` e, num sistema com mais de um controle, `pad` (o que o jogo abriu) | `starting`, com `play.start` de porta 0 (desde a P-150 também num membro que hospeda: vai ao centro como a mensagem `serving`) |
 | `end` | `lume-run` | `invite`, `reason` (`quit`, `sleep`, `save_copy`, `start_failed`) | `starting` ou `match`; depois de `lost`, avisa que o jogo fechou |
 | `busy` | `lume-run` | `on` e, desde a 5.5, `auto` (a oferta de um jogo que se liga sozinho) | um jogo aberto fora de partida (`true`) e fechado (`false`) |
 
@@ -1018,6 +1028,16 @@ link=<papel> <ip:porta> <modo>        link=member 10.55.8.214:55435 pads
 - **Atalhos fora (D8):** `input_load_state`, `input_reset`, `input_toggle_fast_forward` e `input_hold_fast_forward`, com os `_btn` e `_axis`, em `nul`. O Lume não liga nenhum deles ao controle; um teclado no console ligaria.
 - **Netplay:** `netplay_public_announce`, `netplay_nat_traversal`, `netplay_use_mitm_server` e `netplay_allow_pausing` em `false`.
 - **Opções do core (`core_options`):** um arquivo da sessão em RAM (`$XDG_RUNTIME_DIR/lume/link-core-options.opt`) feito do arquivo do usuário que o RetroArch usaria (o do jogo, senão o da pasta, senão o do core, na pasta do `corename` do `.info`) com as opções do papel por cima; o RetroArch o lê e grava só ele (`global_core_options = true`, `core_options_path`, `game_specific_options = false`), e ele some com o jogo. Os arquivos do usuário não são tocados.
+
+**O controle da partida (`controller-profiles` D6, 3.3).** Num sistema com dois controles ou mais no catálogo, o `lume-run` troca nos argumentos as chaves do controle (`lume_pad_map`, `lume_pad_type_p1`, `lume_pad_type_p2`, `lume_core_options`, `lume_turbo_xy`) pelas da partida, na abertura pelo launcher e na reabertura pelo menu do Fn:
+
+- quem hospeda usa o controle que escolheu se o arquivo de estado tem `takes_pad`, senão o de fábrica, e o diz no `serving`;
+- o convidado usa o `pad` do arquivo de estado, senão o de fábrica;
+- o perfil dos botões é o de cada console para aquele controle (`Options::match_pad`), e as escolhas do cartão não mudam.
+
+No log: `link: the pad of the match is 6btn (the host's), the buttons here are fight`. O tipo por porta (Mega Drive, PlayStation) o netplay também manda: quem hospeda lê `input_config_get_device` de cada porta e o convidado o recebe no `SYNC` e chama `core_set_controller_port_device` (`network/netplay/netplay_frontend.c`, RetroArch 1.22.2).
+
+**Testes:** `cargo test --manifest-path lume/Cargo.toml -p lume-link --test e2e pad` (dois `lume-link` e dois `lume-run` reais, perfis e controles diferentes, e a versão antiga dos dois lados, por um relé que tira do cabo o que ela não manda). Com `LUME_OLD_LINK=<lume-link compilado de antes da 3.3>` o lado antigo é esse programa.
 
 **Durante a partida (D8):**
 

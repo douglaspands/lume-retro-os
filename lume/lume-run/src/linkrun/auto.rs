@@ -83,14 +83,15 @@ pub use lume_core::signals::{remove_cable, write_cable};
 /// The `serving` of the console that hosts a match the launcher opened (task 5.2): the launcher
 /// opens the host's game in the `starting` phase, with the server of the match at port 0; once the
 /// game runs, lume-run says where it serves, and `lume-link` starts the match. None for any other
-/// state (a member, a server already up, the match begun).
-pub fn serve_request(st: &LinkState, m: &lume_core::linkmatch::MatchInput) -> Option<Request> {
+/// state (a member, a server already up, the match begun). `pad`: the pad the game opened with,
+/// for the other consoles (controller-profiles D6).
+pub fn serve_request(st: &LinkState, m: &lume_core::linkmatch::MatchInput, pad: Option<&str>) -> Option<Request> {
     if m.role != LinkRole::Center || st.phase != Phase::Starting {
         return None;
     }
     let p = st.play.as_ref()?;
     let start = p.start.as_ref()?;
-    (start.server.port() == 0 && start.players.first() == Some(&st.me) && start.mode == m.mode).then_some(Request::Serving { invite: p.invite, port: m.port() })
+    (start.server.port() == 0 && start.players.first() == Some(&st.me) && start.mode == m.mode).then_some(Request::Serving { invite: p.invite, port: m.port(), pad: pad.map(String::from) })
 }
 
 /// How long `serving` waits for the server of the match to listen: a core loads in up to ~10 s
@@ -497,15 +498,15 @@ mod tests {
             ..state(Phase::Starting, None)
         };
         let center = MatchInput::from_launch("center 10.55.237.17:55435 pads", "snes", "c", "a.sfc").unwrap();
-        assert_eq!(serve_request(&starting("10.55.237.17:0", vec![1, 2]), &center), Some(Request::Serving { invite: 9, port: 55435 }));
+        assert_eq!(serve_request(&starting("10.55.237.17:0", vec![1, 2]), &center, Some("6btn")), Some(Request::Serving { invite: 9, port: 55435, pad: Some("6btn".into()) }));
         // already serving, the match begun, another host, a member, another mode: nothing
-        assert_eq!(serve_request(&starting("10.55.237.17:55435", vec![1, 2]), &center), None);
-        assert_eq!(serve_request(&LinkState { phase: Phase::Match, ..starting("10.55.237.17:0", vec![1, 2]) }, &center), None);
-        assert_eq!(serve_request(&starting("10.55.237.17:0", vec![2, 1]), &center), None);
+        assert_eq!(serve_request(&starting("10.55.237.17:55435", vec![1, 2]), &center, None), None);
+        assert_eq!(serve_request(&LinkState { phase: Phase::Match, ..starting("10.55.237.17:0", vec![1, 2]) }, &center, None), None);
+        assert_eq!(serve_request(&starting("10.55.237.17:0", vec![2, 1]), &center, None), None);
         let member = MatchInput::from_launch("member 10.55.237.17:55435 pads", "snes", "c", "a.sfc").unwrap();
-        assert_eq!(serve_request(&starting("10.55.237.17:0", vec![1, 2]), &member), None);
+        assert_eq!(serve_request(&starting("10.55.237.17:0", vec![1, 2]), &member, None), None);
         let other = MatchInput::from_launch("center 10.55.237.17:55435 cable", "snes", "c", "a.sfc").unwrap();
-        assert_eq!(serve_request(&starting("10.55.237.17:0", vec![1, 2]), &other), None);
+        assert_eq!(serve_request(&starting("10.55.237.17:0", vec![1, 2]), &other, None), None);
     }
 
     #[test]
