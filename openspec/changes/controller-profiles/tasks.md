@@ -21,7 +21,7 @@ Nenhum nó TREE. Outras changes ativas que dividem esses recursos: `emulator-cod
 | 4.2 | 4.1 | GA36, R36S | PR | — | 6 |
 | 4.3 | 4.2 | GA36, R36S, USUARIO | PR | — | 7 |
 
-Modelos aprovados pelo usuário em 2027-01-01.
+Modelos aprovados pelo usuário em 2027-01-01. A 2.3 ganhou um patch no emulador depois da 1.1: proposta de troca de `sonnet` para `opus`, aguardando o usuário.
 
 ```
 1.1 (prova no PC) ─┬─> 2.1 (catálogo e opções) ─┬─> 2.2 (RetroArch) ─┬─> 3.2 (menu do Fn) ─┐
@@ -44,8 +44,8 @@ Janelas de aparelho: 4.2 sem o usuário, com os dois consoles no cabo; 4.3 com o
 ## 2. Base
 
 - [ ] 2.1 Campo `pads` no catálogo (D1) e os campos do controle e do perfil nas três camadas (D2), com a interface congelada por testes de leitura e escrita em Rust e em Python. Verificação: testes de arquivo antigo sem o campo, de valor desconhecido, de todo botão citado existir e de um perfil não perder nenhum botão que só ele tem; `docs/CATALOG.md` atualizado.
-- [ ] 2.2 Patch do RetroArch com `lume_pad_map` e `lume_core_options` (D3, D4), a abertura do jogo com eles e o turbo só em dois botões. Verificação: teste do patch compilado sozinho, como o do turbo; sem as chaves, o comportamento é o do upstream; nada gravado no cartão.
-- [ ] 2.3 `saturn-run` monta o arquivo de botões do perfil e do controle 3D. Verificação: teste de cada perfil contra a mesma tabela que o GA36 usa.
+- [ ] 2.2 Patch do RetroArch com `lume_pad_map`, `lume_pad_type` (um por porta) e `lume_core_options` (D3, D4), aplicado depois da carga do `.rmp` e soltando esse arquivo; patch do `pce_fast` que mantém o controle escolhido ao carregar um estado e deixa o L2 do core sem botão; a abertura do jogo com eles e o turbo só em dois botões. Verificação: teste do patch compilado sozinho, como o do turbo; sem as chaves, o comportamento é o do upstream; nada gravado no cartão.
+- [ ] 2.3 `saturn-run` monta o arquivo de botões do perfil; patch pequeno no emulador do R36S para o controle 3D (`padmode` por variável de ambiente, L e R digitais levando o gatilho a 0 ou 255). Verificação: teste de cada perfil contra a mesma tabela que o GA36 usa.
 
 ## 3. Telas e partidas
 

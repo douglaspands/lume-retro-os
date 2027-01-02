@@ -81,7 +81,8 @@ As opções de core vão por `lume_core_options`, no mesmo patch, que responde a
   C cima=X, C esquerda=L1, C direita=R1, Z=L2, R=R2, L=Select) e o "Select troca os controles" some. Os cinco
   perfis usam `alt-map` ligado e a tabela da D3: nada é traduzido duas vezes, e os dois lados de uma partida têm
   a mesma opção. O modo "C com os da frente" do R2 está quebrado no core (os quatro índices nunca recebem valor:
-  R2+B aperta os quatro C; lido no código), então o R2 do perfil 1 fica sem função ou ganha outra na 2.1.
+  R2+B aperta os quatro C; lido no código), então o R2 do perfil 1 vira um segundo Z
+  (decisão da coordenadora, 2027-01-01, para o usuário confirmar no protótipo); os C continuam no analógico direito.
 - **Saturn do R36S (lido, não rodado):** os botões dos perfis saem só do `es_input.cfg`. O controle 3D não: a
   conversão desse arquivo grava sempre `padmode` 0 no `keymapv2.json`, que o `saturn-run` apaga a cada abertura
   (ele guarda o número do controle na sessão). Além disso, os gatilhos do controle 3D vêm dos eixos 4 e 5, que o
@@ -118,7 +119,7 @@ Controle 3D: os mesmos perfis, com o analógico esquerdo no analógico do contro
 
 | Perfil | Y | X | B | A | L1 | R1 | L2 | R2 | Analógico direito |
 |---|---|---|---|---|---|---|---|---|---|
-| 1. Plataforma 3D (o de hoje) | B | — | A | — | L | R | Z | C com os da frente | C |
+| 1. Plataforma 3D (o de hoje) | B | — | A | — | L | R | Z | Z | C |
 | 2. Luta | B | C esq. | A | C baixo | C cima | C dir. | Z | R | C |
 | 3. Tiro, dois analógicos | B | C cima | A | C baixo | L | R | R | Z | mira (o do N64); o esquerdo vira C |
 | 4. Tiro, clássico | B | C cima | A | C baixo | C esq. | C dir. | R | Z | C |
@@ -152,7 +153,7 @@ tela diz isso. Numa partida a linha troca só o perfil.
 - **Jogo de PlayStation que não aceita o DualShock** → digital continua o de fábrica.
 - **Save state e tipo de controle** (provado, com programas de teste nossos, nos dois sentidos): todo estado
   carrega. No Mega Drive, no 32X e no Saturn do GA36 vale o controle escolhido agora. No **TurboGrafx vale o do
-  estado** → a tela avisa, ou o core ganha um patch que aplica o escolhido depois da carga. No **PlayStation** vale o
+  estado** → um patch pequeno no core aplica o escolhido depois da carga (2.2). No **PlayStation** vale o
   escolhido, mas o DualShock volta ao digital e um jogo que só o configura na abertura fica sem analógico →
   L1+R1+Select liga (provado).
 - **O 32X foi provado com um programa de Mega Drive no picodrive**, que usa o mesmo código de controle; o
