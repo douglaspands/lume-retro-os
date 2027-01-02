@@ -504,7 +504,8 @@ Os três valores valem para todos os sistemas do RetroArch, e é o jogador que e
   trabalha. A velocidade fica a mesma com a grade nos dois consoles (GBA, SNES, N64; no GA36 também PlayStation e
   Saturn), e a GPU gasta de 2 a 3 ms a mais por quadro.
 - **N64 pesado:** no GA36, a grade fez o som falhar de vez em quando no mais pesado de quatro jogos medidos (2 a 7 falhas
-  curtas em 15 s, nenhuma sem ela). Nesses jogos, usar só `rows` (0 e 1 falha) ou nada.
+  curtas em 15 s, nenhuma sem ela). Nesses jogos, no GA36, usar só `rows` (0 e 1 falha)
+  ou nada. No R36S o mesmo jogo já falha um pouco sem as linhas, e a diferença com elas é pequena (média de 2,0 e 3,1).
 - **Provas:** `tests/unit/test_retroarch_lines.py` e, com o RetroArch inteiro no PC, `tests/retroarch/lines.py`.
 - **PSP, e o Saturn do R36S:** rodam fora do RetroArch e não leem esta chave.
 
