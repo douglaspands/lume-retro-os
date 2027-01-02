@@ -411,6 +411,31 @@ dessa leitura; o resto do core continua protegido. O GA36 usa outro hash e não 
 - **Vale procurar em outros emuladores:** no aarch64, uma instrução `brk` perto de um laço quente. Corrigir só o laço, sem
   desligar a proteção do core.
 
+### Recusado: o tempo do desenho estimado pelo trabalho da lista (tarefa 7.18)
+
+O core avisa que o RDP terminou 4.000 contagens depois de toda lista. Um jogo que anda um passo fixo por imagem pode então
+rodar mais rápido que no console. O patch soma o trabalho da lista (pontos, linhas, triângulos, preenchimentos, cargas de
+textura e o trabalho do RSP), só com inteiros e com a memória do jogo, e termina a lista depois do **menor** tempo que o
+console poderia levar.
+
+**Não corrige a cena relatada, e por isso não entra no pacote** (coordenadora, 2027-01-02). Fica em
+`openspec/changes/emulator-code-tuning/refused-n64-rdp-time.patch`, feito sobre os patches 0001 a 0021. Os custos, as
+fontes, o que falta medir e os comandos estão na tarefa 7.18.
+
+**Provas no PC (QEMU, 1.900 quadros, salvo onde diz outro número):**
+
+- **Ligado, onze jogos sem botões:** oito ficam com as mesmas imagens novas em cada segundo, ou com uma a menos (jogo 4).
+  Mudam o 9 (308 → 318), o 10 (747 → 739) e o 11 (719 → 697; uma carga do início acaba um segundo depois).
+- **Desligado (aarch64, com botões):** som e memória idênticos aos do core de hoje nos jogos 1, 2, 3, 4 e 10 (4 e 10 em
+  1.240 quadros). A imagem é idêntica em quatro deles; no jogo 1, 4 de 965 imagens mudam (na que foi comparada ponto a
+  ponto, 1 ponto em 1 nível de cor).
+- **Por que o jogo 1 muda:** é o compilador, não o código. Sem o perfil PGO, os cores com e sem o patch dão as mesmas 670
+  imagens, e o core de hoje compilado sem o perfil muda nessas mesmas 4. Um patch que mexe nas funções quentes do Glide64
+  pode fazer o mesmo: elas perdem o perfil gravado, e o efeito na velocidade dos consoles precisa ser medido.
+- **Dois consoles:** ligado, o armv7 e o aarch64 dão o mesmo tempo nas 3.291 listas do jogo 3, com som e memória iguais.
+- **Save state:** um estado gravado pelo core de hoje abre com a opção ligada (jogo 2).
+- **Custo ligado:** 28 µs no PC numa lista de 1.000 triângulos. Nada foi medido nos consoles.
+
 ## PSP: `ppsspp-standalone`, patches 0004 a 0008 (tarefa 2.1)
 
 2026-12-28. Mesmo save state, clock fixo (R36S 1200/400 MHz, GA36 1200/408 MHz). A é o PPSSPP da imagem anterior; B tem os cinco patches. A porcentagem é da velocidade do PSP real.
