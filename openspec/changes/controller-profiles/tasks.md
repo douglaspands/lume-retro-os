@@ -21,7 +21,7 @@ Nenhum nó TREE. Outras changes ativas que dividem esses recursos: `emulator-cod
 | 4.2 | 4.1 | GA36, R36S | PR | — | 6 |
 | 4.3 | 4.2 | GA36, R36S, USUARIO | PR | — | 7 |
 
-Modelos: propostos, aguardando aprovação do usuário.
+Modelos aprovados pelo usuário em 2027-01-01.
 
 ```
 1.1 (prova no PC) ─┬─> 2.1 (catálogo e opções) ─┬─> 2.2 (RetroArch) ─┬─> 3.2 (menu do Fn) ─┐
@@ -38,7 +38,7 @@ Janelas de aparelho: 4.2 sem o usuário, com os dois consoles no cabo; 4.3 com o
 ## 1. Prova e escolhas
 
 - [ ] 1.1 Provar no PC os caminhos da D3 e da D4 em cada core: tipo de controle por sistema, a tabela de botões do RetroArch com analógico trocado, e um save state aberto com o outro tipo. Verificação: um registro dos botões lidos pelo jogo emulado em cada sistema, e a D3, a D4 e os riscos atualizados com o resultado.
-- [ ] 1.2 O usuário aprova ou troca os perfis da D5. Verificação: as tabelas da D5 com a data da aprovação.
+- [x] 1.2 O usuário aprova ou troca os perfis da D5. Verificação: as tabelas da D5 com a data da aprovação. Feito (2027-01-01): aprovados como propostos.
 - [ ] 1.3 Protótipo em 640x480 das linhas "Controle" e "Botões", do desenho do perfil e da linha no menu do Fn, em en, pt e es. Verificação: o usuário aprovou a imagem.
 
 ## 2. Base

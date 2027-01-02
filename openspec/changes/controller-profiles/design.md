@@ -52,9 +52,9 @@ valendo quando não há escolha.
   core no lugar do valor do cartão, só naquela partida.
 - Saturn do R36S: o arquivo de botões que o `saturn-run` monta.
 
-### D5. Os perfis propostos
+### D5. Os perfis
 
-Colunas: o que cada botão do aparelho vira. **O usuário aprova ou troca antes do código (1.2).**
+Colunas: o que cada botão do aparelho vira. **Aprovados pelo usuário em 2027-01-01 (1.2).**
 
 **Mega Drive, Sega CD e 32X, 6 botões** (1 e 2 ditados pelo usuário nos botões L1 e R1):
 
@@ -122,5 +122,4 @@ Nenhum arquivo do cartão muda. Voltar atrás é tirar `pads` do catálogo.
 
 ## Open Questions
 
-- Os perfis da D5 servem, ou algum botão muda? (usuário, 1.2)
 - Os arcades de seis botões também querem perfis? Fica para depois, se o usuário quiser.
