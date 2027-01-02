@@ -261,9 +261,11 @@ def test_lume_patches_go_to_the_lume_builds_only():
         # game-integrity-effects 2.1: the Game Gear screen is a patch of the upstream aport, so
         # the Lume builds take it too, before their own
         text = cl.target_path(v).read_text()
-        # (2.3, 2.4: and so are the filter of the dithering and the steady transparency, over it)
+        # (2.3, 2.4, 2.17: and so are the filter of the dithering, the steady transparency and
+        # the longer trail, over it)
         assert cl.local_sources(v) == ["0004-lume-game-gear-lcd.patch", "0005-lume-dither.patch",
-                                       "0006-lume-steady-transparency.patch"]
+                                       "0006-lume-steady-transparency.patch",
+                                       "0007-lume-longer-trail.patch"]
         assert text.index("\t0004-lume-game-gear-lcd.patch") < text.index("\t0001-state-")
     assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-genesis-plus-gx").read_text()
 
