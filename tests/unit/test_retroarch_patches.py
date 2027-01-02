@@ -50,7 +50,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0042-netplay-a-state-taken-during-a-stall.patch",
            "0043-netplay-the-console-ahead-slows-down-by-its-sound.patch",
            "0044-netplay-a-state-for-the-other-console-is-packed-fast.patch",
-           "0045-lume-the-button-profile-of-a-game.patch"]
+           "0045-lume-the-button-profile-of-a-game.patch",
+           "0046-lume-a-path-is-not-saved-from-the-root.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
@@ -146,7 +147,8 @@ TOUCHED = ["menu/cbs/menu_cbs_ok.c", "intl/msg_hash_us.h", "intl/msg_hash_pt_br.
            "audio/drivers/alsathread.c", "audio/audio_driver.h", "menu/menu_displaylist.c",
            "gfx/drivers/gl2.c", "gfx/drivers_context/drm_ctx.c",
            "network/netplay/netplay_frontend.c", "network/netplay/netplay_private.h",
-           "save.c", "input/input_driver.c", "input/input_remapping.h", "gfx/video_driver.c",
+           "save.c", "input/input_driver.c", "input/input_remapping.h", "libretro-common/file/file_path.c",
+           "libretro-common/file/config_file.c", "gfx/video_driver.c",
            "menu/drivers/rgui.c", "gfx/video_thread_wrapper.c", "gfx/video_thread_wrapper.h"]
 
 
