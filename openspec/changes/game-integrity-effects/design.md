@@ -274,7 +274,50 @@ Três candidatos, comparados no PC antes de escolher:
 
 Linhas pretas desenhadas continuam fora de fábrica: escurecem a tela e são enfeite (regra do projeto).
 
+### D20. O filtro do cabo e do tubo nos outros consoles de mesa e nos arcades (usuário, 2027-01-01)
+O usuário pediu o filtro da D19 em todo console de mesa e arcade que ganhar com ele. "Ganhar" é ter desenho que
+contava com a mistura (tabela e fontes em `docs/tuning/screen-effects.md`); nos outros a imagem só perderia nitidez.
+
+| Sistema | O desenho contava com a mistura? | Decisão |
+|---|---|---|
+| Mega Drive, Sega CD, 32X | sim, muito | D19 |
+| Master System | sim, mesmo núcleo do Mega Drive | entra |
+| Saturn | sim: a malha é a transparência mais comum dele | entra, se couber no tempo de cada quadro nos dois consoles |
+| PlayStation | sim: o próprio console pontilha o degradê | entra |
+| PC Engine e CD | sim, por relato de criador; pouca medida | entra só se as fotos mostrarem ganho |
+| NES | arte pensada para a TV, sem caso medido | entra só se as fotos mostrarem ganho |
+| Neo Geo, CPS-2, CPS-1 | sim: malha e degradê de pontos, medidos | entra, na parte que o tubo fazia |
+| Super Nintendo | poucos jogos, na tela de 512 colunas, que o núcleo já mistura | fora |
+| Nintendo 64 | o console já desfaz o pontilhado na saída | fora |
+| Atari 2600, MSX, ColecoVision, SG-1000 | sem fonte boa | fora |
+
+O arcade usava monitor RGB, sem cabo composto: lá a cor não se espalhava pelo cabo, só o ponto de luz do tubo juntava os
+vizinhos. Por isso o arcade recebe só a mistura do que alterna ponto a ponto, sem espalhar a cor.
+
+A regra é uma só, num arquivo comum aos núcleos (`lume_dither.h`), com a D8 valendo em cada sistema: sem velocidade cheia, não entra.
+
+### D21. As bordas que a TV de tubo escondia (usuário, 2027-01-01)
+Os jogos deixavam nas bordas o que ainda não estava pronto: coluna com a cor errada, peça que aparece de repente, linha
+de lixo. A TV escondia isso; o LCD mostra tudo. Cada sistema corta só o que é lixo conhecido, ligado de fábrica e com
+opção para desligar.
+
+| Sistema | O que aparece | Corte de fábrica |
+|---|---|---|
+| NES | cor errada nos lados, em geral 8 colunas ou mais, e lixo em cima e embaixo ([Mirroring](https://www.nesdev.org/wiki/Mirroring), [Game bugs](https://www.nesdev.org/wiki/Game_bugs)) | 8 colunas de cada lado, além das 8 linhas que já saem |
+| Master System | coluna vazia de 8 pontos à esquerda nos jogos que rolam de lado ([fórum](https://www.smspower.org/forums/9222-BarOnTheLeftSideOfTheScreen)) | `left border`, só quando o jogo apaga a coluna |
+| PC Engine e CD | lixo na primeira e nas três últimas linhas ([fórum](https://forums.libretro.com/t/mednafen-pce-fast-with-overscan-visibility/4510)) | linhas 4 a 235 |
+| Neo Geo | 8 colunas de cada lado fora da área visível ([MiSTer](https://github.com/MiSTer-devel/NeoGeo_MiSTer/issues/65)) | 304 colunas também nos jogos que saem em 320 |
+| Nintendo 64 | faixa preta e restos no canto ([fórum](https://forums.libretro.com/t/n64-games-show-thick-black-borders-vertical-squashing/49840)) | até 6 pontos, só se o núcleo cortar sem custo; senão fica fora |
+| Mega Drive, Super Nintendo | quase nada ([fórum](https://forums.libretro.com/t/games-with-bad-overscan-display-defaults/14468)) | nada |
+| PlayStation, Saturn, MSX, ColecoVision, CPS-1 e CPS-2 | nada achado, ou já cortado | nada |
+
+Limites: Nintendo reservava 16 pontos de cada lado no NES, então 8 não tiram texto nem vida ([Overscan](https://www.nesdev.org/wiki/Overscan)).
+A mesma página diz que nem toda TV escondia os lados. O corte vale assim mesmo: o que conta é tirar o defeito da imagem.
+A imagem cortada continua em 4:3. O save state e a partida não mudam, porque o corte é só na saída.
+
 ## Risks / Trade-offs
+
+- **[Jogo de NES que usa as colunas do canto]** → fotos de vários jogos antes, e opção para desligar por jogo.
 
 - **[Rastro nos jogos rápidos]** → a mistura é a menor que ainda junta dois quadros; o usuário confere.
 - **[Filtro do Mega Drive pega um desenho que era para ser listrado]** → comprimento mínimo, fotos do antes e
