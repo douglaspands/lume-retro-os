@@ -932,3 +932,29 @@ usa 92% de um núcleo. Os 29,5 registrados antes eram da cena parada na parede. 
 
 **A espera de 14 e 15 ms de uma thread de tempo real do kernel**, vista em 2026-12-31, não apareceu em nenhuma destas 15 rodadas (máximo de 0,5 ms).
 A causa não foi achada.
+
+## PSP no R36S: o que limita o mundo aberto andando (2027-01-02, perfil, sem patch)
+
+Três rodadas da cena nova, com o PPSSPP r16, sem mudança: duas com amostras do processador, em janelas de 2 s, e duas com os trabalhos da GPU
+(a última teve os dois). Lento: menos de 24 imagens/s na janela (17 s no total); bom: 27 ou mais (8 s, quase tudo da primeira rodada).
+
+**O limite é a thread de emulação, e ela está cheia também nos momentos bons.** Ela gasta 31 ms por quadro do jogo, de 33,3 disponíveis. Quando o
+jogo pesa um pouco mais, o pulo de quadros tira imagens para manter a velocidade em 100%.
+
+| Thread de emulação, ms por quadro do jogo | Lento | Bom | Diferença |
+|---|---|---|---|
+| código do jogo recompilado | 16,2 | 14,2 | **+2,0** |
+| comandos de desenho, shaders e estado | 4,7 | 5,3 | -0,6 |
+| texturas e paletas | 2,2 | 3,0 | -0,8 |
+| vértices, índices e teste fora da tela | 0,7 | 1,1 | -0,4 |
+| contas de vetor em C++ | 1,0 | 0,8 | +0,2 |
+| som, biblioteca C e kernel | 1,9 | 1,9 | 0 |
+| total, com o que não foi classificado | 31,2 | 30,9 | +0,3 |
+
+- **O desenho só parece menor no lento** porque ali as imagens são puladas. Com todas as imagens desenhadas, um quadro lento custaria cerca de 34 ms.
+  É uma estimativa: supõe que um quadro pulado não gasta nada com desenho. Faltam então 1 ms para caber e uns 3 ms, perto de 10%, para ter folga.
+- **A GPU não é o limite:** cada uma das duas filas fica ocupada no máximo 48% do tempo em qualquer segundo, e o clock lido no fim foi de 520 e 400 MHz.
+- **A thread de desenho também não:** 17 ms por imagem, igual nos dois momentos, e 11,4 deles são o driver.
+- **Há núcleos livres:** a emulação enche um, o desenho usa de 27% a 62% de outro.
+
+**Limites do perfil:** poucos segundos bons, e o código recompilado aparece como um bloco só, sem dizer qual parte do jogo pesa.
