@@ -381,10 +381,27 @@ def mount_program(host: str, folder: Path) -> None:
         raise SystemExit(f"{host}: {r.stderr.decode().strip()}")
 
 
+# RetroArch finds its own folder by its program: taken away while it runs, it wrote wrong paths in the user's
+# configuration (seen on the R36S, 2027-01-01). So the program ends first, or the mount stays.
+UNMOUNT = (f"n=0 ; while pidof retroarch > /dev/null && [ $n -lt 30 ] ; do sleep 1 ; n=$((n + 1)) ; done ; "
+           f"if pidof retroarch > /dev/null ; then echo runs ; else "
+           f"! grep -q ' {PROGRAM} ' /proc/mounts || umount {PROGRAM} ; rm -f {PROGRAM_RAM} ; fi")
+
+
 def unmount_program(host: str) -> None:
     from lume_tool.dev import run_capture
 
-    run_capture(host, f"! grep -q ' {PROGRAM} ' /proc/mounts || umount -l {PROGRAM} ; rm -f {PROGRAM_RAM}")
+    if "runs" in run_capture(host, UNMOUNT).split():
+        print(f"{host}: a RetroArch is open: the one under test stays over {PROGRAM} until a reboot", flush=True)
+
+
+def config_watches() -> list:
+    """The RetroArch configuration of the user on every console on a cable, kept on the PC (config_watch.py)."""
+    from config_watch import ConfigWatch
+    from lume_link_proxy import lume
+    from lume_tool.dev import ssh_argv
+
+    return [ConfigWatch(lambda cmd, host=e.address: ssh_argv(host, cmd), e.model) for e in lume.consoles()]
 
 
 def cmd_run(args) -> int:
@@ -392,6 +409,15 @@ def cmd_run(args) -> int:
     nobody_watches()
     if args.core and not args.only:
         raise SystemExit("--core needs --only: it is mounted over the core of every match")
+    watches = config_watches()
+    try:
+        return run_with_program(args)
+    finally:
+        for w in watches:
+            w.end()
+
+
+def run_with_program(args) -> int:
     if not args.retroarch_bin:
         return run_suite(args)
     from lume_link_proxy import lume

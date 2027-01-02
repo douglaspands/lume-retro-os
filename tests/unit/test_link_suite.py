@@ -1,5 +1,6 @@
 """tests/device/link_suite.py (lume-link 9.7): the suite's logic, without any console."""
 import argparse
+import subprocess
 import sys
 from pathlib import Path
 
@@ -587,9 +588,26 @@ def test_the_retroarch_under_test_goes_to_both_consoles_or_to_one(monkeypatch, o
     monkeypatch.setattr(link_suite, "mount_program", lambda host, folder: seen.append(host))
     monkeypatch.setattr(link_suite, "unmount_program", lambda host: seen.append("-" + host))
     monkeypatch.setattr(link_suite, "nobody_watches", lambda: None)
+    watch = argparse.Namespace(end=lambda: seen.append("compared"))
+    monkeypatch.setattr(link_suite, "config_watches", lambda: [watch])
     monkeypatch.setattr(link_suite, "run_suite", lambda args: 0)
     assert link_suite.cmd_run(argparse.Namespace(retroarch_bin=Path("x"), retroarch_on=on, core=None)) == 0
-    assert seen == mounted + ["-" + h for h in mounted]
+    assert seen == mounted + ["-" + h for h in mounted] + ["compared"]
+
+
+@pytest.mark.parametrize("seconds, ends", [(2, True), (99, False)])
+def test_the_program_under_test_goes_away_only_after_it_ended(tmp_path, seconds, ends):
+    (tmp_path / "pidof").write_text(f'#!/bin/sh\nn=$(cat {tmp_path}/n 2>/dev/null || echo 0)\necho $((n + 1)) > {tmp_path}/n\n[ "$n" -lt {seconds} ]\n')
+    (tmp_path / "umount").write_text(f"#!/bin/sh\necho gone >> {tmp_path}/log\n")
+    (tmp_path / "sleep").write_text("#!/bin/sh\n")
+    (tmp_path / "grep").write_text("#!/bin/sh\nexit 0\n")
+    for name in ("pidof", "umount", "sleep", "grep"):
+        (tmp_path / name).chmod(0o755)
+    script = link_suite.UNMOUNT.replace(link_suite.PROGRAM_RAM, str(tmp_path / "program"))
+    (tmp_path / "program").write_text("x")
+    out = subprocess.run(["sh", "-c", script], capture_output=True, text=True, env={"PATH": f"{tmp_path}:/usr/bin:/bin"}).stdout
+    assert (tmp_path / "log").exists() == ends == (not (tmp_path / "program").exists())
+    assert ("runs" in out) != ends
 
 
 def test_one_console_needs_a_retroarch_under_test():
