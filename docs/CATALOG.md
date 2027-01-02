@@ -540,6 +540,8 @@ LUME_PAD_MAP y:l,x:x,b:y,a:b,l:r,r:a,l2:-,r2:-
 
 O texto é o de `lume_pad_map`. Vale do quadro seguinte em diante, também em pausa; o tipo de controle, as opções do core
 e o turbo ficam como estão. Nada vai para o cartão: quem manda o comando guarda a escolha em `games/<id>.toml`.
+Quem manda hoje é a linha "Botões" do menu do Fn (`lume-run`), ao fechar o menu: com ele aberto o RetroArch está parado e
+não responde. Ela grava só depois do `OK`.
 
 | Resposta | Significado |
 |---|---|
