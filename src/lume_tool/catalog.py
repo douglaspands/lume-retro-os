@@ -38,7 +38,7 @@ LIBRETRO_RUNNER = "retroarch"
 # pixels; "4:3" on the TV consoles, used to draw the save state pictures)
 OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect", "smooth", "key_map", "needs_clock",
                           "emulators_by_arch", "turbo_xy", "border", "smooth_min_size", "chip_cores",
-                          "pads", "pad_wires"}
+                          "pads", "pad_wires", "screen_type"}
 # the chips a cartridge declares that lume-core knows (cartchip.rs)
 CHIPS = {"svp"}
 # the picture smoothing of a system (picture-smoothing D5); absent = off
@@ -53,6 +53,8 @@ BIOS_FIELDS = {"files", "required", "note"}
 BIOS_OPTIONAL = {"extensions", "set"}
 # Archive extensions: not a game type (lume-core catalog.rs ARCHIVES)
 ARCHIVES = {"zip", "7z"}
+# a core option of `screen_type`, as `lume_core_options` takes it
+_CORE_OPTION = re.compile(r'[A-Za-z0-9_-]+=[^;"\n\r]+')
 _BORDER = re.compile(r"[a-z0-9]+\Z")
 _ASPECT = re.compile(r"^([0-9]{1,3}):([0-9]{1,3})$")
 # Link modes of a core (lume-link D5): `link` in a core entry, a list of modes
@@ -212,6 +214,8 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
     systems = cat.get("systems")
     if not isinstance(systems, list) or not systems:
         return errs + ["systems must be a non-empty list"]
+    kinds, more = _screen_types_errors(cat.get("screen_types"))
+    errs += more
     seen_ids, seen_names = set(), set()
     required = {"id", "name", "abbr", "extensions", "core", "core_by_arch", "alt_cores",
                 "emulators", "bios", "romset"}
@@ -278,6 +282,8 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
                 if listed == []:
                     errs.append(f"{sid}: emulators_by_arch leaves out an architecture with none")
         errs += pads.errors(s, _opens_in(s))
+        if "screen_type" in s:
+            errs += _screen_type_errors(sid, s, kinds)
         for b in s["bios"]:
             errs += _bios_errors(sid, b, s["extensions"])
         romset = s["romset"]
@@ -296,6 +302,36 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
                      and name in core_refs(s)}
             errs += link_errors(name, c["link"], users)
     errs += _runner_links_errors(cat.get("runner_links", {}), systems, runners, cores)
+    return errs
+
+
+def _screen_types_errors(types) -> tuple[list[str], list[str]]:
+    """The ids of `screen_types` (the kinds of screen of a handheld, the factory one first; lume-core
+    screentype.rs) and its errors. `shown` = false takes the choice away in every system."""
+    if types is None:
+        return [], []
+    values = types.get("values") if isinstance(types, dict) else None
+    if not isinstance(values, list) or not values or set(types) != {"shown", "values"} or type(types["shown"]) is not bool:
+        return [], ["screen_types must have shown (true or false) and a non-empty list of values"]
+    seen: set = set()
+    errs = [e for v in values for e in pads.head_errors("screen_types", v, {"id", "name"}, set(), seen)]
+    return ([] if errs else [v["id"] for v in values]), errs
+
+
+def _screen_type_errors(sid: str, s: dict, kinds: list[str]) -> list[str]:
+    """Errors of `screen_type`: emulator -> kind of screen -> the core option, `name=value`."""
+    by_emulator = s["screen_type"]
+    if "pads" in s:
+        return [f"{sid}: screen_type and pads do not go together: each is the whole lume_core_options"]
+    if not isinstance(by_emulator, dict) or set(by_emulator) != _opens_in(s):
+        return [f"{sid}: screen_type must have every emulator of the system: {sorted(_opens_in(s))}"]
+    errs = []
+    for emulator, options in by_emulator.items():
+        if (not isinstance(options, dict) or not kinds or set(options) != set(kinds)
+                or not all(isinstance(o, str) and _CORE_OPTION.fullmatch(o) for o in options.values())
+                or len({o.split("=")[0] for o in options.values()}) != 1):
+            errs.append(f"{sid}: screen_type {emulator} must give each of screen_types one value of the same core option, "
+                        "as name=value")
     return errs
 
 

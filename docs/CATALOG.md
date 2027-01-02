@@ -107,6 +107,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `chip_cores` | objeto `{chip: {arch: core}}`, **opcional**, fora do arcade | o core padrão do jogo cujo cartucho declara o chip, só na arquitetura citada (`lume-core`, `cartchip.rs`). O chip vem do cabeçalho do arquivo, nunca do nome do jogo. Só o `megadrive` tem: `svp` no `picodrive_lume` no R36S (exceção aprovada pelo usuário, 2026-12-30), porque o `genesis_plus_gx_lume` fica em 47 dos 59 quadros por segundo com 31 falhas de som em 40 s, e o `picodrive_lume` faz 50 sem falha. O GA36 não foi medido e fica fora. A escolha do jogador vence, e a partida entre consoles continua no `core` |
 | `pads` | lista de controles, **opcional** | os controles do console original e os perfis de botões de cada um, o de fábrica primeiro (`controller-profiles` D1; "Controles e perfis de botões", abaixo). Não vale junto com `key_map` |
 | `pad_wires` | objeto `{emulador: {botão original: botão do RetroArch}}`, só e sempre com `pads` | onde cada botão do controle original fica em cada emulador do sistema |
+| `screen_type` | objeto `{emulador: {tipo: "opção=valor"}}`, **opcional** | o que cada tipo de tela é na opção do core ("Tipo de tela", abaixo). Não vale junto com `pads` |
 | `border` | nome de uma arte, **opcional** | a borda com a aparência do portátil em volta do jogo (pedido do usuário, 2026-12-28; "Bordas dos portáteis", abaixo) |
 
 **BIOS nos dois cartões (`second-card`, D17).** Um core aceita uma pasta de BIOS só. A cada abertura, de um jogo de
@@ -519,6 +520,25 @@ lume_core_options = "parallel-n64-alt-map=enabled"
   `y:y,x:x`, porque o turbo lê o X e o Y depois do mapa.
 - **Runner nativo:** os mesmos textos no ambiente, `LUME_PAD_MAP` e `LUME_PAD_TYPE` (o da porta 1). No Saturn os botões
   são A=`y` B=`b` C=`a` X=`l` Y=`x` Z=`r` L=`l2` R=`r2`, e o tipo é 1 (digital) ou 5 (3D), como no `yabause`.
+
+## Tipo de tela
+
+Change `game-integrity-effects` (D22). O usuário compara, nos portáteis que não são Game Boy, três telas:
+`less` ("Menos rastro", metade do quadro anterior, a de fábrica), `more` ("Mais rastro", a mistura de quatro quadros do
+core do Game Boy Color, valor `ghost` do `lume-longer-trail.patch`) e `steady` ("Transparência firme", junta só o que
+pisca, sem rastro no resto). Têm o campo: `gamegear`,
+`wonderswan` (que é também o Color), `ngp` e `ngpc`. Código: `lume-core` (`screentype.rs`, `options.rs`).
+
+- **`screen_types`**, no topo do catálogo: `values` são os tipos, o de fábrica primeiro, com `id` e o nome na tela em
+  `en`, `pt` e `es`; `shown` diz se a escolha existe.
+- **`screen_type`**, no sistema: para cada emulador, a opção do core de cada tipo, como `nome=valor`.
+- **Escolha:** `screen` (o id) em `games/<id>.toml`, depois em `systems/<id>.toml`. Sem escolha, nada é mandado. Com
+  ela, a opção vai em `lume_core_options` só naquela abertura, sem gravar no cartão. Um id desconhecido é ignorado.
+  Como o sistema não tem `pads`, a chave é só desta opção (`Effective::screen_option`).
+
+**Para esconder depois da decisão do usuário:** trocar `"shown": true` por `"shown": false` em `screen_types`, no
+`systems.json`. É o único lugar: a linha some dos dois painéis, nada é mandado, e uma escolha antiga no cartão deixa de
+valer, sem apagar o arquivo. Se o escolhido não for o `less`, mudar também o padrão de fábrica de cada core.
 
 ## Sistema oferecido por console
 

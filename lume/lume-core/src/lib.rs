@@ -41,6 +41,7 @@ pub mod reqstate;
 pub mod romsets;
 pub mod rundir;
 pub mod runner;
+pub mod screentype;
 pub mod savecopy;
 pub mod settings;
 pub mod shots;

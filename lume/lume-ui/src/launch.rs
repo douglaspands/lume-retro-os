@@ -601,6 +601,7 @@ mod tests {
             shader: shader.map(Into::into),
             smooth: Default::default(),
             pad: None,
+            screen: None,
             has_game_options: false,
         }
     }

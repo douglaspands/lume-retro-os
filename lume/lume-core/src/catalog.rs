@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use crate::keymap::KeyMap;
 use crate::pads::Pad;
 use crate::runner::{Kind, Runner};
+use crate::screentype::{ScreenType, ScreenTypes};
 
 /// The libretro runner the core fields expand to.
 pub const LIBRETRO_RUNNER: &str = "retroarch";
@@ -280,6 +281,13 @@ pub struct System {
     /// on RetroArch's pad in that emulator
     #[serde(default)]
     pub pad_wires: BTreeMap<String, BTreeMap<String, String>>,
+    /// emulator -> kind of screen -> the core option of it, as `name=value` (screentype.rs); absent = no
+    /// choice
+    #[serde(default)]
+    pub screen_type: BTreeMap<String, BTreeMap<String, String>>,
+    /// the kinds of the catalog, for a system with `screen_type` while the choice is shown
+    #[serde(skip)]
+    pub screen_types: Vec<ScreenType>,
     /// the BIOS the system takes, in the catalog's order
     #[serde(default)]
     pub bios: Vec<Bios>,
@@ -406,6 +414,7 @@ struct RawCatalog {
     cores: BTreeMap<String, Core>,
     #[serde(default)]
     runner_links: BTreeMap<String, Vec<LinkMode>>,
+    screen_types: Option<ScreenTypes>,
 }
 
 #[derive(Debug, Clone)]
@@ -654,6 +663,8 @@ impl System {
             border: None,
             pads: Vec::new(),
             pad_wires: BTreeMap::new(),
+            screen_type: BTreeMap::new(),
+            screen_types: Vec::new(),
             bios: Vec::new(),
             folder_bios: Vec::new(),
         }
@@ -742,11 +753,15 @@ impl Catalog {
         if raw.schema != 3 {
             return Err(format!("catalog schema {} (expected 3)", raw.schema));
         }
+        let screens = raw.screen_types.filter(|t| t.shown).map(|t| t.values).unwrap_or_default();
         let systems = raw
             .systems
             .into_iter()
             .map(|mut s| {
                 s.folder_bios = folder_bios(&s.bios);
+                if !s.screen_type.is_empty() {
+                    s.screen_types = screens.clone();
+                }
                 s
             })
             .collect();
