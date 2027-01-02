@@ -260,6 +260,7 @@ Commit `b72b8c96`. PGO aarch64 (5,6 a 8,7% por quadro em sete jogos); o GA36 ain
 | 0004 | tela lenta do Game Gear | sprite que piscava fica transparente |
 | 0005 | junta o pontilhado que a TV misturava, em faixas de 3 threads | pior cena: GA36 4,84 → 3,65 ms, R36S 4,57 → 3,84 ms |
 | 0006 | valor `steady` contra o piscar de dois em dois | opção, não é o padrão |
+| 0007 | valor `ghost`: o atraso do Game Boy Color no Game Gear | menos piscar, rastro maior |
 
 **Patches em `aports/_lume_patches/libretro-genesis-plus-gx`:**
 
@@ -270,6 +271,7 @@ Commit `b72b8c96`. PGO aarch64 (5,6 a 8,7% por quadro em sete jogos); o GA36 ain
 | 0003 | tempo do som e do barramento no estado | estado reenviado a cada 10 s na partida |
 | 0004 | carga rápida mantém o tempo do som | idem |
 | 0005 | quadros sem imagem e carga não perdem nada | falhas de som do GA36 na partida, com a RetroArch 0043: ~68 → 0 a 1 por minuto |
+| 0006 | os controles seguem de onde estavam depois de uma carga | partida: um jogo perdia o passo 12 a 33 vezes em 25 s, agora nenhuma |
 
 - `lume_dither.h` é o mesmo arquivo do PicoDrive: mudar nos dois. O mesmo vale para `lume_flicker.h` nos quatro cores que o têm.
 

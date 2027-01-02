@@ -54,7 +54,7 @@ diff --git a/libretro/libretro.c b/libretro/libretro.c
 +         lume_flicker_reset();
        /* the NTSC filter already draws what the cable did, at another width */
        lume_dither_show(video_cb, environ_cb, picture, vwidth - vwoffset, vheight, 720,
-             (system_hw == SYSTEM_MD || system_hw == SYSTEM_MCD) && !config.ntsc);
+             (system_hw == SYSTEM_MD || system_hw == SYSTEM_MCD || system_hw == SYSTEM_PBC || system_hw == SYSTEM_MARKIII || (system_hw & SYSTEM_SMS)) && !config.ntsc);
 diff --git a/libretro/libretro_core_options.h b/libretro/libretro_core_options.h
 --- a/libretro/libretro_core_options.h
 +++ b/libretro/libretro_core_options.h

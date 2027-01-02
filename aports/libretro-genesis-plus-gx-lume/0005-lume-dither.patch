@@ -38,7 +38,7 @@ index 4b04e5e..84004e8 100644
 -      video_cb(picture, vwidth - vwoffset, vheight, 720 * 2);
 +      /* the NTSC filter already draws what the cable did, at another width */
 +      lume_dither_show(video_cb, environ_cb, picture, vwidth - vwoffset, vheight, 720,
-+            (system_hw == SYSTEM_MD || system_hw == SYSTEM_MCD) && !config.ntsc);
++            (system_hw == SYSTEM_MD || system_hw == SYSTEM_MCD || system_hw == SYSTEM_PBC || system_hw == SYSTEM_MARKIII || (system_hw & SYSTEM_SMS)) && !config.ntsc);
     }
     else
        video_cb(NULL, vwidth - vwoffset, vheight, 720 * 2);
@@ -54,12 +54,12 @@ index 94a4d35..2792014 100644
 +      "genesis_plus_gx_dither_blend",
 +      "Join Dithering (TV Transparency)",
 +      NULL,
-+      "Mega Drive/Genesis and Sega CD: games drew shadows, water and glass with one pixel on and one pixel off, and the video cable of the TV joined them into a transparency. This joins only those patterns; letters and the rest of the picture do not change. Not used with the Blargg NTSC filter. 'Full' joins the strong colors too, with nothing left of the pattern.",
++      "Mega Drive/Genesis, Sega CD and Master System: games drew shadows, water and glass with one pixel on and one pixel off, and the video cable of the TV joined them into a transparency. This joins only those patterns; letters and the rest of the picture do not change. Not used with the Blargg NTSC filter. 'Half' leaves half of the pattern in the strong colors.",
 +      NULL,
 +      "video",
 +      {
 +         { "enabled",  NULL },
-+         { "full",     "Full" },
++         { "half",     "Half" },
 +         { "disabled", NULL },
 +         { NULL, NULL },
 +      },
@@ -80,12 +80,12 @@ index 303c855..9480948 100644
 +      "genesis_plus_gx_dither_blend",
 +      "Unir el tramado (transparencia de TV)",
 +      NULL,
-+      "Mega Drive/Genesis y Mega-CD: los juegos dibujaban sombras, agua y cristales con un píxel sí y otro no, y el cable de vídeo de la TV los unía en una transparencia. Esto une solo esos tramados; las letras y el resto de la imagen no cambian. No se usa con el filtro NTSC de Blargg. 'Completo' une también los colores fuertes, sin dejar nada del tramado.",
++      "Mega Drive/Genesis, Mega-CD y Master System: los juegos dibujaban sombras, agua y cristales con un píxel sí y otro no, y el cable de vídeo de la TV los unía en una transparencia. Esto une solo esos tramados; las letras y el resto de la imagen no cambian. No se usa con el filtro NTSC de Blargg. 'Medio' deja la mitad del tramado en los colores fuertes.",
 +      NULL,
 +      "video",
 +      {
 +         { "enabled",  NULL },
-+         { "full",     "Completo" },
++         { "half",     "Medio" },
 +         { "disabled", NULL },
 +         { NULL, NULL },
 +      },
@@ -102,12 +102,12 @@ index 303c855..9480948 100644
 +      "genesis_plus_gx_dither_blend",
 +      "Juntar o pontilhado (transparência da TV)",
 +      NULL,
-+      "Mega Drive/Genesis e Sega CD: os jogos desenhavam sombras, água e vidros com um ponto sim, um ponto não, e o cabo de vídeo da TV juntava os pontos numa transparência. Isto junta só esses padrões; as letras e o resto da imagem não mudam. Não é usado com o filtro NTSC de Blargg. 'Inteiro' junta também as cores fortes, sem deixar nada do padrão.",
++      "Mega Drive/Genesis, Sega CD e Master System: os jogos desenhavam sombras, água e vidros com um ponto sim, um ponto não, e o cabo de vídeo da TV juntava os pontos numa transparência. Isto junta só esses padrões; as letras e o resto da imagem não mudam. Não é usado com o filtro NTSC de Blargg. 'Metade' deixa metade do padrão nas cores fortes.",
 +      NULL,
 +      "video",
 +      {
 +         { "enabled",  NULL },
-+         { "full",     "Inteiro" },
++         { "half",     "Metade" },
 +         { "disabled", NULL },
 +         { NULL, NULL },
 +      },
@@ -121,7 +121,7 @@ new file mode 100644
 index 0000000..8d0b03e
 --- /dev/null
 +++ b/libretro/lume_dither.h
-@@ -0,0 +1,1173 @@
+@@ -0,0 +1,1471 @@
 +#ifndef LUME_DITHER_H
 +#define LUME_DITHER_H
 +#include <pthread.h>
@@ -140,16 +140,16 @@ index 0000000..8d0b03e
 + * docs/tuning/screen-effects.md. A pixel of two runs takes the colour of the first
 + * one that changes.
 + *
-+ * Close colours become flat. A mesh of strong colours keeps half of its pattern: one sees
-+ * through it, and it still looks like the game's own drawing (the user, 2026-12-26). With
-+ * the value "full" of the option it becomes flat too.
++ * They become flat (the user, 2027-01-01). With the value "half" of the option a mesh of
++ * strong colours keeps half of its pattern.
 + *
 + * The lighter steps of a gradient have one pixel of B in 4 or in 8 (A A A B A A A B):
 + * six of those or more, of close colours, become the average too, unless a line next to
 + * it has B at the same places (a grille, a fence).
 + *
 + * Then the other steps of a gradient, whose lines must not become stripes, see
-+ * lume_gradient(), and the water and the glass over a background, see lume_columns().
++ * lume_stripes(), the shading on round things, see lume_short(), and the water and the
++ * glass over a background, see lume_columns_area().
 + *
 + * The picture of the core is only read and the result goes to a buffer of its own:
 + * neither the save state nor the game sees the effect. A picture with no such run is
@@ -183,7 +183,7 @@ index 0000000..8d0b03e
 +#endif
 +
 +static bool lume_dither_on = true;
-+static bool lume_dither_full = false; /* no pattern is kept in the strong colours */
++static bool lume_dither_full = true; /* no pattern is kept in the strong colours */
 +/* The lines where close colours were joined */
 +static uint8_t lume_dither_flat[LUME_DITHER_PIXELS / 256];
 +static uint16_t lume_dither_shown[LUME_DITHER_PIXELS];
@@ -338,7 +338,12 @@ index 0000000..8d0b03e
 +            strong = !lume_dither_full;
 +         }
 +         else
++         {
++            /* three strokes on a plain ground: an M or a W, lume_short() says whether it is one */
++            if (last - first == LUME_DITHER_RUN && first > line && last < end && first[-1] == first[0] && last[0] == last[-1])
++               continue;
 +            lume_dither_flat[y] = 1;
++         }
 +
 +         for (; copied <= y; copied++)
 +            memcpy(lume_dither_shown + copied * stride, picture + copied * stride,
@@ -977,6 +982,297 @@ index 0000000..8d0b03e
 +   }
 +}
 +
++/* Shading on round things: the steps of a gradient follow the shape, so a line has only a few pixels
++ * that alternate, and the lines beside it have them at other places. Nothing above sees those.
++ *
++ * A peak is a pixel that is off the average of the two beside it by more than these are apart, in any
++ * colours. Peaks side by side that go opposite ways are a group. A step between two shades (A A B A B B)
++ * has an even number of peaks; the strokes of a letter (A B A B A) have three, or five in an M, and are left alone.
++ *  - A group is joined when its two colours are neighbours, LUME_SHORT_SHADE: letters and gauges have
++ *    more contrast.
++ *  - In a mesh (the pixels across are alike, the one above or below is not) more contrast is joined too:
++ *    LUME_SHORT_NEAR, and any contrast from eight peaks on: no letter is that wide.
++ *  - What is left between joined pixels goes with them: a group that touches one, and a lone pixel of the
++ *    same mesh.
++ * The colours have 5 bits here, all in bytes: 16 pixels at a time in the vector unit. */
++#define LUME_SHORT_LEAST 2  /* of 186: twice the distance to the average of both sides */
++#define LUME_SHORT_SHADE 35
++#define LUME_SHORT_NEAR  46
++#define LUME_SHORT_ALIKE 6  /* of 93: two colours that count as one */
++#define LUME_SHORT_SAME  3
++#define LUME_SHORT_PAD   8
++#define LUME_SHORT_ROW   (LUME_COLUMNS_WIDTH + 2 * LUME_SHORT_PAD)
++#define LUME_SHORT_ROWS  8  /* kept at once, a power of two */
++
++typedef uint8_t lume_short_row[LUME_SHORT_ROW];
++typedef struct
++{
++   lume_short_row red[LUME_SHORT_ROWS], green[LUME_SHORT_ROWS], blue[LUME_SHORT_ROWS];
++   lume_short_row left[LUME_SHORT_ROWS], right[LUME_SHORT_ROWS], up[LUME_SHORT_ROWS]; /* to the line above */
++   lume_short_row take[LUME_SHORT_ROWS], weak[LUME_SHORT_ROWS], lone[LUME_SHORT_ROWS], more[LUME_SHORT_ROWS];
++   bool some[LUME_SHORT_ROWS], any[LUME_SHORT_ROWS];
++} lume_short_work;
++
++#define LUME_SHORT_APART(a, b) ((uint8_t)((a) > (b) ? (a) - (b) : (b) - (a)))
++
++LUME_COLUMNS_FAST
++static void lume_short_open(const uint16_t *restrict line, uint8_t *restrict red, uint8_t *restrict green,
++      uint8_t *restrict blue, unsigned width)
++{
++   unsigned x;
++
++   for (x = 0; x < width; x++)
++   {
++      red[x]   = (uint8_t)(LUME_DITHER_HIGH(line[x]) >> 3);
++      green[x] = (uint8_t)(LUME_DITHER_GREEN(line[x]) >> 3);
++      blue[x]  = (uint8_t)(LUME_DITHER_LOW(line[x]) >> 3);
++   }
++   red[-1]   = red[0];
++   green[-1] = green[0];
++   blue[-1]  = blue[0];
++   red[width]   = red[width - 1];
++   green[width] = green[width - 1];
++   blue[width]  = blue[width - 1];
++}
++
++/* How far each pixel of a line is from the three above it */
++LUME_COLUMNS_FAST
++static void lume_short_apart(const uint8_t *restrict r, const uint8_t *restrict g, const uint8_t *restrict b,
++      const uint8_t *restrict ur, const uint8_t *restrict ug, const uint8_t *restrict ub,
++      uint8_t *restrict left, uint8_t *restrict right, uint8_t *restrict up, unsigned width)
++{
++   const int end = (int)width;
++   int x;
++
++   for (x = 0; x < end; x++)
++   {
++      left[x]  = (uint8_t)(LUME_SHORT_APART(r[x], ur[x - 1]) + LUME_SHORT_APART(g[x], ug[x - 1]) + LUME_SHORT_APART(b[x], ub[x - 1]));
++      right[x] = (uint8_t)(LUME_SHORT_APART(r[x], ur[x + 1]) + LUME_SHORT_APART(g[x], ug[x + 1]) + LUME_SHORT_APART(b[x], ub[x + 1]));
++      up[x]    = (uint8_t)(LUME_SHORT_APART(r[x], ur[x]) + LUME_SHORT_APART(g[x], ug[x]) + LUME_SHORT_APART(b[x], ub[x]));
++   }
++}
++
++/* The peaks: how high each one is, 0 for none, and whether it and the next one are of a group */
++LUME_COLUMNS_FAST
++static bool lume_short_peaks(const uint8_t *restrict r, const uint8_t *restrict g, const uint8_t *restrict b,
++      uint8_t *restrict high, uint8_t *restrict flat, uint8_t *restrict turn, unsigned width)
++{
++   int8_t dr[LUME_COLUMNS_WIDTH + 1], dg[LUME_COLUMNS_WIDTH + 1], db[LUME_COLUMNS_WIDTH + 1];
++   const int end = (int)width;
++   uint8_t some = 0;
++   int x;
++
++   for (x = 0; x < end; x++)
++   {
++      const int8_t a = (int8_t)(2 * r[x] - r[x - 1] - r[x + 1]), c = (int8_t)(2 * g[x] - g[x - 1] - g[x + 1]);
++      const int8_t e = (int8_t)(2 * b[x] - b[x - 1] - b[x + 1]);
++      const uint8_t m = (uint8_t)((uint8_t)(a < 0 ? -a : a) + (uint8_t)(c < 0 ? -c : c) + (uint8_t)(e < 0 ? -e : e));
++      const uint8_t s = (uint8_t)(LUME_SHORT_APART(r[x - 1], r[x + 1]) + LUME_SHORT_APART(g[x - 1], g[x + 1]) +
++            LUME_SHORT_APART(b[x - 1], b[x + 1]));
++
++      dr[x]   = (int8_t)(a >> 1);
++      dg[x]   = (int8_t)(c >> 1);
++      db[x]   = (int8_t)(e >> 1);
++      high[x] = (m > LUME_SHORT_LEAST) & (m > (uint8_t)(2 * s)) ? m : 0;
++      flat[x] = s < LUME_SHORT_SAME;
++   }
++   dr[end] = dg[end] = db[end] = 0;
++   high[end] = 0;
++   for (x = 0; x < end; x++)
++   {
++      const int8_t a = (int8_t)(dr[x] + dr[x + 1]), c = (int8_t)(dg[x] + dg[x + 1]), e = (int8_t)(db[x] + db[x + 1]);
++      const uint8_t sum = (uint8_t)((uint8_t)(a < 0 ? -a : a) + (uint8_t)(c < 0 ? -c : c) + (uint8_t)(e < 0 ? -e : e));
++      const uint8_t less = high[x] < high[x + 1] ? high[x] : high[x + 1];
++
++      /* opposite ways: together they are less than half of either (`high` is twice as large) */
++      turn[x] = (less > 0) & (sum <= (uint8_t)(less >> 1));
++      some |= high[x];
++   }
++   return some != 0;
++}
++
++/* The line `y`; `a` is how far it is from the line above, `b` how far the line below is from it */
++LUME_COLUMNS_FAST
++static bool lume_short_take(const uint8_t *restrict high, const uint8_t *restrict flat, const uint8_t *restrict turn,
++      const uint8_t *restrict al, const uint8_t *restrict ar, const uint8_t *restrict au,
++      const uint8_t *restrict bl, const uint8_t *restrict br, const uint8_t *restrict bu,
++      uint8_t *restrict take, uint8_t *restrict weak, uint8_t *restrict lone, unsigned width)
++{
++   uint8_t three[LUME_SHORT_ROW], four[LUME_SHORT_ROW], five[LUME_SHORT_ROW], six[LUME_SHORT_ROW], eight[LUME_SHORT_ROW];
++   const int end = (int)width;
++   uint8_t some = 0;
++   int x;
++
++   memset(three, 0, LUME_SHORT_PAD);
++   memset(four, 0, LUME_SHORT_PAD);
++   memset(five, 0, LUME_SHORT_PAD);
++   memset(six, 0, LUME_SHORT_PAD);
++   memset(eight, 0, LUME_SHORT_PAD);
++   for (x = 0; x < end; x++)
++   {
++      const uint8_t two = turn[x] & turn[x + 1];
++
++      three[x + LUME_SHORT_PAD] = two;
++      four[x + LUME_SHORT_PAD]  = two & turn[x + 2];
++   }
++   memset(four + LUME_SHORT_PAD + width, 0, LUME_SHORT_PAD);
++   for (x = 0; x < end; x++)
++   {
++      const uint8_t f = four[x + LUME_SHORT_PAD] & turn[x + 3];
++
++      five[x + LUME_SHORT_PAD]  = f;
++      six[x + LUME_SHORT_PAD]   = f & turn[x + 4];
++      eight[x + LUME_SHORT_PAD] = f & four[x + LUME_SHORT_PAD + 4];
++   }
++   for (x = 0; x < end; x++)
++   {
++      const uint8_t *t = three + LUME_SHORT_PAD + x, *f = four + LUME_SHORT_PAD + x, *e = eight + LUME_SHORT_PAD + x;
++      const uint8_t *v = five + LUME_SHORT_PAD + x, *s = six + LUME_SHORT_PAD + x;
++      const uint8_t pair  = turn[x] | turn[x - 1];
++      const uint8_t in3   = t[0] | t[-1] | t[-2];
++      const uint8_t in4   = f[0] | f[-1] | f[-2] | f[-3];
++      const uint8_t in5   = v[0] | v[-1] | v[-2] | v[-3] | v[-4];
++      const uint8_t in6   = s[0] | s[-1] | s[-2] | s[-3] | s[-4] | s[-5];
++      const uint8_t in8   = e[0] | e[-1] | e[-2] | e[-3] | e[-4] | e[-5] | e[-6] | e[-7];
++      const uint8_t peak  = high[x] > 0;
++      const uint8_t shade = high[x] < LUME_SHORT_SHADE, near = high[x] < LUME_SHORT_NEAR;
++      const uint8_t beside = (ar[x - 1] < LUME_SHORT_ALIKE) | (al[x + 1] < LUME_SHORT_ALIKE) | (bl[x] < LUME_SHORT_ALIKE) |
++            (br[x] < LUME_SHORT_ALIKE);
++      const uint8_t across = (uint8_t)((al[x] < LUME_SHORT_ALIKE) + (ar[x] < LUME_SHORT_ALIKE) + (br[x - 1] < LUME_SHORT_ALIKE) +
++            (bl[x + 1] < LUME_SHORT_ALIKE));
++      const uint8_t other  = (au[x] > (uint8_t)(high[x] >> 2)) | (bu[x] > (uint8_t)(high[x] >> 2));
++      const uint8_t mesh   = beside & (across >= 2) & other;
++
++      take[x] = peak & (((shade | (near & mesh)) & (in6 | (in4 & (uint8_t)(in5 ^ 1)) | (pair & (uint8_t)(in3 ^ 1)))) | (mesh & in8));
++      weak[x] = peak & pair & (shade | (near & mesh));
++      lone[x] = peak & near & flat[x];
++      some |= take[x];
++   }
++   return some != 0;
++}
++
++LUME_COLUMNS_FAST
++static bool lume_short_touch(uint8_t *restrict more, const uint8_t *restrict take, const uint8_t *restrict above,
++      const uint8_t *restrict below, const uint8_t *restrict weak, unsigned width)
++{
++   const int end = (int)width;
++   uint8_t some = 0;
++   int x;
++
++   for (x = 0; x < end; x++)
++   {
++      more[x] = take[x] | (weak[x] & (above[x] | below[x] | take[x - 1] | take[x + 1]));
++      some |= more[x];
++   }
++   return some != 0;
++}
++
++/* What is taken becomes the average, if nothing else changed it */
++LUME_COLUMNS_FAST
++static void lume_short_mix(uint16_t *restrict to, const uint16_t *restrict line, const uint8_t *restrict more,
++      const uint8_t *restrict above, const uint8_t *restrict below, const uint8_t *restrict lone,
++      const uint8_t *restrict al, const uint8_t *restrict ar, const uint8_t *restrict au,
++      const uint8_t *restrict bl, const uint8_t *restrict br, const uint8_t *restrict bu, unsigned width)
++{
++   uint8_t all[LUME_SHORT_ROW];
++   const int end = (int)width - 1;
++   int x;
++
++   for (x = 1; x < end; x++)
++      all[x] = more[x] | (lone[x] & (
++               (above[x - 1] & (al[x] < LUME_SHORT_SAME)) | (above[x] & (au[x] < LUME_SHORT_SAME)) |
++               (above[x + 1] & (ar[x] < LUME_SHORT_SAME)) | (below[x - 1] & (br[x - 1] < LUME_SHORT_SAME)) |
++               (below[x] & (bu[x] < LUME_SHORT_SAME)) | (below[x + 1] & (bl[x + 1] < LUME_SHORT_SAME))));
++   for (x = 1; x < end; x++)
++   {
++      const uint16_t c = line[x], sides = LUME_DITHER_AVERAGE(line[x - 1], line[x + 1]), now = to[x];
++      const uint16_t on = (uint16_t)-(uint16_t)all[x] & (now == c ? 0xFFFF : 0);
++
++      to[x] = (now & (uint16_t)~on) | (LUME_DITHER_AVERAGE(c, sides) & on);
++   }
++}
++
++/* The lines from..to of lume_dither_shown. Three lines on each side are looked at too, so the answer does not
++ * depend on the bands. Returns whether the lines are in lume_dither_shown. */
++static bool lume_short(bool copied, const uint16_t *picture, unsigned width, unsigned height, unsigned stride,
++      unsigned from, unsigned to)
++{
++   enum { MASK = LUME_SHORT_ROWS - 1, PAD = LUME_SHORT_PAD };
++   lume_short_work w;
++   const int last = (int)height - 1, first = (int)from - 3 < 0 ? 0 : (int)from - 3;
++   const int stop = (int)to + 2 > last ? last : (int)to + 2; /* the last line that is opened */
++   int y;
++   lume_short_row high, flat, turn;
++
++   /* only the sides of the rows are read before they are written */
++   memset(w.left, 0xFF, sizeof(w.left));
++   memset(w.right, 0xFF, sizeof(w.right));
++   memset(w.take, 0, sizeof(w.take));
++   memset(w.more, 0, sizeof(w.more));
++   memset(turn, 0, sizeof(turn));
++
++   for (y = first; y <= stop + 3 && y - 3 < (int)to; y++)
++   {
++      const int r = y & MASK, u = (y - 1) & MASK, one = y - 1, two = y - 2, three = y - 3;
++
++      if (y <= stop)
++      {
++         lume_short_open(picture + (size_t)y * stride, w.red[r] + PAD, w.green[r] + PAD, w.blue[r] + PAD, width);
++         if (y > first)
++            lume_short_apart(w.red[r] + PAD, w.green[r] + PAD, w.blue[r] + PAD, w.red[u] + PAD, w.green[u] + PAD, w.blue[u] + PAD,
++                  w.left[r] + PAD, w.right[r] + PAD, w.up[r] + PAD, width);
++      }
++      if (y > stop || y == first)
++      {
++         /* no line there: nothing is like it */
++         memset(w.left[r] + PAD, 0xFF, width);
++         memset(w.right[r] + PAD, 0xFF, width);
++         memset(w.up[r] + PAD, 0, width);
++      }
++      w.some[r] = w.any[r] = false;
++
++      if (one >= first && one <= stop)
++      {
++         const int c = one & MASK;
++
++         w.some[c] = lume_short_peaks(w.red[c] + PAD, w.green[c] + PAD, w.blue[c] + PAD, high + PAD, flat + PAD, turn + PAD, width) &&
++               lume_short_take(high + PAD, flat + PAD, turn + PAD, w.left[c] + PAD, w.right[c] + PAD, w.up[c] + PAD,
++                     w.left[r] + PAD, w.right[r] + PAD, w.up[r] + PAD, w.take[c] + PAD, w.weak[c] + PAD, w.lone[c] + PAD, width);
++         if (!w.some[c])
++            memset(w.take[c] + PAD, 0, width);
++      }
++      if (y > stop)
++      {
++         memset(w.take[r] + PAD, 0, width);
++         memset(w.more[r] + PAD, 0, width);
++      }
++      if (two >= first && two <= stop)
++      {
++         const int c = two & MASK, a = (two - 1) & MASK, b = (two + 1) & MASK;
++
++         w.any[c] = w.some[c] && lume_short_touch(w.more[c] + PAD, w.take[c] + PAD, w.take[a] + PAD, w.take[b] + PAD,
++               w.weak[c] + PAD, width);
++         if (!w.any[c])
++            memset(w.more[c] + PAD, 0, width);
++      }
++      if (three >= (int)from && three < (int)to)
++      {
++         const int c = three & MASK, a = (three - 1) & MASK, b = (three + 1) & MASK;
++
++         if (!w.any[c])
++            continue;
++         if (!copied)
++            lume_dither_copy(picture, width, stride, from, to);
++         copied = true;
++         lume_short_mix(lume_dither_shown + (size_t)three * stride, picture + (size_t)three * stride, w.more[c] + PAD,
++               w.more[a] + PAD, w.more[b] + PAD, w.lone[c] + PAD, w.left[c] + PAD, w.right[c] + PAD, w.up[c] + PAD,
++               w.left[b] + PAD, w.right[b] + PAD, w.up[b] + PAD, width);
++         lume_dither_flat[three] = 1;
++      }
++   }
++   return copied;
++}
++
 +/* Has the line `y` peaks side by side? Then its bits are written */
 +static bool lume_columns_look(const uint16_t *picture, unsigned y, unsigned width, unsigned stride, bool likely)
 +{
@@ -1020,6 +1316,8 @@ index 0000000..8d0b03e
 +         lume_job.shown[band] = lume_dither_lines(picture, width, height, stride, from, to);
 +         if (lume_job.steps)
 +            lume_job.shown[band] = lume_steps(lume_job.shown[band], picture, width, height, stride, from, to);
++         if (lume_job.columns)
++            lume_job.shown[band] = lume_short(lume_job.shown[band], picture, width, height, stride, from, to);
 +         if (lume_job.columns)
 +         {
 +            /* an area has LUME_MESH_LINES lines or more in a row: one line in as many finds them all, and the
@@ -1256,15 +1554,15 @@ index 0000000..8d0b03e
 +   return lume_found ? lume_dither_shown : picture;
 +}
 +
-+/* Reads the option of the core: "enabled" (also when the frontend does not know it), "full" or
-+ * "disabled" */
++/* Reads the option of the core: "enabled" (also when the frontend does not know it, and "full", a
++ * value of before), "half" or "disabled" */
 +static void lume_dither_option(retro_environment_t environ_cb, const char *key)
 +{
 +   struct retro_variable var = { key, NULL };
 +
 +   lume_dither_on = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || !var.value ||
 +         strcmp(var.value, "disabled") != 0;
-+   lume_dither_full = lume_dither_on && var.value && !strcmp(var.value, "full");
++   lume_dither_full = !lume_dither_on || !var.value || strcmp(var.value, "half") != 0;
 +}
 +
 +/* The frame to show. `tv`: the picture is from a system whose games counted on the TV, with
