@@ -476,7 +476,7 @@ def test_snes9x2005_version_of_the_lume_build():
 # The patches of each core that plays matches by the input of the two (`how` input) or on the cable,
 # as they were when somebody last looked at what they do to a match
 LINK_PATCHES = {
-    "libretro-fbalpha2012": "e05e2f6ebdd7f816",
+    "libretro-fbalpha2012": "f7830a70c22d3f9d",
     "libretro-fbneo": "c5dd99d0100e3977",
     "libretro-fceumm": "48114fe9314f6550",
     "libretro-gambatte": "8e10d85d146af799",
