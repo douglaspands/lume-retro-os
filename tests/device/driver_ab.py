@@ -253,7 +253,7 @@ class DriverBench(PictureCheck):
     core = ""
     watch = False
     state, settle = False, 900
-    hottest, lowest, powered = 80.0, 35, False
+    hottest, lowest, powered = 80.0, 5, False
 
     def send(self, data: bytes, dest: str, mode: str = "644") -> None:
         subprocess.run(self.dev.ssh_argv(self.host, f"cat > {dest} && chmod {mode} {dest}"), input=data, check=True)
@@ -472,7 +472,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cool", type=float, default=58.0)
     ap.add_argument("--watch", action="store_true", help="clock, cores, temperature and battery of each run")
     ap.add_argument("--hottest", type=float, default=80.0)
-    ap.add_argument("--battery", type=int, default=35)
+    ap.add_argument("--battery", type=int, default=5)
     ap.add_argument("--powered", action="store_true", help="with --watch: stop when the charger is off")
     ap.add_argument("--state", nargs="?", const="", metavar="SYSTEM:POSITION=FILE", action="append",
                     help="with --watch or --profile: every run from the same save state")
