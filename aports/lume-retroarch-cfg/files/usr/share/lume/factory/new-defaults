@@ -58,11 +58,18 @@ opt:PCSX-ReARMed pcsx_rearmed_show_bios_bootlogo
 opt:Genesis Plus GX genesis_plus_gx_lcd_filter
 #
 # What the tube hid at the edges of the picture (the user, 2027-01-01, game-integrity-effects 2.16):
-# the empty left column of the Master System games that blank it, and the first 4 and last 7 lines
-# of the PC Engine. The Neo Geo cut is the default of the core itself (Lume patch).
+# the 8 columns on the right of the NES (the left ones stay, games write there), the empty left
+# column of the Master System games that blank it, and the first 4 and last 7 lines of the PC
+# Engine. The Neo Geo cut is the default of the core itself (Lume patch). Each second line of a
+# pair names the value the core had saved by itself: another one is the player's.
+opt:FCEUmm fceumm_overscan_h_right
+opt:FCEUmm fceumm_overscan_h_right="0"
 opt:Genesis Plus GX genesis_plus_gx_left_border
+opt:Genesis Plus GX genesis_plus_gx_left_border="disabled"
 opt:Beetle PCE Fast pce_fast_initial_scanline
+opt:Beetle PCE Fast pce_fast_initial_scanline="3"
 opt:Beetle PCE Fast pce_fast_last_scanline
+opt:Beetle PCE Fast pce_fast_last_scanline="242"
 #
 # Doom at twice the classic resolution (640x400, the full width of the 640x480 panel), the
 # pixel filling over the four cores and the WADs memory-mapped (the user, 2026-12-13: "the

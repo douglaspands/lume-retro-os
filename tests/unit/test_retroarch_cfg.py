@@ -986,7 +986,8 @@ NEW_DEFAULTS = SHARE / "factory/new-defaults"
 
 def _new_defaults() -> list[tuple[str, str]]:
     lines = [ln.strip() for ln in NEW_DEFAULTS.read_text().splitlines()]
-    return [tuple(ln.rsplit(" ", 1)) for ln in lines if ln and not ln.startswith("#")]
+    # a line with a value names what the core saved by itself, for a key already listed
+    return [tuple(ln.rsplit(" ", 1)) for ln in lines if ln and not ln.startswith("#") and "=" not in ln]
 
 
 def test_new_defaults_list_names_keys_of_the_factory_files():
@@ -1010,6 +1011,7 @@ def test_new_defaults_list_names_keys_of_the_factory_files():
         ("opt:PCSX-ReARMed", "pcsx_rearmed_show_bios_bootlogo"),
         # the slow screen of the Game Gear (game-integrity-effects 2.1)
         ("opt:Genesis Plus GX", "genesis_plus_gx_lcd_filter"),
+        ("opt:FCEUmm", "fceumm_overscan_h_right"),
         ("opt:Genesis Plus GX", "genesis_plus_gx_left_border"),
         ("opt:Beetle PCE Fast", "pce_fast_initial_scanline"),
         ("opt:Beetle PCE Fast", "pce_fast_last_scanline"),
@@ -1346,6 +1348,7 @@ def test_a_card_from_before_the_game_boy_default_gets_it_over_the_saved_disabled
 
 
 EDGES = {  # what the tube hid (game-integrity-effects 2.16): corename, core, what RetroArch had saved
+    "FCEUmm": ("fceumm_lume", {"fceumm_overscan_h_right": ("0", "8")}),
     "Genesis Plus GX": ("genesis_plus_gx_lume", {"genesis_plus_gx_left_border": ("disabled", "left border")}),
     "Beetle PCE Fast": ("mednafen_pce_fast", {"pce_fast_initial_scanline": ("3", "4"),
                                               "pce_fast_last_scanline": ("242", "235")}),
@@ -1355,7 +1358,10 @@ EDGES = {  # what the tube hid (game-integrity-effects 2.16): corename, core, wh
 @pytest.mark.parametrize("name", EDGES)
 def test_the_hidden_edges_reach_an_old_card_once_and_a_later_choice_stays(tmp_path, name):
     core, keys = EDGES[name]
-    text = (FACTORY_OPT_DIR / name / f"{name}.opt").read_text()
+    # the value the core had saved is named, so that another one stays the player's
+    named = NEW_DEFAULTS.read_text().splitlines()
+    assert {f'opt:{name} {k}="{old}"' for k, (old, _) in keys.items()} <= set(named)
+    text =(FACTORY_OPT_DIR / name / f"{name}.opt").read_text()
     env = _opt_env(tmp_path, {name: text}, cores={core: name})
     args = ("-L", f"/usr/lib/libretro/{core}_libretro.so", "/storage/roms/x/game")
     opt = _user_opt(tmp_path, name)

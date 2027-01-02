@@ -41,7 +41,7 @@ USER_CHOICE_FACTORY_OPTIONS = {
     # game-integrity-effects 2.1: the slow screen of the Game Gear, which its games counted on
     ("Genesis Plus GX", "genesis_plus_gx_lcd_filter"),
     # game-integrity-effects 2.16: what the tube hid at the edges of the picture (D21)
-    ("Genesis Plus GX", "genesis_plus_gx_left_border"),
+    ("FCEUmm", "fceumm_overscan_h_right"), ("Genesis Plus GX", "genesis_plus_gx_left_border"),
     ("Beetle PCE Fast", "pce_fast_initial_scanline"), ("Beetle PCE Fast", "pce_fast_last_scanline"),
 }
 
