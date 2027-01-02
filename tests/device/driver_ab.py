@@ -19,6 +19,9 @@ configuration in RAM: the user's file is not written. --bin NAME=FILE runs anoth
 screen stands still (menuflip), the memory with the menu open and closed, and a picture of each in
 --shots (they may show the game: they stay under cache/).
 
+--fn-menu, with --shots: a tap on Fn after the picture, one picture with the Lume menu open and one after it
+closes, once for each name and system. The log says if the menu showed.
+
 --env NAME:KEY=VALUE sets a variable for the emulator, --core NAME=FILE mounts another core, and
 --delay N asks for the menu 2 x N times after the measured frames: ms until the picture changes, to
 see whether a driver keeps one more picture in line (screendelay).
@@ -86,8 +89,11 @@ def start_script(name: str, keys: dict[str, str], report: bool, preload: str = "
 
 
 SCHED = "/sys/kernel/debug/sched"
+MENU_SHOWN = "lume-menu: shown in"
+MENU_LOG_S = 20          # the line reaches the card some seconds later
 
 
+DRIVER_LINES = "grep -oE '\\[(GL|GLCore|Vulkan)\\]' | sort -u"
 STATE_GAP = 400          # frames between saving and loading: the save has to be on its file
 
 
@@ -103,6 +109,11 @@ def refused(lines: list[str]) -> tuple[int, int] | None:
     """(taken, refused) pictures, from what RetroArch says of its video thread at the end."""
     m = re.search(r"Frames pushed: (\d+), Frames dropped: (\d+)", "\n".join(lines))
     return (int(m[1]), int(m[2])) if m else None
+
+
+def video_driver(lines: list[str]) -> str:
+    """The video driver that ran, from the tags of its lines in the log: a core may ask for another one."""
+    return ", ".join(sorted({m[1] for x in lines if (m := re.search(r"\[(GL|GLCore|Vulkan)\]", x))})) or "not in the log"
 
 
 def waits(text: str) -> dict[tuple[str, str], float]:
@@ -254,6 +265,7 @@ class DriverBench(PictureCheck):
     watch = False
     state, settle = False, 900
     hottest, lowest, powered = 80.0, 5, False
+    fn_menu = False
 
     def send(self, data: bytes, dest: str, mode: str = "644") -> None:
         subprocess.run(self.dev.ssh_argv(self.host, f"cat > {dest} && chmod {mode} {dest}"), input=data, check=True)
@@ -402,6 +414,9 @@ class DriverBench(PictureCheck):
                 self.shot(f"{shot}-{k:03d}")
             self.sh(f"{WORK}/pauseat go")
             time.sleep(1)
+            if self.fn_menu and (system, name) not in self.menus:
+                self.menus.add((system, name))
+                self.lume_menu(shot)
         if delay:
             text = self.sh(f"{WORK}/screendelay {delay}")
             each = {k: sorted(float(v) for v in re.findall(rf"^{k} ([\d.]+)$", text, re.M)) for k in ("OPEN", "CLOSE")}
@@ -414,9 +429,22 @@ class DriverBench(PictureCheck):
             raise RuntimeError("the game did not close")
         said = self.log.log_since_mark("grep -F 'Threaded video stats'")
         n = refused(said)
+        print(f"   video driver: {video_driver(self.log.log_since_mark(DRIVER_LINES))}", flush=True)
         more = re.search(r" Lume: ([\w ,]+)", " ".join(said))      # a test build that counts more
         print("   pictures of the whole run: " + (f"{n[0]} taken by the video thread, {n[1]} refused" if n else "not in the log")
               + (f"; {more[1]}" if more else ""), flush=True)
+
+    def menus_shown(self) -> int:
+        return int(self.sh(f"grep -cF '{MENU_SHOWN}' $(ls -t /storage/logs/frontend/* | head -n 1) || true").strip() or 0)
+
+    def lume_menu(self, shot: str) -> None:
+        before = self.menus_shown()
+        self.keys("k:fn,wait:2000")
+        self.shot(f"{shot}-fn-open")
+        self.keys("k:fn,wait:1500")
+        self.shot(f"{shot}-fn-closed")
+        shown = self.until(lambda: self.menus_shown() > before, MENU_LOG_S)
+        print(f"   Lume menu: {'shown' if shown else 'NOT in the log'}", flush=True)
 
     def memory_line(self, pid: int) -> str:
         gpu = parse_memory(self.sh(READ)).get("retroarch", (0, 0))[0] / 1024
@@ -480,7 +508,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limits", default="10,5", metavar="SLOWER,CLOCK", help="with --watch: percent that refuse a name")
     ap.add_argument("--blocks", action="store_true")
     ap.add_argument("--recover", action="store_true")
+    ap.add_argument("--fn-menu", action="store_true", help="with --shots: a picture with the Lume menu open")
     args = ap.parse_args(argv)
+    if args.fn_menu and (not args.shots or args.menu):
+        raise SystemExit("--fn-menu needs --shots, and not --menu")
     if args.state is not None and not (args.watch or args.profile):
         raise SystemExit("--state needs --watch or --profile")
     given = dict(x.split("=", 1) for x in args.state or [] if x)
@@ -494,6 +525,7 @@ def main(argv: list[str] | None = None) -> int:
     bins = dict(x.split("=", 1) for x in args.bin)
     c = DriverBench(args.console, HOSTS[args.console], args.shots)
     c.steps = args.steps
+    c.fn_menu, c.menus = args.fn_menu, set()
     c.watch, c.hottest, c.lowest, c.rows = args.watch, args.hottest, args.battery, []
     c.powered = args.powered
     c.state, c.settle = args.state is not None, args.settle
