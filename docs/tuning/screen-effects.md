@@ -567,7 +567,7 @@ escrita é perto do dobro. As instruções no aarch64 não foram contadas.
 `tests/device/driver_ab.py` com `--opt`: jogo aberto pelo launcher, todas as rodadas do mesmo estado salvo, ordem
 A,B,B,A, 20 s cada, clock do governador. A é o valor de antes (metade do quadro anterior) e B o `steady`. Trabalho é o tempo da thread da
 emulação vezes o clock, em milhões de ciclos por quadro: é ele que se compara, porque o governador muda o clock.
-**O R36S não foi medido.**
+O R36S está logo abaixo.
 
 | Sistema | Cena | Velocidade, A e B | Trabalho, A → B | Clock médio, A → B (MHz) |
 |---|---|---|---|---|
@@ -593,8 +593,31 @@ mostrou com a pose antiga por cima (1,3% da imagem), onde o valor de antes já o
 em animação rápida, que a medição no PC conta nos 0,2% de rastro além de um quadro.
 
 **MSX:** fica com o valor de hoje. O `steady` tira mais do piscar (sobra de 31,1% para 6,9% no PC) e não custa
-velocidade no GA36, mas falta o R36S, nenhuma imagem do MSX com o piscar foi vista no console, e o usuário não o
+velocidade no GA36, mas no R36S ele não foi medido, nenhuma imagem do MSX com o piscar foi vista no console, e o usuário não o
 pediu. Continua como escolha.
+
+### Custo, medido no R36S (2027-01-02)
+
+A mesma medida, com os cores novos montados da RAM e cenas que se movem. 100% é a velocidade do aparelho original; a tela do
+R36S faz 59,02 Hz, e é ela que segura os dois valores em 98 a 99%.
+
+| Sistema | Cena | Velocidade, A e B | Trabalho, A → B | Clock médio, A → B (MHz) |
+|---|---|---|---|---|
+| Neo Geo Pocket Color | luta, a câmera anda | 97,8% a 97,9% | 8,10 → 8,12 | 845 → 840 |
+| Neo Geo Pocket Color | tela preta no fim, o resto não foi visto | 97,8% a 97,9% | 8,07 → 8,13 | 840 → 851 |
+| WonderSwan | abertura com estrelas andando | 98,0% a 98,1% | 5,71 → 5,83 | 721 → 739 |
+| WonderSwan | luta | 98,1% | 5,67 → 6,01 | 721 → 736 |
+| Game Gear | nave, até a tela de fim de jogo com estrelas | 98,8% a 98,9% | 3,35 → 3,22 | 696 → 696 |
+| Game Gear | luta de rua | 98,8% a 98,9% | 3,27 → 3,02 | 696 → 694 |
+
+**Velocidade cheia nos três sistemas, e nenhuma falha de som nas 26 rodadas.** O trabalho vai de 8% a menos a 6% a mais, 64 C no
+máximo, e o maior tempo sem imagem nova é o mesmo (37 ms com o `steady`, 36 ms com o valor de antes).
+
+- **Uma rodada fora da conta:** a primeira da luta do Neo Geo Pocket Color, com o valor de antes, correu a 1130 MHz (trabalho 8,63) e
+  fez o bench recusar o par. A luta foi repetida com o `steady` primeiro, e os dois ficaram iguais (848 e 847 MHz). A
+  tabela junta as outras cinco rodadas dela.
+- **O limite se repete aqui:** em 3 de 8 quadros seguidos da luta, 1,3% da imagem difere do valor de antes, como no GA36. No Game Gear a
+  diferença fica entre 0,2% e 0,6% na cena de estrelas e quase zero na luta de rua; nas duas do WonderSwan não há nenhuma.
 
 ### O `ghost` no GA36 (2027-01-02)
 
@@ -782,6 +805,43 @@ A mistura seletiva apaga o mesmo piscar de ciclo 2 que a inteira, com cerca de u
 resolve o ciclo de 4. Nem o `fbalpha2012` nem o `fbneo` tem opção parecida hoje. **O custo nos consoles não foi
 medido**, e nenhum efeito pode custar quadros: ele decide se o filtro sai ligado de fábrica.
 
+### O filtro de pontilhado nas placas (tarefa 2.15)
+
+O filtro da 2.14, o mesmo `lume_dither.h` do Mega Drive, no `fbalpha2012_lume` (patch 0015), que roda os três
+sistemas nos dois consoles. Medido no PC, sobre uma imagem a cada 120 quadros de 9.000, com um jogador automático:
+
+| Medida | Neo Geo | CPS-2 | CPS-1 |
+|---|---|---|---|
+| imagens | 900 | 675 | 525 |
+| pontos mudados, média | 7,8% | 7,0% | 5,6% |
+| imagens com mais de 1% mudado | 92% | 89% | 84% |
+| tempo do filtro sozinho, média (PC ocupado) | 0,45 ms | 0,54 ms | 0,50 ms |
+| tempo do filtro sozinho, a pior imagem | 1,5 ms | 0,9 ms | 0,9 ms |
+| quadro inteiro do core, a mais com o filtro (três jogos cada) | 0,7 a 0,9 ms | 0,7 a 1,0 ms | 0 |
+| imagens diferentes da referência lenta | 8 | 1 | 0 |
+| mudança de vermelho, verde e azul nas áreas juntadas (0 a 255) | -3,0 -1,2 -1,7 | -0,9 -0,3 -1,0 | -0,9 -1,0 -0,2 |
+| distância de cor nessas áreas (Lab), média e 95% | 1,1 e 1,6 | 0,8 e 2,2 | 0,8 e 1,3 |
+| **entra?** | **sim** | **sim** | **não** |
+
+- **Neo Geo e CPS-2: ganho claro.** Céu, grama, água, fumaça, sombra de rocha, vidro dos medidores e caixas de texto
+  transparentes ficam lisos. Letras, números, retratos e barras de energia ficam, nas imagens vistas.
+- **CPS-1: fica de fora.** Céu, chão e porta melhoram, mas somem janelas de prédio, barras de janela e a trama de
+  uma cortina: são desenho, com a mesma alternância de um ponto. A regra não separa os dois casos.
+- **Cor:** a média de dois tons vizinhos de 5 bits arredonda para baixo, e a área juntada escurece um pouco. Uma
+  diferença começa a ser vista perto de 2,3; passaram disso 4% das áreas do CPS-2 e menos de 1% das do Neo Geo.
+- **Perdas pequenas, vistas:** coluna canelada ganha dentes; a malha ao lado das letras não junta; numa caixa de texto em malha, a perna do meio de um "m" some.
+- **Diferenças da referência:** o ponto que pertence a dois trechos ao mesmo tempo; o filtro fica com o primeiro.
+- **Provado no PC**, do mesmo save state, 240 quadros: save state e som iguais aos do core sem o patch, com a opção
+  ligada, em `half` e desligada; imagem igual à da referência, e a do core sem o patch quando desligada; quadros
+  que ninguém vê e carga de estado no meio; as threads acabam com o core.
+- **GA36 (2027-01-02): reprovado, e a opção sai desligada lá.** Só o core, a 1200 MHz, 3.600 quadros, o jogo mais
+  pesado de cada sistema, duas vezes cada; o limite é 14 ms. Neo Geo, 99% dos quadros: 11,1 ms sem e 16,3 ms com o
+  filtro, e 17,7 ms no pior segundo (a abertura da placa). CPS-2: 10,1 e 10,2 ms sem, 15,2 e 15,4 ms com. O filtro
+  leva perto de 4,5 ms por quadro. O padrão vem da compilação (`disabled` no ARM de 32 bits, `enabled` no de 64); o
+  jogador pode ligar, e a escolha dele fica.
+- **Falta:** velocidade no R36S, o core novo sem o filtro contra o de hoje nos dois, jogo de tela em pé (só lido no código: a imagem sai deitada, e as linhas
+  do filtro são as do tubo) e a conferência do usuário.
+
 ### Inventário
 
 Marcas: **F** fonte publicada; **M** medido neste documento; **C** lido no código do core fixado ou na
@@ -821,9 +881,9 @@ configuração de fábrica; **P** palpite, sem fonte achada. "Hoje" é sempre C,
 | Master System | sim, F: [fórum do core][smsdither]; uma cena vista | **nada**: o filtro só vale para Mega Drive e Sega CD | medir e, se confirmar, **estender o filtro** | letras de um ponto |
 | PC Engine e CD | a TV misturava as cores, F: [relato de criador][crtdb]; trechos longos quase não há, M | nada; o core não tem opção | nada | tijolo e pedra mudariam |
 | PlayStation | sim, M e F: [pontilhado previsto pela Sony][crtdb], [projeto que o remove][undither] | `pcsx_rearmed_dithering` ligado: desenha o pontilhado do console, sem juntá-lo | **opção que já existe**, com fotos (acima) | manchas leves de cor |
-| Neo Geo | sim, F: malha de um ponto em dois, [wiki][neodev]; degradê de um em quatro, M | nada | esperar a regra ampliada da 2.3 | listras, trama e medidores |
-| CPS-2 | sim, M: malha dos medidores e degradê de um em quatro | nada | esperar a regra ampliada da 2.3 | o mesmo |
-| CPS-1 | degradê, M; o resto é textura | nada | nada | janelas, papel de parede |
+| Neo Geo | sim, F: malha de um ponto em dois, [wiki][neodev]; degradê de um em quatro, M | `fbneo-dither-blend` ligado (2.15) | nada além da 2.15 | medido acima |
+| CPS-2 | sim, M: malha dos medidores e degradê de um em quatro | o mesmo filtro, ligado (2.15) | nada além da 2.15 | o mesmo |
+| CPS-1 | degradê, M; o resto é textura | nada | nada: visto na 2.15 e deixado de fora | janelas, grades, papel de parede |
 | Super Nintendo, 512 colunas | sim em poucos jogos, F: [lista][snesmodes] | o core já junta o "pseudo 512", M | nada | — |
 | NES | arte pensada para a TV, F: [relatos][crtdb]; sem caso medido | `fceumm_ntsc_filter` desligado | nada: esse filtro borra a tela toda | — |
 | MSX, ColecoVision e SG-1000 | P: só fonte fraca | nada | nada | — |
