@@ -326,8 +326,22 @@ Registro completo: `docs/referencia/link-perf-plano.md`. Retomado em 2027-01-01;
 - [ ] 14.4 (PC) Estado do PS1 igual depois de uma volta: seguir o rascunho `docs/referencia/link-ps1-estado-rascunho.patch`
   (seção "PS1" do registro; faltam os jogos 4 e 6, repetir o 1 e o 2, armv7, estado antigo e entre arquiteturas).
 - [ ] 14.7 (PC) Arcade, jogo 8 do conjunto de teste: 3 perdas de sincronia numa partida de 20 s entre dois RetroArch
-  (153 de 77688 bytes; eram 15 antes do patch 0013). Jogo 6: numa volta a partir dos quadros 200 e 400, 38 e 109 estados
+  (153 de 77688 bytes; eram 15 antes do patch 0013), sempre nos quadros 390, 480 e 630, com qualquer atraso e quaisquer
+  botões. Não é o `rand()` da 14.10: com ele no estado, as três continuam. Jogo 6: numa volta a partir dos quadros 200 e 400, 38 e 109 estados
   diferentes; a partir do 3600, nenhum.
+- [x] 14.8 (PC) Mega Drive, jogo 9: um estado carregado deixava o controle como depois de um reset, e a partida perdia a
+  sincronia 12 a 33 vezes em 25 s. Patch `0006` do Genesis Plus GX (`6991fb39`, branch `wt/link-pads`), aceito para a
+  imagem de 2027-01-02. Agora: 0 em 30 s; provas em `docs/referencia/link-perf-plano.md`.
+- [ ] 14.9 (próxima change) Mega Drive, jogo 5: abrir um estado num processo novo muda 325 bytes 900 quadros depois, igual em
+  armv7 e aarch64, e a partida perde a sincronia 1 ou 2 vezes em 30 s. Acontece com e sem o patch `0006`. Começar por
+  `staterun ... save` e `load` com `-m -j 11` a partir do quadro 1000, em dois processos.
+- [ ] 14.10 (próxima change) FBAlpha2012: números de `rand()` que o jogo lê e que não estão no estado; `d_tmnt` e `d_airbustr`
+  começam o sorteio pelo relógio. Fontes: `c6280`, `megadrive`, `d_bublbobl`, `d_tmnt`, `d_taitomisc`, `cchip`, `d_guwange`,
+  `d_galaxian`, `d_dkong`, `d_tumbleb`, `d_pacman`, `d_suprnova`, `d_kaneko16`, `d_galpanic`, `d_airbustr`, `d_blmbycar`.
+  Há um patch que compila (`cache/tmp/fba-0014-random.patch`), mas nenhum jogo de teste mostrou o efeito: achar um antes.
+- [ ] 14.11 (próxima change) FBAlpha2012: a EEPROM da placa (`eeprom_data`, arquivo `.nv` de cada console) não vai no estado.
+  Com arquivos diferentes, os dois lados podem seguir caminhos diferentes, e reenviar o estado não corrige. Conserto: a
+  EEPROM na parte extra do estado, com os estados antigos abrindo. Efeito visto entre processos no PC, não numa partida.
 - [ ] 14.5 (depois, sem pressa) CPS-2 e Neo Geo: numa volta de N quadros, desenhar só os 2 últimos, com a mesma prova.
 - [ ] 14.6 (futura, não começar sem pedido) Placa Irem M72 do FBAlpha2012: não tem função de estado. Tamanho estimado: um
   arquivo (`d_m72.cpp`), de 1 a 2 centenas de linhas com a prova nos jogos da placa. Sem isso, salvar estado não

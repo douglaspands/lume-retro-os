@@ -272,7 +272,27 @@ Conferido na versão `772e05e7`: o filtro lê o quadro pronto e não toca no jog
   Genesis Plus GX (11 jogos), Mega Drive e 32X no PicoDrive (16 jogos).
 - **Partidas de 32X no PC**, dois RetroArch, filtro ligado e pulo corrigido, 30 s: 5 de 5 jogos sem perda de sincronia
   (de 64 a 78 conferências iguais, nenhuma diferente).
-- **Limite:** foi x86. O cabeçalho do filtro mudou depois, e a prova precisa ser repetida na versão final.
+- **Versão final** (`9e735b65` no PicoDrive, `c391b844` no Genesis Plus GX): tudo igual de novo, e 5 de 5 partidas de 32X.
+- **Arcade** (`7865deb7`): som e estado iguais em 21 de 21 jogos de CPS-2 e Neo Geo. Para comparar dois processos é preciso
+  fixar a hora e dar a cada um uma pasta sem os `.fs` e `.nv` do outro: o core grava neles a memória da placa.
+- **Limite:** foi x86.
+
+### O controle do Mega Drive depois de uma volta (Genesis Plus GX 0006)
+
+O jogo lê o controle mexendo numa linha da porta, e o de 6 botões conta quantas vezes ela mudou. Nada disso estava no
+estado: no primeiro quadro depois de carregar, o jogo podia ler botões que ninguém apertou. Numa partida isso acontece a
+cada palpite errado. Provas, no PC:
+
+| prova | resultado |
+|---|---|
+| quadros diferentes depois das voltas, jogo 9 | 1166 de 1200 → 0 |
+| partida de 25 a 30 s, jogo 9 | 12 a 33 perdas de sincronia → 0 |
+| estado do core antigo no novo, e do novo no antigo | 34 de 34 iguais ao core sem o patch, cada um |
+| jogo sozinho, 2400 quadros | 34 de 34 iguais |
+| armv7 e aarch64, e o estado de um no outro | 6 de 7; o outro já falhava (14.9) |
+
+Os testes com um jogador não viam isso. `staterun -j` aperta botões dos dois jogadores, `-m` imita a partida em processos
+separados, e `rollback -l QUADRO` mostra que variáveis do core uma carga não repõe.
 
 ### A configuração do usuário e o RetroArch de teste
 

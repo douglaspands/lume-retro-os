@@ -42,6 +42,7 @@
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <link.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -239,12 +240,52 @@ static int16_t buttons(long f) {
   }
   return m;
 }
+static long seed; /* -j: both players press anything, other buttons 8 times a second, as in a match of two people */
+static int16_t any_buttons(unsigned port, long f) {
+  int16_t m = 0;
+  for (unsigned id = 0; id < 16; id++) {
+    uint32_t h = (uint32_t)(f / 8) * 16 + id;
+    h = (h ^ (uint32_t)(seed + port * 18)) * 2654435761u;
+    if (((h ^ (h >> 13)) >> 7) % 4 == 0) m |= 1 << id;
+  }
+  return m;
+}
 static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id) {
   (void)index;
-  if (port != 0 || device != RETRO_DEVICE_JOYPAD) return 0;
-  int16_t m = buttons(cur_frame);
+  if (port > (seed != 0) || device != RETRO_DEVICE_JOYPAD) return 0;
+  int16_t m = seed ? any_buttons(port, cur_frame) : buttons(cur_frame);
   if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return m;
   return (m >> id) & 1;
+}
+
+/* rollback -l FRAME: what a load does not put back. The variables of the core (its writable segments) as they were
+ * when the state was taken, against the same after the frames of a wrong guess and the load. The heap is not seen. */
+static long left_frame = -1;
+static struct { unsigned char *at, *then; size_t size, offset; } segment[8];
+static int segments;
+static int find_segments(struct dl_phdr_info *info, size_t size, void *core) {
+  (void)size;
+  const char *name = strrchr(core, '/');
+  if (!info->dlpi_name || !strstr(info->dlpi_name, name ? name : core)) return 0;
+  for (int i = 0; i < info->dlpi_phnum && segments < 8; i++) {
+    if (info->dlpi_phdr[i].p_type != PT_LOAD || !(info->dlpi_phdr[i].p_flags & PF_W)) continue;
+    segment[segments].at = (unsigned char *)info->dlpi_addr + info->dlpi_phdr[i].p_vaddr;
+    segment[segments].offset = info->dlpi_phdr[i].p_vaddr;
+    segment[segments].size = info->dlpi_phdr[i].p_memsz;
+    segment[segments].then = malloc(segment[segments].size);
+    segments++;
+  }
+  return 1;
+}
+static void variables_then(const char *core) {
+  if (!segments) dl_iterate_phdr(find_segments, (void *)core);
+  if (!segments) fprintf(stderr, "the variables of the core were not found\n");
+  for (int i = 0; i < segments; i++) memcpy(segment[i].then, segment[i].at, segment[i].size);
+}
+static void variables_left(void) {
+  for (int i = 0; i < segments; i++)
+    for (size_t j = 0; j < segment[i].size; j++)
+      if (segment[i].at[j] != segment[i].then[j]) printf("LEFT %zx %02x %02x\n", segment[i].offset + j, segment[i].then[j], segment[i].at[j]);
 }
 
 /* both states of a frame to PREFIX.centre and PREFIX.member */
@@ -299,11 +340,13 @@ int main(int argc, char **argv) {
   else if (bench) { n = atol(argv[5]); k = atol(argv[6]); first_opt = 7; if (k < 1) return 2; }
   else if (rollback) {
     n = atol(argv[5]); k = atol(argv[6]); back = atol(argv[7]); step = 10;
-    if (k < 1 || back < 0 || back > 6) return 2;
+    if (k < 1 || back < 0 || back > 30) return 2;
   } else if (saving) { n = atol(argv[5]); k = atol(argv[6]); state_path = argv[7]; }
   else if (!strcmp(mode, "load")) { state_path = argv[5]; n = atol(argv[6]); k = atol(argv[7]); }
   else return 2;
   const char *end_path = NULL;
+  int match = 0;
+  long pad = -1;
   for (int i = first_opt; i < argc; i++) {
     if (!strcmp(argv[i], "-o") && i + 1 < argc) {
       char *kv = argv[++i], *eq = strchr(kv, '=');
@@ -316,7 +359,11 @@ int main(int argc, char **argv) {
     } else if (trace && !strcmp(argv[i], "-q")) quiet = 1;
     else if (rollback && !strcmp(argv[i], "-v") && i + 1 < argc) differ_path = argv[++i];
     else if (rollback && !strcmp(argv[i], "-r")) keep_sram = 1;
+    else if (rollback && !strcmp(argv[i], "-l") && i + 1 < argc) left_frame = atol(argv[++i]);
+    else if (!trace && !bench && !rollback && !strcmp(argv[i], "-m")) match = in_match = 1;
     else if (!trace && !bench && !strcmp(argv[i], "-c")) coins = 1;
+    else if (!trace && !bench && !strcmp(argv[i], "-t") && i + 1 < argc) pad = atol(argv[++i]); /* a retro_set_controller_port_device for both players */
+    else if (!trace && !bench && !strcmp(argv[i], "-j") && i + 1 < argc) { seed = atol(argv[++i]); if (!seed) return 2; }
     else if (rollback && !strcmp(argv[i], "-p")) keep_max = 512 * 256 * 2;
     else if ((trace || rollback) && !strcmp(argv[i], "-s") && i + 1 < argc) { step = atol(argv[++i]); if (step < 1) return 2; }
     else { fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
@@ -370,6 +417,11 @@ int main(int argc, char **argv) {
     gi.data = romdata; gi.size = len;
   }
   if (!p_retro_load_game(&gi)) { fprintf(stderr, "load failed\n"); return 1; }
+  if (pad >= 0) {
+    void (*p_retro_set_controller_port_device)(unsigned, unsigned);
+    SYM(retro_set_controller_port_device);
+    for (unsigned i = 0; i < 2; i++) p_retro_set_controller_port_device(i, pad);
+  }
 
   size_t size = p_retro_serialize_size();
   unsigned char *st = calloc(1, size);
@@ -469,6 +521,7 @@ int main(int argc, char **argv) {
       if (back && i % 7 == 0 && i + back <= k) {
         long now = cur_frame;
         STATE_OUT(point);
+        if (i == left_frame) variables_then(core);
         if (keep_sram && sram) memcpy(sram_now, sram, sram_len);
         for (long b = 0; b < back; b++) {
           cur_frame = now + 60 + b;
@@ -478,6 +531,7 @@ int main(int argc, char **argv) {
           STATE_OUT(st);
         }
         STATE_IN(point);
+        if (i == left_frame) variables_left();
         if (keep_sram && sram) memcpy(sram, sram_now, sram_len);
         replaying = 1;
         for (long b = 0; b < back; b++) {
@@ -562,7 +616,9 @@ int main(int argc, char **argv) {
   }
   if (saving) {
     for (cur_frame = 0; cur_frame < n; cur_frame++) p_retro_run();
+    fast_state = match;
     if (!p_retro_serialize(st, size)) { fprintf(stderr, "serialize failed\n"); return 1; }
+    fast_state = 0;
     FILE *f = fopen(state_path, "wb");
     if (!f || fwrite(st, 1, size, f) != size) { perror(state_path); return 1; }
     fclose(f);
@@ -575,6 +631,7 @@ int main(int argc, char **argv) {
     unsigned char *in = calloc(1, len > 0 ? (size_t)len : 1);
     if (len <= 0 || fread(in, 1, len, f) != (size_t)len) { fprintf(stderr, "%s: cannot read\n", state_path); return 1; }
     fclose(f);
+    fast_state = match;
     if (!p_retro_unserialize(in, (size_t)len)) {
       /* parallel_n64 starts its machine in the first frame and takes no state before it */
       p_retro_run();
@@ -583,13 +640,19 @@ int main(int argc, char **argv) {
         return 1;
       }
     }
+    fast_state = 0;
     free(in);
   }
   hashing = 1;
-  for (cur_frame = n; cur_frame < n + k; cur_frame++) p_retro_run();
+  for (cur_frame = n; cur_frame < n + k; cur_frame++) {
+    p_retro_run();
+    if (match) { fast_state = 1; p_retro_serialize(st, size); fast_state = 0; }  /* as netplay does after each frame */
+  }
   hashing = 0;
   memset(st, 0, size);
+  fast_state = match;
   if (!p_retro_serialize(st, size)) { fprintf(stderr, "serialize failed\n"); return 1; }
+  fast_state = 0;
   uint64_t hash_end = 1469598103934665603ULL;
   hash_bytes(&hash_end, st, size);
   if (end_path) {
