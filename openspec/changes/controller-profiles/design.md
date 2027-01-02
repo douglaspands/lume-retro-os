@@ -36,21 +36,57 @@ antigos que leem errado o controle de seis.
 
 ### D3. Como o perfil chega ao RetroArch
 
-O RetroArch já tem uma tabela que troca botão por botão e direção de analógico por botão, aplicada antes
-do netplay. Um patch novo preenche essa tabela pela chave `lume_pad_map`, só naquela partida, sem ler
-nem gravar os `.rmp` do cartão. Sem a chave, o comportamento é o do upstream. A tarefa 1.1 prova se a
-tabela também troca um analógico pelo outro; se não, o patch faz isso.
+O RetroArch já tem uma tabela (`input_remap_ids`) que troca botão por botão. **Provado no PC (1.1), no
+RetroArch do Lume sem tela, com um controle simulado:** ela também faz direção de analógico virar botão
+(passado o limiar: 15000 de 32767 não aciona, 17000 aciona), botão virar direção (sempre no máximo), um
+analógico virar o outro com o valor inteiro, dois botões irem ao mesmo destino e um botão não fazer nada.
+Ela age antes do turbo (patch 0033) e do netplay: o anfitrião recebeu os botões já traduzidos.
+Nenhum patch é preciso para a troca em si; um botão só não pode ter dois destinos.
+
+Um patch novo preenche essa tabela pela chave `lume_pad_map`, só naquela partida. Ele age **depois** da
+carga do `.rmp` (`runloop.c`, após `config_load_remap`) e solta o arquivo antes de preencher
+(`input_remapping_deinit(false)` e `input_remapping_set_defaults(false)`): o RetroArch regrava o `.rmp`
+carregado ao fechar, com a tabela e o controle que estão na memória (provado), e o perfil iria para o
+cartão. Sem a chave, o comportamento é o do upstream.
 
 Um `.rmp` que o jogador tenha salvo no menu completo perde para um perfil escolhido no Lume e continua
 valendo quando não há escolha.
 
+O turbo lê X e Y **depois** da tabela: só pode ficar ligado num perfil que não use X nem Y.
+
 ### D4. Como o tipo de controle chega ao core
 
-- Mega Drive, Sega CD, Saturn do GA36 e PlayStation: `input_libretro_device_p1` e `_p2`, que o RetroArch
-  já lê da configuração.
-- 32X e TurboGrafx: uma opção do core. O mesmo patch da D3 ganha `lume_core_options`, que responde ao
-  core no lugar do valor do cartão, só naquela partida.
-- Saturn do R36S: o arquivo de botões que o `saturn-run` monta.
+`input_libretro_device_p1` na configuração **não funciona** (provado): o RetroArch 1.22.2 só lê essa chave
+de um `.rmp`. `--device PORTA:TIPO` na linha de comando funciona, mas perde para qualquer `.rmp`, que sempre
+traz o tipo gravado. Por isso o patch da D3 ganha também `lume_pad_type` (um por porta), aplicado no mesmo ponto.
+
+| Sistema | De fábrica hoje | Como trocar |
+|---|---|---|
+| Mega Drive, Sega CD | automático, pelo cabeçalho do jogo | tipo 257 (3 botões), 513 (6 botões), 1 (automático) |
+| 32X | 3 botões, sempre | opção `picodrive_input1`/`2` = `3 button pad` ou `6 button pad`; muda também com o jogo aberto |
+| TurboGrafx | 2 botões, sempre | opção `pce_fast_default_joypad_type_p1`/`p2` = `2 Buttons` ou `6 Buttons`; lida só na abertura |
+| PlayStation | digital | tipo 517 (DualShock), 1 (digital); nunca o 5, que desliga o controle |
+| Saturn do GA36 | digital | tipo 5 (controle 3D), 1 (digital) |
+| Nintendo 64 | um tipo só | opção `parallel-n64-alt-map` = `enabled`, ver abaixo |
+| Saturn do R36S | digital, sempre | patch no emulador, ver abaixo |
+
+As opções de core vão por `lume_core_options`, no mesmo patch, que responde ao core no lugar do valor do cartão.
+
+- **TurboGrafx:** o L2 do core é a chave de 2 e 6 botões, e um toque nele troca o controle no meio do jogo
+  (provado; acontece hoje). Todo perfil, também o de fábrica, deixa o L2 do core sem botão.
+- **DualShock:** começa digital, como o de verdade; o jogo que usa o analógico o liga. L1+R1+Select liga e
+  desliga à mão. Com ele, e com o controle 3D do Saturn, o analógico esquerdo deixa de servir de direcional
+  num jogo que só lê o direcional (hoje serve).
+- **Nintendo 64:** com `alt-map` ligado, cada botão do N64 tem um botão próprio no core (A=B, B=Y, C baixo=A,
+  C cima=X, C esquerda=L1, C direita=R1, Z=L2, R=R2, L=Select) e o "Select troca os controles" some. Os cinco
+  perfis usam `alt-map` ligado e a tabela da D3: nada é traduzido duas vezes, e os dois lados de uma partida têm
+  a mesma opção. O modo "C com os da frente" do R2 está quebrado no core (os quatro índices nunca recebem valor:
+  R2+B aperta os quatro C; lido no código), então o R2 do perfil 1 fica sem função ou ganha outra na 2.1.
+- **Saturn do R36S (lido, não rodado):** os botões dos perfis saem só do `es_input.cfg`. O controle 3D não: a
+  conversão desse arquivo grava sempre `padmode` 0 no `keymapv2.json`, que o `saturn-run` apaga a cada abertura
+  (ele guarda o número do controle na sessão). Além disso, os gatilhos do controle 3D vêm dos eixos 4 e 5, que o
+  controle do Lume não tem, e ficariam parados no meio do curso. A 2.3 precisa de um patch pequeno: `padmode` por
+  variável de ambiente, e L e R digitais levando o gatilho a 0 ou 255.
 
 ### D5. Os perfis
 
@@ -99,8 +135,10 @@ os botões que o jogo lê.
 ### D6. Partidas
 
 O perfil é de cada aparelho, porque a troca vem antes do netplay. O tipo de controle muda o que o jogo
-emulado vê, então tem de ser igual nos dois: vale o do anfitrião, que vai no acerto da partida. Uma
-versão antiga, que não manda o campo, joga com o controle de fábrica.
+emulado vê, então tem de ser igual nos dois: vale o do anfitrião. Nos sistemas de tipo por porta (Mega Drive,
+PlayStation, Saturn do GA36) o netplay do RetroArch já manda o do anfitrião (provado); nos de opção do core
+(32X, TurboGrafx) ele vai no acerto da partida. Uma versão antiga, que não manda o campo, joga com o controle
+de fábrica.
 
 ### D7. Troca durante o jogo
 
@@ -112,8 +150,13 @@ tela diz isso. Numa partida a linha troca só o perfil.
 
 - **Seis botões forçado estraga um jogo antigo** → o de fábrica não muda; a tela diz que é para jogos que pedem.
 - **Jogo de PlayStation que não aceita o DualShock** → digital continua o de fábrica.
-- **Save state e tipo de controle:** o estado do core guarda o controle → a 1.1 confere carregar um estado
-  feito com o outro tipo; se não der, o do estado vale.
+- **Save state e tipo de controle** (provado, com programas de teste nossos, nos dois sentidos): todo estado
+  carrega. No Mega Drive, no 32X e no Saturn do GA36 vale o controle escolhido agora. No **TurboGrafx vale o do
+  estado** → a tela avisa, ou o core ganha um patch que aplica o escolhido depois da carga. No **PlayStation** vale o
+  escolhido, mas o DualShock volta ao digital e um jogo que só o configura na abertura fica sem analógico →
+  L1+R1+Select liga (provado).
+- **O 32X foi provado com um programa de Mega Drive no picodrive**, que usa o mesmo código de controle; o
+  lado do 32X fica para a 4.2.
 - **Analógico direito ausente** num modelo → o perfil que depende dele não aparece ali.
 
 ## Migration Plan
