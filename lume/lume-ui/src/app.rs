@@ -43,6 +43,8 @@ pub mod bt;
 /// Playing with another console: the game menu's line, the invitations, the copies of the save
 /// (lume-link 5.2).
 mod link_panel;
+/// The pad and the button profile of a game (controller-profiles 3.1).
+mod pads_panel;
 pub use link_panel::{warn_color, LinkStep};
 /// The Photos: the pictures of Fn+Y (launcher-adjustments 21.2).
 mod shots_panel;
@@ -182,6 +184,9 @@ enum Row {
     Aspect,
     /// the smoothing of the picture (picture-smoothing), for a libretro core
     Smooth,
+    /// the pad of the original console and its button profile (controller-profiles 3.1)
+    Pad,
+    Map,
     /// the overclock choice (Default, On, Off) of the game, or of the console in its options: any
     /// emulator, only on a console with a factory point to unlock
     /// (overclock-and-factory-settings 6.4, 9.2)
@@ -607,6 +612,8 @@ enum Overlay {
     Bios(bios_sheet::BiosSheet),
     /// the console lost the time, in place of a game that needs it (tamagotchi-core D4)
     Clock(clock_sheet::ClockSheet),
+    /// the drawing of what each button does, over the options (controller-profiles 3.1)
+    Pads(pads_panel::PadsPanel),
 }
 
 /// The system menu layer of the Fn button (device-fixes D19): above any screen or sheet,
@@ -2454,6 +2461,7 @@ impl<S: SystemAdapter> App<S> {
         if libretro {
             rows.extend([Row::Aspect, Row::Smooth]);
         }
+        rows.extend(self.pad_rows(sys, game));
         if self.energy.oc_point {
             rows.push(Row::Overclock);
         }
@@ -2661,6 +2669,7 @@ impl<S: SystemAdapter> App<S> {
             }
             Row::Aspect => v.extend(ASPECTS.iter().map(|(n, _)| Some(n.to_string()))),
             Row::Smooth => v.extend(Smooth::ALL.iter().map(|s| Some(s.as_str().to_string()))),
+            Row::Pad | Row::Map => return self.pad_values(sys, game, row),
             _ => {}
         }
         v
@@ -2683,36 +2692,46 @@ impl<S: SystemAdapter> App<S> {
     }
 
     fn cycle(&mut self, sys: usize, game: Option<GameRef>, row: Row, dir: i32) {
-        let mut values = self.row_values(sys, game, row);
+        self.save_option(sys, game, row, |app, layer| {
+            let pads = matches!(row, Row::Pad | Row::Map);
+            let mut values = app.row_values(sys, game, row);
+            let cur = if pads { app.pad_current(sys, game, row) } else { app.row_current(layer, row) };
+            if game.is_some() && !pads {
+                // a game keeps only what differs: the value it would have anyway is "Default", and
+                // stepping on it would not leave "Default"
+                let s = &*app.system_for(sys, game);
+                let above = Options::resolve_layers(s, &app.arch, &app.options.system(&s.id), &Layer::default());
+                let above = Layer { emulator: Some(above.emulator), aspect: above.aspect, shader: above.shader, smooth: Some(above.smooth), ..Default::default() };
+                let same = app.row_current(&above, row);
+                values.retain(|v| v.is_none() || *v == cur || *v != same);
+            }
+            let i = values.iter().position(|v| *v == cur).unwrap_or(0) as i32;
+            let next = values[((i + dir).rem_euclid(values.len() as i32)) as usize].clone();
+            match row {
+                Row::Emulator => {
+                    layer.emulator = next.map(|s| {
+                        let (r, c) = s.split_once('|').unwrap();
+                        Emulator { runner: r.into(), core: (!c.is_empty()).then(|| c.into()) }
+                    })
+                }
+                Row::Aspect => layer.aspect = next,
+                Row::Smooth => layer.smooth = next.as_deref().and_then(Smooth::parse),
+                Row::Pad | Row::Map => app.pad_apply(layer, sys, game, row, next),
+                _ => {}
+            }
+        });
+    }
+
+    /// The sheet's own layer (the game's, or the console's without a game) changed by `change`
+    /// and written; a field of `row` left with no value is "Default".
+    fn save_option(&mut self, sys: usize, game: Option<GameRef>, row: Row, change: impl FnOnce(&Self, &mut Layer)) {
         let on_card_2 = game.is_some_and(|g| self.card_of(g) == Card::Two);
         let id = self.lib.systems[sys].id.clone();
         if on_card_2 {
             self.reread_own(&id);
         }
         let mut layer = self.layer(sys, game);
-        let cur = self.row_current(&layer, row);
-        if game.is_some() {
-            // a game keeps only what differs: the value it would have anyway is "Default", and
-            // stepping on it would not leave "Default"
-            let s = &*self.system_for(sys, game);
-            let above = Options::resolve_layers(s, &self.arch, &self.options.system(&s.id), &Layer::default());
-            let above = Layer { emulator: Some(above.emulator), aspect: above.aspect, shader: above.shader, smooth: Some(above.smooth) };
-            let same = self.row_current(&above, row);
-            values.retain(|v| v.is_none() || *v == cur || *v != same);
-        }
-        let i = values.iter().position(|v| *v == cur).unwrap_or(0) as i32;
-        let next = values[((i + dir).rem_euclid(values.len() as i32)) as usize].clone();
-        match row {
-            Row::Emulator => {
-                layer.emulator = next.map(|s| {
-                    let (r, c) = s.split_once('|').unwrap();
-                    Emulator { runner: r.into(), core: (!c.is_empty()).then(|| c.into()) }
-                })
-            }
-            Row::Aspect => layer.aspect = next,
-            Row::Smooth => layer.smooth = next.as_deref().and_then(Smooth::parse),
-            _ => return,
-        }
+        change(self, &mut layer);
         let r = match game {
             Some(_) if !self.card_there(game) => Err(std::io::Error::other("card 2 is not there")),
             Some(g) => {
@@ -2721,9 +2740,13 @@ impl<S: SystemAdapter> App<S> {
                 let field = match row {
                     Row::Emulator => Field::Emulator,
                     Row::Aspect => Field::Aspect,
+                    Row::Pad | Row::Map => Field::Pad,
                     _ => Field::Smooth,
                 };
-                let is_default = self.row_current(&layer, row).is_none();
+                let is_default = match field {
+                    Field::Pad => layer.pad.is_none(),
+                    _ => self.row_current(&layer, row).is_none(),
+                };
                 if is_default {
                     options.clear_game_field(&id, &path, field)
                 } else {
@@ -2763,7 +2786,7 @@ impl<S: SystemAdapter> App<S> {
                     Action::Down => focus = (focus + 1) % rows.len(),
                     Action::Left | Action::Right => {
                         let dir = if a == Action::Left { -1 } else { 1 };
-                        if matches!(rows[focus], Row::Emulator | Row::Aspect | Row::Smooth) {
+                        if matches!(rows[focus], Row::Emulator | Row::Aspect | Row::Smooth | Row::Pad | Row::Map) {
                             self.cycle(sys, game, rows[focus], dir);
                         } else if rows[focus] == Row::Overclock {
                             self.cycle_overclock(sys, game, dir);
@@ -2811,6 +2834,7 @@ impl<S: SystemAdapter> App<S> {
                         Row::Emulator | Row::Aspect | Row::Smooth => self.cycle(sys, game, rows[focus], 1),
                         Row::Overclock => self.cycle_overclock(sys, game, 1),
                         Row::Performance => self.cycle_performance(sys, game, 1),
+                        Row::Pad | Row::Map => return self.open_pads(sys, game, sub, rows[focus]),
                     },
                     _ => {}
                 }
@@ -2834,6 +2858,7 @@ impl<S: SystemAdapter> App<S> {
                 Some(Overlay::Slots(list))
             }
             Overlay::Copies { game, focus, ask } => self.copies_input(game, focus, ask, a),
+            Overlay::Pads(panel) => self.pads_input(panel, a),
             Overlay::Bios(sheet) => (!matches!(a, Action::A | Action::B)).then_some(Overlay::Bios(sheet)),
             Overlay::Clock(mut sheet) => {
                 match a {
@@ -3764,6 +3789,7 @@ impl<S: SystemAdapter> App<S> {
                 Overlay::Keyboard { focus } => Overlay::Keyboard { focus: *focus },
                 Overlay::Bios(sheet) => Overlay::Bios(sheet.clone()),
                 Overlay::Clock(sheet) => Overlay::Clock(sheet.clone()),
+                Overlay::Pads(panel) => Overlay::Pads(panel.clone()),
             };
             self.draw_overlay(c, &ov, w, h);
             // the battery stays in its spot and undimmed over the menus (the search draws it
@@ -4776,6 +4802,16 @@ impl<S: SystemAdapter> App<S> {
                             };
                             SheetRow { label: self.tr(key), value: self.row_value(*sys, *game, *row), enabled: true, cycle: true }
                         }
+                        Row::Pad | Row::Map => {
+                            let v = self.pad_label(*sys, *game, *row);
+                            let value = match (self.pad_current(*sys, *game, *row), game) {
+                                (Some(_), _) => SheetValue::Own(v),
+                                (None, Some(_)) => SheetValue::Text(format!("{} ({v})", self.tr("default"))),
+                                (None, None) => SheetValue::Text(v),
+                            };
+                            let label = self.tr(if *row == Row::Pad { "pads_pad" } else { "pads_map" });
+                            SheetRow { label, value, enabled: true, cycle: true }
+                        }
                         Row::Overclock => {
                             // the sheet's own choice highlighted; "Default (value)" shows what
                             // the wider choice gives
@@ -4818,6 +4854,7 @@ impl<S: SystemAdapter> App<S> {
             Overlay::Keyboard { .. } => {}
             Overlay::Bios(sheet) => self.draw_bios(c, sheet, w, h),
             Overlay::Clock(sheet) => self.draw_wrong_clock(c, sheet, w, h),
+            Overlay::Pads(panel) => self.draw_pads(c, panel, w, h),
         }
     }
 

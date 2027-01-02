@@ -49,8 +49,12 @@ carga do `.rmp` (`runloop.c`, após `config_load_remap`) e solta o arquivo antes
 carregado ao fechar, com a tabela e o controle que estão na memória (provado), e o perfil iria para o
 cartão. Sem a chave, o comportamento é o do upstream.
 
+**Feito no patch 0045 (2.2).** As chaves não são ajustes do RetroArch: ele as lê e nunca as grava, nem o que elas
+mudam. Um mapa com uma parte que não se entende é ignorado inteiro, com uma linha no log. Sem mapa, o `.rmp` fica.
+
 Um `.rmp` que o jogador tenha salvo no menu completo perde para um perfil escolhido no Lume e continua
-valendo quando não há escolha.
+valendo quando não há escolha. No Nintendo 64 ele nunca vale, porque ali o perfil é sempre mandado (D4). O "Salvar
+arquivo de remapeamento" do menu completo, com um perfil em uso, grava a tabela do perfil: só por pedido do jogador.
 
 O turbo lê X e Y **depois** da tabela: só pode ficar ligado num perfil que não use X nem Y.
 
@@ -58,7 +62,7 @@ O turbo lê X e Y **depois** da tabela: só pode ficar ligado num perfil que nã
 
 `input_libretro_device_p1` na configuração **não funciona** (provado): o RetroArch 1.22.2 só lê essa chave
 de um `.rmp`. `--device PORTA:TIPO` na linha de comando funciona, mas perde para qualquer `.rmp`, que sempre
-traz o tipo gravado. Por isso o patch da D3 ganha também `lume_pad_type` (um por porta), aplicado no mesmo ponto.
+traz o tipo gravado. Por isso o patch da D3 ganha também `lume_pad_type_p1` e `_p2`, aplicados no mesmo ponto.
 
 | Sistema | De fábrica hoje | Como trocar |
 |---|---|---|
@@ -71,9 +75,16 @@ traz o tipo gravado. Por isso o patch da D3 ganha também `lume_pad_type` (um po
 | Saturn do R36S | digital, sempre | patch no emulador, ver abaixo |
 
 As opções de core vão por `lume_core_options`, no mesmo patch, que responde ao core no lugar do valor do cartão.
+Só a resposta muda: o arquivo `.opt` guarda o valor do jogador, e é esse que o menu completo mostra. Um valor que o
+core não tem é ignorado.
+
+**Exceção ao "sem escolha, nada é mandado": o Nintendo 64** (decisão da coordenadora, 2027-01-01). Ali o perfil de
+fábrica é mandado também quando ninguém escolheu (`pads_always` no catálogo), para o R2 ser o Z que a tela mostra e os
+dois consoles de uma partida terem o mesmo `alt-map`. Nos outros sistemas, sem escolha nada é mandado.
 
 - **TurboGrafx:** o L2 do core é a chave de 2 e 6 botões, e um toque nele troca o controle no meio do jogo
-  (provado; acontece hoje). Todo perfil, também o de fábrica, deixa o L2 do core sem botão.
+  (provado; acontece hoje). Todo perfil, também o de fábrica, deixa o L2 do core sem botão, e o patch 0001 do core
+  (2.2) tira essa função dele: sem escolha não há mapa, e o L2 trocaria o controle do mesmo jeito.
 - **DualShock:** começa digital, como o de verdade; o jogo que usa o analógico o liga. L1+R1+Select liga e
   desliga à mão. Com ele, e com o controle 3D do Saturn, o analógico esquerdo deixa de servir de direcional
   num jogo que só lê o direcional (hoje serve).
@@ -141,11 +152,18 @@ PlayStation, Saturn do GA36) o netplay do RetroArch já manda o do anfitrião (p
 (32X, TurboGrafx) ele vai no acerto da partida. Uma versão antiga, que não manda o campo, joga com o controle
 de fábrica.
 
+**Para a 3.3:** com o patch do `pce_fast` (2.2) o estado que o anfitrião manda não leva mais o controle junto. No
+TurboGrafx os dois lados têm de abrir com a mesma opção, senão a partida sai de sincronia.
+
 ### D7. Troca durante o jogo
 
 O menu do Fn ganha a linha "Botões" (o texto é diferente de "Controles", que é o mapa de teclas). O perfil
 muda na hora no RetroArch. O tipo de controle, e tudo no Saturn do R36S, vale na próxima abertura, e a
 tela diz isso. Numa partida a linha troca só o perfil.
+
+O comando é `LUME_PAD_MAP <mapa>`, na porta de comandos do RetroArch (patch 0045; formato em `docs/CATALOG.md`). Vale
+do quadro seguinte em diante, também em pausa, e só troca os botões. Para voltar ao "sem escolha" manda-se o mapa do
+perfil de fábrica. No TurboGrafx de 2 botões o turbo continua, e só há um perfil.
 
 ## Risks / Trade-offs
 
@@ -153,7 +171,7 @@ tela diz isso. Numa partida a linha troca só o perfil.
 - **Jogo de PlayStation que não aceita o DualShock** → digital continua o de fábrica.
 - **Save state e tipo de controle** (provado, com programas de teste nossos, nos dois sentidos): todo estado
   carrega. No Mega Drive, no 32X e no Saturn do GA36 vale o controle escolhido agora. No **TurboGrafx vale o do
-  estado** → um patch pequeno no core aplica o escolhido depois da carga (2.2). No **PlayStation** vale o
+  estado** → um patch pequeno no core mantém o escolhido (2.2, provado nos dois sentidos, também com estado antigo). No **PlayStation** vale o
   escolhido, mas o DualShock volta ao digital e um jogo que só o configura na abertura fica sem analógico →
   L1+R1+Select liga (provado).
 - **O 32X foi provado com um programa de Mega Drive no picodrive**, que usa o mesmo código de controle; o

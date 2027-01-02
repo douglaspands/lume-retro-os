@@ -1,0 +1,69 @@
+From: Lume Retro OS
+Subject: [PATCH] file_path: no path is saved from the root as ":/..."
+
+The config has ":" for the folder of the program. That folder comes from
+/proc/<pid>/exe, which starts at "/" when the program was bound over another
+file and that was unmounted while it ran. Then every absolute path matched and
+was saved as ":/home/...", which the next start read as /usr/bin/home/...: no
+folder of the config was found, so no options and no mapping of any game.
+
+Writing: "/", "./" and an empty folder are no folder of the program.
+Reading: a ":/..." that leads nowhere, and is there without the colon, is read
+without it. The next save writes it right.
+
+diff --git a/libretro-common/file/config_file.c b/libretro-common/file/config_file.c
+--- a/libretro-common/file/config_file.c
++++ b/libretro-common/file/config_file.c
+@@ -1177,6 +1177,27 @@ bool config_get_array(config_file_t *con
+    return false;
+ }
+ 
++#if !defined(RARCH_CONSOLE) && defined(RARCH_INTERNAL)
++/* Lume: a config may have ":/home/x" for "/home/x", written while the folder
++ * of the program was taken for "/". When nothing is where ":" leads, and the
++ * path without it is there, that one was meant. For a file or a folder that is
++ * still to be made, the same is asked of the folder it goes in. */
++static bool config_path_lost_its_root(const char *value, const char *expanded)
++{
++   char dir[PATH_MAX_LENGTH];
++   char bare_dir[PATH_MAX_LENGTH];
++
++   if (value[0] != ':' || value[1] != '/' || path_is_valid(expanded))
++      return false;
++   if (path_is_valid(value + 1))
++      return true;
++
++   fill_pathname_parent_dir(dir, expanded, sizeof(dir));
++   fill_pathname_parent_dir(bare_dir, value + 1, sizeof(bare_dir));
++   return !path_is_directory(dir) && path_is_directory(bare_dir);
++}
++#endif
++
+ bool config_get_path(config_file_t *conf, const char *key,
+       char *s, size_t len)
+ {
+@@ -1187,6 +1208,8 @@ bool config_get_path(config_file_t *conf
+    if (entry)
+    {
+       fill_pathname_expand_special(s, entry->value, len);
++      if (config_path_lost_its_root(entry->value, s))
++         strlcpy(s, entry->value + 1, len);
+       return true;
+    }
+    return false;
+diff --git a/libretro-common/file/file_path.c b/libretro-common/file/file_path.c
+--- a/libretro-common/file/file_path.c
++++ b/libretro-common/file/file_path.c
+@@ -1129,6 +1129,12 @@ size_t fill_pathname_abbreviate_special(
+    fill_pathname_application_dir(application_dir, sizeof(application_dir));
+    fill_pathname_home_dir(home_dir, sizeof(home_dir));
+ 
++   /* Lume: these say that the folder of the program is not known (its file was
++    * unmounted under it), and every absolute path starts with the first one */
++   if (     string_is_equal(application_dir, "/")
++         || string_is_equal(application_dir, "./"))
++      application_dir[0] = '\0';
++
+    for (i = 0; candidates[i]; i++)
+    {
+       if (  !string_is_empty(candidates[i])

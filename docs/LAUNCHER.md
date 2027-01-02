@@ -1342,7 +1342,7 @@ por ninguém; saíram (um arquivo antigo com eles continua carregando, os campos
 | `ROMS/system/bluetooth/` | os pareamentos do Bluetooth, o estado ligado/desligado e o último fone (ver "Pedidos de Bluetooth") |
 | `ROMS/system/random/` | do sistema, não do launcher: a semente dos números aleatórios do kernel, trocada a cada boot (ver `docs/LOGS.md`, "Tempos do boot"; apagar é seguro) |
 | `ROMS/system/lume/themes/` | seus temas (`<id>/theme.toml`) e logos dos consoles (`<id>/icons/<sistema>.png`); o `LEIA-ME.txt` da pasta explica o formato |
-| `ROMS/system/lume/systems/<id>.toml` | opções do console |
+| `ROMS/system/lume/systems/<id>.toml` | opções do console (o controle e o perfil de botões, `pad` e `profile`: [`CATALOG.md`](CATALOG.md), "Controles e perfis de botões") |
 | `ROMS/system/lume/games/<id>.toml` | opções de cada jogo (só o que difere) |
 | `ROMS/system/lume/states/<id>.toml` | core que gravou cada slot de save state |
 | `ROMS/system/lume/cache/` | índice e miniaturas, também as das [Fotos](#fotos) em `cache/shots/` (apagar é seguro: o próximo scan, ou a próxima visita às Fotos, refaz) |

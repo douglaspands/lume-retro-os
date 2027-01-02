@@ -1,0 +1,262 @@
+# The keys an emulator gets for every pad and button profile of the catalog (controller-profiles 2.1),
+# read by tests/unit/test_pads.py and by lume-core (pads.rs). The RetroArch patch, saturn-run and the
+# screens build on this format (docs/CATALOG.md): a change here is a change for all of them.
+# [system pad profile emulator] whether X and Y stay the turbo
+[megadrive auto place genesis_plus_gx_lume] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l,r:r,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+[megadrive 3btn place genesis_plus_gx_lume] no turbo
+lume_pad_map=y:y,x:-,b:b,a:a,l:-,r:-,l2:-,r2:-
+lume_pad_type_p1=257
+lume_pad_type_p2=257
+[megadrive 3btn action genesis_plus_gx_lume] no turbo
+lume_pad_map=y:b,x:-,b:a,a:y,l:-,r:-,l2:-,r2:-
+lume_pad_type_p1=257
+lume_pad_type_p2=257
+[megadrive 6btn fight genesis_plus_gx_lume] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:r,r:a,l2:-,r2:-
+lume_pad_type_p1=513
+lume_pad_type_p2=513
+[megadrive 6btn fight_block genesis_plus_gx_lume] no turbo
+lume_pad_map=y:y,x:a,b:l,a:r,l:x,r:b,l2:-,r2:-
+lume_pad_type_p1=513
+lume_pad_type_p2=513
+[megadrive 6btn fight_right genesis_plus_gx_lume] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:-,r:r,l2:-,r2:a
+lume_pad_type_p1=513
+lume_pad_type_p2=513
+[megadrive 6btn place genesis_plus_gx_lume] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l,r:r,l2:-,r2:-
+lume_pad_type_p1=513
+lume_pad_type_p2=513
+[megadrive auto place picodrive_lume] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l,r:r,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=picodrive_input1=3 button pad;picodrive_input2=3 button pad
+[megadrive 3btn place picodrive_lume] no turbo
+lume_pad_map=y:y,x:-,b:b,a:a,l:-,r:-,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=picodrive_input1=3 button pad;picodrive_input2=3 button pad
+[megadrive 3btn action picodrive_lume] no turbo
+lume_pad_map=y:b,x:-,b:a,a:y,l:-,r:-,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=picodrive_input1=3 button pad;picodrive_input2=3 button pad
+[megadrive 6btn fight picodrive_lume] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:r,r:a,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=picodrive_input1=6 button pad;picodrive_input2=6 button pad
+[megadrive 6btn fight_block picodrive_lume] no turbo
+lume_pad_map=y:y,x:a,b:l,a:r,l:x,r:b,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=picodrive_input1=6 button pad;picodrive_input2=6 button pad
+[megadrive 6btn fight_right picodrive_lume] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:-,r:r,l2:-,r2:a
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=picodrive_input1=6 button pad;picodrive_input2=6 button pad
+[megadrive 6btn place picodrive_lume] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l,r:r,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=picodrive_input1=6 button pad;picodrive_input2=6 button pad
+[segacd auto place genesis_plus_gx_lume] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l,r:r,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+[segacd 3btn place genesis_plus_gx_lume] no turbo
+lume_pad_map=y:y,x:-,b:b,a:a,l:-,r:-,l2:-,r2:-
+lume_pad_type_p1=257
+lume_pad_type_p2=257
+[segacd 3btn action genesis_plus_gx_lume] no turbo
+lume_pad_map=y:b,x:-,b:a,a:y,l:-,r:-,l2:-,r2:-
+lume_pad_type_p1=257
+lume_pad_type_p2=257
+[segacd 6btn fight genesis_plus_gx_lume] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:r,r:a,l2:-,r2:-
+lume_pad_type_p1=513
+lume_pad_type_p2=513
+[segacd 6btn fight_block genesis_plus_gx_lume] no turbo
+lume_pad_map=y:y,x:a,b:l,a:r,l:x,r:b,l2:-,r2:-
+lume_pad_type_p1=513
+lume_pad_type_p2=513
+[segacd 6btn fight_right genesis_plus_gx_lume] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:-,r:r,l2:-,r2:a
+lume_pad_type_p1=513
+lume_pad_type_p2=513
+[segacd 6btn place genesis_plus_gx_lume] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l,r:r,l2:-,r2:-
+lume_pad_type_p1=513
+lume_pad_type_p2=513
+[sega32x 3btn place picodrive_lume] no turbo
+lume_pad_map=y:y,x:-,b:b,a:a,l:-,r:-,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=picodrive_input1=3 button pad;picodrive_input2=3 button pad
+[sega32x 3btn action picodrive_lume] no turbo
+lume_pad_map=y:b,x:-,b:a,a:y,l:-,r:-,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=picodrive_input1=3 button pad;picodrive_input2=3 button pad
+[sega32x 6btn fight picodrive_lume] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:r,r:a,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=picodrive_input1=6 button pad;picodrive_input2=6 button pad
+[sega32x 6btn fight_block picodrive_lume] no turbo
+lume_pad_map=y:y,x:a,b:l,a:r,l:x,r:b,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=picodrive_input1=6 button pad;picodrive_input2=6 button pad
+[sega32x 6btn fight_right picodrive_lume] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:-,r:r,l2:-,r2:a
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=picodrive_input1=6 button pad;picodrive_input2=6 button pad
+[sega32x 6btn place picodrive_lume] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l,r:r,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=picodrive_input1=6 button pad;picodrive_input2=6 button pad
+[saturn digital place saturn] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l,r:r,l2:l2,r2:r2
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+[saturn digital fight saturn] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:r,r:a,l2:l2,r2:r2
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+[saturn digital fight_right saturn] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:l2,r:r,l2:r2,r2:a
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+[saturn digital race saturn] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l2,r:r2,l2:l,r2:r
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+[saturn 3d place saturn] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l,r:r,l2:l2,r2:r2
+lume_pad_type_p1=5
+lume_pad_type_p2=5
+[saturn 3d fight saturn] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:r,r:a,l2:l2,r2:r2
+lume_pad_type_p1=5
+lume_pad_type_p2=5
+[saturn 3d fight_right saturn] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:l2,r:r,l2:r2,r2:a
+lume_pad_type_p1=5
+lume_pad_type_p2=5
+[saturn 3d race saturn] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l2,r:r2,l2:l,r2:r
+lume_pad_type_p1=5
+lume_pad_type_p2=5
+[saturn digital place yabause] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l,r:r,l2:l2,r2:r2
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+[saturn digital fight yabause] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:r,r:a,l2:l2,r2:r2
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+[saturn digital fight_right yabause] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:l2,r:r,l2:r2,r2:a
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+[saturn digital race yabause] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l2,r:r2,l2:l,r2:r
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+[saturn 3d place yabause] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l,r:r,l2:l2,r2:r2
+lume_pad_type_p1=5
+lume_pad_type_p2=5
+[saturn 3d fight yabause] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:r,r:a,l2:l2,r2:r2
+lume_pad_type_p1=5
+lume_pad_type_p2=5
+[saturn 3d fight_right yabause] no turbo
+lume_pad_map=y:l,x:x,b:y,a:b,l:l2,r:r,l2:r2,r2:a
+lume_pad_type_p1=5
+lume_pad_type_p2=5
+[saturn 3d race yabause] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l2,r:r2,l2:l,r2:r
+lume_pad_type_p1=5
+lume_pad_type_p2=5
+[pcengine 2btn place mednafen_pce_fast] turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:-,r:-,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=pce_fast_default_joypad_type_p1=2 Buttons;pce_fast_default_joypad_type_p2=2 Buttons
+[pcengine 6btn place mednafen_pce_fast] no turbo
+lume_pad_map=y:y,x:l,b:b,a:a,l:x,r:r,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=pce_fast_default_joypad_type_p1=6 Buttons;pce_fast_default_joypad_type_p2=6 Buttons
+[pcengine 6btn fight mednafen_pce_fast] no turbo
+lume_pad_map=y:x,x:l,b:y,a:b,l:r,r:a,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=pce_fast_default_joypad_type_p1=6 Buttons;pce_fast_default_joypad_type_p2=6 Buttons
+[pcengine 6btn fight_right mednafen_pce_fast] no turbo
+lume_pad_map=y:x,x:l,b:y,a:b,l:-,r:r,l2:-,r2:a
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=pce_fast_default_joypad_type_p1=6 Buttons;pce_fast_default_joypad_type_p2=6 Buttons
+[pcenginecd 2btn place mednafen_pce_fast] turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:-,r:-,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=pce_fast_default_joypad_type_p1=2 Buttons;pce_fast_default_joypad_type_p2=2 Buttons
+[pcenginecd 6btn place mednafen_pce_fast] no turbo
+lume_pad_map=y:y,x:l,b:b,a:a,l:x,r:r,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=pce_fast_default_joypad_type_p1=6 Buttons;pce_fast_default_joypad_type_p2=6 Buttons
+[pcenginecd 6btn fight mednafen_pce_fast] no turbo
+lume_pad_map=y:x,x:l,b:y,a:b,l:r,r:a,l2:-,r2:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=pce_fast_default_joypad_type_p1=6 Buttons;pce_fast_default_joypad_type_p2=6 Buttons
+[pcenginecd 6btn fight_right mednafen_pce_fast] no turbo
+lume_pad_map=y:x,x:l,b:y,a:b,l:-,r:r,l2:-,r2:a
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=pce_fast_default_joypad_type_p1=6 Buttons;pce_fast_default_joypad_type_p2=6 Buttons
+[psx digital same pcsx_rearmed_lume] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l,r:r,l2:l2,r2:r2
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+[psx dualshock same pcsx_rearmed_lume] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l,r:r,l2:l2,r2:r2
+lume_pad_type_p1=517
+lume_pad_type_p2=517
+[n64 standard platform parallel_n64_lume] no turbo
+lume_pad_map=y:y,x:-,b:b,a:-,l:select,r:r2,l2:l2,r2:l2,select:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=parallel-n64-alt-map=enabled
+[n64 standard fight parallel_n64_lume] no turbo
+lume_pad_map=y:y,x:l,b:b,a:a,l:x,r:r,l2:l2,r2:r2,select:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=parallel-n64-alt-map=enabled
+[n64 standard shoot_two parallel_n64_lume] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:select,r:r2,l2:r2,r2:l2,select:-,l_x+:r_x+,l_x-:r_x-,l_y+:r_y+,l_y-:r_y-,r_x+:l_x+,r_x-:l_x-,r_y+:l_y+,r_y-:l_y-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=parallel-n64-alt-map=enabled
+[n64 standard shoot parallel_n64_lume] no turbo
+lume_pad_map=y:y,x:x,b:b,a:a,l:l,r:r,l2:r2,r2:l2,select:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=parallel-n64-alt-map=enabled
+[n64 standard c_front parallel_n64_lume] no turbo
+lume_pad_map=y:l,x:x,b:a,a:r,l:y,r:b,l2:l2,r2:r2,select:-
+lume_pad_type_p1=1
+lume_pad_type_p2=1
+lume_core_options=parallel-n64-alt-map=enabled

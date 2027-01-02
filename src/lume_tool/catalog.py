@@ -11,6 +11,7 @@ import re
 import tomllib
 from pathlib import Path
 
+from lume_tool import pads
 from lume_tool.paths import REPO_ROOT
 
 CATALOG = REPO_ROOT / "aports/lume-games/files/usr/share/lume/systems.json"
@@ -36,7 +37,8 @@ LIBRETRO_RUNNER = "retroarch"
 # System fields that may be absent: scan_depth (default 8) and screen_aspect (absent = square
 # pixels; "4:3" on the TV consoles, used to draw the save state pictures)
 OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect", "smooth", "key_map", "needs_clock",
-                          "emulators_by_arch", "turbo_xy", "border", "smooth_min_size", "chip_cores"}
+                          "emulators_by_arch", "turbo_xy", "border", "smooth_min_size", "chip_cores",
+                          "pads", "pad_wires", "pads_always"}
 # the chips a cartridge declares that lume-core knows (cartchip.rs)
 CHIPS = {"svp"}
 # the picture smoothing of a system (picture-smoothing D5); absent = off
@@ -275,6 +277,7 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
                 errs += _validate_emulators(sid, listed, runners, cores)
                 if listed == []:
                     errs.append(f"{sid}: emulators_by_arch leaves out an architecture with none")
+        errs += pads.errors(s, _opens_in(s))
         for b in s["bios"]:
             errs += _bios_errors(sid, b, s["extensions"])
         romset = s["romset"]
@@ -325,6 +328,15 @@ def _bios_errors(sid: str, b: dict, extensions: list) -> list[str]:
     if "set" in b and (not isinstance(b["set"], str) or not b["set"].strip() or "extensions" not in b):
         errs.append(f"{sid}: bios set must be a name, on an item with extensions")
     return errs
+
+
+def _opens_in(system: dict) -> set[str]:
+    """Every emulator a game of the system may open in, on any console: cores, also the ones of a
+    chip, and native runners by their id."""
+    chips = system.get("chip_cores")
+    by_chip = [v for v in chips.values() if isinstance(v, dict)] if isinstance(chips, dict) else []
+    return (core_refs(system) | {core for v in by_chip for core in v.values()}
+            | {e["runner"] for e in _listed(system) if isinstance(e, dict) and "runner" in e})
 
 
 def _listed(system: dict) -> list:
