@@ -344,6 +344,17 @@ Color, no Game Gear, Neo Geo Pocket, Neo Geo Pocket Color e WonderSwan (os dois,
 - **A linha fica** (usuário, 2027-01-02): não há chave para escondê-la. O catálogo aceita um tipo de tela de um sistema só.
 - **Game Boy, Game Boy Color e Game Boy Advance** ficam como estão.
 
+### D23. Linhas da tela, desligadas de fábrica (usuário, 2027-01-02)
+Linha nas opções do sistema e do jogo, em todo sistema que roda no RetroArch, com os mesmos quatro valores em todos:
+Desligado, Horizontais, Verticais e Pixels separados.
+
+- **Desligado** é o padrão em todos: linha de varredura e grade são enfeite (regra do projeto).
+- **O jogador escolhe.** Qual combina com cada tela antiga fica para uma change futura. A lista está num lugar só
+  (`Lines`, no `lume-core`), para ganhar um valor ou um padrão por sistema.
+- O launcher só manda `lume_lines=rows`, `cols` ou `grid` na abertura. Quem desenha é o patch 0047 do RetroArch.
+- **Nome na tela:** "Linhas" em português e "Líneas" em espanhol; com o nome inteiro, "Padrão (Pixels separados)" não
+  cabe na linha em 640x480.
+
 ## Risks / Trade-offs
 
 - **[Jogo de NES que usa as colunas do canto]** → fotos de vários jogos antes, e opção para desligar por jogo.

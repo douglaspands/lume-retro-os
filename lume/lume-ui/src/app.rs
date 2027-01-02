@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use lume_core::catalog::{Catalog, Emulator, Smooth};
+use lume_core::catalog::{Catalog, Emulator, Lines, Smooth};
 use lume_core::gameid::Card;
 use lume_core::options::{Field, Layer, Options};
 use lume_core::runner::{Kind, Runner};
@@ -186,6 +186,8 @@ enum Row {
     Smooth,
     /// what the slow screen of a handheld does with the frames before (game-integrity-effects D22)
     Screen,
+    /// the lines over the picture (game-integrity-effects D23), for a libretro core
+    Lines,
     /// the pad of the original console and its button profile (controller-profiles 3.1)
     Pad,
     Map,
@@ -2466,6 +2468,9 @@ impl<S: SystemAdapter> App<S> {
         if eff.screen.is_some() {
             rows.push(Row::Screen);
         }
+        if libretro {
+            rows.push(Row::Lines);
+        }
         rows.extend(self.pad_rows(sys, game));
         if self.energy.oc_point {
             rows.push(Row::Overclock);
@@ -2678,6 +2683,7 @@ impl<S: SystemAdapter> App<S> {
                 let emulator = self.effective(sys, game).emulator;
                 v.extend(self.system_for(sys, game).screen_types_in(&emulator).iter().map(|t| Some(t.id.clone())));
             }
+            Row::Lines => v.extend(Lines::ALL.iter().map(|l| Some(l.as_str().to_string()))),
             Row::Pad | Row::Map => return self.pad_values(sys, game, row),
             _ => {}
         }
@@ -2697,6 +2703,7 @@ impl<S: SystemAdapter> App<S> {
             Row::Aspect => layer.aspect.clone(),
             Row::Smooth => layer.smooth.map(|s| s.as_str().to_string()),
             Row::Screen => layer.screen.clone(),
+            Row::Lines => layer.lines.map(|l| l.as_str().to_string()),
             _ => None,
         }
     }
@@ -2706,14 +2713,14 @@ impl<S: SystemAdapter> App<S> {
             let pads = matches!(row, Row::Pad | Row::Map);
             let mut values = app.row_values(sys, game, row);
             let cur = if pads { app.pad_current(sys, game, row) } else { app.row_current(layer, row) };
-            // (the kinds of screen in the console's options too: the factory one is "Default")
-            if (game.is_some() && !pads) || row == Row::Screen {
+            // (the kinds of screen and the lines in the console's options too: the factory one is "Default")
+            if (game.is_some() && !pads) || matches!(row, Row::Screen | Row::Lines) {
                 // a game keeps only what differs: the value it would have anyway is "Default", and
                 // stepping on it would not leave "Default"
                 let s = &*app.system_for(sys, game);
                 let console = if game.is_some() { app.options.system(&s.id) } else { Layer::default() };
                 let above = Options::resolve_layers(s, &app.arch, &console, &Layer::default());
-                let above = Layer { emulator: Some(above.emulator), aspect: above.aspect, shader: above.shader, smooth: Some(above.smooth), screen: above.screen.map(|c| c.id), ..Default::default() };
+                let above = Layer { emulator: Some(above.emulator), aspect: above.aspect, shader: above.shader, smooth: Some(above.smooth), screen: above.screen.map(|c| c.id), lines: Some(above.lines), ..Default::default() };
                 let same = app.row_current(&above, row);
                 values.retain(|v| v.is_none() || *v == cur || *v != same);
             }
@@ -2729,6 +2736,7 @@ impl<S: SystemAdapter> App<S> {
                 Row::Aspect => layer.aspect = next,
                 Row::Smooth => layer.smooth = next.as_deref().and_then(Smooth::parse),
                 Row::Screen => layer.screen = next,
+                Row::Lines => layer.lines = next.as_deref().and_then(Lines::parse),
                 Row::Pad | Row::Map => app.pad_apply(layer, sys, game, row, next),
                 _ => {}
             }
@@ -2755,6 +2763,7 @@ impl<S: SystemAdapter> App<S> {
                     Row::Aspect => Field::Aspect,
                     Row::Pad | Row::Map => Field::Pad,
                     Row::Screen => Field::Screen,
+                    Row::Lines => Field::Lines,
                     _ => Field::Smooth,
                 };
                 let is_default = match field {
@@ -2800,7 +2809,7 @@ impl<S: SystemAdapter> App<S> {
                     Action::Down => focus = (focus + 1) % rows.len(),
                     Action::Left | Action::Right => {
                         let dir = if a == Action::Left { -1 } else { 1 };
-                        if matches!(rows[focus], Row::Emulator | Row::Aspect | Row::Smooth | Row::Screen | Row::Pad | Row::Map) {
+                        if matches!(rows[focus], Row::Emulator | Row::Aspect | Row::Smooth | Row::Screen | Row::Lines | Row::Pad | Row::Map) {
                             self.cycle(sys, game, rows[focus], dir);
                         } else if rows[focus] == Row::Overclock {
                             self.cycle_overclock(sys, game, dir);
@@ -2845,7 +2854,7 @@ impl<S: SystemAdapter> App<S> {
                                 self.system = Some(SystemMenu { focus: 0, confirm: Some(SysConfirm { kind: ConfirmKind::ClearGames, focus: 1 }) });
                             }
                         }
-                        Row::Emulator | Row::Aspect | Row::Smooth | Row::Screen => self.cycle(sys, game, rows[focus], 1),
+                        Row::Emulator | Row::Aspect | Row::Smooth | Row::Screen | Row::Lines => self.cycle(sys, game, rows[focus], 1),
                         Row::Overclock => self.cycle_overclock(sys, game, 1),
                         Row::Performance => self.cycle_performance(sys, game, 1),
                         Row::Pad | Row::Map => return self.open_pads(sys, game, sub, rows[focus]),
@@ -3033,11 +3042,12 @@ impl<S: SystemAdapter> App<S> {
             lume_core::log::line("lume-ui", "runner retroarch missing");
             return false;
         };
-        // no game, so no choice of a game: the console's smoothing
-        let smooth = self.catalog.system(system).map_or_else(Default::default, |s| {
-            Options::resolve_layers(s, &self.arch, &self.options.system(&s.id), &Layer::default()).smooth
+        // no game, so no choice of a game: the console's smoothing and lines
+        let (smooth, lines) = self.catalog.system(system).map_or_else(Default::default, |s| {
+            let eff = Options::resolve_layers(s, &self.arch, &self.options.system(&s.id), &Layer::default());
+            (eff.smooth, eff.lines)
         });
-        let mut req = launch::no_game(&self.dirs, &self.catalog, &runner, system, core, smooth, link);
+        let mut req = launch::no_game(&self.dirs, &self.catalog, &runner, system, core, (smooth, lines), link);
         if !self.settings.advanced_mode {
             req.hide_retroarch_menu();
         }
@@ -4764,6 +4774,12 @@ impl<S: SystemAdapter> App<S> {
                 Smooth::Off => "smooth_off",
                 Smooth::Soft => "smooth_soft",
             }),
+            Row::Lines => self.tr(match eff.lines {
+                Lines::Off => "smooth_off",
+                Lines::Rows => "lines_rows",
+                Lines::Cols => "lines_cols",
+                Lines::Grid => "lines_grid",
+            }),
             _ => String::new(),
         }
     }
@@ -4815,11 +4831,12 @@ impl<S: SystemAdapter> App<S> {
                             };
                             SheetRow { label: self.tr("start_state"), value: v, enabled: !s.usable.is_empty() || copies, cycle: false }
                         }
-                        Row::Emulator | Row::Aspect | Row::Smooth | Row::Screen => {
+                        Row::Emulator | Row::Aspect | Row::Smooth | Row::Screen | Row::Lines => {
                             let key = match row {
                                 Row::Emulator => "emulator",
                                 Row::Aspect => "aspect",
                                 Row::Screen => "screen_type",
+                                Row::Lines => "lines",
                                 _ => "smooth",
                             };
                             SheetRow { label: self.tr(key), value: self.row_value(*sys, *game, *row), enabled: true, cycle: true }

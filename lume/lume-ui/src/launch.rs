@@ -23,6 +23,9 @@
 //! The kind of screen of a handheld (game-integrity-effects D22), when one was chosen: its core option in
 //! the same `lume_core_options`, in systems with no pads to choose from.
 //!
+//! `lume_lines=rows`, `cols` or `grid` (aports/retroarch patch 0047) for the screen lines the player
+//! chose (game-integrity-effects D23); nothing with them off.
+//!
 //! A game of card 2 (second-card D5) is told where its saves and states are: `savefile_directory`
 //! and `savestate_directory` for RetroArch, LUME_SAVES and XDG_DATA_HOME for a native program
 //! ([`card_env`]). RetroArch is also told where the core's options and the button mappings are
@@ -35,7 +38,7 @@
 
 use std::path::{Path, PathBuf};
 
-use lume_core::catalog::{BiosDirs, Catalog, Emulator, Smooth};
+use lume_core::catalog::{BiosDirs, Catalog, Emulator, Lines, Smooth};
 use lume_core::gameid::{card_1_only, Card, GameId};
 use lume_core::options::Effective;
 use lume_core::paths::Root;
@@ -165,6 +168,10 @@ fn picture(shader: Option<&str>, smooth: Smooth) -> (bool, Option<String>) {
     (smooth == Smooth::Soft, shader.filter(|s| !s.is_empty()).map(String::from))
 }
 
+fn lines_set(lines: Lines) -> Option<String> {
+    (lines != Lines::Off).then(|| format!("lume_lines={}", lines.as_str()))
+}
+
 /// Where the image keeps the art of `border` (aports/lume-games)
 const BORDERS: &str = "/usr/share/lume/borders";
 
@@ -243,6 +250,9 @@ pub fn game(dirs: &Dirs, card: Card, catalog: &Catalog, runner: &Runner, system:
         if let Some(option) = catalog.system(system).and_then(|s| eff.screen_option(s)) {
             extra.extend(set(&format!("lume_core_options={option}")));
         }
+        if let Some(lines) = lines_set(eff.lines) {
+            extra.extend(set(&lines));
+        }
         if let Some(border) = border(catalog, system, aspect) {
             extra.extend(set(&border));
         }
@@ -279,7 +289,7 @@ pub fn game(dirs: &Dirs, card: Card, catalog: &Catalog, runner: &Runner, system:
 /// start: the BIOS gets the game over the link). The runner's argv without the content, the
 /// core's own aspect, the console's smoothing, slot 0; no path and no states (lume-run puts the
 /// saves of the run in RAM).
-pub fn no_game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, core: &str, smooth: Smooth, link: String) -> Request {
+pub fn no_game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, core: &str, (smooth, lines): (Smooth, Lines), link: String) -> Request {
     // the files of the modes that take a console without the game
     let files: Vec<String> = catalog.link_modes(system, core).into_iter().filter(|m| m.host_only()).flat_map(|m| m.bios.clone()).collect();
     let bios = dirs.bios();
@@ -302,6 +312,7 @@ pub fn no_game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, co
     if catalog.system(system).is_some_and(|s| s.turbo_xy) {
         sets.push("lume_turbo_xy=true".into());
     }
+    sets.extend(lines_set(lines));
     sets.extend(border(catalog, system, aspect));
     if shader.is_some() {
         sets.push("video_shader_enable=true".into());
@@ -509,7 +520,7 @@ mod tests {
             };
             [of(Card::One), of(Card::Two)]
         };
-        let no_game = |d: &Dirs| super::no_game(d, &cat, &ra, "gba", "gpsp_lume", Smooth::Off, String::new()).file(false);
+        let no_game = |d: &Dirs| super::no_game(d, &cat, &ra, "gba", "gpsp_lume", (Smooth::Off, Lines::Off), String::new()).file(false);
         let (one, two) = (d.storage.join("bios"), d.storage2.join("bios"));
         let set = format!("arg=--lume-set\narg=system_directory={}\n", two.display());
         let env = format!("env=LUME_BIOS={}\n", two.display());
@@ -587,7 +598,7 @@ mod tests {
     fn smoothing_of_a_core_without_content() {
         let (dirs, cat, ra) = setup();
         let link = || "member 10.55.237.17:55435 single-pak".to_string();
-        let of = |smooth| no_game(&dirs, &cat, &ra, "gba", "gpsp_lume", smooth, link()).argv;
+        let of = |smooth| no_game(&dirs, &cat, &ra, "gba", "gpsp_lume", (smooth, Lines::Off), link()).argv;
         assert_eq!(picture_of(&of(Smooth::Soft)), (vec!["video_smooth=true"], vec![]));
         assert_eq!(picture_of(&of(Smooth::Off)), (vec!["video_smooth=false"], vec![]));
     }
@@ -613,6 +624,7 @@ mod tests {
             smooth: Default::default(),
             pad: None,
             screen: None,
+            lines: Lines::Off,
             has_game_options: false,
         }
     }
@@ -677,6 +689,22 @@ mod tests {
             assert!(sent(&cat, system, file, "other").is_empty());
         }
         assert!(sent(&cat, "gb", "a.gb", "less").is_empty() && sent(&cat, "gba", "a.gba", "less").is_empty());
+    }
+
+    #[test]
+    fn the_lines_chosen_are_sent_and_off_sends_nothing() {
+        let (d, cat, ra) = setup();
+        let sent = |argv: &[String]| argv.windows(2).filter(|w| w[0] == "--lume-set" && w[1].starts_with("lume_lines")).map(|w| w[1].clone()).collect::<Vec<_>>();
+        let run = |runner: &Runner, system: &str, lines| sent(&game(&d, &cat, runner, system, "a.bin", &Effective { lines, ..eff("x", None, None) }, None).argv);
+        for (lines, want) in Lines::ALL.into_iter().zip([&[][..], &["lume_lines=rows"], &["lume_lines=cols"], &["lume_lines=grid"]]) {
+            for system in ["gbc", "megadrive"] {
+                assert_eq!(run(&ra, system, lines), want);
+            }
+            // a console without the game
+            assert_eq!(sent(&no_game(&d, &cat, &ra, "gba", "gpsp_lume", (Smooth::Off, lines), String::new()).argv), want);
+            // a program of its own is told nothing
+            assert!(run(&repo_runners()["saturn"], "saturn", lines).is_empty());
+        }
     }
 
     #[test]

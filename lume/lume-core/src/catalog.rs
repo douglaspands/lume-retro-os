@@ -75,6 +75,38 @@ impl Smooth {
     }
 }
 
+/// The lines drawn over the picture (game-integrity-effects D23), the same choice in every system that
+/// runs in RetroArch. A new one is a line here and its name in the texts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lines {
+    #[default]
+    Off,
+    Rows,
+    Cols,
+    /// both: the pixels apart
+    Grid,
+}
+
+impl Lines {
+    /// In the order of the menu.
+    pub const ALL: [Lines; 4] = [Lines::Off, Lines::Rows, Lines::Cols, Lines::Grid];
+
+    /// The form used in the options files and in `lume_lines` of RetroArch.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Lines::Off => "off",
+            Lines::Rows => "rows",
+            Lines::Cols => "cols",
+            Lines::Grid => "grid",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Lines> {
+        Lines::ALL.into_iter().find(|v| v.as_str() == s)
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Core {
     pub package: String,

@@ -1,7 +1,8 @@
-//! Emulator, aspect, shader, smoothing, pad and kind of screen in 3 layers (lume-launcher D6,
-//! picture-smoothing D1, controller-profiles D2, game-integrity-effects D22):
+//! Emulator, aspect, shader, smoothing, pad, kind of screen and screen lines in 3 layers (lume-launcher
+//! D6, picture-smoothing D1, controller-profiles D2, game-integrity-effects D22 and D23):
 //! the game's choice, then the console default, then the catalog default (first emulator, core
-//! aspect, no shader, the smoothing of the system, its first pad and profile, its first kind of screen).
+//! aspect, no shader, the smoothing of the system, its first pad and profile, its first kind of screen,
+//! no lines).
 //!
 //! ```text
 //! ROMS/system/lume/systems/<id>.toml   console default
@@ -24,7 +25,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::atomic;
-use crate::catalog::{Emulator, Smooth, System};
+use crate::catalog::{Emulator, Lines, Smooth, System};
 use crate::pads::PadKeys;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +47,8 @@ pub struct Layer {
     /// Id of a kind of screen of the catalog
     #[serde(default, deserialize_with = "text", skip_serializing_if = "Option::is_none")]
     pub screen: Option<String>,
+    #[serde(default, deserialize_with = "known_lines", skip_serializing_if = "Option::is_none")]
+    pub lines: Option<Lines>,
 }
 
 /// An unknown value reads as no choice, instead of refusing the file.
@@ -58,9 +61,14 @@ fn text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     Ok(toml::Value::deserialize(d)?.as_str().map(String::from))
 }
 
+/// As [`known_smooth`].
+fn known_lines<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Lines>, D::Error> {
+    Ok(toml::Value::deserialize(d)?.as_str().and_then(Lines::parse))
+}
+
 impl Layer {
     pub fn is_empty(&self) -> bool {
-        self.emulator.is_none() && self.aspect.is_none() && self.shader.is_none() && self.smooth.is_none() && self.pad.is_none() && self.profile.is_none() && self.screen.is_none()
+        self.emulator.is_none() && self.aspect.is_none() && self.shader.is_none() && self.smooth.is_none() && self.pad.is_none() && self.profile.is_none() && self.screen.is_none() && self.lines.is_none()
     }
 
     /// Another pad, in its first profile; `None`, or a pad the system does not have, is no choice.
@@ -80,6 +88,7 @@ pub enum Field {
     /// the pad together with its profile
     Pad,
     Screen,
+    Lines,
 }
 
 /// Where an effective value came from.
@@ -120,6 +129,7 @@ pub struct Effective {
     pub pad: Option<PadChoice>,
     /// `None` = the system has no kinds of screen to choose from in this emulator
     pub screen: Option<ScreenChoice>,
+    pub lines: Lines,
     /// The game has at least one exception (badge on the grid)
     pub has_game_options: bool,
 }
@@ -262,6 +272,9 @@ impl Options {
         if keep.smooth == Some(fallback.smooth) {
             keep.smooth = None;
         }
+        if keep.lines == Some(fallback.lines) {
+            keep.lines = None;
+        }
         if keep.screen.is_some() && keep.screen == fallback.screen.map(|c| c.id) {
             keep.screen = None;
         }
@@ -296,6 +309,7 @@ impl Options {
                 Field::Smooth => layer.smooth = None,
                 Field::Pad => (layer.pad, layer.profile) = (None, None),
                 Field::Screen => layer.screen = None,
+                Field::Lines => layer.lines = None,
             }
             if layer.is_empty() {
                 games.remove(path);
@@ -336,6 +350,7 @@ impl Options {
             smooth: game.smooth.or(console.smooth).unwrap_or(system.smooth),
             pad,
             screen,
+            lines: game.lines.or(console.lines).unwrap_or_default(),
             has_game_options: !game.is_empty(),
         }
     }
@@ -770,6 +785,32 @@ smooth = "sharp"
         assert!(!o.games("ngpc").contains_key("b"));
         o.clear_game_field("ngpc", "a", Field::Screen).unwrap();
         assert!(!o.games_file("ngpc").exists());
+    }
+
+    #[test]
+    fn lines_game_then_console_then_off() {
+        let (o, _d) = tmp("lines");
+        let s = system("gbc");
+        let of = |path: &str| o.resolve(&s, "armv7", path).lines;
+        let with = |v| Layer { lines: Some(v), ..Default::default() };
+        assert_eq!(of("a"), Lines::Off);
+        o.set_game(&s, "armv7", "a", with(Lines::Grid)).unwrap();
+        assert_eq!(std::fs::read_to_string(o.games_file("gbc")).unwrap(), "[a]\nlines = \"grid\"\n");
+        assert_eq!((of("a"), of("b")), (Lines::Grid, Lines::Off));
+        assert!(o.resolve(&s, "armv7", "a").has_game_options);
+        o.set_system("gbc", &with(Lines::Cols)).unwrap();
+        o.set_game(&s, "armv7", "b", with(Lines::Off)).unwrap();
+        assert_eq!((of("a"), of("b"), of("c")), (Lines::Grid, Lines::Off, Lines::Cols));
+        // what the game would have anyway is not kept
+        o.set_game(&s, "armv7", "a", with(Lines::Cols)).unwrap();
+        assert!(!o.games("gbc").contains_key("a"));
+        o.clear_game_field("gbc", "b", Field::Lines).unwrap();
+        assert!(!o.games_file("gbc").exists());
+        // an unknown value is no choice, and keeps the others
+        for bad in ["\"later\"", "true"] {
+            let l: Layer = toml::from_str(&format!("lines = {bad}\nsmooth = \"soft\"")).unwrap();
+            assert_eq!(l, Layer { smooth: Some(Smooth::Soft), ..Default::default() });
+        }
     }
 
     #[test]
