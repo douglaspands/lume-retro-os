@@ -4,6 +4,9 @@
  * software driver instead of the display. Each swap writes one line to RA_TEST_LOG:
  *
  *   <swap> <checksum of the 640x480 picture> uploads=<core pictures sent to the GPU> expect=<label>
+ *       made=<textures made since the last line>
+ *
+ * With RA_TEST_SHOTS=<folder>, a picture with the label "shot-<name>" is kept there as <name>.ppm.
  *
  * The test core (picture_core.c) finds the test_* functions below in the program.
  */
@@ -21,6 +24,7 @@
 
 #include <GLES2/gl2.h>
 
+#include "../../command.h"
 #include "../../configuration.h"
 #include "../../runloop.h"
 #include "../../verbosity.h"
@@ -38,7 +42,7 @@
 static egl_ctx_data_t egl;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cond  = PTHREAD_COND_INITIALIZER;
-static unsigned swaps, uploads, core_width, core_height;
+static unsigned swaps, uploads, made, core_width, core_height;
 static bool held, inside;
 static char label[64] = "-";
 static FILE *out;
@@ -56,6 +60,18 @@ void glTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GL
       uploads++;
    pthread_mutex_unlock(&lock);
    real(target, level, x, y, w, h, format, type, pixels);
+}
+
+void glTexImage2D(GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLint border,
+      GLenum format, GLenum type, const void *pixels)
+{
+   static void (*real)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
+   if (!real)
+      real = (void*)eglGetProcAddress("glTexImage2D");
+   pthread_mutex_lock(&lock);
+   made++;
+   pthread_mutex_unlock(&lock);
+   real(target, level, internal, w, h, border, format, type, pixels);
 }
 
 /* ---- for the test core ---- */
@@ -134,6 +150,7 @@ bool test_filter(const char *path)
 
 void test_smooth(bool on)      { video_driver_set_filtering(1, on, false); }
 void test_rotate(unsigned r)   { video_driver_set_rotation(r); }
+void test_menu(void)           { command_event(CMD_EVENT_MENU_TOGGLE, NULL); }
 void test_kept_picture(void)   { video_driver_cached_frame(); }
 
 void test_message(const char *text)
@@ -204,6 +221,21 @@ static uint32_t ctx_get_flags(void *data)
 static void ctx_set_flags(void *data, uint32_t flags) { }
 static void ctx_hw_render(void *data, bool enable)    { }
 
+static void keep(const uint8_t *pixels)
+{
+   char path[512];
+   int x, y;
+   FILE *f;
+   snprintf(path, sizeof(path), "%s/%s.ppm", getenv("RA_TEST_SHOTS"), label + 5);
+   if (!(f = fopen(path, "wb")))
+      return;
+   fprintf(f, "P6 %d %d 255\n", WIDTH, HEIGHT);
+   for (y = HEIGHT - 1; y >= 0; y--)
+      for (x = 0; x < WIDTH; x++)
+         fwrite(pixels + (y * WIDTH + x) * 4, 1, 3, f);
+   fclose(f);
+}
+
 static void ctx_swap(void *data)
 {
    static uint8_t pixels[WIDTH * HEIGHT * 4];
@@ -216,8 +248,10 @@ static void ctx_swap(void *data)
    eglSwapBuffers(egl.dpy, egl.surf);
 
    pthread_mutex_lock(&lock);
-   fprintf(out, "%u %016llx uploads=%u expect=%s\n", swaps, (unsigned long long)sum, uploads, label);
-   uploads = 0;
+   fprintf(out, "%u %016llx uploads=%u expect=%s made=%u\n", swaps, (unsigned long long)sum, uploads, label, made);
+   if (getenv("RA_TEST_SHOTS") && !strncmp(label, "shot-", 5))
+      keep(pixels);
+   uploads = made = 0;
    inside  = true;
    while (held)
       pthread_cond_wait(&cond, &lock);
