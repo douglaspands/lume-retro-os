@@ -1,0 +1,1067 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Sat, 2 Jan 2027 00:17:45 -0300
+Subject: [PATCH] glide64: an option to end a list after the least time of its
+ work
+
+The core ends the RDP's work 4000 counts after every display list, whatever the
+list draws. A game that advances a fixed step per picture and waits for the RDP
+can then run faster than on the console.
+
+With the new option (parallel-n64-glide64-rdp-time, off by default) a whole list
+that Glide64 drew ends after the least time the console could have taken: the
+longer of the RDP's time, from the pixels, spans, primitives, fills and texture
+loads, and the RSP's, from the vertices and triangles. A list in pieces
+(a streaming microcode, the low level path) and the other renderers keep 4000.
+The estimate follows the matrices and vertices on its own, in integers, from the
+emulated memory alone: no floating point and no host time, so two consoles in a
+match get the same numbers. With the option on, the two commands that choose the
+rest of the list from a vertex (cull and branch on depth) answer from it too.
+Nothing is added to the save state.
+
+Sources: pixels from counters read on a console (Thar0/RDP-Timing-Tests, MIT);
+spans and primitives from the measurement in the cen64 of jgemu; fill, copy and
+texture loads at 64 bits a clock, the peak in the N64 Programming Manual, 12.1;
+RSP cycles from the documentation of F3DEX3.
+
+It is a lower bound and it is known to fall short: no public test measures fill
+mode on a console, and scenes that clear the picture several times come out too
+light. A scene the console showed at 30 pictures a second can still run at 60,
+which is why the option is off.
+
+Origin: written for Lume.
+How to check after an upgrade: with the option off the pictures, sound and memory
+of the games are the same as without the patch, both built without the PGO profile
+(with the old profile a few pixels can differ by one level); with it on, armv7 and
+aarch64 builds give the same time for every list.
+---
+ Makefile.common                               |   1 +
+ libretro/libretro.c                           |   6 +
+ libretro/libretro_core_options.h              |  14 +
+ .../src/device/rcp/rsp/rsp_core.c             |  34 +-
+ .../src/Glide64/glide64_gSP.c                 |  21 +
+ .../src/Glide64/glide64_rdp.c                 |  12 +
+ .../src/Glide64/glide64_util.c                |   3 +
+ .../src/Glide64/rdp_time.c                    | 562 ++++++++++++++++++
+ .../src/Glide64/rdp_time.h                    |  50 ++
+ .../src/Glide64/ucode01.h                     |   4 +-
+ .../src/Glide64/ucode02.h                     |   2 +
+ 11 files changed, 706 insertions(+), 3 deletions(-)
+ create mode 100644 mupen64plus-video-glide64/src/Glide64/rdp_time.c
+ create mode 100644 mupen64plus-video-glide64/src/Glide64/rdp_time.h
+
+diff --git a/Makefile.common b/Makefile.common
+index ee38cc5..49ec1d8 100644
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -612,6 +612,7 @@ SOURCES_C += $(VIDEODIR_GLIDE)/Glide64/glide64_3dmath.c \
+             $(VIDEODIR_GLIDE)/Glide64/glide64_util.c \
+ 				$(VIDEODIR_GLIDE)/Glide64/Glide64_UCode.c \
+             $(VIDEODIR_GLIDE)/Glide64/glide64_gSP.c \
++            $(VIDEODIR_GLIDE)/Glide64/rdp_time.c \
+             $(VIDEODIR_GLIDE)/Glide64/glide64_gDP.c \
+             $(VIDEODIR_GLIDE)/Glide64/glide64_lle_tri.c \
+             $(VIDEODIR_GLIDE)/Glide64/Combine.c \
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index 7f403fe..0e1693d 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -105,6 +105,7 @@ extern void riceRomClosed(void);
+ #endif
+ #ifdef HAVE_GLIDE64
+ #include "../mupen64plus-video-glide64/src/Glitch64/glitch64_vk.h"
++#include "../mupen64plus-video-glide64/src/Glide64/rdp_time.h"
+ #endif
+ #ifdef HAVE_RICE
+ #include "../mupen64plus-video-rice/src/RiceVk.h"
+@@ -2786,6 +2787,11 @@ void update_variables(bool startup)
+    }
+ 
+ #ifdef HAVE_GLIDE64
++   var.key = CORE_NAME "-glide64-rdp-time";
++   var.value = NULL;
++   rdp_time_enabled = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value
++      && !strcmp(var.value, "enabled");
++
+    /* read at Glide64's window opening: a restart applies it */
+    var.key = CORE_NAME "-glide64-shared-shader";
+    var.value = NULL;
+diff --git a/libretro/libretro_core_options.h b/libretro/libretro_core_options.h
+index 7dd0a65..0daa47d 100644
+--- a/libretro/libretro_core_options.h
++++ b/libretro/libretro_core_options.h
+@@ -1217,6 +1217,20 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+         },
+         "disabled"
+     },
++    {
++        CORE_NAME "-glide64-rdp-time",
++        "Glide64: Time the Console Takes to Draw",
++        NULL,
++        "Experimental. The game hears that a picture is drawn after the least time the console could have taken, estimated from what is drawn, and not at once. Only very heavy pictures change; a scene that runs too fast may still do so. In a match both consoles need the same setting.",
++        NULL,
++        "video",
++        {
++            {"disabled", NULL},
++            {"enabled", NULL},
++            {NULL, NULL},
++        },
++        "disabled"
++    },
+     {
+         CORE_NAME "-glide64-shared-shader",
+         "Glide64: OpenGL Shared Shader (Restart)",
+diff --git a/mupen64plus-core/src/device/rcp/rsp/rsp_core.c b/mupen64plus-core/src/device/rcp/rsp/rsp_core.c
+index b4a1cc8..3e18be3 100644
+--- a/mupen64plus-core/src/device/rcp/rsp/rsp_core.c
++++ b/mupen64plus-core/src/device/rcp/rsp/rsp_core.c
+@@ -39,6 +39,9 @@ int g_rsp_task_consumes_dp;
+ #include "main/profile.h"
+ #endif
+ #include "plugin/plugin.h"
++#ifdef HAVE_GLIDE64
++#include "../../../../../mupen64plus-video-glide64/src/Glide64/rdp_time.h"
++#endif
+ #include "api/callbacks.h"
+ 
+ /* An RSP DMA into RDRAM can overwrite code the CPU recompiler has already
+@@ -413,6 +416,20 @@ static void rsp_read_env(void)
+     }
+ }
+ 
++/* When the RDP ends a list that takes it that many counts: after the one it
++ * may still be drawing, whose interrupt waits in the queue. */
++static uint32_t rdp_end_of_list(struct rsp_core* sp, uint32_t counts)
++{
++    const uint32_t now = r4300_cp0_regs(&sp->mi->r4300->cp0)[CP0_COUNT_REG];
++    const struct node* e;
++    uint32_t left = 0;
++
++    for (e = sp->mi->r4300->cp0.q.first; e != NULL; e = e->next)
++        if (e->data.type == DP_INT && (int32_t)(e->data.count - now) > (int32_t)left)
++            left = e->data.count - now;
++    return now + left + counts;
++}
++
+ void do_SP_Task(struct rsp_core* sp)
+ {
+     uint32_t save_pc = sp->regs2[SP_PC_REG] & ~0xfff;
+@@ -458,6 +475,9 @@ void do_SP_Task(struct rsp_core* sp)
+          * its rdp_sync_full raises will be picked up below, so it should
+          * leave the bit alone. */
+         g_rsp_task_consumes_dp = 1;
++#ifdef HAVE_GLIDE64
++        rdp_time_counts = 0;
++#endif
+ 
+         //gfx.processDList();
+         sp->regs2[SP_PC_REG] &= 0xfff;
+@@ -501,9 +521,19 @@ void do_SP_Task(struct rsp_core* sp)
+                  * server's spin does not happen at all; the fixed
+                  * interval reproduces 802/805/740 and the game keeps
+                  * feeding the movie instead of dropping into the
+-                 * garbage submission that followed. */
++                 * garbage submission that followed.
++                 *
++                 * So a list in pieces keeps the fixed interval. Of a whole
++                 * one that Glide64 drew, rdp_time_counts has the least time
++                 * the console would take, from its pixels and not its bytes,
++                 * when the option asks for it. */
+                 cp0_update_count(sp->mi->r4300);
+-                add_interrupt_event(&sp->mi->r4300->cp0, DP_INT, 4000);
++#ifdef HAVE_GLIDE64
++                if (rdp_time_counts != 0)
++                    add_interrupt_event_count(&sp->mi->r4300->cp0, DP_INT, rdp_end_of_list(sp, rdp_time_counts));
++                else
++#endif
++                    add_interrupt_event(&sp->mi->r4300->cp0, DP_INT, 4000);
+             }
+         }
+         sp_delay_time = 1000;
+diff --git a/mupen64plus-video-glide64/src/Glide64/glide64_gSP.c b/mupen64plus-video-glide64/src/Glide64/glide64_gSP.c
+index ae87cc5..b02b179 100644
+--- a/mupen64plus-video-glide64/src/Glide64/glide64_gSP.c
++++ b/mupen64plus-video-glide64/src/Glide64/glide64_gSP.c
+@@ -7,6 +7,7 @@
+ 
+ #include "glide64_gDP.h"
+ #include "glide64_gSP.h"
++#include "rdp_time.h"
+ 
+ int vtx_last = 0;
+ 
+@@ -116,6 +117,7 @@ void load_matrix (float m[4][4], uint32_t addr)
+ {
+    int x,y;  // matrix index
+    uint16_t *src = (uint16_t*)gfx_info.RDRAM;
++   rdp_time_matrix_read(addr);
+    addr >>= 1;
+ 
+    // Adding 4 instead of one, just to remove mult. later
+@@ -291,6 +293,7 @@ void glide64gSPViewport(uint32_t v)
+ {
+    int16_t *rdram     = (int16_t*)(gfx_info.RDRAM  + RSP_SegmentToPhysical( v ));
+ 
++   rdp_time_viewport(RSP_SegmentToPhysical( v ));
+    int16_t scale_y = rdram[0] >> 2;
+    int16_t scale_x = rdram[1] >> 2;
+    int16_t scale_z = rdram[3];
+@@ -317,6 +320,7 @@ void glide64gSPForceMatrix( uint32_t mptr )
+    uint32_t address = RSP_SegmentToPhysical( mptr );
+ 
+    load_matrix(rdp.combined, address);
++   rdp_time_matrix_force();
+ 
+    g_gdp.flags &= ~UPDATE_MULT_MAT;
+ }
+@@ -467,6 +471,7 @@ void glide64gSPVertex(uint32_t v, uint32_t n, uint32_t v0)
+    void   *vertex  = (void*)(gfx_info.RDRAM + v);
+ 
+    pre_update();
++   rdp_time_vertices(v, n, v0, 16);
+ 
+    for (i=0; i < (n * iter); i+= iter)
+    {
+@@ -573,6 +578,7 @@ void glide64gSPPopMatrixN(uint32_t param, uint32_t num )
+ {
+    if (gSP.matrix.modelViewi > num - 1)
+       gSP.matrix.modelViewi -= num;
++   rdp_time_matrix_pop(gSP.matrix.modelViewi);
+    CopyMatrix(rdp.model, gSP.matrix.modelView[gSP.matrix.modelViewi]);
+    g_gdp.flags |= UPDATE_MULT_MAT;
+ }
+@@ -585,6 +591,7 @@ void glide64gSPPopMatrix(uint32_t param)
+          if (gSP.matrix.modelViewi > 0)
+          {
+             gSP.matrix.modelViewi--;
++            rdp_time_matrix_pop(gSP.matrix.modelViewi);
+             CopyMatrix(rdp.model, gSP.matrix.modelView[gSP.matrix.modelViewi]);
+             g_gdp.flags |= UPDATE_MULT_MAT;
+          }
+@@ -651,6 +658,7 @@ void glide64gSPModifyVertex( uint32_t vtx, uint32_t where, uint32_t val )
+          {
+             float scr_x = (float)((int16_t)(val>>16)) / 4.0f;
+             float scr_y = (float)((int16_t)(val&0xFFFF)) / 4.0f;
++            rdp_time_vertex_at(vtx, val);
+             v->screen_translated = 2;
+             v->sx = scr_x * rdp.scale_x + rdp.offset_x;
+             v->sy = scr_y * rdp.scale_y + rdp.offset_y;
+@@ -688,6 +696,7 @@ void glide64gSPModifyVertex( uint32_t vtx, uint32_t where, uint32_t val )
+ bool glide64gSPCullVertices( uint32_t v0, uint32_t vn )
+ {
+    unsigned i;
++   int hidden;
+    uint32_t clip = 0;
+ 
+ 	if (vn < v0)
+@@ -702,6 +711,11 @@ bool glide64gSPCullVertices( uint32_t v0, uint32_t vn )
+    if (vn > MAX_VTX)
+       return false;
+ 
++   /* the same answer on every machine, where the time of the list counts */
++   hidden = rdp_time_hidden(v0, vn);
++   if (hidden >= 0)
++      return hidden;
++
+    for (i = v0; i <= vn; i++)
+    {
+       VERTEX *v = (VERTEX*)&rdp.vtx[i];
+@@ -737,6 +751,7 @@ void glide64gSPCIVertex(uint32_t v, uint32_t n, uint32_t v0)
+    uint32_t iter   = 1;
+ 
+    pre_update();
++   rdp_time_vertices(addr, n, v0, sizeof(vtx_uc7));
+ 
+    for (i = 0; i < (n * iter); i += iter)
+    {
+@@ -825,6 +840,7 @@ void glide64gSPCBFDVertex(uint32_t a, uint32_t n, uint32_t v0)
+       return;
+ 
+    pre_update();
++   rdp_time_vertices(addr, n, v0, 16);
+ 
+    for (i=0; i < (n * iter); i+= iter)
+    {
+@@ -1234,12 +1250,14 @@ void glide64gSPTexture(int32_t sc, int32_t tc, int32_t level,
+ void modelview_load (float m[4][4])
+ {
+    CopyMatrix(rdp.model, m);
++   rdp_time_matrix_model(0);
+    g_gdp.flags |= UPDATE_MULT_MAT | UPDATE_LIGHTS;
+ }
+ 
+ void modelview_mul (float m[4][4])
+ {
+    MulMatrices(m, rdp.model, rdp.model);
++   rdp_time_matrix_model(1);
+    g_gdp.flags |= UPDATE_MULT_MAT | UPDATE_LIGHTS;
+ }
+ 
+@@ -1248,6 +1266,7 @@ void modelview_push(void)
+    if (gSP.matrix.modelViewi == gSP.matrix.stackSize)
+       return;
+ 
++   rdp_time_matrix_push(gSP.matrix.modelViewi);
+    CopyMatrix(gSP.matrix.modelView[gSP.matrix.modelViewi++], rdp.model);
+ }
+ 
+@@ -1266,12 +1285,14 @@ void modelview_mul_push (float m[4][4])
+ void projection_load (float m[4][4])
+ {
+    CopyMatrix(rdp.proj, m);
++   rdp_time_matrix_projection(0);
+    g_gdp.flags |= UPDATE_MULT_MAT;
+ }
+ 
+ void projection_mul (float m[4][4])
+ {
+    MulMatrices(m, rdp.proj, rdp.proj);
++   rdp_time_matrix_projection(1);
+    g_gdp.flags |= UPDATE_MULT_MAT;
+ }
+ 
+diff --git a/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c b/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c
+index 0e667ca..83680d9 100644
+--- a/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c
++++ b/mupen64plus-video-glide64/src/Glide64/glide64_rdp.c
+@@ -237,6 +237,7 @@ uint32_t uc_crc;
+ #include "ucode.h"
+ #include "glide64_gDP.h"
+ #include "glide64_gSP.h"
++#include "rdp_time.h"
+ #include "ucode00.h"
+ #include "ucode01.h"
+ #include "ucode02.h"
+@@ -479,6 +480,8 @@ void glide64ProcessDList(void)
+     return;
+   }
+ 
++  rdp_time_begin();
++
+   // Start executing at the start of the display list
+   __RSP.PCi           = 0;
+   __RSP.PC[__RSP.PCi] = dlist_start;
+@@ -523,6 +526,7 @@ void glide64ProcessDList(void)
+         RSP_CheckDLCounter();
+      } while (!__RSP.halt);
+   }
++  rdp_time_end();
+ 
+   if (fb_emulation_enabled)
+   {
+@@ -674,6 +678,7 @@ static void rdp_texrect(uint32_t w0, uint32_t w1)
+    VERTEX *vptr = NULL, vstd[4];
+    
+    rdp_getTexRectParams(&__RDP.w2, &__RDP.w3);
++   rdp_time_rectangle(w0, w1);
+    if (g_gdp.fb_size == G_IM_SIZ_8b)
+       coverage_texrect(w0, w1, __RDP.w2, __RDP.w3);
+ 
+@@ -1201,6 +1206,7 @@ static void rdp_loadtlut(uint32_t w0, uint32_t w1)
+    if (start+count > 256)
+       count = 256-start;
+ 
++   rdp_time_load(count << 3);
+    load_palette (g_gdp.ti_address, start, count);
+ 
+    g_gdp.ti_address += count << 1;
+@@ -1235,6 +1241,8 @@ static void rdp_settilesize(uint32_t w0, uint32_t w1)
+ 
+ static void rdp_loadblock(uint32_t w0, uint32_t w1)
+ {
++   rdp_time_load((_SHIFTR(w1, 12, 12) - _SHIFTR(w0, 12, 12) + 1) << g_gdp.ti_size >> 1);
++
+    /* lr_s specifies number of 64-bit words to copy
+     * 10.2 format. */
+    gDPLoadBlock(
+@@ -1248,6 +1256,8 @@ static void rdp_loadblock(uint32_t w0, uint32_t w1)
+ 
+ static void rdp_loadtile(uint32_t w0, uint32_t w1)
+ {
++   rdp_time_load(((_SHIFTR(w1, 14, 10) - _SHIFTR(w0, 14, 10) + 1)
++            * (_SHIFTR(w1, 2, 10) - _SHIFTR(w0, 2, 10) + 1)) << g_gdp.ti_size >> 1);
+    glide64gDPLoadTile(
+          (uint32_t)((w1 >> 24) & 0x07),      /* tile */
+          (uint32_t)((w0 >> 14) & 0x03FF),    /* ul_s */
+@@ -1276,6 +1286,8 @@ static void rdp_fillrect(uint32_t w0, uint32_t w1)
+ 	const uint32_t lr_x = _SHIFTR(w0, 14, 10) + 1;
+ 	const uint32_t lr_y = _SHIFTR(w0, 2, 10)  + 1;
+ 
++   rdp_time_rectangle(w0, w1);
++
+    /* Wrong coordinates. Skipped */
+    if (lr_x < ul_x || lr_y < ul_y)
+       return;
+diff --git a/mupen64plus-video-glide64/src/Glide64/glide64_util.c b/mupen64plus-video-glide64/src/Glide64/glide64_util.c
+index 4c02bae..813199b 100644
+--- a/mupen64plus-video-glide64/src/Glide64/glide64_util.c
++++ b/mupen64plus-video-glide64/src/Glide64/glide64_util.c
+@@ -44,6 +44,7 @@
+ #include "Util.h"
+ #include "Combine.h"
+ #include "3dmath.h"
++#include "rdp_time.h"
+ #include "TexCache.h"
+ #include "Framebuffer_glide64.h"
+ #include "../../../Graphics/GBI.h"
+@@ -1344,6 +1345,8 @@ void cull_trianglefaces(VERTEX **v, unsigned iterations, bool do_update, bool do
+ 
+    for (i = 0; i < iterations; i++, vcount += 3)
+    {
++      rdp_time_triangle((uint32_t)(v[vcount] - rdp.vtx), (uint32_t)(v[vcount + 1] - rdp.vtx),
++            (uint32_t)(v[vcount + 2] - rdp.vtx));
+       if (do_cull)
+          if (cull_tri(v + vcount))
+             continue;
+diff --git a/mupen64plus-video-glide64/src/Glide64/rdp_time.c b/mupen64plus-video-glide64/src/Glide64/rdp_time.c
+new file mode 100644
+index 0000000..570ed20
+--- /dev/null
++++ b/mupen64plus-video-glide64/src/Glide64/rdp_time.c
+@@ -0,0 +1,562 @@
++/* How long the console would take to draw a display list (rdp_time.h).
++ *
++ * Pixels. The cost of a pixel is the one a console showed in its own counters
++ * (DPC_BUFBUSY, a 320x240 rectangle on a 16-bit picture in 1-cycle and
++ * 2-cycle mode with each of the accesses to memory on and off, a mean of 1000
++ * runs: github.com/Thar0/RDP-Timing-Tests, sample_results.txt). Of its tables
++ * this takes the fast ones: the video output off, and the picture and the
++ * depth in separate banks of the RDRAM. What is not measured there is taken
++ * at its peak (fill and copy modes and texture loads move 64 bits a clock:
++ * N64 Programming Manual, 12.1) or left out (the syncs, a 32-bit picture, the
++ * sprites of S2DEX): the doubt always makes the time shorter.
++ *
++ * Spans and primitives. 12 clocks a span and 14 a primitive, measured with
++ * the same counters for the cen64 of jgemu; they agree with the tables above
++ * within 0.3% for the rectangle both have.
++ *
++ * Depth. A pixel that fails the test costs less, and whether it fails is only
++ * known where the depth buffer is. With the depths in no order, the pixel
++ * number n of a place passes once in n times, so d pixels on each place give
++ * 1 + 1/2 + ... + 1/d that pass.
++ *
++ * RSP. It works at the same time as the RDP, so the list takes the longer of
++ * the two. Clocks a command, a vertex and a triangle: the cycle counts of
++ * F3DEX2 in the documentation of F3DEX3. */
++#include <stdlib.h>
++#include <string.h>
++
++#include "rdp.h"
++#include "rdp_time.h"
++#include "../../../Graphics/GBI.h"
++#include "../../../Graphics/RDP/gDP_state.h"
++#include "../../../Graphics/RSP/gSP_state.h"
++
++#define VERTICES        256
++#define MATRICES        32
++
++/* clocks are added up in 1/256 */
++#define CLOCKS(n)       ((uint64_t)(n) << 8)
++#define SPAN_CLOCKS     12
++#define PRIM_CLOCKS     14
++#define LOAD_CLOCKS     14
++/* a byte to the picture in fill and copy modes, and one to the TMEM, in 1/256: 64
++ * bits a clock, the peak of the manual. The real cost is higher and not known: no
++ * public test measures fill mode on a console. It is the largest doubt here. */
++#define BYTE_WRITTEN    32
++#define BYTE_LOADED     32
++#define RSP_COMMAND     12
++#define RSP_VERTEX      27
++#define RSP_VERTEX_LIT  37
++#define RSP_TRI_HIDDEN  27
++#define RSP_TRI_CULLED  38
++#define RSP_TRI_DRAWN   172
++
++/* what the core gave every list, and a list that would stop the game */
++#define COUNTS_MIN      4000
++#define COUNTS_MAX      3125000
++
++/* the near plane, where a vertex cannot be projected: 0.1 in s15.16 */
++#define W_NEAR          6554
++
++enum { OUT_LEFT = 1, OUT_RIGHT = 2, OUT_TOP = 4, OUT_BOTTOM = 8, OUT_NEAR = 16 };
++
++typedef int32_t matrix_t[4][4];
++
++typedef struct
++{
++   int32_t x, y, z, w;     /* clip space, s15.16 */
++   int32_t sx, sy;         /* the screen, in quarters of a pixel */
++   uint32_t out;
++   uint32_t list;          /* the list that loaded it */
++} vertex_t;
++
++typedef struct { int32_t x, y; } point_t;
++
++int rdp_time_enabled;
++uint32_t rdp_time_counts;
++
++static struct
++{
++   matrix_t read, model, projection, combined, stack[MATRICES];
++   int      combine;       /* the product is to be done again */
++   int32_t  scale_x, scale_y, trans_x, trans_y;
++   vertex_t vertex[VERTICES];
++   uint32_t list;
++   int      open;
++   int      unknown;       /* a triangle of vertices that did not come by here */
++   uint64_t rdp, rsp;
++   uint64_t depth_pixels, depth_pass;
++} t;
++
++/* Clocks of a pixel in 1/256, without those of its span: [2-cycle][IM_RD].
++ * Drawn with no depth read, then with one that fails, then what passing
++ * adds; each without and with the depth written. */
++static const uint16_t pixel_plain[2][2][2] =
++   { { { 259, 454 }, { 536, 730 } }, { { 515, 530 }, { 531, 706 } } };
++static const uint16_t pixel_fails[2][2][2] =
++   { { { 344, 344 }, { 545, 547 } }, { { 578, 578 }, { 602, 602 } } };
++static const uint16_t pixel_passes[2][2][2] =
++   { { { 231, 398 }, { 222, 379 } }, { { 22, 128 }, { 108, 314 } } };
++
++void rdp_time_begin(void)
++{
++   rdp_time_counts = 0;
++   t.open          = rdp_time_enabled;
++   if (!t.open)
++      return;
++   t.list++;
++   t.unknown      = 0;
++   t.rdp          = 0;
++   t.rsp          = 0;
++   t.depth_pixels = 0;
++   t.depth_pass   = 0;
++   t.combine      = 1;
++   t.scale_x      = t.trans_x = 160 * 4;
++   t.scale_y      = t.trans_y = 120 * 4;
++   memset(t.model, 0, sizeof(t.model));
++   memset(t.projection, 0, sizeof(t.projection));
++}
++
++/* of 256 pixels with a depth test, how many pass with that many on a place,
++ * by halves of one: (1 + 1/2 + ... + 1/d) / d */
++static uint32_t depth_passes(uint64_t pixels, uint64_t screen)
++{
++   static const uint16_t by_half[] =
++      { 256, 224, 192, 174, 156, 145, 133, 125, 117, 111, 105 };
++   uint32_t d;
++
++   if (screen == 0 || pixels <= screen)
++      return 256;
++   d = (uint32_t)(pixels * 2 / screen) - 2;
++   return by_half[MIN(d, (uint32_t)(sizeof(by_half) / sizeof(by_half[0])) - 1)];
++}
++
++void rdp_time_end(void)
++{
++   uint64_t clocks, counts;
++   int32_t width, height;
++
++   if (!t.open)
++      return;
++   t.open = 0;
++   if (t.unknown)
++      return;
++   width  = (int32_t)g_gdp.__clip.xl - (int32_t)g_gdp.__clip.xh;
++   height = (int32_t)g_gdp.__clip.yl - (int32_t)g_gdp.__clip.yh;
++   if (width < 320 || height < 200)
++   {
++      width  = 320;
++      height = 240;
++   }
++   t.rdp += (t.depth_pass * depth_passes(t.depth_pixels, (uint64_t)width * height)) >> 8;
++   clocks = MAX(t.rdp, t.rsp) >> 8;
++   counts = clocks * 3 / 4;      /* 62.5 MHz to 46.875 MHz */
++   rdp_time_counts = (uint32_t)MIN(MAX(counts, COUNTS_MIN), COUNTS_MAX);
++}
++
++/* ---- matrices ---- */
++
++void rdp_time_matrix_read(uint32_t addr)
++{
++   const uint16_t *src = (const uint16_t*)gfx_info.RDRAM;
++   unsigned i;
++
++   if (!t.open)
++      return;
++   addr >>= 1;
++   for (i = 0; i < 16; i++)
++      t.read[i >> 2][i & 3] = (int32_t)(((uint32_t)src[(addr + i) ^ 1] << 16) | src[(addr + i + 16) ^ 1]);
++}
++
++static void multiply_matrices(matrix_t a, matrix_t b, matrix_t to)
++{
++   matrix_t r;
++   unsigned i, j;
++
++   for (i = 0; i < 4; i++)
++      for (j = 0; j < 4; j++)
++         r[i][j] = (int32_t)(((int64_t)a[i][0] * b[0][j] + (int64_t)a[i][1] * b[1][j]
++                            + (int64_t)a[i][2] * b[2][j] + (int64_t)a[i][3] * b[3][j]) >> 16);
++   memcpy(to, r, sizeof(r));
++}
++
++static void set_matrix(matrix_t to, int multiply)
++{
++   if (!t.open)
++      return;
++   if (multiply)
++      multiply_matrices(t.read, to, to);
++   else
++      memcpy(to, t.read, sizeof(t.read));
++   t.combine = 1;
++}
++
++void rdp_time_matrix_model(int multiply)
++{
++   set_matrix(t.model, multiply);
++}
++
++void rdp_time_matrix_projection(int multiply)
++{
++   set_matrix(t.projection, multiply);
++}
++
++void rdp_time_matrix_push(uint32_t slot)
++{
++   if (t.open && slot < MATRICES)
++      memcpy(t.stack[slot], t.model, sizeof(t.model));
++}
++
++void rdp_time_matrix_pop(uint32_t slot)
++{
++   if (!t.open || slot >= MATRICES)
++      return;
++   memcpy(t.model, t.stack[slot], sizeof(t.model));
++   t.combine = 1;
++}
++
++void rdp_time_matrix_force(void)
++{
++   if (!t.open)
++      return;
++   memcpy(t.combined, t.read, sizeof(t.read));
++   t.combine = 0;
++}
++
++static void combine(void)
++{
++   if (t.combine)
++      multiply_matrices(t.model, t.projection, t.combined);
++   t.combine = 0;
++}
++
++/* two elements of the product, the whole parts or the fractions */
++void rdp_time_matrix_word(uint32_t where, uint32_t value)
++{
++   const uint32_t i = (where & 0x1E) >> 1;
++   uint32_t *m;
++
++   if (!t.open)
++      return;
++   combine();
++   m = (uint32_t*)&t.combined[i >> 2][i & 2];
++   if (where & 0x20)
++   {
++      m[0] = (m[0] & 0xFFFF0000u) | (value >> 16);
++      m[1] = (m[1] & 0xFFFF0000u) | (value & 0xFFFF);
++   }
++   else
++   {
++      m[0] = (m[0] & 0xFFFF) | (value & 0xFFFF0000u);
++      m[1] = (m[1] & 0xFFFF) | (value << 16);
++   }
++}
++
++void rdp_time_viewport(uint32_t addr)
++{
++   const int16_t *v = (const int16_t*)(gfx_info.RDRAM + addr);
++
++   if (!t.open)
++      return;
++   t.scale_y = MIN(abs(v[0]), 4095);
++   t.scale_x = MIN(abs(v[1]), 4095);
++   t.trans_y = v[4];
++   t.trans_x = v[5];
++}
++
++/* ---- vertices ---- */
++
++static int32_t clamp64(int64_t v)
++{
++   return v > INT32_MAX ? INT32_MAX : v < -INT32_MAX ? -INT32_MAX : (int32_t)v;
++}
++
++/* W is past the near plane. 15 bits of it and a 32-bit division are enough
++ * for a quarter of a pixel, and what is far outside stays there. */
++static void project(int32_t x, int32_t y, int32_t w, int32_t *sx, int32_t *sy)
++{
++   int shift = 0;
++
++   while ((w >> shift) >= 0x8000)
++      shift++;
++   x >>= shift;
++   y >>= shift;
++   w >>= shift;
++   x = MIN(MAX(x, -8 * w), 8 * w);
++   y = MIN(MAX(y, -8 * w), 8 * w);
++   *sx = t.trans_x + x * t.scale_x / w;
++   *sy = t.trans_y - y * t.scale_y / w;
++}
++
++static uint32_t outside(int32_t x, int32_t y, int32_t w)
++{
++   return (x < -(int64_t)w ? OUT_LEFT : 0) | (x > w ? OUT_RIGHT  : 0)
++        | (y > w ? OUT_TOP : 0) | (y < -(int64_t)w ? OUT_BOTTOM : 0)
++        | (w < W_NEAR ? OUT_NEAR : 0);
++}
++
++void rdp_time_vertices(uint32_t addr, uint32_t n, uint32_t v0, uint32_t stride)
++{
++   uint32_t i;
++
++   if (!t.open)
++      return;
++   combine();
++   t.rsp += CLOCKS(RSP_COMMAND + n * ((gSP.geometryMode & G_LIGHTING) ? RSP_VERTEX_LIT : RSP_VERTEX));
++   for (i = v0; n && i < VERTICES; i++, n--, addr += stride)
++   {
++      const int16_t *src = (const int16_t*)(gfx_info.RDRAM + addr);
++      const int32_t y = src[0], x = src[1], z = src[3];
++      vertex_t *v = &t.vertex[i];
++      int32_t c[4];
++      unsigned j;
++
++      for (j = 0; j < 4; j++)
++         c[j] = clamp64((int64_t)x * t.combined[0][j] + (int64_t)y * t.combined[1][j]
++                      + (int64_t)z * t.combined[2][j] + t.combined[3][j]);
++      v->x    = c[0];
++      v->y    = c[1];
++      v->z    = c[2];
++      v->w    = c[3];
++      v->list = t.list;
++      v->out  = outside(v->x, v->y, v->w);
++      if (!(v->out & OUT_NEAR))
++         project(v->x, v->y, v->w, &v->sx, &v->sy);
++   }
++}
++
++/* a vertex the list puts at a place of the screen: s13.2 */
++void rdp_time_vertex_at(uint32_t i, uint32_t xy)
++{
++   if (!t.open || i >= VERTICES)
++      return;
++   t.vertex[i].sx  = (int16_t)(xy >> 16);
++   t.vertex[i].sy  = (int16_t)xy;
++   t.vertex[i].out = 0;
++}
++
++int rdp_time_hidden(uint32_t v0, uint32_t vn)
++{
++   uint32_t i, out = ~0u;
++
++   if (!t.open || v0 > vn || vn >= VERTICES)
++      return -1;
++   for (i = v0; i <= vn; i++)
++   {
++      if (t.vertex[i].list != t.list)
++         return -1;
++      out &= t.vertex[i].out;
++   }
++   return out != 0;
++}
++
++/* 0 to 1023 from the near plane to the far one */
++int64_t rdp_time_depth(uint32_t i)
++{
++   if (!t.open || i >= VERTICES || t.vertex[i].list != t.list || t.vertex[i].w == 0)
++      return -1;
++   return MAX((int64_t)t.vertex[i].z * 1023 / t.vertex[i].w, 0);
++}
++
++/* ---- what is drawn ---- */
++
++static void add_pixels(uint32_t pixels, uint32_t rows, int has_depth)
++{
++   const uint32_t mode  = gDP.otherMode.l;
++   const int two_cycles = gDP.otherMode.cycleType == G_CYC_2CYCLE;
++   const int reads      = (mode >> 6) & 1;
++   const int z_compare  = has_depth && (mode & 0x10);
++   const int z_update   = has_depth && (mode & 0x20);
++
++   if (g_gdp.scfield)            /* one of two rows */
++   {
++      pixels >>= 1;
++      rows   >>= 1;
++   }
++   t.rdp += CLOCKS(PRIM_CLOCKS + rows * SPAN_CLOCKS);
++   if (z_compare)
++   {
++      t.rdp          += (uint64_t)pixels * pixel_fails[two_cycles][reads][z_update];
++      t.depth_pass   += (uint64_t)pixels * pixel_passes[two_cycles][reads][z_update];
++      t.depth_pixels += pixels;
++   }
++   else
++      t.rdp += (uint64_t)pixels * pixel_plain[two_cycles][reads][z_update];
++}
++
++/* the part of a polygon on one side of a line of the screen */
++static int clip_side(const point_t *in, int n, point_t *to, int vertical, int32_t at, int below)
++{
++   int i, count = 0;
++
++   for (i = 0; i < n; i++)
++   {
++      const point_t *a = &in[i], *b = &in[i + 1 < n ? i + 1 : 0];
++      const int32_t pa = vertical ? a->y : a->x, pb = vertical ? b->y : b->x;
++      const int in_a = below ? pa <= at : pa >= at, in_b = below ? pb <= at : pb >= at;
++
++      if (in_a)
++         to[count++] = *a;
++      if (in_a != in_b)
++      {
++         const int32_t qa = vertical ? a->x : a->y, qb = vertical ? b->x : b->y;
++         const int32_t q  = qa + (int32_t)((int64_t)(qb - qa) * (at - pa) / (pb - pa));
++         to[count].x   = vertical ? q : at;
++         to[count++].y = vertical ? at : q;
++      }
++   }
++   return count;
++}
++
++/* twice the area, in 1/16 of a pixel; its sign is the side it shows */
++static int64_t area_of(const point_t *p, int n)
++{
++   int64_t area = 0;
++   int i;
++
++   for (i = 1; i + 1 < n; i++)
++      area += (int64_t)(p[i].y - p[0].y) * (p[i + 1].x - p[0].x)
++            - (int64_t)(p[i].x - p[0].x) * (p[i + 1].y - p[0].y);
++   return area;
++}
++
++/* a triangle that crosses the near plane, as the polygon in front of it */
++static int clip_near(const vertex_t **v, point_t *to)
++{
++   int i, count = 0;
++
++   for (i = 0; i < 3; i++)
++   {
++      const vertex_t *a = v[i], *b = v[i < 2 ? i + 1 : 0];
++
++      if (!(a->out & OUT_NEAR))
++      {
++         to[count].x   = a->sx;
++         to[count++].y = a->sy;
++      }
++      if ((a->out ^ b->out) & OUT_NEAR)
++      {
++         const int64_t whole = (int64_t)b->w - a->w;
++         const int64_t part  = (((int64_t)W_NEAR - a->w) << 16) / (whole ? whole : 1);
++         project(clamp64(a->x + ((((int64_t)b->x - a->x) * part) >> 16)),
++                 clamp64(a->y + ((((int64_t)b->y - a->y) * part) >> 16)),
++                 W_NEAR, &to[count].x, &to[count].y);
++         count++;
++      }
++   }
++   return count;
++}
++
++void rdp_time_triangle(uint32_t v0, uint32_t v1, uint32_t v2)
++{
++   const vertex_t *v[3];
++   const uint32_t cull = rdp.flags & G_CULL_BOTH;
++   point_t a[12], b[12];
++   int32_t left, right, top, bottom;
++   int64_t area;
++   int i, n;
++
++   if (!t.open)
++      return;
++   if (v0 >= VERTICES || v1 >= VERTICES || v2 >= VERTICES
++         || t.vertex[v0].list != t.list || t.vertex[v1].list != t.list || t.vertex[v2].list != t.list)
++   {
++      t.unknown = 1;
++      return;
++   }
++   v[0] = &t.vertex[v0];
++   v[1] = &t.vertex[v1];
++   v[2] = &t.vertex[v2];
++
++   if (v[0]->out & v[1]->out & v[2]->out)
++   {
++      t.rsp += CLOCKS(RSP_TRI_HIDDEN);
++      return;
++   }
++   if ((v[0]->out | v[1]->out | v[2]->out) & OUT_NEAR)
++      n = clip_near(v, a);
++   else
++   {
++      for (i = 0; i < 3; i++)
++      {
++         a[i].x = v[i]->sx;
++         a[i].y = v[i]->sy;
++      }
++      n = 3;
++   }
++   area = area_of(a, n);
++   if (area == 0 || cull == G_CULL_BOTH || (area > 0 && cull == G_CULL_BACK) || (area < 0 && cull == G_CULL_FRONT))
++   {
++      t.rsp += CLOCKS(RSP_TRI_CULLED);
++      return;
++   }
++   t.rsp += CLOCKS(RSP_TRI_DRAWN);
++
++   left = right = a[0].x;
++   top  = bottom = a[0].y;
++   for (i = 1; i < n; i++)
++   {
++      left   = MIN(left, a[i].x);
++      right  = MAX(right, a[i].x);
++      top    = MIN(top, a[i].y);
++      bottom = MAX(bottom, a[i].y);
++   }
++   {
++      const int32_t xh = g_gdp.__clip.xh * 4, xl = g_gdp.__clip.xl * 4;
++      const int32_t yh = g_gdp.__clip.yh * 4, yl = g_gdp.__clip.yl * 4;
++
++      if (left >= xl || right <= xh || top >= yl || bottom <= yh)
++      {
++         t.rdp += CLOCKS(PRIM_CLOCKS);
++         return;
++      }
++      if (left < xh || right > xl || top < yh || bottom > yl)
++      {
++         n      = clip_side(a, n, b, 1, yh, 0);
++         n      = clip_side(b, n, a, 1, yl, 1);
++         n      = clip_side(a, n, b, 0, xh, 0);
++         n      = clip_side(b, n, a, 0, xl, 1);
++         area   = area_of(a, n);
++         top    = MAX(top, yh);
++         bottom = MIN(bottom, yl);
++      }
++   }
++   /* half of twice the area, 16 to a pixel */
++   add_pixels((uint32_t)((area < 0 ? -area : area) >> 5), (uint32_t)(bottom - top + 3) >> 2,
++         (rdp.flags & ZBUF_ENABLED) || (gDP.otherMode.l & 4));
++}
++
++/* a rectangle, filled or textured: the corners of its command */
++void rdp_time_rectangle(uint32_t w0, uint32_t w1)
++{
++   int32_t xl = (w0 >> 12) & 0xFFF, yl = w0 & 0xFFF, xh = (w1 >> 12) & 0xFFF, yh = w1 & 0xFFF;
++   uint32_t width, height;
++   const uint32_t cycle = gDP.otherMode.cycleType;
++
++   if (!t.open)
++      return;
++   t.rsp += CLOCKS(RSP_COMMAND);
++   if (cycle >= G_CYC_COPY)      /* the last column and row are drawn too */
++   {
++      xl += 4;
++      yl += 4;
++   }
++   xh = MAX(xh >> 2, (int32_t)g_gdp.__clip.xh);
++   yh = MAX(yh >> 2, (int32_t)g_gdp.__clip.yh);
++   xl = MIN((xl + 3) >> 2, (int32_t)g_gdp.__clip.xl);
++   yl = MIN((yl + 3) >> 2, (int32_t)g_gdp.__clip.yl);
++   if (xl <= xh || yl <= yh)
++      return;
++   width  = (uint32_t)(xl - xh);
++   height = (uint32_t)(yl - yh);
++   if (cycle >= G_CYC_COPY)
++      t.rdp += CLOCKS(PRIM_CLOCKS) + (uint64_t)(width * height << g_gdp.fb_size >> 1) * BYTE_WRITTEN;
++   else
++      add_pixels(width * height, height, (gDP.otherMode.l & 4));
++}
++
++void rdp_time_load(uint32_t bytes)
++{
++   if (t.open)
++      t.rdp += CLOCKS(LOAD_CLOCKS) + (uint64_t)MIN(bytes, 4096) * BYTE_LOADED;
++}
+diff --git a/mupen64plus-video-glide64/src/Glide64/rdp_time.h b/mupen64plus-video-glide64/src/Glide64/rdp_time.h
+new file mode 100644
+index 0000000..a1323c9
+--- /dev/null
++++ b/mupen64plus-video-glide64/src/Glide64/rdp_time.h
+@@ -0,0 +1,50 @@
++/* How long the console would take to draw a display list.
++ *
++ * Glide64 draws a list in no emulated time at all, so the core has to say
++ * when the RDP would have finished it. This adds up what the list makes the
++ * RDP and the RSP do, in RCP clocks, from the emulated state alone and in
++ * integers only: the result is the same on every machine, whatever its
++ * floating point, and two consoles in a match stay in step. */
++#ifndef GLIDE64_RDP_TIME_H
++#define GLIDE64_RDP_TIME_H
++
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* the core option, and the time of the last list in CP0 counts: 0 when it is
++ * not known (a list in pieces, a microcode not followed, another renderer) */
++extern int rdp_time_enabled;
++extern uint32_t rdp_time_counts;
++
++void rdp_time_begin(void);
++void rdp_time_end(void);
++
++/* the matrices of the RSP, as it has them: s15.16 */
++void rdp_time_matrix_read(uint32_t addr);
++void rdp_time_matrix_model(int multiply);
++void rdp_time_matrix_push(uint32_t slot);
++void rdp_time_matrix_pop(uint32_t slot);
++void rdp_time_matrix_projection(int multiply);
++void rdp_time_matrix_force(void);
++void rdp_time_matrix_word(uint32_t where, uint32_t value);
++
++void rdp_time_viewport(uint32_t addr);
++void rdp_time_vertices(uint32_t addr, uint32_t n, uint32_t v0, uint32_t stride);
++void rdp_time_vertex_at(uint32_t v, uint32_t xy);
++void rdp_time_triangle(uint32_t v0, uint32_t v1, uint32_t v2);
++void rdp_time_rectangle(uint32_t w0, uint32_t w1);
++void rdp_time_load(uint32_t bytes);
++
++/* What a list asks of its vertices picks the commands that follow: these
++ * answer it from the integers. Below zero: the vertex is not known here. */
++int rdp_time_hidden(uint32_t v0, uint32_t vn);
++int64_t rdp_time_depth(uint32_t v);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/mupen64plus-video-glide64/src/Glide64/ucode01.h b/mupen64plus-video-glide64/src/Glide64/ucode01.h
+index fcb0fdc..9d9db84 100644
+--- a/mupen64plus-video-glide64/src/Glide64/ucode01.h
++++ b/mupen64plus-video-glide64/src/Glide64/ucode01.h
+@@ -104,7 +104,9 @@ static void uc1_branch_z(uint32_t w0, uint32_t w1)
+    uint32_t branchdl    = gDP.half_1;
+    uint32_t address     = RSP_SegmentToPhysical(branchdl);
+    uint32_t vtx         = (w0 >> 1) & 0x7FF;
+-   const uint32_t zTest = (uint32_t)((rdp.vtx[vtx].z / rdp.vtx[vtx].w) * 1023.0f);
++   const int64_t depth  = rdp_time_depth(vtx);
++   const uint32_t zTest = depth >= 0 ? (uint32_t)MIN(depth, 0x0400)
++      : (uint32_t)((rdp.vtx[vtx].z / rdp.vtx[vtx].w) * 1023.0f);
+    if (zTest > 0x03FF || zTest <= w1)
+       __RSP.PC[__RSP.PCi] = address;
+ }
+diff --git a/mupen64plus-video-glide64/src/Glide64/ucode02.h b/mupen64plus-video-glide64/src/Glide64/ucode02.h
+index 04aa467..a9e7d1a 100644
+--- a/mupen64plus-video-glide64/src/Glide64/ucode02.h
++++ b/mupen64plus-video-glide64/src/Glide64/ucode02.h
+@@ -297,6 +297,8 @@ static void uc2_moveword(uint32_t w0, uint32_t w1)
+          // NOTE: right now it's assuming that it sets the integer part first. This could
+          // be easily fixed, but only if i had something to test with.
+          
++         rdp_time_matrix_word(w0, w1);
++
+          // do matrix pre-mult so it's re-updated next time
+          if (g_gdp.flags & UPDATE_MULT_MAT)
+          {
