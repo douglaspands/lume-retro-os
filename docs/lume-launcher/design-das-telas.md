@@ -1563,6 +1563,14 @@ Google Chrome sem tela, escala 1: 594 telas (todos os sistemas, controles e perf
 | Nome do botão do aparelho | 16 px, `muted` |
 | Botão do console original | 19 px, peso 700, `accent`; sem função, `muted` |
 
+**Como ficou no launcher (tarefa 3.1,** `lume/lume-ui/src/app/pads_panel.rs`**, régua em** `tests/pads.rs`**).** As medidas da tela do desenho são as acima. Diferenças do protótipo:
+
+- As linhas "Controle" e "Botões" das opções seguem as outras linhas: passam por **Padrão** e mostram "Padrão (valor herdado)". O valor herdado não é oferecido de novo. Quando o jogo tem um controle diferente do herdado, "Botões" só passa pelos perfis dele (o "Padrão" trocaria o controle; ele fica na linha "Controle").
+- Nas folhas de opções, o passo das linhas é o do launcher (39,2), e a folha do console, com 8 linhas, rola.
+- A tela do desenho não grava nada enquanto está aberta: A grava, B não. A sem mudança não cria exceção no jogo.
+- □ △ ○ ✕ e as setas ◀▲▼▶ são desenhados (a Roboto não tem esses caracteres).
+- Os dois consoles têm dois analógicos: o campo `right_stick` de um perfil ainda não esconde nada.
+
 ## Cores da tela (change `launcher-adjustments`, tarefa 23.2, D14)
 
 Pedido do usuário (2026-12-27): ajustes de cor na tela de configurações da tela, com predefinições de mais e de menos cor e um padrão, valendo para os menus e para os jogos; nomes "legais, tipo: vívido, filme", e o padrão com esse nome mesmo.

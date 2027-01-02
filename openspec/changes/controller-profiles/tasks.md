@@ -49,7 +49,7 @@ Janelas de aparelho: 4.2 sem o usuário, com os dois consoles no cabo; 4.3 com o
 
 ## 3. Telas e partidas
 
-- [ ] 3.1 Linhas e desenho do perfil no launcher, pelo protótipo da 1.3. Verificação: teste de régua a 640x480 e textos nos três idiomas.
+- [x] 3.1 Linhas e desenho do perfil no launcher, pelo protótipo da 1.3. Verificação: teste de régua a 640x480 e textos nos três idiomas. Feito (2027-01-02): `lume-ui` (`app/pads_panel.rs`), régua e os três idiomas em `tests/pads.rs` (o de texto cortado só roda com a fonte da imagem); diferenças do protótipo em `design-das-telas.md`. Não instalado em console; o `pkgrel` de `lume-launcher` e `lume-launcher-data` sobe no merge.
 - [ ] 3.2 Linha "Botões" no menu do Fn, com a troca na hora no RetroArch (D7). Verificação: testes do menu num jogo, numa partida e no Saturn do R36S.
 - [ ] 3.3 Tipo de controle do anfitrião no acerto da partida (D6). Verificação: teste de ponta a ponta com perfis diferentes, e com uma versão que não manda o campo.
 
