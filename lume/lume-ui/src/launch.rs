@@ -600,6 +600,7 @@ mod tests {
             aspect: aspect.map(Into::into),
             shader: shader.map(Into::into),
             smooth: Default::default(),
+            pad: None,
             has_game_options: false,
         }
     }
