@@ -629,9 +629,12 @@ sistemas nos dois consoles. Medido no PC, sobre uma imagem a cada 120 quadros de
 - **Provado no PC**, do mesmo save state, 240 quadros: save state e som iguais aos do core sem o patch, com a opção
   ligada, em `half` e desligada; imagem igual à da referência, e a do core sem o patch quando desligada; quadros
   que ninguém vê e carga de estado no meio; as threads acabam com o core.
-- **O custo é a dúvida:** no PC o quadro do core dobra, e no GA36 o desenho destas placas já leva de 15 a 18 ms. Se
-  custar quadros lá, a opção sai desligada naquele console.
-- **Falta:** velocidade nos dois consoles, jogo de tela em pé (só lido no código: a imagem sai deitada, e as linhas
+- **GA36 (2027-01-02): reprovado, e a opção sai desligada lá.** Só o core, a 1200 MHz, 3.600 quadros, o jogo mais
+  pesado de cada sistema, duas vezes cada; o limite é 14 ms. Neo Geo, 99% dos quadros: 11,1 ms sem e 16,3 ms com o
+  filtro, e 17,7 ms no pior segundo (a abertura da placa). CPS-2: 10,1 e 10,2 ms sem, 15,2 e 15,4 ms com. O filtro
+  leva perto de 4,5 ms por quadro. O padrão vem da compilação (`disabled` no ARM de 32 bits, `enabled` no de 64); o
+  jogador pode ligar, e a escolha dele fica.
+- **Falta:** velocidade no R36S, o core novo sem o filtro contra o de hoje nos dois, jogo de tela em pé (só lido no código: a imagem sai deitada, e as linhas
   do filtro são as do tubo) e a conferência do usuário.
 
 ### Inventário

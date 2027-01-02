@@ -10,7 +10,9 @@ had no composite cable.
 Only the boards of patch 0008. CPS-1 was looked at and is left out: its games gain in skies and floors, but
 they also draw windows and window bars one pixel apart, and those would go.
 
-The option fbneo-dither-blend, "enabled" by default, with the values of the other cores.
+The option fbneo-dither-blend, with the values of the other cores: "enabled" by default, and "disabled" in
+the 32-bit ARM build. Measured there on a Cortex-A7 at 1200 MHz, 99% of the frames of the heaviest games: from
+11.1 to 16.3 ms (Neo Geo) and from 10.2 to 15.2 ms (CPS-2), over the limit of 14 ms.
 
 The video callback itself goes through the filter, so retro_run() is not changed and the picture comes with
 the width that the core gives it. Patch 0008 goes first: what alternates every frame is joined with the
@@ -59,13 +61,13 @@ over as the board draws them, lying down, so the lines of the filter are the lin
 +   lume_helpers_end();
     if (driver_inited)
     {
-@@ -899,4 +926,5 @@
+@@ -910,4 +937,5 @@
  
        check_variables();
 +      lume_dither_option(environ_cb, LUME_DITHER_KEY);
  
        apply_dipswitch_from_variables();
-@@ -1263,4 +1291,5 @@
+@@ -1275,4 +1303,5 @@
        set_environment();
        check_variables();
 +      lume_dither_option(environ_cb, LUME_DITHER_KEY);
@@ -1547,16 +1549,22 @@ over as the board draws them, lying down, so the lines of the filter are the lin
 +#endif
 --- a/src/burner/libretro/retro_common.cpp
 +++ b/src/burner/libretro/retro_common.cpp
-@@ -80,4 +80,8 @@
+@@ -82,4 +82,14 @@
  static const struct retro_variable var_fbneo_frameskip = { "fbneo-frameskip", "Frameskip; 0|1|2|3|4|5" };
  static const struct retro_variable var_fbneo_cpu_speed_adjust = { "fbneo-cpu-speed-adjust", "CPU overclock; 100|110|120|130|140|150|160|170|180|190|200" };
-+/* read in libretro.cpp; only the text is translated, UTF-8 */
-+static const struct retro_variable var_fbneo_dither = { "fbneo-dither-blend", "Join dithering, as the tube did: a transparency or a gradient drawn with dots (Neo Geo, CPS-2); enabled|half|disabled" };
-+static const struct retro_variable var_fbneo_dither_pt = { "fbneo-dither-blend", "Juntar o pontilhado, como o tubo fazia: transparência ou degradê desenhado com pontos (Neo Geo, CPS-2); enabled|half|disabled" };
-+static const struct retro_variable var_fbneo_dither_es = { "fbneo-dither-blend", "Unir el tramado, como hacía el tubo: transparencia o degradado dibujado con puntos (Neo Geo, CPS-2); enabled|half|disabled" };
++/* read in libretro.cpp; only the text is translated, UTF-8. The first value is the default: off on the
++ * 32-bit ARM build, where the filter takes 4.5 ms of a frame and the heavy games have no room for it */
++#ifdef __arm__
++#define LUME_DITHER_VALUES "disabled|enabled|half"
++#else
++#define LUME_DITHER_VALUES "enabled|half|disabled"
++#endif
++static const struct retro_variable var_fbneo_dither = { "fbneo-dither-blend", "Join dithering, as the tube did: a transparency or a gradient drawn with dots (Neo Geo, CPS-2); " LUME_DITHER_VALUES };
++static const struct retro_variable var_fbneo_dither_pt = { "fbneo-dither-blend", "Juntar o pontilhado, como o tubo fazia: transparência ou degradê desenhado com pontos (Neo Geo, CPS-2); " LUME_DITHER_VALUES };
++static const struct retro_variable var_fbneo_dither_es = { "fbneo-dither-blend", "Unir el tramado, como hacía el tubo: transparencia o degradado dibujado con puntos (Neo Geo, CPS-2); " LUME_DITHER_VALUES };
  static const struct retro_variable var_fbneo_diagnostic_input = { "fbneo-diagnostic-input", "Diagnostic Input; None|Hold Start|Start + A + B|Hold Start + A + B|Start + L + R|Hold Start + L + R|Hold Select|Select + A + B|Hold Select + A + B|Select + L + R|Hold Select + L + R" };
  static const struct retro_variable var_fbneo_hiscores = { "fbneo-hiscores", "Hiscores; enabled|disabled" };
-@@ -230,4 +234,12 @@
+@@ -233,4 +243,12 @@
  	vars_systems.push_back(&var_fbneo_frameskip);
  	vars_systems.push_back(&var_fbneo_cpu_speed_adjust);
 +	unsigned language = RETRO_LANGUAGE_ENGLISH;
