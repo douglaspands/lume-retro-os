@@ -7,6 +7,7 @@ the console's own gamepad, and what the emulated machine holds meanwhile is read
   - game: a program of ours reads the port and leaves the bytes in the RAM of the emulated machine (megadrive,
     sega32x, pcengine);
   - port: the answer of the emulated pad, as the emulator hands it to the game on the card (n64, saturn, psx).
+The CD systems (segacd, pcenginecd) run in the cores of megadrive and pcengine: only RetroArch's word, which is less.
 With RetroArch its log has to name the map and the pad type too. Then the "Buttons" line of the Fn menu: the next
 profile, at once, and again after the game is closed and opened.
 
@@ -42,9 +43,10 @@ TOOL = f"{WORK}/pad_read"
 LUME = "/storage/system/lume"
 CONFIGS = ("/home/game/.config/retroarch", "/storage/system/retroarch")
 CORE = {"megadrive": "genesis_plus_gx_lume", "sega32x": "picodrive_lume", "pcengine": "mednafen_pce_fast",
-        "psx": "pcsx_rearmed_lume", "n64": "parallel_n64_lume"}
+        "psx": "pcsx_rearmed_lume", "n64": "parallel_n64_lume", "segacd": "genesis_plus_gx_lume",
+        "pcenginecd": "mednafen_pce_fast"}
 SATURN = {"ga36": "yabause", "r36s": "saturn"}
-ORDER = ("megadrive", "n64", "saturn", "pcengine", "sega32x", "psx")
+ORDER = ("megadrive", "n64", "saturn", "pcengine", "sega32x", "psx", "segacd", "pcenginecd")
 LOWEST = {"r36s": 17, "ga36": 7}
 MAGIC = b"LUMEPADS"
 AT = 0x20                    # the magic text, after the bytes of the port
@@ -129,7 +131,7 @@ def pce_port(b: bytes) -> set[str]:
 
 
 def n64_port(b: bytes) -> set[str]:
-    """01 04 01, then the four bytes of the answer."""
+    """01 04 01 (the question "which buttons?"), then the four bytes of the answer."""
     hi, lo, x, y = b[3], b[4], *struct.unpack("bb", b[5:7])
     out = {n for bit, n in {0x80: "A", 0x40: "B", 0x20: "Z", 0x10: "Start", 8: "Up", 4: "Down", 2: "Left", 1: "Right"}.items() if hi & bit}
     out |= {n for bit, n in {0x20: "L", 0x10: "R", 8: "C▲", 4: "C▼", 2: "C◀", 1: "C▶"}.items() if lo & bit}
@@ -151,6 +153,12 @@ def psx_port(b: bytes) -> set[str]:
     return out | low(b[3], {1: "L2", 2: "R2", 4: "L1", 8: "R1", 0x10: "△", 0x20: "○", 0x40: "✕", 0x80: "□"})
 
 
+def n64_answer(b: bytes) -> bool:
+    """The same bytes also hold, for a moment, the question "which pad are you?" (01 03 00) and the question of
+    the buttons not answered yet (FF FF FF FF): no buttons there."""
+    return b[:3] == b"\1\4\1" and b[3:7] != b"\xff" * 4
+
+
 def swap(b: bytes) -> bytes:
     """The two bytes of each word the other way round."""
     return bytes(b[i ^ 1] for i in range(len(b)))
@@ -159,19 +167,25 @@ def swap(b: bytes) -> bytes:
 class Port:
     """Where the bytes of a system are: patterns to look for, from where and how many to read, and the names."""
 
-    def __init__(self, patterns: list[bytes | str], length: int, names, before: int = 0):
+    def __init__(self, patterns: list[bytes | str], length: int, names, before: int = 0, answer=lambda b: True):
         self.patterns = [p if isinstance(p, str) else p.hex() for p in patterns]
-        self.length, self.names, self.before = length, names, before
+        self.length, self.names, self.before, self.answer = length, names, before, answer
 
-    def read(self, kind: int, data: bytes) -> set[str]:
-        return self.names(data if kind == 0 else swap(data))
+    def read(self, kind: int, readings: list[bytes]) -> list[set[str]]:
+        """The buttons of each different reading, without the ones that are no answer of the pad."""
+        out: list[set[str]] = []
+        for data in readings:
+            data = data if kind == 0 else swap(data)
+            if self.answer(data) and (names := self.names(data)) not in out:
+                out.append(names)
+        return out
 
 
 PORTS = {
     "megadrive": Port([MAGIC, swap(MAGIC)], 8, md_port, AT),
     "sega32x": Port([MAGIC, swap(MAGIC)], 8, md_port, AT),
     "pcengine": Port([MAGIC], 4, pce_port, AT),
-    "n64": Port(["0104010000????"], 7, n64_port),
+    "n64": Port(["0104010000????"], 7, n64_port, answer=n64_answer),
     "saturn": Port(["f102ffff"], 8, saturn_port),
     "saturn 3d": Port(["f116ffff"], 8, saturn_port),
     "psx": Port(["415affff"], 4, psx_port),
@@ -435,7 +449,7 @@ class PadsCheck(Check):
                 seen = self.play(pid, port.length, list(found)[:300], ["rest", CALIBRATE, "rest"])
                 for address, read in seen.items():
                     kind = found[address]
-                    now = {n: [port.read(kind, r) - MARKS for r in v] for n, v in read.items()}
+                    now = {n: [s - MARKS for s in port.read(kind, v)] for n, v in read.items()}
                     if now.get("rest") == [set()] and now.get(CALIBRATE) == [{"Up"}]:
                         return kind, address
             time.sleep(3)
@@ -444,7 +458,7 @@ class PadsCheck(Check):
     def readings(self, system: str, pid: str, where: tuple[str, int, str], names: list[str]) -> dict[str, list[set[str]]]:
         port, kind, address = PORTS[where[0]], where[1], where[2]
         read = self.play(pid, port.length, [address], names)[address]
-        return {n: [port.read(kind, r) for r in v] for n, v in read.items()}
+        return {n: port.read(kind, v) for n, v in read.items()}
 
     def find_port(self, system: str, pid: str, choice: tuple[str, str] | None) -> tuple[str, int, str]:
         name = "saturn 3d" if system == "saturn" and choice and choice[0] == "3d" else system
@@ -471,10 +485,19 @@ class PadsCheck(Check):
         return ok, f"map {maps[-1] if maps else 'none'}, type {types[0][3:] if types else 'none'}"
 
     def verify(self, label: str, system: str, pid: str, choice: tuple[str, str] | None, six: bool,
-               where: tuple[str, int, str] | None = None, log: bool = True) -> tuple[str, int, str]:
+               where: tuple[str, int, str] | None = None, log: bool = True) -> tuple[str, int, str] | None:
+        if system not in PORTS:        # the word of RetroArch, once the game is running
+            time.sleep(6)
+            ok, said = self.told(system, choice)
+            self.rows.append({"console": self.console, "system": system, "case": label, "ok": ok, "got": "", "log": said, "wrong": []})
+            self.result(f"{system} {label} (log only)", ok, said)
+            return None
         where = where or self.find_port(system, pid, choice)
         want = expected(self.catalog[system], choice, six)
         got = self.readings(system, pid, where, list(want))
+        for _ in range(3):             # the game was asking the pad for something else all the time
+            if again := [n for n, v in got.items() if not v]:
+                got |= self.readings(system, pid, where, again)
         bad = wrong(want, got)
         marks = set().union(*(s for v in got.values() for s in v)) & MARKS
         if system in ("megadrive", "sega32x", "pcengine"):
@@ -508,7 +531,9 @@ class PadsCheck(Check):
         pid = self.open_case(system, position)
         where = self.verify(f"{'/'.join(now)}, before the Fn menu", system, pid, now, six)
         said: list[str] = []
-        for down in (3, 2):           # the line of the call comes before it, unless it is off
+        # the lines of the reset and of the call come before it; the call is not there for a system whose matches
+        # are paused, and the standalone emulator has neither. One line too far is the save state.
+        for down in (1,) if not live else (2,) if system == "segacd" else (3, 2):
             self.keys(f"k:fn,wait:1500,k:up*8,wait:400,{','.join(['k:down', 'wait:300'] * down)},k:a,wait:900,k:right,wait:500")
             self.shot(f"{system}-fn")
             self.keys("k:a,wait:700,k:fn,wait:1800")
@@ -590,9 +615,10 @@ class PadsCheck(Check):
 
     def config_sums(self) -> dict[str, str]:
         """The settings, the core options and the mappings of RetroArch, in RAM and on the card. Without
-        video_refresh_rate: RetroArch writes what it read of the screen, and the last digit moves."""
+        video_refresh_rate: RetroArch writes what it read of the screen, and the last digit moves. The order of
+        the lines does not count: it writes them in another one at times."""
         text = self.sh(f"find {' '.join(CONFIGS)} -type f '(' -name '*.cfg' -o -name '*.opt' -o -name '*.rmp' ')' | "
-                       "while IFS= read -r f ; do echo \"$(grep -v '^video_refresh_rate = ' \"$f\" | sha256sum | cut -c1-64)  $f\" ; done")
+                       "while IFS= read -r f ; do echo \"$(grep -v '^video_refresh_rate = ' \"$f\" | sort | sha256sum | cut -c1-64)  $f\" ; done")
         return {x[66:]: x[:64] for x in text.splitlines()}
 
     def copy_settings(self, target: Path) -> None:

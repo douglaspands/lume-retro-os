@@ -51,7 +51,10 @@ def test_ports():
     assert p.saturn_port(bytes.fromhex("f116fff7808000ff")) == {"L", "3D"}
     assert "L without its trigger" in p.saturn_port(bytes.fromhex("f116fff780800000"))
     assert p.psx_port(bytes.fromhex("415affbf")) == {"✕"}
-    assert p.PORTS["megadrive"].read(1, p.swap(bytes(up * 4))) == {"Up"}
+    assert p.PORTS["megadrive"].read(1, [p.swap(bytes(up * 4))]) == [{"Up"}]
+    # the question of the kind of pad, a question with no answer yet, and the answer
+    asked = [bytes.fromhex(x) for x in ("01030005000200", "010401ffffffff", "01040180000000", "01040180000001")]
+    assert p.PORTS["n64"].read(0, asked) == [{"A"}]
 
 
 def test_what_is_wrong_is_said():

@@ -1,0 +1,69 @@
+# Prova dos botões nos consoles (tarefa 4.2)
+
+Imagem 20270102-045347, medida por `tests/device/pads_check.py`. Cada linha foi aberta pelo launcher, e cada
+botão foi apertado no controle do próprio console.
+
+**Evidências**, da mais forte para a mais fraca:
+
+- **jogo**: um programa nosso lê a porta do controle dentro da máquina emulada e deixa os bytes na memória dela.
+- **porta**: a resposta do controle emulado, lida na memória do emulador com um jogo do cartão aberto.
+- **log**: só o mapa e o tipo de controle que o RetroArch diz estar usando. Não prova o botão.
+
+Onde há RetroArch, as evidências "jogo" e "porta" também conferem o log.
+
+## R36S (2027-01-02)
+
+"—" é botão sem função. Start e o direcional para cima deram certo em todas as linhas de "jogo" e "porta".
+
+| Sistema | Controle e perfil | Y | X | B | A | L1 | R1 | L2 | R2 | Select | Evidência |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Mega Drive | nada escolhido ou automático, jogo de 3 botões | A | — | B | C | — | — | — | — | — | jogo |
+| Mega Drive | nada escolhido ou automático, jogo de 6 botões | A | Y | B | C | X | Z | — | — | Mode | jogo |
+| Mega Drive, 32X | 3 botões, por posição | A | — | B | C | — | — | — | — | — | jogo |
+| Mega Drive, 32X | 3 botões, ação | B | — | C | A | — | — | — | — | — | jogo |
+| Mega Drive, 32X | 6 botões, luta | X | Y | A | B | Z | C | — | — | Mode | jogo |
+| Mega Drive, 32X | 6 botões, luta com defesa | A | C | X | Z | Y | B | — | — | Mode | jogo |
+| Mega Drive, 32X | 6 botões, luta com os fortes à direita | X | Y | A | B | — | Z | — | C | Mode | jogo |
+| Mega Drive, 32X | 6 botões, por posição | A | Y | B | C | X | Z | — | — | Mode | jogo |
+| 32X | nada escolhido | A | — | B | C | — | — | — | — | — | jogo |
+| TurboGrafx | nada escolhido, ou 2 botões | II repete | I repete | II | I | — | — | — | — | Select | jogo |
+| TurboGrafx | 6 botões, por posição | III | V | II | I | IV | VI | — | — | Select | jogo |
+| TurboGrafx | 6 botões, luta | IV | V | III | II | VI | I | — | — | Select | jogo |
+| TurboGrafx | 6 botões, luta com os fortes à direita | IV | V | III | II | — | VI | — | I | Select | jogo |
+| Nintendo 64 | nada escolhido, ou plataforma | B | — | A | — | L | R | Z | Z | — | porta |
+| Nintendo 64 | luta | B | C◀ | A | C▼ | C▲ | C▶ | Z | R | — | porta |
+| Nintendo 64 | tiro com dois analógicos | B | C▲ | A | C▼ | L | R | R | Z | — | porta |
+| Nintendo 64 | tiro | B | C▲ | A | C▼ | C◀ | C▶ | R | Z | — | porta |
+| Nintendo 64 | C na frente | C◀ | C▲ | C▼ | C▶ | B | A | Z | R | — | porta |
+| Saturn | nada escolhido, ou por posição | A | Y | B | C | X | Z | L | R | — | porta |
+| Saturn | luta | X | Y | A | B | Z | C | L | R | — | porta |
+| Saturn | luta com os fortes à direita | X | Y | A | B | L | Z | R | C | — | porta |
+| Saturn | corrida | A | Y | B | C | L | R | X | Z | — | porta |
+| PlayStation | nada escolhido, digital ou DualShock | □ | △ | ✕ | ○ | L1 | R1 | L2 | R2 | Select | porta |
+
+- **Sega CD e PC Engine CD:** só a evidência "log". Em todos os controles e perfis o RetroArch diz usar o mapa e o tipo
+  do catálogo. Os cores são os mesmos do Mega Drive e do TurboGrafx.
+- **Analógicos do Nintendo 64:** o esquerdo é o analógico do controle e o direito são os botões C. No perfil de tiro
+  com dois analógicos é o contrário.
+- **Saturn:** cada perfil foi provado com o controle digital e com o 3D. No digital o analógico esquerdo é o direcional;
+  no 3D ele é o analógico, e L e R levam o gatilho até o fim.
+- **PlayStation:** o jogo usado deixou o controle no modo digital, então os analógicos do DualShock não foram provados.
+
+### Troca do perfil no menu do Fn
+
+| Sistema | Com o jogo aberto | Depois de fechar e abrir |
+|---|---|---|
+| Mega Drive, 32X, TurboGrafx, Nintendo 64 | muda na hora | o perfil escolhido |
+| Sega CD, PC Engine CD (só pelo log) | muda na hora | o perfil escolhido |
+| Saturn | não muda, e a tela avisa que vale na próxima abertura | o perfil escolhido |
+
+O PlayStation tem um perfil só, então não há o que trocar.
+
+### Velocidade e arquivos
+
+- **Velocidade:** um jogo de Mega Drive do cartão fez 59,2 de 59,92 quadros por segundo sem escolha e com o perfil de
+  luta. Nintendo 64 (58,8 a 59,2 de 60,02) e PlayStation (59,2 de 60,0) também na velocidade cheia.
+- **Sem escolha:** nenhum mapa nem tipo de controle é mandado ao RetroArch, menos no Nintendo 64 (D4).
+- **Arquivos:** os 646 saves e estados ficaram com o mesmo tamanho e a mesma data. Os 42 arquivos de configuração,
+  opções e mapas do RetroArch ficaram iguais. A exceção é `video_refresh_rate`, a medida da tela, que o RetroArch
+  regrava com o último dígito diferente.
