@@ -257,6 +257,32 @@ voltas são instalado, novo, novo, instalado; na última, uma de cada.
   opções de um jogo não é tocado. O R36S não muda.
 - **Para a próxima change:** um filtro mais barato para o 32X no GA36.
 
+#### Custo no R36S (2027-01-02)
+
+O mesmo método, a 1296 MHz, duas voltas de 600 quadros, p99 em ms. Os jogos têm as letras da tabela do GA36.
+
+| Cena | Instalado | Novo, inteiro | Novo, metade | Novo, desligado |
+|---|---|---|---|---|
+| Mega Drive, a mais pesada | 8,1 | 10,0 | 9,8 | 6,3 |
+| 32X a 60 Hz, jogo A | 11,7 | 13,3 | 13,3 | 10,5 |
+| 32X a 50 Hz, jogo C | 14,0 | 15,9 | 15,7 | 12,2 |
+
+Jogando pelo launcher, 20 s por volta: instalado, novo, novo, instalado. Nenhuma falha de som em nenhuma volta.
+
+| Cena | 3 s mais lentos | Clock médio, MHz | CPU, % de um núcleo |
+|---|---|---|---|
+| Mega Drive, a mais pesada | 98,3% nas quatro | 953 / 1108 / 1145 / 984 | 117 / 145 / 137 / 114 |
+| 32X, jogo A | 98,1 / 98,1 / 97,9 / 98,1% | 1062 / 1174 / 1199 / 1046 | 96 / 122 / 140 / 105 |
+| 32X, jogo C | 99,3 / 99,7 / 99,7 / 99,3% | 1220 / 1278 / 1280 / 1222 | 99 / 144 / 124 / 103 |
+
+Nos jogos de 60 Hz o core instalado também anda a 59,2 quadros por segundo aqui: os 98% não vêm do filtro.
+
+**Decisão (coordenadora, 2027-01-02): inteiro de fábrica no Mega Drive e no 32X.** Os jogos de 60 Hz ficam abaixo do limite de
+14 ms. O jogo C passa dele, mas tem 20 ms por quadro e anda em velocidade cheia. O custo é de clock e de bateria; o consumo não foi medido.
+
+Não medido nos consoles: Sega CD e Master System com o filtro novo, uma segunda cena de Mega Drive, e uma partida entre os
+consoles com o PicoDrive treinado. Os jogos D e E não foram medidos no R36S.
+
 ### Master System, PC Engine e NES (2.15)
 
 Até 40 quadros por jogo no PC, com botões sorteados. "Mudou" é a parte da tela que o filtro altera na cena em que mais altera.
