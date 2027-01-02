@@ -2696,7 +2696,7 @@ impl<S: SystemAdapter> App<S> {
             // stepping on it would not leave "Default"
             let s = &*self.system_for(sys, game);
             let above = Options::resolve_layers(s, &self.arch, &self.options.system(&s.id), &Layer::default());
-            let above = Layer { emulator: Some(above.emulator), aspect: above.aspect, shader: above.shader, smooth: Some(above.smooth) };
+            let above = Layer { emulator: Some(above.emulator), aspect: above.aspect, shader: above.shader, smooth: Some(above.smooth), ..Default::default() };
             let same = self.row_current(&above, row);
             values.retain(|v| v.is_none() || *v == cur || *v != same);
         }

@@ -105,6 +105,8 @@ Cada `<sistema>` tem exatamente estes campos:
 | `needs_clock` | `true`, **opcional** | os jogos vivem pelo relógio do console: não abrem com a hora nunca acertada ou perdida (`tamagotchi-core` D4). Só o `tamagotchi` tem |
 | `turbo_xy` | `true`, **opcional** | Y é o turbo do B e X o turbo do A, nos sistemas cujo controle tem dois botões na frente (pedido do usuário, 2026-12-27; "Turbo no X e no Y", abaixo). Não vale junto com `key_map` |
 | `chip_cores` | objeto `{chip: {arch: core}}`, **opcional**, fora do arcade | o core padrão do jogo cujo cartucho declara o chip, só na arquitetura citada (`lume-core`, `cartchip.rs`). O chip vem do cabeçalho do arquivo, nunca do nome do jogo. Só o `megadrive` tem: `svp` no `picodrive_lume` no R36S (exceção aprovada pelo usuário, 2026-12-30), porque o `genesis_plus_gx_lume` fica em 47 dos 59 quadros por segundo com 31 falhas de som em 40 s, e o `picodrive_lume` faz 50 sem falha. O GA36 não foi medido e fica fora. A escolha do jogador vence, e a partida entre consoles continua no `core` |
+| `pads` | lista de controles, **opcional** | os controles do console original e os perfis de botões de cada um, o de fábrica primeiro (`controller-profiles` D1; "Controles e perfis de botões", abaixo). Não vale junto com `key_map` |
+| `pad_wires` | objeto `{emulador: {botão original: botão do RetroArch}}`, só e sempre com `pads` | onde cada botão do controle original fica em cada emulador do sistema |
 | `border` | nome de uma arte, **opcional** | a borda com a aparência do portátil em volta do jogo (pedido do usuário, 2026-12-28; "Bordas dos portáteis", abaixo) |
 
 **BIOS nos dois cartões (`second-card`, D17).** Um core aceita uma pasta de BIOS só. A cada abertura, de um jogo de
@@ -460,6 +462,63 @@ forma igual em todos os cores.
 - **Limite:** um jogo de TurboGrafx feito para o controle de seis botões não recebe o X nem o Y.
 - **Partida entre consoles:** a repetição vai no controle enviado ao outro console, igual para os dois.
 - **Pelo cartão:** `turbo_xy = false` (ou `true`) num `[[system]]` de `systems.d`.
+- **Com um controle escolhido** ("Controles e perfis de botões"): só fica no controle de dois botões.
+
+## Controles e perfis de botões
+
+Change `controller-profiles` (D1 a D5). Têm o campo: `megadrive`, `segacd`, `sega32x`, `saturn`, `pcengine`,
+`pcenginecd`, `psx` e `n64`. Código: `lume-core` (`pads.rs`, `options.rs`) e `lume_tool.pads`, com o mesmo resultado.
+
+**`pads`:** cada controle tem:
+
+| Campo | Significado |
+|---|---|
+| `id`, `name` | `[a-z0-9_]+`, e o nome na tela em `en`, `pt` e `es` |
+| `turbo` | `true` ou ausente: Y e X são o turbo do B e do A (controle de dois botões; pede `turbo_xy` no sistema) |
+| `use` | `{emulador: {type, options?}}`: o que escolhe o controle em cada emulador. `type` é o número do dispositivo libretro (1 = controle comum) e `options` são opções do core |
+| `profiles` | os perfis, o primeiro é o inicial do controle: `id`, `name`, `right_stick` (`true` ou ausente: sem o analógico direito o perfil não é oferecido) e `map` |
+
+O `map` diz o que cada botão do aparelho (`y x b a l1 r1 l2 r2`) ou analógico (`ls rs`) é no controle original, com o
+nome que a tela mostra. Botão ausente não faz nada. Direcional, Start e Select não entram.
+
+**Emulador** é o nome do core ou, fora do RetroArch, o id do runner (`saturn`). É por ele que os consoles diferem: o
+Saturn é `yabause` no GA36 e `saturn` no R36S. `pad_wires` e `use` têm todos os emuladores do sistema, também os de
+`chip_cores`. O validador confere isso, que todo botão citado existe e que nenhum perfil usa X ou Y com o turbo.
+
+### Escolha nas três camadas
+
+`pad` e `profile` (textos com os ids) em `games/<id>.toml` (jogo), depois em `systems/<id>.toml` (console); sem nenhum
+dos dois, o primeiro controle e o primeiro perfil do catálogo. Trocar o controle volta ao primeiro perfil dele. Um
+controle desconhecido é ignorado com o perfil dele, e um perfil desconhecido vira o primeiro do controle; o arquivo
+guarda o que estava escrito. **Sem escolha nenhuma, nenhuma chave é mandada** e o jogo abre como sempre abriu.
+Escolher o controle de fábrica conta como escolha quando o console tem outro.
+
+### Formato das chaves (congelado)
+
+`tests/fixtures/pad-keys.txt` tem as chaves de todos os perfis, e os testes dos dois lados leem esse arquivo. O patch
+do RetroArch, o `saturn-run` e as telas dependem dele.
+
+```
+lume_pad_map = "y:y,x:x,b:b,a:a,l:select,r:r2,l2:r2,r2:l2,select:-,l_x+:r_x+,l_x-:r_x-,..."
+lume_pad_type_p1 = "1"
+lume_pad_type_p2 = "1"
+lume_core_options = "parallel-n64-alt-map=enabled"
+```
+
+- **`lume_pad_map`:** pares `de:para` separados por vírgula, sem espaço. `de` é o botão do aparelho e `para` o botão que
+  o core recebe, os dois com o nome do RetroArch (`b y select start up down left right a x l r l2 r2 l3 r3`); `-` é
+  "não faz nada". Dois botões podem ter o mesmo `para`.
+  - Os oito botões aparecem sempre, nesta ordem: `y x b a l r l2 r2`. Depois `select:-`, só quando o Select do core é
+    outro botão (o L do Nintendo 64). Por fim os analógicos trocados, em meios eixos (`l_x+ l_x- l_y+ l_y-` e `r_...`).
+  - O que não está na lista continua como é. O mapa vale em todas as portas locais. Chave ausente: nada muda.
+- **`lume_pad_type_p1`, `lume_pad_type_p2`:** número decimal do dispositivo libretro de cada porta. Vêm sempre com o
+  mapa e hoje são iguais.
+- **`lume_core_options`:** `nome=valor` separados por `;`, em ordem de nome, só quando o emulador precisa. O nome vai até
+  o primeiro `=`; o valor pode ter espaço, e nunca `;`, aspas ou fim de linha.
+- **Turbo:** não está nestas chaves. `Effective::turbo_xy` diz se `lume_turbo_xy` continua; com ele, o mapa traz
+  `y:y,x:x`, porque o turbo lê o X e o Y depois do mapa.
+- **Runner nativo:** os mesmos textos no ambiente, `LUME_PAD_MAP` e `LUME_PAD_TYPE` (o da porta 1). No Saturn os botões
+  são A=`y` B=`b` C=`a` X=`l` Y=`x` Z=`r` L=`l2` R=`r2`, e o tipo é 1 (digital) ou 5 (3D), como no `yabause`.
 
 ## Sistema oferecido por console
 

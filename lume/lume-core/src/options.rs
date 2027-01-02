@@ -1,6 +1,7 @@
-//! Emulator, aspect, shader and smoothing in 3 layers (lume-launcher D6, picture-smoothing D1):
+//! Emulator, aspect, shader, smoothing and pad in 3 layers (lume-launcher D6, picture-smoothing D1,
+//! controller-profiles D2):
 //! the game's choice, then the console default, then the catalog default (first emulator, core
-//! aspect, no shader, the smoothing of the system).
+//! aspect, no shader, the smoothing of the system, its first pad and profile).
 //!
 //! ```text
 //! ROMS/system/lume/systems/<id>.toml   console default
@@ -12,6 +13,9 @@
 //!
 //! A field or a smoothing value this version does not know (written by a newer one) is ignored;
 //! the rest of the file counts.
+//!
+//! The pad and its button profile are one choice: a layer with a pad starts in the first profile of
+//! that pad, whatever profile the layer below has, and a game keeps both or none.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -21,6 +25,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::atomic;
 use crate::catalog::{Emulator, Smooth, System};
+use crate::pads::PadKeys;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Layer {
@@ -32,6 +37,12 @@ pub struct Layer {
     pub shader: Option<String>,
     #[serde(default, deserialize_with = "known_smooth", skip_serializing_if = "Option::is_none")]
     pub smooth: Option<Smooth>,
+    /// Id of a pad of the system; [`Layer::set_pad`] changes it
+    #[serde(default, deserialize_with = "text", skip_serializing_if = "Option::is_none")]
+    pub pad: Option<String>,
+    /// Id of a button profile of the pad
+    #[serde(default, deserialize_with = "text", skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 /// An unknown value reads as no choice, instead of refusing the file.
@@ -39,9 +50,21 @@ fn known_smooth<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Smooth>, D::Er
     Ok(toml::Value::deserialize(d)?.as_str().and_then(Smooth::parse))
 }
 
+/// A value that is not a text reads as no choice.
+fn text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(toml::Value::deserialize(d)?.as_str().map(String::from))
+}
+
 impl Layer {
     pub fn is_empty(&self) -> bool {
-        self.emulator.is_none() && self.aspect.is_none() && self.shader.is_none() && self.smooth.is_none()
+        self.emulator.is_none() && self.aspect.is_none() && self.shader.is_none() && self.smooth.is_none() && self.pad.is_none() && self.profile.is_none()
+    }
+
+    /// Another pad, in its first profile; `None`, or a pad the system does not have, is no choice.
+    pub fn set_pad(&mut self, system: &System, pad: Option<&str>) {
+        let pad = pad.and_then(|id| system.pad(id));
+        self.profile = pad.and_then(|p| p.profiles.first()).map(|f| f.id.clone());
+        self.pad = pad.map(|p| p.id.clone());
     }
 }
 
@@ -51,6 +74,8 @@ pub enum Field {
     Aspect,
     Shader,
     Smooth,
+    /// the pad together with its profile
+    Pad,
 }
 
 /// Where an effective value came from.
@@ -59,6 +84,15 @@ pub enum Source {
     Game,
     Console,
     Catalog,
+}
+
+/// The pad and the button profile of a game: ids that are in the catalog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PadChoice {
+    pub pad: String,
+    pub profile: String,
+    /// `Catalog` = nobody chose: the emulator is told nothing
+    pub from: Source,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,8 +104,25 @@ pub struct Effective {
     /// `None` is no shader
     pub shader: Option<String>,
     pub smooth: Smooth,
+    /// `None` = the system has no pads to choose from in this emulator
+    pub pad: Option<PadChoice>,
     /// The game has at least one exception (badge on the grid)
     pub has_game_options: bool,
+}
+
+impl Effective {
+    /// What the emulator is told about the pad; `None` when nobody chose one, and the game opens
+    /// exactly as it did before there were pads.
+    pub fn pad_keys(&self, system: &System) -> Option<PadKeys> {
+        let choice = self.pad.as_ref().filter(|c| c.from != Source::Catalog)?;
+        system.pad_keys(&self.emulator, &choice.pad, &choice.profile)
+    }
+
+    /// X and Y are the turbo of A and B: as the system says, and only with a pad of two buttons
+    /// when one was chosen.
+    pub fn turbo_xy(&self, system: &System) -> bool {
+        self.pad_keys(system).map_or(system.turbo_xy, |k| k.turbo)
+    }
 }
 
 pub struct Options {
@@ -189,6 +240,17 @@ impl Options {
         if keep.smooth == Some(fallback.smooth) {
             keep.smooth = None;
         }
+        if keep.pad.is_some() || keep.profile.is_some() {
+            // both or none: a profile alone would change with the pad of the console
+            let own = Self::resolve_layers(system, arch, &console, &keep).pad.filter(|c| c.from == Source::Game);
+            let same = |a: &PadChoice, b: &PadChoice| (&a.pad, &a.profile) == (&b.pad, &b.profile);
+            match (own, &fallback.pad) {
+                (Some(own), Some(below)) if same(&own, below) => (keep.pad, keep.profile) = (None, None),
+                (Some(own), _) => (keep.pad, keep.profile) = (Some(own.pad), Some(own.profile)),
+                // not known here (a newer version, or an emulator without pads): as it came
+                (None, _) => {}
+            }
+        }
         let mut games = self.games(&system.id);
         if keep.is_empty() {
             games.remove(path);
@@ -207,6 +269,7 @@ impl Options {
                 Field::Aspect => layer.aspect = None,
                 Field::Shader => layer.shader = None,
                 Field::Smooth => layer.smooth = None,
+                Field::Pad => (layer.pad, layer.profile) = (None, None),
             }
             if layer.is_empty() {
                 games.remove(path);
@@ -237,14 +300,39 @@ impl Options {
                 Source::Catalog,
             ),
         };
+        let pad = Self::resolve_pad(system, &emulator, console, game);
         Effective {
             emulator,
             emulator_from,
             aspect: game.aspect.clone().or_else(|| console.aspect.clone()),
             shader: game.shader.clone().or_else(|| console.shader.clone()),
             smooth: game.smooth.or(console.smooth).unwrap_or(system.smooth),
+            pad,
             has_game_options: !game.is_empty(),
         }
+    }
+
+    fn resolve_pad(system: &System, emulator: &Emulator, console: &Layer, game: &Layer) -> Option<PadChoice> {
+        let mut pad = system.pads_in(emulator).first()?;
+        let mut profile = pad.profiles.first()?;
+        let mut from = Source::Catalog;
+        for (layer, source) in [(console, Source::Console), (game, Source::Game)] {
+            let named = |p: &'_ crate::pads::Pad| layer.profile.as_deref().and_then(|id| p.profiles.iter().position(|f| f.id == id));
+            match &layer.pad {
+                Some(id) => {
+                    // a pad this version does not know: the layer says nothing
+                    let Some(p) = system.pad(id) else { continue };
+                    pad = p;
+                    profile = p.profiles.get(named(p).unwrap_or(0))?;
+                }
+                None => {
+                    let Some(i) = named(pad) else { continue };
+                    profile = &pad.profiles[i];
+                }
+            }
+            from = source;
+        }
+        Some(PadChoice { pad: pad.id.clone(), profile: profile.id.clone(), from })
     }
 }
 
@@ -489,6 +577,108 @@ smooth = "sharp"
         let alt = Layer { emulator: Some(Emulator::libretro("fbneo")), ..Default::default() };
         let e = Options::resolve_layers(neogeo, "armv7", &alt, &Layer::default());
         assert_eq!((e.emulator, e.emulator_from), (Emulator::libretro("fbneo"), Source::Console));
+    }
+
+    fn system(id: &str) -> System {
+        Catalog::load(&crate::testdir::repo_catalog()).unwrap().system(id).unwrap().clone()
+    }
+
+    fn pads(pad: &str, profile: &str) -> Layer {
+        Layer { pad: Some(pad.into()), profile: Some(profile.into()), ..Default::default() }
+    }
+
+    fn pad_of(e: &Effective) -> (&str, &str, Source) {
+        let c = e.pad.as_ref().unwrap();
+        (&c.pad, &c.profile, c.from)
+    }
+
+    #[test]
+    fn pad_game_then_console_then_catalog() {
+        let (o, _d) = tmp("pad");
+        let s = system("megadrive");
+        let of = |path: &str| o.resolve(&s, "armv7", path);
+        // a card from before the field, or one where nobody chose: the emulator is told nothing
+        write(o.system_file("megadrive"), "aspect = \"4:3\"\n");
+        let e = of("./a.md");
+        assert_eq!(pad_of(&e), ("auto", "place", Source::Catalog));
+        assert!(e.pad_keys(&s).is_none() && !e.turbo_xy(&s) && !e.has_game_options);
+
+        o.set_game(&s, "armv7", "./b.md", pads("6btn", "fight_block")).unwrap();
+        assert_eq!(std::fs::read_to_string(o.games_file("megadrive")).unwrap(), "[\"./b.md\"]\npad = \"6btn\"\nprofile = \"fight_block\"\n");
+        assert_eq!(pad_of(&of("./b.md")), ("6btn", "fight_block", Source::Game));
+        assert_eq!(of("./b.md").pad_keys(&s).unwrap().types, [513, 513]);
+        assert_eq!(pad_of(&of("./a.md")), ("auto", "place", Source::Catalog));
+
+        o.set_system("megadrive", &pads("6btn", "fight")).unwrap();
+        assert_eq!(pad_of(&of("./a.md")), ("6btn", "fight", Source::Console));
+        assert!(of("./a.md").pad_keys(&s).is_some());
+        // the same pad as the console's in another profile: the game keeps both names
+        o.set_game(&s, "armv7", "./b.md", pads("6btn", "fight_right")).unwrap();
+        assert_eq!(o.game("megadrive", "./b.md"), pads("6btn", "fight_right"));
+        // the factory pad is an exception now, and it is told to the emulator
+        o.set_game(&s, "armv7", "./c.md", pads("auto", "place")).unwrap();
+        assert_eq!(pad_of(&of("./c.md")), ("auto", "place", Source::Game));
+        assert_eq!(of("./c.md").pad_keys(&s).unwrap().types, [1, 1]);
+        // what the game would have anyway is not kept
+        o.set_game(&s, "armv7", "./c.md", pads("6btn", "fight")).unwrap();
+        assert!(!o.games("megadrive").contains_key("./c.md"));
+        o.clear_game_field("megadrive", "./b.md", Field::Pad).unwrap();
+        assert!(!o.games_file("megadrive").exists());
+    }
+
+    #[test]
+    fn another_pad_starts_in_its_first_profile() {
+        let s = system("megadrive");
+        let mut l = pads("6btn", "fight_right");
+        l.set_pad(&s, Some("3btn"));
+        assert_eq!(l, pads("3btn", "place"));
+        l.set_pad(&s, Some("6btn"));
+        assert_eq!(l, pads("6btn", "fight"));
+        l.set_pad(&s, Some("light_gun"));
+        assert!(l.is_empty());
+        // "place" is a profile of both: the one of the console does not pass to the pad of the game
+        let game = Layer { pad: Some("6btn".into()), ..Default::default() };
+        let e = Options::resolve_layers(&s, "armv7", &pads("3btn", "place"), &game);
+        assert_eq!(pad_of(&e), ("6btn", "fight", Source::Game));
+        // and a profile alone is of the pad below
+        let game = Layer { profile: Some("action".into()), ..Default::default() };
+        let e = Options::resolve_layers(&s, "armv7", &pads("3btn", "place"), &game);
+        assert_eq!(pad_of(&e), ("3btn", "action", Source::Game));
+    }
+
+    #[test]
+    fn unknown_pads_and_profiles_are_ignored() {
+        let (o, _d) = tmp("pad-newer");
+        let s = system("megadrive");
+        write(o.system_file("megadrive"), "pad = \"light_gun\"\nprofile = \"place\"\naspect = \"4:3\"\n");
+        write(o.games_file("megadrive"), "[\"a\"]\npad = \"6btn\"\nprofile = \"later\"\n[\"b\"]\npad = 6\nprofile = [1]\n[\"c\"]\npad = \"later\"\nprofile = \"fight\"\n");
+        let of = |path: &str| o.resolve(&s, "aarch64", path);
+        assert_eq!(pad_of(&of("x")), ("auto", "place", Source::Catalog));
+        assert_eq!(of("x").aspect.as_deref(), Some("4:3"));
+        assert_eq!(pad_of(&of("a")), ("6btn", "fight", Source::Game));
+        assert!(!of("b").has_game_options);
+        assert_eq!(pad_of(&of("c")), ("auto", "place", Source::Catalog));
+        // another write keeps the names a newer version knows
+        o.set_game(&s, "aarch64", "d", pads("3btn", "action")).unwrap();
+        assert_eq!(o.game("megadrive", "c"), pads("later", "fight"));
+        o.set_game(&s, "aarch64", "c", Layer { aspect: Some("16:9".into()), ..pads("later", "fight") }).unwrap();
+        assert_eq!(o.game("megadrive", "c"), Layer { aspect: Some("16:9".into()), ..pads("later", "fight") });
+    }
+
+    #[test]
+    fn the_turbo_goes_with_the_six_buttons() {
+        let s = system("pcengine");
+        let of = |l: Layer| Options::resolve_layers(&s, "armv7", &l, &Layer::default()).turbo_xy(&s);
+        assert!(of(Layer::default()) && of(pads("2btn", "place")) && !of(pads("6btn", "fight")));
+        // a system without pads, and a core of the card that the catalog has no wires for
+        let nes = system("nes");
+        let e = Options::resolve_layers(&nes, "armv7", &pads("6btn", "fight"), &Layer::default());
+        assert!(e.pad.is_none() && e.pad_keys(&nes).is_none() && e.turbo_xy(&nes));
+        let mut own = s.clone();
+        own.alt_cores = vec!["other".into()];
+        let l = Layer { emulator: Some(Emulator::libretro("other")), ..pads("6btn", "fight") };
+        let e = Options::resolve_layers(&own, "armv7", &l, &Layer::default());
+        assert!(e.pad.is_none() && e.turbo_xy(&own));
     }
 
     #[test]

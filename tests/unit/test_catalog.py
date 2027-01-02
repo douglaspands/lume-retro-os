@@ -643,7 +643,10 @@ def saturn_of(cat: dict) -> dict:
 def hidden_saturn() -> dict:
     """The catalog with the Saturn as it was before its emulators: offered on no console."""
     cat = copy.deepcopy(CAT)
-    saturn_of(cat).update(core_by_arch={}, emulators_by_arch={})
+    s = saturn_of(cat)
+    s.update(core_by_arch={}, emulators_by_arch={})
+    # the pads are wired to the emulators
+    del s["pads"], s["pad_wires"]
     return cat
 
 
