@@ -952,7 +952,7 @@ configuração de fábrica; **P** palpite, sem fonte achada. "Hoje" é sempre C,
 
 | Sistema | Os jogos contam com isso? | Hoje | Recomendação | Risco |
 |---|---|---|---|---|
-| NES | sim, F: [área visível][nesover], [colunas com defeito na rolagem][nesmirror] | 8 colunas à direita, 16 linhas em cima e 8 embaixo de fábrica, como um zoom que ocupa 630x480 sem esticar (usuário, 2027-01-02, `fceumm_overscan_*`) | não cortar a esquerda de todos: há jogo que escreve o placar a partir da coluna 0. O corte de um jogo só fica no arquivo de opções dele, no cartão | a coluna que alguns jogos apagam à esquerda aparece como barra lisa |
+| NES | sim, F: [área visível][nesover], [colunas com defeito na rolagem][nesmirror] | 8 colunas de cada lado, 16 linhas em cima e 8 embaixo de fábrica, 610x480 da tela sem esticar (usuário, 2027-01-02, `fceumm_overscan_*`) | nada no geral. O jogo que precisa de outro corte tem o seu arquivo de opções, no cartão | o jogo que escreve a partir da coluna 0 (2 de 55) perde a primeira letra dos rótulos num cartão sem o arquivo dele |
 | Master System | sim, coluna da esquerda, F: [fórum][smsbar] | `genesis_plus_gx_left_border=left border` de fábrica (2.16): 248 colunas quando o jogo apaga a coluna | nada | a imagem fica 8 colunas mais estreita, com o mesmo formato de ponto |
 | PC Engine e CD | sim, F: [fórum][pceover]; o Mednafen mostra as [linhas 4 a 235][pcedoc] | linhas 4 a 235 de fábrica (2.16) | nada | jogo que usa a altura toda perde 8 linhas |
 | Neo Geo | sim, F: [304 de 320 colunas][neoedge], [relato no MAME][neoedge2] | 304 colunas em todos os jogos (2.16, opção `fbneo-neogeo-crop-sides`) | nada | — |

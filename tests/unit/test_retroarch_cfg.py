@@ -1030,7 +1030,7 @@ def test_new_defaults_list_names_keys_of_the_factory_files():
         ("opt:Genesis Plus GX", "genesis_plus_gx_lcd_filter"),
         # the same effect on the two other handhelds (the user, 2027-01-02)
         ("opt:Beetle NeoPop", "ngp_lcd_ghosting"), ("opt:Beetle WonderSwan", "wswan_lcd_ghosting"),
-        ("opt:FCEUmm", "fceumm_overscan_h_right"),
+        ("opt:FCEUmm", "fceumm_overscan_h_right"), ("opt:FCEUmm", "fceumm_overscan_h_left"),
         ("opt:FCEUmm", "fceumm_overscan_v_top"),
         ("opt:Genesis Plus GX", "genesis_plus_gx_left_border"),
         ("opt:Beetle PCE Fast", "pce_fast_initial_scanline"),
@@ -1484,7 +1484,7 @@ def test_the_options_of_one_console_are_outside_the_folder_of_a_new_card():
 
 
 EDGES = {  # what the tube hid (game-integrity-effects 2.16): corename, core, what RetroArch had saved
-    "FCEUmm": ("fceumm_lume", {"fceumm_overscan_h_right": ("0", "8"),
+    "FCEUmm": ("fceumm_lume", {"fceumm_overscan_h_right": ("0", "8"), "fceumm_overscan_h_left": ("0", "8"),
                                "fceumm_overscan_v_top": ("8", "16")}),
     "Genesis Plus GX": ("genesis_plus_gx_lume", {"genesis_plus_gx_left_border": ("disabled", "left border")}),
     "Beetle PCE Fast": ("mednafen_pce_fast", {"pce_fast_initial_scanline": ("3", "4"),
