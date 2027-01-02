@@ -6,6 +6,8 @@
  * reads it at any moment (tests/device/driver_ab.py --calls does, before and after the frames).
  * One row per DRM ioctl number (0x00 to 0xff), then mmap and munmap of a DRM file:
  *   count, wall time (ns), CPU time of the calling thread (ns)
+ * lima asks whether a block is free with the call it also waits with. A call that may wait is counted
+ * again in row 0xff (no DRM call has that number), so the time the program stood still is seen by itself.
  * The last row is the price of the measurement itself, taken at the start: 1000 empty measures. Take its
  * mean out of each call. The CPU time is the caller's: work the kernel does in its own threads and in
  * interrupts is not here, and neither is the CPU the driver library spends outside the calls. */
@@ -24,7 +26,9 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { MMAP = 256, MUNMAP, EMPTY, ROWS };
+enum { LIMA_WAITED = 255, MMAP, MUNMAP, EMPTY, ROWS };
+struct lima_wait { uint32_t handle, op; int64_t timeout_ns; }; /* struct drm_lima_gem_wait */
+#define LIMA_WAIT _IOW('d', 0x44, struct lima_wait)
 struct row { uint64_t count, wall, cpu; };
 struct table { struct row row[ROWS]; };
 
@@ -95,7 +99,9 @@ int ioctl(int fd, int request, ...)
   uint64_t w = ns(CLOCK_MONOTONIC), c = ns(CLOCK_THREAD_CPUTIME_ID);
   int r = real_ioctl(fd, request, arg), e = errno;
   c = ns(CLOCK_THREAD_CPUTIME_ID) - c;
-  add((unsigned)request & 0xff, ns(CLOCK_MONOTONIC) - w, c);
+  w = ns(CLOCK_MONOTONIC) - w;
+  add((unsigned)request & 0xff, w, c);
+  if ((unsigned)request == LIMA_WAIT && ((struct lima_wait *)arg)->timeout_ns) add(LIMA_WAITED, w, c);
   errno = e;
   return r;
 }

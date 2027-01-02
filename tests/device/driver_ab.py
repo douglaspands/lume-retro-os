@@ -59,6 +59,7 @@ from lume_tool import dev  # noqa: E402
 from msx_check import HOSTS  # noqa: E402
 from n64_bench import parse, summary  # noqa: E402
 from picture_check import PictureCheck, untouched, without_names  # noqa: E402
+from quiet import Around  # noqa: E402
 
 WORK = "/run/lume-driver-ab"
 RETROARCH = "/usr/bin/retroarch"
@@ -302,7 +303,15 @@ class DriverBench(PictureCheck):
             if self.sh(f"cat {SCHED}/{key}").strip() != str(int(value)):
                 raise RuntimeError(f"{key} did not take {value}")
 
+    def own_file(self, path: str) -> None:
+        """A mount over a link covers the file the link points to, and the end looks for it by the name of the link: a
+        bench that left the PSP emulator as a link (2026-12-31) got it covered after the end."""
+        real = self.sh(f"readlink -f {path}").strip()
+        if real != path:
+            raise RuntimeError(f"{path} is a link to {real or 'nothing'}: another test changed it")
+
     def mount(self, source: str, path: str) -> None:
+        self.own_file(path)
         self.sh(f"mount --bind {source} {path}")
         if self.sh(f"cmp {source} {path} && echo same || true").strip() != "same":
             raise RuntimeError(f"{path}: the mount did not take")
@@ -517,6 +526,7 @@ def main(argv: list[str] | None = None) -> int:
     sched = {k: c.sh(f"cat {SCHED}/{k}").strip()
              for k in sorted({s.split(":", 1)[1].split("=", 1)[0] for s in args.sched})}
     counted = c.sh(f"cat {GPU_COUNT} 2>/dev/null || true").strip() if args.watch else ""
+    around = Around(c.sh, lambda x: dev.ssh_argv(c.host, x), args.console)
     try:
         if counted:
             c.sh(f"for f in {GPU_COUNT} ; do echo 1 > $f ; done")
@@ -594,6 +604,7 @@ def main(argv: list[str] | None = None) -> int:
         c.sh(f"rm -rf {WORK}")
         gone = [f for s in args.systems for f in c.before[s] - c.written(s)]
         print(f"THE CARD LOST {len(gone)} SAVE FILES" if gone else "every save of the start is on the card", flush=True)
+        around.end(c.running())
     return 0
 
 

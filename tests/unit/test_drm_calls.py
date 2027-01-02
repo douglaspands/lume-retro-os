@@ -37,7 +37,8 @@ def test_calls_per_frame_without_the_price_of_the_measurement(dc):
 
 def test_the_table_has_the_size_the_counter_asks_for(dc):
     source = (DEVICE.parents[1] / "tools/gpu-driver-ab/drmcalls.c").read_text()
-    assert "MMAP = 256, MUNMAP, EMPTY, ROWS" in source and (dc.EMPTY, dc.ROWS) == (258, 259)
+    assert "LIMA_WAITED = 255, MMAP, MUNMAP, EMPTY, ROWS" in source
+    assert (dc.WAITED, dc.EMPTY, dc.ROWS) == (255, 258, 259)
 
 
 def test_only_the_counted_run_loads_the_counter(dc):
@@ -47,3 +48,19 @@ def test_only_the_counted_run_loads_the_counter(dc):
     assert dc.psp_script("plain+pin", mask="6").index("/pin $$ 6\n") < dc.psp_script("plain+pin", mask="6").index("exec ")
     assert "pin" not in dc.preload("plain")
     assert f"XDG_CONFIG_HOME={dc.WORK}/" in dc.psp_script("plain")
+
+
+def test_a_program_that_is_a_link_is_not_covered(dc):
+    """What another bench left (2026-12-31): the end of this one would not find its own mount."""
+    c = dc.Calls.__new__(dc.Calls)
+    asked = []
+
+    def sh(cmd):
+        asked.append(cmd)
+        return "/run/ppsspp-builds/PPSSPPSDL.image\n" if cmd.startswith("readlink") else "same\n"
+    c.sh = sh
+    with pytest.raises(RuntimeError, match="is a link to /run/ppsspp-builds"):
+        c.mount("/x", dc.PPSSPP)
+    assert not any("mount" in x for x in asked)
+    c.sh = lambda cmd: dc.PPSSPP + "\n" if cmd.startswith("readlink") else "same\n"
+    c.mount("/x", dc.PPSSPP)
