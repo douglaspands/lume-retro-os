@@ -807,3 +807,63 @@ setores por segundo. O segundo SH-2 só espera. Tempo do SH-2 principal, em temp
 **Recusado: pular também os laços de espera com limite de voltas (2026-12-31).** O patch 0016 recusa um laço que compara o contador com um limite, e a ideia era pular as voltas até o limite. O código deu
 imagem, som e RAM iguais nos cinco jogos, na partida da luta, nos doze discos e em sete discos novos de laços assim (`make_disc.py --waits`), com o limite estourando ~130 mil vezes. Não entrou porque quase
 não há o que pular: ~10 vezes por campo na partida da luta e menos de 5 nos outros jogos e no filme. As perguntas ao leitor de CD no filme não são espera: ele já responde na primeira.
+
+## Imagem repetida: os adversários que mudam de faixa aos saltos (GA36, 2027-01-01)
+
+Relato do usuário: na corrida 3D, os adversários viram ou mudam de faixa rápido demais. Três causas possíveis, medidas no PC numa corrida jogada, sempre com as mesmas teclas:
+
+| Causa | Medida | Resultado |
+|---|---|---|
+| Ritmo: o jogo daria mais passos de lógica do que no console | trocas de imagem do VDP1 com o fim do desenho avisado na hora, como hoje, e depois de um tempo estimado | iguais: uma a cada 3 campos, 20 por segundo. Análises e resenhas dão ~20 ao original; não é medição |
+| Conta: o recompilador ou o segundo SH-2 mudaria a lógica | posição dos 39 rivais na RAM, 601 passos (30 s), recompilador contra interpretador | diferença zero |
+| Imagem: o pulo de quadros | registros do GA36 de 2026-12-31, 4 rodadas | **o core desenha ~22,9 imagens por segundo e só 17,6 a 18,6 são diferentes** |
+
+- **O core perde de 4 a 9% das imagens do jogo,** ~1 por segundo: aí tudo anda dois passos de uma vez. Cada imagem fica de 54 a 57 ms na tela, desvio de 13 a 21. Também redesenha imagens que o jogo não trocou.
+  A primeira leitura, de que as repetidas tomavam o lugar das novas, **estava errada**: ver o resultado no GA36, abaixo.
+- **Parte é do jogo:** um rival muda de rumo num passo só, até uns 9 graus, também no interpretador. Isso não se mexe.
+- **Não foi testado** um core sem nenhum patch do Lume. Os patches que mexem na conta (0016, 0021 e 0027) só existem no recompilador, e a comparação acima os cobre.
+
+**A regra testada e recusada** (`refused-skip-repeated-pictures.patch`): atrasado, o core não redesenha uma imagem que o jogo ainda não trocou; espera a próxima. Vale para jogos que trocam a cada 2, 3 ou 4 campos. Com a emulação em dia, ou num jogo que troca a cada
+campo, nada muda. Risco: um fundo do VDP2 que ande mais vezes que os sprites passa a andar junto com eles enquanto o core está atrasado. A medida certa é a de imagens **diferentes** por segundo; "imagens novas"
+conta as repetidas e vai cair.
+
+**Prova no PC (2027-01-02), core de hoje contra a regra:**
+
+- Pulo desligado: imagem, som e RAM iguais nos seis trechos (23.000 campos).
+- Pulo ligado, com o tempo da emulação simulado: som e RAM iguais em 4.897 campos da corrida e em 3.000 de cada um dos outros quatro jogos.
+- Imagens diferentes por segundo: corrida (~20 do jogo) 19,5 → 19,8; tiro (~23) 23,0 → 23,0; luta (~57), 2D europeu (50) e filme (~58) sem mudança.
+- Jogo de 30 por segundo: não há um inteiro entre os trechos, mas o tiro troca a cada 2 campos em ~900 imagens. Ali nenhuma se perde, antes nem depois, e o core desenha de 2 a 4% menos imagens repetidas.
+- A simulação não reproduz os saltos da corrida nem com o core de hoje. Ela mostra que a regra não piora; o ganho só o GA36 mostra.
+
+**O número que decide, escrito antes da medida no GA36:** passos duplos por minuto na corrida, isto é, quantas vezes a tela passa de uma imagem do jogo para outra que não é a seguinte. Contados, não estimados: uma
+segunda sonda lê o framebuffer da frente, que troca a cada imagem do jogo. Na conta entram 1.200 campos por rodada, 4 rodadas de cada lado. A regra só entra na imagem se:
+
+1. a média de passos duplos cair pelo menos 25%, **e** a pior rodada da regra ficar abaixo da média de hoje;
+2. a velocidade não ficar mais de 0,15 ponto abaixo, os silêncios não subirem mais de 0,2/s e o segundo mais lento não piorar mais de 1 ponto;
+3. a luta (2+2) ficar dentro dos mesmos limites da linha 2 e sem mais passos duplos.
+
+**Resultado no GA36 (2027-01-02): recusada.** Core em RAM, mesmo save state, A,B,B,A,A,B,B,A, 1200 MHz:
+
+| Corrida, 4+4 | hoje (r15) | com a regra |
+|---|---|---|
+| passos duplos por minuto | 56,4 (60,9 63,5 49,0 52,1) | 58,5 (48,9 66,5 66,4 52,2) |
+| imagens diferentes por segundo | 18,33 | 18,28 |
+| velocidade | 96,51% | 96,43% |
+| silêncios por segundo | 13,1 a 13,4 | 13,0 a 13,4 |
+| segundo mais lento | 83,4% | 85,1% |
+
+- A condição 1 não foi cumprida: os passos duplos não caíram. A luta ficou em 1+1 por falta de tempo e não dá veredito.
+- **De onde vêm as perdas:** das 159 imagens perdidas nas 8 rodadas, 157 vêm logo depois de uma imagem desenhada **uma vez só**, e em 139 no último campo dela. A troca seguinte chega antes de o desenho
+  acabar. As repetidas (~80 por rodada) ficam longe das perdas, e a regra quase não muda o número delas.
+- **Por que começam tarde** (4 rodadas do core de hoje, 1.592 imagens do jogo; conta de atraso refeita no PC com os instantes dos campos, que contradiz 107 dos 1.848 campos desenhados):
+  - o core tem dois motivos para deixar um campo sem imagem: o desenho anterior ainda está aberto (`VIDSoftPictureIsLate`) ou a emulação está mais de um campo atrasada (`since <= late / OneFrameTime`);
+  - antes da primeira imagem de cada troca, o desenho aberto responde por ~853 campos pulados, e o atraso, por ~495. O atraso médio é de 1,1 campo e passa de um campo em 52% do tempo;
+  - **66 das 78 perdas** têm a mesma forma: a imagem anterior só é desenhada no último campo dela, o primeiro campo da nova é pulado pelo atraso ou pelo desenho aberto, e o desenho anterior segue aberto até a
+    troca seguinte. São 2 a 3 campos abertos, quando o trabalho das duas threads do VDP2 soma ~33 ms por imagem, ou seja, cerca de um campo em cada uma.
+- **O que os dados não dizem:** qual espera mantém o desenho aberto. Os registros não têm os instantes das threads. Hipótese, lida em `VidsoftStartFrame`: quando a lista do VDP1 ainda não foi desenhada, ela vira o
+  primeiro serviço da imagem, e as camadas e a mistura esperam por ela. Outra: as threads esperam um núcleo.
+- **Caminhos que sobram, nenhum testado:** começar cada imagem no primeiro campo dela (hoje ~38%) ou encurtar o tempo em que o desenho fica aberto.
+
+**Fim do VDP1 avisado na hora, para outra change:** `Vdp1Draw` marca o desenho como pronto e manda a interrupção na mesma instrução em que começa; o core do R36S também não conta o tempo do VDP1. Nesta corrida não muda
+nada: a lista leva de 0,2 a 0,65 campo pela estimativa e o jogo espera 3 campos de qualquer forma. Um jogo que só espera o fim do desenho poderia andar rápido demais. Nenhum outro jogo foi testado, e a correção
+mexe no tempo de todos.

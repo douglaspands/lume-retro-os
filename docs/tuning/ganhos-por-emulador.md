@@ -56,7 +56,7 @@ tela e marca perto de 98,4%, que é a velocidade cheia ali.
 | Saturn, 2D (50 Hz) | 100% | 100% |
 | N64, jogos 1 a 4 | 98 a 100% | cheia (97,0 a 98,5%) |
 | PSP, futebol pesado | 29,5 a 29,7 de 30 imagens/s | 30 de 30 |
-| PSP, mundo aberto | 87% da velocidade, cerca de 8 imagens/s | 29,5 a 29,7 de 30 |
+| PSP, mundo aberto | 87% da velocidade, cerca de 8 imagens/s | cerca de 25 de 30 andando, pior segundo de 12 a 22 |
 | SNES, com e sem Super FX | 100% | cheia |
 | Mega Drive, 32X | 100% | cheia |
 | PS1, Game Boy | 100% | cheia |
@@ -135,6 +135,7 @@ Versão 1.6.4, commit `381d4ad9`, desenho na GPU. PGO aarch64, treinado no conso
 | 0012 | imagem suavizada só na cópia para a tela | aparência |
 | 0013 | SH-2 lê a RAM sem chamar função | menos CPU; não medido sozinho |
 | 0014 | um save nunca é gravado por cima de outro | perda de saves |
+| 0015 | controle e perfil de botões do Lume; no controle 3D, L e R movem o gatilho | integração; os gatilhos ficavam no meio do curso |
 
 - **Threads de som e vídeo:** 37,9 → 76,8% na abertura. **Pulo de desenho:** 78,1 → 97,6%. **Perfil:** luta 79,6 → 80,9%.
 - **O limite da luta é também calor:** chega a 80 °C em menos de um minuto a 1296 MHz.
@@ -158,7 +159,7 @@ Versão 1.20.4. O R36S desenha por Vulkan (PanVK) e o GA36 por OpenGL ES 2 (lima
 | 0007 | R36S | matrizes em push constants | jogo 1: 13,3 → 15,3; jogo 2 igual |
 | 0008 | R36S | um command buffer por passada | jogo 2: 8,1 → 10,5; jogo 1 igual |
 | 0009 | os dois | som depois de uma queda | o jogo seguinte abria mudo |
-| 0010 | os dois | reusa a memória das listas de comandos | com 0011: R36S 25,6 → 28,4 quadros/s no mundo aberto; GA36 28,8 → 30,2 numa cena de futebol |
+| 0010 | os dois | reusa a memória das listas de comandos | com 0011: R36S 25,6 → 28,4 quadros/s no mundo aberto, personagem parado numa parede; GA36 28,8 → 30,2 numa cena de futebol |
 | 0011 | GA36 | decodificador de vértices todo em NEON | junto com a 0010 |
 | 0012 | os dois | cada bloco faz o próprio salto | com 0013: R36S 33,1 → 32,4 ms; GA36 sem ganho |
 | 0013 | os dois | `vslt` e `vsge` compilados | junto com a 0012 |
@@ -168,7 +169,7 @@ Versão 1.20.4. O R36S desenha por Vulkan (PanVK) e o GA36 por OpenGL ES 2 (lima
 | 0018 | os dois | objetos da GPU na thread do emulador | quedas ao abrir (no PC, 13 de 24 → 0 de 24) |
 | 0019 | R36S | a 0017 em 64 bits | -2,2% e -1,4% |
 | 0020 | os dois | descarta desenhos fora da tela | GA36: segundos lentos de 10 para 3 em 51; R36S: -2,7% |
-| 0022 | os dois | só pula com meio quadro de atraso | R36S 26,8 → 29,6 imagens/s; GA36 28,7 → 29,6 |
+| 0022 | os dois | só pula com meio quadro de atraso | R36S 26,8 → 29,6 imagens/s parado numa parede, andando não medido; GA36 28,7 → 29,6 |
 
 - **0004 a 0008 contornam o driver.** Numa versão nova do Mesa, medir de novo sem cada um: podem ter ficado desnecessários.
   A 0006 já perdeu parte do motivo com o `lume-gpu-0004`, e foi mantida depois de uma contagem.
@@ -258,8 +259,8 @@ Commit `b72b8c96`. PGO aarch64 (5,6 a 8,7% por quadro em sete jogos); o GA36 ain
 |---|---|---|
 | 0004 | tela lenta do Game Gear | sprite que piscava fica transparente |
 | 0005 | junta o pontilhado que a TV misturava, em faixas de 3 threads | pior cena: GA36 4,84 → 3,65 ms, R36S 4,57 → 3,84 ms |
-| 0006 | valor `steady` contra o piscar de dois em dois | opção, não é o padrão |
-| 0007 | valor `ghost`: o rastro mais longo do core do Game Boy Color, só no Game Gear | opção, para o usuário comparar |
+| 0006 | valor `steady` contra o piscar de dois em dois | padrão do Game Gear desde 2027-01-02 |
+| 0007 | valor `ghost`: o atraso do Game Boy Color no Game Gear | menos piscar, rastro maior |
 
 **Patches em `aports/_lume_patches/libretro-genesis-plus-gx`:**
 
@@ -270,6 +271,7 @@ Commit `b72b8c96`. PGO aarch64 (5,6 a 8,7% por quadro em sete jogos); o GA36 ain
 | 0003 | tempo do som e do barramento no estado | estado reenviado a cada 10 s na partida |
 | 0004 | carga rápida mantém o tempo do som | idem |
 | 0005 | quadros sem imagem e carga não perdem nada | falhas de som do GA36 na partida, com a RetroArch 0043: ~68 → 0 a 1 por minuto |
+| 0006 | os controles seguem de onde estavam depois de uma carga | partida: um jogo perdia o passo 12 a 33 vezes em 25 s, agora nenhuma |
 
 - `lume_dither.h` é o mesmo arquivo do PicoDrive: mudar nos dois. O mesmo vale para `lume_flicker.h` nos quatro cores que o têm
   e para `lume_ghost.h` nos três que o têm (ele usa partes do `lume_flicker.h`).
@@ -450,7 +452,7 @@ Commit `a50d5ac2`, build com LTO (GA36: 1152 MHz contra 1200; R36S: 1003 contra 
 | 0001 | save gravado 2 s depois da última escrita | perda de save |
 | 0002 | cabo link | recurso |
 | 0003 | tela lenta do portátil | sprites que piscavam |
-| 0004 | valor `steady` | opção |
+| 0004 | valor `steady` | o padrão desde 2027-01-02 |
 | 0005 | menos trabalho na memória, no Z80 e no vídeo | cerca de -14% por quadro no PC, mesma imagem e som |
 | 0006 | valor `ghost`: o rastro mais longo do core do Game Boy Color | opção, para o usuário comparar |
 
@@ -465,7 +467,7 @@ Commit `77d26500`.
 | 0001 | orientação automática e segundo direcional | jogos em pé |
 | 0002 | cabo link | recurso |
 | 0003 | tela lenta do portátil | sprites que piscavam |
-| 0004 | valor `steady` | opção |
+| 0004 | valor `steady` | o padrão desde 2027-01-02 |
 | 0005 | valor `ghost`: o rastro mais longo do core do Game Boy Color | opção, para o usuário comparar |
 
 ## Tamagotchi: `libretro-tamagotchi`

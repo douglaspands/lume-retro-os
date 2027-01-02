@@ -1571,6 +1571,18 @@ Google Chrome sem tela, escala 1: 594 telas (todos os sistemas, controles e perf
 - □ △ ○ ✕ e as setas ◀▲▼▶ são desenhados (a Roboto não tem esses caracteres).
 - Os dois consoles têm dois analógicos: o campo `right_stick` de um perfil ainda não esconde nada.
 
+**Como ficou no menu do Fn (tarefa 3.2,** `lume/lume-menu/src/pads.rs`**, com a régua nos testes do arquivo).** Medido no protótipo a 640x480, só com a linha do perfil:
+
+| Parte | Valor |
+|---|---|
+| Painel do desenho | 32; 45,7; 576 × 345,4; com a nota da próxima abertura, y 31,7 e altura 373,5 |
+| Linha "Perfil" | 69,2 abaixo do topo do painel, altura 38,2 |
+| Desenho | 48; 115,4 abaixo do topo do painel; 544 × 222 |
+| Menu com a linha "Botões" | y 78,3 e altura 323,3; com outro console no cabo, y 57,8 e altura 364,5 |
+
+- Não há a linha "Controle": o tipo só muda no launcher.
+- Numa partida o RetroArch desenha o menu só com texto: a linha é `Botões: < Luta >`, e ◀▶ trocam o perfil nela.
+
 ## Cores da tela (change `launcher-adjustments`, tarefa 23.2, D14)
 
 Pedido do usuário (2026-12-27): ajustes de cor na tela de configurações da tela, com predefinições de mais e de menos cor e um padrão, valendo para os menus e para os jogos; nomes "legais, tipo: vívido, filme", e o padrão com esse nome mesmo.

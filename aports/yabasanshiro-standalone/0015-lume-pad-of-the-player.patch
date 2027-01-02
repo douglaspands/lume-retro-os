@@ -1,0 +1,181 @@
+The pad and the button file the launcher chose (Lume Retro OS, controller-profiles D4).
+
+LUME_PAD_TYPE=5 makes the pad the 3D Control Pad (padmode 1): the conversion of the
+EmulationStation file always wrote the digital one. LUME_PAD_FILE is the EmulationStation file to
+read instead of the one in HOME, so that a button profile stays in memory and off the card.
+Without the variables the program opens as before.
+
+The 3D pad's triggers only followed the axes 4 and 5 of the joystick. A pad without them (the
+console's has four axes) left both triggers half pressed for ever. Now L and R take their trigger
+to 255 and back to 0, as the libretro core of the other console does, and both rest at 0.
+
+The functions that were there keep their flow: the build follows a recorded profile and stops when
+one changes (APKBUILD). That is why the new code is in functions of its own.
+
+--- a/yabause/src/peripheral.c
++++ b/yabause/src/peripheral.c
+@@ -1039,6 +1039,55 @@
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ 
++/* Lume Retro OS: the 3D pad on a joystick whose L and R are buttons. The button takes the trigger
++   to its end (analogbits: 4 is R, 5 is L) besides its own bit, and the triggers rest at 0. */
++static void LumeRTriggerPressed(PerAnalog_struct * pad)
++{
++   PerPadRTriggerPressed((PerPad_struct *)pad);
++   pad->analogbits[4] = 0xFF;
++}
++
++static void LumeRTriggerReleased(PerAnalog_struct * pad)
++{
++   PerPadRTriggerReleased((PerPad_struct *)pad);
++   pad->analogbits[4] = 0;
++}
++
++static void LumeLTriggerPressed(PerAnalog_struct * pad)
++{
++   PerPadLTriggerPressed((PerPad_struct *)pad);
++   pad->analogbits[5] = 0xFF;
++}
++
++static void LumeLTriggerReleased(PerAnalog_struct * pad)
++{
++   PerPadLTriggerReleased((PerPad_struct *)pad);
++   pad->analogbits[5] = 0;
++}
++
++static PerBaseConfig_struct lumetriggerconfig[] = {
++	{ PERPAD_RIGHT_TRIGGER, PERCB(LumeRTriggerPressed), PERCB(LumeRTriggerReleased), NULL, NULL },
++	{ PERPAD_LEFT_TRIGGER, PERCB(LumeLTriggerPressed), PERCB(LumeLTriggerReleased), NULL, NULL },
++};
++
++PerAnalog_struct * Lume3DPadAdd(PortData_struct * port)
++{
++   PerAnalog_struct * pad = Per3DPadAdd(port);
++   u32 i, j;
++
++   if (pad == NULL)
++      return NULL;
++   pad->analogbits[4] = 0;
++   pad->analogbits[5] = 0;
++   for (i = 0; i < perkeyconfigsize; i++)
++      for (j = 0; j < sizeof(lumetriggerconfig) / sizeof(lumetriggerconfig[0]); j++)
++         if (perkeyconfig[i].controller == pad && perkeyconfig[i].base->name == lumetriggerconfig[j].name)
++            perkeyconfig[i].base = &lumetriggerconfig[j];
++   return pad;
++}
++
++//////////////////////////////////////////////////////////////////////////////
++
+ PerAnalog_struct * PerTwinSticksAdd(PortData_struct * port)
+ {
+    return PerAddPeripheral(port, PERTWINSTICKS);
+--- a/yabause/src/peripheral.h
++++ b/yabause/src/peripheral.h
+@@ -266,6 +266,8 @@
+ PerAnalog_struct * PerWheelAdd(PortData_struct * port);
+ PerAnalog_struct * PerMissionStickAdd(PortData_struct * port);
+ PerAnalog_struct * Per3DPadAdd(PortData_struct * port);
++/* Lume Retro OS: a 3D pad whose L and R buttons move the analog triggers */
++PerAnalog_struct * Lume3DPadAdd(PortData_struct * port);
+ PerAnalog_struct * PerTwinSticksAdd(PortData_struct * port);
+ 
+ void PerAxis1Value(PerAnalog_struct * analog, u32 val);
+--- a/yabause/src/retro_arena/InputManager.cpp
++++ b/yabause/src/retro_arena/InputManager.cpp
+@@ -31,6 +31,7 @@
+ #include <stdio.h>
+ #include <signal.h>
+ #include <stdlib.h>
++#include <string.h>
+ #include <unistd.h>
+ 
+ #include "MenuScreen.h"
+@@ -331,7 +332,7 @@
+           g_pad1_extern = padbits;
+           PADLOG("Player1: Switch to Pad mode\n");
+         }else{
+-          padbits = Per3DPadAdd(&PORTDATA1);
++          padbits = Lume3DPadAdd(&PORTDATA1);
+           PADLOG("Player1: Switch to Analog mode\n");
+         }
+         InputManager::genJoyString( name_guid, joyId, p1["deviceName"], p1["deviceGUID"] );
+@@ -399,7 +400,7 @@
+           padbits = PerPadAdd(&PORTDATA2);
+           PADLOG("Player2: Switch to Pad mode\n");
+         }else{
+-          padbits = Per3DPadAdd(&PORTDATA2);
++          padbits = Lume3DPadAdd(&PORTDATA2);
+           PADLOG("Player2: Switch to Analog mode\n");
+         }
+         string name_guid;
+@@ -577,6 +578,16 @@
+ 
+ }
+ 
++/* Lume Retro OS: the pad the player chose in the launcher, by the numbers of libretro: 5 is the 3D
++   pad, anything else (or nothing) the digital one. The keyboard stays digital. */
++static int lumePlayerJson( int joy, InputConfig * inputconfig, json & player ){
++  const char * type = getenv("LUME_PAD_TYPE");
++  int ret = getPlayerJsonFromInputConfig( joy, inputconfig, player );
++  if( ret == 0 && inputconfig->getDeviceId() != -1 && type != NULL && strcmp(type, "5") == 0 )
++    player["player" + std::to_string(joy + 1)]["padmode"] = 1;
++  return ret;
++}
++
+ void InputManager::saveInputConfig( const std::string & guid , const std::string & key , const std::string & type, int id , int value){
+   json j;
+   
+@@ -599,7 +610,7 @@
+     
+     mKeyboardInputConfig = new InputConfig(DEVICE_KEYBOARD, "Keyboard", KEYBOARD_GUID_STRING);
+     if( loadInputConfig(mKeyboardInputConfig) ){
+-      getPlayerJsonFromInputConfig(0, mKeyboardInputConfig, joystics );
++      lumePlayerJson(0, mKeyboardInputConfig, joystics );
+     }else{
+ 
+       // Set Defalut Key
+@@ -630,12 +641,12 @@
+     //std::vector<json> joystics;
+     int i = 0;
+     for ( it = mInputConfigs.begin(); it != mInputConfigs.end(); it++ ){
+-      getPlayerJsonFromInputConfig(i, it->second , joystics );
++      lumePlayerJson(i, it->second , joystics );
+       i++;
+     }
+     mKeyboardInputConfig = new InputConfig(DEVICE_KEYBOARD, "Keyboard", KEYBOARD_GUID_STRING);
+     if( loadInputConfig(mKeyboardInputConfig) ){
+-      getPlayerJsonFromInputConfig(i, mKeyboardInputConfig, joystics );
++      lumePlayerJson(i, mKeyboardInputConfig, joystics );
+     }
+   }
+ 
+@@ -1254,9 +1265,17 @@
+   return false;
+ }
+ 
++/* Lume Retro OS: the buttons of the profile are in a file in memory, never on the card */
++std::string InputManager::lumeConfigPath()
++{
++  const char * file = getenv("LUME_PAD_FILE");
++  if( file != NULL && fs::exists(file) ) return file;
++  return getConfigPath();
++}
++
+ bool InputManager::loadInputConfig(InputConfig* config)
+ {
+-  std::string path = getConfigPath();
++  std::string path = lumeConfigPath();
+   /* ArkOS never writes es_temporaryinput.cfg (EmulationStation writes
+      es_input.cfg, same XML schema). Without a fallback, convertFromEmustationFile()
+      produced a keymapv2.json with id=-1 for all buttons. Read only:
+--- a/yabause/src/retro_arena/InputManager.h
++++ b/yabause/src/retro_arena/InputManager.h
+@@ -81,6 +81,7 @@
+ 
+ 	void writeDeviceConfig(InputConfig* config);
+ 	static std::string getConfigPath();
++	static std::string lumeConfigPath();
+ 
+ 	void init( const std::string & fname );
+ 	void deinit();

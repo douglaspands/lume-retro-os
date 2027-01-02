@@ -650,7 +650,7 @@ A queda vem de mais coisa na tela: o desenho responde por cerca de 6 dos 8,8 ms 
 
 | Cena | Folga 0 (antes) | Folga 0,5 |
 |---|---|---|
-| R36S, mundo aberto andando, 3 rodadas de 28 s cada, imagens/s | 26,77 / 26,77 / 26,77 | 29,52 / 29,71 / 29,45 |
+| R36S, mundo aberto, cena antiga (*), 3 rodadas de 28 s cada, imagens/s | 26,77 / 26,77 / 26,77 | 29,52 / 29,71 / 29,45 |
 | pior segundo | 20,2 / 20,2 / 18,2 | 22,9 / 27,0 / 21,6 |
 | R36S, futebol, 2 rodadas, imagens/s | 29,59 / 29,73 | 29,99 / 29,99 |
 | R36S, jogo leve, 2 rodadas, imagens/s | 29,54 / 29,72 | 29,71 / 29,75 (empate) |
@@ -658,6 +658,7 @@ A queda vem de mais coisa na tela: o desenho responde por cerca de 6 dos 8,8 ms 
 | pior segundo | 20,5 a 21,6 | 25,6 a 26,7 |
 | GA36, jogo leve, imagens/s | 28,75 / 29,14 | 29,94 (uma rodada) |
 
+- (*) Corrigido em 2027-01-02: aqui se lia "andando". É a cena antiga, com o personagem quase todo o tempo parado numa parede; andando de verdade são cerca de 25 imagens/s, ver o fim desta página. O 0022 ainda não foi medido na cena nova.
 - **Velocidade do jogo:** 100,0% em todas as rodadas da tabela. **Som:** nenhuma falha em nenhuma delas.
 - **Custo:** desenha mais, então usa mais CPU (R36S: de 83% para 89% de um núcleo). No fim da rodada, 74,6 a 75,0 °C contra 72,1 a 74,2, com o mesmo começo de 55 °C.
 - **Folga de 0,25:** fica entre as duas (GA36, futebol: 29,31 a 29,52). **Folga de 1:** igual a 0,5 no GA36, com atraso maior (até 74 ms).
@@ -882,3 +883,78 @@ O nome dela não foi guardado; a repetição com todas as trocas de thread está
 
 O ganho medido, 7 a 10 pontos de um núcleo, ficou abaixo dos 14% a 18% que os contadores davam à thread. O console estava no carregador:
 o consumo não foi medido.
+
+## PSP no R36S: a cena antiga do mundo aberto parava na parede (2027-01-02)
+
+O usuário viu, durante um teste no R36S, que o personagem estava travado numa parede, e o virou para a direita com a mão. Ele tem razão. O mesmo
+estado e o mesmo movimento, repetidos no PC com uma foto a cada 2 s, dão: chegada à parede uns 11 s depois de começar a andar e, dos 18 s em
+diante, o personagem não sai do lugar. Duas fotos do console, de 2026-12-29, já o mostravam parado no canto.
+
+As medidas desta página que usam o "mundo aberto andando" do R36S começam 22 s depois de abrir o jogo, e o personagem anda a partir dos 12 s.
+Delas, só os 8 primeiros segundos, mais ou menos, têm movimento. As mais antigas começam logo depois da carga e misturam parado, andando e na parede.
+
+**O que continua valendo:** A e B tiveram sempre a mesma cena, então a comparação vale **para aquela cena**. **O que não vale:** ler esses números
+como os de andar de verdade, que é mais pesado. Quando o usuário virou o personagem, as imagens por segundo caíram de perto de 30 para 23 a 28.
+
+| O que se apoia nessa cena | Fica? | Falta |
+|---|---|---|
+| 0022, 26,8 para 29,5 imagens/s, e o teste a 816 MHz | fica: o futebol mostra ganho nos dois consoles | medir andando |
+| 0014 e 0011, 28,8 para 30,1 quadros/s | fica | medir andando |
+| 0019 e 0020, parte do mundo aberto no R36S | fica: o futebol foi medido à parte | medir andando |
+| contadores do processador no mundo aberto | valem para a cena quase parada | medir andando |
+| espera do botão por evento e nice -8, recusados | as recusas ficam, são o lado seguro | nada mostra o que fariam andando |
+
+**A cena nova:** do mesmo estado, em frente pelo corredor, à direita de 10,0 a 11,3 s depois de começar a andar, e em frente até o fim. Os tempos vêm
+do relógio, não da contagem de passos. No PC o personagem anda sem parar até o fim, e sai numa rua aberta. As medidas contam de 25 a 45 s depois de
+abrir o jogo, e cada rodada termina com uma foto, tirada depois da parte medida. Rodada com o personagem parado no fim não conta.
+
+## PSP no R36S: fatia curta para a thread de som (2027-01-02, RECUSADO)
+
+A thread de som pede ao kernel uma fatia de 0,1 ms, no lugar dos 2,1 ms lidos no console, com a mesma política e o mesmo nice -5. Imagem
+20261231-122556, PPSSPP r16, cena nova do mundo aberto, 1296 MHz, no carregador, rodadas intercaladas de 20 s medidos. Em todas, o personagem
+está correndo na foto do fim.
+
+| Fatia do som | Rodadas | Pior atraso do som, mediana | 99% | Falhas de som | Imagens/s, média | Imagens/s, por rodada | Velocidade |
+|---|---|---|---|---|---|---|---|
+| 2,1 ms (atual) | 7 | 6,2 ms | 2,3 ms | 0 | 25,3 | 24,1 / 25,8 / 24,0 / 26,0 / 24,7 / 25,2 / 27,3 | 100% |
+| 0,1 ms | 7 | 1,4 ms | 0,3 ms | 0 | 22,9 | 17,8 / 20,4 / 24,2 / 25,9 / 25,0 / 25,3 / 21,7 | 99,9 a 100% |
+
+**Por que foi recusada:** a regra escrita antes (atraso pela metade, velocidade e falhas de som) passou nas 4 + 4 primeiras rodadas. Mas ela não
+olhava as imagens mostradas, e a média caiu. Um critério a mais foi fixado antes das 3 + 3 rodadas seguintes: no total, no máximo 1 imagem/s a
+menos. Deu 2,4 a menos. Nenhum lado teve falha de som, então o ganho também não chega ao ouvido nesta cena.
+
+**O que não está provado:** que a fatia cause a perda. O jogo não repete a cena igual, e em 2 das 3 piores rodadas há outros personagens na foto
+do fim. Para reabrir: uma cena que se repita igual, ou muito mais rodadas, e um caso com falha de som para corrigir. O futebol, o GA36 e o RetroArch
+não foram medidos.
+
+**Andando de verdade, o R36S mostra cerca de 25 imagens/s**, com o pior segundo de 12 a 22, e a velocidade do jogo em 100%. A thread de emulação
+usa 92% de um núcleo. Os 29,5 registrados antes eram da cena parada na parede. A meta de 30 andando não está cumprida.
+
+**A espera de 14 e 15 ms de uma thread de tempo real do kernel**, vista em 2026-12-31, não apareceu em nenhuma destas 15 rodadas (máximo de 0,5 ms).
+A causa não foi achada.
+
+## PSP no R36S: o que limita o mundo aberto andando (2027-01-02, perfil, sem patch)
+
+Três rodadas da cena nova, com o PPSSPP r16, sem mudança: duas com amostras do processador, em janelas de 2 s, e duas com os trabalhos da GPU
+(a última teve os dois). Lento: menos de 24 imagens/s na janela (17 s no total); bom: 27 ou mais (8 s, quase tudo da primeira rodada).
+
+**O limite é a thread de emulação, e ela está cheia também nos momentos bons.** Ela gasta 31 ms por quadro do jogo, de 33,3 disponíveis. Quando o
+jogo pesa um pouco mais, o pulo de quadros tira imagens para manter a velocidade em 100%.
+
+| Thread de emulação, ms por quadro do jogo | Lento | Bom | Diferença |
+|---|---|---|---|
+| código do jogo recompilado | 16,2 | 14,2 | **+2,0** |
+| comandos de desenho, shaders e estado | 4,7 | 5,3 | -0,6 |
+| texturas e paletas | 2,2 | 3,0 | -0,8 |
+| vértices, índices e teste fora da tela | 0,7 | 1,1 | -0,4 |
+| contas de vetor em C++ | 1,0 | 0,8 | +0,2 |
+| som, biblioteca C e kernel | 1,9 | 1,9 | 0 |
+| total, com o que não foi classificado | 31,2 | 30,9 | +0,3 |
+
+- **O desenho só parece menor no lento** porque ali as imagens são puladas. Com todas as imagens desenhadas, um quadro lento custaria cerca de 34 ms.
+  É uma estimativa: supõe que um quadro pulado não gasta nada com desenho. Faltam então 1 ms para caber e uns 3 ms, perto de 10%, para ter folga.
+- **A GPU não é o limite:** cada uma das duas filas fica ocupada no máximo 48% do tempo em qualquer segundo, e o clock lido no fim foi de 520 e 400 MHz.
+- **A thread de desenho também não:** 17 ms por imagem, igual nos dois momentos, e 11,4 deles são o driver.
+- **Há núcleos livres:** a emulação enche um, o desenho usa de 27% a 62% de outro.
+
+**Limites do perfil:** poucos segundos bons, e o código recompilado aparece como um bloco só, sem dizer qual parte do jogo pesa.

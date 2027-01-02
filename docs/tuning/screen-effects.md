@@ -197,6 +197,38 @@ GA36: Mega Drive 0 / 0 com o filtro ligado e desligado; 32X, um jogo com 0 / 0 (
 **Falta:** baixar o uso somado nas cenas leves; medir um Mega Drive sem malha nenhuma, o caso mais comum; a
 bateria fora do carregador; Sega CD num console.
 
+### Sombreado de formas redondas (2.14)
+
+O degradê que segue uma forma tem poucos pontos alternados por linha, e a regra de 7 ou mais não o via. A regra nova mede
+cada ponto contra a média dos dois vizinhos e junta os grupos curtos que vão e voltam. Os limites saíram de fotos em que
+a primeira versão estragava letra, medidor listrado e folha de palmeira:
+
+- grupos de 2, de 4 ou de 6 em diante, entre cores próximas; 3 e 5 são traços de letra e ficam;
+- numa malha, também um contraste um pouco maior, e qualquer contraste a partir de 8 pontos;
+- o que sobra encostado num grupo juntado vai com ele.
+
+Tempo no PC, 126 cenas de 16 jogos, uma thread: o filtro anterior inteiro, 99 µs de média e 285 na pior; o novo, 249 e 505.
+Nos consoles a **estimativa** é de 2 ms a mais de CPU por quadro e 0,7 ms a mais de espera com três núcleos. **Não foi medido.**
+
+Provas no PC: igual à referência lenta em cerca de 110 mil imagens sorteadas, em RGB565 e em 15 bits; nenhuma corrida
+entre threads em 432 quadros, e o controle sem a espera acusa a corrida.
+
+A média arredonda para baixo. Nos pontos mudados a cor cai, em níveis de 255 (vermelho, verde, azul): Mega Drive 0,6, 0,9
+e 0,7; 32X 1,6, 0,3 e 0,8. Um degrau da cor de 5 bits vale 8, então fica como está. Arredondar a média de dentro para cima
+ganhava de 0,03 a 0,17 nível.
+
+### Master System, PC Engine e NES (2.15)
+
+Até 40 quadros por jogo no PC, com botões sorteados. "Mudou" é a parte da tela que o filtro altera na cena em que mais altera.
+
+| Sistema | Jogos | Mudou | O que se vê | Decisão |
+|---|---|---|---|---|
+| Master System | 1 | 1,3% | sombra e rede em malha viram transparência limpa | entra |
+| PC Engine | 11 | 3% ou mais em 3 jogos, menos de 2% nos outros | o chão pontilhado continua granulado | fora |
+| NES | 11 | menos de 1% em 7 jogos; 5,9% no que mais muda | texturas pequenas; borra um texto de cor próxima do fundo | fora |
+
+O Master System tem um jogo só na amostra: falta ver outros.
+
 ### Alternância
 
 19,5% dos quadros têm alternância de 16 pontos ou mais. O número é um teto: na revisão dos maiores
@@ -517,7 +549,7 @@ velocidade é cheia, então não é defeito.
 **A imagem:** nos quadros guardados dessas cenas (de 8 a 17 seguidos por rodada; no MSX, uma tela parada) os dois valores saem iguais ponto
 a ponto. Num outro momento da luta do Neo Geo Pocket Color eles diferem: um lutador que troca de pose a cada dois
 quadros e volta à anterior parece, para a regra, um desenho que pisca. Em 3 dos 8 quadros comparados o `steady` o
-mostrou com a pose antiga por cima (1,3% da imagem), onde o valor de hoje já o mostra limpo. É um rastro a mais
+mostrou com a pose antiga por cima (1,3% da imagem), onde o valor de antes já o mostra limpo. É um rastro a mais
 em animação rápida, que a medição no PC conta nos 0,2% de rastro além de um quadro.
 
 **MSX:** fica com o valor de hoje. O `steady` tira mais do piscar (sobra de 31,1% para 6,9% no PC) e não custa
@@ -544,7 +576,7 @@ parte desse custo. Uma versão assim foi escrita e testada só fora dos cores, e
 padrão.
 
 **Falta:** uma cena que role a tela inteira, nos três sistemas. A do Neo Geo Pocket Color já usa o clock máximo do
-GA36 com o valor de hoje (10,8 ms dos 16,7 ms do quadro).
+GA36 com o valor de antes (10,8 ms dos 16,7 ms do quadro).
 
 ### O que não foi provado
 

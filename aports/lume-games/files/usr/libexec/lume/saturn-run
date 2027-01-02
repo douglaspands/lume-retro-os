@@ -11,6 +11,11 @@
 #    the factory one goes there and the map is made again at every start. A map kept from an
 #    earlier game names the pad by SDL's number of that session, and with another number no
 #    button works;
+#  - the button profile and the pad the player chose (controller-profiles D4; the format is in
+#    docs/CATALOG.md, "Controles e perfis de botões"): LUME_PAD_MAP makes a second button file, in
+#    memory, that the emulator reads instead of the one on the card (patch 0015, LUME_PAD_FILE).
+#    LUME_PAD_TYPE (1 digital, 5 the 3D pad) goes to the emulator as it is. Without them, nothing
+#    changes;
 #  - the picture has the size the game made it (-r 3). Frame skipping stays as the program has
 #    it, on and only while the game is late (D4: 78% of the speed without it, 98% with it);
 #  - exec through lume-persona: the built-in pad is ArkOS's "GO-Super Gamepad" while the game
@@ -19,7 +24,7 @@
 # usage: saturn-run GAME
 # LUME_SAVES (/storage/saves) and LUME_BIOS (/storage/bios) come from the launcher when they are of
 # card 2 (second-card D5, D17). LUME_SATURN_BIN, LUME_SATURN_PAD (the factory file) and
-# LUME_PERSONA (lume-persona) change for the tests.
+# LUME_PERSONA (lume-persona) change for the tests, and XDG_RUNTIME_DIR says where the memory is.
 set -u
 
 rom="${1:-}"
@@ -42,6 +47,47 @@ mkdir -p "$HOME/.yabasanshiro" "$HOME/.emulationstation" || exit 1
 cp "$PAD" "$HOME/.emulationstation/es_input.cfg" || exit 1
 # es_temporaryinput.cfg would win over it
 rm -f "$HOME/.yabasanshiro/keymapv2.json" "$HOME/.emulationstation/es_temporaryinput.cfg"
+
+# profile_file: the factory file with the buttons of LUME_PAD_MAP. The ids of the console's buttons
+# come from the factory file itself, which is the profile "by position": what the map does not name
+# stays as it is there. A Saturn button that no button makes gets the id no pad has (99, as select).
+profile_file() {
+	awk -v map="$LUME_PAD_MAP" '
+	function name(line) {
+		if (!match(line, /<input name="[a-z]+"/)) return ""
+		return substr(line, RSTART + 13, RLENGTH - 14)
+	}
+	BEGIN {
+		# the button the core of the GA36 takes for each Saturn button, and the name the
+		# emulator gives that Saturn button (rightshoulder is C, leftshoulder is Z)
+		n = split("y:a b:b a:rightshoulder l:x x:y r:leftshoulder l2:lefttrigger r2:righttrigger", t, " ")
+		for (i = 1; i <= n; i++) { split(t[i], p, ":"); saturn[p[1]] = p[2]; to[p[1]] = p[1] }
+		n = split(map, t, ",")
+		for (i = 1; i <= n; i++) { split(t[i], p, ":"); if (p[1] in to) to[p[1]] = p[2] }
+	}
+	NR == FNR {
+		# name() moves RSTART too, and the awk of busybox calls it before it reads the right side
+		button = name($0)
+		if (button != "" && match($0, / id="[0-9]+"/)) id[button] = substr($0, RSTART + 5, RLENGTH - 6)
+		next
+	}
+	FNR == 1 {
+		for (b in saturn) new[saturn[b]] = 99
+		for (b in to) if (to[b] in saturn) new[saturn[to[b]]] = id[saturn[b]]
+	}
+	{ button = name($0); if (button in new) sub(/ id="[0-9]+"/, " id=\"" new[button] "\""); print }
+	' "$PAD" "$PAD"
+}
+
+unset LUME_PAD_FILE
+if [ -n "${LUME_PAD_MAP:-}" ]; then
+	dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/lume"
+	if mkdir -p "$dir" && profile_file > "$dir/saturn-pad.cfg" && [ -s "$dir/saturn-pad.cfg" ]; then
+		export LUME_PAD_FILE="$dir/saturn-pad.cfg"
+	else
+		echo "saturn-run: no button file in $dir, the buttons are the factory ones" >&2
+	fi
+fi
 
 export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
 # the program asks SDL for libEGL.so and libGLESv2.so, which Alpine does not have

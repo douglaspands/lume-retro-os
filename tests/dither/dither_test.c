@@ -346,7 +346,12 @@ static void columns(void)
 	check(out[20 * 64 + 20] == average(in[20 * 64 + 20], average(in[20 * 64 + 20],
 	      average(in[20 * 64 + 19], in[20 * 64 + 21]))), "half of the pattern stays");
 	water(64, 40, 10, 8, 40, 20, true);
-	check(both_agree(64, 64, 40, &touched) && touched > 38 * 19, "a mesh over a background: all of it");
+	touched = 0;
+	check(both_agree(64, 64, 40, NULL), "a mesh over a background: as the reference");
+	out = filter(in, 64, 40, 64);
+	for (int i = 0; i < 64 * 40; i++)
+		touched += out[i] != in[i];
+	check(touched > 38 * 17, "and all of it");
 	for (int mesh = 0; mesh < 2; mesh++)
 		for (int lines = 1; lines < 14; lines++)
 			for (int run = 1; run < 13; run++) {
@@ -495,6 +500,67 @@ static void gradients(void)
 	check(!wrong && near_pattern < 200, "random gradients, with sprites and noise: the same as the reference");
 }
 
+/* Shading on a ball: the groups are 2 to 6 pixels long and go round with the shape */
+static void short_groups(void)
+{
+	static const char *const letters[5] = { "#...#", "##.##", "#.#.#", "#...#", "#...#" };
+	const uint16_t a = md_colour(0x4AA), b = md_colour(0x488), strong = md_colour(0xEEE);
+	unsigned left = 0, wrong = 0, some = 0;
+	const uint16_t *out;
+
+	for (int i = 0; i < W * H; i++) {
+		int x = i % W - W / 2, y = i / W - H / 2, far = x * x + y * y;
+
+		in[i] = far < 60 * 60 ? a : far > 64 * 64 ? b : x & 1 ? a : b;
+	}
+	check(both_agree(W, W, H, NULL), "a round step between two shades: as the reference");
+	out = filter(in, W, H, W);
+	for (int i = 0; i < W * H; i++)
+		if (i % W > 1 && i % W < W - 2)
+			left += linked(out + i / W * W, W, i % W);
+	check(left < 60, "and almost nothing in it alternates any more");
+	printf("     %u pairs left\n", left);
+
+	for (int i = 0; i < W * H; i++) {	/* an M in white, each stroke one pixel wide */
+		int x = (i % W + 4) % 9, y = i / W % 8;	/* 8 would be the steps of a gradient */
+
+		in[i] = i % W > 4 && i % W < W - 9 && x < 5 && y < 5 && letters[y][x] == '#' ? strong : PAPER;
+	}
+	check(both_agree(W, W, H, NULL) && !memcmp(filter(in, W, H, W), in, W * H * 2), "thin letters of strong colours: untouched");
+	for (int i = 0; i < W * H; i++)
+		in[i] = in[i] == strong ? a : b;
+	check(both_agree(W, W, H, NULL) && !memcmp(filter(in, W, H, W), in, W * H * 2), "and of close colours: untouched");
+	for (int i = 0; i < W * H; i++)	/* two strokes of a close colour, far from any other pattern */
+		in[i] = i % W % 12 == 3 || i % W % 12 == 5 ? a : b;
+	check(both_agree(W, W, H, NULL) && !memcmp(filter(in, W, H, W), in, W * H * 2), "two strokes of a close colour: untouched");
+	for (int i = 0; i < W * H; i++)	/* a gauge of bars of strong colours */
+		in[i] = i % W & 1 && i / W % 20 < 8 ? strong : PAPER;
+	check(both_agree(W, W, H, NULL) && !memcmp(filter(in, W, H, W), in, W * H * 2), "a gauge of eight lines: untouched");
+
+	for (int n = 0; n < 20000; n++) {	/* a few shades, in short pieces that follow a slope */
+		int w = 7 + next() % 90, h = 1 + next() % 40, stride = w + n % 3, slope = next() % 5;
+		uint16_t shade[4];
+
+		for (int i = 0; i < 4; i++)
+			shade[i] = n % 3 ? md_colour((next() & 0x222) + 0x222 * (i + next() % 2)) : md_colour(next() & 0xEEE);
+		for (int i = 0; i < stride * h; i++) {
+			int x = i % stride, y = i / stride, at = (x + y * slope / 2) % 24;
+
+			in[i] = next() % 40 == 0 ? shade[next() % 4] : shade[at < 8 ? 0 : at < 14 ? (x ^ (n & 1 ? y : 0)) & 1 : at < 18 ? 1 : 2 + (x & 1)];
+		}
+		whole = lume_dither_full = n & 1;
+		lume_helpers_want = n % 50 ? 0 : 2;
+		if (!agrees(stride, w, h, NULL))
+			continue;
+		some++;
+		wrong += !both_agree(stride, w, h, NULL);
+	}
+	lume_helpers_want = 2;
+	whole = lume_dither_full = false;
+	printf("     %u of %u wrong\n", wrong, some);
+	check(!wrong && some > 19000, "random shading: the same as the reference");
+}
+
 /* The value "full": nothing is left of a mesh or of columns */
 static void full(void)
 {
@@ -582,13 +648,14 @@ static void frames(void)
 	check(given(in, true) == in, "off: the picture itself");
 	option = "enabled";
 	lume_dither_option(environment, "x");
-	check(given(in, true) == lume_dither_shown && !lume_dither_full, "on again");
+	check(given(in, true) == lume_dither_shown && lume_dither_full, "on again, all of the pattern");
+	option = "half";
+	lume_dither_option(environment, "x");
+	check(given(in, true) == lume_dither_shown && !lume_dither_full, "half");
 	option = "full";
 	lume_dither_option(environment, "x");
-	check(given(in, true) == lume_dither_shown && lume_dither_full, "full");
-	option = "enabled";
-	lume_dither_option(environment, "x");
-	check(!lume_dither_full, "and back");
+	check(lume_dither_full, "\"full\", a value of before: as enabled");
+	lume_dither_full = false;
 	check(filter(in, 720, 577, 720) == in && filter(in, 0, 0, 0) == in && filter(in, 9, 9, 8) == in,
 	      "a size that does not fit: the picture itself");
 	for (int i = 0; i < 720 * 576; i++)
@@ -709,6 +776,7 @@ int main(int argc, char **argv)
 			filter(in, W, H, W);
 		return 0;
 	}
+	lume_dither_full = false;	/* the value "half" first */
 	areas();
 	lengths();
 	phase();
@@ -719,6 +787,7 @@ int main(int argc, char **argv)
 	columns();
 	random_columns();
 	gradients();
+	short_groups();
 	full();
 	frames();
 	helpers();

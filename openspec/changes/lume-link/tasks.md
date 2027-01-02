@@ -306,24 +306,28 @@ Pedido do usuário (2026-12-23): validar uma partida de LÖVE entre os consoles,
 
 ## 14. Desempenho das partidas (sessão link, branch `wt/link-perf`)
 
-Registro completo: `docs/referencia/link-perf-plano.md`. Parado em 2026-12-31 a pedido do usuário. **Nenhum console sem
-um novo pedido da coordenadora.** Ordem: 14.1, 14.2, 14.3 e depois 14.4.
+Registro completo: `docs/referencia/link-perf-plano.md`. Retomado em 2027-01-01; janela nos dois consoles em 2027-01-02,
+2h às 2h45. **Nenhum console sem um novo pedido da coordenadora.** Ordem: 14.1, 14.2, 14.3 e depois 14.4.
 
 - [ ] 14.1 (GA36 e R36S, ~10 min) Partida final com a imagem instalada, nada montado: Mega Drive, 32X e SNES, uma de cada.
   Na worktree `out/worktrees/link-perf`, com o Python do `.venv`: `cache/tmp/scripts/skip_window.py final`. A ferramenta
   ainda não rodou nos consoles. Ela anota o `sched_util_clamp_min_rt_default` a cada segundo (no R36S, dentro do jogo,
   deve ser 512 ou 0).
-- [ ] 14.2 (GA36 e R36S, ~15 min) A/B do pulo do quadro refeito: `skip_window.py skip` (32X com a trama A,B,B,A e arcade
-  A,B). Cores em `cache/tmp/state-out/arm/`, com as mesmas flags: A = `picodrive-image-<arch>.so` e
-  `fba-image-<arch>.so`; B = `picodrive-skip-<arch>.so` e `fba-hidden-<arch>.so` (o pulo mais o conserto dos estados),
-  `<arch>` = `armv7` e `aarch64`. O `cache/` não vai para o git: se sumir, refazer com `cache/tmp/scripts/cross_all.py`
-  ou pelos pacotes de `wt/link-perf`. **Entra se:** falhas de som do GA36 em no máximo 2 em cada caso, sem perda de
+- [ ] 14.2 (GA36 e R36S, ~15 min) A/B do pulo do quadro refeito: `skip_window.py skip` (32X com a trama e arcade, A,B,B,A
+  em cada um, a partir de um estado salvo). Cores em `cache/tmp/state-out/arm/`, com as mesmas flags: A =
+  `picodrive-tubefull-<arch>.so` (o filtro novo da sessão snes, sem o pulo) e `fba-image-<arch>.so`; B =
+  `picodrive-tube-<arch>.so` (o mesmo filtro, com o pulo corrigido em 2027-01-02) e `fba-hidden-<arch>.so` (o pulo mais o
+  conserto dos estados), `<arch>` = `armv7` e `aarch64`. O `cache/` não vai para o git: se sumir, refazer com
+  `cache/tmp/scripts/tube_cross.py` e `cross_all.py` ou pelos pacotes de `wt/link-perf`. **Entra se:** falhas de som do GA36 em no máximo 2 em cada caso, sem perda de
   sincronia, R36S não pior, e o tempo do quadro refeito cai como no PC.
 - [ ] 14.3 Resultado da 14.2. Se passar: a coordenadora junta `wt/link-perf`, e a sessão snes treina o PicoDrive uma vez,
   com o filtro dela e o pulo. Se não passar: separar só o conserto dos estados (`cedd8de3`, patch 0013 do FBAlpha2012,
   já aceito para a próxima imagem). Nos dois casos, avisar a snes e instalar os dois consoles juntos (`lume2`).
 - [ ] 14.4 (PC) Estado do PS1 igual depois de uma volta: seguir o rascunho `docs/referencia/link-ps1-estado-rascunho.patch`
   (seção "PS1" do registro; faltam os jogos 4 e 6, repetir o 1 e o 2, armv7, estado antigo e entre arquiteturas).
+- [ ] 14.7 (PC) Arcade, jogo 8 do conjunto de teste: 3 perdas de sincronia numa partida de 20 s entre dois RetroArch
+  (153 de 77688 bytes; eram 15 antes do patch 0013). Jogo 6: numa volta a partir dos quadros 200 e 400, 38 e 109 estados
+  diferentes; a partir do 3600, nenhum.
 - [ ] 14.5 (depois, sem pressa) CPS-2 e Neo Geo: numa volta de N quadros, desenhar só os 2 últimos, com a mesma prova.
 - [ ] 14.6 (futura, não começar sem pedido) Placa Irem M72 do FBAlpha2012: não tem função de estado. Tamanho estimado: um
   arquivo (`d_m72.cpp`), de 1 a 2 centenas de linhas com a prova nos jogos da placa. Sem isso, salvar estado não

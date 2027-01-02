@@ -1,0 +1,164 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] state: the pads go on after a load
+
+A game reads a Mega Drive pad by moving a line of its port, and the pad with six buttons counts how many
+times it moved. None of it was in the state: a load left the pads as after a reset, and the first frame
+after it could read other buttons than the ones pressed. RetroArch loads a state for every wrong guess of
+a match, so the two consoles played different games from there on, until one sent its whole state.
+
+With them go the access size of the VDP queue (a load worked it out in another way), the line counter and
+the last byte the Z80 fetched. They are in a block of their own before LUMEREST; an older state has none
+and loads as before.
+
+After an upgrade: `staterun ... rollback 200 1200 3 -s 1 -j 11` (tools/core-ab-harness) finds no different
+state, and `-l 35` names what a load does not put back.
+
+--- a/core/input_hw/gamepad.c
++++ b/core/input_hw/gamepad.c
+@@ -73,6 +73,45 @@
+   flipflop[port>>2].Counter = 0;
+ }
+ 
++void gamepad_state_save(unsigned char *at)
++{
++  int i, j;
++  for (i = 0; i < MAX_DEVICES; i++)
++  {
++    *at++ = gamepad[i].State;
++    *at++ = gamepad[i].Counter;
++    *at++ = gamepad[i].Timeout;
++    for (j = 0; j < 4; j++)
++      *at++ = (gamepad[i].Latency >> (8 * j)) & 0xff;
++  }
++  for (i = 0; i < 2; i++)
++  {
++    *at++ = flipflop[i].Latch;
++    *at++ = flipflop[i].Counter;
++  }
++  *at = latch;
++}
++
++void gamepad_state_load(const unsigned char *at)
++{
++  int i, j;
++  for (i = 0; i < MAX_DEVICES; i++)
++  {
++    gamepad[i].State = *at++;
++    gamepad[i].Counter = *at++;
++    gamepad[i].Timeout = *at++;
++    gamepad[i].Latency = 0;
++    for (j = 0; j < 4; j++)
++      gamepad[i].Latency |= (uint32)*at++ << (8 * j);
++  }
++  for (i = 0; i < 2; i++)
++  {
++    flipflop[i].Latch = *at++;
++    flipflop[i].Counter = *at++;
++  }
++  latch = *at;
++}
++
+ void gamepad_refresh(int port)
+ {
+   /* 6-buttons pad */
+--- a/core/input_hw/gamepad.h
++++ b/core/input_hw/gamepad.h
+@@ -43,6 +43,10 @@
+ /* Function prototypes */
+ extern void gamepad_reset(int port);
+ extern void gamepad_refresh(int port);
++/* Lume: what the pads keep between two reads, GAMEPAD_STATE_LEN bytes of the save state */
++#define GAMEPAD_STATE_LEN (MAX_DEVICES * 7 + 5)
++extern void gamepad_state_save(unsigned char *at);
++extern void gamepad_state_load(const unsigned char *at);
+ extern void gamepad_end_frame(int port, unsigned int cycles);
+ extern unsigned char gamepad_1_read(void);
+ extern unsigned char gamepad_2_read(void);
+--- a/core/state.c
++++ b/core/state.c
+@@ -37,6 +37,7 @@
+  ****************************************************************************************/
+ 
+ #include "shared.h"
++#include "gamepad.h"
+ 
+ int8 fast_savestates = false;
+ int8 reset_do_not_clear_buffers = false;
+@@ -133,6 +134,37 @@
+   pause_b = at[16];
+ }
+ 
++/* Lume: what else a load left as a reset does, in a block before the one above: the pads (the line
++   that the game moves to read them, how many times it did, and until when it still moves), the
++   access size of the VDP queue, the line counter and the last byte the Z80 fetched. The first
++   frame after a load read other buttons than the ones pressed. */
++#define LUME_PADS_MARK "LUMEPADS"
++#define LUME_PADS_LEN (8 + GAMEPAD_STATE_LEN + 4)
++#define LUME_PADS_AT (LUME_REST_AT - LUME_PADS_LEN)
++
++static void lume_pads_save(unsigned char *state)
++{
++  unsigned char *at = &state[LUME_PADS_AT];
++  memcpy(at, LUME_PADS_MARK, 8);
++  gamepad_state_save(at + 8);
++  at += 8 + GAMEPAD_STATE_LEN;
++  at[0] = (unsigned char)fifo_byte_access;
++  lume_put(at + 1, v_counter, 2);
++  at[3] = z80_last_fetch;
++}
++
++static void lume_pads_load(const unsigned char *state)
++{
++  const unsigned char *at = &state[LUME_PADS_AT];
++  if (memcmp(at, LUME_PADS_MARK, 8))
++    return;
++  gamepad_state_load(at + 8);
++  at += 8 + GAMEPAD_STATE_LEN;
++  fifo_byte_access = at[0] & 1;
++  v_counter = (uint16)lume_get(at + 1, 2);
++  z80_last_fetch = at[3];
++}
++
+ int state_load(unsigned char *state)
+ {
+   int ret;
+@@ -147,6 +179,7 @@
+   {
+     lume_time_load(state);
+     lume_rest_load(state);
++    lume_pads_load(state);
+   }
+   return ret;
+ }
+@@ -427,6 +460,10 @@
+   {
+     lume_rest_save(state);
+   }
++  if (bufferptr <= LUME_PADS_AT)
++  {
++    lume_pads_save(state);
++  }
+ 
+   /* return total size */
+   return bufferptr;
+--- a/core/vdp_ctrl.c
++++ b/core/vdp_ctrl.c
+@@ -153,7 +153,7 @@
+ static int cached_write;        /* 2nd part of 32-bit CTRL port write (Genesis mode) or LSB of CRAM data (Game Gear mode) */
+ static uint16 fifo[4];          /* FIFO ring-buffer */
+ static int fifo_idx;            /* FIFO write index */
+-static int fifo_byte_access;    /* FIFO byte access flag */
++int fifo_byte_access;           /* FIFO byte access flag */
+ static int *fifo_timing;        /* FIFO slots timing table */
+ static int hblank_start_cycle;  /* HBLANK flag set cycle */
+ static int hblank_end_cycle;    /* HBLANK flag clear cycle */
+--- a/core/vdp_ctrl.h
++++ b/core/vdp_ctrl.h
+@@ -74,6 +74,7 @@
+ extern uint8 vdp_pal;
+ extern uint8 h_counter;
+ extern uint16 v_counter;
++extern int fifo_byte_access;
+ extern uint16 vc_max;
+ extern uint16 vscroll;
+ extern uint16 lines_per_frame;

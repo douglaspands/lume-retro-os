@@ -274,6 +274,20 @@ Três candidatos, comparados no PC antes de escolher:
 
 Linhas pretas desenhadas continuam fora de fábrica: escurecem a tela e são enfeite (regra do projeto).
 
+**A causa das linhas que sobravam (2027-01-02):** não era a metade da D12. `full` mudava os mesmos 10,9% dos pontos da
+tela relatada. O sombreado de uma forma redonda tem de 2 a 6 pontos alternados por linha, e a regra pedia 7 ou mais.
+
+**Escolha (coordenadora, 2027-01-02; o usuário confere no aparelho):** a parte do brilho da B, sem espalhar a cor.
+- Uma regra nova junta os grupos curtos de pontos que alternam, só entre cores próximas ou dentro de uma malha. Letras,
+  medidores e traços finos ficam como o jogo desenhou.
+- A cor espalhada fica para a próxima change: ela custa mais 186 µs por quadro no PC (o filtro inteiro custa 249), e no
+  32X do GA36 a estimativa passa do custo do filtro antigo.
+- A não resolvia a tela relatada. C deixou letras moles, a imagem uns 5% mais clara e o branco estourado: recusada.
+- A opção tem três valores: `enabled` é o filtro inteiro, de fábrica; `half` deixa metade do desenho nas cores fortes;
+  `disabled` desliga. Um `full` já salvo vale como `enabled`.
+
+Ainda passa: uma letra de 7 pontos com quatro traços, em cor próxima da do fundo, é juntada. Fica para a próxima change.
+
 ### D20. O filtro do cabo e do tubo nos outros consoles de mesa e nos arcades (usuário, 2027-01-01)
 O usuário pediu o filtro da D19 em todo console de mesa e arcade que ganhar com ele. "Ganhar" é ter desenho que
 contava com a mistura (tabela e fontes em `docs/tuning/screen-effects.md`); nos outros a imagem só perderia nitidez.
@@ -281,11 +295,11 @@ contava com a mistura (tabela e fontes em `docs/tuning/screen-effects.md`); nos 
 | Sistema | O desenho contava com a mistura? | Decisão |
 |---|---|---|
 | Mega Drive, Sega CD, 32X | sim, muito | D19 |
-| Master System | sim, mesmo núcleo do Mega Drive | entra |
+| Master System | sim, mesmo núcleo do Mega Drive | entra (2027-01-02) |
 | Saturn | sim: a malha é a transparência mais comum dele | entra, se couber no tempo de cada quadro nos dois consoles |
 | PlayStation | sim: o próprio console pontilha o degradê | entra |
-| PC Engine e CD | sim, por relato de criador; pouca medida | entra só se as fotos mostrarem ganho |
-| NES | arte pensada para a TV, sem caso medido | entra só se as fotos mostrarem ganho |
+| PC Engine e CD | sim, por relato de criador; pouca medida | **fora** (2027-01-02): o chão pontilhado continua granulado |
+| NES | arte pensada para a TV, sem caso medido | **fora** (2027-01-02): ganho pequeno, e borra texto de cor próxima |
 | Neo Geo, CPS-2, CPS-1 | sim: malha e degradê de pontos, medidos | entra, na parte que o tubo fazia |
 | Super Nintendo | poucos jogos, na tela de 512 colunas, que o núcleo já mistura | fora |
 | Nintendo 64 | o console já desfaz o pontilhado na saída | fora |

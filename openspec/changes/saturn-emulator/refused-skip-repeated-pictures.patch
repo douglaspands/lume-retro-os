@@ -1,0 +1,64 @@
+Lume (refused, 2027-01-02): behind the clock, a picture the game has not changed is not drawn again.
+
+Picture, sound and RAM equal on the PC, but on the GA36 the race loses as many of the game's pictures as
+before: 56.4 double steps a minute without it, 58.5 with it (4 rounds each). The pictures are lost after one
+that was drawn once and late, not after a repeated one. It applies after patch 0027.
+
+--- a/yabause/src/vdp2.c
++++ b/yabause/src/vdp2.c
+@@ -418,8 +418,8 @@
+ void Vdp2VBlankOUT(void) {
+    static u64 lastfield = 0;
+    static s64 late = 0;
+-   static int since = 0;
+-   int change;
++   static int since = 0, age = 0, period = 0, fresh = 1;
++   int change, behind = 0;
+ 
+    if (vdp2_is_odd_frame)
+       vdp2_is_odd_frame = 0;
+@@ -445,26 +445,36 @@
+       if (late < 0) late = 0;
+       if (late > 8 * (s64)yabsys.OneFrameTime) late = 8 * (s64)yabsys.OneFrameTime;
+       lastfield = now;
+-      VIDSoftSetBehind(late > (s64)yabsys.OneFrameTime / 3);
++      behind = late > (s64)yabsys.OneFrameTime / 3;
+    }
+    else
+    {
+       late = 0;
+       lastfield = 0;
+-      VIDSoftSetBehind(0);
++   }
++   VIDSoftSetBehind(behind);
++
++   /* The framebuffers change here, at the start of the field (Vdp2DrawStart does it), and
++      with PTMR 2 the VDP1 draws its list then, once, not at every field. */
++   change = !(Vdp1Regs->FBCR & 2) || Vdp1External.manualchange;
++   age++;
++   if (change)
++   {
++      period = age;
++      age = 0;
++      fresh = 1;
+    }
+    vdp2_skipped = VIDSoftPictureIsLate();
+    /* The pictures take time from the emulation too: the later it is, the fewer they are. */
+    since++;
+    if (!vdp2_skipped && since <= late / (s64)yabsys.OneFrameTime)
+       vdp2_skipped = 1;
++   /* A game of 20 or 30 pictures a second shows each one for some fields. Behind the clock, the
++      time goes to its next picture, not to the same one again, which would take its place. */
++   if (behind && !fresh && age < period && period <= 4)
++      vdp2_skipped = 1;
+    if (!vdp2_skipped)
+-      since = 0;
+-
+-
+-   /* The framebuffers change here, at the start of the field (Vdp2DrawStart does it), and
+-      with PTMR 2 the VDP1 draws its list then, once, not at every field. */
+-   change = !(Vdp1Regs->FBCR & 2) || Vdp1External.manualchange;
++      since = fresh = 0;
+ 
+    VIDCore->Vdp2DrawStart();
+ 
