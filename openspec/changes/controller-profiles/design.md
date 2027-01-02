@@ -152,8 +152,37 @@ PlayStation, Saturn do GA36) o netplay do RetroArch já manda o do anfitrião (p
 (32X, TurboGrafx) ele vai no acerto da partida. Uma versão antiga, que não manda o campo, joga com o controle
 de fábrica.
 
-**Para a 3.3:** com o patch do `pce_fast` (2.2) o estado que o anfitrião manda não leva mais o controle junto. No
-TurboGrafx os dois lados têm de abrir com a mesma opção, senão a partida sai de sincronia.
+Com o patch do `pce_fast` (2.2) o estado que o anfitrião manda não leva mais o controle junto. No TurboGrafx os
+dois lados têm de abrir com a mesma opção, senão a partida sai de sincronia.
+
+**Como ficou (3.3, 2027-01-02):**
+
+- **Acerto:** o convidado diz ao centro, ao entrar na sessão, que abre com o controle do anfitrião (`takes_pad`).
+  O `lume-run` do anfitrião abre o jogo e diz com qual controle (`pad` no pedido `serving`); o `lume-link` o repassa
+  no `start`, antes de o convidado abrir. Só o id do catálogo viaja, nunca o perfil. Formato em `docs/LUME-LINK.md`.
+- **Quem aplica:** o `lume-run`, ao montar a partida. Ele tira dos argumentos as chaves do controle do jogo sozinho e
+  põe as da partida, então vale para o jogo aberto pelo launcher e para o que reabre pelo menu do Fn. As escolhas do
+  cartão só são lidas.
+- **Perfil de cada lado:** se o controle da partida é o do jogo, o perfil em uso; senão, o que o console tem escolhido
+  para aquele controle; senão, o primeiro dele. Nunca o de outro controle.
+- **Controle de fábrica sem escolha:** vai só a opção do core (o cartão pode ter outro valor gravado), sem mapa: os
+  botões são os de um jogo sozinho.
+- **Regra única:** vale em todo sistema com dois controles ou mais no catálogo, também nos de tipo por porta. Neles o
+  netplay já iguala o tipo; o acerto serve para o convidado usar o perfil do controle certo.
+
+| Anfitrião | Convidado | O que acontece |
+|---|---|---|
+| novo | novo | os dois com o controle do anfitrião |
+| novo | antigo | o anfitrião não ouviu `takes_pad`: abre com o de fábrica, mesmo tendo escolhido outro |
+| antigo | novo | o `start` vem sem `pad`: o convidado abre com o de fábrica |
+
+- **Valor desconhecido ou inválido:** ignorado, controle de fábrica, e a partida continua. O texto recebido não vai a
+  arquivo, comando nem log: o `lume-link` procura o id no catálogo e guarda o do catálogo.
+- **Limites:** (1) "antigo" quer dizer sem os perfis. Uma imagem com os perfis e sem a 3.3 parece antiga, mas abriria
+  com o controle que o usuário escolheu: não instalar uma assim. (2) Uma versão antiga com a opção do core trocada à
+  mão no cartão não dá para detectar. (3) Um controle novo no catálogo de um só dos lados deixa os dois diferentes (o
+  anfitrião com o dele, o convidado com o de fábrica): quem acrescentar um controle a um sistema que já os tem precisa
+  de outra regra aqui.
 
 ### D7. Troca durante o jogo
 
