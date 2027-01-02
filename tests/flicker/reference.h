@@ -27,7 +27,7 @@ static uint32_t reference_half(uint32_t a, uint32_t b, int depth)
 /* f[0] is now, f[k] was k frames ago; before the first frame, the first frame. Three changes or more
  * between two colours in the last six frames, the last change now or a frame ago: half of each of the
  * two. If not, half of the frame before. */
-static uint32_t reference_steady(const uint32_t f[REFERENCE_PAST], int depth)
+__attribute__((unused)) static uint32_t reference_steady(const uint32_t f[REFERENCE_PAST], int depth)
 {
 	uint32_t other = f[1];
 	int k, changes = 0, last = 0;
@@ -44,6 +44,30 @@ static uint32_t reference_steady(const uint32_t f[REFERENCE_PAST], int depth)
 		changes++;
 	}
 	return reference_half(f[0], changes >= 3 && last <= 1 ? other : f[1], depth);
+}
+
+/* What lume_ghost.h must show: the steps of "lcd_ghosting" of Gambatte, one after the other, in floating
+ * point. f as above */
+#define REFERENCE_GHOST 5	/* the frame of now and the four before it */
+
+__attribute__((unused)) static uint32_t reference_ghost(const uint32_t f[REFERENCE_GHOST], int depth)
+{
+	static const int bits[3][3] = { { 5, 5, 5 }, { 5, 6, 5 }, { 8, 8, 8 } };
+	const int *widths = bits[depth == 24 ? 2 : depth - 15];
+	uint32_t out = 0;
+	int n, k, at = 0;
+
+	for (n = 2; n >= 0; at += widths[n--]) {
+		uint32_t mask = (1u << widths[n]) - 1;
+		double c = f[0] >> at & mask, step = 1;
+
+		for (k = 1; k < REFERENCE_GHOST; k++) {
+			step *= 0.333;
+			c += ((double)(f[k] >> at & mask) - c) * step;
+		}
+		out |= (uint32_t)(c + 0.5) << at;
+	}
+	return out;
 }
 
 #endif

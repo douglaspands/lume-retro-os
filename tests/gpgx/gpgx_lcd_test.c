@@ -254,7 +254,15 @@ static void video(const void *data, unsigned w, unsigned h, size_t pitch)
 		memcpy(shown.px + y * w, (const char *)data + y * pitch, w * 2);
 }
 
-static size_t audio(const int16_t *data, size_t count) { (void)data; return count; }
+static uint64_t sound;	/* a hash of all the sound since it was set to 0 */
+static size_t audio(const int16_t *data, size_t count)
+{
+	size_t n;
+
+	for (n = 0; n < count * 2; n++)
+		sound = (sound ^ (uint16_t)data[n]) * 1099511628211u + 1;
+	return count;
+}
 static void poll_input(void) { }
 static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id)
 {
@@ -459,6 +467,44 @@ static void steady(struct core *plain, struct core *c, const char *name, unsigne
 	check(!wrong && (strcmp(name, "slow.gg") || joined) && (skip || sprite >= 64 * 50) && !jumps, what);
 }
 
+/* "ghost" against the drawn frames of the core without the patch: the formula on every pixel.
+ * skip: every skip-th frame is not drawn. */
+static void ghost(struct core *plain, struct core *c, const char *name, unsigned skip, const char *what)
+{
+	const struct picture *drawn[FRAMES];
+	unsigned n, i, k, count = 0, wrong = 0, mixed = 0;
+
+	record(plain, name, "disabled");
+	lcd = "ghost";
+	start_core(c);
+	load(c, name);
+	for (n = 0; n < FRAMES; n++) {
+		video_enabled = !skip || n % skip != skip - 1;
+		c->run();
+		if (!video_enabled) {
+			wrong += shown.drawn;
+			continue;
+		}
+		/* another size: no frame before it */
+		if (count && (drawn[count - 1]->width != reference[n].width || drawn[count - 1]->height != reference[n].height))
+			count = 0;
+		drawn[count++] = &reference[n];
+		wrong += shown.width != reference[n].width || shown.height != reference[n].height;
+		for (i = 0; i < shown.width * shown.height; i++) {
+			uint32_t f[REFERENCE_GHOST];
+
+			for (k = 0; k < REFERENCE_GHOST; k++)
+				f[k] = drawn[count > k ? count - 1 - k : 0]->px[i];
+			wrong += shown.px[i] != reference_ghost(f, 16);
+			mixed += shown.px[i] != f[0];
+		}
+	}
+	video_enabled = true;
+	stop(c);
+	printf("     %u wrong, %u mixed\n", wrong, mixed);
+	check(!wrong && mixed, what);
+}
+
 static void game_gear(struct core *plain, struct core *c, const char *name, const char *title)
 {
 	unsigned n, mixed, wrong, changed = 0;
@@ -481,6 +527,8 @@ static void game_gear(struct core *plain, struct core *c, const char *name, cons
 	check(!wrong && mixed, "blend with skipped frames: half of the last frame drawn");
 	flicker(c, name);
 	steady(plain, c, name, 0, "steady: the sprite on every other frame, and no new trail");
+	ghost(plain, c, name, 0, "ghost: the four frames before, by the formula");
+	ghost(plain, c, name, 5, "ghost with skipped frames: the formula on the frames drawn");
 
 	record(plain, name, "enabled");
 	lcd = "enabled";
@@ -492,7 +540,7 @@ static void game_gear(struct core *plain, struct core *c, const char *name, cons
 /* The other systems: every value gives the picture of the unfiltered core */
 static void other_system(struct core *plain, struct core *c, const char *name, const char *title)
 {
-	static const char *values[] = { "disabled", "blend", "enabled", "steady" };
+	static const char *values[] = { "disabled", "blend", "enabled", "steady", "ghost" };
 	unsigned n, changed = 0, filtered = 0;
 	char what[80];
 
@@ -507,7 +555,7 @@ static void other_system(struct core *plain, struct core *c, const char *name, c
 	       changed, FRAMES - 1, filtered);
 	check(changed > FRAMES / 2 && filtered > FRAMES / 2,
 	      "the unpatched filter would change this picture");
-	for (n = 0; n < 4; n++) {
+	for (n = 0; n < 5; n++) {
 		lcd = values[n];
 		snprintf(what, sizeof(what), "%s: the picture is untouched", values[n]);
 		check(!differences(c, name), what);
@@ -522,7 +570,8 @@ static void save_state_case(struct core *off, struct core *on, const char *name,
 {
 	unsigned n, wrong = 0, differs = 0;
 	unsigned char *a, *b;
-	char what[120];
+	char what[140];
+	uint64_t sounds[2] = { 0, 0 };
 	size_t size;
 
 	lcd = "disabled";
@@ -537,27 +586,31 @@ static void save_state_case(struct core *off, struct core *on, const char *name,
 	for (n = 0; n < 60; n++) {
 		static struct picture first;
 
+		sound = sounds[0];
 		off->run();
+		sounds[0] = sound;
 		first = shown;
+		sound = sounds[1];
 		on->run();
+		sounds[1] = sound;
 		differs += !same(&first, &shown);
 		memset(a, 0, size);
 		memset(b, 0, size);
 		wrong += !off->serialize(a, size) || !on->serialize(b, size) ||
 			 memcmp(a, b, size) != 0;
 	}
-	snprintf(what, sizeof(what), "%s, %s: the save state is byte for byte the same (%zu bytes)",
+	snprintf(what, sizeof(what), "%s, %s: the save state is byte for byte the same (%zu bytes), and so is the sound",
 		 title, value, size);
 	/* the effect must be at work on the Game Gear only */
-	check(!wrong && (strstr(title, "game gear") ? differs > 30 : !differs), what);
+	check(!wrong && sounds[0] && sounds[0] == sounds[1] && (strstr(title, "game gear") ? differs > 30 : !differs), what);
 }
 
 static void save_states(struct core *off, struct core *on, const char *name, const char *title)
 {
-	static const char *values[] = { "blend", "enabled", "steady" };
+	static const char *values[] = { "blend", "enabled", "steady", "ghost" };
 	unsigned v;
 
-	for (v = 0; v < 3; v++) {
+	for (v = 0; v < 4; v++) {
 		int status = 0;
 		pid_t child;
 
@@ -636,6 +689,13 @@ static void changes_in_play(struct core *plain, struct core *c)
 	load(c, "test.gg");
 	c->run();
 	check(same(&shown, &alone[0]), "loaded again with steady: no frame before it");
+	set_option(&lcd, "ghost");
+	c->run();
+	check(same(&shown, &alone[1]), "from steady to ghost: the frame alone");
+	c->unload_game();
+	load(c, "test.gg");
+	c->run();
+	check(same(&shown, &alone[0]), "loaded again with ghost: no frame before it");
 	stop(c);
 
 	/* the extended screen turned on during play: a new size, no frame before it */
@@ -704,6 +764,7 @@ int main(int argc, char **argv)
 	game_gear(&plain, &lume, "test.gg", "game gear");
 	puts("game gear, a sprite two frames yes, two no");
 	steady(&plain, &lume, "slow.gg", 0, "steady: one colour, the same on every frame, and no new trail");
+	ghost(&plain, &lume, "slow.gg", 0, "ghost: the formula");
 	steady(&plain, &lume, "slow.gg", 5, "steady with skipped frames: the rule on the frames drawn");
 	system_option = "game gear";
 	game_gear(&plain, &lume, "test.sms", "master system game on a game gear");

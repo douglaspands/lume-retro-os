@@ -84,8 +84,8 @@ patches $pico "$work/upstream-pico"
 echo "ok   the patches of the upstream aports apply without fuzz"
 
 unpack "$gpgx-$gpgx_commit.tar.gz" "$work/gpgx-plain"
-# the patch of the steady transparency is made over the dither one
-patches $gpgx-lume "$work/gpgx-plain" "0005-lume-dither.patch 0006-lume-steady-transparency.patch"
+# the patches of the steady transparency and of the longer trail are made over the dither one
+patches $gpgx-lume "$work/gpgx-plain" "0005-lume-dither.patch 0006-lume-steady-transparency.patch 0007-lume-longer-trail.patch"
 unpack_pico "$work/pico-plain"
 patches $pico-lume "$work/pico-plain" 0003-lume-dither.patch
 [ ! -f "$work/gpgx-plain/libretro/lume_dither.h" ]
