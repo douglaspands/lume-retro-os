@@ -1,4 +1,4 @@
-Lume: picodrive_dither_blend, on by default: the mesh that Mega Drive, Sega CD and 32X games
+Lume: picodrive_dither_blend, on by default (off in the 32-bit ARM build): the mesh that Mega Drive, Sega CD and 32X games
 drew as a transparency is joined, as the cable of the TV did (game-integrity-effects 2.3;
 lume_dither.h is the same file in Genesis Plus GX).
 The edits of libretro.c keep every line where it was and the flow of retro_run as it was: the
@@ -50,7 +50,7 @@ diff --git a/platform/libretro/libretro_core_options.h b/platform/libretro/libre
 index aa5e859..94e354f 100644
 --- a/platform/libretro/libretro_core_options.h
 +++ b/platform/libretro/libretro_core_options.h
-@@ -203,6 +203,21 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+@@ -203,6 +203,25 @@ struct retro_core_option_v2_definition option_defs_us[] = {
        },
        "off"
     },
@@ -67,12 +67,16 @@ index aa5e859..94e354f 100644
 +         { "disabled", NULL },
 +         { NULL, NULL },
 +      },
++#ifdef __arm__   /* Lume: 32X games pass 15.5 ms a frame with it on the Cortex-A7 */
++      "disabled"
++#else
 +      "enabled"
++#endif
 +   },
     {
        "picodrive_renderer",
        "Video Renderer",
-@@ -465,11 +480,11 @@ struct retro_core_options_v2 *options_intl[RETRO_LANGUAGE_LAST] = {
+@@ -465,11 +484,11 @@ struct retro_core_options_v2 *options_intl[RETRO_LANGUAGE_LAST] = {
     &options_us, /* RETRO_LANGUAGE_ENGLISH */
     NULL,        /* RETRO_LANGUAGE_JAPANESE */
     NULL,        /* RETRO_LANGUAGE_FRENCH */
@@ -90,7 +94,7 @@ diff --git a/platform/libretro/libretro_core_options_intl.h b/platform/libretro/
 index c598673..ac7e6c3 100644
 --- a/platform/libretro/libretro_core_options_intl.h
 +++ b/platform/libretro/libretro_core_options_intl.h
-@@ -44,6 +44,35 @@ extern "C" {
+@@ -44,6 +44,39 @@ extern "C" {
  
  /* RETRO_LANGUAGE_SPANISH */
  
@@ -113,7 +117,11 @@ index c598673..ac7e6c3 100644
 +         { "disabled", NULL },
 +         { NULL, NULL },
 +      },
++#ifdef __arm__   /* Lume: 32X games pass 15.5 ms a frame with it on the Cortex-A7 */
++      "disabled"
++#else
 +      "enabled"
++#endif
 +   },
 +   { NULL, NULL, NULL, NULL, NULL, NULL, {{0}}, NULL },
 +};
@@ -126,7 +134,7 @@ index c598673..ac7e6c3 100644
  /* RETRO_LANGUAGE_GERMAN */
  
  /* RETRO_LANGUAGE_ITALIAN */
-@@ -52,6 +81,35 @@ extern "C" {
+@@ -52,6 +85,39 @@ extern "C" {
  
  /* RETRO_LANGUAGE_PORTUGUESE_BRAZIL */
  
@@ -149,7 +157,11 @@ index c598673..ac7e6c3 100644
 +         { "disabled", NULL },
 +         { NULL, NULL },
 +      },
++#ifdef __arm__   /* Lume: 32X games pass 15.5 ms a frame with it on the Cortex-A7 */
++      "disabled"
++#else
 +      "enabled"
++#endif
 +   },
 +   { NULL, NULL, NULL, NULL, NULL, NULL, {{0}}, NULL },
 +};

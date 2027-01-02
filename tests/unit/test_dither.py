@@ -133,6 +133,10 @@ def test_on_by_default_with_text_in_three_languages(aport):
     others = files[f"{folder}/libretro_core_options_intl.h"].replace("\r", "")
     assert english.count(f'+      "{key}",') == 1 and others.count(f'+      "{key}",') == 2
     assert english.count('+      "enabled"\n') == 1 and others.count('+      "enabled"\n') == 2
+    # 32X games pass 15.5 ms a frame with it on the GA36: there PicoDrive has it off, in every language
+    off = '/\n+      "disabled"\n+#else\n+      "enabled"\n+#endif\n+   },\n'
+    expected = (1, 2) if aport == "libretro-picodrive" else (0, 0)
+    assert (english.count(off), others.count(off)) == expected == (english.count("+#ifdef __arm__"), others.count("+#ifdef __arm__"))
     assert "transparência da TV" in others and "transparencia de TV" in others
 
 

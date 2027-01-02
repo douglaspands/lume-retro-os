@@ -208,7 +208,8 @@ a primeira versão estragava letra, medidor listrado e folha de palmeira:
 - o que sobra encostado num grupo juntado vai com ele.
 
 Tempo no PC, 126 cenas de 16 jogos, uma thread: o filtro anterior inteiro, 99 µs de média e 285 na pior; o novo, 249 e 505.
-Nos consoles a **estimativa** é de 2 ms a mais de CPU por quadro e 0,7 ms a mais de espera com três núcleos. **Não foi medido.**
+A estimativa para os consoles era de 2 ms a mais de CPU e só 0,7 ms a mais no quadro. Medido no GA36, o quadro inteiro leva
+cerca de 2 ms a mais (abaixo).
 
 Provas no PC: igual à referência lenta em cerca de 110 mil imagens sorteadas, em RGB565 e em 15 bits; nenhuma corrida
 entre threads em 432 quadros, e o controle sem a espera acusa a corrida.
@@ -216,6 +217,45 @@ entre threads em 432 quadros, e o controle sem a espera acusa a corrida.
 A média arredonda para baixo. Nos pontos mudados a cor cai, em níveis de 255 (vermelho, verde, azul): Mega Drive 0,6, 0,9
 e 0,7; 32X 1,6, 0,3 e 0,8. Um degrau da cor de 5 bits vale 8, então fica como está. Arredondar a média de dentro para cima
 ganhava de 0,03 a 0,17 nível.
+
+#### Custo no GA36 (2027-01-02)
+
+p99 do tempo de um quadro em ms, só o core, a 1200 MHz, com a espera pelas threads auxiliares, duas voltas de 600 a 900 quadros
+em cada coluna. "Instalado" é o core da imagem anterior, com o filtro anterior ligado.
+
+| Cena | Instalado | Novo, inteiro | Novo, metade | Novo, desligado |
+|---|---|---|---|---|
+| Mega Drive, a mais pesada | 9,8 | 12,2 | 12,2 | 8,1 |
+| 32X a 60 Hz, jogo A | 13,8 | 15,6 | 15,9 | 12,5 |
+| 32X a 60 Hz, jogo B | 10,6 | 13,8 | 13,9 | 9,5 |
+| 32X a 50 Hz, jogo C | 16,2 | 18,2 | 18,2 | 14,4 |
+| 32X a 50 Hz, jogo D | 18,0 | 20,9 | 20,9 | 16,6 |
+| 32X a 50 Hz, jogo E | 14,1 | 16,6 | 16,6 | 12,2 |
+
+"Metade" custa o mesmo que inteiro: só desligar poupa tempo. Um quadro tem 16,7 ms a 60 Hz e 20 ms a 50 Hz.
+
+Jogando pelo launcher, 20 s por volta, do mesmo estado, sem nenhuma falha de som em nenhuma volta. Nas três primeiras linhas as
+voltas são instalado, novo, novo, instalado; na última, uma de cada.
+
+| Cena | 3 s mais lentos | Clock médio, MHz | CPU, % de um núcleo |
+|---|---|---|---|
+| Mega Drive, a mais pesada | 99,9 / 100,0 / 99,7 / 99,7% | 912 / 1200 / 1200 / 912 | 106 / 122 / 119 / 105 |
+| 32X, jogo C | 99,7% nas quatro | 1200 nas quatro | 109 / 132 / 139 / 109 |
+| 32X, jogo D | 99,7 / 99,3 / 99,0 / 99,7% | 1185 / 1200 / 1200 / 1185 | 88 / 105 / 107 / 89 |
+| 32X, jogo A | 100,1 / 100,1% | 1104 / 1200 | 99 / 113 |
+
+**Decisão (coordenadora, 2027-01-02):**
+
+- **Mega Drive: inteiro de fábrica nos dois consoles.** No GA36 o custo é de bateria: o jogo mais pesado medido passa de 912 para
+  1200 MHz. O consumo não foi medido.
+- **32X: desligado de fábrica só no GA36.** O limite era 15,5 ms a 60 Hz. O jogo A passou por 0,1 ms, menos que o ruído da medida;
+  o que decide é que os 32X mais pesados não deixam folga.
+- **O que o usuário perde:** a imagem anterior tinha o filtro anterior ligado no 32X do GA36. Agora sombra, água e vidro
+  pontilhados aparecem pontilhados ali. Para ligar: no menu do jogo, opções do core, "Juntar o pontilhado (transparência da TV)".
+- O cartão que tem `enabled` salvo pelo próprio core recebe `disabled` uma vez (`factory/ga36/PicoDrive.opt` e
+  `factory/new-defaults`). Não há como saber se quem tem `enabled` escolheu. O que for escolhido depois fica, e o arquivo de
+  opções de um jogo não é tocado. O R36S não muda.
+- **Para a próxima change:** um filtro mais barato para o 32X no GA36.
 
 ### Master System, PC Engine e NES (2.15)
 

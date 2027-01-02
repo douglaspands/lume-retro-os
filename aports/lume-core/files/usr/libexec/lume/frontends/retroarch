@@ -295,6 +295,14 @@ put_dir() {
 	return 1
 }
 
+# CORE_OPT = the factory options of CORE_NAME: factory/<board>/<corename>.opt when this console
+# has its own (it counts instead of the common one), factory/retroarch/config/<corename>/ without.
+# Outside factory/retroarch: lume-persist copies that folder to a new card.
+core_opt() {
+	CORE_OPT=$SHARE/factory/$BOARD/$CORE_NAME.opt
+	[ -n "$BOARD" ] && [ -f "$CORE_OPT" ] || CORE_OPT=$FACTORY/config/$CORE_NAME/$CORE_NAME.opt
+}
+
 # The options and the mappings of the core of this run on card 2 (second-card D19), in $CONF.
 # The first time of a core there (no folder of it) they are a copy of what card 1 has in force:
 # the files of the core and of the content's folder, not the ones of a game, which are of the
@@ -311,14 +319,15 @@ card2_core() {  # content
 	local record=$CONF/.lume-applied card1=$APPLIED dir=${1%/*} n APPLIED record_only=""
 	APPLIED=$w/applied
 	dir=${dir##*/}
+	core_opt
 	rm -rf "$w"
 	mkdir -p "$w/opt" "$w/maps" || return 0
 	if [ -d "$own" ]; then
-		if [ -f "$FACTORY/config/$CORE_NAME/$CORE_NAME.opt" ]; then
+		if [ -f "$CORE_OPT" ]; then
 			record_only=1
 			if [ -f "$record" ]; then cp "$record" "$APPLIED" || return 0; fi
 			if [ -f "$own/$CORE_NAME.opt" ]; then cp "$own/$CORE_NAME.opt" "$w/opt/" || return 0; fi
-			seed_defaults "opt:$CORE_NAME" "$w/opt/$CORE_NAME.opt" "$FACTORY/config/$CORE_NAME/$CORE_NAME.opt"
+			seed_defaults "opt:$CORE_NAME" "$w/opt/$CORE_NAME.opt" "$CORE_OPT"
 			cmp -s "$w/opt/$CORE_NAME.opt" "$own/$CORE_NAME.opt" ||
 				put_file "$w/opt/$CORE_NAME.opt" "$own/$CORE_NAME.opt" || return 0
 		fi
@@ -334,7 +343,7 @@ card2_core() {  # content
 			{ mine = index($0, ID " ") == 1 }
 			FILENAME == CARD1 ? mine : !mine
 		' ID="opt:$CORE_NAME" CARD1="$card1" "$n" "$card1" > "$APPLIED" || return 0
-		seed_defaults "opt:$CORE_NAME" "$w/opt/$CORE_NAME.opt" "$FACTORY/config/$CORE_NAME/$CORE_NAME.opt"
+		seed_defaults "opt:$CORE_NAME" "$w/opt/$CORE_NAME.opt" "$CORE_OPT"
 		if [ ! -d "$maps" ] && [ -n "$(ls "$w/maps")" ]; then
 			put_dir "$w/maps" "$maps" || return 0
 		fi
@@ -454,9 +463,9 @@ if [ -n "$CORE" ] && [ "$CONF" != "$CARD1_CONF" ]; then
 	[ -z "$CORE_NAME" ] || card2_core "$prev"
 elif [ -n "$CORE" ] && [ -d "$FACTORY/config" ]; then
 	core_name "$CORE"
-	if [ -n "$CORE_NAME" ] && [ -f "$FACTORY/config/$CORE_NAME/$CORE_NAME.opt" ]; then
-		seed_defaults "opt:$CORE_NAME" "$HOME/.config/retroarch/config/$CORE_NAME/$CORE_NAME.opt" \
-			"$FACTORY/config/$CORE_NAME/$CORE_NAME.opt"
+	core_opt
+	if [ -n "$CORE_NAME" ] && [ -f "$CORE_OPT" ]; then
+		seed_defaults "opt:$CORE_NAME" "$HOME/.config/retroarch/config/$CORE_NAME/$CORE_NAME.opt" "$CORE_OPT"
 	fi
 	# The factory core remap (doom-core: the controller device of a core, which RetroArch takes
 	# only from a remap file and resets to the plain pad without one): copied once when the

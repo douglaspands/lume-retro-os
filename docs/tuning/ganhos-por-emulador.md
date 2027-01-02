@@ -285,7 +285,7 @@ Commit `1890c293`. PGO nos dois (-3,8% no R36S e -3,6% no GA36). **No armv7, lig
 
 | Patch | O que faz | Ganho ou defeito resolvido |
 |---|---|---|
-| 0003 | junta o pontilhado, em faixas de 3 threads | pior cena: GA36 4,83 → 3,63 ms, R36S 4,56 → 3,83 ms |
+| 0003 | junta o pontilhado, em faixas de 3 threads; no GA36 vem desligado | pior cena: GA36 4,83 → 3,63 ms, R36S 4,56 → 3,83 ms; a regra de 2027-01-02 custa cerca de 2 ms a mais no GA36 |
 
 **Patches em `aports/_lume_patches/libretro-picodrive`:**
 
