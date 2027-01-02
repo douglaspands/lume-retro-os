@@ -448,6 +448,60 @@ imagem do jogo não muda de tamanho nem de lugar. A arte fica em `/usr/share/lum
 - **PSP:** roda fora do RetroArch, sem este campo: o `ppsspp-run` passa a arte ao PPSSPP (`LUME_BORDER`).
   Uma arte de 640x480 em `ROMS/system/lume/borders/psp.png`, no cartão, vence a da imagem.
 
+## Linhas escuras sobre a imagem
+
+Pedido do usuário (2027-01-02). É enfeite: fica **desligado de fábrica em todos os sistemas** e só aparece por escolha
+do usuário (regra do projeto; decisão D22 da `game-integrity-effects`). O launcher manda a chave naquela partida, com
+`--lume-set lume_lines=<valor>`, e quem desenha é o RetroArch (patch 0047).
+
+| `lume_lines` | O que desenha |
+|---|---|
+| vazio (de fábrica) ou valor desconhecido | nada: a imagem é igual, ponto a ponto, à de um RetroArch sem o patch |
+| `rows` | uma linha escura entre uma linha do jogo e a seguinte |
+| `cols` | uma linha escura entre uma coluna do jogo e a seguinte |
+| `grid` | as duas, como a separação entre os pontos da tela de um portátil |
+
+Os três valores valem para todos os sistemas do RetroArch, e é o jogador que escolhe (usuário, 2027-01-02).
+
+- **Segue o aparelho original:** uma linha, de um ponto da tela, para cada linha (ou coluna) da imagem do console
+  imitado, em qualquer escala. Num jogo deitado de lado (arcade em pé, WonderSwan em pé), ela acompanha as linhas do jogo.
+- **Core que desenha maior:** a conta volta ao tamanho original no Doom (200 linhas), no N64 (240), no PlayStation com a
+  resolução melhorada, no Tamagotchi de pontos ampliados e com os filtros NTSC que alargam a imagem
+  (`lume_lines_original`, em `gfx/lume_lines.h`). Core novo que amplie a imagem entra ali.
+- **Quanto escurece:** na linha fica 26/32 do sinal (`LUME_LINES_DARK`, a força aprovada pelo usuário no R36S em 2027-01-02), e toda
+  linha do jogo perde a mesma parte da luz. O que a imagem inteira perde, em luz (e em valor da cor):
+
+  | Imagem do jogo | `rows` | `cols` | `grid` |
+  |---|---|---|---|
+  | 256x224 | 17% (9%) | 15% (7%) | 25% (12%) |
+  | 320x224 | 17% (9%) | 18% (9%) | 27% (14%) |
+  | 320x240 | 18% (9%) | 18% (9%) | 28% (14%) |
+  | 160x144 (Game Boy) | 11% (6%) | 11% (6%) | 18% (9%) |
+  | 160x144 (Game Gear, tela cheia) | 11% (6%) | 9% (5%) | 17% (9%) |
+  | 240x160 (GBA) | 14% (7%) | 14% (7%) | 22% (11%) |
+  | 224x144 (WonderSwan), deitado | 13% (6%) | 13% (6%) | 21% (11%) |
+  | 224x144 (WonderSwan), em pé | 17% (9%) | 17% (9%) | 26% (13%) |
+
+- **Escolha que não mostra nada:** uma direção só recebe linhas quando cada linha (ou coluna) do jogo tem pelo menos 1,8
+  ponto da tela. Em 640x480 cheios, são até 266 linhas e até 355 colunas. Fora disso, `rows` ou `cols` não mostra nada e
+  `grid` mostra só a outra direção:
+
+  | Caso | Não aparece |
+  |---|---|
+  | arcade em pé (224 linhas ou mais em 360 pontos de largura) | linhas e colunas |
+  | CPS-1, CPS-2 e CPS-3 (384 colunas) | colunas |
+  | PlayStation em 368, 384, 512 ou 640 colunas | colunas |
+  | Super Nintendo, TurboGrafx-16 e MSX2 nas telas de 512 colunas | colunas, só enquanto a tela dura |
+  | Saturn em 640 ou 704 colunas | colunas |
+  | qualquer imagem de 448 ou 480 linhas | linhas |
+  | jogo europeu de 288 linhas | linhas |
+  | Tamagotchi que sai em 192x160 | linhas e colunas: dois modelos, com pontos de tamanho diferente, têm a mesma imagem |
+- **Junto com a borda:** o portátil leva as duas coisas de uma vez. Nada aparece sobre o menu, os avisos e o menu do Fn.
+- **Custo:** uma imagem feita uma vez, quando a partida abre ou a imagem muda de tamanho ou de lugar; depois só a GPU
+  trabalha. A velocidade nos consoles ainda não foi medida.
+- **Provas:** `tests/unit/test_retroarch_lines.py` e, com o RetroArch inteiro no PC, `tests/retroarch/lines.py`.
+- **PSP, e o Saturn do R36S:** rodam fora do RetroArch e não leem esta chave.
+
 ## Turbo no X e no Y
 
 Pedido do usuário (2026-12-27): nos sistemas cujo controle tem só dois botões na frente, segurar o **Y**

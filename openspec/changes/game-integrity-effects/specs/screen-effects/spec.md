@@ -17,6 +17,29 @@ envelhecida) MUST NOT vir ligado de fábrica.
 - **WHEN** o usuário desliga o efeito no menu do core e instala uma imagem nova
 - **THEN** a imagem do jogo sai igual à do core sem o efeito, e a opção continua desligada
 
+### Requirement: Linhas escuras só por escolha do usuário
+O RetroArch MUST desenhar linhas escuras entre as linhas do jogo (`lume_lines` com `rows`), entre as
+colunas (`cols`) ou as duas (`grid`) quando o usuário escolher, e MUST NOT desenhar nada sem essa escolha, em nenhum
+sistema. MUST haver uma linha escura para cada linha da imagem do aparelho original, mesmo com um core que a entregue
+ampliada, ou nenhuma quando não couber. Toda linha do jogo MUST perder a mesma parte da luz. As linhas MUST NOT aparecer
+sobre o menu.
+
+#### Scenario: Chave vazia
+- **WHEN** um jogo abre sem a chave ou com um valor desconhecido
+- **THEN** a imagem é igual, ponto a ponto, à do RetroArch sem o patch
+
+#### Scenario: Escala que não é inteira
+- **WHEN** um jogo de 224 linhas enche os 480 pontos da tela com `rows`
+- **THEN** cada linha do jogo tem uma linha escura, sem faixas mais claras ou mais escuras
+
+#### Scenario: Core que desenha ampliado
+- **WHEN** um jogo de 200 linhas sai do core com 400 e `rows` está ligado
+- **THEN** aparecem 200 linhas escuras
+
+#### Scenario: Portátil com borda
+- **WHEN** um jogo de portátil com borda abre com `grid`
+- **THEN** a borda fica nas faixas pretas e a grade fica só sobre o jogo
+
 ### Requirement: O efeito só muda a imagem
 O efeito MUST NOT mudar o save state, o som, a velocidade do jogo nem a partida a dois. O jogo MUST manter a
 velocidade cheia nos dois consoles com o efeito ligado.
