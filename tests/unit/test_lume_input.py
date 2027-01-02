@@ -12,6 +12,7 @@ import socket
 import struct
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
@@ -1010,6 +1011,7 @@ def test_the_settings_of_the_launcher_and_a_step_taken_back_are_told_too(daemon_
     _fake_console(tmp_path, battery="Unknown")
     (tmp_path / "sys/class/power_supply/usb/online").write_text("1\n")
     d = _with_saved_brightness(daemon_exe, tmp_path, "r36s", ["gpio-keys", "adc-joystick", "volume-keys"], "60\n")
+    _wait_watched(d, tmp_path / "display")      # the socket opens before the first brightness is read
     for pct in (55, 20, 60):        # lume-ui writes a hidden file and renames it
         (tmp_path / "display/.new").write_text(f"{pct}\n")
         os.replace(tmp_path / "display/.new", tmp_path / "display/brightness")
@@ -1024,6 +1026,20 @@ def _with_saved_brightness(daemon_exe, tmp_path, board, sources, text):
     (tmp_path / "display").mkdir()
     (tmp_path / "display" / "brightness").write_text(text)
     return Daemon(daemon_exe, tmp_path, board, sources)
+
+
+def _wait_watched(d, folder):
+    """Waits until the daemon has an inotify watch on the folder."""
+    mark = f" ino:{folder.stat().st_ino:x} "
+    for _ in range(250):
+        for info in Path(f"/proc/{d.proc.pid}/fdinfo").iterdir():
+            try:
+                if mark in info.read_text():
+                    return
+            except FileNotFoundError:       # a descriptor closed meanwhile
+                pass
+        time.sleep(0.02)
+    raise AssertionError(f"{folder} is not watched")
 
 
 def _wait_level(d, want):
