@@ -1342,6 +1342,31 @@ def test_a_card_from_before_the_game_boy_default_gets_it_over_the_saved_disabled
     assert f'{MIX} = "lcd_ghosting"' in opt.read_text().splitlines()
 
 
+NGP = ("-L", "/usr/lib/libretro/mednafen_ngp_libretro.so", "/storage/roms/ngp/x.ngp")
+
+
+@pytest.mark.parametrize("card, after", [
+    ("enabled", "steady"),          # what the core saved by itself: nobody chose it
+    (None, "steady"),
+    ("disabled", "disabled"),       # only a player turns it off
+    ("steady", "steady"),
+])
+def test_a_new_default_that_names_the_old_one_of_the_core_keeps_a_choice_of_before_the_record(tmp_path, card, after):
+    # the core had its effect on with no factory file: the card has no record of this core
+    env = _opt_env(tmp_path, {"Beetle NeoPop": 'ngp_lcd_ghosting = "steady"\n'}, cores={"mednafen_ngp": "Beetle NeoPop"})
+    (tmp_path / "share/factory/new-defaults").write_text('opt:Beetle NeoPop ngp_lcd_ghosting="enabled"\n')
+    opt = _user_opt(tmp_path, "Beetle NeoPop")
+    opt.parent.mkdir(parents=True)
+    opt.write_text('ngp_language = "english"\n' + (f'ngp_lcd_ghosting = "{card}"\n' if card else ""))
+    _frontend(tmp_path, "ga36", "", args=NGP, env_extra=env)
+    assert opt.read_text().splitlines() == ['ngp_language = "english"', f'ngp_lcd_ghosting = "{after}"']
+    # only what was really given is recorded, and a later choice stays, the old default too
+    assert [line for line in _ledger(tmp_path) if line.startswith("opt:")] == ['opt:Beetle NeoPop ngp_lcd_ghosting="steady"']
+    opt.write_text('ngp_lcd_ghosting = "enabled"\n')
+    _frontend(tmp_path, "ga36", args=NGP, env_extra=env)
+    assert opt.read_text() == 'ngp_lcd_ghosting = "enabled"\n'
+
+
 def test_core_option_keys_with_a_dash_are_seeded_and_recorded(tmp_path):
     # the options of parallel_n64 are named "parallel-n64-..." (psp-n64-portmaster 2.3): a
     # user file that lacks one gets it, every key is recorded, a later value applies once
