@@ -585,6 +585,34 @@ imagens salvas (doze pontos seguidos ou mais; é um localizador, conta textura t
 "Alternância sobre fundo que muda" também descreve listras de roupa, janelas e medidores; só o vaivém de claro e
 escuro ao longo da linha não os separa da transparência.
 
+### PlayStation com o filtro da D19: sem ganho, fica fora (2.15, 2027-01-01)
+
+O core desenha o pontilhado do console como a máquina original: matriz de 4x4, só onde o jogo pede, com
+`pcsx_rearmed_dithering` em `enabled`, o padrão do core, que o Lume não muda. Os dois consoles usam o mesmo desenhista
+(`gpu_neon`), na resolução do jogo: o dobro vem desligado. O `lume_dither.h` foi comparado no PC, **sem patch no core**: cada
+cena parte do mesmo save state e sai com o pontilhado, com o filtro por cima e com a opção desligada, já ampliada para
+640x480 com o Suave. Foram 82 cenas com pontilhado, quase todas 3D, mais cenas 2D e menus.
+
+| Medida, média das cenas | Valor |
+|---|---|
+| força dos pontos no jogo, de 255 | 2,6 |
+| a mesma na tela, com o Suave | 1,35 (2,2 nos jogos de 480 linhas, que o Suave quase não amplia) |
+| parte dos pontos que o filtro tira | **31%** (16 a 53%) |
+| o que o filtro muda fora dos pontos | 1,31, tanto quanto os próprios pontos |
+| pontos que o filtro muda: vermelho, verde, azul | **−4,0, −0,9, −3,8** |
+
+- **Por que não serve:** em 99% dos casos os dois pontos vizinhos são tons seguidos de 5 bits, e entre eles não há outro em
+  RGB565. A média desce para o mais escuro em vermelho e azul; o verde, com um bit a mais, quase não desce. A área
+  juntada perde o tom que o pontilhado fazia e fica mais escura e esverdeada: um céu azul muda de cor, e o degradê volta a ter faixas.
+- **No tamanho da tela** os pontos quase não aparecem com o Suave, e a diferença que se nota é a de cor, para pior.
+- **Letras e 2D:** letras de menu iguais à vista. Nenhuma transparência em xadrez apareceu nas cenas 2D; esse caso não foi provado.
+- **Custo no PC,** com três threads em dois núcleos e o PC ocupado: 0,73 ms por quadro em 512x240, 1,27 em 368x480, e
+  1,45 no pior. Não foi medido nos consoles.
+- **Pontilhado desligado:** a superfície fica lisa, mas surgem manchas de cor com borda nos degradês escuros e o tom muda.
+  Não é claramente melhor. O padrão continua ligado, o que revê a preferência da tabela abaixo.
+
+Um filtro para este console teria de sair em 8 bits por cor, com outra regra, e hoje não há defeito visível que o peça.
+
 ### Recomendação por sistema
 
 | Sistema | Recomendação | Risco | Base |
@@ -593,7 +621,7 @@ escuro ao longo da linha não os separa da transparência.
 | CPS-2 | **filtro**: o mesmo; a malha dos medidores fica para a regra ampliada da 2.3 | o mesmo | medição e imagem |
 | CPS-1 | **nenhum**: desligar a mistura nesta placa, que usa o mesmo core | perder um caso que a amostra não mostrou | medição e imagem |
 | PC Engine | **nenhum** | o mesmo | medição e imagem, amostra pequena |
-| PlayStation | **nenhum filtro**: mostrar ao usuário `pcsx_rearmed_dithering` ligado e desligado; a medição favorece desligado | manchas leves de cor em degradê | medição e imagem |
+| PlayStation | **nenhum filtro**, e `pcsx_rearmed_dithering` fica ligado (2.15, acima) | desligado: manchas de cor em degradê | medição e imagem |
 | Master System | candidato: estender o filtro de pontilhado da 2.3 | letras de um ponto | fonte e uma cena; falta medir |
 
 A mistura seletiva apaga o mesmo piscar de ciclo 2 que a inteira, com cerca de um décimo do rastro. Ela não
