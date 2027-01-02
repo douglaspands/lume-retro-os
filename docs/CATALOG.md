@@ -501,7 +501,8 @@ Os três valores valem para todos os sistemas do RetroArch, e é o jogador que e
   | Tamagotchi que sai em 192x160 | linhas e colunas: dois modelos, com pontos de tamanho diferente, têm a mesma imagem |
 - **Junto com a borda:** o portátil leva as duas coisas de uma vez. Nada aparece sobre o menu, os avisos e o menu do Fn.
 - **Custo:** uma imagem feita uma vez, quando a partida abre ou a imagem muda de tamanho ou de lugar; depois só a GPU
-  trabalha. A velocidade nos consoles ainda não foi medida.
+  trabalha. No R36S, a velocidade fica a mesma com a grade em GBA, SNES e N64, e a GPU gasta uns 3 ms a mais por
+  quadro (a 200 MHz). O GA36 ainda não foi medido.
 - **Provas:** `tests/unit/test_retroarch_lines.py` e, com o RetroArch inteiro no PC, `tests/retroarch/lines.py`.
 - **PSP, e o Saturn do R36S:** rodam fora do RetroArch e não leem esta chave.
 
