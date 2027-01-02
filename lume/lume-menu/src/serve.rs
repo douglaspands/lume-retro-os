@@ -161,9 +161,10 @@ pub trait Gpu {
     /// The pixels of a buffer and its pitch.
     fn pixels(&mut self, buf: usize) -> (&mut [u8], usize);
     /// Takes the game's screen for the menu, copying its last picture into `frame`
-    /// (`w x h`, XRGB8888).
-    fn take(&mut self, frame: &mut [u8], w: usize, h: usize) -> Result<(), String>;
-    /// Puts our buffer on the game's plane (after take).
+    /// (`w x h`, XRGB8888). `live`: the game goes on (a match, lume-link D8), so its plane stays its
+    /// own and ours is a free one above it.
+    fn take(&mut self, frame: &mut [u8], w: usize, h: usize, live: bool) -> Result<(), String>;
+    /// Puts our buffer on the game's plane, or on the one above it (after take).
     fn show(&mut self, buf: usize) -> Result<(), String>;
     /// The game's picture back on its plane.
     fn give_back(&mut self);
@@ -346,13 +347,15 @@ impl<G: Gpu> Server<G> {
         let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
         self.fonts.cover(arg);
         match cmd {
-            "menu" => self.menu(arg, out),
+            "menu" => self.menu(arg, false, out),
+            // over a game that goes on: a match, where nobody stops (lume-link D8)
+            "menu-live" => self.menu(arg, true, out),
             "keys" => match keys::parse(arg) {
-                Some(k) if self.menu_open => self.paint(&Picture::Keys(k), out),
+                Some(k) if self.menu_open => self.paint(&Picture::Keys(k), false, out),
                 _ => eprintln!("lume-menu: keys line not drawn (broken, or no menu open)"),
             },
             "pads" => match pads::parse(arg) {
-                Some(p) if self.menu_open => self.paint(&Picture::Pads(p), out),
+                Some(p) if self.menu_open => self.paint(&Picture::Pads(p), false, out),
                 _ => eprintln!("lume-menu: pads line not drawn (broken, or no menu open)"),
             },
             "bar" => self.bar(arg),
@@ -381,7 +384,7 @@ impl<G: Gpu> Server<G> {
         false
     }
 
-    fn menu(&mut self, arg: &str, out: &mut dyn FnMut(&str)) {
+    fn menu(&mut self, arg: &str, live: bool, out: &mut dyn FnMut(&str)) {
         if arg.trim() == "-" {
             if self.menu_open {
                 self.gpu.give_back();
@@ -397,11 +400,11 @@ impl<G: Gpu> Server<G> {
             }
             return;
         };
-        self.paint(&Picture::Menu(st), out);
+        self.paint(&Picture::Menu(st), live, out);
     }
 
-    /// A picture over the game, which the first one takes the screen from.
-    fn paint(&mut self, pic: &Picture, out: &mut dyn FnMut(&str)) {
+    /// A picture over the game, which the first one takes the screen from (`live`: only covers).
+    fn paint(&mut self, pic: &Picture, live: bool, out: &mut dyn FnMut(&str)) {
         let t = Instant::now();
         let first = !self.menu_open;
         let (w, h) = if first {
@@ -416,7 +419,7 @@ impl<G: Gpu> Server<G> {
             self.level = None;
             self.note = None;
             self.overlay_off(Slot::Hint);
-            if let Err(e) = self.gpu.take(&mut self.frame, w as usize, h as usize) {
+            if let Err(e) = self.gpu.take(&mut self.frame, w as usize, h as usize, live) {
                 self.gpu.give_back();
                 return out(&format!("menu fail {e}"));
             }
@@ -649,8 +652,10 @@ impl<G: Gpu> Server<G> {
 /// The game's screen while the menu is on it.
 struct Taken {
     file: GameFile,
+    /// ours is on this one (0: none yet, a menu over a running game)
     plane: u32,
     game: FbCmd2,
+    live: bool,
 }
 
 /// The real display: our card for the buffers, the game's file for each change.
@@ -711,14 +716,14 @@ impl Gpu for DrmGpu {
         (b.pixels(), pitch)
     }
 
-    fn take(&mut self, frame: &mut [u8], w: usize, h: usize) -> Result<(), String> {
+    fn take(&mut self, frame: &mut [u8], w: usize, h: usize, live: bool) -> Result<(), String> {
         let card = self.card.as_ref().ok_or("no DRM card")?;
         let (crtc, _) = self.crtc.ok_or("no screen")?;
         let file = GameFile::find(self.pgid, Some(card), &mut self.last)?;
         let ours = self.our_fbs();
         let planes = card.planes();
         let gp = drm::game_plane(&planes, crtc, &ours).ok_or("no plane with the game's picture")?;
-        let plane = gp.id;
+        let plane = if live { 0 } else { gp.id };
         let game = {
             let fr = file.frame(gp.fb_id).ok_or("cannot read the game's framebuffer")?;
             let mut img = Image { px: frame, w, h, pitch: w * 4 };
@@ -728,20 +733,46 @@ impl Gpu for DrmGpu {
             }
             fr.fb
         };
-        self.menu = Some(Taken { file, plane, game });
+        self.menu = Some(Taken { file, plane, game, live });
         Ok(())
     }
 
     fn show(&mut self, buf: usize) -> Result<(), String> {
-        let t = self.menu.as_ref().ok_or("the screen is not taken")?;
-        let (crtc, _) = self.crtc.ok_or("no screen")?;
+        let (crtc, bit) = self.crtc.ok_or("no screen")?;
+        let taken: Vec<u32> = self.overlays.iter().flatten().map(|o| o.0).collect();
+        let t = self.menu.as_mut().ok_or("the screen is not taken")?;
         let b = &self.bufs[buf];
+        if t.live && t.plane == 0 {
+            // opaque: the A33 blends two planes with alpha at most, and this one hides the game
+            let planes = self.card.as_ref().ok_or("no DRM card")?.planes();
+            let mut tried = Vec::new();
+            for (plane, _) in drm::overlay_choices(&planes, bit, None, &taken).into_iter().filter(|c| c.1 == drm::XRGB8888) {
+                let s = PlaneSet { plane, crtc, fb: b.xrgb, x: 0, y: 0, w: b.width, h: b.height, src_x: 0, src_y: 0 };
+                match t.file.set_plane(&s) {
+                    Ok(()) => {
+                        eprintln!("lume-menu: over the running game on plane {plane}");
+                        t.plane = plane;
+                        return Ok(());
+                    }
+                    Err(e) => tried.push(format!("plane {plane}: {e}")),
+                }
+            }
+            return Err(if tried.is_empty() { "no free plane over the running game".into() } else { tried.join("; ") });
+        }
         let s = PlaneSet { plane: t.plane, crtc, fb: b.xrgb, x: 0, y: 0, w: b.width, h: b.height, src_x: 0, src_y: 0 };
         t.file.set_plane(&s).map_err(|e| e.to_string())
     }
 
     fn give_back(&mut self) {
         let (Some(t), Some((crtc, _))) = (self.menu.take(), self.crtc) else { return };
+        if t.live {
+            if t.plane != 0 {
+                if let Err(e) = t.file.set_plane(&PlaneSet { plane: t.plane, ..Default::default() }) {
+                    eprintln!("lume-menu: not taken away from over the game: {e}");
+                }
+            }
+            return;
+        }
         let s = PlaneSet { plane: t.plane, crtc, fb: t.game.fb_id, x: 0, y: 0, w: t.game.width, h: t.game.height, src_x: 0, src_y: 0 };
         if let Err(e) = t.file.set_plane(&s) {
             eprintln!("lume-menu: the game's picture not put back: {e}");
@@ -821,6 +852,8 @@ mod tests {
         overlays: Vec<(Slot, Option<Pic>)>,
         refuse_overlay: bool,
         refuse_take: bool,
+        /// how each menu took the screen: over a running game or not
+        live: Vec<bool>,
     }
 
     impl Gpu for Fake {
@@ -842,11 +875,12 @@ mod tests {
             let pitch = self.screen.unwrap().0 as usize * 4;
             (&mut self.bufs[buf], pitch)
         }
-        fn take(&mut self, frame: &mut [u8], _w: usize, _h: usize) -> Result<(), String> {
+        fn take(&mut self, frame: &mut [u8], _w: usize, _h: usize, live: bool) -> Result<(), String> {
             if self.refuse_take {
                 return Err("no process of the group has a DRM card open".into());
             }
             self.takes += 1;
+            self.live.push(live);
             frame.fill(0x40);
             Ok(())
         }
@@ -921,6 +955,22 @@ mod tests {
             run(&mut s, t);
         }
         assert_eq!(s.gpu.allocs, 4);
+    }
+
+    #[test]
+    fn the_menu_of_a_match_leaves_the_game_its_plane() {
+        let Some(mut s) = server(Some((64, 48))) else { return };
+        assert_eq!(run(&mut s, "menu-live Alpha|Back to game|End game|0"), ["menu ok"]);
+        // the redraws are the usual ones, on the plane the opening chose
+        assert!(run(&mut s, "menu Alpha|Back to game|End game|1").is_empty());
+        assert_eq!(run(&mut s, "menu -"), ["menu closed"]);
+        assert_eq!(run(&mut s, MENU), ["menu ok"]);
+        assert_eq!(s.gpu.live, [true, false]);
+        assert_eq!(s.gpu.given_back, 1);
+        // no game to cover: said, and the caller draws it another way
+        let Some(mut s) = server(Some((64, 48))) else { return };
+        s.gpu.refuse_take = true;
+        assert!(run(&mut s, "menu-live Alpha|End game|0")[0].starts_with("menu fail "));
     }
 
     #[test]

@@ -1,0 +1,26 @@
+arm64: the time of the divide
+
+The divide of the BIOS, done here in native code, took the 11 or 14 and 32
+cycles of the real one on the 32-bit ARM recompiler and none on the 64-bit one:
+the same game ran a little faster on one console than on the other, and two
+consoles never computed the same thing. With it, 6000 frames of a game give the
+same state, picture and sound on both.
+
+--- a/arm/arm64_emit.h
++++ b/arm/arm64_emit.h
+@@ -1856,6 +1856,7 @@ u32 execute_store_cpsr_body(u32 _cpsr, u32 address, u32 store_mask)
+   block_exit_position++                                                       \
+ 
+ #define arm_hle_div(cpu_mode)                                                 \
++  cycle_count += 11 + 32;   /* as the 32-bit one: the consoles run in step */ \
+   aa64_emit_sdiv(reg_r3, reg_r0, reg_r1);                                     \
+   aa64_emit_msub(reg_r1, reg_r0, reg_r1, reg_r3);                             \
+   aa64_emit_mov(reg_r0, reg_r3);                                              \
+@@ -1863,6 +1864,7 @@ u32 execute_store_cpsr_body(u32 _cpsr, u32 address, u32 store_mask)
+   aa64_emit_csneg(reg_r3, reg_r3, reg_r3, ccode_ge);                          \
+ 
+ #define arm_hle_div_arm(cpu_mode)                                             \
++  cycle_count += 14 + 32;   /* as the 32-bit one: the consoles run in step */ \
+   aa64_emit_sdiv(reg_r3, reg_r1, reg_r0);                                     \
+   aa64_emit_msub(reg_r1, reg_r1, reg_r0, reg_r3);                             \
+   aa64_emit_mov(reg_r0, reg_r3);                                              \

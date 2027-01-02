@@ -175,6 +175,32 @@ impl Run {
         false
     }
 
+    /// The system-drawn menu over a game that goes on: a match, where nobody stops (lume-link D8).
+    /// False when it could not: the caller uses RetroArch's widget.
+    pub(crate) fn open_live_menu(&self, pid: libc::pid_t, ov: &mut Overlay) -> bool {
+        if self.menu_bin().is_none() {
+            return false;
+        }
+        let line = format!("menu-live {}", ov.menu.draw_text());
+        let answer = match self.server(ov, pid) {
+            Some(s) => s.ask(&line, "menu ", sysmenu::OPEN_WAIT),
+            None => Err("not running".into()),
+        };
+        let why = match answer {
+            Ok(a) if a == "ok" => {
+                ov.menu_drawn = true;
+                return true;
+            }
+            Ok(a) => a.strip_prefix("fail").unwrap_or(&a).trim().to_string(),
+            Err(e) => {
+                self.server_ended(ov, &format!("lume-menu: {e}"));
+                e
+            }
+        };
+        log(&format!("lume-menu: {why}: the menu of the match falls back to RetroArch's widget"));
+        false
+    }
+
     /// The game's picture back from the system-drawn menu.
     pub(crate) fn undraw_menu(&self, ov: &mut Overlay) {
         if std::mem::take(&mut ov.menu_drawn) {

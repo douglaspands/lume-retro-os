@@ -33,6 +33,8 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/gpsp/archive/$_com
 	0005-serial-link-cable-normal-mode-over-netpacket.patch
 	0006-libretro-start-with-no-cartridge-for-multiboot.patch
 	0007-libretro-soft-colors.patch
+	0008-arm64-the-time-of-the-divide.patch
+	0009-pair-both-gbas-in-each-console.patch
 	"
 builddir="$srcdir/gpsp-$_commit"
 options="!check" # No tests
@@ -106,9 +108,12 @@ package() {
 	install -dm755 "$pkgdir"/usr/share/libretro/info
 	sed -e "s/^\(corename *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
 		-e "s/^\(display_name *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
+		-e 's/^display_version *=.*/display_version = "Git-lume1"/' \
 		"$_info" > "$_out"
 	grep -q "^corename *= *\".*(${_lume_label})\"" "$_out" \
 		|| { error "no corename in $_info"; return 1; }
+	grep -q '^display_version = "Git-lume1"$' "$_out" \
+		|| { error "no display_version line in $_info"; return 1; }
 	# armv7: the flags reached the compiler (the FPU default of the distro is vfpv3-d16, no NEON)
 	if [ "$CARCH" = armv7 ]; then
 		_attrs=$(readelf -A "$_so") || return 1
@@ -125,7 +130,7 @@ package() {
 		;;
 	esac
 	# the Lume patches are in the library (aports/_lume_patches)
-	grep -qF "gpsp_soft_colors" "$_so" \
+	grep -qF "gpsp-pair" "$_so" \
 		|| { error "the Lume patches are not in $_so"; return 1; }
 }
 
@@ -138,4 +143,6 @@ sha512sums="
 232b4e61c2f41acc7abd54837fe195c7798beed97540e1bc454a42914c52a1a82fb52c0ed01de9b640f3cebe1e1504f4328dc0c5c7149f938b1d261c600fa850  0005-serial-link-cable-normal-mode-over-netpacket.patch
 b4b737c758289d1f511001be1a29e523892a7d774c18f8340a2d0dc4f9c480f650f7df78cb59ee591bd9237c4ff3b36214935d2295b0c549217515195ce9ae1a  0006-libretro-start-with-no-cartridge-for-multiboot.patch
 fd286b264f69349ee02974dad51b9e0f2de4b8ca6de14da6d878ac9710941d1ded75f237bda132ed1b63ddc1cf9f770fb3280de91a8ee02ea5ba7addd7e0f402  0007-libretro-soft-colors.patch
+ec44828d9e7e35cb4ddce6d89b0b924d41e2278ad6352971c85b1cbe1629c27ebeec5921b9b3805e7349709888f954e375be9504976377d2137316ec51760252  0008-arm64-the-time-of-the-divide.patch
+716cefa61a6908b75efbf741b0c754f93311d0a7c15863a52e646cd78351ef28671a487e049f5d9443c0dafd9c2938262bc2188904a8f41cf148b41186961c74  0009-pair-both-gbas-in-each-console.patch
 "

@@ -1,0 +1,1445 @@
+pair: both GBAs in each console
+
+The link cable over the network waits for the other console at every transfer.
+A game with many transfers in a frame ran at 25 frames a second, whatever the
+cable between the consoles.
+
+In a match of two consoles with the same game, BIOS and settings, each console
+now runs both GBAs: its own one, and the one of the other player in a second copy
+of the core, in a thread of its own, with no picture or sound. At the start each
+one sends its GBA (state, save, clock). The cable is inside the console, and the
+two GBAs meet at fixed times of their own clock, so both consoles compute the
+same. Only the buttons of each frame go over the network, two frames ahead.
+
+Once a second the consoles compare both GBAs, and send them again if they differ.
+Two different games, a GBA with no cartridge, an old core or LUME_GBA_PAIR=0 use
+the cable over the network, as before. In a match the clock of the cartridge is
+the one of the start and goes on with the game; no cheats, reset or state load.
+
+The console with the faster screen follows the other one, and its sound is
+stretched by what is missing, 2% at most (lume_pair_sound.h).
+
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -15,6 +15,7 @@ SOURCES_C := $(CORE_DIR)/main.c \
+              $(CORE_DIR)/cheats.c \
+              $(CORE_DIR)/memmap.c \
+              $(CORE_DIR)/serial.c \
++             $(CORE_DIR)/lume_pair.c \
+              $(CORE_DIR)/gbp.c \
+              $(CORE_DIR)/rfu.c \
+              $(CORE_DIR)/libretro/libretro.c \
+--- a/cheats.c
++++ b/cheats.c
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include "common.h"
++#include "lume_pair.h"
+ 
+ typedef struct
+ {
+@@ -183,6 +184,9 @@ static void process_cheat_codebreaker(cheat_type *cheat, u16 pad)
+ 
+ void process_cheats(void)
+ {
++   if (pair_on)
++      return;      /* the other console has not got them */
++
+    u32 i;
+ 
+    for(i = 0; i <= max_cheat; i++)
+--- a/gba_memory.c
++++ b/gba_memory.c
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include "common.h"
++#include "lume_pair.h"
+ #include "streams/file_stream.h"
+ 
+ /* Sound */
+@@ -1292,10 +1293,10 @@ static void write_rtc(u8 old, u8 new)
+           break;
+         case RTC_COMMAND_OUTPUT_TIME_FULL:
+           {
+-            struct tm *current_time;
++            struct tm *current_time, pair_tm;
+             time_t current_time_flat;
+             time(&current_time_flat);
+-            current_time = localtime(&current_time_flat);
++            current_time = pair_time(&pair_tm) ? &pair_tm : localtime(&current_time_flat);
+ 
+             rtc_state = RTC_OUTPUT_DATA;
+             rtc_data_bits = 56;
+@@ -1310,10 +1311,10 @@ static void write_rtc(u8 old, u8 new)
+           break;
+         case RTC_COMMAND_OUTPUT_TIME:
+           {
+-            struct tm *current_time;
++            struct tm *current_time, pair_tm;
+             time_t current_time_flat;
+             time(&current_time_flat);
+-            current_time = localtime(&current_time_flat);
++            current_time = pair_time(&pair_tm) ? &pair_tm : localtime(&current_time_flat);
+ 
+             rtc_state = RTC_OUTPUT_DATA;
+             rtc_data_bits = 24;
+--- a/input.c
++++ b/input.c
+@@ -63,7 +63,7 @@ static void trigger_key(u32 key)
+   }
+ }
+ 
+-u32 update_input(void)
++u32 input_gather(void)
+ {
+    unsigned i;
+    uint32_t new_key = 0;
+@@ -132,12 +132,6 @@ u32 update_input(void)
+      }
+    }
+ 
+-   if ((new_key | old_key) != old_key)
+-      trigger_key(new_key);
+-
+-   old_key = new_key;
+-   write_ioreg(REG_P1, (~old_key) & 0x3FF);
+-
+    /* Handle fast forward button */
+    if (libretro_ff_enabled != libretro_ff_enabled_prev)
+    {
+@@ -145,6 +139,22 @@ u32 update_input(void)
+       libretro_ff_enabled_prev = libretro_ff_enabled;
+    }
+ 
++   return new_key;
++}
++
++void input_apply(u32 new_key)
++{
++   if ((new_key | old_key) != old_key)
++      trigger_key(new_key);
++
++   old_key = new_key;
++   write_ioreg(REG_P1, (~old_key) & 0x3FF);
++}
++
++u32 update_input(void)
++{
++   if (input_state_cb)
++      input_apply(input_gather());
+    return 0;
+ }
+ 
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -12,6 +12,8 @@
+ #include "libretro_core_options.h"
+ 
+ #include "../gba_memory.h"
++#include "../lume_pair.h"
++#include "../lume_pair_sound.h"
+ #include "../gba_cc_lut.h"
+ #include "lume_soft_colors.h"
+ 
+@@ -461,6 +463,18 @@ void set_fastforward_override(bool fastforward)
+    environ_cb(RETRO_ENVIRONMENT_SET_FASTFORWARDING_OVERRIDE, &ff_override);
+ }
+ 
++static struct pair_sound pair_sound;
++static bool pair_sound_on = false;
++
++void pair_core_pace(bool on, u64 now_us, u64 waited_us)
++{
++   if (!on || !pair_sound_on)
++      pair_sound_reset(&pair_sound);
++   pair_sound_on = on;
++   if (on)
++      pair_sound_frame(&pair_sound, now_us, waited_us);
++}
++
+ static void audio_run(void)
+ {
+    s16 *audio_buffer_ptr;
+@@ -493,7 +507,21 @@ static void audio_run(void)
+       u32 samples_to_write = (samples_produced > AUDIO_BATCH_FRAMES_MAX) ?
+             AUDIO_BATCH_FRAMES_MAX : samples_produced;
+ 
+-      audio_batch_cb(audio_buffer_ptr, samples_to_write);
++      if (pair_sound_on)
++      {
++         /* a match, the console that waits for the other one (lume_pair_sound.h) */
++         static s16 out[PAIR_SOUND_OUT * 2];
++         u32 made = pair_sound_stretch(&pair_sound, audio_buffer_ptr, samples_to_write, out);
++         u32 sent = 0;
++         while (sent < made)
++         {
++            u32 n = MIN(made - sent, AUDIO_BATCH_FRAMES_MAX);
++            audio_batch_cb(out + sent * 2, n);
++            sent += n;
++         }
++      }
++      else
++         audio_batch_cb(audio_buffer_ptr, samples_to_write);
+ 
+       samples_produced -= samples_to_write;
+       audio_buffer_ptr += samples_to_write << 1;
+@@ -547,6 +575,7 @@ static void netpacket_start(uint16_t client_id, retro_netpacket_send_t send_fn,
+   link_reset();
+   link_session = true;
+   link_peers_changed();
++  pair_session_start(client_id);
+   {
+     char msg[64];
+     snprintf(msg, sizeof(msg), "link: session started as player %u",
+@@ -559,6 +588,7 @@ static void netpacket_start(uint16_t client_id, retro_netpacket_send_t send_fn,
+ static void netpacket_stop() {
+   if (link_session)
+     link_log_msg("link: session ended");
++  pair_session_stop();
+   netpacket_send_fn_ptr = NULL;
+   netpacket_pollrcv_fn_ptr = NULL;
+   link_session = false;
+@@ -568,6 +598,8 @@ static void netpacket_stop() {
+ }
+ 
+ static void netpacket_receive(const void* buf, size_t len, uint16_t client_id) {
++  if (pair_session_receive(buf, len))
++    return;
+   switch (serial_mode) {
+   case SERIAL_MODE_RFU:
+     rfu_net_receive(buf, len, client_id);
+@@ -589,7 +621,7 @@ static bool netpacket_connected(uint16_t client_id) {
+   else if (link)
+     max_clients = 3;   // The cable has four ends
+ 
+-  if (num_clients >= max_clients)
++  if (num_clients >= max_clients || pair_session_running())
+     return false;
+   // A link child takes the cable end of its client id.
+   if (link && (client_id < 1 || client_id > 3))
+@@ -599,6 +631,7 @@ static bool netpacket_connected(uint16_t client_id) {
+   if (link) {
+     char msg[64];
+     link_peer_mask |= 1 << client_id;
++    pair_session_peer();
+     link_peers_changed();
+     snprintf(msg, sizeof(msg), "link: player %u joined", (unsigned)client_id + 1);
+     link_log_msg(msg);
+@@ -609,6 +642,7 @@ static bool netpacket_connected(uint16_t client_id) {
+ static void netpacket_disconnected(uint16_t client_id) {
+   if (client_id <= 3 && (link_peer_mask & (1 << client_id))) {
+     char msg[64];
++    pair_session_stop();
+     link_peer_mask &= ~(1 << client_id);
+     link_peers_changed();
+     snprintf(msg, sizeof(msg), "link: player %u left", (unsigned)client_id + 1);
+@@ -899,6 +933,8 @@ void retro_set_controller_port_device(unsigned port, unsigned device) {}
+ 
+ void retro_reset(void)
+ {
++   if (pair_session_running())
++      return;
+    reset_gba();
+ }
+ 
+@@ -920,7 +956,7 @@ bool retro_serialize(void* data, size_t size)
+ 
+ bool retro_unserialize(const void* data, size_t size)
+ {
+-   if (size != GBA_STATE_MEM_SIZE)
++   if (size != GBA_STATE_MEM_SIZE || pair_session_running())
+       return false;
+ 
+    return gba_load_state(data);
+@@ -1299,6 +1335,7 @@ bool retro_load_game(const struct retro_game_info* info)
+    reset_gba();
+ 
+    set_memory_descriptors();
++   pair_session_game(no_cartridge ? NULL : info->path);
+ 
+    return true;
+ }
+@@ -1311,6 +1348,7 @@ bool retro_load_game_special(unsigned game_type,
+ 
+ void retro_unload_game(void)
+ {
++   pair_session_unload();
+    link_want_clear();
+    if (libretro_ff_enabled)
+       set_fastforward_override(false);
+@@ -1351,11 +1389,49 @@ size_t retro_get_memory_size(unsigned id)
+    return 0;
+ }
+ 
++/* The pair of two GBAs (lume_pair.h) */
++retro_environment_t pair_core_environment(void) { return environ_cb; }
++
++bool pair_core_option(const char *key, char *out, size_t size)
++{
++   struct retro_variable var = { key, NULL };
++   if (!environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || !var.value)
++      return false;
++   snprintf(out, size, "%s", var.value);
++   return true;
++}
++
++void pair_core_again(void)
++{
++   video_cb(NULL, GBA_SCREEN_WIDTH, GBA_SCREEN_HEIGHT, GBA_SCREEN_PITCH * 2);
++}
++
++void pair_core_frame(bool hidden)
++{
++   rumble_frame_reset();
++   skip_next_frame = hidden;
++#ifdef HAVE_DYNAREC
++   if (dynarec_enable)
++      execute_arm_translate(execute_cycles);
++   else
++#endif
++   {
++      clear_gamepak_stickybits();
++      execute_arm(execute_cycles);
++   }
++   audio_run();
++   if (!hidden)
++      video_run();
++   link_want_frame();
++}
++
+ void retro_run(void)
+ {
+    bool updated = false;
+ 
+    input_poll_cb();
++   if (pair_session_run())
++      return;
+    update_input();
+ 
+    rumble_frame_reset();
+--- /dev/null
++++ b/lume_pair.c
+@@ -0,0 +1,629 @@
++/* Two GBAs in each console, the match (Lume Retro OS). See lume_pair.h.
++ *
++ * The messages, over the netpacket interface of the frontend (reliable, in order):
++ *   HELLO  game, BIOS and options of this console: the two must be equal, or the
++ *          cable over the network (serial.c) is used as before
++ *   BLOB   a piece of this console's GBA: state, save and clock
++ *   ACK    a piece arrived: the next one may go
++ *   KEYS   the buttons of one frame, PAIR_DELAY frames before it runs
++ *   CHECK  the fingerprint of both GBAs after some frame
++ *   AGAIN  they differ: every console sends its own GBA again
++ *   BYE    this console cannot: both go on with the cable over the network
++ */
++#ifndef _GNU_SOURCE
++#define _GNU_SOURCE
++#endif
++#include "common.h"
++#include "lume_pair.h"
++#include <dlfcn.h>
++#include <fcntl.h>
++#include <sys/mman.h>
++
++#define PAIR_MAGIC     0x4c50524dul      /* LPRM */
++#define PAIR_VERSION   1
++#define PAIR_DELAY     2                 /* frames between the button and the game */
++#define PAIR_PIECE     32768
++#define PAIR_LOG_EVERY 10                /* checks to a line of the log */
++#define PAIR_SILENT_US 10000000          /* the other console is not there any more */
++#define PAIR_HELLO_US  3000000           /* an old core never answers */
++#define PAIR_WAIT_US   60000             /* the console ahead follows the other one; then the last picture again */
++
++enum { MSG_HELLO = 1, MSG_BLOB, MSG_ACK, MSG_KEYS, MSG_CHECK, MSG_AGAIN, MSG_BYE };
++enum { PAIR_OFF, PAIR_HELLO, PAIR_SYNC, PAIR_RUN };
++
++/* ---- one GBA ---- */
++
++struct pair_shared *pair_on = NULL;
++u32 pair_side = 0, pair_frame = 0;
++static s64 pair_clock;
++
++void pair_cable_stats(u32 *transfers, u32 *meetings, u32 *waited_ms);
++
++static u32 mix(u32 h, const void *data, size_t size) {
++  const u32 *p = (const u32*)data;
++  size_t n = size / 4;
++  while (n--)
++    h = (h ^ *p++) * 0x01000193u + (h >> 15);
++  return h;
++}
++
++bool pair_gba_start(struct pair_shared *sh, u32 side, const struct pair_blob *blob) {
++  pair_on = NULL;
++  /* A new machine first: nothing of before may stay out of the state. */
++  reset_gba();
++  memcpy(gamepak_backup, blob->backup, sizeof(gamepak_backup));
++  if (!gba_load_state(blob->state))
++    return false;
++  netplay_client_id = side;
++  link_peer_mask = side ? 0 : 2;
++  link_session = true;
++  pair_side = side;
++  pair_frame = 0;
++  pair_clock = blob->clock;
++  pair_cable_reset();
++  pair_on = sh;
++  link_peers_changed();
++  return true;
++}
++
++void pair_gba_stop(void) {
++  if (!pair_on)
++    return;
++  pair_on = NULL;
++  pair_cable_end();
++}
++
++bool pair_time(struct tm *out) {
++  time_t t;
++  if (!pair_on)
++    return false;
++  t = (time_t)(pair_clock + (s64)((u64)pair_frame * 280896 / 16777216));
++  gmtime_r(&t, out);
++  return true;
++}
++
++void pair_gba_frame(bool hidden) {
++  struct pair_shared *sh = pair_on;
++  input_apply(sh->keys[pair_side][pair_frame % PAIR_KEYS]);
++  pair_core_frame(hidden);
++  pair_frame++;
++  if (pair_frame % PAIR_HASH_EVERY == 0) {
++    u32 i = pair_frame / PAIR_HASH_EVERY - 1, h = 1;
++    h = mix(h, ewram, 0x40000);
++    h = mix(h, &iwram[0x8000], 0x8000);
++    h = mix(h, io_registers, sizeof(io_registers));
++    h = mix(h, reg, 16 * 4);
++    sh->hash[pair_side][i % PAIR_HASHES] = h;
++    __atomic_store_n(&sh->hashes[pair_side], i + 1, __ATOMIC_RELEASE);
++  }
++}
++
++/* ---- the hidden GBA: a second copy of this core ---- */
++
++/* The only door of the copy besides the libretro functions (link.T lets retro_* out) */
++struct pair_door {
++  bool (*start)(struct pair_shared *sh, u32 side, const struct pair_blob *blob);
++  void (*stop)(void);
++  void (*frame)(bool hidden);
++};
++void retro_lume_pair_door(struct pair_door *door) {
++  door->start = pair_gba_start;
++  door->stop = pair_gba_stop;
++  door->frame = pair_gba_frame;
++}
++
++static struct {
++  void *lib;
++  struct pair_door door;
++  void (*unload_game)(void);
++  void (*deinit)(void);
++  pthread_t thread;
++  bool has_thread;
++  u32 go, quit, busy;       /* under the lock of the shared part */
++  u32 frame;
++} hid;
++
++static struct pair_shared shared = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER };
++static char game_path[512];
++
++static void say(const char *fmt, ...) {
++  char msg[256];
++  va_list ap;
++  va_start(ap, fmt);
++  vsnprintf(msg, sizeof(msg), fmt, ap);
++  va_end(ap);
++  link_log_msg(msg);
++}
++
++static void no_log(enum retro_log_level l, const char *fmt, ...) { (void)l; (void)fmt; }
++
++static bool hidden_env(unsigned cmd, void *data) {
++  switch (cmd) {
++  case RETRO_ENVIRONMENT_GET_VARIABLE:
++  case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
++    return pair_core_environment()(cmd, data);
++  case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
++    return true;
++  case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
++    ((struct retro_log_callback*)data)->log = no_log;
++    return true;
++  }
++  return false;
++}
++static void hidden_video(const void *d, unsigned w, unsigned h, size_t p) { (void)d; (void)w; (void)h; (void)p; }
++static size_t hidden_audio(const int16_t *d, size_t n) { (void)d; return n; }
++static void hidden_poll(void) {}
++static int16_t hidden_input(unsigned a, unsigned b, unsigned c, unsigned d) { (void)a; (void)b; (void)c; (void)d; return 0; }
++
++static void *hidden_main(void *arg) {
++  struct pair_shared *sh = &shared;
++  (void)arg;
++  pthread_mutex_lock(&sh->lock);
++  while (!hid.quit) {
++    if (!hid.go || hid.frame >= sh->known[pair_side ^ 1]) {
++      pthread_cond_wait(&sh->cond, &sh->lock);
++      continue;
++    }
++    hid.busy = 1;
++    pthread_mutex_unlock(&sh->lock);
++    hid.door.frame(true);
++    pthread_mutex_lock(&sh->lock);
++    hid.frame++;
++    hid.busy = 0;
++    pthread_cond_broadcast(&sh->cond);
++  }
++  pthread_mutex_unlock(&sh->lock);
++  return NULL;
++}
++
++/* The linker gives a library its data once per file, so the copy is a file in
++ * memory with the same bytes. */
++static bool hidden_load(void) {
++  Dl_info self;
++  char path[64];
++  static char buf[65536];
++  struct retro_game_info info = { game_path, NULL, 0, NULL };
++  pthread_attr_t attr;
++  void (*door)(struct pair_door*);
++  void *lib;
++  ssize_t n;
++  int in, out;
++
++  if (hid.lib)
++    return true;
++  if (!dladdr((void*)hidden_load, &self) || (in = open(self.dli_fname, O_RDONLY | O_CLOEXEC)) < 0) {
++    say("pair: the core's own file was not found");
++    return false;
++  }
++  out = memfd_create("gpsp-pair", MFD_CLOEXEC);
++  while (out >= 0 && (n = read(in, buf, sizeof(buf))) > 0)
++    if (write(out, buf, n) != n) {
++      close(out);
++      out = -1;
++    }
++  close(in);
++  if (out < 0) {
++    say("pair: no memory for the second GBA");
++    return false;
++  }
++  snprintf(path, sizeof(path), "/proc/self/fd/%d", out);
++  lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
++  close(out);
++  if (!lib) {
++    say("pair: %s", dlerror());
++    return false;
++  }
++#define SYM(name) ((__typeof__(&name))dlsym(lib, #name))
++  door = SYM(retro_lume_pair_door);
++  if (!door || (void*)door == (void*)retro_lume_pair_door) {
++    say("pair: the second copy is the same one");
++    dlclose(lib);
++    return false;
++  }
++  SYM(retro_set_environment)(hidden_env);
++  SYM(retro_set_video_refresh)(hidden_video);
++  SYM(retro_set_audio_sample_batch)(hidden_audio);
++  SYM(retro_set_input_poll)(hidden_poll);
++  SYM(retro_set_input_state)(hidden_input);
++  SYM(retro_init)();
++  if (!SYM(retro_load_game)(&info)) {
++    say("pair: the second GBA did not open the game");
++    SYM(retro_deinit)();
++    dlclose(lib);
++    return false;
++  }
++  door(&hid.door);
++  hid.unload_game = SYM(retro_unload_game);
++  hid.deinit = SYM(retro_deinit);
++  hid.lib = lib;
++  hid.go = hid.quit = hid.busy = 0;
++  pthread_attr_init(&attr);
++  pthread_attr_setstacksize(&attr, 1024 * 1024);
++  hid.has_thread = !pthread_create(&hid.thread, &attr, hidden_main, NULL);
++  pthread_attr_destroy(&attr);
++  return hid.has_thread;
++}
++
++/* Both GBAs leave the pair, at the end of a frame each. */
++static void pair_halt(void) {
++  struct pair_shared *sh = &shared;
++  pthread_mutex_lock(&sh->lock);
++  hid.go = 0;
++  __atomic_store_n(&sh->stop, 1, __ATOMIC_RELEASE);
++  pthread_cond_broadcast(&sh->cond);
++  while (hid.busy)
++    pthread_cond_wait(&sh->cond, &sh->lock);
++  pthread_mutex_unlock(&sh->lock);
++  if (hid.lib)
++    hid.door.stop();
++  pair_gba_stop();
++}
++
++/* ---- the match ---- */
++
++static struct {
++  u32 state;
++  u32 me;                    /* this console's GBA */
++  u64 since_us;
++  bool hello_sent, hello_in;
++  u32 hello[6], peer[6];
++  u32 epoch;                 /* number of the start; messages of an older one are late */
++  struct pair_blob *out, *in;
++  u32 out_acked, out_sent, in_size;
++  u32 frame;                 /* next frame of the own GBA */
++  bool gathered;             /* its buttons were read and sent */
++  u32 check_sent;            /* checks told to the other console */
++  u32 check[PAIR_HASHES][2], check_n[PAIR_HASHES];
++  u32 again;                 /* shown twice, since the last line of the log */
++  u32 desyncs;
++  u64 waited_us, heard_us;
++} m;
++
++static u64 now_us(void) {
++  struct timespec ts;
++  clock_gettime(CLOCK_MONOTONIC, &ts);
++  return (u64)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
++}
++
++static void send_msg(u32 type, u32 a, u32 b, const void *data, u32 size) {
++  static u32 pkt[5 + PAIR_PIECE / 4];
++  pkt[0] = netorder32(PAIR_MAGIC);
++  pkt[1] = netorder32(type);
++  pkt[2] = netorder32(m.epoch);
++  pkt[3] = netorder32(a);
++  pkt[4] = netorder32(b);
++  if (size)
++    memcpy(&pkt[5], data, size);
++  netpacket_send(m.me ? 0 : 1, pkt, 20 + size);
++}
++
++static void hello_make(void) {
++  static const char *keys[] = { "gpsp_drc", "gpsp_bios", "gpsp_boot_mode", "gpsp_rtc", "gpsp_serial", "gpsp_sprlim" };
++  u32 i, h = 1;
++  char value[32];
++  for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
++    memset(value, 0, sizeof(value));
++    pair_core_option(keys[i], value, sizeof(value) - 1);
++    h = mix(h, value, sizeof(value));
++  }
++  m.hello[0] = PAIR_VERSION;
++  m.hello[1] = GBA_STATE_VERSION;
++  m.hello[2] = gamepak_size;
++  m.hello[3] = gamepak_size ? mix(1, load_gamepak_page(0), 32768) : 0;
++  m.hello[4] = mix(1, bios_rom, 0x4000);
++  m.hello[5] = h;
++}
++
++static void hello_send(void) {
++  u32 w[6], i;
++  for (i = 0; i < 6; i++)
++    w[i] = netorder32(m.hello[i]);
++  send_msg(MSG_HELLO, 0, 0, w, sizeof(w));
++  m.hello_sent = true;
++}
++
++static void old_way(const char *why, bool tell) {
++  if (tell)
++    send_msg(MSG_BYE, 0, 0, NULL, 0);
++  if (m.state == PAIR_SYNC || m.state == PAIR_RUN)
++    pair_halt();
++  m.state = PAIR_OFF;
++  pair_core_pace(false, 0, 0);
++  say("pair: %s, the cable goes over the network", why);
++  link_reset();
++}
++
++void pair_session_game(const char *path) {
++  snprintf(game_path, sizeof(game_path), "%s", path ? path : "");
++}
++
++void pair_session_start(u32 client_id) {
++  const char *off = getenv("LUME_GBA_PAIR");
++  struct pair_blob *out = m.out, *in = m.in;
++  memset(&m, 0, sizeof(m));
++  m.out = out;
++  m.in = in;
++  m.me = client_id;
++  if (client_id > 1 || !game_path[0] || (off && off[0] == '0') ||
++      (serial_mode != SERIAL_MODE_AUTO && serial_mode != SERIAL_MODE_LINK))
++    return;
++  hello_make();
++  m.state = PAIR_HELLO;
++  m.since_us = now_us();
++}
++
++/* Parent: the other console came in. */
++void pair_session_peer(void) {
++  if (m.state == PAIR_HELLO)
++    m.since_us = now_us();
++}
++
++bool pair_session_running(void) {
++  return m.state == PAIR_SYNC || m.state == PAIR_RUN;
++}
++
++static void sync_begin(u32 epoch) {
++  time_t t = time(NULL);
++  struct tm local = *localtime(&t);
++  pair_halt();
++  if (!m.out)
++    m.out = (struct pair_blob*)malloc(sizeof(*m.out));
++  if (!m.in)
++    m.in = (struct pair_blob*)malloc(sizeof(*m.in));
++  if (!m.out || !m.in || !hidden_load()) {
++    /* the other console must not wait for this one */
++    old_way("no second GBA here", true);
++    return;
++  }
++  memset(m.out, 0, sizeof(*m.out));
++  m.out->clock = (s64)timegm(&local);
++  memcpy(m.out->backup, gamepak_backup, sizeof(m.out->backup));
++  gba_save_state(m.out->state);
++  m.epoch = epoch;
++  m.out_acked = m.out_sent = m.in_size = 0;
++  m.frame = m.check_sent = 0;
++  m.gathered = false;
++  memset(m.check_n, 0, sizeof(m.check_n));
++  memset(shared.seq, 0, sizeof(shared.seq));
++  memset(shared.hashes, 0, sizeof(shared.hashes));
++  memset(shared.keys, 0, sizeof(shared.keys));
++  shared.known[0] = shared.known[1] = PAIR_DELAY;   /* nobody presses in the first ones */
++  m.since_us = now_us();
++  m.state = PAIR_SYNC;
++}
++
++static void sync_step(void) {
++  const u32 total = sizeof(*m.out);
++  const u32 other = m.me ^ 1;
++  if (m.out_sent == m.out_acked && m.out_sent < total) {
++    u32 n = MIN(total - m.out_sent, PAIR_PIECE);
++    send_msg(MSG_BLOB, m.out_sent, n, (u8*)m.out + m.out_sent, n);
++    m.out_sent += n;
++  }
++  if (m.out_acked < total || m.in_size < total)
++    return;
++  __atomic_store_n(&shared.stop, 0, __ATOMIC_RELEASE);
++  if (!pair_gba_start(&shared, m.me, m.out) || !hid.door.start(&shared, other, m.in)) {
++    old_way("a state was refused", true);
++    return;
++  }
++  say("pair: start %u as player %u, both GBAs here, %u ms to get ready", m.epoch, m.me + 1,
++      (unsigned)((now_us() - m.since_us) / 1000));
++  pthread_mutex_lock(&shared.lock);
++  hid.frame = 0;
++  hid.go = 1;
++  pthread_cond_broadcast(&shared.cond);
++  pthread_mutex_unlock(&shared.lock);
++  m.state = PAIR_RUN;
++}
++
++void pair_session_stop(void) {
++  if (pair_session_running())
++    say("pair: over on frame %u of start %u, %u desyncs", m.frame, m.epoch, m.desyncs);
++  if (m.state != PAIR_OFF)
++    pair_halt();
++  m.state = PAIR_OFF;
++  pair_core_pace(false, 0, 0);
++}
++
++void pair_session_unload(void) {
++  pair_session_stop();
++  if (hid.lib) {
++    if (hid.has_thread) {
++      pthread_mutex_lock(&shared.lock);
++      hid.quit = 1;
++      pthread_cond_broadcast(&shared.cond);
++      pthread_mutex_unlock(&shared.lock);
++      pthread_join(hid.thread, NULL);
++    }
++    hid.unload_game();
++    hid.deinit();
++    dlclose(hid.lib);
++    memset(&hid, 0, sizeof(hid));
++  }
++  free(m.out);
++  free(m.in);
++  m.out = m.in = NULL;
++  game_path[0] = '\0';
++}
++
++static void check_compare(u32 i) {
++  const u32 k = i % PAIR_HASHES;
++  u32 s;
++  if (m.state != PAIR_RUN || m.check_n[k] != i + 1)
++    return;
++  for (s = 0; s < 2; s++)
++    if (__atomic_load_n(&shared.hashes[s], __ATOMIC_ACQUIRE) < i + 1)
++      return;
++  m.check_n[k] = 0;
++  for (s = 0; s < 2; s++)
++    if (shared.hash[s][k] != m.check[k][s]) {
++      m.desyncs++;
++      say("pair: the GBA of player %u differs at frame %u, every console sends its own again",
++          s + 1, (i + 1) * PAIR_HASH_EVERY);
++      send_msg(MSG_AGAIN, m.epoch + 1, 0, NULL, 0);
++      sync_begin(m.epoch + 1);
++      return;
++    }
++}
++
++bool pair_session_receive(const void *buf, size_t len) {
++  const u32 *p = (const u32*)buf;
++  u32 type, epoch, a, b;
++  if (len < 20 || netorder32(p[0]) != PAIR_MAGIC)
++    return false;
++  type = netorder32(p[1]);
++  epoch = netorder32(p[2]);
++  a = netorder32(p[3]);
++  b = netorder32(p[4]);
++  m.heard_us = now_us();
++  if (type == MSG_BYE) {
++    if (m.state != PAIR_OFF)
++      old_way("the other console cannot", false);
++    return true;
++  }
++  if (type == MSG_HELLO && m.state == PAIR_OFF) {
++    if (m.me < 2)
++      send_msg(MSG_BYE, 0, 0, NULL, 0);
++    return true;
++  }
++  if (type == MSG_HELLO && len >= 20 + sizeof(m.peer)) {
++    u32 i;
++    for (i = 0; i < 6; i++)
++      m.peer[i] = netorder32(p[5 + i]);
++    m.hello_in = true;
++    return true;
++  }
++  if (type == MSG_AGAIN) {
++    if (pair_session_running() && a > m.epoch)
++      sync_begin(a);
++    return true;
++  }
++  /* The other console may be ready first: its first messages come while this one
++   * still says hello or still prepares the same start. */
++  if (type == MSG_BLOB && m.state == PAIR_HELLO)
++    return true;             /* not possible: both wait for both hellos */
++  if (!pair_session_running() || epoch != m.epoch)
++    return true;
++  switch (type) {
++  case MSG_BLOB:
++    if (a == m.in_size && b <= sizeof(*m.in) - a && len >= 20 + b) {
++      memcpy((u8*)m.in + a, &p[5], b);
++      m.in_size += b;
++      send_msg(MSG_ACK, m.in_size, 0, NULL, 0);
++    }
++    break;
++  case MSG_ACK:
++    m.out_acked = a;
++    break;
++  case MSG_KEYS: {
++    const u32 other = m.me ^ 1;
++    if (a == shared.known[other]) {
++      pthread_mutex_lock(&shared.lock);
++      shared.keys[other][a % PAIR_KEYS] = (u16)b;
++      __atomic_store_n(&shared.known[other], a + 1, __ATOMIC_RELEASE);
++      pthread_cond_broadcast(&shared.cond);
++      pthread_mutex_unlock(&shared.lock);
++    }
++    break;
++  }
++  case MSG_CHECK:
++    if (len >= 24) {
++      m.check[a % PAIR_HASHES][0] = b;
++      m.check[a % PAIR_HASHES][1] = netorder32(p[5]);
++      m.check_n[a % PAIR_HASHES] = a + 1;
++    }
++    break;
++  }
++  return true;
++}
++
++static void hello_step(void) {
++  if (!m.hello_sent && (m.me || link_peer_mask))
++    hello_send();
++  if (m.hello_in && m.hello_sent) {
++    if (memcmp(m.hello, m.peer, sizeof(m.hello)))
++      old_way(m.hello[2] != m.peer[2] || m.hello[3] != m.peer[3] ? "two different games" :
++              m.hello[4] != m.peer[4] ? "two different BIOS" : "two different settings", false);
++    else
++      sync_begin(1);
++  }
++  else if (m.hello_sent && now_us() - m.since_us > PAIR_HELLO_US)
++    old_way("no answer from the other console", true);
++}
++
++static void checks_step(void) {
++  for (;;) {
++    u32 i = m.check_sent, w;
++    if (__atomic_load_n(&shared.hashes[0], __ATOMIC_ACQUIRE) <= i ||
++        __atomic_load_n(&shared.hashes[1], __ATOMIC_ACQUIRE) <= i)
++      break;
++    w = netorder32(shared.hash[1][i % PAIR_HASHES]);
++    send_msg(MSG_CHECK, i, shared.hash[0][i % PAIR_HASHES], &w, 4);
++    m.check_sent++;
++    if (m.check_sent % PAIR_LOG_EVERY == 0) {
++      u32 transfers, meetings, ms;
++      pair_cable_stats(&transfers, &meetings, &ms);
++      say("pair: player %u: %u frames, %u transfers, %u meetings (waited %u ms), "
++          "buttons waited %u ms, %u shown twice, %u desyncs",
++          m.me + 1, PAIR_HASH_EVERY * PAIR_LOG_EVERY, transfers, meetings, ms, (unsigned)(m.waited_us / 1000),
++          m.again, m.desyncs);
++      m.waited_us = 0;
++      m.again = 0;
++    }
++  }
++  {
++    u32 i;
++    for (i = m.check_sent > 4 ? m.check_sent - 4 : 0; i < m.check_sent && m.state == PAIR_RUN; i++)
++      check_compare(i);
++  }
++}
++
++bool pair_session_run(void) {
++  const u32 other = m.me ^ 1;
++  u64 start;
++  if (m.state == PAIR_OFF)
++    return false;
++  if (m.state == PAIR_HELLO && !m.me && !link_peer_mask)
++    return false;            /* nobody came yet: the game goes on */
++  start = now_us();
++  while (m.state != PAIR_OFF && now_us() - start < PAIR_WAIT_US) {
++    netpacket_poll_receive();
++    if (m.state == PAIR_HELLO)
++      hello_step();
++    else if (m.state == PAIR_SYNC)
++      sync_step();
++    if (m.state == PAIR_RUN) {
++      checks_step();
++      if (m.state != PAIR_RUN)
++        continue;
++      if (!m.gathered) {
++        const u32 f = m.frame + PAIR_DELAY;
++        const u32 k = input_gather();
++        m.gathered = true;
++        shared.keys[m.me][f % PAIR_KEYS] = (u16)k;
++        __atomic_store_n(&shared.known[m.me], f + 1, __ATOMIC_RELEASE);
++        send_msg(MSG_KEYS, f, k, NULL, 0);
++      }
++      /* This frame's and the next one's: the hidden GBA may be a little ahead. */
++      if (__atomic_load_n(&shared.known[other], __ATOMIC_ACQUIRE) >= m.frame + 2) {
++        u64 now = now_us();
++        m.waited_us += now - start;
++        pair_core_pace(true, now, now - start);
++        pair_gba_frame(false);
++        m.frame++;
++        m.gathered = false;
++        return true;
++      }
++    }
++    usleep(200);
++  }
++  if (pair_session_running() && now_us() - m.heard_us > PAIR_SILENT_US)
++    old_way("nothing came from the other console", true);
++  if (m.state == PAIR_OFF)
++    return false;
++  m.waited_us += now_us() - start;
++  m.again++;
++  pair_core_again();
++  return true;
++}
+--- /dev/null
++++ b/lume_pair.h
+@@ -0,0 +1,89 @@
++/* Two GBAs in each console (Lume Retro OS).
++ *
++ * In a match of two consoles each one runs both GBAs: its own, which is seen and
++ * heard, and the other player's, hidden, in a thread of its own. The cable between
++ * them is inside the console, so a transfer never waits for the network: only the
++ * buttons of each frame travel, a few frames ahead. Both consoles must compute the
++ * same thing, so nothing here may depend on the time of the day or on which thread
++ * comes first: the two GBAs meet at fixed points of the emulated time and exchange
++ * what the cable needs there.
++ */
++#ifndef LUME_PAIR_H
++#define LUME_PAIR_H
++
++#include <pthread.h>
++
++#define PAIR_KEYS        256      /* frames of buttons kept (a power of two) */
++#define PAIR_HASHES      8
++#define PAIR_HASH_EVERY  60       /* frames between two checks */
++#define PAIR_Q_CABLE     2048     /* cycles between two meetings, the cable in use */
++#define PAIR_SPIN_US     40       /* a wait shorter than this does not sleep */
++#define PAIR_Q_IDLE      16384    /* and not in use */
++
++/* What a GBA tells the other one at a meeting */
++struct pair_box {
++  u8 live;                 /* the game uses the cable */
++  u8 multi, normal;        /* mode of the serial port */
++  u8 start;                /* multiplayer: the parent's transfer goes on */
++  u8 master;               /* normal mode: a transfer with the own clock waits */
++  u8 armed, so;            /* normal mode: ready as a slave; the SO line */
++  u16 word;
++  u32 data;
++  u64 at;                  /* clock of the start, and its length */
++  u32 dur, slot;
++};
++
++struct pair_shared {
++  pthread_mutex_t lock;
++  pthread_cond_t cond;
++  u32 seq[2];              /* meetings reached by each GBA */
++  u32 sleepers;            /* GBAs asleep at a meeting */
++  struct pair_box box[2][2];
++  u32 stop;                /* no more meetings: everybody goes on alone */
++  u32 known[2];            /* buttons known of each GBA: frames 0 .. known - 1 */
++  u16 keys[2][PAIR_KEYS];
++  u32 hashes[2];           /* checks made by each GBA */
++  u32 hash[2][PAIR_HASHES];
++};
++
++/* One GBA's part (each copy of the core has its own) */
++struct pair_blob {
++  s64 clock;               /* wall clock of its console, local time */
++  u8 backup[1024 * 128];
++  u8 state[GBA_STATE_MEM_SIZE];
++};
++
++extern struct pair_shared *pair_on;      /* not NULL: this GBA runs in a pair */
++extern u32 pair_side;                    /* 0 the parent, 1 the child */
++extern u32 pair_frame;                   /* the frame that runs */
++
++bool pair_gba_start(struct pair_shared *sh, u32 side, const struct pair_blob *blob);
++void pair_gba_stop(void);
++void pair_gba_frame(bool hidden);        /* runs a frame with the buttons known */
++bool pair_time(struct tm *out);          /* the cartridge clock in a pair */
++
++/* The cable (serial.c) */
++void pair_cable_reset(void);
++void pair_cable_end(void);
++
++/* The match (lume_pair.c), for libretro.c */
++void pair_session_start(u32 client_id);
++void pair_session_peer(void);
++void pair_session_stop(void);
++bool pair_session_receive(const void *buf, size_t len);
++bool pair_session_running(void);
++bool pair_session_run(void);             /* a retro_run; false: run as always */
++void pair_session_unload(void);
++void pair_session_game(const char *path);
++
++/* From libretro.c and input.c */
++bool pair_core_option(const char *key, char *out, size_t size);
++void pair_core_frame(bool hidden);
++void pair_core_again(void);
++/* how the match goes, for the sound: the time and how long the last frame waited */
++void pair_core_pace(bool on, u64 now_us, u64 waited_us);              /* the last picture again */
++retro_environment_t pair_core_environment(void);
++u32 input_gather(void);
++void input_apply(u32 new_key);
++
++#endif
+--- /dev/null
++++ b/lume_pair_sound.h
+@@ -0,0 +1,102 @@
++/* The sound of the faster console of a match (Lume Retro OS).
++ *
++ * Two screens never have the same rate (59.02 and 59.73 Hz on the first two
++ * consoles). In a match the faster console follows the slower one, so it makes
++ * its second of sound in a little more than a second and the speaker would run
++ * out of it. Here the sound is stretched by what is missing, 2% at most, which
++ * nobody hears. A console that waits for nobody is not changed.
++ *
++ * The same file is in the GB/GBC core (gambatte) and in the GBA one (gpSP).
++ */
++#ifndef _LUME_PAIR_SOUND_H
++#define _LUME_PAIR_SOUND_H
++
++#include <stdint.h>
++#include <string.h>
++
++#define PAIR_SOUND_FRAMES 30           /* measured this often */
++#define PAIR_SOUND_MAX    0.02
++#define PAIR_SOUND_IN     1024         /* frames of sound taken at a time */
++#define PAIR_SOUND_OUT    1056         /* and given back at most */
++
++struct pair_sound {
++  double stretch;                      /* what is missing: 0 to PAIR_SOUND_MAX */
++  double at;                           /* place of the next sample, from hist[1] */
++  int16_t hist[3][2];
++  uint64_t since_us, waited_us;
++  unsigned frames;
++  int on;
++};
++
++/* After each frame: the time now and how long this console waited for the other one. */
++static inline void pair_sound_frame(struct pair_sound *s, uint64_t now_us, uint64_t waited_us) {
++  const double nominal = PAIR_SOUND_FRAMES * 280896.0 / 16.777216;
++  double period;
++  s->waited_us += waited_us;
++  if (s->since_us && ++s->frames < PAIR_SOUND_FRAMES)
++    return;
++  period = (double)(now_us - s->since_us);
++  if (s->since_us && period < nominal * 1.05) {     /* not a pause */
++    if (s->waited_us > 50000) {
++      const double want = period / nominal - 1.0;
++      if (want > s->stretch)
++        s->stretch += (want - s->stretch) * 0.5;
++    }
++    else if (s->waited_us < 15000)
++      s->stretch -= 0.0005;            /* nobody is waited for: too much */
++    if (s->stretch < 0)
++      s->stretch = 0;
++    if (s->stretch > PAIR_SOUND_MAX)
++      s->stretch = PAIR_SOUND_MAX;
++  }
++  s->since_us = now_us;
++  s->waited_us = 0;
++  s->frames = 0;
++}
++
++static inline void pair_sound_reset(struct pair_sound *s) {
++  memset(s, 0, sizeof(*s));
++}
++
++/* n frames of stereo sound (PAIR_SOUND_IN at most) into out; how many came out. */
++static inline unsigned pair_sound_stretch(struct pair_sound *s, const int16_t *in, unsigned n, int16_t *out) {
++  const double step = 1.0 / (1.0 + s->stretch);
++  unsigned made = 0;
++  double at = s->at;
++  if (!s->on) {                        /* the first time: from silence before it to it */
++    unsigned i;
++    for (i = 0; i < 3 && n; i++)
++      memcpy(s->hist[i], in, 4);
++    s->on = 1;
++  }
++#define PAIR_SOUND_AT(i, c) ((i) < 3 ? s->hist[i][c] : in[((i) - 3) * 2 + (c)])
++  /* between the samples 1 and 2 of the four around it (cubic, Catmull-Rom) */
++  while (made < PAIR_SOUND_OUT) {
++    const unsigned i = (unsigned)at;
++    const float t = (float)(at - i);
++    unsigned c;
++    if (i + 3 >= n + 3)
++      break;
++    for (c = 0; c < 2; c++) {
++      const float a = PAIR_SOUND_AT(i, c), b = PAIR_SOUND_AT(i + 1, c);
++      const float d = PAIR_SOUND_AT(i + 2, c), e = PAIR_SOUND_AT(i + 3, c);
++      float v = b + 0.5f * t * (d - a + t * (2 * a - 5 * b + 4 * d - e + t * (3 * (b - d) + e - a)));
++      out[made * 2 + c] = (int16_t)(v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : v < 0 ? v - 0.5f : v + 0.5f);
++    }
++    made++;
++    at += step;
++  }
++  {
++    int16_t last[3][2];
++    unsigned i, c;
++    for (i = 0; i < 3; i++)
++      for (c = 0; c < 2; c++)
++        last[i][c] = PAIR_SOUND_AT(n + i, c);
++    memcpy(s->hist, last, sizeof(last));
++  }
++#undef PAIR_SOUND_AT
++  s->at = at - n;
++  return made;
++}
++
++#endif
+--- a/serial.c
++++ b/serial.c
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include "common.h"
++#include "lume_pair.h"
+ #include <stdio.h>
+ #include <sys/stat.h>
+ 
+@@ -988,13 +989,15 @@ void link_net_receive(const void* buf, size_t len, uint16_t client_id) {
+   }
+ }
+ 
++#include "serial_pair.h"
++
+ // The log of the cable, in the frontend log (ROMS/logs/frontend/boot-<n>.log):
+ // the multiplayer mode turning on and off, and once a second while the cable
+ // is in use, what it did (docs/LOGS.md, "Cabo link do GBA").
+ void link_frame_update(void) {
+   char msg[256];
+   bool multi, normal;
+-  if (!link_session || !link_active())
++  if (!link_session || !link_active() || pair_on)
+     return;
+   multi = link_multi();
+   if (multi != lnk.was_multi) {
+@@ -1196,6 +1199,11 @@ cpu_alert_type write_siocnt(u16 value) {
+         if (lnk.peer_so)
+           newval |= 0x0004;
+         write_ioreg(REG_SIOCNT, newval);
++        if (pair_on) {
++          if ((newval & 0x81) == 0x81 && !(oldval & 0x80))
++            pair_start_normal(newval);
++          return CPU_ALERT_NONE;
++        }
+         // The new state goes first: the other side must not take an answer
+         // below for this GBA's next one.
+         link_tell_nstate();
+@@ -1216,6 +1224,10 @@ cpu_alert_type write_siocnt(u16 value) {
+         // The start/busy bit of a child is driven by the transfer only.
+         newval = (newval & ~0x80) | (oldval & 0x80);
+       }
++      else if (pair_on) {
++        if (newval & 0x80)
++          pair_start_multi(newval);
++      }
+       else if ((newval & 0x80) && !serial_irq_cycles) {
+         // Complete (clear start, raise IRQ) after the transfer time.
+         serial_irq_cycles = link_parent_transfer(newval);
+@@ -1232,7 +1244,7 @@ cpu_alert_type write_siocnt(u16 value) {
+ 
+ // How many cycles until the next serial event happens. Return MAX otherwise.
+ u32 serial_next_event() {
+-  u32 next = link_next_event();
++  u32 next = pair_on ? pair_next_event() : link_next_event();
+   if (serial_irq_cycles && serial_irq_cycles < next)
+     return serial_irq_cycles;
+   return next;
+@@ -1240,6 +1252,8 @@ u32 serial_next_event() {
+ 
+ // Account for consumed cycles and return if a serial IRQ should be raised.
+ bool update_serial(unsigned cycles) {
++  if (pair_on)
++    return pair_update(cycles);
+   // Might wanna check if the connected device has some update (IRQ).
+   switch (serial_mode) {
+   case SERIAL_MODE_RFU:
+--- /dev/null
++++ b/serial_pair.h
+@@ -0,0 +1,224 @@
++/* The cable of two GBAs in the same console (Lume Retro OS), part of serial.c.
++ *
++ * Both GBAs stop at the same emulated clocks (meetings) and tell each other the
++ * state of their serial ports. A multiplayer transfer that the parent started
++ * between two meetings is known to both at the next one, before the time its words
++ * take on the cable, so it completes on both at the clock it would on the hardware.
++ * Everything is a function of the emulated time: the two consoles get the same. */
++
++static struct {
++  u64 clock;                 /* own emulated cycles in the pair */
++  u64 meet;                  /* clock of the next meeting */
++  u32 n;                     /* meetings so far */
++  /* multiplayer mode */
++  bool start;                /* parent: started, the child's word not taken yet */
++  u64 at; u32 dur, slot; u16 word;
++  bool due;                  /* words known: completes at due_at */
++  u64 due_at;
++  u16 w[2];
++  bool took_part;
++  /* normal mode */
++  bool master;               /* started with the own clock, waits for the slave */
++  u64 nat; u32 ndur;
++  bool ndue;
++  u64 ndue_at;
++  u32 ndata;
++  /* statistics */
++  u32 transfers, meetings;
++  u64 waited_us;
++} pc;
++
++void pair_cable_reset(void) {
++  memset(&pc, 0, sizeof(pc));
++  link_reset();
++  link_frame_no = link_normal_frame = 0;
++  link_normal_seen = false;
++  serial_irq_cycles = 0;
++  pc.meet = PAIR_Q_CABLE;
++}
++
++/* The pair is over: a transfer on its way ends with nobody on the cable. */
++void pair_cable_end(void) {
++  if (pc.start || pc.due || pc.master || pc.ndue)
++    serial_irq_cycles = 1024;
++  memset(&pc, 0, sizeof(pc));
++}
++
++#if defined(__arm__) || defined(__aarch64__)
++#define pair_relax() __asm__ volatile("yield")
++#else
++#define pair_relax() __asm__ volatile("")
++#endif
++
++static bool pair_wait_other(u32 n) {
++  struct pair_shared *sh = pair_on;
++  const u32 other = pair_side ^ 1;
++  u32 i;
++  u64 start = 0;
++  for (i = 1; ; i++) {
++    if (__atomic_load_n(&sh->seq[other], __ATOMIC_ACQUIRE) >= n)
++      return true;
++    if (__atomic_load_n(&sh->stop, __ATOMIC_ACQUIRE))
++      return false;
++    pair_relax();
++    if (!(i & 63)) {
++      u64 now = link_now_us();
++      if (!start)
++        start = now;
++      else if (now - start > PAIR_SPIN_US)
++        break;
++    }
++  }
++  pthread_mutex_lock(&sh->lock);
++  __atomic_add_fetch(&sh->sleepers, 1, __ATOMIC_SEQ_CST);
++  while (__atomic_load_n(&sh->seq[other], __ATOMIC_SEQ_CST) < n &&
++         !__atomic_load_n(&sh->stop, __ATOMIC_ACQUIRE))
++    pthread_cond_wait(&sh->cond, &sh->lock);
++  __atomic_sub_fetch(&sh->sleepers, 1, __ATOMIC_SEQ_CST);
++  pthread_mutex_unlock(&sh->lock);
++  pc.waited_us += link_now_us() - start;
++  return __atomic_load_n(&sh->seq[other], __ATOMIC_ACQUIRE) >= n;
++}
++
++/* A start of the parent and the child's port at this meeting: the words. */
++static void pair_take_words(const struct pair_box *parent, const struct pair_box *child) {
++  pc.start = false;
++  pc.due = true;
++  pc.due_at = MAX(parent->at + parent->dur, pc.clock);
++  pc.w[0] = parent->word;
++  pc.w[1] = child->multi ? child->word : 0xFFFF;
++  pc.took_part = pair_side ? child->multi : true;
++}
++
++static void pair_meet(void) {
++  struct pair_shared *sh = pair_on;
++  struct pair_box *me = &sh->box[pair_side][pc.n & 1];
++  const struct pair_box *it = &sh->box[pair_side ^ 1][pc.n & 1];
++  const struct pair_box *parent = pair_side ? it : me;
++  const struct pair_box *child  = pair_side ? me : it;
++
++  me->live   = link_cable_mode();
++  me->multi  = link_multi();
++  me->normal = link_normal();
++  me->start  = pc.start;
++  me->at     = pc.master ? pc.nat : pc.at;
++  me->dur    = pc.master ? pc.ndur : pc.dur;
++  me->slot   = pc.slot;
++  me->word   = pc.start ? pc.word : read_ioreg(REG_SIOMLT_SEND);
++  me->master = pc.master;
++  me->armed  = link_normal_armed() && !pc.ndue;
++  me->so     = link_normal_so();
++  me->data   = link_normal_data();
++
++  pc.n++;
++  pc.meetings++;
++  __atomic_store_n(&sh->seq[pair_side], pc.n, __ATOMIC_SEQ_CST);
++  if (__atomic_load_n(&sh->sleepers, __ATOMIC_SEQ_CST)) {
++    pthread_mutex_lock(&sh->lock);
++    pthread_cond_broadcast(&sh->cond);
++    pthread_mutex_unlock(&sh->lock);
++  }
++  if (!pair_wait_other(pc.n)) {
++    pc.meet += PAIR_Q_IDLE;
++    return;
++  }
++
++  /* Multiplayer: the child's word is the one it holds when its turn on the cable
++   * comes; this is the last meeting before that? */
++  if (parent->start && pc.meet + PAIR_Q_CABLE > parent->at + parent->slot)
++    pair_take_words(parent, child);
++  if (pair_side && parent->start && link_multi())
++    write_ioreg(REG_SIOCNT, read_ioreg(REG_SIOCNT) | 0x80);     /* busy */
++
++  /* Normal mode: a GBA gives the clock and the other one is ready for it. */
++  if (me->master || it->master) {
++    const struct pair_box *m = me->master ? me : it;
++    const struct pair_box *s = me->master ? it : me;
++    const bool both = me->master && it->master;
++    const bool late = pc.meet > m->at + LINK_FRAME_CYCLES;
++    if (!both && s->armed) {
++      pc.ndue = true;
++      pc.ndue_at = MAX(m->at + m->dur, pc.clock);
++      pc.ndata = it->data;
++      pc.master = false;
++    }
++    else if (me->master && (both || late || !s->normal)) {
++      pc.ndue = true;                     /* nobody there */
++      pc.ndue_at = MAX(me->at + me->dur, pc.clock);
++      pc.ndata = 0xFFFFFFFF;
++      pc.master = false;
++    }
++  }
++  lnk.peer_so = it->so;
++  link_show_si();
++
++  pc.meet += (me->live || it->live) ? PAIR_Q_CABLE : PAIR_Q_IDLE;
++}
++
++/* Returns whether to raise the serial interrupt. */
++static bool pair_update(unsigned cycles) {
++  bool irq = false;
++  pc.clock += cycles;
++  while (pc.clock >= pc.meet)
++    pair_meet();
++
++  if (pc.due && pc.clock >= pc.due_at) {
++    pc.due = false;
++    pc.transfers++;
++    if (pc.took_part && link_multi()) {
++      write_ioreg(REG_SIOMULTI0, pc.w[0]);
++      write_ioreg(REG_SIOMULTI0 + 1, pc.w[1]);
++      write_ioreg(REG_SIOMULTI0 + 2, 0xFFFF);
++      write_ioreg(REG_SIOMULTI0 + 3, 0xFFFF);
++      write_ioreg(REG_SIOCNT, (read_ioreg(REG_SIOCNT) & 0xFF03) | link_siocnt_bits());
++      irq = (read_ioreg(REG_SIOCNT) & 0x4000) != 0;
++    }
++  }
++  if (pc.ndue && pc.clock >= pc.ndue_at) {
++    pc.ndue = false;
++    pc.transfers++;
++    if (link_normal()) {
++      link_normal_done();
++      link_normal_set_data(pc.ndata);
++      write_ioreg(REG_SIOCNT, read_ioreg(REG_SIOCNT) & ~0x80);
++      irq = irq || (read_ioreg(REG_SIOCNT) & 0x4000);
++    }
++  }
++  return irq;
++}
++
++static u32 pair_next_event(void) {
++  u64 due = pc.meet;
++  if (pc.due)
++    due = MIN(due, pc.due_at);
++  if (pc.ndue)
++    due = MIN(due, pc.ndue_at);
++  return due > pc.clock ? (u32)(due - pc.clock) : 1;
++}
++
++/* The game starts a transfer. */
++static void pair_start_multi(u16 siocnt) {
++  if (pc.start || pc.due)
++    return;
++  pc.start = true;
++  pc.at = pc.clock;
++  pc.slot = link_word_cycles[siocnt & 0x3];
++  pc.dur = pc.slot * 2;
++  pc.word = read_ioreg(REG_SIOMLT_SEND);
++}
++
++static void pair_start_normal(u16 siocnt) {
++  if (pc.master || pc.ndue)
++    return;
++  pc.master = true;
++  pc.nat = pc.clock;
++  pc.ndur = link_normal_cycles(siocnt);
++}
++
++void pair_cable_stats(u32 *transfers, u32 *meetings, u32 *waited_ms) {
++  *transfers = pc.transfers;
++  *meetings = pc.meetings;
++  *waited_ms = (u32)(pc.waited_us / 1000);
++  pc.transfers = pc.meetings = 0;
++  pc.waited_us = 0;
++}

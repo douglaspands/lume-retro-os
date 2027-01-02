@@ -81,15 +81,16 @@ LUME_PATCH_DIR = APORTS / "_lume_patches"
 # were applied and their code was built (gambatte builds its link cable only with HAVE_NETWORK,
 # which the Makefile sets per platform)
 PATCH_MARKERS = {
-    "libretro-gambatte": "[Gambatte] link: ",
+    # (patch 0007: both Game Boys of a match in each console)
+    "libretro-gambatte": "pair: start as the ",
     # the mark at the end of the save state of the one 32/64-bit layout (lume-link 11.7)
     "libretro-genesis-plus-gx": "LUME-PTR64-STATE",
     # the same mark, in the SICPU of the one 32/64-bit save state layout (lume-link 11.9)
     "libretro-snes9x2005-plus": "LUME-PTR64-STATE",
     # the QSound state without its bank pointer, the same on 32 and 64 bit (lume-link)
     "libretro-fbalpha2012": "LUME-QSOUND-STATE",
-    # the option of the soft colors (the user, 2026-12-31)
-    "libretro-gpsp": "gpsp_soft_colors",
+    # the second GBA of a match, in a copy of the core (patch 0009)
+    "libretro-gpsp": "gpsp-pair",
     # the option of the sprites drawn by turns (game-integrity-effects D15)
     "libretro-fceumm": "fceumm_steady_sprites",
     # the check of the wait loop that the deco32 board skips (emulator-code-tuning 8.4)
@@ -121,6 +122,10 @@ INFO_OVERRIDES: dict[str, tuple[tuple[str, str], ...]] = {
     # random numbers: a console without it must not join. The number goes up with each patch that
     # changes the emulation (emulator-code-tuning 8.4)
     "libretro-fbneo": (("display_version", "v1.0.0.03-lume1"),),
+    # in a match each console runs both games (gambatte 0007, gpSP 0009): with a console of before, the
+    # GB has no cable at all and the GBA has the slow one
+    "libretro-gambatte": (("display_version", "v0.5.0-lume1"),),
+    "libretro-gpsp": (("display_version", "Git-lume1"),),
 }
 
 FLAGS = {

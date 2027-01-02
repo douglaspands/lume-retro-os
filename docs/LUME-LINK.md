@@ -421,6 +421,34 @@ Cada conexão aparece na tela, com a duração, os bytes nos dois sentidos e com
 
 **O que ele não prova:** o papel da porta, a energia, o driver do lado host e o atraso do cabo direto. O proxy soma dois trechos de USB, então a velocidade medida por ele não vale como resultado. O `--cut-after` encerra a conexão com erro; um cabo arrancado é silêncio até o tempo esgotar, e isso só o cabo mostra.
 
+## Partidas de GB, GBC e GBA: as duas máquinas em cada console (2027-01-02)
+
+Com o cabo pela rede, cada transferência do jogo esperava uma ida e volta entre os consoles. Um jogo que
+faz centenas delas por segundo caía a menos da metade da velocidade. Agora **cada console roda as duas
+máquinas**, a do seu jogador e a do outro (escondida), com o cabo entre elas dentro do próprio console. Pela
+rede passam só os botões, 2 quadros adiantados, e um resumo do estado a cada 60 quadros; se os resumos
+diferem, o estado é mandado de novo.
+
+| | GBA (`gpsp_lume`, patches `0008` e `0009`) | GB e GBC (`gambatte_lume`, patches `0006` e `0007`) |
+| --- | --- | --- |
+| A outra máquina | segunda cópia do core, numa thread | segundo objeto `GB` no mesmo core |
+| Rede | o netpacket do RetroArch | uma conexão própria, numa thread, porta 56400 |
+| Jogos | o mesmo jogo, a mesma BIOS e as mesmas opções; senão, os dois voltam ao cabo pela rede | podem ser diferentes: o jogo vai pela rede |
+| Desligar (para testes) | `LUME_GBA_PAIR=0` | `LUME_GB_PAIR=0` |
+| Log | linhas `gpsp-pair`, a cada 600 quadros | linhas `pair: start as the ...`, a cada 600 quadros |
+
+- **Os dois consoles precisam da mesma imagem.** O `display_version` dos dois cores mudou, então o
+  convite recusa um console com o core antigo em vez de ligar errado.
+- **Som:** as telas dos dois consoles não têm a mesma frequência, e o mais rápido espera o outro. O core
+  estica o som desse console em até 2% (`lume_pair_sound.h`, igual nos dois cores), sem chave do RetroArch.
+- **O outro saiu ou parou:** o jogo segue sozinho; no GBA, depois de 10 s de silêncio.
+- **Limites:** dois consoles. O modo de um cartucho só e as partidas de 3 e 4 continuam pelo cabo de rede.
+
+**Medido nos dois consoles** (RetroArch real, core em RAM, pelo proxy do PC): GB a dois, 59,1 quadros por
+segundo nos dois (antes, 37 no começo); GBC, 59,2 com 360 transferências por segundo; GBA, 59,0 com perto de
+960 transferências por segundo (antes, 25). Nenhuma dessincronia. No GBA sobra um corte de som de ~0,14 s
+na hora de conectar. **Pendente:** repetir com o cabo direto e com o usuário jogando.
+
 ## Cabo link do GBA no `gpsp` (estudo D12)
 
 O `gpsp` do Lume (`gpsp_lume`) emula o cabo link comum do GBA pelo netpacket do RetroArch: o modo multijogador do registrador serial (patch `0001`), o modo normal de 8 e 32 bits (patch `0005`) e, para o modo de um cartucho só, um GBA sem cartucho que recebe o programa pela BIOS (patch `0006`; abaixo, "Modo normal e modo de um cartucho só"). São os patches `aports/_lume_patches/libretro-gpsp/*.patch`, aplicados só nos builds `_lume` do core (o gerador `lume cores-lume` o copia); o aport do Alpine fica intacto. O modo serial automático (o padrão) já liga o cabo quando há uma partida do RetroArch; jogando sozinho, nada muda. Há também o valor `link` na opção "Link Cable Connectivity".
@@ -1041,7 +1069,7 @@ No log: `link: the pad of the match is 6btn (the host's), the buttons here are f
 
 **Durante a partida (D8):**
 
-- **Menu do Lume sem pausa:** nada de `PAUSE_TOGGLE` nem `SIGSTOP`. O `lume-menu` só desenha por cima de um jogo parado (ele toma o plano do jogo), então numa partida o menu vai pelo widget do RetroArch (`LUME_MENU`, patch 0012), no jogo correndo; os botões ficam com o menu. O menu da partida não tem Reiniciar nem Carregar estado (e, por ser o widget, nem os itens de estado; Fn+R1 grava).
+- **Menu do Lume sem pausa:** nada de `PAUSE_TOGGLE` nem `SIGSTOP`. O `lume-menu` desenha o mesmo menu de sempre num plano livre da tela, por cima do jogo correndo (comando `menu-live`): o fundo é a imagem do jogo no momento da abertura, e o jogo segue no plano dele. Sem plano livre ou com o `lume-menu` fora, fica o widget do RetroArch (`LUME_MENU`, patch 0012), como reserva. Os botões ficam com o menu, que numa partida não tem Reiniciar nem Carregar estado.
 - **Fora da partida:** Fn+L1 (carregar estado) e Fn+B (menu do RetroArch, cujo Quick Menu carrega estado e reinicia) não chegam ao jogo; o aviso "Não vale na partida" mostra o nome da ação. Avanço rápido não tem atalho do Lume; os do RetroArch ficam fora pelas opções acima.
 - **Sem suspensão por falta de uso:** só o launcher suspende sozinho, e nunca com um jogo aberto (`docs/LAUNCHER.md`). O launcher esperando um convite ou a abertura (fases `invite` e `starting`) é coisa da 5.2.
 - **Botão de ligar:** antes de responder `suspend_ok`, o `lume-run` pede ao `lume-link` o fim da partida (`sleep`), que avisa os outros.
@@ -1068,7 +1096,7 @@ No log: `link: the pad of the match is 6btn (the host's), the buttons here are f
 
 **Pendente no aparelho e na integração:**
 
-- O widget do RetroArch como menu da partida foi escolhido sem tela: conferir no aparelho que ele aparece por cima do jogo correndo e some a 3 s sem renovação (9.4, "menu do Lume aberto por 30 s"). Desenhar o menu do `lume-menu` sobre um jogo correndo pede outro plano no `lume-menu`.
+- O menu da partida em plano próprio (2027-01-02): conferir nos dois consoles, com os outros sistemas de partida, que ele abre, fecha e não derruba a velocidade (9.4, "menu do Lume aberto por 30 s").
 - **D11 no netplay do RetroArch:** o host do netplay escuta em todas as interfaces (`init_tcp_socket` com `AI_PASSIVE` e sem endereço, `network/netplay/netplay_frontend.c`), e o build tem a descoberta na rede local. Com o Wi-Fi ligado, a porta da partida aceita conexão por ele: a prova 9.4 ("nenhuma porta aceita conexão pelo Wi-Fi") falha assim. Desde a 5.8: o patch 0025 do RetroArch faz o host com `LUME_NETPLAY_BIND=<endereço>` escutar só nesse endereço (sem cair para "todos" se não conseguir: o netplay não sobe e o log diz por quê) e não responder à descoberta; o `lume-run` passa a variável ao centro de uma partida aberta pelo launcher (`link=center <ip>:<porta>`, `linkrun::bind_address`). O host automático da 5.5 ainda escuta em todas: quando o jogo abre não há cabo nem endereço da ligação, e a variável só é lida ao abrir o RetroArch (ver "Entrar na partida com o jogo aberto (5.8)").
 - **Membro antes do host:** o `--connect` do RetroArch tenta uma vez; se o membro abrir antes do servidor do centro estar de pé, ele fica sozinho. O `lume-link` só manda o `start` com o servidor pronto (D4), mas o RetroArch do centro leva alguns segundos para abrir; por isso o `serving` do centro espera a porta da partida escutar (2026-12-24, ver "Launcher (5.2)").
 - `fbneo_pgo_lume` (GA36) e `fbneo` (R36S) são o mesmo core para a partida, mas `MatchInput::from_state` exige o mesmo nome da oferta: a sessão (3.2) tem de tratar os dois como iguais, e o `lume-run` de cada lado abre o seu.

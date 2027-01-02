@@ -1234,11 +1234,13 @@ impl Run {
                 // (an invitation over a game whose match is over: lume-link has no match here)
                 if self.in_a_match(ov) && !self.invited(ov) {
                     // a match (D8): one side stopped drops the other, so no pause and no
-                    // SIGSTOP; lume-menu draws only over a stopped game (it takes the game's
-                    // plane), so RetroArch's widget draws the menu in the running game. The
-                    // controls are taken: the buttons do not reach the game.
+                    // SIGSTOP; lume-menu draws on a plane of its own over the running game
+                    // (RetroArch's widget is the reserve). The controls are taken: the
+                    // buttons do not reach the game.
                     actions::to_daemon(input, lume_core::input::CAPTURE_ON);
-                    self.draw_menu(ov);
+                    if !self.open_live_menu(pid, ov) {
+                        self.draw_menu(ov);
+                    }
                     return;
                 }
                 let r = actions::pause(l.action("pause"), self.ra_port, pid, &log);

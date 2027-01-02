@@ -1086,7 +1086,7 @@ fn fake_lume_menu(e: &Env, answer: &str) -> PathBuf {
         format!("#!/bin/sh\necho \"$*\" > \"{d}/menu.args\"\necho start >> \"{d}/menu.starts\"\nopen=\n\
                  while IFS= read -r l; do echo \"$l\" >> \"{d}/menu.lines\"\n\
                  case \"$l\" in\n'menu -') open=; echo 'menu closed';;\n\
-                 'menu '*) if [ -z \"$open\" ]; then echo 'menu {answer}'; [ '{answer}' = ok ] && open=1; fi;;\nesac\n\
+                 'menu '*|'menu-live '*) if [ -z \"$open\" ]; then echo 'menu {answer}'; [ '{answer}' = ok ] && open=1; fi;;\nesac\n\
                  done\necho closed >> \"{d}/menu.lines\"\n"),
     )
     .unwrap();
@@ -1844,11 +1844,15 @@ fn a_match_runs_without_pause_load_state_or_reset_and_ends_for_the_other() {
         assert!(args[..at].contains(&kv.to_string()), "{kv}: {args:?}");
     }
     let d = Daemon::accept(&listener);
-    // D8: the menu opens without pausing or stopping the game, drawn in the running game by
-    // RetroArch's widget, with no Reset; the controls are taken
+    // D8: the menu opens without pausing or stopping the game, drawn by lume-menu on a plane of its
+    // own over the running game, with no Reset; the controls are taken
     d.send("fn_tap");
-    ra.wait_for("LUME_MENU");
-    assert_eq!(ra.cmds().into_iter().find(|c| c.starts_with("LUME_MENU ")).unwrap(), "LUME_MENU Secret Name|End game|0");
+    let end = Instant::now() + Duration::from_secs(5);
+    while !menu_lines(&e).iter().any(|l| l.starts_with("menu-live ")) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let asked: Vec<String> = menu_lines(&e).into_iter().filter(|l| l.starts_with("menu")).collect();
+    assert_eq!(asked, ["menu-live Secret Name|End game|0"]);
     assert_ne!(proc_state(pid), 'T');
     assert!(ra.plain().is_empty(), "no GET_STATUS, no PAUSE_TOGGLE: {:?}", ra.plain());
     assert_eq!(d.received(), ["capture on"]);
@@ -1857,9 +1861,9 @@ fn a_match_runs_without_pause_load_state_or_reset_and_ends_for_the_other() {
     // the capture is renewed every second while the menu is open
     assert!(d.received().iter().all(|m| m == "capture on"));
     d.send("nav b");
-    assert!(ra.cmds().iter().any(|c| c == "LUME_MENU -"));
     assert_eq!(d.received(), ["capture off"]);
-    assert!(!menu_lines(&e).iter().any(|l| l.starts_with("menu ")), "lume-menu never takes the screen of a match");
+    assert!(menu_lines(&e).iter().any(|l| l == "menu -"));
+    assert!(!ra.cmds().iter().any(|c| c.starts_with("LUME_MENU")), "no widget: {:?}", ra.cmds());
     // Load state and RetroArch's menu do not count, with the notice; a save still goes
     d.send("load_state");
     d.send("app_menu");
@@ -2848,14 +2852,13 @@ fn profile_in_a_match(name: &str, own: Option<&str>) -> (Option<String>, Vec<Str
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     let d = Daemon::accept(&listener);
     ra.answer_pad_map(Some("OK"));
-    let menu = |ra: &FakeRa| ra.cmds().into_iter().rfind(|c| c.starts_with("LUME_MENU ")).unwrap();
     d.send("fn_tap");
-    ra.wait_for("LUME_MENU");
-    assert_eq!(menu(&ra), "LUME_MENU Secret Name|End game|Buttons: < Fighting >|0", "the pad of the match");
+    assert_eq!(wait_menu(&e, |l| l.starts_with("menu-live ")), "menu-live Secret Name|End game|Buttons\tFighting|0", "the pad of the match");
     d.send("nav down");
     d.send("nav a");
+    assert!(wait_menu(&e, |l| l.starts_with("pads ")).contains("Fighting"));
     d.send("nav right");
-    assert!(!menu(&ra).contains("< Fighting >") && menu(&ra).ends_with("|1"), "{}", menu(&ra));
+    d.send("nav a");
     assert_ne!(proc_state(pid), 'T', "a match never stops");
     d.send("nav b");
     assert!(until(|| stderr(&e).contains("buttons: profile fight_block")), "{}", stderr(&e));
