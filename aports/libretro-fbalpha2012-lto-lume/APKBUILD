@@ -18,7 +18,7 @@
 # libretro-core-info (fbalpha2012_libretro.info), copied by rootfs/configure.sh.
 pkgname=libretro-fbalpha2012-lto-lume
 pkgver=0.2.97.29
-pkgrel=4
+pkgrel=5
 _commit="0ce31536bef3162fe7e69ff5f555334ec4913cef"
 pkgdesc="FB Alpha 2012 libretro core (all arcade boards) (Lume, LTO build)"
 url="https://github.com/libretro/fbalpha2012"
@@ -40,6 +40,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/fbalpha2012/archiv
 	0012-a-frame-run-again-in-a-match-is-not-drawn.patch
 	0013-a-load-puts-back-the-sound-bank-and-the-hidden-bits.patch
 	0014-neogeo-hide-the-side-columns.patch
+	0015-join-the-dots-that-the-tube-joined.patch
 	"
 builddir="$srcdir/fbalpha2012-$_commit/svn-current/trunk"
 options="!check" # No tests
@@ -143,4 +144,5 @@ e5fd49c596fb8e741a2616a1a8954f83cbe74b8a31d7a75894071e76d2a1bf94739de73c45887515
 7a3426441032708aefaccbccde30956b27936e1d1e87caa680e1bb1079e13c12f88797b2df0de455dcce0deb87b4a3e509c04e8258e85879f3a2b05d05d540fb  0012-a-frame-run-again-in-a-match-is-not-drawn.patch
 a105a64b80771b496be4247d6556162ee713b5968a108513a5af3b58a7569d3a2c9ef063e76a4010d03d08c1281649ac86fbac3b99cb2021bb4ac49f33a58c53  0013-a-load-puts-back-the-sound-bank-and-the-hidden-bits.patch
 4986d3a0683d9cc4f3964d1051349327e61128c01584996422c1ac0fbd7da60c81d6cfb0aea8409af0503bcd6a91c88eb1ce66c87e080f01a24f174e95453f01  0014-neogeo-hide-the-side-columns.patch
+270b40cebaa8e22bd0a7204890dd8538c9653e4649c8bf48f1be898bfb7658126b9b77279702864445dba9d9126fb7443cf843d99ff2426fee6914df57dd980c  0015-join-the-dots-that-the-tube-joined.patch
 "
