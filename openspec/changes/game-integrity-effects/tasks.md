@@ -108,7 +108,23 @@ Janelas de aparelho:
 
     O custo é quase todo da GPU: 3 ms por quadro a 200 MHz, e no N64 o clock dela sobe. A bateria não foi medida. Imagem: no GBA, 160 linhas e 240 colunas, nada mudado fora do jogo, em `gl` e em `vulkan`; no PlayStation em `gl`, a grade de 320x240 certa. No SNES e no N64 a foto é escura demais para contar as linhas. O menu do Fn abre por cima sem linhas nele, nos dois drivers.
   - **PlayStation em `vulkan`:** o RetroArch fecha sozinho na abertura em parte das vezes (falha de segmentação), também com o pacote da imagem (r146) e sem a chave: não vem das linhas. A grade não foi vista nesse par. O padrão do R36S é `gl`.
-  - **Falta:** o GA36 (`gl`), os períodos de som do N64 com mais rodadas, e o usuário ver.
+  - **Medido no GA36 em 2027-01-02** (05:22 a 06:08, imagem `20270102-045347`, o RetroArch instalado nas duas, `gl`, sem nada e com a grade, A,B,B,A do mesmo state; o N64 é por posição na lista):
+
+    | Jogo | Velocidade | Linha de execução do emulador | GPU (pp) por quadro | Períodos de som curtos em 15 s |
+    |---|---|---|---|---|
+    | GBA, com borda | igual | +1,0% | 2,0 e 4,0 ms | 0 e 0 |
+    | SNES | igual | +0,3% | 1,4 e 4,1 ms | 0 e 0 |
+    | SNES, só `rows` | igual | +0,4% | 1,4 e 3,9 ms | 0 e 0 |
+    | PlayStation | igual | -1,0% | 1,7 e 2,0 ms | 0 e 0 |
+    | Saturn | 94,4% e 94,4% | +1,7% | 1,5 e 4,0 ms | 71 e 69: já falhava sem a grade |
+    | N64, posição 1 | igual | +0,9% | 3,6 e 5,1 ms | 0 e 0 |
+    | N64, posição 2 | -0,1% | +2,9% | 3,4 e 5,2 ms | 0 e 0 |
+    | N64, posição 4 | igual | +5,7% | 4,3 e 5,8 ms | 4 e 4 |
+    | **N64, posição 3, o mais pesado** | -0,2% | +1,7% | 4,5 e 6,7 ms | **0 em todas as 5 sem nada; 2 a 7 em todas as 5 com a grade** |
+    | o mesmo, só `rows` | igual | +0,5% | 4,5 e 6,1 ms | 0 e 1 |
+
+    A velocidade se mantém. Num N64 pesado, a grade faz o som falhar de vez em quando, e só as linhas quase não (só duas rodadas). No PlayStation a GPU quase não subiu: as linhas não apareceram em toda a parte medida. Imagem certa em todos os pontos claros: GBA (160 linhas e 240 colunas), SNES (`grid` e `rows`) e N64. O menu do Fn abre sem linhas nele.
+  - **Falta:** os períodos de som do N64 no R36S com mais rodadas (sem nada 2 e 3, com a grade 3 e 5), e o usuário ver.
   - **Para a próxima change:** um aviso na linha do launcher quando a escolha não mostra nada naquele sistema ou jogo (arcade em pé, colunas nos CPS); nesta imagem fica só a lista do `docs/CATALOG.md` (coordenadora, 2027-01-02).
 
 ## 3. Build e prova
