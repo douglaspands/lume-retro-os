@@ -315,6 +315,10 @@ Limites: Nintendo reservava 16 pontos de cada lado no NES, então 8 não tiram t
 A mesma página diz que nem toda TV escondia os lados. O corte vale assim mesmo: o que conta é tirar o defeito da imagem.
 A imagem cortada continua em 4:3. O save state e a partida não mudam, porque o corte é só na saída.
 
+**Medido na 2.16:** a premissa das 8 colunas do NES não se confirmou. Um dos 10 jogos do teste escreve o placar e
+os medidores a partir da coluna 0, e o corte da esquerda tira a primeira letra. O NES fica como estava até o
+usuário decidir (nada, só os 8 da direita, ou outro valor).
+
 ## Risks / Trade-offs
 
 - **[Jogo de NES que usa as colunas do canto]** → fotos de vários jogos antes, e opção para desligar por jogo.

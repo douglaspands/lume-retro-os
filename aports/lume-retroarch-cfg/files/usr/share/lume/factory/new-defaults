@@ -57,6 +57,13 @@ opt:PCSX-ReARMed pcsx_rearmed_show_bios_bootlogo
 # over the "disabled" RetroArch saved.
 opt:Genesis Plus GX genesis_plus_gx_lcd_filter
 #
+# What the tube hid at the edges of the picture (the user, 2027-01-01, game-integrity-effects 2.16):
+# the empty left column of the Master System games that blank it, and the first 4 and last 7 lines
+# of the PC Engine. The Neo Geo cut is the default of the core itself (Lume patch).
+opt:Genesis Plus GX genesis_plus_gx_left_border
+opt:Beetle PCE Fast pce_fast_initial_scanline
+opt:Beetle PCE Fast pce_fast_last_scanline
+#
 # Doom at twice the classic resolution (640x400, the full width of the 640x480 panel), the
 # pixel filling over the four cores and the WADs memory-mapped (the user, 2026-12-13: "the
 # best graphics and performance"; doom-core). 16-bit color stays: on the GA36 24-bit pinned

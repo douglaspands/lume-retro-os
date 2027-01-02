@@ -653,14 +653,29 @@ configuração de fábrica; **P** palpite, sem fonte achada. "Hoje" é sempre C,
 
 | Sistema | Os jogos contam com isso? | Hoje | Recomendação | Risco |
 |---|---|---|---|---|
-| NES | sim, F: [área visível][nesover], [colunas com defeito na rolagem][nesmirror] | corta 8 linhas em cima e embaixo; **nada nos lados** | testar `fceumm_overscan_h_left` e `_h_right` em 8, com fotos | perde 8 colunas de desenho útil em cada lado |
-| Master System | sim, coluna da esquerda, F: [fórum][smsbar] | `genesis_plus_gx_left_border` **desligado** | **ligar a opção que já existe** (`left border`), com fotos: ela só corta quando o jogo apaga a coluna | a imagem fica 8 colunas mais estreita |
-| PC Engine e CD | sim, F: [fórum][pceover]; o Mednafen mostra as [linhas 4 a 235][pcedoc] | linhas 3 a 242 | testar o corte de 4 a 235 pelas opções que já existem | jogo que usa a altura toda perde linhas |
-| Neo Geo | sim, F: [304 de 320 colunas][neoedge], [relato no MAME][neoedge2] | a maioria dos jogos já sai em 304 colunas; os outros em 320 | nada; conferir os de 320 | — |
+| NES | sim, F: [área visível][nesover], [colunas com defeito na rolagem][nesmirror] | corta 8 linhas em cima e embaixo; **nada nos lados** | **não ligar os 8 de cada lado** (medido na 2.16: um jogo escreve o placar e os medidores a partir da coluna 0); decisão do usuário | o corte da esquerda tira a primeira letra do texto |
+| Master System | sim, coluna da esquerda, F: [fórum][smsbar] | `genesis_plus_gx_left_border=left border` de fábrica (2.16): 248 colunas quando o jogo apaga a coluna | nada | a imagem fica 8 colunas mais estreita, com o mesmo formato de ponto |
+| PC Engine e CD | sim, F: [fórum][pceover]; o Mednafen mostra as [linhas 4 a 235][pcedoc] | linhas 4 a 235 de fábrica (2.16) | nada | jogo que usa a altura toda perde 8 linhas |
+| Neo Geo | sim, F: [304 de 320 colunas][neoedge], [relato no MAME][neoedge2] | 304 colunas em todos os jogos (2.16, opção `fbneo-neogeo-crop-sides`) | nada | — |
+| Nintendo 64 | faixa preta e restos no canto, F: [fórum][n64over] | sem corte: o Glide64, que vai na imagem, não tem opção (só o ParaLLEl-RDP, o Angrylion e o GLideN64) | nada (2.16) | — |
 | Atari 2600 | barras pretas à esquerda, F: [fórum][hmove] | `stella_crop_hoverscan` desligado | nada: a barra também aparecia na TV | — |
 | MSX e ColecoVision | borda sem desenho | `bluemsx_overscan` automático, patch do projeto | nada | — |
 | PlayStation | P | `show_overscan` desligado, centralização automática | nada | — |
 | Mega Drive e Super Nintendo | não achado, P | `overscan` desligado; o Super Nintendo sem opção | nada | — |
+
+**Medido no PC (2.16, 2027-01-01).** Dois exemplares do núcleo fixado, com os mesmos botões, sem e com o corte:
+a imagem cortada é igual, ponto a ponto, ao miolo da imagem inteira, e o save state é igual.
+
+- **NES** (10 jogos, só o teste; nada foi ligado): com 8 de cada lado, um jogo perde a primeira letra de três
+  rótulos do placar. O texto da direita dele acaba exatamente na coluna 248. O formato iria de 1,306 (`8:7 PAR`)
+  para 1,339 com `fceumm_aspect=4:3`, que cortado fica em 4:3.
+- **Master System** (1 jogo): o formato vai de 1,524 para 1,476. Game Gear (97 jogos) e Mega Drive (5 jogos) não
+  mudam um ponto; o núcleo só corta no modo Master System. Sega CD não foi medido: o corte passa por fora dele
+  no código.
+- **PC Engine** (10 jogos, 3 em tela branca nos dois lados): 256x232, formato de 1,215 para 1,257, mesmo formato
+  de ponto. Nenhum texto nem medidor cortado nos 7 que desenharam.
+- **Neo Geo** (12 jogos, 4 em 320 colunas): 304x224 em 4:3; os 8 que já saíam em 304 não mudam um ponto.
+  Medidores e placar inteiros.
 
 #### Outros
 
@@ -722,6 +737,7 @@ Do mais barato ao mais caro:
 [nesover]: https://www.nesdev.org/wiki/Overscan
 [nesmirror]: https://nesdev.org/wiki/Mirroring
 [smsbar]: https://www.smspower.org/forums/9222-BarOnTheLeftSideOfTheScreen
+[n64over]: https://forums.libretro.com/t/n64-games-show-thick-black-borders-vertical-squashing/49840
 [pceover]: https://forums.libretro.com/t/mednafen-pce-fast-with-overscan-visibility/4510
 [pcedoc]: https://mednafen.github.io/documentation/pce_fast.html
 [neoedge]: https://github.com/MiSTer-devel/NeoGeo_MiSTer/issues/65
