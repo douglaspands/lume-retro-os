@@ -316,6 +316,11 @@ Registro completo: `docs/referencia/link-perf-plano.md`. Janela nos dois console
   partidas; a sessão link recomendou manter. Números em `docs/referencia/link-perf-plano.md`.
 - [ ] 14.3 O pulo fica, com o arcade acima do limite como exceção (coordenadora, 2027-01-02). Falta instalar os dois consoles
   juntos: `lume2` no Mega Drive, no 32X e no arcade. Não medido: o PicoDrive treinado (`42e4b0bc`).
+- [ ] 14.16 (usuário, 2027-01-02) **GB, GBC e GBA na velocidade cheia e o menu do Lume dentro da partida.** Cada console
+  roda as duas máquinas e só os botões passam pela rede (`docs/LUME-LINK.md`, "as duas máquinas em cada console"); o
+  `lume-menu` desenha num plano próprio por cima do jogo correndo. Provado nos dois consoles com o build
+  `20270102-152006`, pelo proxy do PC: 59 quadros por segundo no GBA e no GB, sem dessincronia, menu aberto por 20 s sem
+  queda. **Falta (USUARIO):** o cabo direto, a ligação automática, abrir o menu pelo Fn numa partida e jogar.
 - [ ] 14.4 (PC) Estado do PS1 igual depois de uma volta: seguir o rascunho `docs/referencia/link-ps1-estado-rascunho.patch`
   (seção "PS1" do registro; faltam os jogos 4 e 6, repetir o 1 e o 2, armv7, estado antigo e entre arquiteturas).
 - [ ] 14.7 (PC) Arcade, jogo 8 do conjunto de teste: 3 perdas de sincronia numa partida de 20 s entre dois RetroArch

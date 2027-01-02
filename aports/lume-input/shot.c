@@ -164,7 +164,8 @@ struct shot {
 };
 
 /* The framebuffer on screen: the biggest one among the planes that scan out (the primary;
- * a cursor plane is small). 0 when this card shows nothing. */
+ * a cursor plane is small). Of the same size, the last one, which is in front: the menu over a
+ * match. 0 when this card shows nothing. */
 static int find_fb(int fd, struct shot *s)
 {
 	uint32_t ids[MAX_PLANES];
@@ -187,7 +188,7 @@ static int find_fb(int fd, struct shot *s)
 		fb.fb_id = p.fb_id;
 		if (ioctl(fd, DRM_IOCTL_MODE_GETFB2, &fb) != 0)
 			continue;
-		if ((uint64_t)fb.width * fb.height <= best) {
+		if ((uint64_t)fb.width * fb.height < best) {
 			if (fb.handles[0]) {
 				struct drm_gem_close c = { .handle = fb.handles[0] };
 
