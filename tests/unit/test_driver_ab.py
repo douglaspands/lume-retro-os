@@ -1,5 +1,6 @@
 """tests/device/driver_ab.py: how the answers of the console are read."""
 import importlib.util
+import subprocess
 import sys
 
 import pytest
@@ -78,3 +79,43 @@ def test_gpu_time_counts_each_client_once(ab):
     assert ab.gpu_text(seen["gpu"], 10) == "fragment 2.00 ms/frame at 200 MHz"
     assert ab.gpu_text({}, 10) == "not counted"
     assert seen["charger"] == ["0"]
+
+
+def test_the_settings_of_a_run_win_over_the_ones_of_the_launcher(ab, tmp_path, monkeypatch):
+    monkeypatch.setattr(ab, "WORK", str(tmp_path))
+    (tmp_path / "bin-B").mkdir()
+    emulator = tmp_path / "bin-B/retroarch"
+    emulator.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    emulator.chmod(0o755)
+    user = tmp_path / "user.cfg"
+    user.write_text('video_driver = "gl"\nlume_lines = ""\nvideo_context_driver = "kms"\nlume_border = "x"\n')
+    start = tmp_path / "start"
+    start.write_text(ab.start_script("B", {"video_driver": "vulkan", "video_context_driver": "khr_display", "lume_lines": "grid"}, False))
+    out = subprocess.run(["sh", str(start), "--config", str(user), "-L", "core"], capture_output=True, text=True, check=True).stdout
+    assert out.split()[-2:] == ["--config", str(tmp_path / "config.cfg")]
+    assert (tmp_path / "config.cfg").read_text().splitlines() == [
+        'lume_border = "x"', 'video_driver = "vulkan"', 'video_context_driver = "khr_display"', 'lume_lines = "grid"']
+    assert 'lume_lines = ""' in user.read_text()
+
+
+def test_the_video_driver_that_ran(ab):
+    assert ab.video_driver(["[Vulkan]"]) == "Vulkan"
+    assert ab.video_driver(["[INFO] [GL] Found GL context: \"kms\"."]) == "GL"
+    assert ab.video_driver([]) == "not in the log"
+
+
+def test_the_lume_menu_opens_once_and_closes(ab):
+    said = []
+
+    class Fake(ab.DriverBench):
+        def __init__(self):
+            self.shots = None
+        def menus_shown(self):
+            return sum(x == "k:fn,wait:1500" for x in said)
+        def keys(self, sequence):
+            said.append(sequence)
+        def shot(self, what):
+            said.append(what)
+
+    Fake().lume_menu("gba-1")
+    assert said == ["k:fn,wait:2000", "gba-1-fn-open", "k:fn,wait:1500", "gba-1-fn-closed"]
