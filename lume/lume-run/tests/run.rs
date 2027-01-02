@@ -2180,7 +2180,7 @@ fn the_center_copies_the_save_hosts_in_place_once_and_tells_the_match() {
     // the match forms: the center hosts in place
     auto_state(&e, own(),"starting", 1, 16777217, Some(("1,2", "10.55.0.202:0")));
     let r = wait_requests(&mut fifo, &mut acc, 3);
-    assert_eq!(r[1..], [Request::Ready { invite: 16777217 }, Request::Serving { invite: 16777217, port: 55435 }]);
+    assert_eq!(r[1..], [Request::Ready { invite: 16777217 }, Request::Serving { invite: 16777217, port: 55435, pad: None }]);
     ra.wait_for("NETPLAY_HOST_TOGGLE");
     // D11: RetroArch listens on the link address only, read from the file it was given
     assert_eq!(fs::read_to_string(e.dir.join("xdg/lume/link-bind")).unwrap(), "10.55.0.202\n");
@@ -2203,14 +2203,14 @@ fn the_center_copies_the_save_hosts_in_place_once_and_tells_the_match() {
     wait_requests(&mut fifo, &mut acc, 4);
     auto_state(&e, 1,"starting", 1, 16777218, Some(("1,2", "10.55.0.202:0")));
     let r = wait_requests(&mut fifo, &mut acc, 6);
-    assert_eq!(r[4..], [Request::Ready { invite: 16777218 }, Request::Serving { invite: 16777218, port: 55435 }]);
+    assert_eq!(r[4..], [Request::Ready { invite: 16777218 }, Request::Serving { invite: 16777218, port: 55435, pad: None }]);
     auto_state(&e, 1,"match", 1, 16777218, Some(("1,2", "10.55.0.202:55435")));
     wait_notes(&e, 3);
     assert_eq!(ra.plain().iter().filter(|c| *c == "NETPLAY_HOST_TOGGLE").count(), 1, "a toggle: never twice");
     // the cable back with another console, another address: the old host ends, a new one starts
     auto_state(&e, 1, "starting", 1, 16777219, Some(("1,2", "10.55.8.214:0")));
     let r = wait_requests(&mut fifo, &mut acc, 8);
-    assert_eq!(r[6..], [Request::Ready { invite: 16777219 }, Request::Serving { invite: 16777219, port: 55435 }]);
+    assert_eq!(r[6..], [Request::Ready { invite: 16777219 }, Request::Serving { invite: 16777219, port: 55435, pad: None }]);
     assert_eq!(fs::read_to_string(e.dir.join("xdg/lume/link-bind")).unwrap(), "10.55.8.214\n");
     let end = Instant::now() + Duration::from_secs(3);
     while ra.plain().iter().filter(|c| *c == "NETPLAY_HOST_TOGGLE").count() < 3 {
@@ -2498,7 +2498,7 @@ fn the_gb_center_serves_the_cores_cable_in_the_running_game() {
     // the match forms: the core's server on the link address, set in the running game
     auto_state_of(&e, GB, own(),"starting", 1, 16777217, Some(("1,2", "10.55.0.202:0")));
     let r = wait_requests(&mut fifo, &mut acc, 3);
-    assert_eq!(r[1..], [Request::Ready { invite: 16777217 }, Request::Serving { invite: 16777217, port: 56401 }]);
+    assert_eq!(r[1..], [Request::Ready { invite: 16777217 }, Request::Serving { invite: 16777217, port: 56401, pad: None }]);
     let cable = e.dir.join("xdg/lume/link-cable");
     assert_eq!(fs::read_to_string(&cable).unwrap(), "server 10.55.0.202 56401\n");
     assert_eq!(fs::read_dir(e.dir.join("storage/saves/.link-copies/gb/a")).unwrap().count(), 1, "the save copied before the match (6.2)");
@@ -3239,7 +3239,7 @@ fn the_host_of_a_single_pak_start_serves_and_runs_in_the_performance_mode_from_i
     assert!(!stderr(&e).contains("link: serving"), "{}", stderr(&e));
     let _server = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
     let r = wait_requests(&mut fifo, &mut acc, 2);
-    assert!(r.contains(&Request::Serving { invite: 3, port }), "{r:?}");
+    assert!(r.contains(&Request::Serving { invite: 3, port, pad: None }), "{r:?}");
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
 }

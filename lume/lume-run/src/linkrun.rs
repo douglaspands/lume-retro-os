@@ -241,6 +241,22 @@ pub fn apply(argv: &mut Vec<String>, plan: &Plan) {
     argv.splice(i..i, plan.args.iter().cloned());
 }
 
+/// The `--lume-set` of the pad and its buttons (docs/CATALOG.md): out of the argv, and `sets` in
+/// their place.
+pub fn set_pad(argv: &mut Vec<String>, sets: &[String]) {
+    const KEYS: [&str; 5] = ["lume_pad_map", "lume_pad_type_p1", "lume_pad_type_p2", "lume_core_options", "lume_turbo_xy"];
+    let mut i = 1;
+    while i + 1 < argv.len() && matches!(argv[i].as_str(), "--lume-set" | "--lume-keep") {
+        let of_pad = argv[i] == "--lume-set" && argv[i + 1].split_once('=').is_some_and(|(k, _)| KEYS.contains(&k));
+        if of_pad {
+            argv.drain(i..i + 2);
+        } else {
+            i += 2;
+        }
+    }
+    argv.splice(1..1, sets.iter().flat_map(|kv| ["--lume-set".to_string(), kv.clone()]));
+}
+
 /// A core options file: `old` without the keys of `lines`, then `lines`.
 pub fn options_text(old: &str, lines: &str) -> String {
     let key = |l: &str| l.split_once('=').map(|(k, _)| k.trim().to_string());
@@ -371,6 +387,23 @@ mod tests {
          "-e", "3", "-L", "/usr/lib/libretro/c_libretro.so", "/storage/roms/snes/a.sfc"]
             .map(String::from)
             .into()
+    }
+
+    #[test]
+    fn the_pad_of_a_match_takes_the_place_of_the_one_of_the_game() {
+        let of = |kv: &[&str]| -> Vec<String> {
+            let mut v = vec!["ra".to_string(), "--lume-set".into(), "state_slot=0".into()];
+            v.extend(kv.iter().flat_map(|k| ["--lume-set".to_string(), k.to_string()]));
+            v.extend(["--lume-keep", "lume_pad_map", "-L", "c.so", "--lume-set", "lume_pad_map=rom"].map(String::from));
+            v
+        };
+        let mut argv = of(&["lume_turbo_xy=true", "lume_pad_map=y:l", "lume_pad_type_p1=1", "lume_pad_type_p2=1", "lume_core_options=a=6", "video_smooth=true"]);
+        set_pad(&mut argv, &["lume_core_options=a=2".into()]);
+        let mut want = of(&["video_smooth=true"]);
+        want.splice(1..1, ["--lume-set".to_string(), "lume_core_options=a=2".into()]);
+        assert_eq!(argv, want, "nothing past the settings is touched");
+        set_pad(&mut argv, &[]);
+        assert_eq!(argv, of(&["video_smooth=true"]));
     }
 
     #[test]

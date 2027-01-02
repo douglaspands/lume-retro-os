@@ -68,6 +68,7 @@ impl Run {
             plan.set.extend(set);
             log(&format!("link: no copy of the game here: the core opens with no content, its saves in {} (discarded)", lume_core::rundir::single_pak(&self.runtime).display()));
         }
+        let pad = self.match_pad(l, m.role);
         linkrun::apply(&mut l.argv, &plan);
         // D11 (RetroArch patch 0025): the center's netplay host listens on its link address only
         if let Some(ip) = linkrun::bind_address(&m, plan.how) {
@@ -75,7 +76,32 @@ impl Run {
             log(&format!("link: the netplay host listens on {ip} only"));
         }
         log(&format!("link: {} of a {} match ({:?}), server port {}", m.role.as_str(), m.mode, plan.how, m.port()));
-        Ok(Some(LinkSession { input: m, how: plan.how, _options: options }))
+        Ok(Some(LinkSession { input: m, how: plan.how, pad, _options: options }))
+    }
+
+    /// The pad of a match (controller-profiles D6), the same on every console: the host's, or the
+    /// factory one when a player is of a version that does not agree on it. The keys of the game
+    /// alone leave the argv, also when it is the running game that reopens; the buttons stay this
+    /// console's. Returns the pad, None where the system has no more than one.
+    fn match_pad(&self, l: &mut Launch, role: lume_core::catalog::LinkRole) -> Option<String> {
+        use lume_core::catalog::{Emulator, LinkRole};
+        use lume_core::gameid::Card;
+        use lume_core::paths::Root;
+        // with what the card says of the system (the turbo), as the launcher reads it
+        let catalog = lume_core::catalog::load_all("lume-run", false).ok()?.catalog;
+        let system = catalog.system(&l.system)?;
+        let emulator = Emulator::libretro(&l.core);
+        let options = lume_core::options::Options::of_card(Root::of(Card::One).lume(), l.root().lume());
+        let state = lume_core::link::LinkState::read(&lume_core::link::state_path());
+        let wanted = match role {
+            LinkRole::Center => state.filter(|s| s.takes_pad).and_then(|_| options.pad_choice(system, &emulator, &l.path)).map(|c| c.pad),
+            LinkRole::Member => state.and_then(|s| s.pad),
+        };
+        let m = options.match_pad(system, &emulator, &l.path, wanted.as_deref())?;
+        linkrun::set_pad(&mut l.argv, &m.sets);
+        let whose = if wanted.as_ref() == Some(&m.pad) { "the host's" } else { "the factory one" };
+        log(&format!("link: the pad of the match is {} ({whose}), the buttons here are {}", m.pad, m.profile));
+        Some(m.pad)
     }
 
     /// 13.2: the match of a native runner with its own link mode (`how = "game"`, the catalog's
@@ -104,7 +130,7 @@ impl Run {
         let name = state.as_ref().and_then(|s| s.member(s.me)).map(|me| me.console.model.to_uppercase()).unwrap_or_default();
         l.env.extend(linkrun::game_env(&m, &name));
         log(&format!("link: {} of a {} match (the game's own network), server port {}", m.role.as_str(), m.mode, m.port()));
-        Some(LinkSession { input: m, how: linkrun::How::Game, _options: None })
+        Some(LinkSession { input: m, how: linkrun::How::Game, pad: None, _options: None })
     }
 
     /// A start without the game that cannot open (P-150): the match ends for the others, the
@@ -252,7 +278,7 @@ impl Run {
                         }
                         log(&format!("link: automatic match {invite}: the core's cable serves on {at} in the running game"));
                         lume_core::link::send(&Request::Ready { invite });
-                        lume_core::link::send(&Request::Serving { invite, port });
+                        lume_core::link::send(&Request::Serving { invite, port, pad: None });
                         continue;
                     }
                     lume_core::link::send(&Request::Ready { invite });
@@ -265,7 +291,7 @@ impl Run {
                             continue;
                         }
                         log(&format!("link: automatic match {invite}: hosting in place on port {}", linkrun::STANDBY_PORT));
-                        lume_core::link::send(&Request::Serving { invite, port: linkrun::STANDBY_PORT });
+                        lume_core::link::send(&Request::Serving { invite, port: linkrun::STANDBY_PORT, pad: None });
                     }
                 }
                 linkrun::AutoStep::Linked { other } => {
