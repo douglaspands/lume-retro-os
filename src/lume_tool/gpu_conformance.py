@@ -46,7 +46,7 @@ GROUP_PREFIX = "group-"
 DEFAULT_JOBS = 2       # the R36S has 1 GiB: a dEQP-VK process each per core is too much
 DEQP_LIB_DIR = "/run/lume-deqp/lib"  # tmpfs: the unversioned library links dEQP opens
 RESULT_FILES = ("paused", "results.csv", "failures.csv", "runner.log", "driver", "opened", "stopped")
-LOWEST_BATTERY = 35    # percent
+LOWEST_BATTERY = 5     # percent: the development limit (the user, 2027-01-01)
 HOTTEST = 80           # degrees C
 # above PAUSE_AT the tests are frozen where they are until RESUME_AT: four of them took the R36S from
 # 56 to 80 C in 80 s (2026-12-30). The time of a pause counts in the time of the test under way
