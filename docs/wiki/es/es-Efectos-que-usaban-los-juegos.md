@@ -42,4 +42,8 @@ De fábrica, la opción **Interframe Blending** está en **LCD Ghosting (Accurat
 
 ## Transparencia firme
 
-En Neo Geo Pocket, WonderSwan, Game Gear, MSX y ColecoVision, la misma opción tiene un valor más, **steady** (Transparencia firme). Une también lo que se ve dos fotogramas y desaparece otros dos, que el valor de fábrica todavía deja parpadear. No viene activado, porque además deja medio transparente al personaje que parpadea después de un golpe.
+En Game Gear, Neo Geo Pocket y WonderSwan, la opción viene en **steady** (Transparencia firme): une lo que el juego muestra un fotograma sí y otro no, y también lo que se ve dos fotogramas y desaparece otros dos. Dos cosas a saber: el personaje que parpadea después de un golpe también queda medio transparente, y una figura que cambia de pose cada dos fotogramas puede mostrar la pose anterior encima de la nueva.
+
+La misma elección está en el launcher, en las opciones de la consola y del juego, en la línea **Pantalla**: **Mezcla firme**, **Menos rastro** (la mitad del fotograma anterior, el valor de fábrica hasta ahora) o **Más rastro** (el retardo de la Game Boy Color, donde lo dibujado un fotograma sí y otro no todavía parpadea un poco).
+
+En MSX y ColecoVision, **steady** está para elegir y no viene activado.

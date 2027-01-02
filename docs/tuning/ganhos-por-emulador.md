@@ -259,7 +259,8 @@ Commit `b72b8c96`. PGO aarch64 (5,6 a 8,7% por quadro em sete jogos); o GA36 ain
 |---|---|---|
 | 0004 | tela lenta do Game Gear | sprite que piscava fica transparente |
 | 0005 | junta o pontilhado que a TV misturava, em faixas de 3 threads | pior cena: GA36 4,84 → 3,65 ms, R36S 4,57 → 3,84 ms |
-| 0006 | valor `steady` contra o piscar de dois em dois | opção, não é o padrão |
+| 0006 | valor `steady` contra o piscar de dois em dois | padrão do Game Gear desde 2027-01-02 |
+| 0007 | valor `ghost`: o atraso do Game Boy Color no Game Gear | menos piscar, rastro maior |
 
 **Patches em `aports/_lume_patches/libretro-genesis-plus-gx`:**
 
@@ -270,8 +271,10 @@ Commit `b72b8c96`. PGO aarch64 (5,6 a 8,7% por quadro em sete jogos); o GA36 ain
 | 0003 | tempo do som e do barramento no estado | estado reenviado a cada 10 s na partida |
 | 0004 | carga rápida mantém o tempo do som | idem |
 | 0005 | quadros sem imagem e carga não perdem nada | falhas de som do GA36 na partida, com a RetroArch 0043: ~68 → 0 a 1 por minuto |
+| 0006 | os controles seguem de onde estavam depois de uma carga | partida: um jogo perdia o passo 12 a 33 vezes em 25 s, agora nenhuma |
 
-- `lume_dither.h` é o mesmo arquivo do PicoDrive: mudar nos dois. O mesmo vale para `lume_flicker.h` nos quatro cores que o têm.
+- `lume_dither.h` é o mesmo arquivo do PicoDrive: mudar nos dois. O mesmo vale para `lume_flicker.h` nos quatro cores que o têm
+  e para `lume_ghost.h` nos três que o têm (ele usa partes do `lume_flicker.h`).
 
 ## 32X: `libretro-picodrive`
 
@@ -450,8 +453,9 @@ Commit `a50d5ac2`, build com LTO (GA36: 1152 MHz contra 1200; R36S: 1003 contra 
 | 0001 | save gravado 2 s depois da última escrita | perda de save |
 | 0002 | cabo link | recurso |
 | 0003 | tela lenta do portátil | sprites que piscavam |
-| 0004 | valor `steady` | opção |
+| 0004 | valor `steady` | o padrão desde 2027-01-02 |
 | 0005 | menos trabalho na memória, no Z80 e no vídeo | cerca de -14% por quadro no PC, mesma imagem e som |
+| 0006 | valor `ghost`: o rastro mais longo do core do Game Boy Color | opção, para o usuário comparar |
 
 ## WonderSwan: `libretro-mednafen-wswan`
 
@@ -464,7 +468,8 @@ Commit `77d26500`.
 | 0001 | orientação automática e segundo direcional | jogos em pé |
 | 0002 | cabo link | recurso |
 | 0003 | tela lenta do portátil | sprites que piscavam |
-| 0004 | valor `steady` | opção |
+| 0004 | valor `steady` | o padrão desde 2027-01-02 |
+| 0005 | valor `ghost`: o rastro mais longo do core do Game Boy Color | opção, para o usuário comparar |
 
 ## Tamagotchi: `libretro-tamagotchi`
 
@@ -537,6 +542,7 @@ Uma troca destas mexe em todos os emuladores de uma vez: medir ao menos SNES, N6
 | 0044 | estado comprimido mais rápido | falhas no começo da partida no R36S: 12 a 16 → 0 |
 | 0045 | perfil de botões, tipo de controle e opções do core de um jogo, sem gravar nada; `LUME_PAD_MAP` | controles |
 | 0046 | nenhum caminho gravado como `:/...` quando a pasta do programa vira `/` | as opções e os remapeamentos não se perdem |
+| 0047 | linhas escuras entre as linhas ou as colunas do jogo; `lume_lines`, desligada de fábrica | escolha do usuário na tela; sem a chave, a imagem é idêntica |
 
 - **Configuração que faz parte do ganho:** som `alsathread`, vídeo em thread, `audio_max_timing_skew` de 0,5% no GA36 e 2,5% no
   R36S, taxa real da tela (55,13 e 59,02 Hz), imagem em dma-buf.

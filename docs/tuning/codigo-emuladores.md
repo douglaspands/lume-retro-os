@@ -411,6 +411,31 @@ dessa leitura; o resto do core continua protegido. O GA36 usa outro hash e não 
 - **Vale procurar em outros emuladores:** no aarch64, uma instrução `brk` perto de um laço quente. Corrigir só o laço, sem
   desligar a proteção do core.
 
+### Recusado: o tempo do desenho estimado pelo trabalho da lista (tarefa 7.18)
+
+O core avisa que o RDP terminou 4.000 contagens depois de toda lista. Um jogo que anda um passo fixo por imagem pode então
+rodar mais rápido que no console. O patch soma o trabalho da lista (pontos, linhas, triângulos, preenchimentos, cargas de
+textura e o trabalho do RSP), só com inteiros e com a memória do jogo, e termina a lista depois do **menor** tempo que o
+console poderia levar.
+
+**Não corrige a cena relatada, e por isso não entra no pacote** (coordenadora, 2027-01-02). Fica em
+`openspec/changes/emulator-code-tuning/refused-n64-rdp-time.patch`, feito sobre os patches 0001 a 0021. Os custos, as
+fontes, o que falta medir e os comandos estão na tarefa 7.18.
+
+**Provas no PC (QEMU, 1.900 quadros, salvo onde diz outro número):**
+
+- **Ligado, onze jogos sem botões:** oito ficam com as mesmas imagens novas em cada segundo, ou com uma a menos (jogo 4).
+  Mudam o 9 (308 → 318), o 10 (747 → 739) e o 11 (719 → 697; uma carga do início acaba um segundo depois).
+- **Desligado (aarch64, com botões):** som e memória idênticos aos do core de hoje nos jogos 1, 2, 3, 4 e 10 (4 e 10 em
+  1.240 quadros). A imagem é idêntica em quatro deles; no jogo 1, 4 de 965 imagens mudam (na que foi comparada ponto a
+  ponto, 1 ponto em 1 nível de cor).
+- **Por que o jogo 1 muda:** é o compilador, não o código. Sem o perfil PGO, os cores com e sem o patch dão as mesmas 670
+  imagens, e o core de hoje compilado sem o perfil muda nessas mesmas 4. Um patch que mexe nas funções quentes do Glide64
+  pode fazer o mesmo: elas perdem o perfil gravado, e o efeito na velocidade dos consoles precisa ser medido.
+- **Dois consoles:** ligado, o armv7 e o aarch64 dão o mesmo tempo nas 3.291 listas do jogo 3, com som e memória iguais.
+- **Save state:** um estado gravado pelo core de hoje abre com a opção ligada (jogo 2).
+- **Custo ligado:** 28 µs no PC numa lista de 1.000 triângulos. Nada foi medido nos consoles.
+
 ## PSP: `ppsspp-standalone`, patches 0004 a 0008 (tarefa 2.1)
 
 2026-12-28. Mesmo save state, clock fixo (R36S 1200/400 MHz, GA36 1200/408 MHz). A é o PPSSPP da imagem anterior; B tem os cinco patches. A porcentagem é da velocidade do PSP real.
@@ -932,3 +957,29 @@ usa 92% de um núcleo. Os 29,5 registrados antes eram da cena parada na parede. 
 
 **A espera de 14 e 15 ms de uma thread de tempo real do kernel**, vista em 2026-12-31, não apareceu em nenhuma destas 15 rodadas (máximo de 0,5 ms).
 A causa não foi achada.
+
+## PSP no R36S: o que limita o mundo aberto andando (2027-01-02, perfil, sem patch)
+
+Três rodadas da cena nova, com o PPSSPP r16, sem mudança: duas com amostras do processador, em janelas de 2 s, e duas com os trabalhos da GPU
+(a última teve os dois). Lento: menos de 24 imagens/s na janela (17 s no total); bom: 27 ou mais (8 s, quase tudo da primeira rodada).
+
+**O limite é a thread de emulação, e ela está cheia também nos momentos bons.** Ela gasta 31 ms por quadro do jogo, de 33,3 disponíveis. Quando o
+jogo pesa um pouco mais, o pulo de quadros tira imagens para manter a velocidade em 100%.
+
+| Thread de emulação, ms por quadro do jogo | Lento | Bom | Diferença |
+|---|---|---|---|
+| código do jogo recompilado | 16,2 | 14,2 | **+2,0** |
+| comandos de desenho, shaders e estado | 4,7 | 5,3 | -0,6 |
+| texturas e paletas | 2,2 | 3,0 | -0,8 |
+| vértices, índices e teste fora da tela | 0,7 | 1,1 | -0,4 |
+| contas de vetor em C++ | 1,0 | 0,8 | +0,2 |
+| som, biblioteca C e kernel | 1,9 | 1,9 | 0 |
+| total, com o que não foi classificado | 31,2 | 30,9 | +0,3 |
+
+- **O desenho só parece menor no lento** porque ali as imagens são puladas. Com todas as imagens desenhadas, um quadro lento custaria cerca de 34 ms.
+  É uma estimativa: supõe que um quadro pulado não gasta nada com desenho. Faltam então 1 ms para caber e uns 3 ms, perto de 10%, para ter folga.
+- **A GPU não é o limite:** cada uma das duas filas fica ocupada no máximo 48% do tempo em qualquer segundo, e o clock lido no fim foi de 520 e 400 MHz.
+- **A thread de desenho também não:** 17 ms por imagem, igual nos dois momentos, e 11,4 deles são o driver.
+- **Há núcleos livres:** a emulação enche um, o desenho usa de 27% a 62% de outro.
+
+**Limites do perfil:** poucos segundos bons, e o código recompilado aparece como um bloco só, sem dizer qual parte do jogo pesa.

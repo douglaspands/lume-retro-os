@@ -36,7 +36,7 @@ São fóruns e guias, não documentação dos fabricantes. A 1.1 mede nos jogos 
 - Velocidade cheia nos dois consoles.
 
 **Non-Goals:**
-- Imitar a aparência de uma TV ou de um LCD.
+- Imitar de fábrica a aparência de uma TV ou de um LCD. As linhas escuras da D24 são só por escolha do usuário.
 - Mudar save state, som ou partida a dois.
 
 ## Decisions
@@ -274,6 +274,20 @@ Três candidatos, comparados no PC antes de escolher:
 
 Linhas pretas desenhadas continuam fora de fábrica: escurecem a tela e são enfeite (regra do projeto).
 
+**A causa das linhas que sobravam (2027-01-02):** não era a metade da D12. `full` mudava os mesmos 10,9% dos pontos da
+tela relatada. O sombreado de uma forma redonda tem de 2 a 6 pontos alternados por linha, e a regra pedia 7 ou mais.
+
+**Escolha (coordenadora, 2027-01-02; o usuário confere no aparelho):** a parte do brilho da B, sem espalhar a cor.
+- Uma regra nova junta os grupos curtos de pontos que alternam, só entre cores próximas ou dentro de uma malha. Letras,
+  medidores e traços finos ficam como o jogo desenhou.
+- A cor espalhada fica para a próxima change: ela custa mais 186 µs por quadro no PC (o filtro inteiro custa 249), e no
+  32X do GA36 a estimativa passa do custo do filtro antigo.
+- A não resolvia a tela relatada. C deixou letras moles, a imagem uns 5% mais clara e o branco estourado: recusada.
+- A opção tem três valores: `enabled` é o filtro inteiro, de fábrica; `half` deixa metade do desenho nas cores fortes;
+  `disabled` desliga. Um `full` já salvo vale como `enabled`.
+
+Ainda passa: uma letra de 7 pontos com quatro traços, em cor próxima da do fundo, é juntada. Fica para a próxima change.
+
 ### D20. O filtro do cabo e do tubo nos outros consoles de mesa e nos arcades (usuário, 2027-01-01)
 O usuário pediu o filtro da D19 em todo console de mesa e arcade que ganhar com ele. "Ganhar" é ter desenho que
 contava com a mistura (tabela e fontes em `docs/tuning/screen-effects.md`); nos outros a imagem só perderia nitidez.
@@ -281,11 +295,11 @@ contava com a mistura (tabela e fontes em `docs/tuning/screen-effects.md`); nos 
 | Sistema | O desenho contava com a mistura? | Decisão |
 |---|---|---|
 | Mega Drive, Sega CD, 32X | sim, muito | D19 |
-| Master System | sim, mesmo núcleo do Mega Drive | entra |
+| Master System | sim, mesmo núcleo do Mega Drive | entra (2027-01-02) |
 | Saturn | sim: a malha é a transparência mais comum dele | entra, se couber no tempo de cada quadro nos dois consoles |
-| PlayStation | sim: o próprio console pontilha o degradê | entra |
-| PC Engine e CD | sim, por relato de criador; pouca medida | entra só se as fotos mostrarem ganho |
-| NES | arte pensada para a TV, sem caso medido | entra só se as fotos mostrarem ganho |
+| PlayStation | sim: o próprio console pontilha o degradê | **fora** (2027-01-02): a média não cabe nas cores da tela e a área junta fica mais escura e esverdeada |
+| PC Engine e CD | sim, por relato de criador; pouca medida | **fora** (2027-01-02): o chão pontilhado continua granulado |
+| NES | arte pensada para a TV, sem caso medido | **fora** (2027-01-02): ganho pequeno, e borra texto de cor próxima |
 | Neo Geo, CPS-2, CPS-1 | sim: malha e degradê de pontos, medidos | entra, na parte que o tubo fazia |
 | Super Nintendo | poucos jogos, na tela de 512 colunas, que o núcleo já mistura | fora |
 | Nintendo 64 | o console já desfaz o pontilhado na saída | fora |
@@ -324,6 +338,86 @@ corte, e só o Neo Geo sai em 4:3. O save state e a partida não mudam, porque o
   errada da rolagem. À esquerda não apareceu cor errada; a coluna que o próprio jogo apaga continua como uma barra lisa.
 - **Nintendo 64 fora.** As opções de corte do `parallel_n64` são do ParaLLEl-RDP, do Angrylion e do GLideN64. O Glide64,
   que vai na imagem, não tem nenhuma, e criar uma não é sem custo.
+
+### D22. Portáteis que não são Game Boy: três telas para o usuário comparar (usuário, 2027-01-01)
+O usuário quer ver, no aparelho, o rastro de hoje (metade do quadro anterior) ao lado do rastro do core do Game Boy
+Color, no Game Gear, Neo Geo Pocket, Neo Geo Pocket Color e WonderSwan (os dois, que são um sistema só no catálogo).
+
+- **No core, sem shader:** um valor novo, `ghost`, na opção que cada core já tem. É a conta do `lcd_ghosting` do
+  Gambatte: do quadro novo, 0,333 do caminho até o anterior, depois 0,333² até o de antes dele, e assim por quatro
+  quadros (pesos perto de 56, 28, 11, 4 e 1%). Um `lume_ghost.h` igual nos três cores.
+- **O que se espera ver:** sobra menos do piscar de dois quadros sim, dois não, e o que se move deixa um rastro mais longo
+  e mais fraco. O piscar de quadro sim, quadro não, que hoje some, volta fraco: perto de um terço do salto (medido no
+  Game Boy, `docs/tuning/screen-effects.md`).
+- **No launcher:** linha "Tipo de tela", com "Menos rastro", "Mais rastro" e "Transp. firme" (transparência firme, o valor
+  `steady` que já existe, incluído pela coordenadora em 2027-01-02), nas opções do sistema e do jogo. A escolha
+  vai como opção do core na abertura, sem gravar no cartão; sem escolha, nada é mandado.
+- **Padrão:** a "Transp. firme" (`steady`), nos dois consoles (2027-01-02). O usuário comparou as telas no R36S, gostou de
+  todas e deixou a escolha com a coordenadora: o `steady` junta os dois tipos de piscar, deixa quase o mesmo rastro do
+  valor de antes, menor que o do `ghost`, e custa no GA36 o mesmo. Limite aceito: uma figura que troca de pose a cada
+  dois quadros pode mostrar a pose antiga por cima da nova. Os `.opt` de fábrica e a ordem do catálogo mudam juntos: a linha mostra esse valor como o
+  herdado. O usuário viu a imagem no R36S em 2027-01-02 e aprovou ("ficou ótimo").
+  Falta medir a velocidade no R36S.
+- **A linha fica** (usuário, 2027-01-02): não há chave para escondê-la. O catálogo aceita um tipo de tela de um sistema só.
+- **Game Boy, Game Boy Color e Game Boy Advance** ficam como estão.
+
+### D23. Linhas da tela, desligadas de fábrica (usuário, 2027-01-02)
+Linha nas opções do sistema e do jogo, em todo sistema que roda no RetroArch, com os mesmos quatro valores em todos:
+Desligado, Horizontais, Verticais e Pixels separados.
+
+- **Desligado** é o padrão em todos: linha de varredura e grade são enfeite (regra do projeto).
+- **O jogador escolhe.** Qual combina com cada tela antiga fica para uma change futura. A lista está num lugar só
+  (`Lines`, no `lume-core`), para ganhar um valor ou um padrão por sistema.
+- O launcher só manda `lume_lines=rows`, `cols` ou `grid` na abertura. Quem desenha é o patch 0047 do RetroArch.
+- **Nome na tela:** "Linhas" em português e "Líneas" em espanhol; com o nome inteiro, "Padrão (Pixels separados)" não
+  cabe na linha em 640x480.
+
+### D24. Linhas escuras, só por escolha do usuário (usuário, 2027-01-02)
+Pedido: uma opção para ligar linhas escuras, **desligada de fábrica em todos os sistemas**. Nos consoles de mesa e nos
+arcades, linhas horizontais entre as linhas do jogo; nos portáteis, uma grade fina que parece a separação entre os
+pontos. No mesmo dia ele pediu também só as colunas (`cols`), e que a linha siga a resolução do aparelho original, para
+encaixar no jogo. Os três valores valem para todos os sistemas do RetroArch, e o jogador escolhe; o melhor para cada tela
+antiga fica para uma change futura. Nenhum jogo precisa disso: é enfeite, e a regra do projeto o deixa fora de fábrica.
+
+**Onde fica:** no RetroArch (patch 0047, chave `lume_lines`: vazio, `rows`, `cols` ou `grid`), e não nos cores nem num shader.
+Assim vale para todos os sistemas com um código só, e o jogador a usa junto com a suavização. É uma imagem preta e
+transparente sobre o jogo, pela mesma interface das bordas dos portáteis (0034). Essa interface guarda um conjunto de
+imagens, então as faixas e as linhas são carregadas juntas. A imagem é refeita só quando muda o lugar, o tamanho ou a
+rotação do jogo.
+
+**O desenho.** A escala quase nunca é inteira: 224 linhas em 480 dão 2,14 pontos por linha. Três jeitos, comparados com
+imagens geradas:
+
+| Jeito | O que se vê | Decisão |
+|---|---|---|
+| Linha no lugar exato, repartida entre dois pontos | as linhas somem e voltam pela tela: faixas de contraste a cada 15 pontos | não |
+| Linha de um ponto inteiro, mais escura na linha do jogo que tem um ponto a mais | uma linha mais escura a cada sete | não |
+| Linha de um ponto inteiro, sempre igual; o que falta escurecer vai, fraco, no ponto anterior | regular em todas as escalas | **sim** |
+
+A conta é feita na luz, e não no valor da cor (expoente 2,2): é ela que o olho soma. Toda linha do jogo perde a mesma
+parte da luz, então não há faixa mais clara nem mais escura. No cruzamento da grade vale a mais escura das duas linhas.
+
+**Quanto escurece:** na linha fica 26/32 do valor da cor (`LUME_LINES_DARK`), 63% da luz, um valor só para os três modos. O
+primeiro teste, com 20/32, ficou escuro demais para o usuário no R36S; 26/32 foi aprovado por ele (2027-01-02). Perda
+média de luz: 17% em `rows` com 224 linhas, 15% em `cols` com 256 colunas, e na grade 18% no Game Boy e 22% no GBA. A
+tabela por tamanho está em `docs/CATALOG.md`.
+
+**A resolução do aparelho original.** O libretro não diz qual era; só o tamanho da imagem entregue. Para a maioria dos
+cores as duas são iguais. Os que entregam maior têm a conta de volta em `lume_lines_original`, pelo nome do core: Doom,
+N64, PlayStation com a resolução melhorada, Tamagotchi de 144 linhas e os filtros NTSC (Mega Drive, Master System, NES e
+Atari 2600). É uma regra por core, nunca por jogo.
+
+**Menos de 1,8 ponto da tela por linha do jogo:** não se desenha nada naquela direção, porque não sobra lugar para a parte
+clara. Acontece com 448 e 480 linhas, com as europeias de 288, com mais de 355 colunas e com o arcade em pé (224 linhas
+em 360 pontos, 1,6 por linha). A lista para o jogador está em `docs/CATALOG.md`. Uma linha a cada duas do jogo caberia, mas seria falsa.
+
+**Onde a conta não fica certa:**
+- *Tamagotchi em 192x160:* dois modelos, com pontos de 4 e de 6, saem com o mesmo tamanho. Fica sem linhas.
+- *PlayStation com a resolução melhorada ligada* (desligada de fábrica): uma imagem que já era de 480 linhas é igual em
+  tamanho a uma de 240 ampliada, e recebe 240 linhas.
+- *N64:* os raros jogos de 480 linhas recebem 240, as de um campo da TV.
+
+Um jogo que troca de tamanho a cada quadro fica sem linhas até parar por três quadros, para não refazer a imagem sem fim.
 
 ## Risks / Trade-offs
 

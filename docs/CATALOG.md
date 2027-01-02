@@ -108,6 +108,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `pads` | lista de controles, **opcional** | os controles do console original e os perfis de botões de cada um, o de fábrica primeiro (`controller-profiles` D1; "Controles e perfis de botões", abaixo). Não vale junto com `key_map` |
 | `pads_always` | `true` ou ausente, só com `pads` | o emulador recebe o controle e o perfil de fábrica também sem escolha (o Nintendo 64, em que o R2 é Z e os dois lados de uma partida precisam do mesmo `alt-map`) |
 | `pad_wires` | objeto `{emulador: {botão original: botão do RetroArch}}`, só e sempre com `pads` | onde cada botão do controle original fica em cada emulador do sistema |
+| `screen_type` | objeto `{emulador: {tipo: "opção=valor"}}`, **opcional** | o que cada tipo de tela é na opção do core ("Tipo de tela", abaixo). Não vale junto com `pads` |
 | `border` | nome de uma arte, **opcional** | a borda com a aparência do portátil em volta do jogo (pedido do usuário, 2026-12-28; "Bordas dos portáteis", abaixo) |
 
 **BIOS nos dois cartões (`second-card`, D17).** Um core aceita uma pasta de BIOS só. A cada abertura, de um jogo de
@@ -386,18 +387,20 @@ O Select gira ao ser solto, para que um Fn+Select não gire a tela.
 **Tela lenta** (pedido do usuário, 2026-12-26; `0003-lume-lcd-ghosting.patch`): no Neo Geo Pocket e no
 WonderSwan, cada imagem é metade do quadro anterior, como no GBA. É o que deixa transparentes os sprites que
 os jogos desenham quadro sim, quadro não. Ligada de fábrica; nas opções do core, "Persistência da tela LCD"
-(`ngp_lcd_ghosting`, `wswan_lcd_ghosting`) desliga.
+(`ngp_lcd_ghosting`, `wswan_lcd_ghosting`) desliga. De fábrica, desde 2027-01-02, o valor é `steady`, a
+transparência firme; `enabled` (metade do quadro anterior) era o padrão antes.
 
 **Tela lenta do Game Gear** (`game-integrity-effects`; `0004-lume-game-gear-lcd.patch` do Genesis Plus GX):
 a opção do core `genesis_plus_gx_lcd_filter` passa a valer **só no Game Gear** (também num jogo de Master
 System rodando como Game Gear); no Mega Drive, Sega CD, Master System e SG-1000 ela não muda nada. De
-fábrica vem em `blend` (metade do quadro anterior); `enabled` é o filtro que o core já tinha (o ponto que
+fábrica vem em `steady`, a transparência firme (usuário, 2027-01-02); `blend` (metade do quadro anterior) era
+o padrão antes; `enabled` é o filtro que o core já tinha (o ponto que
 escurece apaga devagar) e `disabled` desliga. Teste: `tests/gpgx/`.
 
 **Transparência firme** (`game-integrity-effects` 2.4; `lume-steady-transparency.patch`): valor novo, `steady`,
 da mesma opção nos quatro cores (Neo Geo Pocket, WonderSwan, Game Gear, e MSX com o ColecoVision). Junta
-também o que aparece por dois quadros e some por dois, que hoje ainda pisca. **Não é o padrão:** espera o
-usuário ver as imagens. A regra e os números estão em `docs/tuning/screen-effects.md`. Teste: `tests/flicker/`.
+também o que aparece por dois quadros e some por dois. É o padrão desde 2027-01-02, menos
+no MSX e no ColecoVision, onde é só escolha. A regra e os números estão em `docs/tuning/screen-effects.md`. Teste: `tests/flicker/`.
 
 **Botões do Neo Geo Pocket** (`neogeo-pocket-core` D9; mapa lido no `libretro.c` do core).
 
@@ -447,6 +450,60 @@ imagem do jogo não muda de tamanho nem de lugar. A arte fica em `/usr/share/lum
 - **Pelo cartão:** `border = ""` num `[[system]]` de `systems.d` desliga.
 - **PSP:** roda fora do RetroArch, sem este campo: o `ppsspp-run` passa a arte ao PPSSPP (`LUME_BORDER`).
   Uma arte de 640x480 em `ROMS/system/lume/borders/psp.png`, no cartão, vence a da imagem.
+
+## Linhas escuras sobre a imagem
+
+Pedido do usuário (2027-01-02). É enfeite: fica **desligado de fábrica em todos os sistemas** e só aparece por escolha
+do usuário (regra do projeto; decisão D24 da `game-integrity-effects`). O launcher manda a chave naquela partida, com
+`--lume-set lume_lines=<valor>`, e quem desenha é o RetroArch (patch 0047).
+
+| `lume_lines` | O que desenha |
+|---|---|
+| vazio (de fábrica) ou valor desconhecido | nada: a imagem é igual, ponto a ponto, à de um RetroArch sem o patch |
+| `rows` | uma linha escura entre uma linha do jogo e a seguinte |
+| `cols` | uma linha escura entre uma coluna do jogo e a seguinte |
+| `grid` | as duas, como a separação entre os pontos da tela de um portátil |
+
+Os três valores valem para todos os sistemas do RetroArch, e é o jogador que escolhe (usuário, 2027-01-02).
+
+- **Segue o aparelho original:** uma linha, de um ponto da tela, para cada linha (ou coluna) da imagem do console
+  imitado, em qualquer escala. Num jogo deitado de lado (arcade em pé, WonderSwan em pé), ela acompanha as linhas do jogo.
+- **Core que desenha maior:** a conta volta ao tamanho original no Doom (200 linhas), no N64 (240), no PlayStation com a
+  resolução melhorada, no Tamagotchi de pontos ampliados e com os filtros NTSC que alargam a imagem
+  (`lume_lines_original`, em `gfx/lume_lines.h`). Core novo que amplie a imagem entra ali.
+- **Quanto escurece:** na linha fica 26/32 do sinal (`LUME_LINES_DARK`, a força aprovada pelo usuário no R36S em 2027-01-02), e toda
+  linha do jogo perde a mesma parte da luz. O que a imagem inteira perde, em luz (e em valor da cor):
+
+  | Imagem do jogo | `rows` | `cols` | `grid` |
+  |---|---|---|---|
+  | 256x224 | 17% (9%) | 15% (7%) | 25% (12%) |
+  | 320x224 | 17% (9%) | 18% (9%) | 27% (14%) |
+  | 320x240 | 18% (9%) | 18% (9%) | 28% (14%) |
+  | 160x144 (Game Boy) | 11% (6%) | 11% (6%) | 18% (9%) |
+  | 160x144 (Game Gear, tela cheia) | 11% (6%) | 9% (5%) | 17% (9%) |
+  | 240x160 (GBA) | 14% (7%) | 14% (7%) | 22% (11%) |
+  | 224x144 (WonderSwan), deitado | 13% (6%) | 13% (6%) | 21% (11%) |
+  | 224x144 (WonderSwan), em pé | 17% (9%) | 17% (9%) | 26% (13%) |
+
+- **Escolha que não mostra nada:** uma direção só recebe linhas quando cada linha (ou coluna) do jogo tem pelo menos 1,8
+  ponto da tela. Em 640x480 cheios, são até 266 linhas e até 355 colunas. Fora disso, `rows` ou `cols` não mostra nada e
+  `grid` mostra só a outra direção:
+
+  | Caso | Não aparece |
+  |---|---|
+  | arcade em pé (224 linhas ou mais em 360 pontos de largura) | linhas e colunas |
+  | CPS-1, CPS-2 e CPS-3 (384 colunas) | colunas |
+  | PlayStation em 368, 384, 512 ou 640 colunas | colunas |
+  | Super Nintendo, TurboGrafx-16 e MSX2 nas telas de 512 colunas | colunas, só enquanto a tela dura |
+  | Saturn em 640 ou 704 colunas | colunas |
+  | qualquer imagem de 448 ou 480 linhas | linhas |
+  | jogo europeu de 288 linhas | linhas |
+  | Tamagotchi que sai em 192x160 | linhas e colunas: dois modelos, com pontos de tamanho diferente, têm a mesma imagem |
+- **Junto com a borda:** o portátil leva as duas coisas de uma vez. Nada aparece sobre o menu, os avisos e o menu do Fn.
+- **Custo:** uma imagem feita uma vez, quando a partida abre ou a imagem muda de tamanho ou de lugar; depois só a GPU
+  trabalha. A velocidade nos consoles ainda não foi medida.
+- **Provas:** `tests/unit/test_retroarch_lines.py` e, com o RetroArch inteiro no PC, `tests/retroarch/lines.py`.
+- **PSP, e o Saturn do R36S:** rodam fora do RetroArch e não leem esta chave.
 
 ## Turbo no X e no Y
 
@@ -548,6 +605,24 @@ não responde. Ela grava só depois do `OK`.
 | `LUME_PAD_MAP OK` | o mapa novo vale |
 | `LUME_PAD_MAP ERROR map` | o texto não foi entendido; o mapa anterior continua |
 | `LUME_PAD_MAP ERROR no-game` | não há jogo aberto |
+
+## Tipo de tela
+
+Change `game-integrity-effects` (D22). Os portáteis que não são Game Boy têm três telas: `steady` ("Transp. firme",
+transparência firme; o nome inteiro não cabe ao lado de "Padrão"), a de fábrica desde 2027-01-02, que junta também o que
+pisca dois quadros sim, dois não; `less` ("Menos rastro", metade do quadro anterior, o padrão de antes); e `more`
+("Mais rastro", a mistura de quatro quadros do core do Game Boy Color, valor `ghost` do `lume-longer-trail.patch`).
+Limite do `steady`: uma figura que troca de pose a cada dois quadros pode mostrar a pose antiga por cima da nova. Têm o
+campo: `gamegear`,
+`wonderswan` (que é também o Color), `ngp` e `ngpc`. Código: `lume-core` (`screentype.rs`, `options.rs`).
+
+- **`screen_types`**, no topo do catálogo: os tipos, o de fábrica primeiro, com `id` e o nome na tela em `en`, `pt` e
+  `es`. O primeiro tem de ser o que o core faz sozinho: o valor do arquivo `.opt` de fábrica (`lume-retroarch-cfg`).
+- **`screen_type`**, no sistema: para cada emulador, a opção do core de cada tipo, como `nome=valor`. O sistema tem só
+  os tipos que cita, sempre com o primeiro. Um tipo de um sistema só entra na lista de cima e no campo dele.
+- **Escolha:** `screen` (o id) em `games/<id>.toml`, depois em `systems/<id>.toml`. Sem escolha, nada é mandado. Com
+  ela, a opção vai em `lume_core_options` só naquela abertura, sem gravar no cartão. Um id desconhecido é ignorado.
+  Como o sistema não tem `pads`, a chave é só desta opção (`Effective::screen_option`).
 
 ## Sistema oferecido por console
 

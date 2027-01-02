@@ -42,4 +42,8 @@ From the start, the **Interframe Blending** option is at **LCD Ghosting (Accurat
 
 ## Steady transparency
 
-On the Neo Geo Pocket, WonderSwan, Game Gear, MSX and ColecoVision, the same option has one more value, **steady** (Steady Transparency). It also joins what shows for two frames and hides for two, which the default still lets flicker. It is not on by default, because it also leaves half transparent a character that blinks after being hit.
+On the Game Gear, Neo Geo Pocket and WonderSwan, the option starts at **steady** (Steady Transparency): it joins what a game shows on every other frame, and also what shows for two frames and hides for two. Two things to know: a character that blinks after being hit also turns half transparent, and a figure that changes its pose every two frames can show the old pose over the new one.
+
+The same choice is in the launcher, in the options of the console and of the game, on the row **Screen type**: **Steady blend**, **Less trail** (half of the frame before, the default until now) or **More trail** (the delay of the Game Boy Color, where what is drawn on every other frame still flickers a little).
+
+On the MSX and ColecoVision, **steady** is there to choose and is not on by default.

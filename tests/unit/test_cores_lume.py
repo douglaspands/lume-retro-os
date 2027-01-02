@@ -256,14 +256,17 @@ def test_lume_patches_go_to_the_lume_builds_only():
                                       "0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch",
                                       "0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch",
                                       "0004-state-a-fast-load-keeps-the-sound-timing-of-the-state.patch",
-                                      "0005-state-the-frames-without-picture-and-a-load-lose-nothing.patch"]
+                                      "0005-state-the-frames-without-picture-and-a-load-lose-nothing.patch",
+                                      "0006-state-the-pads-go-on-after-a-load.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
         # game-integrity-effects 2.1: the Game Gear screen is a patch of the upstream aport, so
         # the Lume builds take it too, before their own
         text = cl.target_path(v).read_text()
-        # (2.3, 2.4: and so are the filter of the dithering and the steady transparency, over it)
+        # (2.3, 2.4, 2.17: and so are the filter of the dithering, the steady transparency and
+        # the longer trail, over it)
         assert cl.local_sources(v) == ["0004-lume-game-gear-lcd.patch", "0005-lume-dither.patch",
-                                       "0006-lume-steady-transparency.patch"]
+                                       "0006-lume-steady-transparency.patch",
+                                       "0007-lume-longer-trail.patch"]
         assert text.index("\t0004-lume-game-gear-lcd.patch") < text.index("\t0001-state-")
     assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-genesis-plus-gx").read_text()
 
@@ -477,7 +480,7 @@ LINK_PATCHES = {
     "libretro-fbneo": "c5dd99d0100e3977",
     "libretro-fceumm": "48114fe9314f6550",
     "libretro-gambatte": "8e10d85d146af799",
-    "libretro-genesis-plus-gx": "c12a06040a91d90c",
+    "libretro-genesis-plus-gx": "a44bdbe76c9702d8",
     "libretro-gpsp": "bf9e95bc670dec7a",
     "libretro-parallel-n64": "d28dc57c737d8505",
     "libretro-picodrive": "80e7fe0ac304507c",

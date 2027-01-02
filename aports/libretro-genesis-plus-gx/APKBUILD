@@ -1,7 +1,7 @@
 # Baseado em testing/libretro-genesis-plus-gx do Alpine edge (David Demelier).
 pkgname=libretro-genesis-plus-gx
 pkgver=0_git20260403
-pkgrel=5
+pkgrel=7
 _commit="b72b8c967adc50311dc3bb700c0818518bee74ef"
 pkgdesc="an enhanced port of Genesis Plus"
 url="https://github.com/libretro/Genesis-Plus-GX"
@@ -12,6 +12,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/Genesis-Plus-GX/ar
 	0004-lume-game-gear-lcd.patch
 	0005-lume-dither.patch
 	0006-lume-steady-transparency.patch
+	0007-lume-longer-trail.patch
 	"
 builddir="$srcdir/Genesis-Plus-GX-$_commit"
 options="!check" # No tests
@@ -27,5 +28,6 @@ sha512sums="
 9d5baa61fc2fc7759775a6f2d41681f10888f18d08766cf3b0417069e08619c94b2f72de6e1a8359f0afd22236464cee7475c039f665740912f01f4f12375a54  libretro-genesis-plus-gx-b72b8c967adc50311dc3bb700c0818518bee74ef.tar.gz
 b1a3810bcddeb56278bf87d77e89b198d7eda77498d2addfd7ffa2d4cbe93262dff98002809db3b6856d519121f6e0aba6ff3e1dc50655800204edb89e05d8be  0004-lume-game-gear-lcd.patch
 49a54989201115c003514e1d3275a20f516bf4745943a1c638cc1b62782deb2cc65b3c7b1d58d43262a039935f62c170172ca554a6fe2fb4c62a6e26c6f015c6  0005-lume-dither.patch
-2981546d3eba074d9de0ed47c43a18245c37c31fe09ae04548a2d7506253dcde99be242f47e789ac2b22f3a3729070f973b7db6d9148c9effbab763f76eb1ec7  0006-lume-steady-transparency.patch
+c99956f3d067250cfa424bc0f4204a46d457e480076047a945a4d16cc7ee4c10c506db9d19f8fe04ed420c829f6990945f3ec2d66241164eaa3096149de8a7c3  0006-lume-steady-transparency.patch
+380ee716984c62dfd985e8dc2209fd9dd7f10bc5aebe2d46850e568f6279b20ddd7cb28b6abbe4dd0ad5b14f096adf74084f8dba002369eb0c7390d380e829fc  0007-lume-longer-trail.patch
 "

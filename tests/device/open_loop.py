@@ -34,6 +34,7 @@ from lume_tool import button_read
 
 SOURCE = Path(__file__).with_name("crash_note.c")
 NOTE = f"{WORK}/crash-note"
+LEAST = LOWEST + 2  # percent: the GA36 turns itself off at 5, and the end of a run must come before that
 STOP = REPO / "cache/tmp/crash-note/stop"
 MINE, USER = f"{WORK}/mine", f"{WORK}/user"
 PLATFORM = {"ga36": ("arm/v7", "armv7"), "r36s": ("arm64", "aarch64")}
@@ -344,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
                     held = c.sh(f"sha256sum {c.test_core}").split()[0]
                     print(f"  the core of the test is {'right' if held == hashlib.sha256(new).hexdigest() else 'WRONG'}", flush=True)
                 break
-            if heat > HOT or battery < LOWEST:
+            if heat > HOT or battery < LEAST:
                 raise RuntimeError(f"{heat:.0f} C, battery {battery}%: stopped")
             if not c.charger():
                 raise RuntimeError("the charger is off: stopped")

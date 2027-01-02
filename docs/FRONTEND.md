@@ -135,7 +135,9 @@ cartão, a linha de fábrica que ainda não está no registro.
   chave que sumiu do arquivo. Uma linha de fábrica que não está no registro (um valor que mudou
   ou uma chave nova numa imagem seguinte) é aplicada uma vez, sem precisar da lista. Exceção
   (2026-12-30): se a chave está na lista e o cartão tem um valor que nenhuma linha de fábrica deu,
-  foi o jogador quem o escolheu; a linha nova só é registrada.
+  foi o jogador quem o escolheu; a linha nova só é registrada. Uma linha da lista pode trazer o valor
+  antigo (`<arquivo> <chave>=<valor>`, 2027-01-01): é o que o core gravava sozinho, sem arquivo de
+  fábrica, e então a escolha do jogador fica também num cartão de antes do registro.
 - **Cartão novo** (arquivo nascido da cópia de fábrica): todos registrados como aplicados.
 
 O `user_language` fica de fora: só entra quando falta, para o idioma do build nunca trocar o
