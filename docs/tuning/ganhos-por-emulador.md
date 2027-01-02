@@ -312,6 +312,8 @@ Commit `cd1e180b`.
 | 0003 | cores suaves do Game Boy Color, nível leve de fábrica | aparência; +0,3 ms por quadro no R36S |
 | 0004 | olhar a porta não perde bits | bytes errados na troca |
 | 0005 | o cabo responde com o jogo dormindo | falhas de som no R36S de 161 para 2 e 8 em 30 s; resposta de 12,7 para 5 ms |
+| 0006 | o estado do mesmo jogo é igual nos dois consoles | partida que perdia a sincronia a cada segundo |
+| 0007 | partida com as duas máquinas em cada console | no começo, de 37 para 59 quadros por segundo; falhas de som de 133 para 2 |
 
 - O fantasma da tela lenta é opção do próprio core, ligada de fábrica pelo catálogo. Conferir: `tests/gambatte/link_test.c`.
 
@@ -331,6 +333,8 @@ sem ele. O Makefile só o liga sozinho no x86.
 | 0005 | cabo link, modo normal | recurso |
 | 0006 | abre sem cartucho | jogar com um cartucho só |
 | 0007 | cores suaves, nível leve de fábrica | aparência |
+| 0008 | o tempo da divisão no recompilador de 64 bits | os dois consoles no mesmo ponto do jogo |
+| 0009 | partida com as duas máquinas em cada console | de 25 para 59 quadros por segundo |
 
 ## NES: `libretro-fceumm`
 
