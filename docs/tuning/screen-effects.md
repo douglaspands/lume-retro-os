@@ -312,7 +312,7 @@ De que ciclo é o piscar, sem o efeito:
 - **Ciclo de 3 quadros:** sobra perto da metade (43% a 52%). É raro, fora o WonderSwan a 60.
 - **Game Gear, `blend` contra `enabled`:** `blend` apaga o ciclo 2 por completo, com metade do rastro.
   `enabled` deixa 23% dele e o rastro passa de um quadro, mas reduz mais o ciclo 4 (sobra 44% contra
-  92%). A medição favorece o `blend`, que é o padrão atual, para sprite quadro sim, quadro não.
+  92%). A medição favorece o `blend`, que foi o padrão até 2027-01-02, para sprite quadro sim, quadro não.
 - **WonderSwan a 60:** ao perder um quadro em cinco, o ciclo de 4 vira uma sequência irregular, que o
   medidor reconhece só em parte (em geral como ciclo de 3). Por isso o 7,3% é um piso; o valor de 75
   quadros é o que descreve os jogos.
@@ -403,7 +403,9 @@ ciclos por quadro a mais que o `mix`.
 
 ## Transparência firme: o valor `steady` (tarefa 2.4)
 
-Valor novo da opção que já existe em cada core. **Não é o padrão:** o usuário vê as imagens antes.
+Valor novo da opção que já existe em cada core. **Não é o padrão:** em 2027-01-02 o usuário escolheu, para o
+Game Gear, o Neo Geo Pocket e o WonderSwan, o atraso do Game Boy Color (o valor `ghost`); o `steady` fica como
+escolha.
 O mesmo `lume_flicker.h` está nos quatro cores.
 
 ### A regra
@@ -482,7 +484,62 @@ Instruções por quadro no armv7, contadas no `qemu-user`, e tempo no PC (x86_64
 
 O `steady` compara 16 bytes por vez e pula a linha que não mudou; o efeito atual refaz a tela toda. Contar
 instruções não é medir tempo: as de 16 bytes custam mais no Cortex-A7, e com tudo mudando a memória lida e
-escrita é perto do dobro. **O tempo nos consoles não foi medido** (3.3), nem as instruções no aarch64.
+escrita é perto do dobro. As instruções no aarch64 não foram contadas.
+
+### Custo, medido no GA36 (2027-01-02)
+
+`tests/device/driver_ab.py` com `--opt`: jogo aberto pelo launcher, todas as rodadas do mesmo estado salvo, ordem
+A,B,B,A, 20 s cada, clock do governador. A é o valor de hoje e B o `steady`. Trabalho é o tempo da thread da
+emulação vezes o clock, em milhões de ciclos por quadro: é ele que se compara, porque o governador muda o clock.
+**O R36S não foi medido.**
+
+| Sistema | Cena | Velocidade, A e B | Trabalho, A → B | Clock médio, A → B (MHz) |
+|---|---|---|---|---|
+| Neo Geo Pocket Color | luta | 99,8% a 99,9% | 8,65 → 8,68 | 912 → 912 |
+| Neo Geo Pocket Color | texto parado | 99,8% a 99,9% | 9,74 → 9,55 | 1104 → 1104 |
+| Game Gear | nave, com o jogo em pausa | 100,4% a 100,5% | 3,16 → 2,91 | 628 → 656 |
+| Game Gear | luta de rua | 100,4% a 100,5% | 3,14 → 2,90 | 628 → 656 |
+| WonderSwan | abertura com estrelas | 100,4% | 6,50 → 6,66 | 728 → 746 |
+| WonderSwan | luta | 100,4% | 6,67 → 6,77 | 731 → 816 |
+| Neo Geo Pocket | escolha de personagem | 99,8% a 99,9% | 10,93 → 10,84 | 1200 → 1104 |
+| MSX | nave, até a tela de título | 100,4% | 6,38 → 6,32 | 783 → 750 |
+
+Nenhuma falha de som nas 32 rodadas, e 58 C no máximo. O custo cabe no GA36 em todos: de 8% a menos a 2,5% a mais.
+O bench recusou o Neo Geo Pocket pelo clock 8% menor, limite feito para drivers; aqui o trabalho é o mesmo e a
+velocidade é cheia, então não é defeito.
+
+**Limite:** nenhuma dessas cenas rola a tela inteira a cada quadro; a do MSX e a da nave do Game Gear são paradas.
+
+**A imagem:** nos quadros guardados dessas cenas (de 8 a 17 seguidos por rodada; no MSX, uma tela parada) os dois valores saem iguais ponto
+a ponto. Num outro momento da luta do Neo Geo Pocket Color eles diferem: um lutador que troca de pose a cada dois
+quadros e volta à anterior parece, para a regra, um desenho que pisca. Em 3 dos 8 quadros comparados o `steady` o
+mostrou com a pose antiga por cima (1,3% da imagem), onde o valor de hoje já o mostra limpo. É um rastro a mais
+em animação rápida, que a medição no PC conta nos 0,2% de rastro além de um quadro.
+
+**MSX:** fica com o valor de hoje. O `steady` tira mais do piscar (sobra de 31,1% para 6,9% no PC) e não custa
+velocidade no GA36, mas falta o R36S, nenhuma imagem do MSX com o piscar foi vista no console, e o usuário não o
+pediu. Continua como escolha.
+
+### O `ghost` no GA36 (2027-01-02)
+
+O valor `ghost` (tarefa 2.17) contra o de hoje, com o mesmo arquivo do core nos dois lados, do mesmo jeito, mais o
+maior tempo sem imagem nova na tela. **O R36S não foi medido.**
+
+| Sistema | Cena | Velocidade | Trabalho, hoje → `ghost` | Clock, hoje → `ghost` (MHz) | Maior espera, hoje → `ghost` |
+|---|---|---|---|---|---|
+| WonderSwan | abertura com estrelas andando | 100,3% a 100,4% | 7,99 → 10,52 (+32%) | 768 → 1008 | 40,8 → 40,0 ms |
+| Game Gear | escolha de arma, com movimento (uma passada) | 100,4% a 100,5% | 3,47 → 4,18 (+21%) | 600 → 656 | 33,0 → 37,2 ms |
+| Game Gear | nave, em pausa | 100,4% a 100,5% | 3,20 → 3,04 | 628 → 656 | 34,3 → 34,2 ms |
+| Game Gear | luta de rua, quase parada | 100,4% a 100,5% | 3,18 → 3,08 | 628 → 656 | 33,7 → 33,4 ms |
+| Neo Geo Pocket Color | nave, parada no fim | 99,8% a 99,9% | 12,98 → 12,85 | 1200 → 1200 | 33,6 → 33,7 ms |
+
+Nenhuma falha de som e 58 C no máximo. A velocidade é cheia em todas, mas **o clock do WonderSwan sobe 31%** com só
+1,5% a 2,7% dos pontos mudando por quadro. A causa provável está no código: a linha que tem um ponto mudado é
+refeita inteira, e as estrelas tocam quase todas. Comparar por grupo de pontos, e não por linha, deve tirar a maior
+parte desse custo; não foi testado.
+
+**Falta:** uma cena que role a tela inteira, nos três sistemas. A do Neo Geo Pocket Color já usa o clock máximo do
+GA36 com o valor de hoje (10,8 ms dos 16,7 ms do quadro).
 
 ### O que não foi provado
 
@@ -611,7 +668,7 @@ configuração de fábrica; **P** palpite, sem fonte achada. "Hoje" é sempre C,
 |---|---|---|---|---|
 | Game Boy e Color | sim, F: [persistência e abuso do LCD][nerdly], [IPS que pisca][hackaday], [análise de um caso][zladx] | `gambatte_mix_frames=lcd_ghosting` de fábrica desde 2026-12-30 (`mix` desde 2026-12-28); no Game Boy, a tela verde do core (`TWB64 022`) desde 2026-12-31, escolha do usuário | nada: decisão do usuário (2.10) | rastro fraco de até quatro quadros |
 | Game Boy Advance | sim, F: [a mesma lista][nerdly], [lista por jogo][gba] | `gpsp_frame_mixing` ligado de fábrica | nada | o mesmo |
-| Game Gear | sim, M | `genesis_plus_gx_lcd_filter=blend` | nada além da 2.4 | medido acima |
+| Game Gear | sim, M | `genesis_plus_gx_lcd_filter=ghost` (`blend` até 2027-01-02) | nada além da 2.4 | medido acima |
 | Neo Geo Pocket, Color e WonderSwan | sim, M; quase todo em pares A A B B | `ngp_lcd_ghosting` e `wswan_lcd_ghosting` ligados | 2.4 | medido acima |
 | MSX | sim, M; quatro sprites por linha, F: [TMS9918][tms] | `bluemsx_tv_persistence` ligado | nada além da 2.4 | medido acima |
 | ColecoVision | provável: mesmo chip de vídeo, F; jogos não medidos | o mesmo core e opção | nada | o mesmo do MSX |
