@@ -521,6 +521,10 @@ lume_core_options = "parallel-n64-alt-map=enabled"
   `y:y,x:x`, porque o turbo lê o X e o Y depois do mapa.
 - **Runner nativo:** os mesmos textos no ambiente, `LUME_PAD_MAP` e `LUME_PAD_TYPE` (o da porta 1). No Saturn os botões
   são A=`y` B=`b` C=`a` X=`l` Y=`x` Z=`r` L=`l2` R=`r2`, e o tipo é 1 (digital) ou 5 (3D), como no `yabause`.
+  O `saturn-run` escreve com o mapa um arquivo de botões na memória (`$XDG_RUNTIME_DIR/lume/saturn-pad.cfg`), que o
+  emulador lê no lugar do que está no cartão (patch 0015, `LUME_PAD_FILE`). Nesse arquivo um botão do Saturn só pode
+  ter um botão do aparelho: um mapa com dois botões para o mesmo destino perderia um deles (nenhum perfil tem isso, e
+  `test_saturn_run.py` confere). Sem as variáveis, tudo fica como era.
 
 No RetroArch quem lê as chaves é o patch `0045-lume-the-button-profile-of-a-game`. Ele age depois do `.rmp` e solta esse
 arquivo, e não grava nada: nem o mapa, nem o tipo, nem as opções. Um mapa que não se entende é ignorado inteiro. Testes:

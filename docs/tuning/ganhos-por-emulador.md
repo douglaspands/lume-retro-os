@@ -135,6 +135,7 @@ Versão 1.6.4, commit `381d4ad9`, desenho na GPU. PGO aarch64, treinado no conso
 | 0012 | imagem suavizada só na cópia para a tela | aparência |
 | 0013 | SH-2 lê a RAM sem chamar função | menos CPU; não medido sozinho |
 | 0014 | um save nunca é gravado por cima de outro | perda de saves |
+| 0015 | controle e perfil de botões do Lume; no controle 3D, L e R movem o gatilho | integração; os gatilhos ficavam no meio do curso |
 
 - **Threads de som e vídeo:** 37,9 → 76,8% na abertura. **Pulo de desenho:** 78,1 → 97,6%. **Perfil:** luta 79,6 → 80,9%.
 - **O limite da luta é também calor:** chega a 80 °C em menos de um minuto a 1296 MHz.

@@ -22,4 +22,4 @@ cmake -S "$work/yabause" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=None \
 	-DYAB_WANT_DYNAREC_DEVMIYAX=OFF -DSH2_DYNAREC=OFF -DYAB_WANT_VULKAN=OFF \
 	-DYAB_WANT_OPENAL=OFF -DUSE_EGL=ON \
 	-DCMAKE_CXX_STANDARD_LIBRARIES="$work/no_dynarec.o" || exit 1
-cmake --build "$work/build" -j 8
+cmake --build "$work/build" -j "${JOBS:-8}"

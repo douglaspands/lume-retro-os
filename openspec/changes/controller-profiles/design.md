@@ -99,6 +99,8 @@ dois consoles de uma partida terem o mesmo `alt-map`. Nos outros sistemas, sem e
   (ele guarda o número do controle na sessão). Além disso, os gatilhos do controle 3D vêm dos eixos 4 e 5, que o
   controle do Lume não tem, e ficariam parados no meio do curso. A 2.3 precisa de um patch pequeno: `padmode` por
   variável de ambiente, e L e R digitais levando o gatilho a 0 ou 255.
+  **Feito na 2.3 (2027-01-02, rodado no PC):** patch 0015 do emulador. Um estado salvo com um controle e aberto com
+  outro fica com o escolhido agora, nos dois sentidos (`tests/saturn/pad_proof.py`).
 
 ### D5. Os perfis
 
