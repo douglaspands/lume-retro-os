@@ -88,10 +88,21 @@ Janelas de aparelho:
 
 - [ ] 2.20 Linhas escuras por escolha do usuário (D24, o usuário, 2027-01-02): patch 0047 do RetroArch, chave `lume_lines` (`rows`, `cols` ou `grid`, pelas linhas e colunas do aparelho original), desligada de fábrica; a linha no launcher é de outra sessão. Dependências: o build dos dois consoles pela coordenadora, `GA36` e `R36S` para a medida, `USUARIO` para ver. Verificação: no PC, desligada é igual ponto a ponto ao RetroArch sem o patch, e ligada toda linha do jogo perde a mesma luz, com e sem borda e nada sobre o menu; nos consoles, mesma velocidade e mesmas falhas de som com ela ligada e desligada, em `gl` e em `vulkan`; o usuário aprova a imagem.
   - **Feito no PC em 2027-01-02** (`tests/unit/test_retroarch_lines.py` e o RetroArch inteiro, sem tela, em `tests/retroarch/lines.py`): sem a chave, vazia ou com valor desconhecido, 120 imagens de mesa e 60 de portátil, ponto a ponto, iguais às do RetroArch sem o patch; ligada, a perda de luz de cada linha do jogo varia menos de 1 ponto percentual em 224, 240, 200 e 192 linhas; a borda e a grade juntas, cada uma no seu lugar; nada sobre o menu; a imagem das linhas é feita uma vez por jogo. Só no driver `gl`, com o Mesa do PC. Os pacotes 1.22.2-r149 do RetroArch compilam para aarch64 e armv7.
-  - **Falta:** o `vulkan` (R36S), a velocidade, e o usuário ver o resultado deste patch. A força (26/32) ele já aprovou no R36S, num teste feito no core do Game Gear (2027-01-02). Se o `vulkan` desenhar errado, com ele não se desenha nada, e isso fica escrito aqui e no `docs/CATALOG.md` (coordenadora, 2027-01-02).
+  - **Força:** a força (26/32) ele já aprovou no R36S, num teste feito no core do Game Gear (2027-01-02). Se o `vulkan` desenhar errado, com ele não se desenha nada, e isso fica escrito aqui e no `docs/CATALOG.md` (coordenadora, 2027-01-02).
   - **Medida preparada em 2027-01-02, nenhum console usado:** a sequência, as chaves e os arquivos foram conferidos no PC com um console de mentira. Cada rodada parte do mesmo state, mede 900 quadros, e tira uma foto no mesmo quadro, com e sem a grade, e outra com o menu do Fn aberto (`--fn-menu`, novo). O PC não tem driver Vulkan nos containers: a primeira vez do `vulkan` é no R36S.
     - `gl`, nos dois consoles: `.venv/bin/python tests/device/driver_ab.py --console r36s --tools <ferramentas do console> --lib A=image --lib B=image --bin A=<retroarch novo> --bin B=<retroarch novo> --set A:lume_lines= --set B:lume_lines=grid --runs A,B,B,A --watch --state --from-frame 600 --to-frame 1500 --settle 300 --cool 60 --shots <pasta em cache/> --fn-menu --systems gba snes n64`.
     - `vulkan`, só no R36S: o mesmo com `--set A:video_driver=vulkan --set A:video_context_driver=khr_display`, os dois também para o `B`, `--runs A,B` e `--systems gba psx` (o core do N64 pede `gl`).
+  - **Medido no R36S em 2027-01-02** (04:22 a 04:52, pacote 1.22.2-r149 em RAM sobre a imagem, sem a grade e com ela, A,B,B,A, do mesmo state):
+
+    | `gl` | Velocidade | Linha de execução do emulador | GPU, fragmentos por quadro | Períodos de som curtos |
+    |---|---|---|---|---|
+    | GBA, com borda | 99,2% e 99,2% | -0,3% | 1,5 e 4,4 ms, a 200 MHz | 0 e 0 |
+    | SNES | 98,6% e 98,7% | +0,7% | 1,2 e 4,5 ms, a 200 MHz | 0 e 0 |
+    | N64, jogo pesado | 98,3% e 98,1% | +3,1% | 3,8 ms a 215 MHz e 4,7 ms a 320 MHz | 2 e 3 sem; 3 e 5 com |
+
+    O custo é quase todo da GPU: 3 ms por quadro a 200 MHz, e no N64 o clock dela sobe. A bateria não foi medida. Imagem: no GBA, 160 linhas e 240 colunas, nada mudado fora do jogo, em `gl` e em `vulkan`; no PlayStation em `gl`, a grade de 320x240 certa. No SNES e no N64 a foto é escura demais para contar as linhas. O menu do Fn abre por cima sem linhas nele, nos dois drivers.
+  - **PlayStation em `vulkan`:** o RetroArch fecha sozinho na abertura em parte das vezes (falha de segmentação), também com o pacote da imagem (r146) e sem a chave: não vem das linhas. A grade não foi vista nesse par. O padrão do R36S é `gl`.
+  - **Falta:** o GA36 (`gl`), os períodos de som do N64 com mais rodadas, e o usuário ver.
   - **Para a próxima change:** um aviso na linha do launcher quando a escolha não mostra nada naquele sistema ou jogo (arcade em pé, colunas nos CPS); nesta imagem fica só a lista do `docs/CATALOG.md` (coordenadora, 2027-01-02).
 
 ## 3. Build e prova
