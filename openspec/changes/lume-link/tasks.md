@@ -303,3 +303,28 @@ Pedido do usuário (2026-12-23): validar uma partida de LÖVE entre os consoles,
 - [x] 13.3 (2026-12-23, o usuário escolheu o NAtoms; levantamento: **NAtoms** (GreffMASTER, fork do KleleAtoms, MIT, LÖVE 11.3, janela de 640x480, até 4 jogadores por ENet/UDP com IP direto `-connect`, porta 5047, versão 1.3.1 de 2023; sem controle: `t.modules.joystick = false`, mouse ou cursor pelo teclado `-kbmode`, então pede um patch de controle e o papel e o endereço do ambiente); **vs** (2bt, ação, UDP, sem licença: fora); **aerohockey** (sem licença do código, 1366x768, mouse: fora); **OpenAstro** (MIT, teclado e mouse, em desenvolvimento). Por ser UDP, a prova do NAtoms pede o cabo direto ou o proxy do PC repassando UDP) Procurar um jogo LÖVE real, de código aberto, com multijogador em rede local (não por servidor na internet), que rode em 640x480 com controle e cuja licença permita levar ao cartão; anotar a fonte, a licença e o que falta adaptar (ler o papel e o endereço do ambiente, controle). Verificação: o jogo escolhido, a licença e o plano de adaptação em `docs/LUME-LINK.md`, sem nome de jogo do conjunto de teste.
 - [ ] 13.4 (2026-12-23, escolhido pelo usuário: o NAtoms, e um jogo de agilidade na 13.5. **Adaptação feita e provada sem o usuário, pelo proxy do PC (agora com UDP, `--udp`), R36S centro:** `tests/device/love/natoms` (commit fixo, sha256, patches 0001 controle como cursor e tela escalada, 0002 a partida pelo `LUME_LINK_*` ou pelo arquivo de teste, 0003 jogo automático do teste); `link_love.py --game natoms`: 13 de 13, uma partida inteira de 55 jogadas de cada lado, o mesmo vencedor e o mesmo tabuleiro nos dois. Falta o pacote da 13.2 e o usuário jogar) O jogo real numa partida pelo launcher nos dois consoles (com o pacote da 13.2). Verificação: 5 minutos sem queda da ligação, cada console move o seu jogador, a velocidade dos dois anotada.
 - [ ] 13.5 (pedido do usuário em 2026-12-23: "um game que dependesse de agilidade para entender o comportamento do multiplayer"; jogo de tiro cooperativo `lua-top-down-multiplayer`, MIT, ENet, cliente e servidor. Patches em `tests/device/love/zombies`: um jogo de 640x480 com o servidor dentro do jogo do centro, o controle (anda, mira no zumbi mais perto ou pelo analógico direito, atira) e o jogo automático. **Partida de 120 s pelo proxy (UDP), R36S centro, 8 de 8:** 30,1 e 28,4 atualizações do servidor por segundo (de 30; o membro perde ~6% pelo PC), maior intervalo 93 e 91 ms, RTT do ENet 20 e 26 ms, cada um viu o outro se mexer em ~3.000 atualizações, tela 58,5 de 59,0 Hz e 54,6 de 55,7 Hz, 5 partidas. Cliente-servidor sem previsão: o próprio jogador na hora, o outro com o RTT mais uma atualização (33 ms) de atraso) Um jogo LÖVE de ação numa partida, para ver o atraso. Verificação: o usuário joga 5 minutos com o pacote da 13.2, o atraso percebido e as medidas do teste anotadas; repetir pelo cabo direto quando a 1.1 tiver um arranjo.
+
+## 14. Desempenho das partidas (sessão link, branch `wt/link-perf`)
+
+Registro completo: `docs/referencia/link-perf-plano.md`. Parado em 2026-12-31 a pedido do usuário. **Nenhum console sem
+um novo pedido da coordenadora.** Ordem: 14.1, 14.2, 14.3 e depois 14.4.
+
+- [ ] 14.1 (GA36 e R36S, ~10 min) Partida final com a imagem instalada, nada montado: Mega Drive, 32X e SNES, uma de cada.
+  Na worktree `out/worktrees/link-perf`, com o Python do `.venv`: `cache/tmp/scripts/skip_window.py final`. A ferramenta
+  ainda não rodou nos consoles. Ela anota o `sched_util_clamp_min_rt_default` a cada segundo (no R36S, dentro do jogo,
+  deve ser 512 ou 0).
+- [ ] 14.2 (GA36 e R36S, ~15 min) A/B do pulo do quadro refeito: `skip_window.py skip` (32X com a trama A,B,B,A e arcade
+  A,B). Cores em `cache/tmp/state-out/arm/`, com as mesmas flags: A = `picodrive-image-<arch>.so` e
+  `fba-image-<arch>.so`; B = `picodrive-skip-<arch>.so` e `fba-hidden-<arch>.so` (o pulo mais o conserto dos estados),
+  `<arch>` = `armv7` e `aarch64`. O `cache/` não vai para o git: se sumir, refazer com `cache/tmp/scripts/cross_all.py`
+  ou pelos pacotes de `wt/link-perf`. **Entra se:** falhas de som do GA36 em no máximo 2 em cada caso, sem perda de
+  sincronia, R36S não pior, e o tempo do quadro refeito cai como no PC.
+- [ ] 14.3 Resultado da 14.2. Se passar: a coordenadora junta `wt/link-perf`, e a sessão snes treina o PicoDrive uma vez,
+  com o filtro dela e o pulo. Se não passar: separar só o conserto dos estados (`cedd8de3`, patch 0013 do FBAlpha2012,
+  já aceito para a próxima imagem). Nos dois casos, avisar a snes e instalar os dois consoles juntos (`lume2`).
+- [ ] 14.4 (PC) Estado do PS1 igual depois de uma volta: seguir o rascunho `docs/referencia/link-ps1-estado-rascunho.patch`
+  (seção "PS1" do registro; faltam os jogos 4 e 6, repetir o 1 e o 2, armv7, estado antigo e entre arquiteturas).
+- [ ] 14.5 (depois, sem pressa) CPS-2 e Neo Geo: numa volta de N quadros, desenhar só os 2 últimos, com a mesma prova.
+- [ ] 14.6 (futura, não começar sem pedido) Placa Irem M72 do FBAlpha2012: não tem função de estado. Tamanho estimado: um
+  arquivo (`d_m72.cpp`), de 1 a 2 centenas de linhas com a prova nos jogos da placa. Sem isso, salvar estado não
+  funciona e, pelo código do RetroArch, a partida não abre.

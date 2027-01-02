@@ -237,7 +237,9 @@ def test_lume_patches_go_to_the_lume_builds_only():
                 "0001-optional-mega-drive-tmss-boot-rom.patch",
                 "0002-state-a-load-gives-back-the-same-fm-timers-and-palette-flag.patch",
                 # a 32X match goes on after a rollback with no byte of the state different
-                "0003-state-a-load-goes-on-as-the-game-it-came-from.patch"]
+                "0003-state-a-load-goes-on-as-the-game-it-came-from.patch",
+                # and the frames of the rollback, which nobody sees, are not drawn
+                "0004-a-frame-run-again-in-a-match-is-not-drawn.patch"]
             assert "0001-optional-mega-drive-tmss-boot-rom.patch" in cl.target_path(v).read_text()
     # the upstream picodrive stays without it
     assert "tmss" not in cl.upstream_path("libretro-picodrive").read_text().lower()
@@ -471,14 +473,14 @@ def test_snes9x2005_version_of_the_lume_build():
 # The patches of each core that plays matches by the input of the two (`how` input) or on the cable,
 # as they were when somebody last looked at what they do to a match
 LINK_PATCHES = {
-    "libretro-fbalpha2012": "46ec052b70b6b947",
+    "libretro-fbalpha2012": "0743e4e44569b6db",
     "libretro-fbneo": "c5dd99d0100e3977",
     "libretro-fceumm": "48114fe9314f6550",
     "libretro-gambatte": "8e10d85d146af799",
     "libretro-genesis-plus-gx": "c12a06040a91d90c",
     "libretro-gpsp": "bf9e95bc670dec7a",
     "libretro-parallel-n64": "d28dc57c737d8505",
-    "libretro-picodrive": "a566681b8103ce28",
+    "libretro-picodrive": "5cb8a74b487b820d",
     "libretro-snes9x2005-plus": "7ce8c4a9dd24ff6d",
 }
 

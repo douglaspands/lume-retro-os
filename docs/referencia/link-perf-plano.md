@@ -191,7 +191,7 @@ Outros sistemas (31/12, 9h29 a 9h49, um jogo e uma partida de 60 s por versão),
 | 32X | 108 | 123 | 70 | 77 |
 
 No 32X as falhas são dos reenvios do estado: o PicoDrive da imagem perde a sincronia em toda verificação (cada 600 quadros).
-O conserto dele (0003-state) ainda não rodou num console.
+O conserto dele (0003-state) foi provado na seção "Os cores novos numa partida".
 
 ## A parada quando o outro console entra (RetroArch 0044, r146)
 
@@ -209,6 +209,82 @@ do tempo ou menos, por até 8 KB a mais. Nos consoles, com o r146 (uma partida c
 - O r144 e o r146 leem o estado um do outro (no PC, nos dois sentidos, com 256 KB e 4,25 MB).
 - Um estado que não comprime ocupa metade do espaço reservado. O N64 não usa este caminho.
 - O log mostra tamanho e tempo: "Lume: a state of ... bytes packed in ...".
+
+## Os cores novos numa partida (31/12, 10h19 a 10h32)
+
+Genesis Plus GX e PicoDrive com os consertos do estado, o filtro de pontos em faixas e o perfil treinado; RetroArch r146;
+R36S de centro; uma partida de 60 s por linha. Nenhuma perda de sincronia.
+
+| | Filtro | Falhas R36S | Falhas GA36 | GA36 refazendo quadros |
+|---|---|---|---|---|
+| Mega Drive | ligado | 0 | 0 | 5 ms por segundo |
+| Mega Drive | desligado | 0 | 0 | 6 ms por segundo |
+| 32X, jogo das medidas anteriores | ligado | 0 (r144: 70) | 0 (r144: 108) | 0 |
+| 32X, outro jogo | ligado | 0 | 5 | 7 ms por segundo |
+| 32X, outro jogo | desligado | 0 | 6 | 8 ms por segundo |
+
+- O filtro não pesa na partida.
+- As falhas do GA36 no 32X são espalhadas. Causa provável, não provada: 11 a 13 ms por quadro refeito, em voltas de 2 a 4.
+- O "outro jogo" não tem medida com o core antigo. Os jogos do filtro foram escolhidos pela medida no PC, sem conferir a tela.
+
+## O quadro refeito, sem desenhar, e o estado do arcade (provado só no PC, 31/12)
+
+As falhas de som do GA36 caem nos segundos das voltas. O RetroArch refaz de 2 a 4 quadros de uma vez e avisa que não
+vai mostrá-los, mas o PicoDrive e o FBAlpha2012 desenhavam todos: por quadro, 11 a 13 ms no 32X e 15 a 18 ms no jogo
+de arcade medido.
+
+**O pulo** (`libretro-picodrive` 0004, `libretro-fbalpha2012` 0012). Tempo do quadro refeito no PC:
+
+| onde | antes → depois | estado | imagem mostrada |
+|---|---|---|---|
+| 32X (5 jogos, filtro da trama ligado) | −30 a −48% | 0 diferentes | igual a sem o pulo |
+| Sega System 16B (1 jogo) | −61% | 0 diferentes | igual a sem o pulo |
+| CPS-1 (6 dos 7 jogos) | ~−45% | 0 diferentes | igual a sem o pulo |
+| CPS-2 e Neo Geo | não pulam | 0 diferentes | igual a sem o pulo |
+
+O CPS-2 e o Neo Geo ficam fora porque o filtro que junta o que pisca guarda os dois quadros anteriores. Com o pulo,
+eles seriam os do palpite errado: até meia tela errada por um quadro. As outras placas também desenham tudo: em
+algumas, desenhar escreve na RAM do jogo.
+
+**Provar sempre com o jogo em andamento** (`staterun ... rollback 3600 1800 3 -c -p`). Na demonstração o palpite
+errado nunca aparece na tela, e nem o defeito acima nem os de baixo apareceram.
+
+**Estado incompleto** (`libretro-fbalpha2012` 0013, versão do core `lume2`). Com ficha e botões, 4 jogos davam outro
+estado depois de uma volta (de 679 a 1800 de 1800 quadros). Numa partida isso é o estado inteiro reenviado, com um
+buraco no som. Causas: no CPS-1, o banco de memória do Z80 do som não era remontado; nas placas do `d_tmnt.cpp`, bits
+guardados em variáveis escondidas. Agora são 0 em 32 jogos. O estado tem o mesmo tamanho e os antigos abrem.
+
+**Sem estado:** 2 jogos da placa Irem M72 não têm função de estado neste core (tamanho 0). O RetroArch não prepara a
+partida sem ele, e salvar estado também não funciona. Lido no código, não visto no aparelho.
+
+Falta a medida nos consoles, com e sem o pulo.
+
+## PS1: por que o estado nunca batia (31/12, só no PC, rascunho)
+
+Com o core dos consoles (aarch64, em QEMU), 6 jogos com botões e voltas de 3 quadros: **toda** conferência dava estado
+diferente, e a imagem depois da volta também mudava. Numa partida, são 4 MB reenviados sem parar. Causas achadas:
+
+1. O estado leva quantos estados o console já gravou (`save_counter`) e memória não limpa na parte do som.
+2. O registrador GP1(02h) da GPU volta com outro valor.
+3. `psxRcntFreeze` recalcula um contador acima de `0x1000` e perde o resto da divisão: o relógio do jogo muda e os
+   sorteios saem outros. Vale também para quem carrega um estado sozinho.
+4. O estado leva a lista de blocos do recompilador, que é de cada console.
+5. Toda carga avisa o jogo de que o cartão de memória foi trocado.
+6. O tamanho da fila do CD é recalculado pelo modo atual.
+
+Rascunho: `link-ps1-estado-rascunho.patch`. **Não está em nenhum pacote.** Com as causas 1 a 5 corrigidas, 240 quadros:
+5 de 6 jogos com 0 diferentes, e nesses a imagem quase não muda (no máximo 2 de 141 quadros). Com as 6, 1800 quadros:
+
+| jogo | estados diferentes |
+|---|---|
+| 1 e 2 | sem resultado: o processo foi morto (código 137), causa não vista; repetir um de cada vez |
+| 3 e 5 | 0 |
+| 4 | 548, a partir do quadro 1253: 16 bytes no começo da RAM do som (3774809 a 3774824) |
+| 6 | 650, a partir do quadro 1151: um contador com 1 de diferença (4379395 e 4379399) |
+
+Falta: os jogos 4 e 6, repetir 1 e 2, o armv7, carregar um estado antigo e um estado entre as duas arquiteturas.
+O pulo do desenho não serve ao PS1: o jogo desenha na VRAM, que é parte do estado. Pular só a cópia para a tela poupou
+35% do quadro refeito no PC, mas a imagem piorou no protótipo (`psx_skip.py`); só vale voltar a ele com o estado certo.
 
 ## Melhorias, por ganho provável
 
