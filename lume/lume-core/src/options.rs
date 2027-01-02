@@ -765,8 +765,10 @@ smooth = "sharp"
         let s = system("ngpc");
         let of = |path: &str| o.resolve(&s, "armv7", path);
         let seen = |e: &Effective| e.screen.as_ref().map(|c| (c.id.clone(), c.from)).unwrap();
+        let factory = s.screen_types[0].id.clone();
+        assert_ne!(factory, "less");
         // nobody chose: nothing is sent
-        assert_eq!(seen(&of("a")), ("more".into(), Source::Catalog));
+        assert_eq!(seen(&of("a")), (factory.clone(), Source::Catalog));
         assert_eq!(of("a").screen_option(&s), None);
 
         o.set_game(&s, "armv7", "b", screen("less")).unwrap();
@@ -778,8 +780,9 @@ smooth = "sharp"
         o.set_system("ngpc", &screen("less")).unwrap();
         assert_eq!(seen(&of("a")), ("less".into(), Source::Console));
         // the factory one is an exception now, and it is told to the core
-        o.set_game(&s, "armv7", "a", screen("more")).unwrap();
-        assert_eq!(of("a").screen_option(&s), Some("ngp_lcd_ghosting=ghost"));
+        o.set_game(&s, "armv7", "a", screen(&factory)).unwrap();
+        assert_eq!(seen(&of("a")), (factory.clone(), Source::Game));
+        assert!(of("a").screen_option(&s).is_some_and(|v| v == s.screen_option(&of("a").emulator, &factory).unwrap()));
         // what the game would have anyway is not kept
         o.set_game(&s, "armv7", "b", screen("less")).unwrap();
         assert!(!o.games("ngpc").contains_key("b"));

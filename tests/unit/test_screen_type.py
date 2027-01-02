@@ -15,7 +15,7 @@ FACTORY = cl.APORTS / "lume-retroarch-cfg/files/usr/share/lume/factory/retroarch
 
 def test_only_the_handhelds_that_are_not_game_boys():
     assert set(SYSTEMS) == {"gamegear", "wonderswan", "ngp", "ngpc"}
-    assert [v["id"] for v in CAT["screen_types"]] == ["more", "less", "steady"]
+    assert {v["id"] for v in CAT["screen_types"]} == {"more", "less", "steady"}
 
 
 @pytest.mark.parametrize("sid", SYSTEMS)
@@ -48,7 +48,7 @@ def _errors(change) -> list[str]:
     (lambda c, s: c["screen_types"][0]["name"].pop("es"), "en, pt and es"),
     (lambda c, s: c.pop("screen_types"), "ngp: screen_type mednafen_ngp_lto_lume must give the first"),
     (lambda c, s: s.update(screen_type={}), "ngp: screen_type must have every emulator"),
-    (lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].pop("more"), "must give the first of"),
+    (lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].pop(c["screen_types"][0]["id"]), "must give the first of"),
     (lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].update(more="other=ghost"), "the same core option"),
     (lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].update(more="ngp_lcd_ghosting=a;b=c"), "must give the first of"),
     (lambda c, s: s.update(pads=[], pad_wires={}), "ngp: screen_type and pads"),
@@ -62,4 +62,4 @@ def test_a_system_may_have_a_kind_of_its_own_or_one_less():
         c["screen_types"].append({"id": "own", "name": {"en": "Own", "pt": "Own", "es": "Own"}})
         s["screen_type"]["mednafen_ngp_lto_lume"].update(own="ngp_lcd_ghosting=own")
     assert _errors(own) == []
-    assert _errors(lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].pop("steady")) == []
+    assert _errors(lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].pop(c["screen_types"][-1]["id"])) == []

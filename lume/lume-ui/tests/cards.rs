@@ -331,12 +331,13 @@ fn the_settings_of_a_game_never_change_the_other_card() {
     let key = lume_core::power::game_key_of("snes", "Game A.sfc");
     let read = |p: PathBuf| fs::read_to_string(p).unwrap_or_default();
     let no_files: Vec<PathBuf> = Vec::new();
-    // Emulator, Aspect, Smoothing, Overclock, Performance
+    // Emulator, Aspect, Smoothing, Screen lines, Overclock, Performance
     let mut a = settings_of(&c, Card::Two);
     // the launcher writes its own files (the colors of the theme) as it starts
     let before = tree(&one);
     press(&mut a, Action::Down);
     press(&mut a, Action::Right);
+    press(&mut a, Action::Down);
     press(&mut a, Action::Down);
     press(&mut a, Action::Down);
     press(&mut a, Action::Right);
@@ -357,6 +358,7 @@ fn the_settings_of_a_game_never_change_the_other_card() {
     press(&mut a, Action::Down);
     press(&mut a, Action::Right);
     press(&mut a, Action::Right);
+    press(&mut a, Action::Down);
     press(&mut a, Action::Down);
     press(&mut a, Action::Down);
     press(&mut a, Action::Right);
@@ -384,7 +386,7 @@ fn a_foreign_card_gives_nothing_this_console_does_not_have() {
     fs::write(lume.join("games/snes.toml"), toml).unwrap();
     let before = tree(&lume);
     let mut a = settings_of(&c, Card::Two);
-    for _ in 0..3 {
+    for _ in 0..4 {
         press(&mut a, Action::Down);
     }
     assert!(common::draw(&mut a).has_text("‹ Default (Off) ›"));
@@ -398,7 +400,7 @@ fn a_foreign_card_gives_nothing_this_console_does_not_have() {
     assert_eq!(tree(&lume), before);
     // the user picks: that line only
     let mut a = settings_of(&c, Card::Two);
-    for _ in 0..3 {
+    for _ in 0..4 {
         press(&mut a, Action::Down);
     }
     press(&mut a, Action::Right);
@@ -412,7 +414,7 @@ fn nothing_is_written_for_a_card_that_left() {
     let mut a = settings_of(&c, Card::Two);
     c.slot("gone", 1);
     let (one, two) = (tree(&c.dir.join("storage")), tree(&c.dir.join("storage2")));
-    for _ in 0..5 {
+    for _ in 0..6 {
         press(&mut a, Action::Right);
         press(&mut a, Action::Down);
     }
