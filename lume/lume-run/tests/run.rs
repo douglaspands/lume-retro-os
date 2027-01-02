@@ -545,6 +545,8 @@ struct FakeRa {
     connect: Arc<Mutex<Option<&'static str>>>,
     /// how many of the next PAUSE_TOGGLE are lost, as two of them in one frame are one
     lose: Arc<Mutex<u32>>,
+    /// the answer to LUME_PAD_MAP (patch 0045, "OK" or "ERROR <reason>"); None: silent
+    pad_map: Arc<Mutex<Option<&'static str>>>,
 }
 
 impl FakeRa {
@@ -562,6 +564,8 @@ impl FakeRa {
         let st = Arc::new(Mutex::new(state));
         let connect = Arc::new(Mutex::new(None));
         let lose = Arc::new(Mutex::new(0));
+        let pad_map = Arc::new(Mutex::new(None));
+        let pad_map2 = pad_map.clone();
         let (g, st2, seen2, connect2, lose2) = (got.clone(), st.clone(), seen.clone(), connect.clone(), lose.clone());
         std::thread::spawn(move || {
             let mut buf = [0u8; 512];
@@ -570,6 +574,9 @@ impl FakeRa {
                 if let (Some(args), Some(answer)) = (cmd.strip_prefix("NETPLAY_CONNECT "), *connect2.lock().unwrap()) {
                     let reply = if answer == "OK" { format!("NETPLAY_CONNECT OK {args}\n") } else { format!("NETPLAY_CONNECT {answer}\n") };
                     let _ = s.send_to(reply.as_bytes(), from);
+                }
+                if let (true, Some(answer)) = (cmd.starts_with("LUME_PAD_MAP "), *pad_map2.lock().unwrap()) {
+                    let _ = s.send_to(format!("LUME_PAD_MAP {answer}\n").as_bytes(), from);
                 }
                 let mut state = st2.lock().unwrap();
                 let mut lost = lose2.lock().unwrap();
@@ -591,12 +598,22 @@ impl FakeRa {
                 g.lock().unwrap().push(cmd);
             }
         });
-        FakeRa { port, got, state: st, seen, connect, lose }
+        FakeRa { port, got, state: st, seen, connect, lose, pad_map }
     }
 
     /// Answers NETPLAY_CONNECT from now on ("OK" or "ERROR <reason>").
     fn answer_connect(&self, answer: &'static str) {
         *self.connect.lock().unwrap() = Some(answer);
+    }
+
+    /// Answers LUME_PAD_MAP from now on; None: silent.
+    fn answer_pad_map(&self, answer: Option<&'static str>) {
+        *self.pad_map.lock().unwrap() = answer;
+    }
+
+    /// The maps that came, in order.
+    fn pad_maps(&self) -> Vec<String> {
+        self.cmds().iter().filter_map(|c| c.strip_prefix("LUME_PAD_MAP ").map(String::from)).collect()
     }
 
     /// What the watched file held when `cmd` first arrived.
@@ -2720,6 +2737,175 @@ fn a_game_whose_choice_would_be_lost_has_no_controls_line() {
     let d = Daemon::accept(&listener);
     d.send("fn_tap");
     assert_eq!(wait_menu(&e, |l| l.starts_with("menu ")), "menu a|End game|Reset|0");
+    d.send("nav b");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+/// The button profile (controller-profiles 3.2): the keys of `pad` and `profile` as the launcher writes
+/// them, and the map alone.
+fn pad_keys(system: &str, core: &str, pad: &str, profile: &str) -> (String, String) {
+    let cat = lume_core::catalog::Catalog::load(std::path::Path::new(&repo_catalog())).unwrap();
+    let k = cat.system(system).unwrap().pad_keys(&lume_core::catalog::Emulator::libretro(core), pad, profile).unwrap();
+    (k.sets().iter().map(|s| format!("arg=--lume-set\narg={s}\n")).collect(), k.map)
+}
+
+const MD_CORE: &str = "genesis_plus_gx_lume";
+
+#[test]
+fn a_button_profile_chosen_in_the_menu_acts_and_is_saved_only_when_retroarch_takes_it() {
+    let e = setup("pads", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let map = |profile: &str| pad_keys("megadrive", MD_CORE, "6btn", profile).1;
+    let d_ = e.dir.display().to_string();
+    let game = format!("echo $$ > \"{d_}/game\"; while [ ! -f \"{d_}/exit\" ]; do sleep 0.05; done");
+    e.step(1, 64, &format!("kind=game\nsystem=megadrive\nrunner=retroarch\ncore={MD_CORE}\nquit=retroarch-cmd\ntimeout=1\npath=Secret Name.md\n\
+                            {RA_ACTIONS}arg=/bin/sh\narg=-c\narg={game}\n{}arg={d_}/Secret Name.md\n", pad_keys("megadrive", MD_CORE, "6btn", "fight").0));
+    e.step(2, 0, "");
+    // the system has the same choice: the game has no exception
+    let card = e.dir.join("storage/system/lume");
+    fs::create_dir_all(card.join("systems")).unwrap();
+    fs::write(card.join("systems/megadrive.toml"), "pad = \"6btn\"\nprofile = \"fight\"\n").unwrap();
+    let saved = card.join("games/megadrive.toml");
+    fake_lume_menu(&e, "ok");
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &repo_catalog())]);
+    let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    ra.answer_pad_map(Some("OK"));
+    d.send("fn_tap");
+    assert_eq!(wait_menu(&e, |l| l.starts_with("menu ")), "menu Secret Name|End game|Reset|Look for another console|Buttons\tFighting|0");
+    for n in ["down", "down", "down", "a"] {
+        d.send(&format!("nav {n}"));
+    }
+    assert!(wait_menu(&e, |l| l.starts_with("pads ")).contains("|Profile\tFighting|X\tY\tA\tB\tZ\tC\t"));
+    d.send("nav right");
+    wait_menu(&e, |l| l.starts_with("pads ") && !l.contains("\tFighting|"));
+    d.send("nav a");
+    let taken = wait_menu(&e, |l| l.starts_with("menu Secret") && !l.contains("Buttons\tFighting|"));
+    // RetroArch is stopped under the menu: nothing yet
+    assert!(stops(pid) && ra.pad_maps().is_empty() && !saved.exists());
+    d.send("nav b");
+    assert!(until(|| saved.exists()), "{}", stderr(&e));
+    assert_ne!(proc_state(pid), 'T');
+    assert_eq!(ra.pad_maps(), [map("fight_block")]);
+    let plain = ra.cmds();
+    let at = |c: &str| plain.iter().rposition(|x| x.starts_with(c)).unwrap();
+    assert!(at("PAUSE_TOGGLE") < at("LUME_PAD_MAP"), "the game runs first: {plain:?}");
+    let text = fs::read_to_string(&saved).unwrap();
+    assert_eq!(text, "[\"Secret Name.md\"]\npad = \"6btn\"\nprofile = \"fight_block\"\n");
+    assert!(notes(&e).is_empty(), "the buttons say it: {:?}", notes(&e));
+    // refused, then silent: the line and the card as they were, and the player is told
+    for (i, answer) in [Some("ERROR map"), None].into_iter().enumerate() {
+        ra.answer_pad_map(answer);
+        d.send("fn_tap");
+        for n in ["a", "right", "a", "b"] {
+            d.send(&format!("nav {n}"));
+        }
+        assert_eq!(wait_notes(&e, i + 1)[i], "note fail 3000 The buttons did not change|The emulator refused them|");
+        assert_eq!(fs::read_to_string(&saved).unwrap(), text);
+    }
+    // the silent one may still come late: the old map goes after it
+    let maps = ra.pad_maps();
+    assert_eq!(maps[1..], [map("fight_right"), map("fight_right"), map("fight_block")]);
+    // back to the system's choice: the game's goes away
+    ra.answer_pad_map(Some("OK"));
+    d.send("fn_tap");
+    assert_eq!(wait_menu(&e, |l| l.starts_with("menu Secret")), taken, "what RetroArch has");
+    for n in ["a", "left", "a", "b"] {
+        d.send(&format!("nav {n}"));
+    }
+    assert!(until(|| !saved.exists()), "{}", stderr(&e));
+    assert_eq!(ra.pad_maps().last().unwrap(), &map("fight"));
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+#[test]
+fn in_a_match_the_profile_changes_on_the_line_and_the_pad_stays() {
+    let e = setup("pads-match", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    let keys = pad_keys("megadrive", MD_CORE, "6btn", "fight").0;
+    let launch = link_launch("megadrive", MD_CORE, "member 10.55.8.214:55435 pads", &fe).replace("arg=-L\n", &format!("{keys}arg=-L\n"));
+    e.step(1, 64, &launch);
+    e.step(2, 0, "");
+    let _fifo = link_state(&e, "match");
+    let card = e.dir.join("storage/system/lume");
+    fs::create_dir_all(card.join("systems")).unwrap();
+    fs::write(card.join("systems/megadrive.toml"), "pad = \"6btn\"\n").unwrap();
+    let saved = card.join("games/megadrive.toml");
+    fake_lume_menu(&e, "ok");
+    let cfg = e.dir.join("ra.cfg").display().to_string();
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &repo_catalog()), ("LUME_RA_CFG", &cfg)]);
+    let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    ra.answer_pad_map(Some("OK"));
+    let menu = |ra: &FakeRa| ra.cmds().into_iter().rfind(|c| c.starts_with("LUME_MENU ")).unwrap();
+    d.send("fn_tap");
+    ra.wait_for("LUME_MENU");
+    assert_eq!(menu(&ra), "LUME_MENU Secret Name|End game|Buttons: < Fighting >|0");
+    d.send("nav down");
+    d.send("nav a");
+    d.send("nav right");
+    assert!(!menu(&ra).contains("< Fighting >") && menu(&ra).ends_with("|1"), "{}", menu(&ra));
+    assert_ne!(proc_state(pid), 'T', "a match never stops");
+    d.send("nav b");
+    assert!(until(|| saved.exists()), "{}", stderr(&e));
+    assert_eq!(ra.pad_maps(), [pad_keys("megadrive", MD_CORE, "6btn", "fight_block").1]);
+    let text = fs::read_to_string(&saved).unwrap();
+    assert!(text.contains("pad = \"6btn\"\nprofile = \"fight_block\""), "{text}");
+    // the game has another pad of its own, and this match is on the host's: in use, not saved
+    fs::write(&saved, text.replace("6btn", "3btn").replace("fight_block", "action")).unwrap();
+    let own = fs::read_to_string(&saved).unwrap();
+    d.send("fn_tap");
+    d.send("nav down");
+    d.send("nav right");
+    d.send("nav b");
+    assert!(wait_notes(&e, 1)[0].ends_with("|In this match only|"));
+    assert_eq!((ra.pad_maps().len(), fs::read_to_string(&saved).unwrap()), (2, own));
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+#[test]
+fn the_saturn_of_the_r36s_keeps_the_profile_for_the_next_opening() {
+    let e = setup("pads-saturn", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let d_ = e.dir.display().to_string();
+    let game = format!("echo $$ > \"{d_}/game\"; while [ ! -f \"{d_}/exit\" ]; do sleep 0.05; done");
+    e.step(1, 64, &format!("kind=game\nsystem=saturn\nrunner=saturn\nquit=sigterm\ntimeout=1\npath=Secret Name.chd\narg=/bin/sh\narg=-c\narg={game}\n"));
+    e.step(2, 0, "");
+    fake_lume_menu(&e, "ok");
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &repo_catalog()), ("LUME_ARCH", "aarch64")]);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    let saved = e.dir.join("storage/system/lume/games/saturn.toml");
+    d.send("fn_tap");
+    assert!(wait_menu(&e, |l| l.starts_with("menu ")).starts_with("menu Secret Name|End game|Buttons\t"));
+    d.send("nav down");
+    d.send("nav a");
+    assert!(wait_menu(&e, |l| l.starts_with("pads ")).ends_with("|The new profile is used the next time the game opens."));
+    d.send("nav right");
+    d.send("nav a");
+    d.send("nav b");
+    assert!(wait_notes(&e, 1)[0].ends_with("|Used when the game opens again|"), "{:?}", notes(&e));
+    let text = fs::read_to_string(&saved).unwrap();
+    assert!(text.contains("pad = \"digital\"\nprofile = "), "{text}");
+    assert!(ra.cmds().is_empty(), "no RetroArch here: {:?}", ra.cmds());
+    // the card refuses the next one: told, and the line goes back
+    let line = menu_lines(&e).into_iter().rfind(|l| l.starts_with("menu Secret")).unwrap();
+    fs::remove_file(&saved).unwrap();
+    fs::create_dir_all(saved.join("in the way")).unwrap();
+    d.send("fn_tap");
+    for n in ["a", "right", "a", "b"] {
+        d.send(&format!("nav {n}"));
+    }
+    assert_eq!(wait_notes(&e, 2)[1], "note fail 3000 Could not save|card error|");
+    d.send("fn_tap");
+    assert_eq!(wait_menu(&e, |l| l.starts_with("menu Secret")), line);
     d.send("nav b");
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);

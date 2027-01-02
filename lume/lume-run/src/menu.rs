@@ -14,6 +14,11 @@
 //! "Controls" (msx-core 5.3, only the systems with a map of keys) opens its own screens
 //! (lume_core::keyscreen) in place of the list; B goes back to it, a Fn tap closes everything.
 //!
+//! "Buttons" (controller-profiles 3.2, only with more than one profile for the pad in use) opens the
+//! drawing of the console, where ◀▶ go through the profiles, A keeps one and B does not. In
+//! RetroArch's widget, which cannot draw it, ◀▶ change the profile on the line. What was chosen goes
+//! to the game when the menu closes (run/pads.rs).
+//!
 //! No "Back to game" and no "<App> menu" rows (user, 2026-12-01: the Fn tap already goes back
 //! to the game; the app's own menu stays on its chord, Fn+B). The list remembers its last
 //! item while the game runs: the next Fn tap opens on it (lume-run lives as long as the
@@ -46,6 +51,52 @@ pub enum Item {
     Find,
     /// the key of each button, for this game (msx-core 5.3)
     Controls,
+    /// the button profile of the pad in use, its name at the right (controller-profiles 3.2)
+    Pads,
+}
+
+/// A profile as the screen shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    pub name: String,
+    /// what y x b a l1 r1 l2 r2 ls rs do; empty = nothing
+    pub labels: [String; 10],
+}
+
+/// The button profiles of the pad in use: two or more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pads {
+    profiles: Vec<Shown>,
+    /// what the emulator has (or opens with, when it is not `live`)
+    now: usize,
+    /// what the player chose, for [`Menu::pads_change`]
+    chosen: usize,
+    /// the one on the screen, until A keeps it
+    trying: usize,
+    live: bool,
+}
+
+impl Pads {
+    /// `live`: the emulator takes another profile with the game open.
+    pub fn new(profiles: Vec<Shown>, now: usize, live: bool) -> Pads {
+        Pads { profiles, now, chosen: now, trying: now, live }
+    }
+
+    #[cfg(test)]
+    pub fn now(&self) -> usize {
+        self.now
+    }
+
+    #[cfg(test)]
+    pub fn live(&self) -> bool {
+        self.live
+    }
+
+    /// The profile beside `i`, going round.
+    fn beside(&self, i: usize, n: Nav) -> usize {
+        let all = self.profiles.len();
+        (i + if n == Nav::Left { all - 1 } else { 1 }) % all
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +110,8 @@ pub enum State {
     /// the Controls screens, and the game whose file could not be read for them
     Keys(View),
     KeysUnread,
+    /// the drawing of the button profile
+    Pads,
 }
 
 /// What lume-run does for the menu.
@@ -121,6 +174,8 @@ pub struct Menu {
     controls: bool,
     keys: Option<Screen>,
     unsaved: Option<Layer>,
+    /// the button profiles of the line "Buttons"
+    pads: Option<Pads>,
     /// the other console as the sheets name it (its model)
     other: String,
     /// the game of another console's invitation
@@ -151,6 +206,7 @@ impl Menu {
             controls: false,
             keys: None,
             unsaved: None,
+            pads: None,
             other: String::new(),
             invited_to: String::new(),
             under: None,
@@ -187,7 +243,7 @@ impl Menu {
     pub fn set_reserve(&mut self, reserve: bool) {
         let before = self.items();
         self.reserve = reserve;
-        if reserve && matches!(self.state, State::Keys(_) | State::KeysUnread) {
+        if reserve && matches!(self.state, State::Keys(_) | State::KeysUnread | State::Pads) {
             // the widget cannot draw these screens
             self.state = State::List { focus: 0 };
         }
@@ -234,6 +290,35 @@ impl Menu {
     fn to_controls(&mut self) {
         self.keys = None;
         self.state = State::List { focus: self.items().iter().position(|i| *i == Item::Controls).unwrap_or(0) };
+    }
+
+    /// The profiles of the line "Buttons" (None: no line).
+    pub fn set_pads(&mut self, pads: Option<Pads>) {
+        self.pads = pads;
+    }
+
+    /// The profile the player chose, when it is not the one in use: from, to, and whether the open
+    /// game takes it.
+    pub fn pads_change(&self) -> Option<(usize, usize, bool)> {
+        self.pads.as_ref().filter(|p| p.chosen != p.now).map(|p| (p.now, p.chosen, p.live))
+    }
+
+    pub fn pads_name(&self, i: usize) -> String {
+        self.pads.as_ref().map(|p| p.profiles[i].name.clone()).unwrap_or_default()
+    }
+
+    /// The change was taken, or the line goes back to what it was.
+    pub fn pads_settle(&mut self, taken: bool) {
+        if let Some(p) = self.pads.as_mut() {
+            if taken {
+                p.now = p.chosen;
+            }
+            p.chosen = p.now;
+        }
+    }
+
+    fn to_pads(&mut self) {
+        self.state = State::List { focus: self.items().iter().position(|i| *i == Item::Pads).unwrap_or(0) };
     }
 
     /// The line of the call (lume-link 5.3, 5.4) for the moment; the list keeps its focus on the
@@ -368,7 +453,8 @@ impl Menu {
     /// save state items at the end in this order: Save state, Load state, ◀ Slot N ▶. In a
     /// match, without Reset and Load state. The line of the call (lume-link 5.3) comes after
     /// Reset, before the save state items; never in a match nor in RetroArch's widget. "Controls"
-    /// (msx-core 5.3) follows it, with the same limits: the widget cannot draw its screens.
+    /// (msx-core 5.3) follows it, with the same limits: the widget cannot draw its screens. So does
+    /// "Buttons" (no system has both), which is in a match and in the widget too.
     pub fn items(&self) -> Vec<Item> {
         if self.unresponsive {
             return vec![Item::End, Item::ForceClose];
@@ -385,6 +471,9 @@ impl Menu {
         }
         if self.controls && !self.linked && !self.reserve {
             v.push(Item::Controls);
+        }
+        if self.pads.is_some() {
+            v.push(Item::Pads);
         }
         if self.slot_row.is_some() && !self.reserve {
             v.push(Item::SaveState);
@@ -410,6 +499,7 @@ impl Menu {
             State::Sheet { sheet: Sheet::Search { .. } | Sheet::NotFound, .. } => Some(Item::Find),
             State::Sheet { .. } => Some(Item::Call),
             State::Keys(_) | State::KeysUnread => Some(Item::Controls),
+            State::Pads => Some(Item::Pads),
             State::Closed => None,
         }
     }
@@ -477,6 +567,13 @@ impl Menu {
                             Item::Find => vec![Effect::Find],
                             // lume-run reads the game and puts the screen up (show_keys)
                             Item::Controls => vec![Effect::Keys],
+                            Item::Pads => {
+                                if let Some(p) = self.pads.as_mut().filter(|_| !self.reserve) {
+                                    p.trying = p.chosen;
+                                    self.state = State::Pads;
+                                }
+                                vec![]
+                            }
                             item @ (Item::Reset | Item::End) => {
                                 self.state = State::Confirm { item, yes: false };
                                 vec![]
@@ -486,7 +583,25 @@ impl Menu {
                     Nav::Left | Nav::Right if items[focus.min(last)] == Item::Slot => {
                         return vec![Effect::Slot(if n == Nav::Left { -1 } else { 1 })];
                     }
+                    Nav::Left | Nav::Right if self.reserve && items[focus.min(last)] == Item::Pads => {
+                        if let Some(p) = self.pads.as_mut() {
+                            p.chosen = p.beside(p.chosen, n);
+                        }
+                    }
                     Nav::Left | Nav::Right | Nav::X => {}
+                }
+                vec![]
+            }
+            State::Pads => {
+                if let Some(p) = self.pads.as_mut() {
+                    match n {
+                        Nav::Left | Nav::Right => p.trying = p.beside(p.trying, n),
+                        Nav::A => p.chosen = p.trying,
+                        _ => {}
+                    }
+                }
+                if matches!(n, Nav::A | Nav::B) {
+                    self.to_pads();
                 }
                 vec![]
             }
@@ -593,6 +708,12 @@ impl Menu {
             }
             Item::Find => Text::FindOther,
             Item::Controls => Text::KeysTitle,
+            // the widget draws one text and has no triangles
+            Item::Pads => {
+                let label = text(&self.lang, Text::PadsTitle, "");
+                let name = self.pads.as_ref().map(|p| p.profiles[p.chosen].name.replace(['|', '\t'], " ")).unwrap_or_default();
+                return if self.reserve { format!("{label}: < {name} >") } else { format!("{label}\t{name}") };
+            }
         };
         text(&self.lang, t, &self.app)
     }
@@ -602,8 +723,29 @@ impl Menu {
         match (self.state, &self.keys) {
             (State::Closed, _) => String::new(),
             (State::Keys(view), Some(s)) => s.command(view, &self.lang),
+            (State::Pads, _) => self.pads_command(),
             _ => format!("menu {}", self.draw_text()),
         }
+    }
+
+    /// `pads TITLE\tSCOPE|BUTTON\tWORD...|ROW\tPROFILE|labels|NOTE` (lume-menu's pads.rs).
+    fn pads_command(&self) -> String {
+        let Some(p) = &self.pads else { return String::new() };
+        let t = |x| text(&self.lang, x, "");
+        let shown = &p.profiles[p.trying];
+        let clean = |s: &String| s.replace(['|', '\t'], " ");
+        format!(
+            "pads {}\t{}|◀▶\t{}\tB\t{}\tA\t{}|{}\t{}|{}|{}",
+            t(Text::PadsTitle),
+            t(Text::KeysScope),
+            t(Text::KeysChange),
+            t(Text::HintBack),
+            t(Text::HintSelect),
+            t(Text::PadsProfile),
+            clean(&shown.name),
+            shown.labels.each_ref().map(clean).join("\t"),
+            if p.live { String::new() } else { t(Text::PadsNextX) },
+        )
     }
 
     /// The argument of `LUME_MENU`: `title|item|...|focus`; empty when closed (hides it).
@@ -614,8 +756,8 @@ impl Menu {
             self.title.replace('|', "/").replace('\t', " ")
         };
         match self.state {
-            // the Controls screens have their own command
-            State::Closed | State::Keys(_) => String::new(),
+            // the Controls screens and the drawing have their own command
+            State::Closed | State::Keys(_) | State::Pads => String::new(),
             State::KeysUnread => {
                 let t = |x| text(&self.lang, x, "");
                 format!("{}\t\t{}|{}|0", t(Text::KeysGameT), t(Text::KeysGameX), t(Text::Ok))
@@ -1172,6 +1314,125 @@ mod tests {
         // lume-menu gone: the widget gets the short list
         m.set_reserve(true);
         assert_eq!(m.draw_text(), "Alpha|End game|Reset|0");
+    }
+
+    fn shown(name: &str) -> Shown {
+        Shown { name: name.into(), labels: ["X", "Y", "A", "B", "Z", "C", "", "", "", ""].map(String::from) }
+    }
+
+    fn with_pads(lang: &str, live: bool) -> Menu {
+        let mut m = with_slots(lang);
+        m.set_pads(Some(Pads::new(vec![shown("Fight"), shown("By position"), shown("Race")], 0, live)));
+        m
+    }
+
+    #[test]
+    fn buttons_comes_before_the_state_items_with_the_profile_at_the_right() {
+        for (lang, line) in [
+            ("pt", "Alpha|Encerrar jogo|Reiniciar|Botões\tFight|Gravar estado|Carregar estado|◀ Slot 1 ▶\t28/11 21:40\tTrocar de slot|0"),
+            ("en", "Alpha|End game|Reset|Buttons\tFight|Save state|Load state|◀ Slot 1 ▶\t28/11 21:40\tChange slot|0"),
+            ("es", "Alpha|Salir del juego|Reiniciar|Botones\tFight|Guardar estado|Cargar estado|◀ Slot 1 ▶\t28/11 21:40\tCambiar de slot|0"),
+        ] {
+            let mut m = with_pads(lang, true);
+            m.tap();
+            assert_eq!(m.draw_text(), line);
+        }
+        let mut m = with_pads("en", true);
+        m.set_call_row(Some(CallRow::Call("GA36".into())));
+        assert_eq!(m.items()[2..4], [Item::Call, Item::Pads]);
+        m.unresponsive = true;
+        assert!(!m.items().contains(&Item::Pads), "a silent emulator takes no profile");
+        m.unresponsive = false;
+        m.set_pads(None);
+        assert!(!m.items().contains(&Item::Pads));
+    }
+
+    fn on_pads(live: bool) -> Menu {
+        let mut m = with_pads("en", live);
+        m.tap();
+        m.nav(Nav::Down);
+        m.nav(Nav::Down);
+        m
+    }
+
+    #[test]
+    fn the_drawing_keeps_with_a_and_drops_with_b() {
+        let mut m = on_pads(true);
+        assert!(m.nav(Nav::Right).is_empty());
+        assert_eq!(m.pads_change(), None, "the list changes nothing: the drawing does");
+        m.nav(Nav::A);
+        assert_eq!(m.command(), "pads Buttons\tThis game only|◀▶\tChange\tB\tBack\tA\tSelect|Profile\tFight|X\tY\tA\tB\tZ\tC\t\t\t\t|");
+        m.nav(Nav::Left);
+        assert!(m.command().contains("|Profile\tRace|"), "round to the last");
+        m.nav(Nav::Up);
+        m.nav(Nav::B);
+        assert_eq!((m.state, m.pads_change()), (State::List { focus: 2 }, None));
+        m.nav(Nav::A);
+        m.nav(Nav::Right);
+        assert!(m.nav(Nav::A).is_empty());
+        assert_eq!((m.state, m.pads_change()), (State::List { focus: 2 }, Some((0, 1, true))));
+        assert!(m.draw_text().contains("|Buttons\tBy position|"));
+        // refused: the old one again; taken: the new one, and nothing more to send
+        let mut refused = on_pads(true);
+        for n in [Nav::A, Nav::Right, Nav::A] {
+            refused.nav(n);
+        }
+        refused.pads_settle(false);
+        assert!(refused.draw_text().contains("|Buttons\tFight|") && refused.pads_change().is_none());
+        m.pads_settle(true);
+        assert!(m.draw_text().contains("|Buttons\tBy position|") && m.pads_change().is_none());
+        // back to the first before the menu closes: nothing to send
+        for n in [Nav::A, Nav::Right, Nav::A, Nav::A, Nav::Left, Nav::A] {
+            m.nav(n);
+        }
+        assert_eq!(m.pads_change(), None);
+        // the Fn tap closes the drawing without keeping what was on it
+        m.nav(Nav::A);
+        m.nav(Nav::Right);
+        assert_eq!(m.tap(), [Effect::Close]);
+        assert_eq!(m.pads_change(), None);
+        m.tap();
+        assert_eq!(m.state, State::List { focus: 2 });
+    }
+
+    #[test]
+    fn an_emulator_that_reads_the_profile_at_its_start_says_so() {
+        for (lang, note) in [
+            ("pt", "|O perfil novo vale na próxima vez que o jogo abrir."),
+            ("en", "|The new profile is used the next time the game opens."),
+            ("es", "|El perfil nuevo se usa la próxima vez que se abra el juego."),
+        ] {
+            let mut m = with_pads(lang, false);
+            m.tap();
+            m.nav(Nav::Down);
+            m.nav(Nav::Down);
+            m.nav(Nav::A);
+            assert!(m.command().ends_with(note), "{}", m.command());
+        }
+    }
+
+    #[test]
+    fn in_a_match_the_line_changes_the_profile_by_itself() {
+        // drawn by RetroArch's widget: no drawing, no triangles, no tab
+        let mut m = with_pads("pt", true);
+        m.set_linked(true);
+        m.set_reserve(true);
+        assert_eq!(m.items(), [Item::End, Item::Pads]);
+        m.tap();
+        m.nav(Nav::Down);
+        assert_eq!(m.draw_text(), "Alpha|Encerrar jogo|Botões: < Fight >|1");
+        m.nav(Nav::A);
+        assert_eq!(m.state, State::List { focus: 1 }, "A does nothing");
+        m.nav(Nav::Right);
+        assert_eq!(m.draw_text(), "Alpha|Encerrar jogo|Botões: < By position >|1");
+        m.nav(Nav::Left);
+        m.nav(Nav::Left);
+        assert_eq!(m.pads_change(), Some((0, 2, true)));
+        // lume-menu gone with the drawing open: the widget's list
+        let mut m = on_pads(true);
+        m.nav(Nav::A);
+        m.set_reserve(true);
+        assert!(m.draw_text().starts_with("Alpha|End game|Reset|Buttons: < Fight >|"));
     }
 
     #[test]
