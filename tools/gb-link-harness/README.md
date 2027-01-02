@@ -1,5 +1,8 @@
 # Banco de testes do cabo link do GB e do GBC no PC
 
+> O banco fala o protocolo do cabo pela rede. Desde o patch `0007`, o core usa as duas máquinas em cada
+> console: rodar com `LUME_GB_PAIR=0`.
+
 `gblink.c` é um frontend libretro mínimo que roda o `gambatte` com os patches do cabo
 (`aports/_lume_patches/libretro-gambatte/*.patch`) e confere, sozinho, o lado do sistema do cabo
 (tarefa 8.3, docs/LUME-LINK.md): o `link-want` e o `link-cable`. O jogo é uma ROM mínima feita pelo

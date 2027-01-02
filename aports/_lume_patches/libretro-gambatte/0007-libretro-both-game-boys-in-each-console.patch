@@ -1,0 +1,1485 @@
+libretro: both Game Boys in each console
+
+The side that drives the clock waited for the other console at every byte. The
+start of a match, with many of them, fell to 37 frames a second, and the sound
+with it.
+
+Each console now runs both Game Boys: its own one and, with no picture or sound,
+the one of the other player. At the start each one sends its game (when the two
+are not the same), state and clock. The cable is inside the console and the one
+that gives the clock gets its answer at once; both consoles compute the same.
+Only the buttons of each frame go over the network, two frames ahead, on a
+connection with a thread of its own.
+
+Once a second the consoles compare both games, and send them again if they
+differ. The cable is set as before (the options or the link-cable file), and both
+consoles need this patch; LUME_GB_PAIR=0 uses the cable over the network. In a
+match the clock of the cartridge is the one of the start and goes on with the
+game; no reset or state load.
+
+The console with the faster screen follows the other one, and its sound is
+stretched by what is missing, 2% at most (lume_pair_sound.h).
+
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -49,7 +49,8 @@ SOURCES_CXX := \
+ 
+ ifeq ($(HAVE_NETWORK),1)
+ 	SOURCES_CXX += \
+-		$(CORE_DIR)/../libretro/net_serial.cpp
++		$(CORE_DIR)/../libretro/net_serial.cpp \
++		$(CORE_DIR)/../libretro/lume_pair.cpp
+ endif
+ 
+ ifneq ($(STATIC_LINKING), 1)
+--- a/libgambatte/libretro/libretro.cpp
++++ b/libgambatte/libretro/libretro.cpp
+@@ -10,6 +10,8 @@
+ #include "bootloader.h"
+ #ifdef HAVE_NETWORK
+ #include "net_serial.h"
++#include "lume_pair.h"
++#include "lume_pair_sound.h"
+ #endif
+ 
+ #if defined(__DJGPP__) && defined(__STRICT_ANSI__)
+@@ -220,11 +222,52 @@ static void audio_out_buffer_read_blipper(size_t num_samples)
+    audio_out_buffer_pos += num_samples << 1;
+ }
+ 
++#ifdef HAVE_NETWORK
++/* the sound of a match on the console that waits for the other one (lume_pair_sound.h) */
++static struct pair_sound lume_sound;
++static bool lume_sound_on = false;
++
++static void audio_upload_stretched(void)
++{
++   static int16_t out[PAIR_SOUND_OUT * 2];
++   const int16_t *in = audio_out_buffer;
++   size_t left       = audio_out_buffer_pos >> 1;
++
++   while (left > 0)
++   {
++      unsigned n    = left > PAIR_SOUND_IN ? PAIR_SOUND_IN : left;
++      unsigned made = pair_sound_stretch(&lume_sound, in, n, out);
++      unsigned sent = 0;
++
++      while (sent < made)
++      {
++         unsigned piece = made - sent;
++         if (piece > audio_batch_frames_max)
++            piece = audio_batch_frames_max;
++         audio_batch_cb(out + sent * 2, piece);
++         sent += piece;
++      }
++      in   += n * 2;
++      left -= n;
++   }
++
++   audio_out_buffer_pos = 0;
++}
++#endif
++
+ static void audio_upload_samples(void)
+ {
+    int16_t *audio_out_buffer_ptr = audio_out_buffer;
+    size_t num_samples            = audio_out_buffer_pos >> 1;
+ 
++#ifdef HAVE_NETWORK
++   if (lume_sound_on)
++   {
++      audio_upload_stretched();
++      return;
++   }
++#endif
++
+    while (num_samples > 0)
+    {
+       size_t samples_to_write = (num_samples >
+@@ -1136,6 +1179,10 @@ static bool rumble_active                   = false;
+ 
+ void cartridge_set_rumble(unsigned active)
+ {
++#ifdef HAVE_NETWORK
++   if (lume_pair_hidden)
++      return;
++#endif
+    if (!rumble.set_rumble_state ||
+        !rumble_level)
+       return;
+@@ -1523,6 +1570,7 @@ enum SerialMode {
+    SERIAL_CLIENT
+ };
+ static NetSerial gb_net_serial;
++static Pair lume_pair;
+ static SerialMode gb_serialMode = SERIAL_NONE;
+ static int gb_NetworkPort = 12345;
+ static std::string gb_NetworkClientAddr;
+@@ -1534,22 +1582,37 @@ static SystemLink lume_link;
+ static bool lume_cable_on = false;
+ static bool lume_cable_bad = false;
+ 
++static void lume_cable_start(bool is_server, int port, const std::string &host)
++{
++   if (Pair::wanted())
++   {
++      lume_pair.start(is_server, port, host);
++      return;
++   }
++   gb_net_serial.start(is_server, port, host);
++   gb.setSerialIO(&gb_net_serial);
++}
++
++static void lume_cable_stop(void)
++{
++   lume_pair.stop();
++   gb_net_serial.stop();
++   gb.setSerialIO(NULL);
++}
++
+ /* the cable of the core options again (none, or a match the launcher opened) */
+ static void lume_cable_options(void)
+ {
+    switch (gb_serialMode)
+    {
+       case SERIAL_SERVER:
+-         gb_net_serial.start(true, gb_NetworkPort, gb_NetworkClientAddr);
+-         gb.setSerialIO(&gb_net_serial);
++         lume_cable_start(true, gb_NetworkPort, gb_NetworkClientAddr);
+          break;
+       case SERIAL_CLIENT:
+-         gb_net_serial.start(false, gb_NetworkPort, gb_NetworkClientAddr);
+-         gb.setSerialIO(&gb_net_serial);
++         lume_cable_start(false, gb_NetworkPort, gb_NetworkClientAddr);
+          break;
+       default:
+-         gb_net_serial.stop();
+-         gb.setSerialIO(NULL);
++         lume_cable_stop();
+          break;
+    }
+ }
+@@ -1574,8 +1637,7 @@ static void lume_link_frame(void)
+       if (!lume_cable_on)
+          link_log("the system set the cable as the %s, server %s port %d",
+                is_server ? "server" : "client", host.c_str(), port);
+-      gb_net_serial.start(is_server, port, host);
+-      gb.setSerialIO(&gb_net_serial);
++      lume_cable_start(is_server, port, host);
+       lume_cable_on = true;
+    }
+    else if (lume_cable_on)
+@@ -1594,8 +1656,7 @@ static void lume_link_clear(void)
+    if (lume_cable_on)
+    {
+       lume_cable_on = false;
+-      gb_net_serial.stop();
+-      gb.setSerialIO(NULL);
++      lume_cable_stop();
+    }
+    lume_cable_bad = false;
+ }
+@@ -1795,6 +1856,10 @@ void retro_set_controller_port_device(unsigned, unsigned) {}
+ 
+ void retro_reset()
+ {
++#ifdef HAVE_NETWORK
++   if (lume_pair.running())
++      return;
++#endif
+    // gambatte seems to clear out SRAM on reset.
+    uint8_t *sram = 0;
+    uint8_t *rtc = 0;
+@@ -1850,6 +1915,10 @@ bool retro_unserialize(const void *data, size_t size)
+    if (size != serialize_size)
+       return false;
+ 
++#ifdef HAVE_NETWORK
++   if (lume_pair.running())
++      return false;
++#endif
+    gb.loadState(data);
+    return true;
+ }
+@@ -2502,6 +2571,34 @@ static void check_variables(bool startup)
+    }
+ }
+ 
++#ifdef HAVE_NETWORK
++/* What a match shows and plays (lume_pair.h) */
++static void lume_pair_picture(void)
++{
++   if (blend_frames)
++      blend_frames();
++   video_cb(video_buf, VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_PITCH * sizeof(gambatte::video_pixel_t));
++}
++
++static void lume_pair_again(void)
++{
++   video_cb(NULL, VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_PITCH * sizeof(gambatte::video_pixel_t));
++}
++
++static void lume_pair_sound(const int16_t *samples, unsigned frames)
++{
++   if (use_cc_resampler)
++      CC_renderaudio((audio_frame_t*)samples, frames);
++   else
++   {
++      blipper_renderaudio(samples, frames);
++      unsigned read_avail = blipper_read_avail(resampler_l);
++      if (read_avail >= (BLIP_BUFFER_SIZE >> 1))
++         audio_out_buffer_read_blipper(read_avail);
++   }
++}
++#endif
++
+ static unsigned pow2ceil(unsigned n) {
+    --n;
+    n |= n >> 1;
+@@ -2655,6 +2752,13 @@ bool retro_load_game(const struct retro_game_info *info)
+ #endif
+ 
+    rom_path = info->path ? info->path : "";
++#ifdef HAVE_NETWORK
++   {
++      PairCore core = { &gb, &gb_input, video_buf, VIDEO_PITCH, get_bootloader_from_file,
++            lume_pair_picture, lume_pair_again, lume_pair_sound };
++      lume_pair.setup(core, info->data, info->size, flags);
++   }
++#endif
+    strncpy(internal_game_name, (const char*)info->data + 0x134, sizeof(internal_game_name) - 1);
+    internal_game_name[sizeof(internal_game_name)-1]='\0';
+ 
+@@ -2720,6 +2824,7 @@ void retro_unload_game()
+ {
+ #ifdef HAVE_NETWORK
+    lume_link_clear();
++   lume_pair.unload();
+ #endif
+    rom_loaded = false;
+ }
+@@ -2775,6 +2880,27 @@ void retro_run()
+    input_poll_cb();
+    update_input_state();
+ 
++#ifdef HAVE_NETWORK
++   if (lume_pair.run(libretro_input_state))
++   {
++      if (!lume_sound_on)
++         pair_sound_reset(&lume_sound);
++      lume_sound_on = true;
++      pair_sound_frame(&lume_sound, lume_pair.now(), lume_pair.waited());
++      if (!use_cc_resampler)
++         audio_out_buffer_read_blipper(blipper_read_avail(resampler_l));
++      audio_upload_samples();
++      if (rumble_active)
++         apply_rumble();
++      lume_link_frame();
++      bool changed = false;
++      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &changed) && changed)
++         check_variables(false);
++      return;
++   }
++   lume_sound_on = false;
++#endif
++
+    uint64_t expected_frames = samples_count / SOUND_SAMPLES_PER_FRAME;
+    if (frames_count < expected_frames) // Detect frame dupes.
+    {
+--- /dev/null
++++ b/libgambatte/libretro/lume_pair.cpp
+@@ -0,0 +1,727 @@
++/* Two Game Boys in each console (Lume Retro OS). See lume_pair.h. */
++#include "lume_pair.h"
++#include "net_serial.h"
++#include "lume_time.h"
++
++#include <arpa/inet.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <netinet/in.h>
++#include <netinet/tcp.h>
++#include <poll.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <time.h>
++#include <unistd.h>
++
++namespace {
++
++const uint32_t MAGIC = 0x3152504cu;        /* LPR1 */
++const uint32_t FRAME = 35112;              /* samples in a frame */
++const unsigned STEP = 512;                 /* how far one Game Boy runs before the other */
++const unsigned REACH = 1024;               /* and how far the one that answers may go ahead */
++const uint32_t DELAY = 2;                  /* frames between the button and the game */
++const uint32_t HASH_EVERY = 60;
++const uint32_t LOG_EVERY = 10;             /* hashes to a line of the log */
++const unsigned WAIT_US = 60000;            /* then the last picture is shown again */
++const uint64_t SILENCE_US = 10000000;      /* the other console is gone */
++const size_t ROM_MAX = 16 << 20;
++const size_t DATA_MAX = ROM_MAX + (1 << 20);
++
++enum { M_INFO = 1, M_ROM, M_STATE, M_KEYS, M_CHECK, M_AGAIN };
++
++struct Header { uint32_t magic, type, epoch, a, b, size; };
++struct Info { uint32_t version, rom_size, rom_hash, flags, state_size, zero; int64_t time; };
++
++uint64_t now_us() {
++	struct timespec ts;
++	clock_gettime(CLOCK_MONOTONIC, &ts);
++	return (uint64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
++}
++
++uint32_t mix(const void *data, size_t size) {
++	const unsigned char *p = (const unsigned char *)data;
++	uint32_t h = 1, w;
++	for (; size >= 4; p += 4, size -= 4) {
++		memcpy(&w, p, 4);
++		h = (h ^ w) * 0x01000193u + (h >> 15);
++	}
++	while (size--)
++		h = (h ^ *p++) * 0x01000193u + (h >> 15);
++	return h;
++}
++
++}
++
++bool lume_pair_hidden = false;
++
++/* ---- the connection ---- */
++
++PairNet::PairNet() : on_(false), server_(false), port_(0), listen_(-1), fd_(-1),
++	quit_(false), drop_(false), connection_(0), count_(0) {
++	pthread_condattr_t attr;
++	pthread_condattr_init(&attr);
++	pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
++	pthread_cond_init(&cond_, &attr);
++	pthread_condattr_destroy(&attr);
++	pthread_mutex_init(&lock_, NULL);
++	wake_[0] = wake_[1] = -1;
++}
++
++PairNet::~PairNet() {
++	stop();
++	pthread_cond_destroy(&cond_);
++	pthread_mutex_destroy(&lock_);
++}
++
++bool PairNet::start(bool is_server, int port, const std::string &host) {
++	if (on_ && server_ == is_server && port_ == port && host_ == host)
++		return true;                              /* the same cable keeps its connection */
++	stop();
++	server_ = is_server;
++	port_ = port;
++	host_ = host;
++	quit_ = drop_ = false;
++	connection_ = 0;
++	in_.clear();
++	out_.clear();
++	last_error_.clear();
++	if (pipe(wake_))
++		return false;
++	fcntl(wake_[0], F_SETFL, O_NONBLOCK);
++	fcntl(wake_[1], F_SETFL, O_NONBLOCK);
++	on_ = !pthread_create(&thread_, NULL, entry, this);
++	link_log("pair: start as the %s, %s port %d", is_server ? "server" : "client", host.c_str(), port);
++	return on_;
++}
++
++void PairNet::stop() {
++	if (on_) {
++		pthread_mutex_lock(&lock_);
++		quit_ = true;
++		pthread_mutex_unlock(&lock_);
++		if (write(wake_[1], "q", 1) < 0) {}
++		pthread_join(thread_, NULL);
++		on_ = false;
++	}
++	for (int i = 0; i < 2; i++)
++		if (wake_[i] >= 0) {
++			close(wake_[i]);
++			wake_[i] = -1;
++		}
++	connection_ = 0;
++}
++
++unsigned PairNet::connection() {
++	pthread_mutex_lock(&lock_);
++	unsigned c = connection_;
++	pthread_mutex_unlock(&lock_);
++	return c;
++}
++
++void PairNet::drop() {
++	pthread_mutex_lock(&lock_);
++	drop_ = true;
++	pthread_mutex_unlock(&lock_);
++	if (write(wake_[1], "d", 1) < 0) {}
++}
++
++void PairNet::send(uint32_t type, uint32_t epoch, uint32_t a, uint32_t b, const void *data, size_t size) {
++	Header h = { MAGIC, type, epoch, a, b, (uint32_t)size };
++	const unsigned char *p = (const unsigned char *)&h, *d = (const unsigned char *)data;
++	pthread_mutex_lock(&lock_);
++	if (connection_) {
++		out_.insert(out_.end(), p, p + sizeof(h));
++		if (size)
++			out_.insert(out_.end(), d, d + size);
++	}
++	pthread_mutex_unlock(&lock_);
++	if (write(wake_[1], "s", 1) < 0) {}
++}
++
++bool PairNet::next(PairMsg &msg, unsigned wait_us) {
++	bool got = false;
++	pthread_mutex_lock(&lock_);
++	if (in_.empty() && wait_us && connection_) {
++		struct timespec ts;
++		clock_gettime(CLOCK_MONOTONIC, &ts);
++		ts.tv_nsec += (long)wait_us * 1000;
++		ts.tv_sec += ts.tv_nsec / 1000000000;
++		ts.tv_nsec %= 1000000000;
++		pthread_cond_timedwait(&cond_, &lock_, &ts);
++	}
++	if (!in_.empty()) {
++		msg.type = in_.front().type;
++		msg.epoch = in_.front().epoch;
++		msg.a = in_.front().a;
++		msg.b = in_.front().b;
++		msg.data.swap(in_.front().data);
++		in_.pop_front();
++		got = true;
++	}
++	pthread_mutex_unlock(&lock_);
++	return got;
++}
++
++void *PairNet::entry(void *self) {
++	((PairNet *)self)->loop();
++	return NULL;
++}
++
++/* True: go on; false: the thread ends. */
++bool PairNet::pause(int ms) {
++	struct pollfd p = { wake_[0], POLLIN, 0 };
++	char buf[64];
++	poll(&p, 1, ms);
++	while (read(wake_[0], buf, sizeof(buf)) > 0) {}
++	pthread_mutex_lock(&lock_);
++	bool go = !quit_;
++	pthread_mutex_unlock(&lock_);
++	return go;
++}
++
++bool PairNet::connect() {
++	struct sockaddr_in a;
++	const char *what;
++	int one = 1;
++	memset(&a, 0, sizeof(a));
++	a.sin_family = AF_INET;
++	a.sin_port = htons(port_);
++	a.sin_addr.s_addr = htonl(INADDR_ANY);
++	if (!host_.empty())
++		inet_pton(AF_INET, host_.c_str(), &a.sin_addr);
++	if (server_) {
++		if (listen_ < 0) {
++			what = "listen";
++			listen_ = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
++			setsockopt(listen_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
++			if (listen_ < 0 || bind(listen_, (struct sockaddr *)&a, sizeof(a)) || listen(listen_, 1))
++				goto failed;
++			link_log("listening on %s port %d", host_.c_str(), port_);
++		}
++		struct pollfd p[2] = { { listen_, POLLIN, 0 }, { wake_[0], POLLIN, 0 } };
++		poll(p, 2, 1000);
++		fd_ = accept4(listen_, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
++		if (fd_ < 0)
++			return false;
++	} else {
++		what = "connect";
++		fd_ = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
++		if (fd_ < 0)
++			goto failed;
++		if (::connect(fd_, (struct sockaddr *)&a, sizeof(a))) {
++			if (errno != EINPROGRESS)
++				goto failed;
++			struct pollfd p[2] = { { fd_, POLLOUT, 0 }, { wake_[0], POLLIN, 0 } };
++			int err = 0;
++			socklen_t len = sizeof(err);
++			if (poll(p, 2, 2000) <= 0 || !p[0].revents) {
++				errno = ETIMEDOUT;
++				goto failed;
++			}
++			getsockopt(fd_, SOL_SOCKET, SO_ERROR, &err, &len);
++			if (err) {
++				errno = err;
++				goto failed;
++			}
++		}
++	}
++	setsockopt(fd_, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
++	last_error_.clear();
++	return true;
++failed:
++	{
++		std::string why = std::string(what) + ": " + strerror(errno);
++		if (why != last_error_)
++			link_log("%s", why.c_str());
++		last_error_ = why;
++		int &fd = server_ ? listen_ : fd_;
++		if (fd >= 0)
++			close(fd);
++		fd = -1;
++	}
++	return false;
++}
++
++/* One connection, until it ends. */
++void PairNet::talk() {
++	std::vector<unsigned char> in, out;
++	size_t out_at = 0, have = 0;
++	const char *why = NULL;
++	in.resize(65536);
++	pthread_mutex_lock(&lock_);
++	in_.clear();
++	out_.clear();
++	drop_ = false;
++	connection_ = ++count_;
++	pthread_mutex_unlock(&lock_);
++	link_log(server_ ? "connected to the client" : "connected to the server");
++	while (!why) {
++		char buf[64];
++		struct pollfd p[3] = { { fd_, POLLIN, 0 }, { wake_[0], POLLIN, 0 }, { server_ ? listen_ : -1, POLLIN, 0 } };
++		pthread_mutex_lock(&lock_);
++		if (out_at == out.size()) {
++			out.clear();
++			out_at = 0;
++			out.swap(out_);
++		}
++		bool leave = quit_ || drop_;
++		pthread_mutex_unlock(&lock_);
++		if (leave) {
++			why = "this side left";
++			break;
++		}
++		if (out_at < out.size()) {
++			ssize_t n = ::send(fd_, &out[out_at], out.size() - out_at, MSG_NOSIGNAL);
++			if (n > 0)
++				out_at += n;
++			else if (errno != EAGAIN && errno != EINTR) {
++				why = strerror(errno);
++				break;
++			}
++			if (out_at == out.size())
++				continue;                         /* more may wait in out_ */
++			p[0].events |= POLLOUT;
++		}
++		poll(p, 3, 1000);
++		while (p[1].revents && read(wake_[0], buf, sizeof(buf)) > 0) {}
++		if (p[2].revents) {
++			why = "a new connection replaces this one";
++			break;
++		}
++		if (!(p[0].revents & (POLLIN | POLLHUP | POLLERR)))
++			continue;
++		for (;;) {
++			if (have == in.size())
++				in.resize(in.size() * 2);
++			ssize_t n = recv(fd_, &in[have], in.size() - have, 0);
++			if (n > 0) {
++				have += n;
++				continue;
++			}
++			if (n == 0)
++				why = "the other side left";
++			else if (errno != EAGAIN && errno != EINTR)
++				why = strerror(errno);
++			break;
++		}
++		size_t at = 0;
++		while (have - at >= sizeof(Header)) {
++			Header h;
++			memcpy(&h, &in[at], sizeof(h));
++			if (h.magic != MAGIC || h.size > DATA_MAX) {
++				why = "not a Lume console of this version";
++				break;
++			}
++			if (have - at - sizeof(h) < h.size)
++				break;
++			PairMsg msg;
++			msg.type = h.type;
++			msg.epoch = h.epoch;
++			msg.a = h.a;
++			msg.b = h.b;
++			pthread_mutex_lock(&lock_);
++			in_.push_back(msg);
++			if (h.size)
++				in_.back().data.assign(&in[at] + sizeof(h), &in[at] + sizeof(h) + h.size);
++			pthread_cond_signal(&cond_);
++			pthread_mutex_unlock(&lock_);
++			at += sizeof(h) + h.size;
++		}
++		if (at) {
++			memmove(&in[0], &in[at], have - at);
++			have -= at;
++		}
++	}
++	close(fd_);
++	fd_ = -1;
++	pthread_mutex_lock(&lock_);
++	connection_ = 0;
++	pthread_cond_signal(&cond_);
++	pthread_mutex_unlock(&lock_);
++	link_log("disconnected: %s", why);
++}
++
++void PairNet::loop() {
++	while (pause(0)) {
++		const bool up = connect();
++		if (up)
++			talk();
++		/* the server waits in connect(); the client asks again twice a second */
++		if ((!server_ || (!up && listen_ < 0)) && !pause(500))
++			break;
++	}
++	if (listen_ >= 0)
++		close(listen_);
++	listen_ = -1;
++}
++
++/* ---- the two Game Boys ---- */
++
++Pair::Pair() : state_(OFF), connection_(0), me_(0), flags_(0), rom_hash_(0), other_(NULL) {
++	memset(&core_, 0, sizeof(core_));
++	desyncs_ = again_ = transfers_ = 0;
++	last_wait_us_ = 0;
++}
++
++Pair::~Pair() {
++	net_.stop();
++	delete other_;
++}
++
++uint64_t Pair::now() {
++	return now_us();
++}
++
++bool Pair::wanted() {
++	const char *v = getenv("LUME_GB_PAIR");
++	return !v || v[0] != '0';
++}
++
++void Pair::setup(const PairCore &core, const void *rom, size_t size, unsigned flags) {
++	core_ = core;
++	rom_.assign((const unsigned char *)rom, (const unsigned char *)rom + size);
++	rom_hash_ = mix(rom, size);
++	flags_ = flags;
++}
++
++void Pair::start(bool is_server, int port, const std::string &host) {
++	me_ = is_server ? 0 : 1;
++	net_.start(is_server, port, host);
++}
++
++void Pair::stop() {
++	end("the cable was taken away");
++	net_.stop();
++}
++
++void Pair::unload() {
++	stop();
++	rom_.clear();
++	delete other_;
++	other_ = NULL;
++}
++
++bool Pair::Cable::check(unsigned char out, unsigned char &in, bool &fast) {
++	Side &s = pair->side_[side];
++	if (!s.mail)
++		return false;
++	s.mail = false;
++	s.taken = true;
++	s.answer = out;
++	in = s.mail_data;
++	fast = s.mail_fast;
++	return true;
++}
++
++unsigned char Pair::Cable::send(unsigned char data, bool fast) {
++	return pair->transfer(side, data, fast);
++}
++
++/* The game of `side` gives the clock: the other Game Boy answers now. It may be a
++ * little behind or still arming its port, so it runs until it takes the byte; one
++ * that does not listen gives FF, as on the hardware. */
++unsigned char Pair::transfer(int side, unsigned char data, bool fast) {
++	Side &s = side_[side], &o = side_[side ^ 1];
++	if (o.sending)
++		return 0xFF;
++	s.sending = true;
++	o.mail = true;
++	o.taken = false;
++	o.mail_data = data;
++	o.mail_fast = fast;
++	const uint64_t until = s.clock + STEP + REACH;
++	const bool hidden = lume_pair_hidden;
++	const int64_t time = gambatte::lume_clock;
++	while (!o.taken && o.clock < until)
++		step(side ^ 1, 16);
++	lume_pair_hidden = hidden;
++	gambatte::lume_clock = time;
++	o.mail = false;
++	s.sending = false;
++	if (!o.taken)
++		return 0xFF;
++	transfers_++;
++	return o.answer;
++}
++
++void Pair::step(int i, unsigned samples) {
++	Side &s = side_[i];
++	const bool own = i == me_;
++	/* each step of a nested one has its own buffer: the outer one is still filling its */
++	static gambatte::uint_least32_t buf[2][STEP + 2064 * 2];
++	unsigned n = samples;
++	lume_pair_hidden = !own;
++	gambatte::lume_clock = s.time + (int64_t)(s.clock / (2097152));
++	long r = s.gb->runFor(own ? core_.video : NULL, core_.pitch, buf[i], STEP + 2064 * 2, n);
++	s.clock += n;
++	if (own) {
++		core_.sound((const int16_t *)buf[i], n);
++		if (r != -1 && !picture_) {
++			picture_ = true;
++			core_.picture();
++		}
++	}
++}
++
++void Pair::frame() {
++	const uint64_t end = (uint64_t)(frame_ + 1) * FRAME;
++	picture_ = false;
++	for (int i = 0; i < 2; i++)
++		side_[i].input.keys = side_[i].keys[frame_ % KEYS];
++	/* always the one that is behind, the server's first */
++	for (;;) {
++		int i = side_[1].clock < side_[0].clock ? 1 : 0;
++		if (side_[i].clock >= end)
++			break;
++		uint64_t left = end - side_[i].clock;
++		step(i, left < STEP ? (unsigned)left : STEP);
++	}
++	lume_pair_hidden = false;
++	gambatte::lume_clock = 0;
++	if (!picture_)
++		core_.again();
++	frame_++;
++	if (frame_ % HASH_EVERY == 0)
++		hashes();
++}
++
++void Pair::hashes() {
++	const uint32_t k = made_ % HASHES;
++	for (int i = 0; i < 2; i++) {
++		std::vector<unsigned char> s(side_[i].gb->stateSize());
++		side_[i].gb->saveState(&s[0]);
++		side_[i].hash[k] = mix(&s[0], s.size());
++	}
++	net_.send(M_CHECK, epoch_, made_, side_[0].hash[k], &side_[1].hash[k], 4);
++	made_++;
++	if (made_ % LOG_EVERY)
++		return;
++	uint64_t now = now_us();
++	link_log("pair: player %d: %u frames in %u ms, work %u ms, buttons waited %u ms, %u transfers, %u shown twice, %u desyncs",
++		me_ + 1, HASH_EVERY * LOG_EVERY, (unsigned)((now - since_us_) / 1000), (unsigned)(work_us_ / 1000),
++		(unsigned)(waited_us_ / 1000), transfers_, again_, desyncs_);
++	since_us_ = now;
++	work_us_ = waited_us_ = 0;
++	transfers_ = again_ = 0;
++}
++
++void Pair::compare() {
++	while (compared_ < made_ && told_n_[compared_ % HASHES] == compared_ + 1) {
++		const uint32_t k = compared_ % HASHES;
++		for (int i = 0; i < 2; i++)
++			if (side_[i].hash[k] != told_[k][i]) {
++				desyncs_++;
++				link_log("pair: the game of player %d differs at frame %u, every console sends its own again",
++					i + 1, (compared_ + 1) * HASH_EVERY);
++				net_.send(M_AGAIN, epoch_ + 1, 0, 0, NULL, 0);
++				sendState(epoch_ + 1);
++				return;
++			}
++		compared_++;
++	}
++}
++
++void Pair::sendInfo() {
++	Info i;
++	memset(&i, 0, sizeof(i));
++	i.version = 1;
++	i.rom_size = rom_.size();
++	i.rom_hash = rom_hash_;
++	i.flags = flags_;
++	net_.send(M_INFO, 0, 0, 0, &i, sizeof(i));
++	info_in_ = state_in_ = false;
++	their_rom_.clear();
++	since_us_ = heard_us_ = now_us();
++	desyncs_ = 0;
++	state_ = INFO;
++}
++
++/* This console's game as it is now: from here it stands still until both have both. */
++void Pair::sendState(uint32_t epoch) {
++	time_t t = time(NULL);
++	epoch_ = epoch;
++	own_time_ = (int64_t)t;
++	own_state_.resize(core_.gb->stateSize());
++	core_.gb->saveState(&own_state_[0]);
++	std::vector<unsigned char> d(own_state_);
++	d.insert(d.begin(), (unsigned char *)&own_time_, (unsigned char *)&own_time_ + sizeof(own_time_));
++	net_.send(M_STATE, epoch, 0, 0, &d[0], d.size());
++	state_in_ = false;
++	since_us_ = now_us();
++	state_ = SYNC;
++}
++
++/* Both states are here: the two Game Boys start together. */
++bool Pair::begin() {
++	const std::vector<unsigned char> &rom = their_rom_.empty() ? rom_ : their_rom_;
++	if (their_rom_.empty() && their_hash_ != rom_hash_)
++		return false;
++	delete other_;
++	other_ = new gambatte::GB();
++	other_->setBootloaderGetter(core_.bootloader);
++	if (other_->load(&rom[0], rom.size(), their_flags_) || other_->stateSize() != their_state_.size())
++		return false;
++	other_->loadState(&their_state_[0]);
++	core_.gb->loadState(&own_state_[0]);
++	for (int i = 0; i < 2; i++) {
++		Side &s = side_[i];
++		s.gb = i == me_ ? core_.gb : other_;
++		s.time = i == me_ ? own_time_ : their_time_;
++		s.cable.pair = this;
++		s.cable.side = i;
++		s.clock = 0;
++		s.sending = s.mail = s.mail_fast = s.taken = false;
++		s.mail_data = s.answer = 0xFF;
++		memset(s.keys, 0, sizeof(s.keys));
++		s.known = DELAY;                          /* nobody presses in the first ones */
++		s.input.keys = 0;
++		s.gb->setInputGetter(&s.input);
++		s.gb->setSerialIO(&s.cable);
++	}
++	frame_ = made_ = compared_ = 0;
++	memset(told_n_, 0, sizeof(told_n_));
++	gathered_ = false;
++	transfers_ = again_ = 0;
++	waited_us_ = work_us_ = 0;
++	link_log("pair: start %u as player %d, both games here, %u ms to get ready", epoch_, me_ + 1,
++		(unsigned)((now_us() - since_us_) / 1000));
++	since_us_ = now_us();
++	state_ = RUN;
++	return true;
++}
++
++void Pair::end(const char *why) {
++	if (state_ == RUN || state_ == SYNC) {
++		link_log("pair: over on frame %u of start %u: %s", frame_, epoch_, why);
++		core_.gb->setInputGetter(core_.input);
++		core_.gb->setSerialIO(NULL);
++	}
++	state_ = OFF;
++	connection_ = 0;
++}
++
++void Pair::receive(const PairMsg &m) {
++	heard_us_ = now_us();
++	switch (m.type) {
++	case M_INFO: {
++		Info i;
++		if (m.data.size() != sizeof(i) || state_ != INFO)
++			break;
++		memcpy(&i, &m.data[0], sizeof(i));
++		their_hash_ = i.rom_hash;
++		their_flags_ = i.flags;
++		info_in_ = true;
++		if (i.rom_hash != rom_hash_ || i.rom_size != rom_.size())
++			net_.send(M_ROM, 0, 0, 0, &rom_[0], rom_.size());      /* two different games */
++		sendState(1);
++		break;
++	}
++	case M_ROM:
++		if (m.data.size() <= ROM_MAX && mix(&m.data[0], m.data.size()) == their_hash_)
++			their_rom_ = m.data;
++		break;
++	case M_AGAIN:
++		if (running() && m.epoch > epoch_)
++			sendState(m.epoch);
++		break;
++	case M_STATE:
++		if (state_ == SYNC && m.epoch == epoch_ && m.data.size() > sizeof(their_time_)) {
++			memcpy(&their_time_, &m.data[0], sizeof(their_time_));
++			their_state_.assign(m.data.begin() + sizeof(their_time_), m.data.end());
++			state_in_ = true;
++		}
++		break;
++	case M_KEYS:
++		if (running() && m.epoch == epoch_) {
++			Side &o = side_[me_ ^ 1];
++			if (state_ == RUN && m.a == o.known) {
++				o.keys[m.a % KEYS] = (uint16_t)m.b;
++				o.known = m.a + 1;
++			}
++		}
++		break;
++	case M_CHECK:
++		if (state_ == RUN && m.epoch == epoch_ && m.data.size() == 4) {
++			const uint32_t k = m.a % HASHES;
++			told_[k][0] = m.b;
++			memcpy(&told_[k][1], &m.data[0], 4);
++			told_n_[k] = m.a + 1;
++		}
++		break;
++	}
++}
++
++bool Pair::run(unsigned keys) {
++	if (!net_.on())
++		return false;
++	const unsigned c = net_.connection();
++	if (c != connection_) {
++		end("the connection ended");
++		connection_ = c;
++		if (c)
++			sendInfo();
++	}
++	if (state_ == OFF)
++		return false;
++	PairMsg m;
++	if (state_ == INFO) {
++		/* the game goes on while the other console says what it plays */
++		while (state_ == INFO && net_.next(m, 0))
++			receive(m);
++		if (state_ == INFO)
++			return false;
++	}
++	const uint64_t start = now_us();
++	while (now_us() - start < WAIT_US) {
++		/* what comes after the other game's state belongs to the start */
++		while (!(state_ == SYNC && state_in_) && net_.next(m, 0))
++			receive(m);
++		if (state_ == SYNC && state_in_) {
++			if (!begin()) {
++				end("the other console's game did not open");
++				net_.drop();
++				return false;
++			}
++			continue;                             /* its first buttons may be here already */
++		}
++		if (state_ == RUN) {
++			Side &me = side_[me_];
++			compare();
++			if (state_ != RUN)
++				continue;
++			if (!gathered_) {
++				const uint32_t f = frame_ + DELAY;
++				gathered_ = true;
++				me.keys[f % KEYS] = (uint16_t)keys;
++				me.known = f + 1;
++				net_.send(M_KEYS, epoch_, f, keys, NULL, 0);
++			}
++			if (side_[me_ ^ 1].known > frame_) {
++				const uint64_t now = now_us();
++				last_wait_us_ = now - start;
++				waited_us_ += last_wait_us_;
++				frame();
++				work_us_ += now_us() - now;
++				gathered_ = false;
++				return true;
++			}
++		}
++		if (!net_.connection())
++			break;
++		if (net_.next(m, 5000))
++			receive(m);
++	}
++	if (now_us() - heard_us_ > SILENCE_US) {
++		end("nothing came from the other console");
++		net_.drop();
++		return false;
++	}
++	last_wait_us_ = now_us() - start;
++	waited_us_ += last_wait_us_;
++	again_++;
++	core_.again();
++	return true;
++}
+--- /dev/null
++++ b/libgambatte/libretro/lume_pair.h
+@@ -0,0 +1,156 @@
++/* Two Game Boys in each console (Lume Retro OS).
++ *
++ * In a match each console runs both Game Boys: its own, which is seen and heard,
++ * and the other player's, hidden. The cable between them is inside the console,
++ * so a transfer never waits for the network: only the buttons of each frame
++ * travel, a few frames ahead. Both consoles must compute the same thing: nothing
++ * here may depend on the time of the day or on which message comes first.
++ *
++ * The connection lives in a thread of its own; the game never waits for a socket.
++ */
++#ifndef _LUME_PAIR_H
++#define _LUME_PAIR_H
++
++#include <gambatte.h>
++#include <pthread.h>
++#include <stdint.h>
++#include <deque>
++#include <string>
++#include <vector>
++
++/* What the pair needs from the core */
++struct PairCore {
++	gambatte::GB *gb;                                 /* this console's Game Boy */
++	gambatte::InputGetter *input;                     /* its buttons out of a match */
++	gambatte::video_pixel_t *video;
++	int pitch;
++	bool (*bootloader)(void *, bool, uint8_t *, uint32_t);
++	void (*picture)();                                /* a whole picture is in `video` */
++	void (*again)();                                  /* the last one again */
++	void (*sound)(const int16_t *samples, unsigned frames);
++};
++
++struct PairMsg {
++	uint32_t type, epoch, a, b;
++	std::vector<unsigned char> data;
++};
++
++/* The connection: a thread that listens or connects, again and again. */
++class PairNet {
++	public:
++		PairNet();
++		~PairNet();
++		bool start(bool is_server, int port, const std::string &host);
++		void stop();
++		bool on() const { return on_; }
++		/* number of the connection that is up, 0 without one */
++		unsigned connection();
++		void send(uint32_t type, uint32_t epoch, uint32_t a, uint32_t b, const void *data, size_t size);
++		/* the next message; waits for it at most wait_us */
++		bool next(PairMsg &msg, unsigned wait_us);
++		void drop();                                  /* this connection is no use */
++	private:
++		static void *entry(void *self);
++		void loop();
++		bool connect();
++		void talk();
++		bool pause(int ms);
++		bool on_, server_;
++		int port_;
++		std::string host_;
++		pthread_t thread_;
++		pthread_mutex_t lock_;
++		pthread_cond_t cond_;
++		int wake_[2];
++		int listen_, fd_;
++		bool quit_, drop_;
++		unsigned connection_, count_;
++		std::deque<PairMsg> in_;
++		std::vector<unsigned char> out_;
++		std::string last_error_;
++};
++
++class Pair {
++	public:
++		Pair();
++		~Pair();
++		static bool wanted();                         /* LUME_GB_PAIR=0: the cable over the network */
++		void setup(const PairCore &core, const void *rom, size_t size, unsigned flags);
++		void start(bool is_server, int port, const std::string &host);
++		void stop();                                  /* no cable any more */
++		void unload();
++		bool on() const { return net_.on(); }
++		bool running() const { return state_ == SYNC || state_ == RUN; }
++		/* one retro_run with these buttons; false: run as always */
++		bool run(unsigned keys);
++		/* for the sound: the time, and how long the last run waited */
++		static uint64_t now();
++		uint64_t waited() const { return last_wait_us_; }
++
++	private:
++		enum State { OFF, INFO, SYNC, RUN };
++		enum { KEYS = 256, HASHES = 8 };
++		class Cable : public gambatte::SerialIO {
++			public:
++				Pair *pair; int side;
++				virtual bool check(unsigned char out, unsigned char &in, bool &fast);
++				virtual unsigned char send(unsigned char data, bool fast);
++		};
++		class Input : public gambatte::InputGetter {
++			public:
++				unsigned keys;
++				Input() : keys(0) {}
++				virtual unsigned operator()() { return keys; }
++		};
++		struct Side {
++			gambatte::GB *gb;
++			Cable cable;
++			Input input;
++			uint64_t clock;                           /* samples emulated in the pair */
++			int64_t time;                             /* clock of its console */
++			bool sending;
++			bool mail, mail_fast, taken;
++			unsigned char mail_data, answer;
++			uint16_t keys[KEYS];
++			uint32_t known;
++			uint32_t hash[HASHES];
++		};
++
++		void sendInfo();
++		void sendState(uint32_t epoch);
++		bool begin();
++		void end(const char *why);
++		void receive(const PairMsg &m);
++		void step(int side, unsigned samples);
++		void frame();
++		void hashes();
++		void compare();
++		unsigned char transfer(int side, unsigned char data, bool fast);
++
++		PairCore core_;
++		PairNet net_;
++		State state_;
++		unsigned connection_;
++		int me_;
++		std::vector<unsigned char> rom_;
++		unsigned flags_;
++		uint32_t rom_hash_;
++		gambatte::GB *other_;
++		std::vector<unsigned char> own_state_, their_state_, their_rom_;
++		uint32_t their_hash_, their_flags_;
++		bool info_in_, state_in_;
++		int64_t own_time_, their_time_;
++		uint32_t epoch_, frame_;
++		bool gathered_, picture_;
++		Side side_[2];
++		uint32_t made_, compared_, told_[HASHES][2], told_n_[HASHES];
++		/* statistics */
++		unsigned transfers_, again_, desyncs_;
++		uint64_t waited_us_, work_us_, since_us_, heard_us_, last_wait_us_;
++		uint32_t sound_[2064 * 2];
++};
++
++/* cartridge_set_rumble does nothing for the hidden Game Boy */
++extern bool lume_pair_hidden;
++
++#endif
+--- /dev/null
++++ b/libgambatte/libretro/lume_pair_sound.h
+@@ -0,0 +1,102 @@
++/* The sound of the faster console of a match (Lume Retro OS).
++ *
++ * Two screens never have the same rate (59.02 and 59.73 Hz on the first two
++ * consoles). In a match the faster console follows the slower one, so it makes
++ * its second of sound in a little more than a second and the speaker would run
++ * out of it. Here the sound is stretched by what is missing, 2% at most, which
++ * nobody hears. A console that waits for nobody is not changed.
++ *
++ * The same file is in the GB/GBC core (gambatte) and in the GBA one (gpSP).
++ */
++#ifndef _LUME_PAIR_SOUND_H
++#define _LUME_PAIR_SOUND_H
++
++#include <stdint.h>
++#include <string.h>
++
++#define PAIR_SOUND_FRAMES 30           /* measured this often */
++#define PAIR_SOUND_MAX    0.02
++#define PAIR_SOUND_IN     1024         /* frames of sound taken at a time */
++#define PAIR_SOUND_OUT    1056         /* and given back at most */
++
++struct pair_sound {
++  double stretch;                      /* what is missing: 0 to PAIR_SOUND_MAX */
++  double at;                           /* place of the next sample, from hist[1] */
++  int16_t hist[3][2];
++  uint64_t since_us, waited_us;
++  unsigned frames;
++  int on;
++};
++
++/* After each frame: the time now and how long this console waited for the other one. */
++static inline void pair_sound_frame(struct pair_sound *s, uint64_t now_us, uint64_t waited_us) {
++  const double nominal = PAIR_SOUND_FRAMES * 280896.0 / 16.777216;
++  double period;
++  s->waited_us += waited_us;
++  if (s->since_us && ++s->frames < PAIR_SOUND_FRAMES)
++    return;
++  period = (double)(now_us - s->since_us);
++  if (s->since_us && period < nominal * 1.05) {     /* not a pause */
++    if (s->waited_us > 50000) {
++      const double want = period / nominal - 1.0;
++      if (want > s->stretch)
++        s->stretch += (want - s->stretch) * 0.5;
++    }
++    else if (s->waited_us < 15000)
++      s->stretch -= 0.0005;            /* nobody is waited for: too much */
++    if (s->stretch < 0)
++      s->stretch = 0;
++    if (s->stretch > PAIR_SOUND_MAX)
++      s->stretch = PAIR_SOUND_MAX;
++  }
++  s->since_us = now_us;
++  s->waited_us = 0;
++  s->frames = 0;
++}
++
++static inline void pair_sound_reset(struct pair_sound *s) {
++  memset(s, 0, sizeof(*s));
++}
++
++/* n frames of stereo sound (PAIR_SOUND_IN at most) into out; how many came out. */
++static inline unsigned pair_sound_stretch(struct pair_sound *s, const int16_t *in, unsigned n, int16_t *out) {
++  const double step = 1.0 / (1.0 + s->stretch);
++  unsigned made = 0;
++  double at = s->at;
++  if (!s->on) {                        /* the first time: from silence before it to it */
++    unsigned i;
++    for (i = 0; i < 3 && n; i++)
++      memcpy(s->hist[i], in, 4);
++    s->on = 1;
++  }
++#define PAIR_SOUND_AT(i, c) ((i) < 3 ? s->hist[i][c] : in[((i) - 3) * 2 + (c)])
++  /* between the samples 1 and 2 of the four around it (cubic, Catmull-Rom) */
++  while (made < PAIR_SOUND_OUT) {
++    const unsigned i = (unsigned)at;
++    const float t = (float)(at - i);
++    unsigned c;
++    if (i + 3 >= n + 3)
++      break;
++    for (c = 0; c < 2; c++) {
++      const float a = PAIR_SOUND_AT(i, c), b = PAIR_SOUND_AT(i + 1, c);
++      const float d = PAIR_SOUND_AT(i + 2, c), e = PAIR_SOUND_AT(i + 3, c);
++      float v = b + 0.5f * t * (d - a + t * (2 * a - 5 * b + 4 * d - e + t * (3 * (b - d) + e - a)));
++      out[made * 2 + c] = (int16_t)(v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : v < 0 ? v - 0.5f : v + 0.5f);
++    }
++    made++;
++    at += step;
++  }
++  {
++    int16_t last[3][2];
++    unsigned i, c;
++    for (i = 0; i < 3; i++)
++      for (c = 0; c < 2; c++)
++        last[i][c] = PAIR_SOUND_AT(n + i, c);
++    memcpy(s->hist, last, sizeof(last));
++  }
++#undef PAIR_SOUND_AT
++  s->at = at - n;
++  return made;
++}
++
++#endif
+--- a/libgambatte/src/gambatte.cpp
++++ b/libgambatte/src/gambatte.cpp
+@@ -17,6 +17,7 @@
+  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+  ***************************************************************************/
+ #include "gambatte.h"
++#include "lume_time.h"
+ #include "cpu.h"
+ #include "savestate.h"
+ #include "statesaver.h"
+@@ -42,6 +43,8 @@ GB::~GB() {
+ 	delete p_;
+ }
+ 
++int64_t lume_clock = 0;
++
+ long GB::runFor(gambatte::video_pixel_t *const videoBuf, const int pitch,
+ 			gambatte::uint_least32_t *const soundBuf, std::size_t soundBufSize, unsigned &samples) {
+ 	
+@@ -54,7 +57,7 @@ long GB::runFor(gambatte::video_pixel_t *const videoBuf, const int pitch,
+ }
+    
+ void GB::Priv::full_init() {
+-   SaveState state;
++   SaveState state = SaveState();   /* Lume: no field with what was in the memory */
+    
+    cpu.setStatePtrs(state);
+    setInitState(state, cpu.isCgb(), gbaCgbMode);
+@@ -135,7 +138,7 @@ void GB::setDmgPaletteColor(unsigned palNum, unsigned colorNum, unsigned rgb32)
+ }
+ 
+ void GB::loadState(const void *data) {
+-   SaveState state;
++   SaveState state = SaveState();   /* Lume: no field with what was in the memory */
+    p_->cpu.setStatePtrs(state);
+    
+    if (StateSaver::loadState(state, data)) {
+@@ -145,14 +148,14 @@ void GB::loadState(const void *data) {
+ }
+ 
+ void GB::saveState(void *data) {
+-   SaveState state;
++   SaveState state = SaveState();   /* Lume: no field with what was in the memory */
+    p_->cpu.setStatePtrs(state);
+    p_->cpu.saveState(state);
+    StateSaver::saveState(state, data);
+ }
+ 
+ size_t GB::stateSize() const {
+-   SaveState state;
++   SaveState state = SaveState();   /* Lume: no field with what was in the memory */
+    p_->cpu.setStatePtrs(state);
+    p_->cpu.saveState(state);
+    return StateSaver::stateSize(state);
+--- a/libgambatte/src/initstate.cpp
++++ b/libgambatte/src/initstate.cpp
+@@ -17,6 +17,7 @@
+ //
+ 
+ #include "initstate.h"
++#include "lume_time.h"
+ #include "counterdef.h"
+ #include "savestate.h"
+ #include "sound/sound_unit.h"
+@@ -1326,7 +1327,7 @@ void gambatte::setInitState(SaveState &state, bool const cgb, bool const gbaCgbM
+ 	state.spu.ch4.nr4 = 0;
+ 	state.spu.ch4.master = false;
+ 
+-	state.rtc.baseTime = std::time(0);
++	state.rtc.baseTime = lume_time();
+ 	state.rtc.haltTime = state.rtc.baseTime;
+ 	state.rtc.dataDh = 0;
+ 	state.rtc.dataDl = 0;
+@@ -1335,7 +1336,7 @@ void gambatte::setInitState(SaveState &state, bool const cgb, bool const gbaCgbM
+ 	state.rtc.dataS = 0;
+ 	state.rtc.lastLatchData = false;
+ 
+-	state.huc3.baseTime = std::time(0);
++	state.huc3.baseTime = lume_time();
+ 	state.huc3.haltTime = state.huc3.baseTime;
+ 	state.huc3.dataTime = 0;
+ 	state.huc3.writingTime = 0;
+--- /dev/null
++++ b/libgambatte/src/lume_time.h
+@@ -0,0 +1,16 @@
++/* The time the cartridge clock sees (Lume Retro OS): the console's, or in a match
++ * the one both consoles agreed on, which goes on with the emulated time. */
++#ifndef LUME_TIME_H
++#define LUME_TIME_H
++
++#include <ctime>
++#include <stdint.h>
++
++namespace gambatte {
++extern int64_t lume_clock;                  /* 0: the console's */
++inline std::time_t lume_time() {
++	return lume_clock ? static_cast<std::time_t>(lume_clock) : std::time(0);
++}
++}
++
++#endif
+--- a/libgambatte/src/mem/huc3.cpp
++++ b/libgambatte/src/mem/huc3.cpp
+@@ -17,6 +17,7 @@
+ //
+ 
+ #include "huc3.h"
++#include "../lume_time.h"
+ #include "../savestate.h"
+ #include "gambatte_log.h"
+ 
+@@ -39,7 +40,7 @@ HuC3Chip::HuC3Chip()
+ }
+ 
+ void HuC3Chip::doLatch() {
+-	uint64_t tmp = (halted_ ? haltTime_ : std::time(0)) - baseTime_;
++	uint64_t tmp = (halted_ ? haltTime_ : lume_time()) - baseTime_;
+     
+     unsigned minute = (tmp / 60) % 1440;
+     unsigned day = (tmp / 86400) & 0xFFF;
+@@ -181,7 +182,7 @@ void HuC3Chip::write(unsigned p, unsigned data) {
+ void HuC3Chip::updateTime() {
+     unsigned minute = (writingTime_ & 0xFFF) % 1440;
+     unsigned day = (writingTime_ & 0xFFF000) >> 12;
+-    baseTime_ = std::time(0) - minute*60 - day*86400;
++    baseTime_ = lume_time() - minute*60 - day*86400;
+     haltTime_ = baseTime_;
+     
+ }
+--- a/libgambatte/src/mem/rtc.cpp
++++ b/libgambatte/src/mem/rtc.cpp
+@@ -17,6 +17,7 @@
+  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+  ***************************************************************************/
+ #include "rtc.h"
++#include "../lume_time.h"
+ #include "../savestate.h"
+ 
+ namespace gambatte
+@@ -40,7 +41,7 @@ namespace gambatte
+ 
+    void Rtc::doLatch()
+    {
+-      uint64_t tmp = ((dataDh_ & 0x40) ? haltTime_ : std::time(0)) - baseTime_;
++      uint64_t tmp = ((dataDh_ & 0x40) ? haltTime_ : lume_time()) - baseTime_;
+ 
+       while (tmp > 0x1FF * 86400)
+       {
+@@ -123,7 +124,7 @@ namespace gambatte
+ 
+    void Rtc::setDh(const unsigned new_dh)
+    {
+-      const uint64_t unixtime     = (dataDh_ & 0x40) ? haltTime_ : std::time(0);
++      const uint64_t unixtime     = (dataDh_ & 0x40) ? haltTime_ : lume_time();
+       const uint64_t old_highdays = ((unixtime - baseTime_) / 86400) & 0x100;
+       baseTime_                   += old_highdays * 86400;
+       baseTime_                   -= ((new_dh & 0x1) << 8) * 86400;
+@@ -131,15 +132,15 @@ namespace gambatte
+       if ((dataDh_ ^ new_dh) & 0x40)
+       {
+          if (new_dh & 0x40)
+-            haltTime_ = std::time(0);
++            haltTime_ = lume_time();
+          else
+-            baseTime_ += std::time(0) - haltTime_;
++            baseTime_ += lume_time() - haltTime_;
+       }
+    }
+ 
+    void Rtc::setDl(const unsigned new_lowdays)
+    {
+-      const uint64_t unixtime = (dataDh_ & 0x40) ? haltTime_ : std::time(0);
++      const uint64_t unixtime = (dataDh_ & 0x40) ? haltTime_ : lume_time();
+       const uint64_t old_lowdays = ((unixtime - baseTime_) / 86400) & 0xFF;
+       baseTime_ += old_lowdays * 86400;
+       baseTime_ -= new_lowdays * 86400;
+@@ -147,7 +148,7 @@ namespace gambatte
+ 
+    void Rtc::setH(const unsigned new_hours)
+    {
+-      const uint64_t unixtime = (dataDh_ & 0x40) ? haltTime_ : std::time(0);
++      const uint64_t unixtime = (dataDh_ & 0x40) ? haltTime_ : lume_time();
+       const uint64_t old_hours = ((unixtime - baseTime_) / 3600) % 24;
+       baseTime_ += old_hours * 3600;
+       baseTime_ -= new_hours * 3600;
+@@ -155,7 +156,7 @@ namespace gambatte
+ 
+    void Rtc::setM(const unsigned new_minutes)
+    {
+-      const uint64_t unixtime = (dataDh_ & 0x40) ? haltTime_ : std::time(0);
++      const uint64_t unixtime = (dataDh_ & 0x40) ? haltTime_ : lume_time();
+       const uint64_t old_minutes = ((unixtime - baseTime_) / 60) % 60;
+       baseTime_ += old_minutes * 60;
+       baseTime_ -= new_minutes * 60;
+@@ -163,7 +164,7 @@ namespace gambatte
+ 
+    void Rtc::setS(const unsigned new_seconds)
+    {
+-      const uint64_t unixtime = (dataDh_ & 0x40) ? haltTime_ : std::time(0);
++      const uint64_t unixtime = (dataDh_ & 0x40) ? haltTime_ : lume_time();
+       baseTime_ += (unixtime - baseTime_) % 60;
+       baseTime_ -= new_seconds;
+    }

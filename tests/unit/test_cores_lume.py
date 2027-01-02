@@ -479,9 +479,9 @@ LINK_PATCHES = {
     "libretro-fbalpha2012": "f7830a70c22d3f9d",
     "libretro-fbneo": "c5dd99d0100e3977",
     "libretro-fceumm": "48114fe9314f6550",
-    "libretro-gambatte": "8e10d85d146af799",
+    "libretro-gambatte": "f3d969dc75c5f4cd",
     "libretro-genesis-plus-gx": "a44bdbe76c9702d8",
-    "libretro-gpsp": "bf9e95bc670dec7a",
+    "libretro-gpsp": "386c3608e59d8ee4",
     "libretro-parallel-n64": "d28dc57c737d8505",
     "libretro-picodrive": "80e7fe0ac304507c",
     "libretro-snes9x2005-plus": "7ce8c4a9dd24ff6d",
@@ -513,7 +513,7 @@ def test_patch_marker_is_checked_in_the_patched_builds():
         if checked:
             assert f'grep -qF "{marker}" "$_so"' in text
     text = (cl.APORTS / "libretro-gambatte-lume" / "APKBUILD").read_text()
-    assert 'grep -qF "[Gambatte] link: " "$_so"' in text
+    assert 'grep -qF "pair: start as the " "$_so"' in text
 
 
 def test_gambatte_link_patch_text():

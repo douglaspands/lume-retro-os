@@ -1,0 +1,48 @@
+state: the same for the same game
+
+Three things that two consoles with the same game did not do alike:
+
+- a typing error (HAVE_NETWOWRK) left the byte of a running transfer out of a
+  loaded state;
+- the state of a monochrome game had what was in the memory in place of the color
+  palette, and the one of a cartridge without HuC3 in its flag;
+- a picture made in several steps lost the rest of the line at each step.
+
+--- a/libgambatte/src/gambatte-memory.cpp
++++ b/libgambatte/src/gambatte-memory.cpp
+@@ -105,7 +105,7 @@ void Memory::loadState(SaveState const &state) {
+ 	dmaSource_ = state.mem.dmaSource;
+ 	dmaDestination_ = state.mem.dmaDestination;
+ 	oamDmaPos_ = state.mem.oamDmaPos;
+-#ifdef HAVE_NETWOWRK
++#ifdef HAVE_NETWORK
+ 	serialize_value_ = state.mem.serialize_value;
+ 	serialize_is_fastcgb_ = state.mem.serialize_is_fastcgb;
+ #endif
+--- a/libgambatte/src/video.cpp
++++ b/libgambatte/src/video.cpp
+@@ -87,6 +87,8 @@ void LCD::saveState(SaveState &state) const
+    
+    if (isCgb())
+       std::memcpy(state.ppu.dmgPalette, dmgColorsGBC_, 8 * 3);
++   else   /* Lume: the same state for the same game, not what was in the memory */
++      std::memset(state.ppu.dmgPalette, 0, 8 * 3);
+    
+ 
+    lycIrq_.saveState(state);
+--- a/libgambatte/src/video/ppu.h
++++ b/libgambatte/src/video/ppu.h
+@@ -34,7 +34,12 @@ public:
+ 	video_pixel_t * fb() const { return buf_; }
+ 	video_pixel_t * fbline() const { return fbline_; }
+ 	std::ptrdiff_t pitch() const { return pitch_; }
+-	void setBuf(video_pixel_t *buf, std::ptrdiff_t pitch) { buf_ = buf; pitch_ = pitch; fbline_ = nullfbline(); }
++	/* Lume: a picture made in several steps goes on with the line it is in */
++	void setBuf(video_pixel_t *buf, std::ptrdiff_t pitch) {
++		if (buf == buf_ && pitch == pitch_)
++			return;
++		buf_ = buf; pitch_ = pitch; fbline_ = nullfbline();
++	}
+ 	void setFbline(unsigned ly) { fbline_ = buf_ ? buf_ + std::ptrdiff_t(ly) * pitch_ : nullfbline(); }
+ 
+ private:
