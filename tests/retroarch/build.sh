@@ -28,4 +28,5 @@ for v in "$versions"/*/; do
 	echo "BUILT $name"
 done
 gcc -O2 -shared -fPIC -Ilibretro-common/include -o "$out/picture_core.so" "$here/picture_core.c"
+gcc -O2 -shared -fPIC -Ilibretro-common/include -o "$out/lines_core.so" "$here/lines_core.c"
 echo "BUILT core"

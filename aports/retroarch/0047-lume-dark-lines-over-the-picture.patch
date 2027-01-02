@@ -1,0 +1,507 @@
+From: Lume Retro OS
+Subject: [PATCH] gfx: lume_lines draws dark lines between the rows of the game
+
+A picture of an old game on the LCD of the consoles has no gap between its
+rows. With the key set, they are there, by the choice of the player only:
+
+  lume_lines   "rows": dark lines between the rows of the game (a TV or an
+               arcade monitor); "cols": between its columns; "grid": both
+               (the screen of a handheld); empty, the default, or anything
+               else: nothing (upstream behaviour)
+
+The lines are one image, black and transparent, in the overlay interface of
+the video driver (gl, glcore and vulkan), together with the bars of
+lume_border: the driver holds one set of images. It is made only when the
+picture changes its place, its size or its rotation, never for each frame,
+and it is under the menu, the widgets and the messages.
+
+There is one line for each row (or column) of the machine, at any scale:
+each row loses the same part of its light, and its line is always one whole
+pixel. For a core that draws at a larger size, or that widens the picture with
+a filter of the TV signal, the rows and columns are the ones of the machine. A
+direction with under 1.8 pixels for each row gets none (gfx/lume_lines.h).
+
+diff --git a/configuration.c b/configuration.c
+index 000bd3f..a99cbe5 100644
+--- a/configuration.c
++++ b/configuration.c
+@@ -1583,6 +1583,10 @@ static struct config_array_setting *populate_settings_array(
+ #endif
+ 
+    SETTING_ARRAY("record_driver",                settings->arrays.record_driver, false, NULL, true);
++#ifdef HAVE_OVERLAY
++   /* Lume: dark lines over the picture, "rows", "cols" or "grid"; empty is none */
++   SETTING_ARRAY("lume_lines",                   settings->arrays.lume_lines, true, "", true);
++#endif
+    SETTING_ARRAY("camera_driver",                settings->arrays.camera_driver, false, NULL, true);
+    SETTING_ARRAY("camera_device",                settings->arrays.camera_device, false, NULL, true);
+    SETTING_ARRAY("bluetooth_driver",             settings->arrays.bluetooth_driver, false, NULL, true);
+diff --git a/configuration.h b/configuration.h
+index f3b7350..f927c4e 100644
+--- a/configuration.h
++++ b/configuration.h
+@@ -541,6 +541,8 @@ typedef struct settings
+       char ai_service_url[PATH_MAX_LENGTH];
+ 
+       char translation_service_url[2048]; /* TODO/FIXME - check size */
++      /* Lume: dark lines over the picture (gfx/lume_lines.h) */
++      char lume_lines[16];
+    } arrays;
+ 
+    struct
+diff --git a/gfx/lume_lines.h b/gfx/lume_lines.h
+new file mode 100644
+index 0000000..d9e6682
+--- /dev/null
++++ b/gfx/lume_lines.h
+@@ -0,0 +1,177 @@
++/* Lume: dark lines between the rows of the game, between its columns, or both
++ * (lume_lines). Only plain C here, so a test compiles it alone
++ * (tests/unit/test_retroarch_lines.py). */
++
++#ifndef __LUME_LINES_H
++#define __LUME_LINES_H
++
++#include <math.h>
++#include <stdint.h>
++#include <string.h>
++#include <boolean.h>
++#include <retro_inline.h>
++
++/* How dark a line is: the part of the signal it takes. The sums are of light,
++ * what the eye adds up. */
++#define LUME_LINES_DARK  0.1875f
++#define LUME_LINES_GAMMA 2.2f
++/* Frames of the same size before the lines are made */
++#define LUME_LINES_SETTLE 3
++
++enum lume_lines_mode
++{
++   LUME_LINES_OFF = 0,
++   LUME_LINES_ROWS,
++   LUME_LINES_COLS,
++   LUME_LINES_GRID = LUME_LINES_ROWS | LUME_LINES_COLS
++};
++
++/* An unknown value is the same as none */
++static INLINE enum lume_lines_mode lume_lines_mode(const char *s)
++{
++   if (!*s)
++      return LUME_LINES_OFF;
++   if (!strcmp(s, "rows"))
++      return LUME_LINES_ROWS;
++   if (!strcmp(s, "cols"))
++      return LUME_LINES_COLS;
++   if (!strcmp(s, "grid"))
++      return LUME_LINES_GRID;
++   return LUME_LINES_OFF;
++}
++
++/* From the picture a core gives to the one of the machine: some cores draw at
++ * a larger size (`doubled`: the enhanced resolution of the PlayStation is on)
++ * or have a filter of the TV signal that widens the picture. Returns false
++ * when the dots of the machine cannot be told. */
++static INLINE bool lume_lines_original(const char *core, bool doubled,
++      unsigned *width, unsigned *height)
++{
++   static const struct { const char *core; unsigned height; } fixed[] = {
++      { "PrBoom",          200 },
++      { "ParaLLEl N64",    240 },
++      { "Mupen64Plus-Next", 240 }
++   };
++   unsigned i;
++   unsigned w = *width;
++   unsigned h = *height;
++
++   for (i = 0; i < sizeof(fixed) / sizeof(fixed[0]); i++)
++      if (!strcmp(core, fixed[i].core) && h > fixed[i].height)
++      {
++         *width  = (w * fixed[i].height + h / 2) / h;
++         *height = fixed[i].height;
++         return true;
++      }
++
++   if (!strcmp(core, "PCSX-ReARMed"))
++   {
++      if (doubled && h > 256)
++      {
++         *width  = w / 2;
++         *height = h / 2;
++      }
++   }
++   else if (!strcmp(core, "Tamagotchi"))
++   {
++      /* dots of 4x4; in 192x160 they are of 4x4 or of 6x6, by the model */
++      if (h == 144)
++      {
++         *width  = w / 4;
++         *height = h / 4;
++      }
++      else if (w == 192 && h == 160)
++         return false;
++   }
++   else if (w > 360)
++   {
++      /* the NTSC filters: 2 pixels for each one of a Mega Drive, and 7 for 3
++       * in the others, in blocks; 568 for the 160 of an Atari */
++      if (!strcmp(core, "Genesis Plus GX") && !(w & 7))
++         *width = w / 2;
++      else if (   !strcmp(core, "Genesis Plus GX") || !strcmp(core, "FCEUmm")
++               || !strcmp(core, "Nestopia"))
++         *width = (w / 7 * 3) & ~7u;
++      else if (!strcmp(core, "Stella"))
++         *width = (w * 160 + 284) / 568;
++   }
++   return true;
++}
++
++/* How many of `cells` rows (or columns) of the game get a line in `px` pixels
++ * of the screen: all, or none when they have under 1.8 pixels each (a picture
++ * of 480 lines), where a line for each one would be all there is. A picture
++ * of a few rows is not a game's. */
++static INLINE unsigned lume_lines_cells(unsigned cells, unsigned px)
++{
++   return (cells >= 16 && (uint64_t)px * 5 >= (uint64_t)cells * 9) ? cells : 0;
++}
++
++/* The columns and the rows, as seen on the screen, that get a line in a
++ * picture of vp_w x vp_h: the game's `width` x `height`, on its side when
++ * `rotation` (quarter turns) is odd. */
++static INLINE void lume_lines_layout(enum lume_lines_mode mode,
++      unsigned width, unsigned height, unsigned rotation,
++      unsigned vp_w, unsigned vp_h, unsigned *cols, unsigned *rows)
++{
++   bool side = (rotation & 1) != 0;
++   *cols     = 0;
++   *rows     = 0;
++   if (mode & (side ? LUME_LINES_ROWS : LUME_LINES_COLS))
++      *cols  = lume_lines_cells(side ? height : width, vp_w);
++   if (mode & (side ? LUME_LINES_COLS : LUME_LINES_ROWS))
++      *rows  = lume_lines_cells(side ? width : height, vp_h);
++}
++
++static INLINE uint8_t lume_lines_level(float loss)
++{
++   return (uint8_t)(255.0f
++         * (1.0f - (float)pow(1.0f - loss, 1.0f / LUME_LINES_GAMMA)) + 0.5f);
++}
++
++/* The line along one direction: how opaque each of the `px` pixels is.
++ *
++ * The scale is often not whole (224 rows in 480 pixels): a row has 2 pixels
++ * or 3. Its line is its last pixel, always whole, because a line split by two
++ * pixels comes and goes down the screen. Each row loses the same part of its
++ * light: what a larger row still has to lose goes to the pixel before. */
++static INLINE void lume_lines_fill(uint8_t *level, unsigned px, unsigned cells)
++{
++   unsigned i, first = 0;
++   const float line  = 1.0f - (float)pow(1.0f - LUME_LINES_DARK, LUME_LINES_GAMMA);
++
++   memset(level, 0, px);
++   if (!cells)
++      return;
++   for (i = 0; i < px; i++)
++   {
++      float loss;
++      /* the row under the middle of this pixel, and of the next one */
++      unsigned here = (unsigned)((2 * (uint64_t)i + 1) * cells / (2 * (uint64_t)px));
++      unsigned next = (unsigned)((2 * (uint64_t)i + 3) * cells / (2 * (uint64_t)px));
++      if (here == next)
++         continue;
++      loss  = line * (float)(i + 1 - first) * cells / px;
++      if (loss > line)
++      {
++         if (i > first)
++            level[i - 1] = lume_lines_level(loss - line);
++         loss = line;
++      }
++      level[i] = lume_lines_level(loss);
++      first    = i + 1;
++   }
++}
++
++/* The picture of `width` x `height` from the two directions: black, as opaque
++ * as the darker of them (a crossing is not darker than a line) */
++static INLINE void lume_lines_draw(uint32_t *out, const uint8_t *across,
++      unsigned width, const uint8_t *down, unsigned height)
++{
++   unsigned x, y;
++   for (y = 0; y < height; y++)
++      for (x = 0; x < width; x++)
++         *out++ = (uint32_t)(across[x] > down[y] ? across[x] : down[y]) << 24;
++}
++
++#endif
+diff --git a/gfx/video_driver.c b/gfx/video_driver.c
+index e035c62..e18c090 100644
+--- a/gfx/video_driver.c
++++ b/gfx/video_driver.c
+@@ -34,6 +34,7 @@
+ #include "video_filter.h"
+ #include "video_display_server.h"
+ #include "lume_border.h"
++#include "lume_lines.h"
+ 
+ #include "gfx_animation.h"
+ #ifdef HAVE_GFX_WIDGETS
+@@ -479,6 +480,11 @@ static struct
+    video_viewport_t vp;
+    bool ready;
+    bool shown;
++   /* the columns and rows with a line, the ones of the last frame, and for
++    * how many frames they are the same */
++   unsigned cols, rows;
++   video_viewport_t last_vp;
++   unsigned last_cols, last_rows, same;
+ } lume_border_st;
+ #endif
+ static const video_display_server_t *current_display_server =
+@@ -2417,22 +2423,20 @@ bool video_driver_get_viewport_info(struct video_viewport *viewport)
+ }
+ 
+ #ifdef HAVE_OVERLAY
+-/* Cuts the bars out of the art and gives them to the driver: only they are
+- * uploaded and drawn, never the area of the game */
+-static bool lume_border_load(video_driver_state_t *video_st,
+-      const char *prefix, const video_viewport_t *vp)
++/* Cuts the bars out of the art: only they are uploaded and drawn, never the
++ * area of the game. Returns how many there are, or 0. */
++static unsigned lume_border_read(const char *prefix,
++      const video_viewport_t *vp, lume_border_rect_t *bar,
++      struct texture_image *cut)
+ {
+-   lume_border_rect_t bar[LUME_BORDER_BARS];
+-   struct texture_image cut[LUME_BORDER_BARS];
+    struct texture_image art;
+    char path[PATH_MAX_LENGTH];
+-   unsigned i;
+-   bool ret       = false;
+-   unsigned count = lume_border_bars(vp->x, vp->y, vp->width, vp->height,
+-         vp->full_width, vp->full_height, bar);
++   unsigned i     = 0;
++   unsigned count = *prefix ? lume_border_bars(vp->x, vp->y, vp->width,
++         vp->height, vp->full_width, vp->full_height, bar) : 0;
+ 
+    if (!count)
+-      return false;
++      return 0;
+ 
+    art.pixels        = NULL;
+    art.supports_rgba = video_driver_supports_rgba();
+@@ -2440,10 +2444,9 @@ static bool lume_border_load(video_driver_state_t *video_st,
+    if (!image_texture_load(&art, path))
+    {
+       RARCH_WARN("[Lume] No border: \"%s\".\n", path);
+-      return false;
++      return 0;
+    }
+ 
+-   memset(cut, 0, sizeof(cut));
+    if (art.width == vp->full_width && art.height == vp->full_height)
+    {
+       for (i = 0; i < count; i++)
+@@ -2457,38 +2460,124 @@ static bool lume_border_load(video_driver_state_t *video_st,
+             break;
+          lume_border_cut(cut[i].pixels, art.pixels, art.width, &bar[i]);
+       }
+-      if (     i == count
+-            && lume_border_st.iface->load(video_st->data, cut, count))
+-      {
+-         for (i = 0; i < count; i++)
+-            lume_border_st.iface->vertex_geom(video_st->data, i,
+-                  (float)bar[i].x / vp->full_width,
+-                  (float)bar[i].y / vp->full_height,
+-                  (float)bar[i].w / vp->full_width,
+-                  (float)bar[i].h / vp->full_height);
+-         lume_border_st.iface->full_screen(video_st->data, true);
+-         ret = true;
+-      }
+-      for (i = 0; i < count; i++)
+-         free(cut[i].pixels);
+    }
+    else
+       RARCH_WARN("[Lume] The border \"%s\" is not %ux%u.\n", path,
+             vp->full_width, vp->full_height);
+ 
+    image_texture_free(&art);
++   if (i == count)
++      return count;
++   while (i--)
++   {
++      free(cut[i].pixels);
++      cut[i].pixels = NULL;
++   }
++   return 0;
++}
++
++/* The lines over the picture, one pixel wide when they only go across */
++static bool lume_lines_make(const video_viewport_t *vp,
++      unsigned cols, unsigned rows, lume_border_rect_t *at,
++      struct texture_image *image)
++{
++   uint8_t *across;
++   uint8_t *down;
++
++   if (     (!cols && !rows) || vp->x < 0 || vp->y < 0
++         || vp->x + vp->width  > vp->full_width
++         || vp->y + vp->height > vp->full_height)
++      return false;
++
++   at->x         = vp->x;
++   at->y         = vp->y;
++   at->w         = vp->width;
++   at->h         = vp->height;
++   image->width  = cols ? vp->width  : 1;
++   image->height = rows ? vp->height : 1;
++   across        = (uint8_t*)malloc(image->width);
++   down          = (uint8_t*)malloc(image->height);
++   image->pixels = (uint32_t*)malloc(
++         (size_t)image->width * image->height * sizeof(uint32_t));
++   if (across && down && image->pixels)
++   {
++      lume_lines_fill(across, image->width,  cols);
++      lume_lines_fill(down,   image->height, rows);
++      lume_lines_draw(image->pixels, across, image->width, down,
++            image->height);
++   }
++   free(across);
++   free(down);
++   return across && down && image->pixels;
++}
++
++/* The columns and rows of the machine that get a line on the screen now */
++static void lume_lines_find(const video_driver_state_t *video_st,
++      enum lume_lines_mode lines, const video_viewport_t *vp,
++      unsigned *cols, unsigned *rows)
++{
++   size_t i;
++   runloop_state_t *runloop_st = runloop_state_get_ptr();
++   const char *core            = runloop_st->system.info.library_name;
++   const char *enhanced        = NULL;
++   unsigned width              = video_st->frame_cache_width;
++   unsigned height             = video_st->frame_cache_height;
++
++   *cols = 0;
++   *rows = 0;
++   /* only a large picture may be a doubled one */
++   if (height > 256 && runloop_st->core_options
++         && core_option_manager_get_idx(runloop_st->core_options,
++            "pcsx_rearmed_neon_enhancement_enable", &i))
++      enhanced = core_option_manager_get_val(runloop_st->core_options, i);
++   if (lume_lines_original(core ? core : "",
++            enhanced && !strcmp(enhanced, "enabled"), &width, &height))
++      lume_lines_layout(lines, width, height, retroarch_get_rotation(),
++            vp->width, vp->height, cols, rows);
++}
++
++/* The bars and the lines, given to the driver together: it holds one set of
++ * images */
++static bool lume_border_load(video_driver_state_t *video_st,
++      const char *prefix, const video_viewport_t *vp,
++      unsigned cols, unsigned rows)
++{
++   lume_border_rect_t at[LUME_BORDER_BARS + 1];
++   struct texture_image image[LUME_BORDER_BARS + 1];
++   unsigned i, count;
++   bool ret = false;
++
++   memset(image, 0, sizeof(image));
++   count    = lume_border_read(prefix, vp, at, image);
++   if (lume_lines_make(vp, cols, rows, &at[count], &image[count]))
++      count++;
++
++   if (count && lume_border_st.iface->load(video_st->data, image, count))
++   {
++      for (i = 0; i < count; i++)
++         lume_border_st.iface->vertex_geom(video_st->data, i,
++               (float)at[i].x / vp->full_width,
++               (float)at[i].y / vp->full_height,
++               (float)at[i].w / vp->full_width,
++               (float)at[i].h / vp->full_height);
++      lume_border_st.iface->full_screen(video_st->data, true);
++      ret = true;
++   }
++   for (i = 0; i < LUME_BORDER_BARS + 1; i++)
++      free(image[i].pixels);
+    return ret;
+ }
+ 
+ /* Before each frame. The art is read again only when the picture moves (a
+- * WonderSwan game that turns the console); the menu is never framed. */
++ * WonderSwan game that turns the console) or its lines change; the menu is
++ * never framed. */
+ static void lume_border_frame(video_driver_state_t *video_st,
+-      const char *prefix, bool menu_is_alive)
++      const char *prefix, enum lume_lines_mode lines, bool menu_is_alive)
+ {
+    video_viewport_t vp;
+    bool show;
+ 
+-   if (!*prefix || !video_st->data)
++   if ((!*prefix && !lines) || !video_st->data)
+       return;
+ 
+    memset(&vp, 0, sizeof(vp));
+@@ -2506,13 +2595,47 @@ static void lume_border_frame(video_driver_state_t *video_st,
+    }
+ 
+    /* the menu has a viewport of its own */
+-   if (!menu_is_alive && memcmp(&vp, &lume_border_st.vp, sizeof(vp)))
++   show = !menu_is_alive;
++   if (!menu_is_alive)
+    {
+-      lume_border_st.vp    = vp;
+-      lume_border_st.ready = lume_border_load(video_st, prefix, &vp);
++      unsigned cols = 0;
++      unsigned rows = 0;
++
++      if (lines)
++         lume_lines_find(video_st, lines, &vp, &cols, &rows);
++
++      if (     cols != lume_border_st.last_cols
++            || rows != lume_border_st.last_rows
++            || memcmp(&vp, &lume_border_st.last_vp, sizeof(vp)))
++      {
++         lume_border_st.last_vp   = vp;
++         lume_border_st.last_cols = cols;
++         lume_border_st.last_rows = rows;
++         lume_border_st.same      = 0;
++      }
++      else if (lume_border_st.same < LUME_LINES_SETTLE)
++         lume_border_st.same++;
++
++      if (     cols != lume_border_st.cols
++            || rows != lume_border_st.rows
++            || memcmp(&vp, &lume_border_st.vp, sizeof(vp)))
++      {
++         /* A game may change its size at each frame: without a border,
++          * nothing is drawn nor made until it settles */
++         if (*prefix || lume_border_st.same == LUME_LINES_SETTLE)
++         {
++            lume_border_st.vp    = vp;
++            lume_border_st.cols  = cols;
++            lume_border_st.rows  = rows;
++            lume_border_st.ready = lume_border_load(video_st, prefix, &vp,
++                  cols, rows);
++         }
++         else
++            show = false;
++      }
+    }
+ 
+-   show = lume_border_st.ready && !menu_is_alive;
++   show = show && lume_border_st.ready;
+    if (show != lume_border_st.shown)
+    {
+       lume_border_st.iface->enable(video_st->data, show);
+@@ -4517,7 +4640,9 @@ void video_driver_frame(const void *data, unsigned width,
+       video_info.current_subframe = 0;
+ #ifdef HAVE_OVERLAY
+       lume_border_frame(video_st,
+-            config_get_ptr()->paths.path_lume_border, menu_is_alive);
++            config_get_ptr()->paths.path_lume_border,
++            lume_lines_mode(config_get_ptr()->arrays.lume_lines),
++            menu_is_alive);
+ #endif
+       if (video_st->current_video->frame(
+                video_st->data, data, width, height,

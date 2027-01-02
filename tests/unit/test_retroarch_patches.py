@@ -51,7 +51,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0043-netplay-the-console-ahead-slows-down-by-its-sound.patch",
            "0044-netplay-a-state-for-the-other-console-is-packed-fast.patch",
            "0045-lume-the-button-profile-of-a-game.patch",
-           "0046-lume-a-path-is-not-saved-from-the-root.patch"]
+           "0046-lume-a-path-is-not-saved-from-the-root.patch",
+           "0047-lume-dark-lines-over-the-picture.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
