@@ -276,6 +276,10 @@ pub struct System {
     /// the factory one first; empty = nothing to choose
     #[serde(default)]
     pub pads: Vec<Pad>,
+    /// The emulator is told the factory pad and profile also when nobody chose one (the Nintendo 64,
+    /// controller-profiles D4); absent = no
+    #[serde(default)]
+    pub pads_always: bool,
     /// emulator (a core, or a native runner) -> button or stick of the original pad -> where it is
     /// on RetroArch's pad in that emulator
     #[serde(default)]
@@ -653,6 +657,7 @@ impl System {
             turbo_xy: false,
             border: None,
             pads: Vec::new(),
+            pads_always: false,
             pad_wires: BTreeMap::new(),
             bios: Vec::new(),
             folder_bios: Vec::new(),

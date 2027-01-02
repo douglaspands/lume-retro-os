@@ -159,6 +159,20 @@ def test_the_keys_pass_through_the_configuration_of_one_run():
             assert value and len(value) < 256 and not set(value) & set('"\n\\$`')
 
 
+def test_only_the_nintendo_64_sends_keys_with_nothing_chosen():
+    assert [sid for sid, s in BY_ID.items() if s.get("pads_always")] == ["n64"]
+    for sid in WITH_PADS:
+        for emulator in BY_ID[sid]["pad_wires"]:
+            got = pads.chosen_keys(BY_ID[sid], emulator, {}, {})
+            first = BY_ID[sid]["pads"][0]
+            assert got == (pads.keys(BY_ID[sid], emulator, first["id"], first["profiles"][0]["id"]) if sid == "n64" else None)
+            pad = BY_ID[sid]["pads"][-1]
+            assert pads.chosen_keys(BY_ID[sid], emulator, {"pad": pad["id"]}, {}) == pads.keys(BY_ID[sid], emulator, pad["id"], pad["profiles"][0]["id"])
+    assert pads.chosen_keys(BY_ID["nes"], "fceumm_lume", {}, {}) is None
+    for system in (BY_ID["n64"] | {"pads_always": False}, {"id": "x", "pads_always": True}):
+        assert "pads_always" in pads.errors(system, set(CORES))[0]
+
+
 def test_the_three_layers():
     md, gp = BY_ID["megadrive"], "genesis_plus_gx_lume"
     of = lambda console, game: tuple(pads.choice(md, gp, console, game))   # noqa: E731

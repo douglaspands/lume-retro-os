@@ -91,7 +91,7 @@ pub enum Source {
 pub struct PadChoice {
     pub pad: String,
     pub profile: String,
-    /// `Catalog` = nobody chose: the emulator is told nothing
+    /// `Catalog` = nobody chose: the emulator is told nothing, but for `pads_always`
     pub from: Source,
 }
 
@@ -112,9 +112,9 @@ pub struct Effective {
 
 impl Effective {
     /// What the emulator is told about the pad; `None` when nobody chose one, and the game opens
-    /// exactly as it did before there were pads.
+    /// exactly as it did before there were pads. A system with `pads_always` is told the factory ones.
     pub fn pad_keys(&self, system: &System) -> Option<PadKeys> {
-        let choice = self.pad.as_ref().filter(|c| c.from != Source::Catalog)?;
+        let choice = self.pad.as_ref().filter(|c| c.from != Source::Catalog || system.pads_always)?;
         system.pad_keys(&self.emulator, &choice.pad, &choice.profile)
     }
 
@@ -663,6 +663,29 @@ smooth = "sharp"
         assert_eq!(o.game("megadrive", "c"), pads("later", "fight"));
         o.set_game(&s, "aarch64", "c", Layer { aspect: Some("16:9".into()), ..pads("later", "fight") }).unwrap();
         assert_eq!(o.game("megadrive", "c"), Layer { aspect: Some("16:9".into()), ..pads("later", "fight") });
+    }
+
+    #[test]
+    fn the_nintendo_64_always_has_its_keys() {
+        let cat = Catalog::load(&crate::testdir::repo_catalog()).unwrap();
+        let always: Vec<&str> = cat.systems.iter().filter(|s| s.pads_always).map(|s| s.id.as_str()).collect();
+        assert_eq!(always, ["n64"]);
+        let s = cat.system("n64").unwrap();
+        let of = |l: Layer| Options::resolve_layers(s, "aarch64", &l, &Layer::default());
+        let e = of(Layer::default());
+        assert_eq!(e.pad.as_ref().unwrap().from, Source::Catalog);
+        assert_eq!(e.pad_keys(s), s.pad_keys(&e.emulator, "standard", "platform"));
+        // both consoles of a match answer the core the same, whatever each player chose
+        let options = e.pad_keys(s).unwrap().options;
+        for f in &s.pads[0].profiles {
+            assert_eq!(of(pads("standard", &f.id)).pad_keys(s).unwrap().options, options, "{}", f.id);
+        }
+        assert!(!options.is_empty());
+        // a core of the card, which the catalog has no wires for, is told nothing
+        let mut own = s.clone();
+        own.alt_cores.push("other".into());
+        let l = Layer { emulator: Some(Emulator::libretro("other")), ..Layer::default() };
+        assert!(Options::resolve_layers(&own, "aarch64", &l, &Layer::default()).pad_keys(&own).is_none());
     }
 
     #[test]
