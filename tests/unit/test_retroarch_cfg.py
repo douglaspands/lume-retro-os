@@ -986,7 +986,8 @@ NEW_DEFAULTS = SHARE / "factory/new-defaults"
 
 def _new_defaults() -> list[tuple[str, str]]:
     lines = [ln.strip() for ln in NEW_DEFAULTS.read_text().splitlines()]
-    return [tuple(ln.rsplit(" ", 1)) for ln in lines if ln and not ln.startswith("#")]
+    # a line with a value names what the core saved by itself, for a key already listed
+    return [tuple(ln.rsplit(" ", 1)) for ln in lines if ln and not ln.startswith("#") and "=" not in ln]
 
 
 def test_new_defaults_list_names_keys_of_the_factory_files():
@@ -1010,6 +1011,10 @@ def test_new_defaults_list_names_keys_of_the_factory_files():
         ("opt:PCSX-ReARMed", "pcsx_rearmed_show_bios_bootlogo"),
         # the slow screen of the Game Gear (game-integrity-effects 2.1)
         ("opt:Genesis Plus GX", "genesis_plus_gx_lcd_filter"),
+        ("opt:FCEUmm", "fceumm_overscan_h_right"),
+        ("opt:Genesis Plus GX", "genesis_plus_gx_left_border"),
+        ("opt:Beetle PCE Fast", "pce_fast_initial_scanline"),
+        ("opt:Beetle PCE Fast", "pce_fast_last_scanline"),
         # Doom at 640x400 over the four cores (the user, 2026-12-13, doom-core)
         ("opt:PrBoom", "prboom-resolution"), ("opt:PrBoom", "prboom-render_threads"),
         ("opt:PrBoom", "prboom-mmap_wads")]
@@ -1342,6 +1347,37 @@ def test_a_card_from_before_the_game_boy_default_gets_it_over_the_saved_disabled
     assert f'{MIX} = "lcd_ghosting"' in opt.read_text().splitlines()
 
 
+EDGES = {  # what the tube hid (game-integrity-effects 2.16): corename, core, what RetroArch had saved
+    "FCEUmm": ("fceumm_lume", {"fceumm_overscan_h_right": ("0", "8")}),
+    "Genesis Plus GX": ("genesis_plus_gx_lume", {"genesis_plus_gx_left_border": ("disabled", "left border")}),
+    "Beetle PCE Fast": ("mednafen_pce_fast", {"pce_fast_initial_scanline": ("3", "4"),
+                                              "pce_fast_last_scanline": ("242", "235")}),
+}
+
+
+@pytest.mark.parametrize("name", EDGES)
+def test_the_hidden_edges_reach_an_old_card_once_and_a_later_choice_stays(tmp_path, name):
+    core, keys = EDGES[name]
+    # the value the core had saved is named, so that another one stays the player's
+    named = NEW_DEFAULTS.read_text().splitlines()
+    assert {f'opt:{name} {k}="{old}"' for k, (old, _) in keys.items()} <= set(named)
+    text =(FACTORY_OPT_DIR / name / f"{name}.opt").read_text()
+    env = _opt_env(tmp_path, {name: text}, cores={core: name})
+    args = ("-L", f"/usr/lib/libretro/{core}_libretro.so", "/storage/roms/x/game")
+    opt = _user_opt(tmp_path, name)
+    opt.parent.mkdir(parents=True)
+    opt.write_text("".join(f'{k} = "{old}"\n' for k, (old, _) in keys.items()))
+    _frontend(tmp_path, "ga36", "", args=args, env_extra=env)
+    assert {f'{k} = "{new}"' for k, (_, new) in keys.items()} <= set(opt.read_text().splitlines())
+    off = "".join(f'{k} = "{old}"\n' for k, (old, _) in keys.items())
+    opt.write_text(off)
+    _frontend(tmp_path, "ga36", args=args, env_extra=env)
+    # (the file may get other factory keys it lacks; the ones turned off stay off, once each)
+    lines = opt.read_text().splitlines()
+    assert set(off.splitlines()) <= set(lines)
+    assert all(sum(line.startswith(f"{k} = ") for line in lines) == 1 for k in keys)
+
+
 def test_core_option_keys_with_a_dash_are_seeded_and_recorded(tmp_path):
     # the options of parallel_n64 are named "parallel-n64-..." (psp-n64-portmaster 2.3): a
     # user file that lacks one gets it, every key is recorded, a later value applies once
@@ -1398,7 +1434,7 @@ def test_lume_core_uses_the_options_folder_of_its_upstream_core(tmp_path):
     # an old card (no record of this file): only the new-defaults keys win, once
     assert (cfg / "Genesis Plus GX/Genesis Plus GX.opt").read_text().splitlines() == [
         'genesis_plus_gx_bram = "per game"', 'genesis_plus_gx_bios = "enabled"',
-        'genesis_plus_gx_lcd_filter = "blend"']
+        'genesis_plus_gx_lcd_filter = "blend"', 'genesis_plus_gx_left_border = "left border"']
     assert sorted(p.name for p in cfg.iterdir()) == ["Genesis Plus GX"]
     # the user turns it off again and it stays
     (cfg / "Genesis Plus GX/Genesis Plus GX.opt").write_text('genesis_plus_gx_bios = "disabled"\n')

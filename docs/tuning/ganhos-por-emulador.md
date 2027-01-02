@@ -359,6 +359,7 @@ Versão 0.2.97.29, commit `0ce31536`. CPS-1, CPS-2 e Neo Geo.
 | 0011 | o estado leva tudo que o próximo quadro usa | com a RetroArch 0043: falhas de som na partida de 79 para 9 por minuto |
 | 0012 | o quadro refeito na partida não é desenhado (CPS-1, CPS-2, Neo Geo e System 16B) | o desenho levava de 15 a 18 ms por quadro no GA36; falta medir no console |
 | 0013 | a carga repõe o banco do som e os bits escondidos | os dois consoles discordavam depois de uma carga |
+| 0014 | Neo Geo de 320 colunas sai em 304, com opção para desligar | as 8 colunas de cada lado que o tubo escondia |
 
 - **Numa troca para o FBNeo atual:** a 0009 já está lá. Conferir as outras uma a uma; as de ponteiro dependem do chip.
 - **Por terminar**, no branch `wt/link-perf`: o estado de mais quatro jogos. A placa M72 não tem save state.
