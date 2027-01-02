@@ -17,7 +17,7 @@ from lume_tool.targets import get_target
 APORT = REPO_ROOT / "aports/yabasanshiro-standalone"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "381d4ad9e7118c928231513413318fe18fae138b"
-OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP, ATLAS, SMOOTH, READS, SAVES = PATCHES = [
+OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP, ATLAS, SMOOTH, READS, SAVES, PLAYER = PATCHES = [
     "0001-build-offline-with-system-libraries.patch",
     "0002-leave-retroachievements-out.patch",
     "0003-musl-mesa-and-help.patch",
@@ -32,6 +32,7 @@ OFFLINE, NO_RA, PORT, MEASURE, DISC, FETCH, SLOTS, LEVEL, PAL, DSP, ATLAS, SMOOT
     "0012-lume-smooth-picture.patch",
     "0013-lume-work-ram-read-without-a-call.patch",
     "0014-lume-saves-never-over-another-save.patch",
+    "0015-lume-pad-of-the-player.patch",
 ]
 
 PROFILE = "yabasanshiro-standalone-aarch64.tar.xz"
@@ -293,3 +294,69 @@ def test_a_save_is_never_written_over_another_one():
     # the old save went before the check of the room
     assert len([x for x in removed if "DeleteSave(addr, block, blocksize);" in x]) == 2
     assert len([x for x in added if "DeleteSave(addr, block, blocksize);" in x]) == 2
+
+
+def test_the_buttons_of_the_3d_pad_move_its_triggers(tmp_path):
+    # the code of the patch, compiled alone over a copy of the tables it changes; the whole emulator
+    # is proved by tests/saturn/pad_proof.py
+    added = "\n".join(_lines(PLAYER, "+"))
+    code = added[added.index("static void LumeRTriggerPressed"):added.index("PerAnalog_struct * Lume3DPadAdd(PortData_struct * port)\n{")]
+    code += added[added.index("PerAnalog_struct * Lume3DPadAdd(PortData_struct * port)\n{"):].split("\n}\n")[0] + "\n}\n"
+    (tmp_path / "t.c").write_text(r"""
+    #include <stdio.h>
+    typedef unsigned char u8; typedef unsigned int u32; typedef int s32;
+    typedef struct { u8 perid; u8 padbits[2]; } PerPad_struct;
+    typedef struct { u8 perid; u8 analogbits[9]; } PerAnalog_struct;
+    typedef struct { int size; u8 data[16]; } PortData_struct;
+    typedef struct { u8 name; void (*Press)(void *); void (*Release)(void *);
+                     void (*SetAxisValue)(void *, u32); void (*MoveAxis)(void *, s32, s32); } PerBaseConfig_struct;
+    typedef struct { u32 key; PerBaseConfig_struct * base; void * controller; } PerConfig_struct;
+    #define PERCB(f) ((void (*)(void *)) f)
+    #define PERPAD_RIGHT_TRIGGER 4
+    #define PERPAD_LEFT_TRIGGER 5
+    static void PerPadRTriggerPressed(PerPad_struct * p) { p->padbits[1] &= 0x7F; }
+    static void PerPadRTriggerReleased(PerPad_struct * p) { p->padbits[1] |= 0x80; }
+    static void PerPadLTriggerPressed(PerPad_struct * p) { p->padbits[1] &= 0xF7; }
+    static void PerPadLTriggerReleased(PerPad_struct * p) { p->padbits[1] |= 8; }
+    static PerBaseConfig_struct table[] = { { 3 }, { 4, PERCB(PerPadRTriggerPressed), PERCB(PerPadRTriggerReleased) },
+                                            { 5, PERCB(PerPadLTriggerPressed), PERCB(PerPadLTriggerReleased) } };
+    static PerAnalog_struct pad = { 0x16, { 0xFF, 0xFF, 0x7F, 0x7F, 0x7F, 0x7F } }, other;
+    static PerConfig_struct keys[4] = { { 0, &table[0], &pad }, { 1, &table[1], &pad }, { 2, &table[2], &pad }, { 3, &table[2], &other } };
+    static PerConfig_struct * perkeyconfig = keys;
+    static u32 perkeyconfigsize = 4;
+    static int full;
+    static PerAnalog_struct * Per3DPadAdd(PortData_struct * port) { return full ? NULL : &pad; }
+    """ + code + r"""
+    static void show(void) { printf("%02X %d %d %d %d|", pad.analogbits[1], pad.analogbits[2], pad.analogbits[3], pad.analogbits[4], pad.analogbits[5]); }
+    int main(void) {
+        PerAnalog_struct * p = Lume3DPadAdd(NULL);
+        show();
+        keys[1].base->Press(p); show();
+        keys[2].base->Press(p); show();
+        keys[1].base->Release(p); show();
+        keys[2].base->Release(p); show();
+        full = 1;
+        printf("%d %d", keys[0].base == &table[0] && keys[3].base == &table[2], Lume3DPadAdd(NULL) == NULL);
+        return 0;
+    }
+    """)
+    subprocess.run(["cc", "-o", tmp_path / "t", tmp_path / "t.c"], check=True)
+    out = subprocess.run([tmp_path / "t"], capture_output=True, text=True, check=True).stdout.split("|")
+    # bits (0 is pressed), x, y, R, L: the same bytes as the core of the GA36
+    assert out == ["FF 127 127 0 0", "7F 127 127 255 0", "77 127 127 255 255", "F7 127 127 0 255", "FF 127 127 0 0",
+                   "1 1"]
+
+
+def test_the_pad_and_the_buttons_come_from_the_environment():
+    added, removed = _lines(PLAYER, "+"), _lines(PLAYER, "-")
+    assert '  const char * type = getenv("LUME_PAD_TYPE");' in added
+    assert '  if( file != NULL && fs::exists(file) ) return file;' in added
+    # both players, and the functions of the recorded profile only change what they call
+    assert len([x for x in added if "padbits = Lume3DPadAdd(&PORTDATA" in x]) == 2
+    # (getPlayerJsonFromInputConfig lost its profile with a single call more: the package did not build)
+    assert [x.strip() for x in removed] == [
+        "padbits = Per3DPadAdd(&PORTDATA1);", "padbits = Per3DPadAdd(&PORTDATA2);",
+        "getPlayerJsonFromInputConfig(0, mKeyboardInputConfig, joystics );",
+        "getPlayerJsonFromInputConfig(i, it->second , joystics );",
+        "getPlayerJsonFromInputConfig(i, mKeyboardInputConfig, joystics );",
+        "std::string path = getConfigPath();"]
