@@ -56,5 +56,5 @@ Janelas de aparelho: 4.2 sem o usuário, com os dois consoles no cabo; 4.3 com o
 ## 4. Build e prova
 
 - [ ] 4.1 Merge, suíte inteira e build dos dois consoles. Verificação: testes e build sem erro.
-- [ ] 4.2 Prova nos dois consoles com botões enviados por um controle virtual: cada perfil de cada sistema aciona o botão certo, a velocidade não muda e uma partida fica em sincronia. Verificação: registro por sistema, sem nome de jogo; `retroarch.cfg` e saves iguais antes e depois.
+- [ ] 4.2 Prova nos dois consoles com botões enviados por um controle virtual: cada perfil de cada sistema aciona o botão certo, a velocidade não muda e uma partida fica em sincronia. Verificação: registro por sistema, sem nome de jogo; `retroarch.cfg` e saves iguais antes e depois. Feito em parte (2027-01-02, imagem 20270102-045347, `tests/device/pads_check.py`): nos dois consoles, todo controle e perfil de Mega Drive, 32X, TurboGrafx, Nintendo 64, Saturn e PlayStation aciona o botão certo, lido na memória do emulador; Sega CD e PC Engine CD só pelo log; a troca no menu do Fn, a velocidade e os arquivos conferidos. Registro em `prova-dos-botoes.md`. **Falta:** a partida em sincronia e os analógicos do DualShock.
 - [ ] 4.3 O usuário joga com os perfis nos dois consoles. Verificação: perfis confirmados ou trocados no catálogo; página dos controles na wiki.

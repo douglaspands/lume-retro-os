@@ -2,7 +2,7 @@
 """Device check of the pads and of the button profiles (controller-profiles 4.2), with no person at the console.
 
 For each system, pad and profile the game is opened from the launcher, each physical button is pressed through
-the console's own gamepad, and what the emulated machine holds meanwhile is read from the memory of the emulator
+the console's own gamepad (on the GA36, the one lume-input publishes), and what the emulated machine holds meanwhile is read from the memory of the emulator
 (pad_read.c). Against the catalog: which original button came. Two kinds of evidence:
   - game: a program of ours reads the port and leaves the bytes in the RAM of the emulated machine (megadrive,
     sega32x, pcengine);
@@ -414,7 +414,9 @@ class PadsCheck(Check):
 
     def steps(self, names: list[str]) -> str:
         found = dev.find_pads(dev.parse_input_devices(self.sh("cat /proc/bus/input/devices")))
-        codes = dev.BOARD_KERNEL_CODES[self.console]
+        # the driver of the GA36 writes the state of every button all the time: one pressed in the kernel's pad is let
+        # go at once, so there it is the pad lume-input publishes
+        pad, codes = (found.virtual, dev.BOARD_CODES["ga36"]) if self.console == "ga36" else (found.kernel, dev.BOARD_KERNEL_CODES["r36s"])
         lines = []
         for n in names:
             if n == "rest":
@@ -423,7 +425,7 @@ class PadsCheck(Check):
                 axis, end = STICKS[n]
                 lines.append(f"{n.replace(' ', '_')} /dev/input/event{found.virtual} 3 {axis} {end}")
             else:
-                lines.append(f"{n} /dev/input/event{found.kernel} 1 {codes[n]} 1")
+                lines.append(f"{n} /dev/input/event{pad} 1 {codes[n]} 1")
         return "\n".join(lines) + "\n"
 
     def play(self, pid: str, length: int, addresses: list[str], names: list[str]) -> dict[str, dict[str, list[bytes]]]:
@@ -531,9 +533,9 @@ class PadsCheck(Check):
         pid = self.open_case(system, position)
         where = self.verify(f"{'/'.join(now)}, before the Fn menu", system, pid, now, six)
         said: list[str] = []
-        # the lines of the reset and of the call come before it; the call is not there for a system whose matches
-        # are paused, and the standalone emulator has neither. One line too far is the save state.
-        for down in (1,) if not live else (2,) if system == "segacd" else (3, 2):
+        # the lines of the reset and of the call come before it; the call is not there for a system with no
+        # matches (or paused ones), and the standalone emulator has neither. One line too far is the save state.
+        for down in (1,) if not live else (2,) if system in ("segacd", "saturn") else (3, 2):
             self.keys(f"k:fn,wait:1500,k:up*8,wait:400,{','.join(['k:down', 'wait:300'] * down)},k:a,wait:900,k:right,wait:500")
             self.shot(f"{system}-fn")
             self.keys("k:a,wait:700,k:fn,wait:1800")

@@ -67,3 +67,26 @@ O PlayStation tem um perfil só, então não há o que trocar.
 - **Arquivos:** os 646 saves e estados ficaram com o mesmo tamanho e a mesma data. Os 42 arquivos de configuração,
   opções e mapas do RetroArch ficaram iguais. A exceção é `video_refresh_rate`, a medida da tela, que o RetroArch
   regrava com o último dígito diferente.
+
+## GA36 (2027-01-02)
+
+Os mesmos casos, com os mesmos botões da tabela do R36S em todas as linhas e a mesma evidência em cada sistema.
+Diferenças da prova:
+
+- **Onde o botão foi apertado:** no controle que o `lume-input` publica. Um botão enviado ao controle do kernel não
+  chegou ao jogo no GA36. O trecho entre o botão físico e o `lume-input` fica fora desta prova.
+- **Saturn:** aqui é o core do RetroArch, então o perfil muda na hora no menu do Fn e continua depois de fechar e abrir.
+  O log também foi conferido.
+- **Velocidade:** jogo de Mega Drive do cartão com 60,4 de 59,92 sem escolha e 60,0 com o perfil de luta. Nintendo 64
+  (60,0), Saturn (60,0 a 60,2), PlayStation (60,2 a 60,4) e Sega CD (60,2) na velocidade cheia. O PC Engine CD sem
+  escolha deu 55,0 numa medida e 60,2 nas duas repetições.
+- **Arquivos:** os 690 saves e estados com o mesmo tamanho e a mesma data. Os 62 arquivos do RetroArch iguais, menos
+  numa das rodadas, que acusou o `retroarch.cfg`. Comparado depois, linha a linha, com as cópias de antes, ele estava
+  igual. A causa não foi achada; pode ter sido lido no meio de uma gravação.
+
+## O que não foi provado
+
+- **Partida entre os dois consoles:** não foi feita aqui.
+- **Analógicos do DualShock:** falta um jogo de PlayStation que ligue o modo analógico.
+- **Sega CD e PC Engine CD:** o botão dentro do jogo; só o log foi conferido.
+- **Segundo controle:** só o tipo da porta 2, pelo log.
