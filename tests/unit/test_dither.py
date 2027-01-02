@@ -40,6 +40,28 @@ def test_the_two_cores_have_the_same_header():
     assert re.search(r"^#define LUME_DITHER_CLOSE +192$", header, re.M)
 
 
+ARCADE = cl.LUME_PATCH_DIR / "libretro-fbalpha2012" / "0015-join-the-dots-that-the-tube-joined.patch"
+
+
+def test_the_arcade_core_has_the_same_header():
+    part = ARCADE.read_bytes().decode().split("+++ b/src/burner/libretro/lume_dither.h\n")[1].split("\n--- a/")[0]
+    header = "\n".join(line[1:] for line in part.split("@@\n", 1)[1].split("\n"))
+    assert header.rstrip("\n") == _header("libretro-genesis-plus-gx").rstrip("\n")
+
+
+def test_the_arcade_core_joins_the_dots_of_what_0008_joined():
+    text = ARCADE.read_bytes().decode()
+    # the threads end before the core goes
+    assert "+   lume_helpers_end();\n" in text
+    # every picture that the core shows goes through the filter with the width and the pitch it comes with
+    assert "+      lume_dither_show(lume_video_cb, environ_cb, data, width, height, pitch / 2, lume_alternate_board);\n" in text
+    assert "+   video_cb      = lume_video;\n" in text
+    assert text.count("+      lume_dither_option(environ_cb, LUME_DITHER_KEY);\n") == 2
+    # the values of the other cores, on by default (the first one), in three languages
+    assert text.count('"fbneo-dither-blend", ') == 3 and text.count("; enabled|half|disabled\"") == 3
+    assert "Juntar o pontilhado" in text and "Unir el tramado" in text
+
+
 @pytest.mark.parametrize("aport", PATCHES)
 def test_every_build_carries_the_patch(aport):
     name = PATCHES[aport][0]
