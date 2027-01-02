@@ -541,6 +541,7 @@ Uma troca destas mexe em todos os emuladores de uma vez: medir ao menos SNES, N6
 | 0044 | estado comprimido mais rápido | falhas no começo da partida no R36S: 12 a 16 → 0 |
 | 0045 | perfil de botões, tipo de controle e opções do core de um jogo, sem gravar nada; `LUME_PAD_MAP` | controles |
 | 0046 | nenhum caminho gravado como `:/...` quando a pasta do programa vira `/` | as opções e os remapeamentos não se perdem |
+| 0047 | linhas escuras entre as linhas ou as colunas do jogo; `lume_lines`, desligada de fábrica | escolha do usuário na tela; sem a chave, a imagem é idêntica |
 
 - **Configuração que faz parte do ganho:** som `alsathread`, vídeo em thread, `audio_max_timing_skew` de 0,5% no GA36 e 2,5% no
   R36S, taxa real da tela (55,13 e 59,02 Hz), imagem em dma-buf.
