@@ -124,7 +124,8 @@ Janelas de aparelho:
     | o mesmo, só `rows` | igual | +0,5% | 4,5 e 6,1 ms | 0 e 1 |
 
     A velocidade se mantém. Num N64 pesado, a grade faz o som falhar de vez em quando, e só as linhas quase não (só duas rodadas). No PlayStation a GPU quase não subiu: as linhas não apareceram em toda a parte medida. Imagem certa em todos os pontos claros: GBA (160 linhas e 240 colunas), SNES (`grid` e `rows`) e N64. O menu do Fn abre sem linhas nele.
-  - **Falta:** os períodos de som do N64 no R36S com mais rodadas (sem nada 2 e 3, com a grade 3 e 5), e o usuário ver.
+  - **O som do N64 pesado no R36S, 2027-01-02** (06:10 a 06:23, a mesma imagem, N64 na posição 3, 13 rodadas do mesmo state): períodos curtos em 15 s sem nada 1, 1, 2, 4, 1; com a grade 3, 4, 2, 3, 2; só `rows` 7, 2, 2. Com as quatro rodadas da madrugada, a média é 2,0 sem nada e 3,1 com a grade. O jogo já falha sem as linhas, e a grade soma no máximo perto de uma falha em 15 s; a diferença é pequena demais para ter certeza (o acaso daria uma igual em 6% dos casos; no GA36, 0,4%). `rows` não foi melhor que a grade. A velocidade (98,2%) e o clock do processador ficam iguais, a linha de execução sobe 1,9%, e o clock da GPU sobe de 215 para 320 MHz com qualquer uma das duas.
+  - **Falta:** o usuário ver nos dois consoles, e ouvir um N64 pesado com a grade no GA36.
   - **Para a próxima change:** um aviso na linha do launcher quando a escolha não mostra nada naquele sistema ou jogo (arcade em pé, colunas nos CPS); nesta imagem fica só a lista do `docs/CATALOG.md` (coordenadora, 2027-01-02).
 
 ## 3. Build e prova
