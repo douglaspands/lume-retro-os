@@ -701,7 +701,7 @@ impl Run {
         // a match (D8): no Reset and no Load state in the menu
         ov.menu.set_linked(self.link.is_some());
         ov.menu.set_controls(ov.controls.is_some());
-        let (buttons, pads) = run::pads::Buttons::of(catalog.as_ref(), l, &ov.lang).unzip();
+        let (buttons, pads) = run::pads::Buttons::of(catalog.as_ref(), l, self.link.as_ref().and_then(|s| s.pad.as_deref()), &ov.lang).unzip();
         ov.buttons = buttons;
         ov.menu.set_pads(pads);
         // lume-menu now, so its buffers are made as soon as the game has a screen, before the

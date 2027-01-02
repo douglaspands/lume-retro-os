@@ -1,7 +1,8 @@
 //! "Buttons" in the Lume menu (controller-profiles 3.2, D7): the button profile of the open game.
 //!
-//! The pad in use is the one the game was opened with, found by the keys of the launch file: in a
-//! match that is the host's. The pad never changes here.
+//! The pad in use is the one the game was opened with, found by the keys of the launch file. In a
+//! match it is the one both consoles agreed on (D6), which may not be the one on the card. The pad
+//! never changes here.
 //!
 //! RetroArch is stopped under the menu and answers nothing, so the profile the player chose goes to
 //! it when the menu closes, and to the card only after its `LUME_PAD_MAP OK`. A native runner reads
@@ -75,8 +76,9 @@ fn labels(p: &Profile, lang: &str, turbo: bool) -> [String; 10] {
 }
 
 impl Buttons {
-    /// None: no line, since the pad in use has one profile, or none is known.
-    pub(crate) fn of(image: Option<&Catalog>, l: &Launch, lang: &str) -> Option<(Buttons, Pads)> {
+    /// None: no line, since the pad in use has one profile, or none is known. `agreed`: the pad of
+    /// the match (`LinkSession`).
+    pub(crate) fn of(image: Option<&Catalog>, l: &Launch, agreed: Option<&str>, lang: &str) -> Option<(Buttons, Pads)> {
         // `image`, when the caller has it, saves the second reading for most systems: the card adds no pad
         let none = |c: &Catalog| c.system(&l.system).is_none_or(|s| s.pads.is_empty());
         if l.menu || l.path.is_empty() || image.is_some_and(none) {
@@ -86,15 +88,20 @@ impl Buttons {
         let catalog = lume_core::catalog::load_all("lume-run", false).ok()?.catalog;
         let arch = lume_core::paths::arch();
         let options = Options::of_card(lume_core::paths::card(), l.root().lume());
-        Buttons::with(&catalog, l, lang, arch, options)
+        Buttons::with(&catalog, l, agreed, lang, arch, options)
     }
 
-    fn with(catalog: &Catalog, l: &Launch, lang: &str, arch: String, options: Options) -> Option<(Buttons, Pads)> {
+    fn with(catalog: &Catalog, l: &Launch, agreed: Option<&str>, lang: &str, arch: String, options: Options) -> Option<(Buttons, Pads)> {
         let emulator = Emulator { runner: l.runner.clone(), core: (!l.core.is_empty()).then(|| l.core.clone()) };
         let system = catalog.system(&l.system)?;
         let pads = system.pads_in(&emulator);
         let told = told(l);
-        let (pad, now) = if told.is_empty() {
+        let (pad, now) = if let Some(id) = agreed {
+            // the factory pad of a match says nothing of its profile in the launch
+            let m = options.match_pad(system, &emulator, &l.path, Some(id))?;
+            let pad = pads.iter().find(|p| p.id == m.pad)?;
+            (pad, pad.profiles.iter().position(|f| f.id == m.profile)?)
+        } else if told.is_empty() {
             (pads.first()?, 0)
         } else {
             let found = pads.iter().find_map(|p| {
@@ -203,7 +210,7 @@ mod tests {
     }
 
     fn open(d: &TestDir, cat: &Catalog, arch: &str, l: &Launch) -> Option<(Buttons, Pads)> {
-        Buttons::with(cat, l, "en", arch.into(), Options::new(d.path()))
+        Buttons::with(cat, l, None, "en", arch.into(), Options::new(d.path()))
     }
 
     /// Every pad and profile of the catalog is found again from the keys of its launch.
@@ -270,6 +277,36 @@ mod tests {
         o.set_game(md, "aarch64", "a.bin", set("3btn", "action")).unwrap();
         assert_eq!(b.keep(at("place")).unwrap(), Kept::OtherPad);
         assert_eq!(o.game("megadrive", "a.bin"), set("3btn", "action"));
+    }
+
+    /// The pad of a match is the agreed one, whatever the card and the launch say.
+    #[test]
+    fn a_match_shows_the_profiles_of_the_agreed_pad() {
+        let (cat, d) = (catalog(), TestDir::create("run-pads-agreed"));
+        let md = cat.system("megadrive").unwrap();
+        let o = Options::new(d.path());
+        let set = |pad: &str, profile: &str| Layer { pad: Some(pad.into()), profile: Some(profile.into()), ..Default::default() };
+        let l = launch(&cat, "megadrive", &Emulator::libretro("genesis_plus_gx_lume"), None);
+        let agreed = |pad: &str| {
+            let (b, m) = Buttons::with(&cat, &l, Some(pad), "en", "aarch64".into(), Options::new(d.path())).unwrap();
+            (b.profiles[m.now()].0.clone(), b)
+        };
+        // nothing chosen: the first profile of the host's pad, and a choice here is not saved
+        let (now, b) = agreed("6btn");
+        assert_eq!((b.pad.as_str(), now.as_str()), ("6btn", "fight"));
+        assert_eq!(b.keep(1).unwrap(), Kept::OtherPad);
+        assert_eq!(o.game("megadrive", "a.bin"), Layer::default());
+        // the profile this console has for that pad, with another pad in the game
+        o.set_system("megadrive", &set("6btn", "place")).unwrap();
+        o.set_game(md, "aarch64", "a.bin", set("3btn", "action")).unwrap();
+        let (now, b) = agreed("6btn");
+        assert_eq!((now.as_str(), b.keep(0).unwrap()), ("place", Kept::OtherPad));
+        // the pad of the game: its profile, and the choice is the game's
+        let (now, b) = agreed("3btn");
+        assert_eq!((b.pad.as_str(), now.as_str()), ("3btn", "action"));
+        let place = b.profiles.iter().position(|p| p.0 == "place").unwrap();
+        assert_eq!(b.keep(place).unwrap(), Kept::Saved);
+        assert_eq!(o.game("megadrive", "a.bin"), set("3btn", "place"));
     }
 
     #[test]

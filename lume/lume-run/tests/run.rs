@@ -2821,21 +2821,27 @@ fn a_button_profile_chosen_in_the_menu_acts_and_is_saved_only_when_retroarch_tak
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
 }
 
-#[test]
-fn in_a_match_the_profile_changes_on_the_line_and_the_pad_stays() {
-    let e = setup("pads-match", false);
+/// A match on the host's 6 buttons, and this console's own choice of the game in `own`: what the menu
+/// shows, the map it sends, and the card after the menu closes.
+fn profile_in_a_match(name: &str, own: Option<&str>) -> (Option<String>, Vec<String>) {
+    let e = setup(name, false);
     let ra = FakeRa::new("PLAYING");
     let listener = listen(&e.dir.join("input.sock"));
     let fe = link_frontend(&e);
-    let keys = pad_keys("megadrive", MD_CORE, "6btn", "fight").0;
-    let launch = link_launch("megadrive", MD_CORE, "member 10.55.8.214:55435 pads", &fe).replace("arg=-L\n", &format!("{keys}arg=-L\n"));
-    e.step(1, 64, &launch);
+    e.step(1, 64, &link_launch("megadrive", MD_CORE, "member 10.55.8.214:55435 pads", &fe));
     e.step(2, 0, "");
     let _fifo = link_state(&e, "match");
+    let state = e.dir.join("run/link/state");
+    let text = fs::read_to_string(&state).unwrap();
+    fs::write(&state, format!("{},\"pad\":\"6btn\"}}\n", text.trim_end().strip_suffix('}').unwrap())).unwrap();
     let card = e.dir.join("storage/system/lume");
     fs::create_dir_all(card.join("systems")).unwrap();
-    fs::write(card.join("systems/megadrive.toml"), "pad = \"6btn\"\n").unwrap();
+    fs::create_dir_all(card.join("games")).unwrap();
+    fs::write(card.join("systems/megadrive.toml"), "pad = \"6btn\"\nprofile = \"fight\"\n").unwrap();
     let saved = card.join("games/megadrive.toml");
+    if let Some(own) = own {
+        fs::write(&saved, format!("[\"Secret Name.x\"]\n{own}")).unwrap();
+    }
     fake_lume_menu(&e, "ok");
     let cfg = e.dir.join("ra.cfg").display().to_string();
     let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &repo_catalog()), ("LUME_RA_CFG", &cfg)]);
@@ -2845,28 +2851,38 @@ fn in_a_match_the_profile_changes_on_the_line_and_the_pad_stays() {
     let menu = |ra: &FakeRa| ra.cmds().into_iter().rfind(|c| c.starts_with("LUME_MENU ")).unwrap();
     d.send("fn_tap");
     ra.wait_for("LUME_MENU");
-    assert_eq!(menu(&ra), "LUME_MENU Secret Name|End game|Buttons: < Fighting >|0");
+    assert_eq!(menu(&ra), "LUME_MENU Secret Name|End game|Buttons: < Fighting >|0", "the pad of the match");
     d.send("nav down");
     d.send("nav a");
     d.send("nav right");
     assert!(!menu(&ra).contains("< Fighting >") && menu(&ra).ends_with("|1"), "{}", menu(&ra));
     assert_ne!(proc_state(pid), 'T', "a match never stops");
     d.send("nav b");
-    assert!(until(|| saved.exists()), "{}", stderr(&e));
+    assert!(until(|| stderr(&e).contains("buttons: profile fight_block")), "{}", stderr(&e));
     assert_eq!(ra.pad_maps(), [pad_keys("megadrive", MD_CORE, "6btn", "fight_block").1]);
-    let text = fs::read_to_string(&saved).unwrap();
-    assert!(text.contains("pad = \"6btn\"\nprofile = \"fight_block\""), "{text}");
-    // the game has another pad of its own, and this match is on the host's: in use, not saved
-    fs::write(&saved, text.replace("6btn", "3btn").replace("fight_block", "action")).unwrap();
-    let own = fs::read_to_string(&saved).unwrap();
-    d.send("fn_tap");
-    d.send("nav down");
-    d.send("nav right");
-    d.send("nav b");
-    assert!(wait_notes(&e, 1)[0].ends_with("|In this match only|"));
-    assert_eq!((ra.pad_maps().len(), fs::read_to_string(&saved).unwrap()), (2, own));
+    if own.is_some() {
+        wait_notes(&e, 1);
+    }
+    let after = (fs::read_to_string(&saved).ok(), notes(&e));
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    after
+}
+
+#[test]
+fn in_a_match_the_profile_changes_on_the_line_and_the_pad_stays() {
+    let (saved, notes) = profile_in_a_match("pads-match", None);
+    let saved = saved.unwrap();
+    assert!(saved.ends_with("pad = \"6btn\"\nprofile = \"fight_block\"\n"), "{saved}");
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+#[test]
+fn a_match_on_another_pad_than_the_games_saves_nothing() {
+    let own = "pad = \"3btn\"\nprofile = \"action\"\n";
+    let (saved, notes) = profile_in_a_match("pads-match-other", Some(own));
+    assert!(saved.unwrap().ends_with(own));
+    assert!(notes[0].ends_with("|In this match only|"), "{notes:?}");
 }
 
 #[test]
