@@ -11,7 +11,7 @@
 # High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=146
+pkgrel=147
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -73,6 +73,7 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0042-netplay-a-state-taken-during-a-stall.patch
 	0043-netplay-the-console-ahead-slows-down-by-its-sound.patch
 	0044-netplay-a-state-for-the-other-console-is-packed-fast.patch
+	0045-lume-the-button-profile-of-a-game.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -201,6 +202,10 @@ options="!check" # No tests
 # made it do more frames again. Only in a match; on the PC: tests/retroarch/netplay_pace.py.
 # 0044: the state that a console gets when it joins is packed at level 1 of zlib: at level 9 the
 # host stopped for about 0.2 s. The log says the size and the time.
+# 0045: lume_pad_map, lume_pad_type_p1/_p2 and lume_core_options: the button profile and the pad of one
+# game (controller-profiles D3, D4; docs/CATALOG.md), sent by the launcher. They win over the mapping
+# the player saved and nothing of them is written. LUME_PAD_MAP changes the map in the running game.
+# On the PC: tests/retroarch/pads.py.
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
@@ -285,4 +290,5 @@ ad48cc3674fc633542ea1cee782ce2ae569bc80ddc56b72f0b13ae38acf8798bdaf9c0d399804b5d
 3050b4066bcdc48f670b650b0e1561c356c96239350ba1e67edfcf5df70c1a83f84ae3382a62e9f221d882b70573ab9ec415000d2d9c186fe14b4da230b03a04  0042-netplay-a-state-taken-during-a-stall.patch
 bb7596215ad4dae50d996d7e75b3991e4f7b4003bf98aee6719fa1a735676401271643db0501f900806535574561cdc5b6bd335a8540b638930df8ef4c02a96b  0043-netplay-the-console-ahead-slows-down-by-its-sound.patch
 e59855f0b99296549a04ff1cc679e4e6daa3044b06244b53c187c0f5c6e07faa5c0d17f19a2625cb795fca30cb7974c62fb59dbad7ad5f11f87f916091f7bb0a  0044-netplay-a-state-for-the-other-console-is-packed-fast.patch
+59c2d7cddd5b7d2eb04b7f2d278ff0bb073e3aef8e52667271564968b01a6665c34c4f2fbc704ff5b10ff546e9facbded2cbcd8364d1f825a016f0842919e30a  0045-lume-the-button-profile-of-a-game.patch
 "

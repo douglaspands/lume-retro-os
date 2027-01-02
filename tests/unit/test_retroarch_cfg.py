@@ -334,7 +334,7 @@ echo "panvk=${PAN_I_WANT_A_BROKEN_VULKAN_DRIVER:-} vkver=${MESA_VK_VERSION_OVERR
 echo "dmabuf=${LUME_FRAME_DMABUF:-} pandebug=${PAN_MESA_DEBUG:-}"
 echo "glthread=${mesa_glthread:-}"
 cfg=$(echo "$@" | sed 's/.*--config \\([^ ]*\\).*/\\1/')
-grep -E '^(system_directory|aspect_ratio_index|state_slot|video_threaded|content_show_settings|menu_show_load_core|lume_menu_lock|lume_language_from_launcher|notification_show_[a-z_]+) ' "$cfg" | sed 's/^/during: /'
+grep -E '^(system_directory|aspect_ratio_index|state_slot|video_threaded|content_show_settings|menu_show_load_core|lume_menu_lock|lume_language_from_launcher|notification_show_[a-z_]+|lume_pad_[a-z0-9_]+|lume_core_options) ' "$cfg" | sed 's/^/during: /'
 # what RetroArch does with -e: the slot becomes the current one, saved with the config
 case " $* " in *" -e "*) echo 'state_slot = "3"' >> "$cfg" ;; esac
 [ -n "$FAKE_DIE" ] && kill -KILL $PPID
@@ -572,6 +572,23 @@ def test_run_only_keys_go_back_when_retroarch_ends(tmp_path):
     assert not [line for line in lines if line.startswith("state_slot")]   # the user had none
     assert 'menu_driver = "ozone"' in lines
     assert not (tmp_path / "card/restore.cfg").exists()
+
+
+PAD_KEYS = {"lume_pad_map": "y:l,x:x,b:y,a:b,l:r,r:a,l2:-,r2:-,l_x+:r_x+", "lume_pad_type_p1": "517",
+            "lume_core_options": "a_p1=6 Buttons;a_p2=6 Buttons"}
+
+
+@pytest.mark.parametrize("env", [{}, {"FAKE_DIE": "1"}])
+def test_the_button_profile_reaches_retroarch_and_leaves_nothing(tmp_path, env):
+    # controller-profiles 2.2: commas, colons, semicolons, "=" and spaces pass as they are
+    args = tuple(a for k, v in PAD_KEYS.items() for a in ("--lume-set", f"{k}={v}")) + RUN_ARGS[4:]
+    out, cfg, _ = _frontend(tmp_path, "ga36", "", args=args, env_extra=env, check=not env)
+    for k, v in PAD_KEYS.items():
+        assert f'during: {k} = "{v}"' in out.splitlines()
+    if env:   # the whole console went down: the next start of RetroArch clears them
+        out, cfg, _ = _frontend(tmp_path, "ga36")
+        assert "lume_pad" not in out
+    assert "lume_pad" not in cfg and "lume_core_options" not in cfg
 
 
 def test_run_only_keys_go_back_after_a_kill(tmp_path):
