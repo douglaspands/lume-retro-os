@@ -263,7 +263,7 @@ impl Run {
         // the host of a match the launcher opened (5.2): `serving` once its server listens
         // (the other console's RetroArch tries to connect only once), or after SERVE_WAIT
         if let (false, Some(s), Some(Some(now))) = (ov.link_served, self.link.as_ref(), st.as_ref()) {
-            if let Some(r) = linkrun::serve_request(now, &s.input) {
+            if let Some(r) = linkrun::serve_request(now, &s.input, s.pad.as_deref()) {
                 let since = *ov.link_serve_since.get_or_insert_with(Instant::now);
                 let up = linkrun::port_listens(s.input.port());
                 if up || since.elapsed() >= linkrun::SERVE_WAIT {

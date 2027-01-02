@@ -228,7 +228,7 @@ fn an_invitation_accepted_becomes_a_match_and_ends() {
     m.phase(Phase::Starting);
     c.send(Request::Ready { invite });
     m.send(Request::Ready { invite });
-    c.send(Request::Serving { invite, port: 55435 });
+    c.send(Request::Serving { invite, port: 55435, pad: None });
     let s = m.phase(Phase::Match);
     let start = s.play.unwrap().start.unwrap();
     assert_eq!(start.server, "127.0.0.1:55435".parse::<SocketAddr>().unwrap(), "the member connects where it reaches the center");
@@ -322,7 +322,7 @@ fn the_cable_goes_in_with_a_gba_game_open_on_both_and_the_match_starts_by_itself
     // lume-run on each side: the save copied, the host serving in place
     m.send(Request::Ready { invite });
     c.send(Request::Ready { invite });
-    c.send(Request::Serving { invite, port: 55435 });
+    c.send(Request::Serving { invite, port: 55435, pad: None });
     let s = m.phase(Phase::Match);
     let play = s.play.unwrap();
     assert!(play.auto);
@@ -440,7 +440,7 @@ fn three_consoles_and_a_mode_for_two() {
     m3.wait("busy", |s| s.phase == Phase::Session && s.reason == Some(Reason::Busy));
     c.send(Request::Ready { invite });
     m2.send(Request::Ready { invite });
-    c.send(Request::Serving { invite, port: 55435 });
+    c.send(Request::Serving { invite, port: 55435, pad: None });
     let s = m2.phase(Phase::Match);
     assert_eq!(s.play.unwrap().start.unwrap().players, [1, 2]);
     assert_eq!(m3.state().unwrap().phase, Phase::Session, "the third one is not in the match");
@@ -479,7 +479,7 @@ fn a_silent_member_is_dropped_and_the_match_ends() {
     c.phase(Phase::Starting);
     m.send(Request::Ready { invite });
     c.send(Request::Ready { invite });
-    c.send(Request::Serving { invite, port: 55435 });
+    c.send(Request::Serving { invite, port: 55435, pad: None });
     m.phase(Phase::Match);
     c.phase(Phase::Match);
     // frozen, as a console that hangs: no end of connection, only silence
@@ -500,7 +500,7 @@ fn the_center_lost_during_a_match_leaves_the_game_alone() {
     c.phase(Phase::Starting);
     m.send(Request::Ready { invite });
     c.send(Request::Ready { invite });
-    c.send(Request::Serving { invite, port: 55435 });
+    c.send(Request::Serving { invite, port: 55435, pad: None });
     m.phase(Phase::Match);
     c.signal(libc::SIGKILL);
     let _ = c.exited(5);
@@ -564,7 +564,7 @@ fn the_center_without_the_game_joins_the_members_single_pak_start_and_the_member
     assert_eq!(start.server.ip().to_string(), "127.0.0.1", "the address the center reaches it at");
     c.send(Request::Ready { invite });
     m.send(Request::Ready { invite });
-    m.send(Request::Serving { invite, port: 55435 });
+    m.send(Request::Serving { invite, port: 55435, pad: None });
     let s = c.phase(Phase::Match);
     let start = s.play.unwrap().start.unwrap();
     assert_eq!((start.players.as_slice(), start.server), (&[2u8, 1][..], "127.0.0.1:55435".parse().unwrap()));
@@ -586,7 +586,7 @@ fn a_member_without_the_game_joins_the_centers_single_pak_start() {
     assert_eq!((start.mode.as_str(), start.players.as_slice()), ("single-pak", &[1u8, 2][..]));
     c.send(Request::Ready { invite });
     m.send(Request::Ready { invite });
-    c.send(Request::Serving { invite, port: 55435 });
+    c.send(Request::Serving { invite, port: 55435, pad: None });
     let s = m.phase(Phase::Match);
     assert_eq!(s.play.unwrap().start.unwrap().mode, "single-pak");
     // a console with the game takes the cable, as before
@@ -636,7 +636,7 @@ fn three_consoles_one_game_in_the_single_pak_start() {
     for l in [&c, &m2, &m3] {
         l.send(Request::Ready { invite });
     }
-    c.send(Request::Serving { invite, port: 55435 });
+    c.send(Request::Serving { invite, port: 55435, pad: None });
     for l in [&m2, &m3] {
         // every console gets the order the center decided, whatever it is
         let s = l.phase(Phase::Match);

@@ -161,6 +161,8 @@ fn want_grace() -> Duration {
 struct LinkSession {
     input: lume_core::linkmatch::MatchInput,
     how: linkrun::How,
+    /// the pad the game opened with, where the system has more than one (controller-profiles D6)
+    pad: Option<String>,
     /// the core options file of the session, removed with the game
     _options: Option<linkrun::SessionFile>,
 }

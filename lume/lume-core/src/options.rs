@@ -125,6 +125,16 @@ impl Effective {
     }
 }
 
+/// The pad of a game in a match with another console, and the profile of this one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MatchPad {
+    /// ids of the catalog
+    pub pad: String,
+    pub profile: String,
+    /// the `KEY=VALUE` of `--lume-set`, in place of the ones of a game alone
+    pub sets: Vec<String>,
+}
+
 pub struct Options {
     root: PathBuf,
     /// the card with the games' own options
@@ -310,6 +320,47 @@ impl Options {
             pad,
             has_game_options: !game.is_empty(),
         }
+    }
+
+    /// The pad this console chose for the game in `emulator`; `None` = no choice there.
+    pub fn pad_choice(&self, system: &System, emulator: &Emulator, path: &str) -> Option<PadChoice> {
+        Self::resolve_pad(system, emulator, &self.system(&system.id), &self.game(&system.id, path))
+    }
+
+    /// The pad of a match (controller-profiles D6): `pad`, the host's, or the factory one without it
+    /// or with an id the catalog does not have for `emulator`. The profile stays this console's: the
+    /// one in force when its pad is the same, else the one the console has for that pad, else the
+    /// first of that pad; never one of another pad. The choices of the card are only read. `None` =
+    /// the system has one pad, or none, to choose from: nothing to agree on.
+    pub fn match_pad(&self, system: &System, emulator: &Emulator, path: &str, pad: Option<&str>) -> Option<MatchPad> {
+        let pads = system.pads_in(emulator);
+        if pads.len() < 2 {
+            return None;
+        }
+        let factory = &pads[0];
+        let same = |p: &&crate::pads::Pad| Some(p.id.as_str()) == pad;
+        let usable = |p: &&crate::pads::Pad| p.profiles.first().is_some_and(|f| system.pad_keys(emulator, &p.id, &f.id).is_some());
+        let pad = pads.iter().find(same).filter(usable).unwrap_or(factory);
+        let (console, game) = (self.system(&system.id), self.game(&system.id, path));
+        let own = [&game, &Layer::default()]
+            .into_iter()
+            .filter_map(|game| Self::resolve_pad(system, emulator, &console, game))
+            .find(|c| c.pad == pad.id);
+        let chosen = own.as_ref().is_some_and(|c| c.from != Source::Catalog);
+        let profile = own.map_or_else(|| pad.profiles[0].id.clone(), |c| c.profile);
+        let keys = system.pad_keys(emulator, &pad.id, &profile)?;
+        // the factory pad that nobody chose: the buttons of a game alone, which has no map
+        let plain = pad.id == factory.id && !chosen && !system.pads_always;
+        let mut sets = if plain { Vec::new() } else { keys.sets() };
+        if plain && !keys.options.is_empty() {
+            // the card may have another value of the option
+            sets.push(format!("lume_core_options={}", keys.options));
+        }
+        let turbo = if plain { system.turbo_xy } else { keys.turbo };
+        if turbo {
+            sets.push("lume_turbo_xy=true".into());
+        }
+        Some(MatchPad { pad: pad.id.clone(), profile, sets })
     }
 
     fn resolve_pad(system: &System, emulator: &Emulator, console: &Layer, game: &Layer) -> Option<PadChoice> {
@@ -686,6 +737,59 @@ smooth = "sharp"
         own.alt_cores.push("other".into());
         let l = Layer { emulator: Some(Emulator::libretro("other")), ..Layer::default() };
         assert!(Options::resolve_layers(&own, "aarch64", &l, &Layer::default()).pad_keys(&own).is_none());
+    }
+
+    #[test]
+    fn a_match_has_the_pad_of_the_host_and_the_buttons_of_this_console() {
+        let (o, d) = tmp("match-pad");
+        let s = system("pcengine");
+        let e = Emulator::libretro("mednafen_pce_fast");
+        let of = |path: &str, host: Option<&str>| {
+            let m = o.match_pad(&s, &e, path, host).unwrap();
+            (m.pad, m.profile, m.sets)
+        };
+        let ids = |path: &str, host: Option<&str>| {
+            let (pad, profile, _) = of(path, host);
+            format!("{pad} {profile}")
+        };
+        let two = "lume_core_options=pce_fast_default_joypad_type_p1=2 Buttons;pce_fast_default_joypad_type_p2=2 Buttons";
+        let six = "lume_core_options=pce_fast_default_joypad_type_p1=6 Buttons;pce_fast_default_joypad_type_p2=6 Buttons";
+        // nothing chosen here: the pad of the host in its first profile, which says everything
+        assert_eq!(of("a", Some("6btn")), ("6btn".into(), "place".into(), s.pad_keys(&e, "6btn", "place").unwrap().sets()));
+        assert!(of("a", Some("6btn")).2.contains(&six.to_string()));
+        // the factory pad: the option all the same, and the buttons and the turbo of a game alone
+        let factory = ("2btn".to_string(), "place".to_string(), vec![two.to_string(), "lume_turbo_xy=true".into()]);
+        assert_eq!(of("a", None), factory);
+        // what is not in the catalog is the factory pad
+        for bad in ["", "3btn", "6BTN", "6btn ", "6btn;x=y", "../6btn", "fight"] {
+            assert_eq!(of("a", Some(bad)), factory, "{bad}");
+        }
+        // the same pad as here: the profile in force, of the game or of the console
+        o.set_system("pcengine", &pads("6btn", "fight")).unwrap();
+        o.set_game(&s, "aarch64", "b", pads("6btn", "fight_right")).unwrap();
+        o.set_game(&s, "aarch64", "c", pads("2btn", "place")).unwrap();
+        let files = || [o.system_file("pcengine"), o.games_file("pcengine")].map(|p| std::fs::read(p).unwrap());
+        let before = files();
+        assert_eq!([ids("a", Some("6btn")), ids("b", Some("6btn"))], ["6btn fight", "6btn fight_right"]);
+        // the game has another pad: the profile the console has for the pad of the host
+        assert_eq!(ids("c", Some("6btn")), "6btn fight");
+        // an older version on the other side, whatever is chosen here
+        assert_eq!([ids("a", None), ids("b", None), ids("c", None)], ["2btn place"; 3]);
+        assert!(!of("a", None).2.iter().any(|k| k.contains("6 Buttons")));
+        // "fight" is not a profile of the 3 buttons: never one of another pad
+        let md = system("megadrive");
+        let gp = Emulator::libretro("genesis_plus_gx_lume");
+        o.set_system("megadrive", &pads("6btn", "fight")).unwrap();
+        let m = o.match_pad(&md, &gp, "a", Some("3btn")).unwrap();
+        assert_eq!((m.pad.as_str(), m.profile.as_str()), ("3btn", "place"));
+        // the port has the pad there: nothing to say of a factory one
+        assert!(o.match_pad(&md, &gp, "a", None).unwrap().sets.is_empty());
+        // one pad, no pad, and a core without pads: nothing to agree on
+        for (id, core) in [("n64", "parallel_n64_lume"), ("snes", "snes9x2005_plus_lume"), ("pcengine", "other")] {
+            assert_eq!(o.match_pad(&system(id), &Emulator::libretro(core), "a", Some("6btn")), None, "{id}");
+        }
+        assert_eq!(files(), before, "the choices are only read");
+        drop(d);
     }
 
     #[test]
