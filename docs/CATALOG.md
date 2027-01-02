@@ -547,21 +547,19 @@ e o turbo ficam como estão. Nada vai para o cartão: quem manda o comando guard
 ## Tipo de tela
 
 Change `game-integrity-effects` (D22). O usuário compara, nos portáteis que não são Game Boy, três telas:
-`less` ("Menos rastro", metade do quadro anterior, a de fábrica), `more` ("Mais rastro", a mistura de quatro quadros do
-core do Game Boy Color, valor `ghost` do `lume-longer-trail.patch`) e `steady` ("Transparência firme", junta só o que
+`more` ("Mais rastro", a mistura de quatro quadros do core do Game Boy Color, valor `ghost` do
+`lume-longer-trail.patch`; a de fábrica, escolha dele em 2027-01-02), `less` ("Menos rastro", metade do quadro
+anterior, o padrão de antes) e `steady` ("Transp. firme", transparência firme; o nome inteiro não cabe ao lado de "Padrão". Junta só o que
 pisca, sem rastro no resto). Têm o campo: `gamegear`,
 `wonderswan` (que é também o Color), `ngp` e `ngpc`. Código: `lume-core` (`screentype.rs`, `options.rs`).
 
-- **`screen_types`**, no topo do catálogo: `values` são os tipos, o de fábrica primeiro, com `id` e o nome na tela em
-  `en`, `pt` e `es`; `shown` diz se a escolha existe.
-- **`screen_type`**, no sistema: para cada emulador, a opção do core de cada tipo, como `nome=valor`.
+- **`screen_types`**, no topo do catálogo: os tipos, o de fábrica primeiro, com `id` e o nome na tela em `en`, `pt` e
+  `es`. O primeiro tem de ser o que o core faz sozinho: o valor do arquivo `.opt` de fábrica (`lume-retroarch-cfg`).
+- **`screen_type`**, no sistema: para cada emulador, a opção do core de cada tipo, como `nome=valor`. O sistema tem só
+  os tipos que cita, sempre com o primeiro. Um tipo de um sistema só entra na lista de cima e no campo dele.
 - **Escolha:** `screen` (o id) em `games/<id>.toml`, depois em `systems/<id>.toml`. Sem escolha, nada é mandado. Com
   ela, a opção vai em `lume_core_options` só naquela abertura, sem gravar no cartão. Um id desconhecido é ignorado.
   Como o sistema não tem `pads`, a chave é só desta opção (`Effective::screen_option`).
-
-**Para esconder depois da decisão do usuário:** trocar `"shown": true` por `"shown": false` em `screen_types`, no
-`systems.json`. É o único lugar: a linha some dos dois painéis, nada é mandado, e uma escolha antiga no cartão deixa de
-valer, sem apagar o arquivo. Se o escolhido não for o `less`, mudar também o padrão de fábrica de cada core.
 
 ## Sistema oferecido por console
 

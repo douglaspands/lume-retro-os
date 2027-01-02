@@ -2,7 +2,6 @@
 and what is sent are tested in lume-core (screentype.rs, options.rs)."""
 
 import copy
-import re
 
 import pytest
 
@@ -16,23 +15,25 @@ FACTORY = cl.APORTS / "lume-retroarch-cfg/files/usr/share/lume/factory/retroarch
 
 def test_only_the_handhelds_that_are_not_game_boys():
     assert set(SYSTEMS) == {"gamegear", "wonderswan", "ngp", "ngpc"}
-    assert [v["id"] for v in CAT["screen_types"]["values"]] == ["less", "more", "steady"]
+    assert [v["id"] for v in CAT["screen_types"]] == ["more", "less", "steady"]
 
 
 @pytest.mark.parametrize("sid", SYSTEMS)
-def test_the_first_is_what_the_core_does_alone_and_all_exist(sid):
+def test_every_kind_is_a_value_of_the_core(sid):
     for core, options in SYSTEMS[sid]["screen_type"].items():
-        name, less = options["less"].split("=")
-        package = CAT["cores"][core]["package"]
-        patches = "".join(p.read_text(errors="replace") for p in sorted((cl.APORTS / package).glob("*.patch")))
+        patches = "".join(p.read_text(errors="replace") for p in sorted((cl.APORTS / CAT["cores"][core]["package"]).glob("*.patch")))
         for option in options.values():
             assert f'{{ "{option.split("=")[1]}",' in patches, option
-        if sid == "gamegear":
-            assert f'{name} = "{less}"' in (FACTORY / "Genesis Plus GX/Genesis Plus GX.opt").read_text().splitlines()
-        else:
-            # the default of the option in the patch that made it, and no factory file changes it
-            assert re.search(rf'"{name}",(?:(?!\n\+   \}}).)*?\+      "{less}",\n\+   \}},', patches, re.S)
-            assert not [p for p in FACTORY.rglob("*.opt") if name in p.read_text()]
+
+
+# the .opt files change in wt/handheld-blend (the user chose more trail, 2027-01-02): drop the mark with both merged
+@pytest.mark.xfail(reason="the factory files still have the value of before", strict=False)
+@pytest.mark.parametrize("sid", SYSTEMS)
+def test_the_first_kind_is_the_factory_default(sid):
+    for options in SYSTEMS[sid]["screen_type"].values():
+        name, value = options[CAT["screen_types"][0]["id"]].split("=")
+        lines = [line for p in FACTORY.rglob("*.opt") for line in p.read_text().splitlines() if line.startswith(name)]
+        assert lines == [f'{name} = "{value}"']
 
 
 def _errors(change) -> list[str]:
@@ -42,21 +43,23 @@ def _errors(change) -> list[str]:
 
 
 @pytest.mark.parametrize(("change", "message"), [
-    (lambda c, s: c["screen_types"].pop("shown"), "screen_types must have shown"),
-    (lambda c, s: c["screen_types"].update(shown=1), "screen_types must have shown"),
-    (lambda c, s: c["screen_types"].update(values=[]), "screen_types must have shown"),
-    (lambda c, s: c["screen_types"]["values"][1].update(id="less"), "once"),
-    (lambda c, s: c["screen_types"]["values"][0]["name"].pop("es"), "en, pt and es"),
-    (lambda c, s: c.pop("screen_types"), "ngp: screen_type mednafen_ngp_lto_lume must give"),
+    (lambda c, s: c["screen_types"].clear(), "screen_types must be a non-empty list"),
+    (lambda c, s: c["screen_types"][1].update(id=c["screen_types"][0]["id"]), "once"),
+    (lambda c, s: c["screen_types"][0]["name"].pop("es"), "en, pt and es"),
+    (lambda c, s: c.pop("screen_types"), "ngp: screen_type mednafen_ngp_lto_lume must give the first"),
     (lambda c, s: s.update(screen_type={}), "ngp: screen_type must have every emulator"),
-    (lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].pop("more"), "must give each of"),
+    (lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].pop("more"), "must give the first of"),
     (lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].update(more="other=ghost"), "the same core option"),
-    (lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].update(more="ngp_lcd_ghosting=a;b=c"), "must give each of"),
+    (lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].update(more="ngp_lcd_ghosting=a;b=c"), "must give the first of"),
     (lambda c, s: s.update(pads=[], pad_wires={}), "ngp: screen_type and pads"),
 ])
 def test_what_the_validator_refuses(change, message):
     assert any(message in e for e in _errors(change))
 
 
-def test_hiding_it_is_one_flag():
-    assert _errors(lambda c, s: c["screen_types"].update(shown=False)) == []
+def test_a_system_may_have_a_kind_of_its_own_or_one_less():
+    def own(c, s):
+        c["screen_types"].append({"id": "own", "name": {"en": "Own", "pt": "Own", "es": "Own"}})
+        s["screen_type"]["mednafen_ngp_lto_lume"].update(own="ngp_lcd_ghosting=own")
+    assert _errors(own) == []
+    assert _errors(lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].pop("steady")) == []

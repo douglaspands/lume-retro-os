@@ -3,23 +3,15 @@
 //! the game opens (`lume_core_options`, as the pads do) and never written to the card.
 //!
 //! The values and their names are at the top of the catalog, `screen_types`, the factory one first;
-//! a system that has the choice says in `screen_type` what each value is in its cores.
-//! `screen_types.shown = false` takes the choice away everywhere ([`System::screen_types_in`] is
-//! empty): no row, and what was chosen before does not count. docs/CATALOG.md, "Tipo de tela".
+//! a system that has the choice says in `screen_type` what each value is in its cores, and has only
+//! the values it names there. docs/CATALOG.md, "Tipo de tela".
 
 use serde::Deserialize;
 
 use crate::catalog::{Emulator, System};
 use crate::pads::{key_of, Name};
 
-/// `screen_types` of the catalog.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ScreenTypes {
-    pub shown: bool,
-    /// never empty; the first is what the core does when nobody chose
-    pub values: Vec<ScreenType>,
-}
-
+/// One of `screen_types` of the catalog.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ScreenType {
     pub id: String,
@@ -63,22 +55,26 @@ mod tests {
         assert_eq!(
             got,
             [
-                ("gamegear", vec!["genesis_plus_gx_lcd_filter=blend", "genesis_plus_gx_lcd_filter=ghost", "genesis_plus_gx_lcd_filter=steady"]),
-                ("wonderswan", vec!["wswan_lcd_ghosting=enabled", "wswan_lcd_ghosting=ghost", "wswan_lcd_ghosting=steady"]),
-                ("ngp", vec!["ngp_lcd_ghosting=enabled", "ngp_lcd_ghosting=ghost", "ngp_lcd_ghosting=steady"]),
-                ("ngpc", vec!["ngp_lcd_ghosting=enabled", "ngp_lcd_ghosting=ghost", "ngp_lcd_ghosting=steady"]),
+                ("gamegear", vec!["genesis_plus_gx_lcd_filter=ghost", "genesis_plus_gx_lcd_filter=blend", "genesis_plus_gx_lcd_filter=steady"]),
+                ("wonderswan", vec!["wswan_lcd_ghosting=ghost", "wswan_lcd_ghosting=enabled", "wswan_lcd_ghosting=steady"]),
+                ("ngp", vec!["ngp_lcd_ghosting=ghost", "ngp_lcd_ghosting=enabled", "ngp_lcd_ghosting=steady"]),
+                ("ngpc", vec!["ngp_lcd_ghosting=ghost", "ngp_lcd_ghosting=enabled", "ngp_lcd_ghosting=steady"]),
             ]
         );
         let ngp = cat.system("ngp").unwrap();
         assert!(ngp.screen_types_in(&Emulator::libretro("other")).is_empty());
-        assert_eq!(ngp.screen_types.iter().map(|t| t.name.get("pt")).collect::<Vec<_>>(), ["Menos rastro", "Mais rastro", "Transparência firme"]);
+        assert_eq!(ngp.screen_types.iter().map(|t| t.name.get("pt")).collect::<Vec<_>>(), ["Mais rastro", "Menos rastro", "Transp. firme"]);
     }
 
     #[test]
-    fn one_flag_hides_it_everywhere() {
-        let hidden = text().replace("\"screen_types\": {\"shown\": true", "\"screen_types\": {\"shown\": false");
-        assert_ne!(hidden, text());
-        let cat = Catalog::parse(&hidden).unwrap();
-        assert!(cat.systems.iter().all(|s| s.screen_types.is_empty() && s.emulators("armv7").iter().all(|e| s.screen_types_in(e).is_empty())));
+    fn a_kind_of_one_system_only() {
+        let text = text()
+            .replace("\"screen_types\": [\n", "\"screen_types\": [\n{\"id\": \"own\", \"name\": {\"en\": \"Own\", \"pt\": \"Own\", \"es\": \"Own\"}},\n")
+            .replace("\"genesis_plus_gx_lcd_filter=steady\"}", "\"genesis_plus_gx_lcd_filter=steady\", \"own\": \"genesis_plus_gx_lcd_filter=own\"}");
+        let cat = Catalog::parse(&text).unwrap();
+        let ids = |s: &str| cat.system(s).unwrap().screen_types.iter().map(|t| t.id.as_str()).collect::<Vec<_>>();
+        assert_eq!(ids("gamegear"), ["own", "more", "less", "steady"]);
+        assert_eq!(ids("ngp"), ["more", "less", "steady"]);
+        assert!(ids("gb").is_empty());
     }
 }

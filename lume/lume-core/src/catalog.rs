@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use crate::keymap::KeyMap;
 use crate::pads::Pad;
 use crate::runner::{Kind, Runner};
-use crate::screentype::{ScreenType, ScreenTypes};
+use crate::screentype::ScreenType;
 
 /// The libretro runner the core fields expand to.
 pub const LIBRETRO_RUNNER: &str = "retroarch";
@@ -289,7 +289,7 @@ pub struct System {
     /// choice
     #[serde(default)]
     pub screen_type: BTreeMap<String, BTreeMap<String, String>>,
-    /// the kinds of the catalog, for a system with `screen_type` while the choice is shown
+    /// the kinds of the catalog that `screen_type` names, in the order of the catalog
     #[serde(skip)]
     pub screen_types: Vec<ScreenType>,
     /// the BIOS the system takes, in the catalog's order
@@ -418,7 +418,8 @@ struct RawCatalog {
     cores: BTreeMap<String, Core>,
     #[serde(default)]
     runner_links: BTreeMap<String, Vec<LinkMode>>,
-    screen_types: Option<ScreenTypes>,
+    #[serde(default)]
+    screen_types: Vec<ScreenType>,
 }
 
 #[derive(Debug, Clone)]
@@ -758,15 +759,13 @@ impl Catalog {
         if raw.schema != 3 {
             return Err(format!("catalog schema {} (expected 3)", raw.schema));
         }
-        let screens = raw.screen_types.filter(|t| t.shown).map(|t| t.values).unwrap_or_default();
+        let screens = raw.screen_types;
         let systems = raw
             .systems
             .into_iter()
             .map(|mut s| {
                 s.folder_bios = folder_bios(&s.bios);
-                if !s.screen_type.is_empty() {
-                    s.screen_types = screens.clone();
-                }
+                s.screen_types = screens.iter().filter(|t| s.screen_type.values().any(|o| o.contains_key(&t.id))).cloned().collect();
                 s
             })
             .collect();

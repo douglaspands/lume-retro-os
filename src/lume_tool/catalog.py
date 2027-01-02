@@ -307,15 +307,14 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
 
 def _screen_types_errors(types) -> tuple[list[str], list[str]]:
     """The ids of `screen_types` (the kinds of screen of a handheld, the factory one first; lume-core
-    screentype.rs) and its errors. `shown` = false takes the choice away in every system."""
+    screentype.rs) and its errors."""
     if types is None:
         return [], []
-    values = types.get("values") if isinstance(types, dict) else None
-    if not isinstance(values, list) or not values or set(types) != {"shown", "values"} or type(types["shown"]) is not bool:
-        return [], ["screen_types must have shown (true or false) and a non-empty list of values"]
+    if not isinstance(types, list) or not types:
+        return [], ["screen_types must be a non-empty list"]
     seen: set = set()
-    errs = [e for v in values for e in pads.head_errors("screen_types", v, {"id", "name"}, set(), seen)]
-    return ([] if errs else [v["id"] for v in values]), errs
+    errs = [e for v in types for e in pads.head_errors("screen_types", v, {"id", "name"}, set(), seen)]
+    return ([] if errs else [v["id"] for v in types]), errs
 
 
 def _screen_type_errors(sid: str, s: dict, kinds: list[str]) -> list[str]:
@@ -327,11 +326,13 @@ def _screen_type_errors(sid: str, s: dict, kinds: list[str]) -> list[str]:
         return [f"{sid}: screen_type must have every emulator of the system: {sorted(_opens_in(s))}"]
     errs = []
     for emulator, options in by_emulator.items():
-        if (not isinstance(options, dict) or not kinds or set(options) != set(kinds)
+        if (not isinstance(options, dict) or not kinds or not {kinds[0]} < set(options) <= set(kinds)
                 or not all(isinstance(o, str) and _CORE_OPTION.fullmatch(o) for o in options.values())
                 or len({o.split("=")[0] for o in options.values()}) != 1):
-            errs.append(f"{sid}: screen_type {emulator} must give each of screen_types one value of the same core option, "
-                        "as name=value")
+            errs.append(f"{sid}: screen_type {emulator} must give the first of screen_types and others of it, each one value "
+                        "of the same core option, as name=value")
+    if not errs and len({frozenset(o) for o in by_emulator.values()}) != 1:
+        errs.append(f"{sid}: screen_type must have the same kinds in every emulator")
     return errs
 
 

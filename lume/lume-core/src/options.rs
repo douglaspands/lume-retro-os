@@ -328,8 +328,6 @@ impl Options {
         };
         let pad = Self::resolve_pad(system, &emulator, console, game);
         let screen = Self::resolve_screen(system, &emulator, console, game);
-        // a choice of when the kinds of screen were shown is no exception now
-        let own = Layer { screen: game.screen.clone().filter(|_| !system.screen_types.is_empty()), ..game.clone() };
         Effective {
             emulator,
             emulator_from,
@@ -338,7 +336,7 @@ impl Options {
             smooth: game.smooth.or(console.smooth).unwrap_or(system.smooth),
             pad,
             screen,
-            has_game_options: !own.is_empty(),
+            has_game_options: !game.is_empty(),
         }
     }
 
@@ -753,22 +751,22 @@ smooth = "sharp"
         let of = |path: &str| o.resolve(&s, "armv7", path);
         let seen = |e: &Effective| e.screen.as_ref().map(|c| (c.id.clone(), c.from)).unwrap();
         // nobody chose: nothing is sent
-        assert_eq!(seen(&of("a")), ("less".into(), Source::Catalog));
+        assert_eq!(seen(&of("a")), ("more".into(), Source::Catalog));
         assert_eq!(of("a").screen_option(&s), None);
 
-        o.set_game(&s, "armv7", "b", screen("more")).unwrap();
-        assert_eq!(std::fs::read_to_string(o.games_file("ngpc")).unwrap(), "[b]\nscreen = \"more\"\n");
-        assert_eq!(seen(&of("b")), ("more".into(), Source::Game));
-        assert_eq!(of("b").screen_option(&s), Some("ngp_lcd_ghosting=ghost"));
+        o.set_game(&s, "armv7", "b", screen("less")).unwrap();
+        assert_eq!(std::fs::read_to_string(o.games_file("ngpc")).unwrap(), "[b]\nscreen = \"less\"\n");
+        assert_eq!(seen(&of("b")), ("less".into(), Source::Game));
+        assert_eq!(of("b").screen_option(&s), Some("ngp_lcd_ghosting=enabled"));
         assert!(of("b").has_game_options && !of("a").has_game_options);
 
-        o.set_system("ngpc", &screen("more")).unwrap();
-        assert_eq!(seen(&of("a")), ("more".into(), Source::Console));
+        o.set_system("ngpc", &screen("less")).unwrap();
+        assert_eq!(seen(&of("a")), ("less".into(), Source::Console));
         // the factory one is an exception now, and it is told to the core
-        o.set_game(&s, "armv7", "a", screen("less")).unwrap();
-        assert_eq!(of("a").screen_option(&s), Some("ngp_lcd_ghosting=enabled"));
+        o.set_game(&s, "armv7", "a", screen("more")).unwrap();
+        assert_eq!(of("a").screen_option(&s), Some("ngp_lcd_ghosting=ghost"));
         // what the game would have anyway is not kept
-        o.set_game(&s, "armv7", "b", screen("more")).unwrap();
+        o.set_game(&s, "armv7", "b", screen("less")).unwrap();
         assert!(!o.games("ngpc").contains_key("b"));
         o.clear_game_field("ngpc", "a", Field::Screen).unwrap();
         assert!(!o.games_file("ngpc").exists());
@@ -784,12 +782,6 @@ smooth = "sharp"
         let gb = system("gb");
         let e = of(&gb, &screen("more"));
         assert!(e.screen.is_none() && e.screen_option(&gb).is_none());
-        // hidden after a choice: the default, no badge, and the other choices count
-        let mut hidden = s.clone();
-        hidden.screen_types.clear();
-        let e = of(&hidden, &screen("more"));
-        assert!(e.screen.is_none() && e.screen_option(&hidden).is_none() && !e.has_game_options);
-        assert!(of(&hidden, &Layer { aspect: Some("4:3".into()), ..screen("more") }).has_game_options);
     }
 
     #[test]

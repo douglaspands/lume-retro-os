@@ -491,8 +491,8 @@ escrita é perto do dobro. **O tempo nos consoles não foi medido** (3.3), nem a
 
 ## Rastro mais longo nos outros portáteis: o valor `ghost` (tarefa 2.17)
 
-Valor novo no Game Gear, Neo Geo Pocket, Neo Geo Pocket Color e WonderSwan, para o usuário comparar com o de hoje (D22
-da change `game-integrity-effects`). **Não é o padrão.** É a conta do `lcd_ghosting` do Gambatte, com o verde em 6 bits
+Valor novo no Game Gear, Neo Geo Pocket, Neo Geo Pocket Color e WonderSwan, para o usuário comparar com o de antes (D22
+da change `game-integrity-effects`). Ele escolheu este como padrão em 2027-01-02. É a conta do `lcd_ghosting` do Gambatte, com o verde em 6 bits
 onde o core tem 6. O mesmo `lume_ghost.h` está nos três cores.
 
 Provado no PC, contra a conta feita em ponto flutuante: cada ponto igual em 15 e 16 bits, na imagem ao acaso e dentro

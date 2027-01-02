@@ -20,6 +20,9 @@
 //! them, `lume_core_options` (aports/retroarch patch 0045), LUME_PAD_MAP and LUME_PAD_TYPE for a native
 //! program. Nothing with nothing chosen, but for the Nintendo 64 (`pads_always`).
 //!
+//! The kind of screen of a handheld (game-integrity-effects D22), when one was chosen: its core option in
+//! the same `lume_core_options`, in systems with no pads to choose from.
+//!
 //! A game of card 2 (second-card D5) is told where its saves and states are: `savefile_directory`
 //! and `savestate_directory` for RetroArch, LUME_SAVES and XDG_DATA_HOME for a native program
 //! ([`card_env`]). RetroArch is also told where the core's options and the button mappings are
@@ -237,6 +240,9 @@ pub fn game(dirs: &Dirs, card: Card, catalog: &Catalog, runner: &Runner, system:
             extra.extend(set("lume_turbo_xy=true"));
         }
         extra.extend(pad.iter().flat_map(|k| k.sets()).flat_map(|kv| set(&kv)));
+        if let Some(option) = catalog.system(system).and_then(|s| eff.screen_option(s)) {
+            extra.extend(set(&format!("lume_core_options={option}")));
+        }
         if let Some(border) = border(catalog, system, aspect) {
             extra.extend(set(&border));
         }
@@ -648,6 +654,29 @@ mod tests {
             seen += 1;
         }
         assert!(seen > 50, "{seen}");
+    }
+
+    #[test]
+    fn the_kind_of_screen_goes_as_the_option_of_the_core() {
+        let (d, cat, ra) = setup();
+        let sent = |cat: &Catalog, system: &str, file: &str, id: &str| {
+            let l = Layer { screen: Some(id.into()), ..Default::default() };
+            let e = Options::resolve_layers(cat.system(system).unwrap(), "aarch64", &Layer::default(), &l);
+            let r = game(&d, cat, &ra, system, file, &e, None);
+            pad_of(&r).1.into_iter().map(String::from).collect::<Vec<_>>()
+        };
+        for (system, file, option, less) in [
+            ("gamegear", "a.gg", "genesis_plus_gx_lcd_filter", "blend"),
+            ("wonderswan", "a.ws", "wswan_lcd_ghosting", "enabled"),
+            ("ngp", "a.ngp", "ngp_lcd_ghosting", "enabled"),
+            ("ngpc", "a.ngc", "ngp_lcd_ghosting", "enabled"),
+        ] {
+            for (id, value) in [("more", "ghost"), ("less", less), ("steady", "steady")] {
+                assert_eq!(sent(&cat, system, file, id), [format!("lume_core_options={option}={value}")]);
+            }
+            assert!(sent(&cat, system, file, "other").is_empty());
+        }
+        assert!(sent(&cat, "gb", "a.gb", "less").is_empty() && sent(&cat, "gba", "a.gba", "less").is_empty());
     }
 
     #[test]

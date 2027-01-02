@@ -184,6 +184,8 @@ enum Row {
     Aspect,
     /// the smoothing of the picture (picture-smoothing), for a libretro core
     Smooth,
+    /// what the slow screen of a handheld does with the frames before (game-integrity-effects D22)
+    Screen,
     /// the pad of the original console and its button profile (controller-profiles 3.1)
     Pad,
     Map,
@@ -2461,6 +2463,9 @@ impl<S: SystemAdapter> App<S> {
         if libretro {
             rows.extend([Row::Aspect, Row::Smooth]);
         }
+        if eff.screen.is_some() {
+            rows.push(Row::Screen);
+        }
         rows.extend(self.pad_rows(sys, game));
         if self.energy.oc_point {
             rows.push(Row::Overclock);
@@ -2669,6 +2674,10 @@ impl<S: SystemAdapter> App<S> {
             }
             Row::Aspect => v.extend(ASPECTS.iter().map(|(n, _)| Some(n.to_string()))),
             Row::Smooth => v.extend(Smooth::ALL.iter().map(|s| Some(s.as_str().to_string()))),
+            Row::Screen => {
+                let emulator = self.effective(sys, game).emulator;
+                v.extend(self.system_for(sys, game).screen_types_in(&emulator).iter().map(|t| Some(t.id.clone())));
+            }
             Row::Pad | Row::Map => return self.pad_values(sys, game, row),
             _ => {}
         }
@@ -2687,6 +2696,7 @@ impl<S: SystemAdapter> App<S> {
             Row::Emulator => layer.emulator.as_ref().map(|e| format!("{}|{}", e.runner, e.core.clone().unwrap_or_default())),
             Row::Aspect => layer.aspect.clone(),
             Row::Smooth => layer.smooth.map(|s| s.as_str().to_string()),
+            Row::Screen => layer.screen.clone(),
             _ => None,
         }
     }
@@ -2696,12 +2706,14 @@ impl<S: SystemAdapter> App<S> {
             let pads = matches!(row, Row::Pad | Row::Map);
             let mut values = app.row_values(sys, game, row);
             let cur = if pads { app.pad_current(sys, game, row) } else { app.row_current(layer, row) };
-            if game.is_some() && !pads {
+            // (the kinds of screen in the console's options too: the factory one is "Default")
+            if (game.is_some() && !pads) || row == Row::Screen {
                 // a game keeps only what differs: the value it would have anyway is "Default", and
                 // stepping on it would not leave "Default"
                 let s = &*app.system_for(sys, game);
-                let above = Options::resolve_layers(s, &app.arch, &app.options.system(&s.id), &Layer::default());
-                let above = Layer { emulator: Some(above.emulator), aspect: above.aspect, shader: above.shader, smooth: Some(above.smooth), ..Default::default() };
+                let console = if game.is_some() { app.options.system(&s.id) } else { Layer::default() };
+                let above = Options::resolve_layers(s, &app.arch, &console, &Layer::default());
+                let above = Layer { emulator: Some(above.emulator), aspect: above.aspect, shader: above.shader, smooth: Some(above.smooth), screen: above.screen.map(|c| c.id), ..Default::default() };
                 let same = app.row_current(&above, row);
                 values.retain(|v| v.is_none() || *v == cur || *v != same);
             }
@@ -2716,6 +2728,7 @@ impl<S: SystemAdapter> App<S> {
                 }
                 Row::Aspect => layer.aspect = next,
                 Row::Smooth => layer.smooth = next.as_deref().and_then(Smooth::parse),
+                Row::Screen => layer.screen = next,
                 Row::Pad | Row::Map => app.pad_apply(layer, sys, game, row, next),
                 _ => {}
             }
@@ -2741,6 +2754,7 @@ impl<S: SystemAdapter> App<S> {
                     Row::Emulator => Field::Emulator,
                     Row::Aspect => Field::Aspect,
                     Row::Pad | Row::Map => Field::Pad,
+                    Row::Screen => Field::Screen,
                     _ => Field::Smooth,
                 };
                 let is_default = match field {
@@ -2786,7 +2800,7 @@ impl<S: SystemAdapter> App<S> {
                     Action::Down => focus = (focus + 1) % rows.len(),
                     Action::Left | Action::Right => {
                         let dir = if a == Action::Left { -1 } else { 1 };
-                        if matches!(rows[focus], Row::Emulator | Row::Aspect | Row::Smooth | Row::Pad | Row::Map) {
+                        if matches!(rows[focus], Row::Emulator | Row::Aspect | Row::Smooth | Row::Screen | Row::Pad | Row::Map) {
                             self.cycle(sys, game, rows[focus], dir);
                         } else if rows[focus] == Row::Overclock {
                             self.cycle_overclock(sys, game, dir);
@@ -2831,7 +2845,7 @@ impl<S: SystemAdapter> App<S> {
                                 self.system = Some(SystemMenu { focus: 0, confirm: Some(SysConfirm { kind: ConfirmKind::ClearGames, focus: 1 }) });
                             }
                         }
-                        Row::Emulator | Row::Aspect | Row::Smooth => self.cycle(sys, game, rows[focus], 1),
+                        Row::Emulator | Row::Aspect | Row::Smooth | Row::Screen => self.cycle(sys, game, rows[focus], 1),
                         Row::Overclock => self.cycle_overclock(sys, game, 1),
                         Row::Performance => self.cycle_performance(sys, game, 1),
                         Row::Pad | Row::Map => return self.open_pads(sys, game, sub, rows[focus]),
@@ -4759,7 +4773,14 @@ impl<S: SystemAdapter> App<S> {
     /// the console options show the catalog's value plainly.
     fn row_value(&self, sys: usize, game: Option<GameRef>, row: Row) -> SheetValue {
         let layer = self.layer(sys, game);
-        let v = self.option_label(&self.effective(sys, game), row);
+        let eff = self.effective(sys, game);
+        let v = match (row, &eff.screen) {
+            (Row::Screen, Some(c)) => {
+                let s = self.system_for(sys, game);
+                s.screen_types.iter().find(|t| t.id == c.id).map(|t| t.name.get(&self.settings.language).to_string()).unwrap_or_default()
+            }
+            _ => self.option_label(&eff, row),
+        };
         if self.row_current(&layer, row).is_some() {
             SheetValue::Own(v)
         } else if game.is_some() {
@@ -4794,10 +4815,11 @@ impl<S: SystemAdapter> App<S> {
                             };
                             SheetRow { label: self.tr("start_state"), value: v, enabled: !s.usable.is_empty() || copies, cycle: false }
                         }
-                        Row::Emulator | Row::Aspect | Row::Smooth => {
+                        Row::Emulator | Row::Aspect | Row::Smooth | Row::Screen => {
                             let key = match row {
                                 Row::Emulator => "emulator",
                                 Row::Aspect => "aspect",
+                                Row::Screen => "screen_type",
                                 _ => "smooth",
                             };
                             SheetRow { label: self.tr(key), value: self.row_value(*sys, *game, *row), enabled: true, cycle: true }
