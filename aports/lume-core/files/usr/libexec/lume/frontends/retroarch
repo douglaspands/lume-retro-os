@@ -145,7 +145,9 @@ restore_user_keys() {
 # line of this id yet (first time: the values on the card are the user's), the lines are only
 # recorded, except the "<id> KEY" lines of NEW_DEFAULTS, applied (none with record_only set).
 # A key of NEW_DEFAULTS with an older line in APPLIED and another value in the user file was
-# changed by the user: the new line is only recorded. A recorded default (and a
+# changed by the user: the new line is only recorded. A line of NEW_DEFAULTS with a value,
+# "<id> KEY=value", counts as such an older line: it is the default the core itself saved, so
+# another value on a card from before the record is the user's too. A recorded default (and a
 # key in keep_keys, never recorded) is only added when the user file lacks it, as the "#unset"
 # of a run leaves it; the user's value is never changed again. A user file that does not exist
 # is born as a copy of the factory one, and its defaults are recorded. One awk per pair of
@@ -179,7 +181,16 @@ seed_defaults() {  # id user_file factory_file [keep_keys]
 			if (index($0, ID " ") == 1) { seen = 1; k = substr($0, length(ID) + 2); sub(/=.*/, "", k); had[k] = 1 }
 			next
 		}
-		FILENAME == NEWDEF { if ($0 !~ /^[ \t]*(#|$)/) { sub(/[ \t\r]+$/, ""); nd[$0] = 1 } next }
+		FILENAME == NEWDEF {
+			if ($0 ~ /^[ \t]*(#|$)/) next
+			sub(/[ \t\r]+$/, ""); l = $0
+			if (e = index(l, "=")) {
+				done[l] = 1; l = substr(l, 1, e - 1)
+				if (index(l, ID " ") == 1) had[substr(l, length(ID) + 2)] = 1
+			}
+			nd[l] = 1
+			next
+		}
 		FILENAME == FACTORY {
 			fl[++f] = $0
 			k = key($0)

@@ -2,6 +2,12 @@
 
 What Lume Retro OS gained for the player, newest first. Dates are when the work landed in the project. Items marked **(being tested)** are done in the system and still being proved on the consoles.
 
+## January 2027
+
+### Picture
+
+- 2027-01-02 · **Game Gear**, **Neo Geo Pocket** and **WonderSwan**: what a game blinks to look transparent stays steady, also when it blinks two frames on and two off; **Screen type** in the options of the console and of the game has two other looks **(being tested)**
+
 ## December 2026
 
 ### Retro consoles and games

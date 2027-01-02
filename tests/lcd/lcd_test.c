@@ -1,7 +1,8 @@
 /* The slow screen of the Neo Geo Pocket and of the WonderSwan (0003-lume-lcd-ghosting.patch): with
  * the option on, every picture is half of the frame before it, pixel by pixel; with it off, the
  * core shows the frame alone. "steady" (0004-lume-steady-transparency.patch) also joins what is
- * there for two frames and not for two. The cartridges are made here: one changes the picture all
+ * there for two frames and not for two; "ghost" (lume-longer-trail.patch) mixes the four frames
+ * before. The cartridges are made here: one changes the picture all
  * the time, the other every two frames.
  *
  *   lcd_test ngp|wswan <core> <copy of the same core>
@@ -71,6 +72,7 @@ static void open_core(struct core *c, const char *path)
 static void make_ngp(bool flicker)
 {
 	static const unsigned char two_frames[] = {
+		0xf1, 0x00, 0x40, 0x00, 0x00,		/* LD (0x4000),0: the memory outlives a cartridge */
 		0xf1, 0x18, 0x81, 0x00, 0x80,		/* LD (0x8118),0x80: background colour on */
 		0xf1, 0x10, 0x80, 0xce, 0x66, 0xfa,	/* loop: BIT 6,(0x8010) ; JR Z: wait for the blank */
 		0xc1, 0x00, 0x40, 0x61,			/* INC 1,(0x4000) */
@@ -170,7 +172,15 @@ static void video(const void *data, unsigned w, unsigned h, size_t pitch)
 		memcpy(frame + y * w, (const char *)data + y * pitch, w * 2);
 }
 
-static size_t audio(const int16_t *data, size_t count) { (void)data; return count; }
+static uint64_t sound;	/* a hash of all the sound since it was set to 0 */
+static size_t audio(const int16_t *data, size_t count)
+{
+	size_t n;
+
+	for (n = 0; n < count * 2; n++)
+		sound = (sound ^ (uint16_t)data[n]) * 1099511628211u + 1;
+	return count;
+}
 static void poll_input(void) { }
 static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id)
 {
@@ -249,29 +259,55 @@ static void compare_steady(struct core *c, bool at_60hz, bool flicker, const cha
 	check(!wrong && (!flicker || (joined > 100000 && !jumps)), what);
 }
 
-/* The save state with the effect is the one without it */
-static void compare_states(struct core *off, struct core *on)
+/* The value "ghost" against the frames of the game */
+static void compare_ghost(struct core *c, bool at_60hz, const char *what)
+{
+	unsigned run, n, k, at = 0, wrong = 0, mixed = 0;
+
+	for (run = 0; run < FRAMES; run++, at++) {
+		at += at_60hz && run % 4 == 0;
+		c->run();
+		for (n = 0; n < width * height; n++) {
+			uint32_t f[REFERENCE_GHOST];
+
+			for (k = 0; k < REFERENCE_GHOST; k++)
+				f[k] = reference[at >= k ? at - k : 0][n];
+			wrong += frame[n] != reference_ghost(f, 16);
+			mixed += frame[n] != f[0];
+		}
+	}
+	printf("     %u wrong pixels, %u mixed\n", wrong, mixed);
+	check(!wrong && mixed > 100000, what);
+}
+
+/* The save state and the sound with the effect are the ones without it */
+static void compare_states(struct core *off, struct core *on, const char *value, const char *what)
 {
 	unsigned run, wrong = 0, differ = 0;
 	static uint16_t first[PIXELS];
 	unsigned char *a, *b;
+	uint64_t sounds[2] = { 0, 0 };
 	size_t size;
 
 	ghosting = "disabled";
 	start(off);
-	ghosting = "steady";
+	ghosting = value;
 	start(on);
 	size = off->serialize_size();
 	a = calloc(1, size);
 	b = calloc(1, size);
 	for (run = 0; run < 60; run++) {
+		sound = sounds[0];
 		off->run();
+		sounds[0] = sound;
 		memcpy(first, frame, sizeof(frame));
+		sound = sounds[1];
 		on->run();
+		sounds[1] = sound;
 		differ += memcmp(first, frame, sizeof(frame)) != 0;
 		wrong += !size || !off->serialize(a, size) || !on->serialize(b, size) || memcmp(a, b, size);
 	}
-	check(!wrong && differ > 30, "the save state is the same with and without the effect");
+	check(!wrong && differ > 30 && sounds[0] && sounds[0] == sounds[1], what);
 	free(a);
 	free(b);
 	off->unload_game();
@@ -298,6 +334,16 @@ static unsigned record(struct core *plain)
 	return changed;
 }
 
+static void ghost(struct core *lume, bool at_60hz, const char *what)
+{
+	ghosting = "ghost";
+	mode_60hz = at_60hz ? "enabled" : "disabled";
+	start(lume);
+	compare_ghost(lume, at_60hz, what);
+	lume->unload_game();
+	lume->deinit();
+}
+
 static void steady(struct core *lume, bool at_60hz, bool flicker, const char *what)
 {
 	ghosting = "steady";
@@ -322,7 +368,8 @@ int main(int argc, char **argv)
 	(wswan ? make_wswan : make_ngp)(true);
 	rotate = "landscape";
 	mode_60hz = "disabled";
-	compare_states(&plain, &lume);
+	compare_states(&plain, &lume, "steady", "steady: the save state and the sound are the same with and without it");
+	compare_states(&plain, &lume, "ghost", "ghost: the save state and the sound are the same with and without it");
 
 	for (turn = 0; turn < (wswan ? 2u : 1u); turn++) {
 		rotate = turn ? "portrait" : "landscape";
@@ -333,6 +380,9 @@ int main(int argc, char **argv)
 		steady(&lume, false, true, "steady: one colour, the same on every frame");
 		if (wswan)
 			steady(&lume, true, true, "steady at 60 Hz: the same, with the frame that is not shown");
+		ghost(&lume, false, "ghost: the four frames before, by the formula");
+		if (wswan)
+			ghost(&lume, true, "ghost at 60 Hz: the frame that is not shown is mixed too");
 
 		(wswan ? make_wswan : make_ngp)(false);
 		changed = record(&plain);
@@ -340,6 +390,7 @@ int main(int argc, char **argv)
 		steady(&lume, false, false, "steady, a picture that is always new: the rule");
 		if (wswan)
 			steady(&lume, true, false, "steady at 60 Hz, always new: the rule");
+		ghost(&lume, false, "ghost, a picture that is always new: the formula");
 
 		ghosting = mode_60hz = "disabled";
 		start(&lume);
@@ -387,6 +438,17 @@ int main(int argc, char **argv)
 	check(frame[0] == reference[5][0], "from one effect to the other: the frame alone");
 	lume.run();
 	check(frame[0] == half(reference[6][0], reference[5][0]), "and then the frame before it counts");
+	ghosting = "ghost";
+	updated = true;
+	lume.run();
+	check(frame[0] == reference[7][0], "to the longer trail: the frame alone");
+	lume.run();
+	{
+		uint32_t f[REFERENCE_GHOST] = { reference[8][0], reference[7][0], reference[7][0], reference[7][0],
+						reference[7][0] };
+
+		check(frame[0] == reference_ghost(f, 16), "and then the frames since the change count");
+	}
 	lume.unload_game();
 	lume.deinit();
 

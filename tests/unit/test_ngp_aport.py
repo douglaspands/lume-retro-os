@@ -17,7 +17,8 @@ APORT = REPO_ROOT / "aports/libretro-mednafen-ngp"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "a50d5ac288a81f2104ddf43195a4efdd15c72227"
 PATCHES = ["0001-lume-flash-save.patch", "0002-lume-link-cable.patch", "0003-lume-lcd-ghosting.patch",
-           "0004-lume-steady-transparency.patch", "0005-lume-speed.patch"]
+           "0004-lume-steady-transparency.patch", "0005-lume-speed.patch",
+           "0006-lume-longer-trail.patch"]
 CORE = "mednafen_ngp_libretro.so"
 
 

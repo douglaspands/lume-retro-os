@@ -339,6 +339,39 @@ corte, e só o Neo Geo sai em 4:3. O save state e a partida não mudam, porque o
 - **Nintendo 64 fora.** As opções de corte do `parallel_n64` são do ParaLLEl-RDP, do Angrylion e do GLideN64. O Glide64,
   que vai na imagem, não tem nenhuma, e criar uma não é sem custo.
 
+### D22. Portáteis que não são Game Boy: três telas para o usuário comparar (usuário, 2027-01-01)
+O usuário quer ver, no aparelho, o rastro de hoje (metade do quadro anterior) ao lado do rastro do core do Game Boy
+Color, no Game Gear, Neo Geo Pocket, Neo Geo Pocket Color e WonderSwan (os dois, que são um sistema só no catálogo).
+
+- **No core, sem shader:** um valor novo, `ghost`, na opção que cada core já tem. É a conta do `lcd_ghosting` do
+  Gambatte: do quadro novo, 0,333 do caminho até o anterior, depois 0,333² até o de antes dele, e assim por quatro
+  quadros (pesos perto de 56, 28, 11, 4 e 1%). Um `lume_ghost.h` igual nos três cores.
+- **O que se espera ver:** sobra menos do piscar de dois quadros sim, dois não, e o que se move deixa um rastro mais longo
+  e mais fraco. O piscar de quadro sim, quadro não, que hoje some, volta fraco: perto de um terço do salto (medido no
+  Game Boy, `docs/tuning/screen-effects.md`).
+- **No launcher:** linha "Tipo de tela", com "Menos rastro", "Mais rastro" e "Transp. firme" (transparência firme, o valor
+  `steady` que já existe, incluído pela coordenadora em 2027-01-02), nas opções do sistema e do jogo. A escolha
+  vai como opção do core na abertura, sem gravar no cartão; sem escolha, nada é mandado.
+- **Padrão:** a "Transp. firme" (`steady`), nos dois consoles (2027-01-02). O usuário comparou as telas no R36S, gostou de
+  todas e deixou a escolha com a coordenadora: o `steady` junta os dois tipos de piscar, deixa quase o mesmo rastro do
+  valor de antes, menor que o do `ghost`, e custa no GA36 o mesmo. Limite aceito: uma figura que troca de pose a cada
+  dois quadros pode mostrar a pose antiga por cima da nova. Os `.opt` de fábrica e a ordem do catálogo mudam juntos: a linha mostra esse valor como o
+  herdado. O usuário viu a imagem no R36S em 2027-01-02 e aprovou ("ficou ótimo").
+  Falta medir a velocidade no R36S.
+- **A linha fica** (usuário, 2027-01-02): não há chave para escondê-la. O catálogo aceita um tipo de tela de um sistema só.
+- **Game Boy, Game Boy Color e Game Boy Advance** ficam como estão.
+
+### D23. Linhas da tela, desligadas de fábrica (usuário, 2027-01-02)
+Linha nas opções do sistema e do jogo, em todo sistema que roda no RetroArch, com os mesmos quatro valores em todos:
+Desligado, Horizontais, Verticais e Pixels separados.
+
+- **Desligado** é o padrão em todos: linha de varredura e grade são enfeite (regra do projeto).
+- **O jogador escolhe.** Qual combina com cada tela antiga fica para uma change futura. A lista está num lugar só
+  (`Lines`, no `lume-core`), para ganhar um valor ou um padrão por sistema.
+- O launcher só manda `lume_lines=rows`, `cols` ou `grid` na abertura. Quem desenha é o patch 0047 do RetroArch.
+- **Nome na tela:** "Linhas" em português e "Líneas" em espanhol; com o nome inteiro, "Padrão (Pixels separados)" não
+  cabe na linha em 640x480.
+
 ### D24. Linhas escuras, só por escolha do usuário (usuário, 2027-01-02)
 Pedido: uma opção para ligar linhas escuras, **desligada de fábrica em todos os sistemas**. Nos consoles de mesa e nos
 arcades, linhas horizontais entre as linhas do jogo; nos portáteis, uma grade fina que parece a separação entre os

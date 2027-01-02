@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use crate::keymap::KeyMap;
 use crate::pads::Pad;
 use crate::runner::{Kind, Runner};
+use crate::screentype::ScreenType;
 
 /// The libretro runner the core fields expand to.
 pub const LIBRETRO_RUNNER: &str = "retroarch";
@@ -71,6 +72,38 @@ impl Smooth {
 
     pub fn parse(s: &str) -> Option<Smooth> {
         Smooth::ALL.into_iter().find(|v| v.as_str() == s)
+    }
+}
+
+/// The lines drawn over the picture (game-integrity-effects D23), the same choice in every system that
+/// runs in RetroArch. A new one is a line here and its name in the texts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lines {
+    #[default]
+    Off,
+    Rows,
+    Cols,
+    /// both: the pixels apart
+    Grid,
+}
+
+impl Lines {
+    /// In the order of the menu.
+    pub const ALL: [Lines; 4] = [Lines::Off, Lines::Rows, Lines::Cols, Lines::Grid];
+
+    /// The form used in the options files and in `lume_lines` of RetroArch.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Lines::Off => "off",
+            Lines::Rows => "rows",
+            Lines::Cols => "cols",
+            Lines::Grid => "grid",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Lines> {
+        Lines::ALL.into_iter().find(|v| v.as_str() == s)
     }
 }
 
@@ -284,6 +317,13 @@ pub struct System {
     /// on RetroArch's pad in that emulator
     #[serde(default)]
     pub pad_wires: BTreeMap<String, BTreeMap<String, String>>,
+    /// emulator -> kind of screen -> the core option of it, as `name=value` (screentype.rs); absent = no
+    /// choice
+    #[serde(default)]
+    pub screen_type: BTreeMap<String, BTreeMap<String, String>>,
+    /// the kinds of the catalog that `screen_type` names, in the order of the catalog
+    #[serde(skip)]
+    pub screen_types: Vec<ScreenType>,
     /// the BIOS the system takes, in the catalog's order
     #[serde(default)]
     pub bios: Vec<Bios>,
@@ -410,6 +450,8 @@ struct RawCatalog {
     cores: BTreeMap<String, Core>,
     #[serde(default)]
     runner_links: BTreeMap<String, Vec<LinkMode>>,
+    #[serde(default)]
+    screen_types: Vec<ScreenType>,
 }
 
 #[derive(Debug, Clone)]
@@ -659,6 +701,8 @@ impl System {
             pads: Vec::new(),
             pads_always: false,
             pad_wires: BTreeMap::new(),
+            screen_type: BTreeMap::new(),
+            screen_types: Vec::new(),
             bios: Vec::new(),
             folder_bios: Vec::new(),
         }
@@ -747,11 +791,13 @@ impl Catalog {
         if raw.schema != 3 {
             return Err(format!("catalog schema {} (expected 3)", raw.schema));
         }
+        let screens = raw.screen_types;
         let systems = raw
             .systems
             .into_iter()
             .map(|mut s| {
                 s.folder_bios = folder_bios(&s.bios);
+                s.screen_types = screens.iter().filter(|t| s.screen_type.values().any(|o| o.contains_key(&t.id))).cloned().collect();
                 s
             })
             .collect();

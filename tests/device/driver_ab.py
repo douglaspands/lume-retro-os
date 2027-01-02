@@ -14,6 +14,7 @@ runs give no speed.
 
 --set NAME:KEY=VALUE changes a RetroArch setting for the runs of NAME, in a copy of the
 configuration in RAM: the user's file is not written. --bin NAME=FILE runs another RetroArch.
+--opt NAME:FOLDER:KEY=VALUE does the same with an option of the core whose options are in FOLDER (one core per NAME).
 
 --menu opens RetroArch's menu three times after the measured frames, and closes it twice: how long the
 screen stands still (menuflip), the memory with the menu open and closed, and a picture of each in
@@ -86,6 +87,20 @@ def start_script(name: str, keys: dict[str, str], report: bool, preload: str = "
             + (f"export LD_PRELOAD={preload}\n" if preload else "")
             + "".join(f"export {k}={shlex.quote(v)}\n" for k, v in (env or {}).items())
             + f'exec {WORK}/bin-{name}/retroarch "$@" --config {WORK}/config.cfg' + (f" 2> {WORK}/report\n" if report else "\n"))
+
+
+USER_OPTIONS = "/home/game/.config/retroarch/config"
+
+
+def with_options(text: str, options: dict[str, str]) -> str:
+    """The options file of a core with these values, each key once."""
+    lines = [x for x in text.splitlines() if x.split("=", 1)[0].strip() not in options]
+    return "\n".join([*lines, *(f'{k} = "{v}"' for k, v in options.items())]) + "\n"
+
+
+def options_keys(path: str) -> dict[str, str]:
+    """RetroArch reads and writes this file, and no options of the core, the folder or the game."""
+    return {"global_core_options": "true", "game_specific_options": "false", "core_options_path": path}
 
 
 SCHED = "/sys/kernel/debug/sched"
@@ -487,6 +502,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--shots", type=Path)
     ap.add_argument("--steps", type=int, default=0, metavar="N", help="with --shots: N more pictures, frame by frame")
     ap.add_argument("--set", action="append", default=[], metavar="NAME:KEY=VALUE")
+    ap.add_argument("--opt", action="append", default=[], metavar="NAME:FOLDER:KEY=VALUE", help="an option of the core")
     ap.add_argument("--preload", action="append", default=[], metavar="NAME=FILE", help="a library loaded first")
     ap.add_argument("--env", action="append", default=[], metavar="NAME:KEY=VALUE", help="a variable of the emulator")
     ap.add_argument("--core", action="append", default=[], metavar="NAME=FILE", help="mounted over --core-path")
@@ -584,6 +600,12 @@ def main(argv: list[str] | None = None) -> int:
             keys = {"savefile_directory": f"{WORK}/saves", "savestate_directory": f"{WORK}/states"}
             keys.update(keys_state if c.state else {})
             keys.update(s.split(":", 1)[1].split("=", 1) for s in args.set if s.startswith(f"{name}:"))
+            options = [s.split(":", 2)[1:] for s in args.opt if s.startswith(f"{name}:")]
+            if options:
+                user = shlex.quote(f"{USER_OPTIONS}/{options[0][0]}/{options[0][0]}.opt")
+                text = with_options(c.sh(f"cat {user}"), dict(o.split("=", 1) for _, o in options))
+                c.send(text.encode(), f"{WORK}/options-{name}.opt", "666")
+                keys.update(options_keys(f"{WORK}/options-{name}.opt"))
             if name in preloads:
                 c.send(Path(preloads[name]).read_bytes(), f"{WORK}/preload-{name}.so", "755")
             c.send(start_script(name, keys, args.blocks, f"{WORK}/preload-{name}.so" if name in preloads else "", env).encode(),

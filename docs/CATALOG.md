@@ -108,6 +108,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `pads` | lista de controles, **opcional** | os controles do console original e os perfis de botões de cada um, o de fábrica primeiro (`controller-profiles` D1; "Controles e perfis de botões", abaixo). Não vale junto com `key_map` |
 | `pads_always` | `true` ou ausente, só com `pads` | o emulador recebe o controle e o perfil de fábrica também sem escolha (o Nintendo 64, em que o R2 é Z e os dois lados de uma partida precisam do mesmo `alt-map`) |
 | `pad_wires` | objeto `{emulador: {botão original: botão do RetroArch}}`, só e sempre com `pads` | onde cada botão do controle original fica em cada emulador do sistema |
+| `screen_type` | objeto `{emulador: {tipo: "opção=valor"}}`, **opcional** | o que cada tipo de tela é na opção do core ("Tipo de tela", abaixo). Não vale junto com `pads` |
 | `border` | nome de uma arte, **opcional** | a borda com a aparência do portátil em volta do jogo (pedido do usuário, 2026-12-28; "Bordas dos portáteis", abaixo) |
 
 **BIOS nos dois cartões (`second-card`, D17).** Um core aceita uma pasta de BIOS só. A cada abertura, de um jogo de
@@ -386,18 +387,20 @@ O Select gira ao ser solto, para que um Fn+Select não gire a tela.
 **Tela lenta** (pedido do usuário, 2026-12-26; `0003-lume-lcd-ghosting.patch`): no Neo Geo Pocket e no
 WonderSwan, cada imagem é metade do quadro anterior, como no GBA. É o que deixa transparentes os sprites que
 os jogos desenham quadro sim, quadro não. Ligada de fábrica; nas opções do core, "Persistência da tela LCD"
-(`ngp_lcd_ghosting`, `wswan_lcd_ghosting`) desliga.
+(`ngp_lcd_ghosting`, `wswan_lcd_ghosting`) desliga. De fábrica, desde 2027-01-02, o valor é `steady`, a
+transparência firme; `enabled` (metade do quadro anterior) era o padrão antes.
 
 **Tela lenta do Game Gear** (`game-integrity-effects`; `0004-lume-game-gear-lcd.patch` do Genesis Plus GX):
 a opção do core `genesis_plus_gx_lcd_filter` passa a valer **só no Game Gear** (também num jogo de Master
 System rodando como Game Gear); no Mega Drive, Sega CD, Master System e SG-1000 ela não muda nada. De
-fábrica vem em `blend` (metade do quadro anterior); `enabled` é o filtro que o core já tinha (o ponto que
+fábrica vem em `steady`, a transparência firme (usuário, 2027-01-02); `blend` (metade do quadro anterior) era
+o padrão antes; `enabled` é o filtro que o core já tinha (o ponto que
 escurece apaga devagar) e `disabled` desliga. Teste: `tests/gpgx/`.
 
 **Transparência firme** (`game-integrity-effects` 2.4; `lume-steady-transparency.patch`): valor novo, `steady`,
 da mesma opção nos quatro cores (Neo Geo Pocket, WonderSwan, Game Gear, e MSX com o ColecoVision). Junta
-também o que aparece por dois quadros e some por dois, que hoje ainda pisca. **Não é o padrão:** espera o
-usuário ver as imagens. A regra e os números estão em `docs/tuning/screen-effects.md`. Teste: `tests/flicker/`.
+também o que aparece por dois quadros e some por dois. É o padrão desde 2027-01-02, menos
+no MSX e no ColecoVision, onde é só escolha. A regra e os números estão em `docs/tuning/screen-effects.md`. Teste: `tests/flicker/`.
 
 **Botões do Neo Geo Pocket** (`neogeo-pocket-core` D9; mapa lido no `libretro.c` do core).
 
@@ -602,6 +605,24 @@ não responde. Ela grava só depois do `OK`.
 | `LUME_PAD_MAP OK` | o mapa novo vale |
 | `LUME_PAD_MAP ERROR map` | o texto não foi entendido; o mapa anterior continua |
 | `LUME_PAD_MAP ERROR no-game` | não há jogo aberto |
+
+## Tipo de tela
+
+Change `game-integrity-effects` (D22). Os portáteis que não são Game Boy têm três telas: `steady` ("Transp. firme",
+transparência firme; o nome inteiro não cabe ao lado de "Padrão"), a de fábrica desde 2027-01-02, que junta também o que
+pisca dois quadros sim, dois não; `less` ("Menos rastro", metade do quadro anterior, o padrão de antes); e `more`
+("Mais rastro", a mistura de quatro quadros do core do Game Boy Color, valor `ghost` do `lume-longer-trail.patch`).
+Limite do `steady`: uma figura que troca de pose a cada dois quadros pode mostrar a pose antiga por cima da nova. Têm o
+campo: `gamegear`,
+`wonderswan` (que é também o Color), `ngp` e `ngpc`. Código: `lume-core` (`screentype.rs`, `options.rs`).
+
+- **`screen_types`**, no topo do catálogo: os tipos, o de fábrica primeiro, com `id` e o nome na tela em `en`, `pt` e
+  `es`. O primeiro tem de ser o que o core faz sozinho: o valor do arquivo `.opt` de fábrica (`lume-retroarch-cfg`).
+- **`screen_type`**, no sistema: para cada emulador, a opção do core de cada tipo, como `nome=valor`. O sistema tem só
+  os tipos que cita, sempre com o primeiro. Um tipo de um sistema só entra na lista de cima e no campo dele.
+- **Escolha:** `screen` (o id) em `games/<id>.toml`, depois em `systems/<id>.toml`. Sem escolha, nada é mandado. Com
+  ela, a opção vai em `lume_core_options` só naquela abertura, sem gravar no cartão. Um id desconhecido é ignorado.
+  Como o sistema não tem `pads`, a chave é só desta opção (`Effective::screen_option`).
 
 ## Sistema oferecido por console
 

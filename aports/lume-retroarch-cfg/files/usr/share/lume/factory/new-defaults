@@ -52,10 +52,18 @@ opt:Genesis Plus GX genesis_plus_gx_bios
 opt:PCSX-ReARMed pcsx_rearmed_bios
 opt:PCSX-ReARMed pcsx_rearmed_show_bios_bootlogo
 #
-# The slow screen of the Game Gear, half of the frame before (the games counted on it; the
-# Lume patch limits the option to the Game Gear, game-integrity-effects 2.1): it wins once
-# over the "disabled" RetroArch saved.
+# The slow screen of the Game Gear (the games counted on it; the Lume patch limits the option to
+# the Game Gear, game-integrity-effects 2.1): it wins once over the "disabled" RetroArch saved.
+# "steady" since 2027-01-02 (the user compared them on the R36S): it also joins what blinks two
+# frames on, two off. Before, "blend", half of the frame before.
 opt:Genesis Plus GX genesis_plus_gx_lcd_filter
+# The same on the Neo Geo Pocket and the WonderSwan (the user, 2027-01-02). These cores had
+# no factory file: the second line names the value they saved by themselves, so "disabled" on a
+# card is the player's and stays.
+opt:Beetle NeoPop ngp_lcd_ghosting
+opt:Beetle NeoPop ngp_lcd_ghosting="enabled"
+opt:Beetle WonderSwan wswan_lcd_ghosting
+opt:Beetle WonderSwan wswan_lcd_ghosting="enabled"
 #
 # What the tube hid at the edges of the picture (the user, 2027-01-01, game-integrity-effects 2.16):
 # the 8 columns on the right of the NES (the left ones stay, games write there), the empty left

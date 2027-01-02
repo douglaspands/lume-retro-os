@@ -564,7 +564,12 @@ Configurações, sempre. Um item por vez.
   ciclam Padrão, Ligado e Desligado. Um jogo com opção própria ganha um ponto no canto da capa.
   B volta ao menu do jogo. **Suavizar** (`picture-smoothing`) é Desligado ou Suave, com o
   padrão de fábrica por sistema no catálogo (`smooth`, `docs/CATALOG.md`), e vale só na execução:
-  Suave liga o `video_smooth`.
+  Suave liga o `video_smooth`. **Tipo de tela** (`game-integrity-effects`, D22), no Game Gear, Neo Geo Pocket e
+  WonderSwan: Transp. firme (de fábrica), Menos rastro ou Mais rastro. Vale só na execução
+  ("Tipo de tela", `docs/CATALOG.md`).
+  **Linhas** (linhas da tela, D23), em todo sistema do RetroArch: Desligado (de fábrica), Horizontais, Verticais ou
+  Pixels separados. Vale só na execução: vai em `lume_lines` (`rows`, `cols`, `grid`; patch 0047 do RetroArch), e
+  desligado nada é mandado. No cartão é o campo `lines` dos arquivos de opções. A lista é o `Lines` do `lume-core`.
 - **Incluir em favoritos** / **Remover dos favoritos**.
 
 As listas dos menus e das Configurações dão a volta: para baixo no último item vai ao primeiro.

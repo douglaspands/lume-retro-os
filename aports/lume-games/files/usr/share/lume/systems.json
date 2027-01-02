@@ -1,5 +1,9 @@
 {
   "schema": 3,
+  "screen_types": [
+    {"id": "steady", "name": {"en": "Steady blend", "pt": "Transp. firme", "es": "Mezcla firme"}},
+    {"id": "less", "name": {"en": "Less trail", "pt": "Menos rastro", "es": "Menos rastro"}},
+    {"id": "more", "name": {"en": "More trail", "pt": "Mais rastro", "es": "Más rastro"}}],
   "systems": [
     {
       "id": "nes",
@@ -55,6 +59,7 @@
     },
     {
       "id": "gamegear",
+      "screen_type": {"genesis_plus_gx_lume": {"less": "genesis_plus_gx_lcd_filter=blend", "more": "genesis_plus_gx_lcd_filter=ghost", "steady": "genesis_plus_gx_lcd_filter=steady"}},
       "turbo_xy": true,
       "smooth": "soft",
       "name": "Game Gear",
@@ -295,6 +300,7 @@
     },
     {
       "id": "wonderswan",
+      "screen_type": {"mednafen_wswan_lume": {"less": "wswan_lcd_ghosting=enabled", "more": "wswan_lcd_ghosting=ghost", "steady": "wswan_lcd_ghosting=steady"}},
       "border": "wonderswan",
       "smooth": "soft",
       "name": "WonderSwan",
@@ -309,6 +315,7 @@
     },
     {
       "id": "ngp",
+      "screen_type": {"mednafen_ngp_lto_lume": {"less": "ngp_lcd_ghosting=enabled", "more": "ngp_lcd_ghosting=ghost", "steady": "ngp_lcd_ghosting=steady"}},
       "border": "ngp",
       "turbo_xy": true,
       "smooth": "soft",
@@ -324,6 +331,7 @@
     },
     {
       "id": "ngpc",
+      "screen_type": {"mednafen_ngp_lto_lume": {"less": "ngp_lcd_ghosting=enabled", "more": "ngp_lcd_ghosting=ghost", "steady": "ngp_lcd_ghosting=steady"}},
       "border": "ngpc",
       "turbo_xy": true,
       "smooth": "soft",

@@ -194,6 +194,9 @@ ADDED_AFTER_MOVE = {
     # game-integrity-effects 2.16: the lines the tube hid on the PC Engine
     "usr/share/lume/factory/retroarch/config/Beetle PCE Fast/Beetle PCE Fast.opt",
     "usr/share/lume/factory/retroarch/config/FCEUmm/FCEUmm.opt",
+    # the user, 2027-01-02: the steady screen of the other handhelds
+    "usr/share/lume/factory/retroarch/config/Beetle NeoPop/Beetle NeoPop.opt",
+    "usr/share/lume/factory/retroarch/config/Beetle WonderSwan/Beetle WonderSwan.opt",
     # doom-core: the two-stick device of the Doom core, a factory core remap
     "usr/share/lume/factory/retroarch/config/remaps/PrBoom/PrBoom.rmp",
     # game-experience-tuning 18.3a (D18): the port runner and the Lume control folder of the

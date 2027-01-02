@@ -55,6 +55,15 @@ def test_the_start_script_changes_only_a_copy(ab):
     assert all(f"> {ab.WORK}/config.cfg" in line for line in text.splitlines() if ">" in line)
 
 
+def test_the_options_of_a_core_change_only_in_a_copy(ab):
+    text = ab.with_options('a_mix = "on"\na_mix_more = "1"\n', {"a_mix": "steady"})
+    assert text == 'a_mix_more = "1"\na_mix = "steady"\n'
+    keys = ab.options_keys(f"{ab.WORK}/options-B.opt")
+    assert keys["core_options_path"].startswith("/run/")
+    # the user's own files of a core, a folder or a game are not read over it, nor written
+    assert (keys["global_core_options"], keys["game_specific_options"]) == ("true", "false")
+
+
 def test_the_common_state_stays_in_ram(ab):
     text = ab.state_script()
     assert "/storage" not in text
