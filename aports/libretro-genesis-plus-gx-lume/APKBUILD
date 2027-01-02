@@ -29,6 +29,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/Genesis-Plus-GX/ar
 	0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch
 	0004-state-a-fast-load-keeps-the-sound-timing-of-the-state.patch
 	0005-state-the-frames-without-picture-and-a-load-lose-nothing.patch
+	0006-state-the-pads-go-on-after-a-load.patch
 	"
 builddir="$srcdir/Genesis-Plus-GX-$_commit"
 options="!check" # No tests
@@ -104,11 +105,11 @@ package() {
 	install -dm755 "$pkgdir"/usr/share/libretro/info
 	sed -e "s/^\(corename *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
 		-e "s/^\(display_name *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
-		-e 's/^display_version *=.*/display_version = "v1.7.4-lume1"/' \
+		-e 's/^display_version *=.*/display_version = "v1.7.4-lume2"/' \
 		"$_info" > "$_out"
 	grep -q "^corename *= *\".*(${_lume_label})\"" "$_out" \
 		|| { error "no corename in $_info"; return 1; }
-	grep -q '^display_version = "v1.7.4-lume1"$' "$_out" \
+	grep -q '^display_version = "v1.7.4-lume2"$' "$_out" \
 		|| { error "no display_version line in $_info"; return 1; }
 	# armv7: the flags reached the compiler (the FPU default of the distro is vfpv3-d16, no NEON)
 	if [ "$CARCH" = armv7 ]; then
@@ -134,4 +135,5 @@ e4d40ebc27f2ce388b28abee03b75d0cd618b30cf6d05fb11245c31702461c7ded4628e4cb5a0228
 4ee6a3c439c725b3c49f2cc6b794feac61b0155623fe7ce0cc9fc522542990e654c13c9dec5b7193d4ab23ac4c4b6c3edb590902b9071d9db1b6e7a58ca5918d  0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch
 4e02575642031866310a03b6d489bf81f477eaf42c75d8da402c9d46f1ab7685a698efd7ca2a29028bd3ad99d2e02aef020253b63e8151c8c6727b322e148748  0004-state-a-fast-load-keeps-the-sound-timing-of-the-state.patch
 3b84a7362b094adbd4588dc386b2b6f0000c18837d905c983a01f1a86a9977638680fce194b5826da1ed307071a7b7e1b6282c025dd5e445a34fdd905721ca81  0005-state-the-frames-without-picture-and-a-load-lose-nothing.patch
+8d6026492650d22c66db0b99f049bc89da2c6ec9146bac75e335e06f09fece8a73b6dda766d03b7ca6a66f61f53d5faeb2ae6e14543e41893abb47f712e0b39f  0006-state-the-pads-go-on-after-a-load.patch
 "
