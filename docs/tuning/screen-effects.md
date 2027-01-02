@@ -406,7 +406,8 @@ ciclos por quadro a mais que o `mix`.
 Valor da opção que já existe em cada core. **É o padrão de fábrica** do Game Gear, do Neo Geo Pocket e do WonderSwan
 desde 2027-01-02: o usuário comparou no R36S este, o de antes e o `ghost`, e deixou a escolha com a coordenadora. Motivos:
 junta os dois tipos de piscar (com o `ghost` ele viu um texto voltar a piscar), deixa quase o
-mesmo rastro do valor de antes, menor que o do `ghost`, e custa no GA36 o mesmo que o valor de antes. No MSX e no ColecoVision é só escolha.
+mesmo rastro do valor de antes, menor que o do `ghost`, e custa no GA36 o mesmo que o valor de antes. O usuário viu a imagem no R36S em 2027-01-02 e aprovou ("ficou ótimo").
+No MSX e no ColecoVision é só escolha.
 O mesmo `lume_flicker.h` está nos quatro cores.
 
 ### A regra
