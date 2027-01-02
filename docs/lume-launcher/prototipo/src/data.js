@@ -70,7 +70,7 @@
     const WB = ['Runner', 'Quest', 'Fighters', 'Racer', 'Kingdom', 'Blaster', 'Legends', 'Adventure', 'Island', 'Warriors', 'Odyssey', 'Heroes'];
     const cache = {};
     gamesOf = cid => cache[cid] || (cache[cid] = Array.from({ length: 24 }, (_, i) => {
-      const h = hash(cid + i), c = CONSOLES.find(x => x.id === cid);
+      const h = hash(cid + i), c = consoleOf(cid);
       return { id: cid + ':' + i, cid, abbr: c.abbr, title: WA[h % 12] + ' ' + WB[(h >> 3) % 12], img: null,
         saves: h % 4 === 0 ? [] : [{ k: '1', core: '', d: '12/11 21:40', th: null }, { k: 'a', core: '', d: '13/11 09:05', th: null }] };
     }));
@@ -156,7 +156,10 @@
   const isRetroarch = c => !STANDALONE.has(coreName(c));
   /* review only (overclock-and-factory-settings 6.1, ?tela=jogo-oc-psp): a standalone console that is not on the Dock, so the game sheet
      of a PPSSPP sample game opens even when the demo data has no PSP */
-  const REVIEW_CONSOLES = [{ id: 'psp', abbr: 'PSP', sub: 'PlayStation Portable', hue: 215, cores: CORES.psp }];
+  const REVIEW_CONSOLES = [{ id: 'psp', abbr: 'PSP', sub: 'PlayStation Portable', hue: 215, cores: CORES.psp },
+    /* controller-profiles 1.3: the systems with pads and profiles, when the page runs without the user's catalog */
+    ...[['megadrive', 'MD', 'Mega Drive'], ['segacd', 'SCD', 'Sega CD'], ['sega32x', '32X', 'Sega 32X'], ['saturn', 'SAT', 'Saturn'], ['n64', 'N64', 'Nintendo 64'],
+      ['pcengine', 'PCE', 'PC Engine'], ['psx', 'PS1', 'PlayStation']].map(([id, abbr, sub]) => ({ id, abbr, sub, hue: 215, cores: CORES.snes }))];
   const consoleOf = id => CONSOLES.find(c => c.id === id) || REVIEW_CONSOLES.find(c => c.id === id);
 
   Lume.data = { CONSOLES, gamesOf, art, shots, demoSaves, savesFor, coreName, isRetroarch, consoleOf, real: !!cat };

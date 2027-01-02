@@ -29,8 +29,15 @@
  *       sound and picture. States are asked for as netplay does (fast savestates, the rollback
  *       context). Every STEP frames (default 10) both states are compared; prints
  *       "ROLLBACK compared=<n> different=<n> first=<frame> bytes=<ranges>" and ends with 1 when
- *       one differs. B = 0: only the state taken at the start. -v writes the two states
+ *       one differs. The pictures of the member's frames that are shown and not run again are compared
+ *       too: "PICTURE shown=<n> different=<n> first=<frame> guessed=<n> wrong=<n>", for information (a core that draws
+ *       over the picture before may differ); wrong: the frames with the other buttons whose picture was
+ *       another, without which the rollbacks prove nothing about a filter that keeps the frames before). B = 0: only the state taken at the start. -v writes the two states
  *       of the first different frame to PREFIX.centre and PREFIX.member.
+ * -p: keeps the pictures of the centre (up to a few hundred MB) and also prints "PIXELS mean=<n> most=<n> of=<n>",
+ *       how many pixels are not the same in the frames of PICTURE that differ.
+ * -c: the player of an arcade board: a coin and the start every 5 s, and a stick and buttons that change
+ *       every few frames, so that the frames with the other buttons are seen on the screen.
  * Build: gcc -O2 -Wall -o staterun staterun.c -I<core>/libretro-common/include -ldl
  */
 #define _GNU_SOURCE
@@ -181,7 +188,15 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data) {
   }
 }
 
+static uint8_t *keep_to;       /* -p: the picture of this frame goes here, without gaps */
+static size_t keep_size, keep_max;
+
 static void RETRO_CALLCONV video_cb(const void *data, unsigned w, unsigned h, size_t pitch) {
+  if (keep_to && data) {
+    size_t line = w * (pixfmt == RETRO_PIXEL_FORMAT_XRGB8888 ? 4 : 2);
+    keep_size = line * h <= keep_max ? line * h : 0;
+    for (unsigned y = 0; keep_size && y < h; y++) memcpy(keep_to + y * line, (const uint8_t *)data + y * pitch, line);
+  }
   if (!hashing || !data) return;
   for (unsigned y = 0; y < h; y++)
     hash_bytes(&hash_video, (const unsigned char *)data + y * pitch,
@@ -197,9 +212,23 @@ static size_t RETRO_CALLCONV audio_batch_cb(const int16_t *d, size_t frames) {
 }
 static void RETRO_CALLCONV input_poll_cb(void) {}
 
+static int coins;   /* -c */
+
+static int16_t arcade_buttons(long f) {
+  static const unsigned char stick[4] = { RETRO_DEVICE_ID_JOYPAD_RIGHT, RETRO_DEVICE_ID_JOYPAD_LEFT,
+                                          RETRO_DEVICE_ID_JOYPAD_UP, RETRO_DEVICE_ID_JOYPAD_DOWN };
+  uint32_t n = (uint32_t)(f / 5) * 2654435761u;
+  int16_t m = (1 << stick[n >> 30]) | ((n >> 20 & 3) == 0) << RETRO_DEVICE_ID_JOYPAD_B |
+              ((n >> 16 & 3) == 0) << RETRO_DEVICE_ID_JOYPAD_A | ((n >> 12 & 7) == 0) << RETRO_DEVICE_ID_JOYPAD_Y;
+  if (f % 300 < 6) m = 1 << RETRO_DEVICE_ID_JOYPAD_SELECT;
+  else if (f % 300 >= 60 && f % 300 < 66) m = 1 << RETRO_DEVICE_ID_JOYPAD_START;
+  return m;
+}
+
 /* the button pattern of runner.c: past the title screens, then move and act */
 static int16_t buttons(long f) {
   int16_t m = 0;
+  if (coins) return arcade_buttons(f);
   if (f >= 200 && f % 300 < 6) m |= 1 << RETRO_DEVICE_ID_JOYPAD_START;
   if (f >= 900) {
     if ((f / 120) % 3 != 0) m |= 1 << RETRO_DEVICE_ID_JOYPAD_RIGHT;
@@ -287,6 +316,8 @@ int main(int argc, char **argv) {
     } else if (trace && !strcmp(argv[i], "-q")) quiet = 1;
     else if (rollback && !strcmp(argv[i], "-v") && i + 1 < argc) differ_path = argv[++i];
     else if (rollback && !strcmp(argv[i], "-r")) keep_sram = 1;
+    else if (rollback && !strcmp(argv[i], "-c")) coins = 1;
+    else if (rollback && !strcmp(argv[i], "-p")) keep_max = 512 * 256 * 2;
     else if ((trace || rollback) && !strcmp(argv[i], "-s") && i + 1 < argc) { step = atol(argv[++i]); if (step < 1) return 2; }
     else { fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
   }
@@ -402,8 +433,15 @@ int main(int argc, char **argv) {
     if (sram_len > sizeof sram_now) sram_len = sizeof sram_now;
     double again_us = 0;
     long again = 0;
+    uint64_t *drawn = calloc(k + 1, sizeof *drawn);   /* the picture of each frame of the centre */
+    const uint64_t hash_start = hash_video;
+    uint8_t *pictures = keep_max ? malloc(keep_max * (k + 1)) : NULL, *picture = keep_max ? malloc(keep_max) : NULL;
+    size_t *picture_size = calloc(k + 1, sizeof *picture_size), pixels = 0, most = 0, of = 0;
+    if (keep_max && (!pictures || !picture)) { fprintf(stderr, "no memory for the pictures\n"); return 1; }
+    long shown = 0, other = 0, other_first = -1, guessed = 0, wrong = 0;
     in_match = 1;
     for (cur_frame = 0; cur_frame < n; cur_frame++) p_retro_run();
+    hashing = 1;
     centre[0] = malloc(size);
     STATE_OUT(centre[0]);
     /* the save RAM is not in the state: without this the second pass starts with what the game
@@ -412,7 +450,12 @@ int main(int argc, char **argv) {
     size_t sram_size = p_retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
     if (sram && sram_size) { sram_then = malloc(sram_size); memcpy(sram_then, sram, sram_size); }
     for (long i = 1; i <= k; i++) {
+      hash_video = hash_start;
+      if (keep_max) keep_to = pictures + keep_max * i;
       p_retro_run(); cur_frame++;
+      drawn[i] = hash_video;
+      picture_size[i] = keep_size;
+      keep_to = NULL;
       STATE_OUT(st);       /* netplay takes one after each frame */
       if (i % step) continue;
       centre[i / step] = malloc(size);
@@ -427,7 +470,13 @@ int main(int argc, char **argv) {
         long now = cur_frame;
         STATE_OUT(point);
         if (keep_sram && sram) memcpy(sram_now, sram, sram_len);
-        for (long b = 0; b < back; b++) { cur_frame = now + 60 + b; p_retro_run(); STATE_OUT(st); }
+        for (long b = 0; b < back; b++) {
+          cur_frame = now + 60 + b;
+          hash_video = hash_start;
+          p_retro_run();
+          guessed++; wrong += hash_video != drawn[i + b];
+          STATE_OUT(st);
+        }
         STATE_IN(point);
         if (keep_sram && sram) memcpy(sram, sram_now, sram_len);
         replaying = 1;
@@ -449,7 +498,23 @@ int main(int argc, char **argv) {
         i += back - 1;
         continue;
       }
+      hash_video = hash_start;
+      keep_to = picture;
       p_retro_run(); cur_frame++;
+      keep_to = NULL;
+      shown++;
+      if (hash_video != drawn[i]) {
+        other++;
+        if (other_first < 0) other_first = i;
+        if (keep_max && keep_size == picture_size[i]) {
+          const size_t bytes = pixfmt == RETRO_PIXEL_FORMAT_XRGB8888 ? 4 : 2;
+          size_t here = 0;
+          of = keep_size / bytes;
+          for (size_t j = 0; j < keep_size; j += bytes)
+            here += memcmp(picture + j, pictures + keep_max * i + j, bytes) != 0;
+          if (i > 3) { pixels += here; if (here > most) most = here; } /* before, the centre had drawn the frames before the first */
+        }
+      }
       STATE_OUT(st);
       if (i % step) continue;
       int d = 0;
@@ -461,6 +526,8 @@ int main(int argc, char **argv) {
     printf("ROLLBACK size=%zu compared=%ld different=%ld first=%ld bytes=", size, compared, different, first);
     if (!print_ranges(map, size)) printf("none");
     printf("\n");
+    printf("PICTURE shown=%ld different=%ld first=%ld guessed=%ld wrong=%ld\n", shown, other, other_first, guessed, wrong);
+    if (keep_max) printf("PIXELS mean=%.0f most=%zu of=%zu\n", other ? (double)pixels / other : 0.0, most, of);
     if (again) printf("AGAIN frames=%ld mean=%.0f us\n", again, again_us / again);
     p_retro_unload_game();
     p_retro_deinit();

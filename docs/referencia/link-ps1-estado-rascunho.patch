@@ -1,0 +1,121 @@
+DRAFT, not in any package: pcsx_rearmed, a state of a match with only what the game has.
+On top of patches 0001 and 0002 of libretro-pcsx-rearmed-lume. See link-perf-plano.md, "PS1".
+
+--- a/frontend/libretro.c
++++ b/frontend/libretro.c
+@@ -1270,6 +1270,7 @@
+       return;
+    netplay_drc_thread_off = true;
+    netplay_force_drc_thread_off();
++   lume_in_match = 1;
+    psxCpu->ApplyConfig();
+    SysPrintf("netplay: dynarec compile thread off\n");
+ }
+--- a/libpcsxcore/misc.h
++++ b/libpcsxcore/misc.h
+@@ -65,6 +65,7 @@
+ int CheckResetManualExe();
+ int Load(const char *ExePath);
+ 
++extern int lume_in_match; // lume-link: a state of a netplay match, the same on the two consoles
+ int SaveState(const char *file);
+ int LoadState(const char *file);
+ int CheckState(const char *file);
+--- a/libpcsxcore/misc.c
++++ b/libpcsxcore/misc.c
+@@ -46,6 +46,7 @@
+ int  CdromFrontendId; // for frontend use
+ 
+ static u32 save_counter;
++int lume_in_match;
+ static char *manuallyLoadedExePath;
+ 
+ // PSX Executable types
+@@ -771,7 +772,8 @@
+ 	u32 frame_counter;
+ 	int CdromFrontendId;
+ 	u32 save_counter;
+-	u32 reserved[32];
++	u32 card_flags; // lume-link: 0x100 and McdFlag, only in a match
++	u32 reserved[31];
+ };
+ 
+ #define EX_SCREENPIC_SIZE (128 * 96 * 3)
+@@ -808,7 +810,9 @@
+ 	misc->gpuSr = HW_GPU_STATUS;
+ 	misc->frame_counter = frame_counter;
+ 	misc->CdromFrontendId = CdromFrontendId;
+-	misc->save_counter = ++save_counter;
++	// lume-link: how many states this console saved is not of the game, and never the same on two
++	misc->save_counter = 0;
++	misc->card_flags = lume_in_match ? 0x100u | McdFlag[0] | (u32)McdFlag[1] << 16 : 0;
+ 	memset(misc->reserved, 0, sizeof(misc->reserved));
+ 
+ 	psxCpu->Notify(R3000ACPU_NOTIFY_BEFORE_SAVE, NULL);
+@@ -851,6 +855,7 @@
+ 	SaveFuncs.write(f, vram, 1024*512*2);
+ 
+ 	// spu
++	memset(u.spu_part2, 0, sizeof(u.spu_part2)); // lume-link: it does not write all of it
+ 	SPU_freeze(1, &u.spu_hdr, &spuram, u.spu_part2, psxRegs.cycle);
+ 	assert(u.spu_hdr.Size > sizeof(u.spu_hdr) + 512*1024);
+ 	assert(u.spu_hdr.Size <= sizeof(u.spu_hdr) + 512*1024 + sizeof(u.spu_part2));
+@@ -982,6 +987,11 @@
+ 	}
+ 
+ 	sioFreeze(f, 0);
++	if (misc->magic == MISC_MAGIC && (misc->card_flags & 0x100)) {
++		// nobody changed the card between two frames of a match
++		McdFlag[0] = misc->card_flags;
++		McdFlag[1] = misc->card_flags >> 16;
++	}
+ 	cdrFreeze(f, 0);
+ 	psxHwFreeze(f, 0);
+ 	psxRcntFreeze(f, 0);
+--- a/libpcsxcore/cdrom.c
++++ b/libpcsxcore/cdrom.c
+@@ -1777,7 +1777,9 @@
+ 		getCdInfo();
+ 
+ 		cdr.FifoOffset = tmp < DATA_SIZE ? tmp : DATA_SIZE;
+-		cdr.FifoSize = (cdr.Mode & MODE_SIZE_2340) ? 2340 : 2048 + 12;
++		// lume-link: the mode may have changed after the sector in the fifo was read
++		if (!lume_in_match && cdr.FifoSize != 2340 && cdr.FifoSize != 2048 + 12)
++			cdr.FifoSize = (cdr.Mode & MODE_SIZE_2340) ? 2340 : 2048 + 12;
+ 		if (cdr.SubqForwardSectors > SUBQ_FORWARD_SECTORS)
+ 			cdr.SubqForwardSectors = SUBQ_FORWARD_SECTORS;
+ 
+--- a/libpcsxcore/psxcounters.c
++++ b/libpcsxcore/psxcounters.c
+@@ -602,7 +602,7 @@
+         {
+             _psxRcntWmode( i, rcnts[i].mode );
+             count = (psxRegs.cycle - rcnts[i].cycleStart) / rcnts[i].rate;
+-            if (count > 0x1000)
++            if (count > 0x10000) // lume-link: only one that is out of range, the write below drops the part of a count
+                 _psxRcntWcount( i, count & 0xffff );
+         }
+         scheduleRcntBase();
+--- a/libpcsxcore/new_dynarec/emu_if.c
++++ b/libpcsxcore/new_dynarec/emu_if.c
+@@ -49,6 +49,10 @@
+ 	ari64_thread_sync();
+ 
+ 	if (mode != 0) { // save
++		// lume-link: the list saves the time to compile the blocks after a load. It is not of the
++		// game and is another one on each console: the states of a match go without it
++		if (lume_in_match)
++			return;
+ 		size = new_dynarec_save_blocks(addrs, sizeof(addrs));
+ 		if (size == 0)
+ 			return;
+--- a/plugins/gpulib/gpu.c
++++ b/plugins/gpulib/gpu.c
+@@ -1104,6 +1104,7 @@
+       gpu.cmd_len = 0;
+       for (i = 8; i > 1; i--)
+         GPUwriteStatus((i << 24) | freeze->ulControl[i]);
++      memcpy(gpu.regs, freeze->ulControl, sizeof(gpu.regs)); // lume-link: one never written stays 0
+       renderer_sync_ecmds(gpu.ex_regs);
+       renderer_update_caches(0, 0, 1024, 512, 0);
+       gpu_async_sync_ecmds(&gpu);

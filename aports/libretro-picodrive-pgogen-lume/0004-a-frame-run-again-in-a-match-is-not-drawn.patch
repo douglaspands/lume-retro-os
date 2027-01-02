@@ -1,0 +1,47 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] netplay: a frame that is run again is not drawn
+
+RetroArch's netplay runs some frames again when the buttons of the other console come late, 2 to 4 at
+once, and shows none of them. It says so in RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, which this core
+did not read: it drew them all, 11 to 13 ms for each frame on the GA36 in a 32X match, longer in all
+than the sound waits.
+
+The core's own frame skip does the rest. Not in the 8-bit systems, where the drawing gives the game the
+status bits of the sprites. The sound stays: its chips go on with it. The state says that the palette
+of the 32X changed, as it does for the one of the Mega Drive: it is only a table to make again, a load
+always makes it, and a frame that was not drawn leaves it to do.
+
+After an upgrade: `staterun ... rollback 900 1800 3 -r` (tools/core-ab-harness) finds no different
+state, and the pictures it shows differ no more than without this patch.
+
+--- a/pico/state.c
++++ b/pico/state.c
+@@ -445,6 +445,8 @@
+     {
+       struct Pico32x sys = Pico32x;
+       sys.emu_flags &= ~P32XF_DRC_ROM_C;
++      // lume: a load draws with a new palette; a frame that was not drawn leaves it to do
++      sys.dirty_pal = 1;
+       CHECKED_WRITE_BUFF(CHUNK_32XSYS,  sys);
+     }
+     CHECKED_WRITE_BUFF(CHUNK_M68K_BIOS, Pico32xMem->m68k_rom);
+--- a/platform/libretro/libretro.c
++++ b/platform/libretro/libretro.c
+@@ -2480,6 +2480,17 @@
+          frameskip_counter++;
+    }
+ 
++   /* Lume: a frame that RetroArch runs again in a netplay match is not shown: it is
++    * not drawn. Not in the 8-bit systems, where the drawing gives the game the
++    * status bits of the sprites */
++   if (!(PicoIn.AHW & PAHW_SMS)) {
++      int av_enable = 0;
++
++      if (environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av_enable) &&
++            !(av_enable & 1))
++         PicoIn.skipFrame = 1;
++   }
++
+    /* If frameskip settings have changed, update
+     * frontend audio latency */
+    if (update_audio_latency) {

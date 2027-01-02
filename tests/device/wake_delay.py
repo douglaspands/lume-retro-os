@@ -12,7 +12,7 @@ not written (the program that writes it is covered while the game is open). The 
 twice from the card, without the cache, and must be the same (and the same as --sha256 if given).
 
 It writes nothing on the card, installs nothing and restarts nothing; the system goes on with its own logs. It
-refuses to start above --hottest or under 35% of battery. No game is named. --save keeps the raw answer (names of
+refuses to start above --hottest or under 5% of battery. No game is named. --save keeps the raw answer (names of
 programs only) under cache/.
 """
 from __future__ import annotations
@@ -28,6 +28,7 @@ from pathlib import Path
 from driver_ab import RETROARCH, WORK, DriverBench, start_script
 from driver_soak import ALIVE, LOWEST, guard_script, stop
 from msx_check import HOSTS
+from quiet import nothing_left, quiet
 
 from lume_tool import wake_delay
 
@@ -107,6 +108,8 @@ def main(argv: list[str] | None = None) -> int:
     if c.trace_left() or c.sh(f"[ -e {WORK} ] && echo yes || true").strip():
         raise SystemExit(f"{args.console}: another run is on or left files: nothing was done")
     c.fit(args.hottest)
+    if not c.running():
+        quiet(c.sh)
     for s in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, stop)
     wrote = int(c.sh(WROTE))
@@ -135,6 +138,7 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(2)                   # the count of the game goes to the program that covers it
             c.umount()
             c.sh(f"rm -rf {WORK}")
+        nothing_left(c.sh, c.running())
         left = c.trace_left()
         print(f"trace {'LEFT ON THE CONSOLE' if left else 'off and gone'}; the card took {(int(c.sh(WROTE)) - wrote) / 2:.0f} KB "
               "meanwhile, from the system's own logs or anything else", flush=True)

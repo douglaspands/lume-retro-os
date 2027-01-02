@@ -32,15 +32,17 @@ from lume_tool import dev  # noqa: E402
 from msx_check import HOSTS  # noqa: E402
 from n64_bench import parse  # noqa: E402
 from picture_check import untouched  # noqa: E402
+from quiet import Around  # noqa: E402
 
 PPSSPP_DIR = "/usr/lib/ppsspp-standalone"
 PPSSPP = f"{PPSSPP_DIR}/PPSSPPSDL"
-ROWS, EMPTY = 259, 258
+ROWS, EMPTY, WAITED = 259, 258, 255
 NAMES = {0x09: "gem close", 0x2d: "handle to dma-buf", 0x2e: "dma-buf to handle", 0x3a: "wait for refresh",
          0xb0: "page flip", 0xbc: "atomic commit", 0xbf: "syncobj create", 0xc0: "syncobj destroy",
          0xc1: "syncobj to fd", 0xc2: "fd to syncobj", 0xc3: "syncobj wait", 0xc4: "syncobj reset",
          256: "mmap", 257: "munmap"}
-LIMA = {0x40: "param", 0x41: "create", 0x42: "info", 0x43: "submit", 0x44: "wait", 0x45: "context", 0x46: "context free"}
+LIMA = {0x40: "param", 0x41: "create", 0x42: "info", 0x43: "submit", 0x44: "wait", 0x45: "context", 0x46: "context free",
+        WAITED: "wait, not a question"}
 PANFROST = {0x40: "submit", 0x41: "wait", 0x42: "create", 0x43: "mmap offset", 0x44: "param", 0x45: "bo offset",
             0x48: "madvise"}
 
@@ -130,10 +132,11 @@ class Calls(DriverBench):
               f"busiest threads {', '.join(f'{ns / 1e7 / wall:.0f}%' for ns in threads)}", flush=True)
         if calls is None:
             return
-        total = sum(c for _, c, _ in calls.values())
-        print(f"   calls {sum(k for k, _, _ in calls.values()):.1f} per picture, CPU {total / 1e3:.3f} ms per picture, "
+        real = [v for i, v in calls.items() if i != WAITED]  # counted in "wait" already
+        total = sum(c for _, c, _ in real)
+        print(f"   calls {sum(k for k, _, _ in real):.1f} per picture, CPU {total / 1e3:.3f} ms per picture, "
               f"{total * n / wall / 1e4:.1f}% of one core, {100 * total * 1e3 * n / cpu:.1f}% of the emulator's CPU")
-        for i, (k, c, w) in sorted(calls.items(), key=lambda kv: -kv[1][1])[:8]:
+        for i, (k, c, w) in sorted(calls.items(), key=lambda kv: (kv[0] != WAITED, -kv[1][1]))[:9]:
             print(f"      {names.get(i, hex(i)):<18} {k:8.2f} per picture  CPU {c:8.1f} us  wall {w:8.1f} us", flush=True)
 
 
@@ -167,6 +170,9 @@ def main() -> int:
     c.lib = c.sh("ls /usr/lib/libgallium-*.so").strip()
     if c.running() or c.sh(f"[ -e {WORK} ] && echo yes || true").strip():
         raise SystemExit("the console is in use, or a run was cut short: nothing was done")
+    for system in Calls.systems:
+        c.own_file(c.program(system))
+    around = Around(c.sh, lambda x: dev.ssh_argv(c.host, x), args.console)
     try:
         c.sh(f"mkdir -p {WORK}/saves {WORK}/states {WORK}/bin {WORK}/psp "
              f"{WORK}/psp-config/ppsspp/PSP/SYSTEM ; cp {RETROARCH} {WORK}/bin/")
@@ -219,6 +225,7 @@ def main() -> int:
         c.sh(f"rm -rf {WORK}")
         gone = [f for s in Calls.systems for f in c.before[s] - c.written(s)]
         print(f"THE CARD LOST {len(gone)} SAVE FILES" if gone else "every save of the start is on the card", flush=True)
+        around.end(c.running())
     return 0
 
 

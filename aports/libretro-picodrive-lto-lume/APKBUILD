@@ -34,6 +34,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/picodrive/archive/
 	0001-optional-mega-drive-tmss-boot-rom.patch
 	0002-state-a-load-gives-back-the-same-fm-timers-and-palette-flag.patch
 	0003-state-a-load-goes-on-as-the-game-it-came-from.patch
+	0004-a-frame-run-again-in-a-match-is-not-drawn.patch
 	"
 builddir="$srcdir/picodrive-$_commit"
 options="!check" # No tests
@@ -130,11 +131,11 @@ package() {
 	install -dm755 "$pkgdir"/usr/share/libretro/info
 	sed -e "s/^\(corename *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
 		-e "s/^\(display_name *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
-		-e 's/^display_version *=.*/display_version = "1.99-lume1"/' \
+		-e 's/^display_version *=.*/display_version = "1.99-lume2"/' \
 		"$_info" > "$_out"
 	grep -q "^corename *= *\".*(${_lume_label})\"" "$_out" \
 		|| { error "no corename in $_info"; return 1; }
-	grep -q '^display_version = "1.99-lume1"$' "$_out" \
+	grep -q '^display_version = "1.99-lume2"$' "$_out" \
 		|| { error "no display_version line in $_info"; return 1; }
 	# armv7: the flags reached the compiler (the FPU default of the distro is vfpv3-d16, no NEON)
 	if [ "$CARCH" = armv7 ]; then
@@ -164,4 +165,5 @@ sha512sums="
 7463abc5e9e1f4ce9095d34686603225644329d3b18f4f4d2f8500c15760e00301f0d3007888c97833e8746ea91ca35170c398add899c1ad1790b0a0153d51c5  0001-optional-mega-drive-tmss-boot-rom.patch
 39f6524c5c2660258f1550722529708fb34ea45930285be524d7eea04f2f61e4cab8e143ff8c8ea17c80e76d72883c9cddb1bc94d31f8e19b2d2c78a96e45820  0002-state-a-load-gives-back-the-same-fm-timers-and-palette-flag.patch
 3493b6d71e3840cfd45323588b6784e0542d7964f42123d0cec57ce4b8b6f42cb440e354839425bf25074eeb23bd84323653bdedba68dda939a41e53280e57d7  0003-state-a-load-goes-on-as-the-game-it-came-from.patch
+3df046fedfb6cb4ac060114bc95a2776a85b308825454394fe790e38702030252c80169856e51845ad8966d49783c87dabe0d562ae9b12902f90eefeb2cacb83  0004-a-frame-run-again-in-a-match-is-not-drawn.patch
 "

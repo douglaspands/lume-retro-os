@@ -27,6 +27,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::keymap::KeyMap;
+use crate::pads::Pad;
 use crate::runner::{Kind, Runner};
 
 /// The libretro runner the core fields expand to.
@@ -271,6 +272,14 @@ pub struct System {
     /// absent or empty = none
     #[serde(default)]
     pub border: Option<String>,
+    /// The pads of the original console and their button profiles (controller-profiles D1, pads.rs),
+    /// the factory one first; empty = nothing to choose
+    #[serde(default)]
+    pub pads: Vec<Pad>,
+    /// emulator (a core, or a native runner) -> button or stick of the original pad -> where it is
+    /// on RetroArch's pad in that emulator
+    #[serde(default)]
+    pub pad_wires: BTreeMap<String, BTreeMap<String, String>>,
     /// the BIOS the system takes, in the catalog's order
     #[serde(default)]
     pub bios: Vec<Bios>,
@@ -643,6 +652,8 @@ impl System {
             needs_clock: false,
             turbo_xy: false,
             border: None,
+            pads: Vec::new(),
+            pad_wires: BTreeMap::new(),
             bios: Vec::new(),
             folder_bios: Vec::new(),
         }

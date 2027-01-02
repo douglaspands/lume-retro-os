@@ -146,8 +146,17 @@ console mostra a grade. Pela regra "Integridade dos games", o Lume entrega a tra
   vizinhos da linha. Como a mistura vem depois da composição, tanto faz se o fundo é do VDP1 ou do VDP2.
 - **Só entra ponto à vista:** se uma camada do VDP2 cobre o ponto, ele fica de fora. Sem isso, as letras por cima de uma sombra saíam listradas.
 - **Limites conhecidos:** na borda encostada em desenho sólido sobra um pontilhado de um ponto, e o fundo atrás da malha perde um pouco de detalhe na horizontal.
-- **Falta no GA36:** a opção para desligar, malha sobre malha, a alta resolução do VDP1 em disco de teste e o custo no console, ainda não medido.
+- **Pronto no PC para o GA36 (2026-12-31):** `proposed-mesh-transparency.patch`, fora da série até ser medido. A opção `yabause_mesh_transparency` vem ligada de fábrica. Desligada, imagem, som e RAM são iguais aos
+  do core da imagem em 6 trechos de jogo e 12 discos, com e sem threads. Ligada, só a imagem muda. O teste `tests/yabause/mesh.py` cobre malha sobre malha e a alta resolução de 8 bits do VDP1.
+- **Medida no GA36 (2026-12-31, 7h51 a 8h50): recusada como está, por causa da corrida.** Lá a velocidade caiu 0,65 ponto, os silêncios subiram 1,0 por segundo e as imagens novas caíram de 22,9 para 21,2. Luta e tiro ficaram
+  dentro dos limites, e a opção desligada empata. Filme e 2D não foram medidos. Próximo passo, no PC: baratear a marca ou a mistura. Números em `docs/tuning/ga36.md`.
+- **Falta no GA36:** a versão mais barata e o usuário ver a imagem. Regra fixada antes da medida: em cada trecho, no máximo 0,15 ponto abaixo e 0,2 silêncio por segundo a mais; quatro rodadas de cada lado, seis perto do limite.
 - **R36S:** só leitura do código. O byte de alfa do buffer do VDP1 está cheio; os bits baixos do azul estão livres, mas o sombreamento gouraud os suja. A mistura pede mais uma passada na GPU.
+- **R36S, caminho proposto (2026-12-31, só leitura do código, nada escrito ainda):** o framebuffer do VDP1 já tem um stencil de 8 bits, e a lista só usa o bit 0 dele, no recorte do usuário que desenha do lado de fora. Outro bit, escrito com
+  "substituir", guarda quem desenhou por último em cada ponto; as comparações e a limpeza do recorte passam a olhar só o bit 0. A marca é 1 nos programas de malha, 0 nos outros, e sem mudança na sombra e na meia transparência. Os programas do VDP1 não mudam e nenhum lê o fundo. A mistura fica na composição, que já lê esse framebuffer:
+  no ponto marcado e no buraco entre marcados ela sai com metade da cor da malha e metade do vizinho do VDP1 ou, se ele estiver vazio, do VDP2, pela transparência que a GPU já faz. Não há passada a mais.
+- **R36S, custo e risco a provar no protótipo:** até quatro leituras a mais por ponto na composição, só nos quadros com malha; um stencil por buffer, em textura (hoje os dois buffers dividem um só, que não pode ser lido); ler o stencil como textura pede GLES 3.1;
+  e os quadros em que o VDP2 já usa a transparência para outra conta (soma, cor de linha) precisam de caso próprio.
 
 ### D9. Otimização medida e geral
 Só depois da prova, e só nos jogos-alvo abaixo da meta. Ordem: flags e LTO, PGO, threads e afinidade,
@@ -736,6 +745,50 @@ O patch está em `refused-cheaper-wait.patch`, para aplicar sobre o 0027.
 linha para usar 2. O patch confere antes de chamar e copia só o que a linha usa. No PC é igual ao core da imagem em imagem, som e RAM. No GA36 o filme ganha 1,2 ponto e a luta 0,6; o tiro ficou 0,27 abaixo,
 com duas rodadas de cada. Regra fixada antes da repetição: na média de seis rodadas de cada lado, entra se o tiro ficar no máximo 0,15 ponto abaixo e os silêncios não subirem mais de 0,2 por segundo.
 Com as seis, o tiro ficou 0,21 abaixo e os silêncios subiram 0,23: passou dos dois limites. O patch está em `refused-less-work-per-slice.patch`, para aplicar sobre o 0027.
+
+**Por que o tiro não ganha com menos trabalho (GA36, 2026-12-31, 10h33 a 10h51, dois cores com um contador nas esperas, 2+2 rodadas).** Tempo da emulação nas threads do VDP2, últimos ~25 s de cada rodada:
+
+| | Imagem | Com o 0030 |
+|---|---|---|
+| Tiro, dormindo | 12,2 e 12,3% | 14,4 e 14,5% |
+| Tiro, ajudando a desenhar | 4,0 e 4,1% | 4,6 e 4,7% |
+| Luta, dormindo | 0,1 e 0,0% | 0,7 e 0,6% |
+
+- O número de esperas quase não muda; o que cresce é a duração, de ~5,7 para ~6,7 ms por imagem nova. A emulação chega mais cedo e o desenho ainda não acabou. Pelo VDP1 não se espera nada.
+- Isso explica o tiro não ganhar, mas não os 0,2 ponto que ele perde.
+- **Três lugares esperam o desenho:** o fim da imagem (`VIDSoftVdp2DrawEnd`), que segue adiante se o jogo está mais de um terço de campo atrasado; o começo de uma lista do VDP1 no buffer que a imagem ainda lê
+  (`VidsoftStartList`); e quem precisa do buffer pronto (`VidsoftNeedFrameBuffer`). Os dois últimos esperam sempre. O contador não separa os três.
+- **Antes de qualquer regra nova, contar por lugar.** O teto é pequeno: o tiro está a 96%, então faltam 4 pontos, e com o jogo em dia parte da espera só troca de lugar com a espera do som.
+
+**Proposta, só no papel (2026-12-31): esperar a imagem no fim do intervalo vertical, não no começo.**
+
+1. **O que a emulação pode mudar enquanto o desenho lê.** Do VDP2, nada: a imagem já é feita de uma cópia, tirada no começo do campo (`VidsoftTakeFrame`).
+
+   | Dado | Hoje |
+   |---|---|
+   | VRAM do VDP2, 512 KB | cópia só das páginas de 4 KB escritas |
+   | CRAM, 4 KB, e a paleta pronta | cópia inteira por imagem |
+   | Registros, um conjunto por linha (270) | cópia inteira por imagem, ~78 KB |
+   | Lista e VRAM do VDP1 | cópia por lista, só das páginas escritas |
+   | **Buffer do VDP1 que a imagem mostra** | **sem cópia: quem for desenhar ou escrever nele espera** |
+
+   A cópia é uma só. A imagem seguinte só pode começar quando a anterior acabou; esse é o limite de verdade, e ele cai no começo do campo seguinte (`Vdp2VBlankOUT`).
+2. **A mudança.** O desenho começa no início do campo e a espera vem no `Vdp2VBlankIN`, umas 39 das 263 linhas antes de a cópia fazer falta. Sem essa primeira espera, a emulação segue pelo intervalo vertical, e a
+   conferência que já existe no `Vdp2VBlankOUT` entrega a imagem. O atraso da imagem é de no máximo esse intervalo, ~2,5 ms. A chamada do frontend termina logo depois do `Vdp2VBlankOUT` (`yabause.c`,
+   `oneframeexec`), então a imagem sai na mesma chamada de hoje: nenhum campo de atraso pela mudança. "Só quando já estiver atrasado" é a regra de hoje: atrasado, o jogo já não espera. A espera medida é a do jogo em dia, e é essa que a proposta muda.
+3. **Preço em L2:** nenhuma cópia nova. Um terceiro buffer do VDP1 (256 KB) só entraria se a contagem mostrar que a espera vem da lista do VDP1; aí ele disputa a L2 com o resto e precisa de medida própria.
+4. **Com a 0030:** se a principal deixar de parar, o tempo que ela poupa vira emulação, e o tiro pode deixar de perder. É só expectativa: medir r15, a proposta e a proposta com a 0030, nos cinco trechos.
+5. **Riscos:** movimento menos regular, se a regra do atraso passar a pular outros campos; e o VDP1 que troca o buffer no intervalo vertical continua esperando. Prova no PC antes: imagem, som e RAM iguais ao
+   core da imagem sem pulo de quadros, com e sem threads, campo a campo.
+6. **Limites do ensaio (coordenadora, 2026-12-31):** quem acabou a tempo aparece no mesmo campo de hoje; nunca mais de um campo de atraso, nenhuma imagem perdida ou fora de ordem; o relatório traz os campos atrasados por
+   segundo e os intervalos entre imagens novas nos cinco trechos. Para entrar: ganho fora do ruído no tiro e nenhum trecho pior em velocidade, som ou regularidade.
+7. **Contado por lugar no GA36 (2026-12-31, 10h59 a 11h05, 2 rodadas do tiro):** a emulação dorme 8,5 e 8,7% do tempo no `Vdp2VBlankIN`, 3,9 e 3,5% no `Vdp2VBlankOUT`, e nada pela lista do VDP1 ou por quem precisa do
+   buffer. Passa da metade combinada, então segue; o terceiro buffer fica descartado.
+8. **Teto:** são ~15 esperas por segundo no começo do intervalo, de ~5,7 ms, e o intervalo tem ~2,5 ms: no máximo ~3,7% do tempo da principal. O resto só muda para o fim do intervalo, e a principal deixa de ajudar no
+   desenho enquanto espera ali (~2,6%), o que o faz acabar um pouco depois.
+9. **Medido no tiro (2026-12-31, 4+4):** 96,07 → 97,98%, silêncios 4,3 → 2,4 por segundo, imagens novas 21,6 → 23,8, intervalo mais regular (tabela em `docs/tuning/ga36.md`). Faltam corrida, filme, luta (incompleta) e 2D;
+   depois, treinar o perfil de novo e só então medir com a 0030. O ganho cabe no teto de ~3,7%, mas é umas duas vezes o esperado depois dos descontos. Hipótese não provada: com mais folga a regra do atraso pula menos
+   campos (há mais imagens novas, em intervalos mais curtos). Na luta não se espera ganho, porque ali a principal quase não espera o desenho.
 
 **De que é feito o filme (2026-12-30, contado no PC na sequência que o GA36 mede):** é um vídeo pré-gravado em Cinepak com som ADPCM, pela biblioteca CPK 1.20 da SEGA, lido do disco durante a cena a ~150
 setores por segundo. O segundo SH-2 só espera. Tempo do SH-2 principal, em tempo do Saturn e não do GA36:

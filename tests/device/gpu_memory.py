@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from msx_check import HOSTS  # noqa: E402
 from picture_check import PictureCheck, untouched  # noqa: E402
+from quiet import Around  # noqa: E402
 
 # one line per descriptor: program, pid, client, resident KiB, shared KiB
 READ = ("for f in $(grep -lE 'drm-driver:.*(lima|panfrost)' /proc/[0-9]*/fdinfo/* 2>/dev/null) ; do "
@@ -82,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     c = PictureCheck(args.console, HOSTS[args.console], None)
     if c.running():
         raise SystemExit(f"{args.console}: a game is open: nothing was done")
+    around = Around(c.sh, lambda x: c.dev.ssh_argv(c.host, x), args.console)
     show("launcher", sample(c, 6))
     try:
         for system in args.systems:
@@ -100,6 +102,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise SystemExit(f"{system}: the game did not close")
     finally:
         c.clean()
+        around.end(c.running())
     show("launcher after", sample(c, 6))
     same = all(c.written(s) == c.before[s] for s in args.systems)
     print("same list of save files" if same else "THE LIST OF SAVE FILES CHANGED")

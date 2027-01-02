@@ -34,6 +34,17 @@
   <main id="list"></main>
   <script>
     const ITEMS = [   // a screen 'jogo:<tela>' is one of jogo.html (over a game)
+      { approved: '', title: 'controller-profiles 1.3 Controle e botões', notes: [
+          'Nas opções do console e do jogo entram "Controle" e "Botões". ◀▶ trocam ali mesmo; A abre o desenho.',
+          'O desenho mostra o que cada botão do aparelho faz. No menu do Fn, "Botões" abre a mesma tela com o jogo aberto.',
+        ], screens: [
+          ['pads-jogo&sistema=megadrive&controle=2&perfil=0', 'Opções do jogo'],
+          ['pads&sistema=megadrive&controle=2&perfil=0', 'Mega Drive, 6 botões: Luta'],
+          ['pads&sistema=megadrive&controle=2&perfil=1', 'Mega Drive, 6 botões: Luta com defesa'],
+          ['pads&sistema=n64&perfil=2', 'Nintendo 64: Tiro, 2 analógicos'],
+          ['jogo:menu-pads&pads=megadrive&controle=2', 'A linha no menu do Fn'],
+          ['jogo:pads&pads=saturn&perfil=1', 'A tela sobre o jogo'],
+        ] },
       { approved: '', title: 'msx-core 5.1 Controles do MSX, MSX2 e ColecoVision', notes: [
           'No menu do Fn entra "Controles", só nesses três sistemas. Mostra a tecla de cada botão e troca com o jogo aberto, só naquele jogo.',
           'A abre o teclado desenhado, já na tecla atual (a que tem um traço embaixo). As setas dão a volta nas bordas.',

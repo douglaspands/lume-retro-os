@@ -7,12 +7,12 @@ already output 304 columns; the others output 320, with what was not meant to be
 machine and its save state do not change.
 
 diff --git a/src/burner/libretro/libretro.cpp b/src/burner/libretro/libretro.cpp
-index 5a5cfc5f..a9e61d8c 100644
+index 8ffeebb4..ff0c7e05 100644
 --- a/src/burner/libretro/libretro.cpp
 +++ b/src/burner/libretro/libretro.cpp
-@@ -827,6 +827,13 @@ void retro_reset()
- 
- #include "lume_alternate.h"
+@@ -851,6 +851,13 @@ static bool lume_frame_shown()
+          (av_enable & 1);
+ }
  
 +/* Columns to leave out on each side: the Neo Geo games that output 320 are shown in 304, as the
 + * others and as the tube showed them. Output only: the machine and its state do not change. */
@@ -24,27 +24,32 @@ index 5a5cfc5f..a9e61d8c 100644
  void retro_run()
  {
     int width, height;
-@@ -854,14 +861,14 @@ void retro_run()
+@@ -879,15 +886,18 @@ void retro_run()
           nBurnPitch = width * pitch_size;
     }
  
-+   const uint8_t *picture = (const uint8_t*)g_fba_frame;
-    if (bLumeAlternate && lume_alternate_board && nBurnBpp == 2)
++   int side = lume_side_columns(width);
+    if (!shown)
+-      video_cb(NULL, width, height, nBurnPitch);
+-   else if (bLumeAlternate && lume_alternate_board && nBurnBpp == 2)
 -      video_cb(lume_alternate_mix((const uint16_t*)g_fba_frame, (size_t)height * nBurnPitch / 2),
 -            width, height, nBurnPitch);
-+      picture = (const uint8_t*)lume_alternate_mix((const uint16_t*)g_fba_frame,
-+            (size_t)height * nBurnPitch / 2);
++      video_cb(NULL, width - 2 * side, height, nBurnPitch);
     else
--   {
-       lume_alternate_reset();
+    {
+-      lume_alternate_reset();
 -      video_cb(g_fba_frame, width, height, nBurnPitch);
--   }
-+   int side = lume_side_columns(width);
-+   video_cb(picture + side * pitch_size, width - 2 * side, height, nBurnPitch);
++      const uint8_t *picture = (const uint8_t*)g_fba_frame;
++      if (bLumeAlternate && lume_alternate_board && nBurnBpp == 2)
++         picture = (const uint8_t*)lume_alternate_mix((const uint16_t*)g_fba_frame,
++               (size_t)height * nBurnPitch / 2);
++      else
++         lume_alternate_reset();
++      video_cb(picture + side * pitch_size, width - 2 * side, height, nBurnPitch);
+    }
     audio_batch_cb(g_audio_buf, nBurnSoundLen);
  
-    bool updated = false;
-@@ -869,13 +876,14 @@ void retro_run()
+@@ -896,13 +906,14 @@ void retro_run()
     {
        neo_geo_modes old_g_opt_neo_geo_mode = g_opt_neo_geo_mode;
        bool old_bVerticalMode = bVerticalMode;
@@ -60,16 +65,14 @@ index 5a5cfc5f..a9e61d8c 100644
        {
           SetRotation();
           struct retro_system_av_info av_info;
-@@ -1021,7 +1029,8 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
+@@ -1048,6 +1059,7 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
     BurnDrvGetVisibleSize(&width, &height);
     int maximum = width > height ? width : height;
     struct retro_game_geometry geom = { (unsigned)width, (unsigned)height, (unsigned)maximum, (unsigned)maximum };
--   
 +   geom.base_width -= 2 * lume_side_columns(width);
-+
+    
     int game_aspect_x, game_aspect_y;
     BurnDrvGetAspect(&game_aspect_x, &game_aspect_y);
- 
 diff --git a/src/burner/libretro/retro_common.cpp b/src/burner/libretro/retro_common.cpp
 index 946582cc..3d8a1393 100644
 --- a/src/burner/libretro/retro_common.cpp

@@ -290,9 +290,9 @@ Commit `1890c293`. PGO nos dois (-3,8% no R36S e -3,6% no GA36). **No armv7, lig
 | 0001 | ROM de abertura do Mega Drive, opcional | recurso |
 | 0002 | relógios do FM e paleta iguais depois da carga | sincronia na partida |
 | 0003 | a carga segue como o jogo de onde veio | falhas de som na partida: 70 e 108 → 0 |
+| 0004 | o quadro refeito na partida não é desenhado | no PC, -24 a -53% por quadro refeito; falta medir no console |
 
 - O perfil acha funções estáticas pela linha: o patch do pontilhado foi escrito para não deslocar o `libretro.c`.
-- **Por terminar**, no branch `wt/link-perf`: não desenhar os quadros refeitos na partida (no PC, -24 a -53% por quadro).
 - **Tentado, sem entrar** (`wt/filter-light`): dividir só as imagens pesadas; piorou o clock no R36S.
 
 ## Game Boy e Game Boy Color: `libretro-gambatte`
@@ -357,7 +357,9 @@ Versão 0.2.97.29, commit `0ce31536`. CPS-1, CPS-2 e Neo Geo.
 | 0009 | cópias que se sobrepõem no Neo Geo | o jogo fechava ao abrir |
 | 0010 | YM2610 continua YM2610 | som errado; `=` no lugar de `==` |
 | 0011 | o estado leva tudo que o próximo quadro usa | com a RetroArch 0043: falhas de som na partida de 79 para 9 por minuto |
-| 0012 | Neo Geo de 320 colunas sai em 304, com opção para desligar | as 8 colunas de cada lado que o tubo escondia |
+| 0012 | o quadro refeito na partida não é desenhado (CPS-1, CPS-2, Neo Geo e System 16B) | o desenho levava de 15 a 18 ms por quadro no GA36; falta medir no console |
+| 0013 | a carga repõe o banco do som e os bits escondidos | os dois consoles discordavam depois de uma carga |
+| 0014 | Neo Geo de 320 colunas sai em 304, com opção para desligar | as 8 colunas de cada lado que o tubo escondia |
 
 - **Numa troca para o FBNeo atual:** a 0009 já está lá. Conferir as outras uma a uma; as de ponteiro dependem do chip.
 - **Por terminar**, no branch `wt/link-perf`: o estado de mais quatro jogos. A placa M72 não tem save state.
