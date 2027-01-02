@@ -12,11 +12,11 @@ Guia para quem só quer usar o sistema, sem compilar nada. Para compilar, ver o 
 
 ## Conferir o download
 
-Baixe a imagem (`console-<data>.img.zst`) e o `SHA256SUMS` para a mesma pasta.
+Baixe a imagem (`lume-retro-os-<data>.img.zip`) e o `SHA256SUMS` para a mesma pasta.
 
 - **Linux:** `sha256sum -c --ignore-missing SHA256SUMS`
-- **macOS:** `shasum -a 256 console-<data>.img.zst` e compare com a linha do `SHA256SUMS`
-- **Windows (PowerShell):** `Get-FileHash console-<data>.img.zst` e compare com a linha do `SHA256SUMS`
+- **macOS:** `shasum -a 256 lume-retro-os-<data>.img.zip` e compare com a linha do `SHA256SUMS`
+- **Windows (PowerShell):** `Get-FileHash lume-retro-os-<data>.img.zip` e compare com a linha do `SHA256SUMS`
 
 Se o número for diferente, baixe de novo; não grave.
 
@@ -24,12 +24,12 @@ Se o número for diferente, baixe de novo; não grave.
 
 **Tudo o que estiver no cartão é apagado.** Confira duas vezes o disco escolhido.
 
-- **Com um programa gráfico** que abra `.zst`. Se o seu não abrir, descomprima antes
-  (`zstd -d console-<data>.img.zst`) e grave o `.img`.
+- **Com um programa gráfico** (balenaEtcher, Rufus, Raspberry Pi Imager): escolha o `.zip` direto. Se o seu
+  programa só aceitar `.img`, abra o `.zip` no próprio sistema, extraia o `.img` (2,2 GB) e grave esse arquivo.
 - **No Linux, pelo terminal** (troque `sdX` pelo cartão, conferido com `lsblk`):
 
   ```sh
-  zstd -dc console-<data>.img.zst | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
+  unzip -p lume-retro-os-<data>.img.zip | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
   ```
 
 ## Primeiro uso
