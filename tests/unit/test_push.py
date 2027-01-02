@@ -656,11 +656,12 @@ def test_a_file_that_arrives_damaged_stops_before_boot(build, tmp_path):
 
 
 @pytest.mark.parametrize("battery", [19, 5])
-def test_low_battery_is_refused(build, tmp_path, battery):
-    c = FakeConsole(battery=battery)
-    with pytest.raises(push.PushError, match=f"battery at {battery}%"):
-        run_push(tmp_path, c)
-    assert c.log == ["probe"]
+def test_low_battery_only_warns(build, tmp_path, battery):
+    low, full = FakeConsole(battery=battery), FakeConsole(battery=80)
+    rc, lines = run_push(tmp_path, low)
+    assert rc == run_push(tmp_path, full)[0] == 0
+    assert [line for line in lines if line.startswith(f"warning: battery at {battery}%")]
+    assert low.log == full.log and low.boot == full.boot
 
 
 def test_no_room_on_roms_is_refused(build, tmp_path):

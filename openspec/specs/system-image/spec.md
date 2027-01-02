@@ -154,7 +154,7 @@ somente leitura antes do reboot.
 
 #### Scenario: Bateria baixa
 - **WHEN** o console está com a bateria abaixo de 20%
-- **THEN** o comando termina com erro antes de enviar qualquer arquivo
+- **THEN** o comando avisa do risco de um corte de energia no meio da troca e segue com a atualização
 
 #### Scenario: Sem espaço para a área temporária
 - **WHEN** a `ROMS` não tem espaço livre para o build enviado

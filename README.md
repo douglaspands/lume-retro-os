@@ -396,7 +396,8 @@ Um build feito com `lume build ... --experiment` não move o `latest`: só vai a
   kernel e a imagem de módulos de cada console (`ga36/zImage`, `ga36/modules`, `r36s/Image`,
   `r36s/modules`), a imagem de boot do painel 1 no GA36 e o `VERSION`, sem nenhum `SYSTEM`.
   O `SYSTEM` só volta a ser enviado quando muda um pacote ou o overlay.
-- O comando recusa com a bateria abaixo de 20% e sem espaço livre na `ROMS` ou na `BOOT`.
+- O comando recusa sem espaço livre na `ROMS` ou na `BOOT`. Com a bateria abaixo de 20% ele só avisa
+  e segue: deixe o console no carregador até ele reiniciar.
 - Um `push` interrompido deixa o `VERSION` antigo, e o próximo `push` reenvia tudo. Se a
   energia cair bem no meio da troca do `SYSTEM` (ou do `modules`), o console sobe com o
   `<arquivo>.old`, o build anterior, e registra uma linha `ERROR` no log de boot. Se o

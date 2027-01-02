@@ -6,7 +6,8 @@ password on the USB cable, D4):
 
 1. read the console: VERSION, board, battery, free space on ROMS and BOOT, the size of the
    *.old/*.new left by an earlier push, BOOT used (df) against what its files take (du),
-   and the SHA256 of the files on BOOT (not *.old/*.new); refuse below 20% battery; warn
+   and the SHA256 of the files on BOOT (not *.old/*.new); warn below 20% battery (the user,
+   2027-01-01: a low battery never stops an update during development) and
    when df passes du by more than 32 MiB (lost clusters, push-boot-swap D3);
 2. compare the BOOT list of the build (boot-files.sha256, read back from the FAT when the
    image was built) with the console, leaving VERSION out: when nothing else differs there
@@ -1067,9 +1068,9 @@ def push(build: str = "latest", remote: Remote | None = None, yes: bool = False,
     if warning := lost_clusters_warning(console):
         out(warning)                    # only a warning: the push goes on (D3)
     if console.battery is not None and console.battery < MIN_BATTERY:
-        raise PushError(f"battery at {console.battery}%: charge the console above "
-                        f"{MIN_BATTERY}% first (a power cut while BOOT is swapped can leave "
-                        "it unable to start)")
+        # only a warning: a low battery never stops an update (the user, 2027-01-01)
+        out(f"warning: battery at {console.battery}%: keep the console on its charger until it "
+            "restarts (a power cut while BOOT is swapped can leave it unable to start)")
     panel1 = build_dir / PANEL1_IMAGE if console.board == "ga36" or ga36_boot else None
     if ga36_boot:
         if not panel1.exists():
