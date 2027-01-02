@@ -265,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--trace", type=int, default=8)
     ap.add_argument("--cool", type=float, default=58.0)
     ap.add_argument("--battery", action="store_true", help="read the power of the battery too (off the charger)")
-    ap.add_argument("--least", type=int, default=35, help="%% of charge below which --battery stops")
+    ap.add_argument("--least", type=int, default=5, help="%% of charge below which --battery stops")
     args = ap.parse_args(argv)
     asked = [(x.split(":") + ["0"])[:2] for x in args.systems]
     DriverBench.systems = tuple(dict.fromkeys(s for s, _ in asked))
