@@ -1,0 +1,126 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] libretro: hide the side columns of the Neo Geo games that output 320
+
+The tube did not show the 8 columns on each side of the Neo Geo picture. Most games of this core
+already output 304 columns; the others output 320, with what was not meant to be seen on the sides
+(game-integrity-effects 2.16). The option fbneo-neogeo-crop-sides, on by default. Output only: the
+machine and its save state do not change.
+
+diff --git a/src/burner/libretro/libretro.cpp b/src/burner/libretro/libretro.cpp
+index 8ffeebb4..ff0c7e05 100644
+--- a/src/burner/libretro/libretro.cpp
++++ b/src/burner/libretro/libretro.cpp
+@@ -851,6 +851,13 @@ static bool lume_frame_shown()
+          (av_enable & 1);
+ }
+ 
++/* Columns to leave out on each side: the Neo Geo games that output 320 are shown in 304, as the
++ * others and as the tube showed them. Output only: the machine and its state do not change. */
++static int lume_side_columns(int width)
++{
++   return bLumeCropSides && is_neogeo_game && width == 320 ? 8 : 0;
++}
++
+ void retro_run()
+ {
+    int width, height;
+@@ -879,15 +886,18 @@ void retro_run()
+          nBurnPitch = width * pitch_size;
+    }
+ 
++   int side = lume_side_columns(width);
+    if (!shown)
+-      video_cb(NULL, width, height, nBurnPitch);
+-   else if (bLumeAlternate && lume_alternate_board && nBurnBpp == 2)
+-      video_cb(lume_alternate_mix((const uint16_t*)g_fba_frame, (size_t)height * nBurnPitch / 2),
+-            width, height, nBurnPitch);
++      video_cb(NULL, width - 2 * side, height, nBurnPitch);
+    else
+    {
+-      lume_alternate_reset();
+-      video_cb(g_fba_frame, width, height, nBurnPitch);
++      const uint8_t *picture = (const uint8_t*)g_fba_frame;
++      if (bLumeAlternate && lume_alternate_board && nBurnBpp == 2)
++         picture = (const uint8_t*)lume_alternate_mix((const uint16_t*)g_fba_frame,
++               (size_t)height * nBurnPitch / 2);
++      else
++         lume_alternate_reset();
++      video_cb(picture + side * pitch_size, width - 2 * side, height, nBurnPitch);
+    }
+    audio_batch_cb(g_audio_buf, nBurnSoundLen);
+ 
+@@ -896,13 +906,14 @@ void retro_run()
+    {
+       neo_geo_modes old_g_opt_neo_geo_mode = g_opt_neo_geo_mode;
+       bool old_bVerticalMode = bVerticalMode;
++      bool old_bLumeCropSides = bLumeCropSides;
+ 
+       check_variables();
+ 
+       apply_dipswitch_from_variables();
+ 
+       // change orientation/geometry if vertical mode was toggled on/off
+-      if (old_bVerticalMode != bVerticalMode)
++      if (old_bVerticalMode != bVerticalMode || old_bLumeCropSides != bLumeCropSides)
+       {
+          SetRotation();
+          struct retro_system_av_info av_info;
+@@ -1048,6 +1059,7 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
+    BurnDrvGetVisibleSize(&width, &height);
+    int maximum = width > height ? width : height;
+    struct retro_game_geometry geom = { (unsigned)width, (unsigned)height, (unsigned)maximum, (unsigned)maximum };
++   geom.base_width -= 2 * lume_side_columns(width);
+    
+    int game_aspect_x, game_aspect_y;
+    BurnDrvGetAspect(&game_aspect_x, &game_aspect_y);
+diff --git a/src/burner/libretro/retro_common.cpp b/src/burner/libretro/retro_common.cpp
+index 946582cc..3d8a1393 100644
+--- a/src/burner/libretro/retro_common.cpp
++++ b/src/burner/libretro/retro_common.cpp
+@@ -53,6 +53,7 @@ bool allow_neogeo_mode = true;
+ bool bVerticalMode = false;
+ bool bAllowDepth32 = false;
+ bool bLumeAlternate = true;
++bool bLumeCropSides = true;
+ UINT32 nFrameskip = 1;
+ INT32 g_audio_samplerate = 48000;
+ UINT8 *diag_input;
+@@ -77,6 +78,7 @@ static const struct retro_variable var_empty = { NULL, NULL };
+ static const struct retro_variable var_fbneo_allow_depth_32 = { "fbneo-allow-depth-32", "Use 32-bits color depth when available; disabled|enabled" };
+ static const struct retro_variable var_fbneo_vertical_mode = { "fbneo-vertical-mode", "Vertical mode; disabled|enabled" };
+ static const struct retro_variable var_fbneo_alternate = { "fbneo-alternate-frames", "Join what is drawn on every other frame, a shadow for example (Neo Geo, CPS-2); enabled|disabled" };
++static const struct retro_variable var_fbneo_crop_sides = { "fbneo-neogeo-crop-sides", "Hide the side columns a tube TV did not show (Neo Geo); enabled|disabled" };
+ static const struct retro_variable var_fbneo_frameskip = { "fbneo-frameskip", "Frameskip; 0|1|2|3|4|5" };
+ static const struct retro_variable var_fbneo_cpu_speed_adjust = { "fbneo-cpu-speed-adjust", "CPU overclock; 100|110|120|130|140|150|160|170|180|190|200" };
+ static const struct retro_variable var_fbneo_diagnostic_input = { "fbneo-diagnostic-input", "Diagnostic Input; None|Hold Start|Start + A + B|Hold Start + A + B|Start + L + R|Hold Start + L + R|Hold Select|Select + A + B|Hold Select + A + B|Select + L + R|Hold Select + L + R" };
+@@ -227,6 +229,7 @@ void set_environment()
+ 	vars_systems.push_back(&var_fbneo_allow_depth_32);
+ 	vars_systems.push_back(&var_fbneo_vertical_mode);
+ 	vars_systems.push_back(&var_fbneo_alternate);
++	vars_systems.push_back(&var_fbneo_crop_sides);
+ 	vars_systems.push_back(&var_fbneo_frameskip);
+ 	vars_systems.push_back(&var_fbneo_cpu_speed_adjust);
+ 	vars_systems.push_back(&var_fbneo_hiscores);
+@@ -346,6 +349,10 @@ void check_variables(void)
+ 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var))
+ 		bLumeAlternate = strcmp(var.value, "disabled") != 0;
+ 
++	var.key = var_fbneo_crop_sides.key;
++	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var))
++		bLumeCropSides = strcmp(var.value, "disabled") != 0;
++
+ 	var.key = var_fbneo_vertical_mode.key;
+ 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var))
+ 	{
+diff --git a/src/burner/libretro/retro_common.h b/src/burner/libretro/retro_common.h
+index c91e24b6..bce4a821 100644
+--- a/src/burner/libretro/retro_common.h
++++ b/src/burner/libretro/retro_common.h
+@@ -67,6 +67,7 @@ extern bool core_aspect_par;
+ extern bool bVerticalMode;
+ extern bool bAllowDepth32;
+ extern bool bLumeAlternate;
++extern bool bLumeCropSides;
+ extern UINT32 nFrameskip;
+ extern UINT8 NeoSystem;
+ extern INT32 g_audio_samplerate;

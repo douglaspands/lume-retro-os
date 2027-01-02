@@ -303,17 +303,27 @@ opção para desligar.
 
 | Sistema | O que aparece | Corte de fábrica |
 |---|---|---|
-| NES | cor errada nos lados, em geral 8 colunas ou mais, e lixo em cima e embaixo ([Mirroring](https://www.nesdev.org/wiki/Mirroring), [Game bugs](https://www.nesdev.org/wiki/Game_bugs)) | 8 colunas de cada lado, além das 8 linhas que já saem |
+| NES | cor errada nos lados, sobretudo à direita na rolagem, e lixo em cima e embaixo ([Mirroring](https://www.nesdev.org/wiki/Mirroring), [Game bugs](https://www.nesdev.org/wiki/Game_bugs)) | 8 colunas só à direita, além das 8 linhas que já saem |
 | Master System | coluna vazia de 8 pontos à esquerda nos jogos que rolam de lado ([fórum](https://www.smspower.org/forums/9222-BarOnTheLeftSideOfTheScreen)) | `left border`, só quando o jogo apaga a coluna |
 | PC Engine e CD | lixo na primeira e nas três últimas linhas ([fórum](https://forums.libretro.com/t/mednafen-pce-fast-with-overscan-visibility/4510)) | linhas 4 a 235 |
 | Neo Geo | 8 colunas de cada lado fora da área visível ([MiSTer](https://github.com/MiSTer-devel/NeoGeo_MiSTer/issues/65)) | 304 colunas também nos jogos que saem em 320 |
-| Nintendo 64 | faixa preta e restos no canto ([fórum](https://forums.libretro.com/t/n64-games-show-thick-black-borders-vertical-squashing/49840)) | até 6 pontos, só se o núcleo cortar sem custo; senão fica fora |
+| Nintendo 64 | faixa preta e restos no canto ([fórum](https://forums.libretro.com/t/n64-games-show-thick-black-borders-vertical-squashing/49840)) | nenhum: o Glide64, que vai na imagem, não tem a opção |
 | Mega Drive, Super Nintendo | quase nada ([fórum](https://forums.libretro.com/t/games-with-bad-overscan-display-defaults/14468)) | nada |
 | PlayStation, Saturn, MSX, ColecoVision, CPS-1 e CPS-2 | nada achado, ou já cortado | nada |
 
-Limites: Nintendo reservava 16 pontos de cada lado no NES, então 8 não tiram texto nem vida ([Overscan](https://www.nesdev.org/wiki/Overscan)).
-A mesma página diz que nem toda TV escondia os lados. O corte vale assim mesmo: o que conta é tirar o defeito da imagem.
-A imagem cortada continua em 4:3. O save state e a partida não mudam, porque o corte é só na saída.
+Limites: a Nintendo recomendava não escrever nos 16 pontos de cada lado ([Overscan](https://www.nesdev.org/wiki/Overscan)),
+mas há jogo que escreve. A mesma página diz que nem toda TV escondia os lados. O corte vale assim mesmo: o que conta é
+tirar o defeito da imagem. O formato do ponto não muda (`8:7 PAR` no NES): a imagem fica um pouco mais estreita onde há
+corte, e só o Neo Geo sai em 4:3. O save state e a partida não mudam, porque o corte é só na saída.
+
+**Medido na 2.16, e decidido (coordenadora, 2027-01-01):**
+
+- **NES só à direita.** A premissa das 8 colunas de cada lado não se confirmou: um dos 10 jogos do teste escreve o
+  placar e os medidores a partir da coluna 0, e o corte da esquerda tira a primeira letra de três rótulos. À direita
+  nenhum dos 10 perde texto nem medidor (o texto desse mesmo jogo acaba na coluna 248), e é ali que aparece a cor
+  errada da rolagem. À esquerda não apareceu cor errada; a coluna que o próprio jogo apaga continua como uma barra lisa.
+- **Nintendo 64 fora.** As opções de corte do `parallel_n64` são do ParaLLEl-RDP, do Angrylion e do GLideN64. O Glide64,
+  que vai na imagem, não tem nenhuma, e criar uma não é sem custo.
 
 ### D22. Portáteis que não são Game Boy: três telas para o usuário comparar (usuário, 2027-01-01)
 O usuário quer ver, no aparelho, o rastro de hoje (metade do quadro anterior) ao lado do rastro do core do Game Boy

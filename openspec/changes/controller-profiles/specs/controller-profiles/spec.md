@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Tipo de controle por console e por jogo
-Nos sistemas que tiveram mais de um controle, o launcher MUST oferecer o controle de fábrica e o de mais botões, nas opções do console e do jogo. A escolha do jogo MUST valer sobre a do console, e a do console sobre o catálogo. Sem escolha, o sistema MUST se comportar como antes desta capacidade.
+Nos sistemas que tiveram mais de um controle, o launcher MUST oferecer o controle de fábrica e o de mais botões, nas opções do console e do jogo. A escolha do jogo MUST valer sobre a do console, e a do console sobre o catálogo. Sem escolha, o sistema MUST se comportar como antes desta capacidade; no Nintendo 64, MUST valer o perfil de fábrica que a tela mostra.
 
 #### Scenario: Seis botões num jogo só
 - **WHEN** o jogador escolhe 6 botões nas opções de um jogo de Mega Drive

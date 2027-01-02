@@ -550,6 +550,7 @@
       "alt_cores": [],
       "emulators": [],
       "bios": [],
+      "pads_always": true,
       "pad_wires": {
         "parallel_n64_lume": {"A": "b", "B": "y", "C▼": "a", "C▲": "x", "C◀": "l", "C▶": "r", "Z": "l2", "R": "r2", "L": "select", "stick": "ls", "C": "rs"}
       },

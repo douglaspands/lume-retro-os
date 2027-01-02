@@ -38,7 +38,7 @@ LIBRETRO_RUNNER = "retroarch"
 # pixels; "4:3" on the TV consoles, used to draw the save state pictures)
 OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect", "smooth", "key_map", "needs_clock",
                           "emulators_by_arch", "turbo_xy", "border", "smooth_min_size", "chip_cores",
-                          "pads", "pad_wires", "screen_type"}
+                          "pads", "pad_wires", "pads_always", "screen_type"}
 # the chips a cartridge declares that lume-core knows (cartchip.rs)
 CHIPS = {"svp"}
 # the picture smoothing of a system (picture-smoothing D5); absent = off

@@ -10,8 +10,8 @@
 //! lume_core_options=name=value;name=value            only when the emulator needs them
 //! ```
 //!
-//! With nothing chosen no key is sent and the emulator does what it always did
-//! ([`crate::options::Effective::pad_keys`]).
+//! With nothing chosen no key is sent and the emulator does what it always did, but for a system
+//! with `pads_always` ([`crate::options::Effective::pad_keys`]).
 
 use std::collections::BTreeMap;
 

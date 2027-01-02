@@ -106,6 +106,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `turbo_xy` | `true`, **opcional** | Y é o turbo do B e X o turbo do A, nos sistemas cujo controle tem dois botões na frente (pedido do usuário, 2026-12-27; "Turbo no X e no Y", abaixo). Não vale junto com `key_map` |
 | `chip_cores` | objeto `{chip: {arch: core}}`, **opcional**, fora do arcade | o core padrão do jogo cujo cartucho declara o chip, só na arquitetura citada (`lume-core`, `cartchip.rs`). O chip vem do cabeçalho do arquivo, nunca do nome do jogo. Só o `megadrive` tem: `svp` no `picodrive_lume` no R36S (exceção aprovada pelo usuário, 2026-12-30), porque o `genesis_plus_gx_lume` fica em 47 dos 59 quadros por segundo com 31 falhas de som em 40 s, e o `picodrive_lume` faz 50 sem falha. O GA36 não foi medido e fica fora. A escolha do jogador vence, e a partida entre consoles continua no `core` |
 | `pads` | lista de controles, **opcional** | os controles do console original e os perfis de botões de cada um, o de fábrica primeiro (`controller-profiles` D1; "Controles e perfis de botões", abaixo). Não vale junto com `key_map` |
+| `pads_always` | `true` ou ausente, só com `pads` | o emulador recebe o controle e o perfil de fábrica também sem escolha (o Nintendo 64, em que o R2 é Z e os dois lados de uma partida precisam do mesmo `alt-map`) |
 | `pad_wires` | objeto `{emulador: {botão original: botão do RetroArch}}`, só e sempre com `pads` | onde cada botão do controle original fica em cada emulador do sistema |
 | `screen_type` | objeto `{emulador: {tipo: "opção=valor"}}`, **opcional** | o que cada tipo de tela é na opção do core ("Tipo de tela", abaixo). Não vale junto com `pads` |
 | `border` | nome de uma arte, **opcional** | a borda com a aparência do portátil em volta do jogo (pedido do usuário, 2026-12-28; "Bordas dos portáteis", abaixo) |
@@ -491,7 +492,8 @@ Saturn é `yabause` no GA36 e `saturn` no R36S. `pad_wires` e `use` têm todos o
 `pad` e `profile` (textos com os ids) em `games/<id>.toml` (jogo), depois em `systems/<id>.toml` (console); sem nenhum
 dos dois, o primeiro controle e o primeiro perfil do catálogo. Trocar o controle volta ao primeiro perfil dele. Um
 controle desconhecido é ignorado com o perfil dele, e um perfil desconhecido vira o primeiro do controle; o arquivo
-guarda o que estava escrito. **Sem escolha nenhuma, nenhuma chave é mandada** e o jogo abre como sempre abriu.
+guarda o que estava escrito. **Sem escolha nenhuma, nenhuma chave é mandada** e o jogo abre como sempre abriu. A
+exceção é o sistema com `pads_always` (hoje só o `n64`): sem escolha, vão as chaves do controle e do perfil de fábrica.
 Escolher o controle de fábrica conta como escolha quando o console tem outro.
 
 ### Formato das chaves (congelado)
@@ -520,6 +522,27 @@ lume_core_options = "parallel-n64-alt-map=enabled"
   `y:y,x:x`, porque o turbo lê o X e o Y depois do mapa.
 - **Runner nativo:** os mesmos textos no ambiente, `LUME_PAD_MAP` e `LUME_PAD_TYPE` (o da porta 1). No Saturn os botões
   são A=`y` B=`b` C=`a` X=`l` Y=`x` Z=`r` L=`l2` R=`r2`, e o tipo é 1 (digital) ou 5 (3D), como no `yabause`.
+
+No RetroArch quem lê as chaves é o patch `0045-lume-the-button-profile-of-a-game`. Ele age depois do `.rmp` e solta esse
+arquivo, e não grava nada: nem o mapa, nem o tipo, nem as opções. Um mapa que não se entende é ignorado inteiro. Testes:
+`tests/unit/test_retroarch_pads.py` e, com o RetroArch inteiro no PC, `tests/retroarch/pads.py`.
+
+### Trocar o mapa com o jogo aberto
+
+Pela porta de comandos do RetroArch (UDP 55355 em `127.0.0.1`, a mesma do `LUME_MENU`):
+
+```
+LUME_PAD_MAP y:l,x:x,b:y,a:b,l:r,r:a,l2:-,r2:-
+```
+
+O texto é o de `lume_pad_map`. Vale do quadro seguinte em diante, também em pausa; o tipo de controle, as opções do core
+e o turbo ficam como estão. Nada vai para o cartão: quem manda o comando guarda a escolha em `games/<id>.toml`.
+
+| Resposta | Significado |
+|---|---|
+| `LUME_PAD_MAP OK` | o mapa novo vale |
+| `LUME_PAD_MAP ERROR map` | o texto não foi entendido; o mapa anterior continua |
+| `LUME_PAD_MAP ERROR no-game` | não há jogo aberto |
 
 ## Tipo de tela
 

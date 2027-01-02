@@ -25,7 +25,7 @@ _OPTION = re.compile(r"[A-Za-z0-9_-]+")
 class Choice(NamedTuple):
     pad: str
     profile: str
-    source: str   # game, console or catalog (nothing was chosen: the emulator gets no key)
+    source: str   # game, console or catalog (nothing was chosen: see chosen_keys)
 
 
 class Keys(NamedTuple):
@@ -72,7 +72,7 @@ def layer_toml(pad: str, profile: str) -> str:
 
 def keys(system: dict, emulator: str, pad_id: str, profile_id: str) -> Keys | None:
     """What `emulator` gets for a chosen pad and profile. None = one of them is not in the catalog.
-    Not for a choice whose source is the catalog: then nothing is sent."""
+    For what a game gets, with nothing chosen too: chosen_keys."""
     pad = _by_id(system.get("pads", []), pad_id)
     profile = _by_id(pad["profiles"], profile_id) if pad else None
     wires = system.get("pad_wires", {}).get(emulator)
@@ -96,10 +96,21 @@ def keys(system: dict, emulator: str, pad_id: str, profile_id: str) -> Keys | No
     return Keys(",".join(f"{a}:{b}" for a, b in out), (use["type"],) * 2, options, turbo)
 
 
+def chosen_keys(system: dict, emulator: str, console: dict, game: dict) -> Keys | None:
+    """What a game sends. None = nothing: no pads here, or nobody chose one and the system is not one of
+    `pads_always`, which then get the factory ones."""
+    c = choice(system, emulator, console, game)
+    if c is None or (c.source == "catalog" and not system.get("pads_always")):
+        return None
+    return keys(system, emulator, c.pad, c.profile)
+
+
 def errors(system: dict, emulators: set[str]) -> list[str]:
     """Errors of `pads` and `pad_wires`; `emulators` are all the ones a game of the system may open
     in (cores and native runners, on any console)."""
     sid = system["id"]
+    if "pads_always" in system and (system["pads_always"] is not True or "pads" not in system):
+        return [f"{sid}: pads_always is true or absent, and only together with pads"]
     if "pads" not in system and "pad_wires" not in system:
         return []
     pads, wires = system.get("pads"), system.get("pad_wires")

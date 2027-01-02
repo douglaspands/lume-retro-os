@@ -49,7 +49,9 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0041-netplay-fewer-states-when-they-are-big.patch",
            "0042-netplay-a-state-taken-during-a-stall.patch",
            "0043-netplay-the-console-ahead-slows-down-by-its-sound.patch",
-           "0044-netplay-a-state-for-the-other-console-is-packed-fast.patch"]
+           "0044-netplay-a-state-for-the-other-console-is-packed-fast.patch",
+           "0045-lume-the-button-profile-of-a-game.patch",
+           "0046-lume-a-path-is-not-saved-from-the-root.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
@@ -145,7 +147,8 @@ TOUCHED = ["menu/cbs/menu_cbs_ok.c", "intl/msg_hash_us.h", "intl/msg_hash_pt_br.
            "audio/drivers/alsathread.c", "audio/audio_driver.h", "menu/menu_displaylist.c",
            "gfx/drivers/gl2.c", "gfx/drivers_context/drm_ctx.c",
            "network/netplay/netplay_frontend.c", "network/netplay/netplay_private.h",
-           "save.c", "input/input_driver.c", "gfx/video_driver.c",
+           "save.c", "input/input_driver.c", "input/input_remapping.h", "libretro-common/file/file_path.c",
+           "libretro-common/file/config_file.c", "gfx/video_driver.c",
            "menu/drivers/rgui.c", "gfx/video_thread_wrapper.c", "gfx/video_thread_wrapper.h"]
 
 
@@ -293,7 +296,8 @@ def test_patches_apply_in_order_to_the_pristine_source(tmp_path: Path):
     # 10.1)
     h = (tmp_path / "command.h").read_text()
     lume = re.findall(r'\{ "(LUME_\w+)", +(\w+),', h)
-    assert lume == [("LUME_LEVEL", "command_lume_level"), ("LUME_MENU", "command_lume_menu")]
+    assert lume == [("LUME_LEVEL", "command_lume_level"), ("LUME_MENU", "command_lume_menu"),
+                    ("LUME_PAD_MAP", "command_lume_pad_map")]
     assert "gfx_widget_lume_menu_show(arg);" in command
     gfx = (tmp_path / "gfx/gfx_widgets.c").read_text() + (tmp_path / "gfx/gfx_widgets.h").read_text()
     for gone in ("LUME_HUD", "LUME_HINT", "command_lume_hud", "command_lume_hint",

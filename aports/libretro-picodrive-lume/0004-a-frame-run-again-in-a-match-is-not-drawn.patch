@@ -11,9 +11,24 @@ status bits of the sprites. The sound stays: its chips go on with it. The state 
 of the 32X changed, as it does for the one of the Mega Drive: it is only a table to make again, a load
 always makes it, and a frame that was not drawn leaves it to do.
 
-After an upgrade: `staterun ... rollback 900 1800 3 -r` (tools/core-ab-harness) finds no different
+Where the display went off and on again in the frame is in the state too, and only the drawing forgot it:
+now a frame that is not drawn does. Without that a game that turns the display off in the middle of the
+frame had another state after each frame run again.
+
+After an upgrade: `staterun ... rollback 3600 1800 3 -c -r -s 1` (tools/core-ab-harness) finds no different
 state, and the pictures it shows differ no more than without this patch.
 
+--- a/pico/pico_cmn.c
++++ b/pico/pico_cmn.c
+@@ -200,6 +200,8 @@
+ #endif
+     Pico.est.rendstatus &= ~PDRAW_SYNC_NEEDED;
+   }
++  else if (PicoIn.skipFrame)
++    PicoVideoSync(-1);
+ #ifdef PICO_32X
+   p32x_render_frame();
+ #endif
 --- a/pico/state.c
 +++ b/pico/state.c
 @@ -445,6 +445,8 @@
@@ -25,6 +40,23 @@ state, and the pictures it shows differ no more than without this patch.
        CHECKED_WRITE_BUFF(CHUNK_32XSYS,  sys);
      }
      CHECKED_WRITE_BUFF(CHUNK_M68K_BIOS, Pico32xMem->m68k_rom);
+--- a/pico/videoport.c
++++ b/pico/videoport.c
+@@ -884,6 +884,14 @@
+     }
+     if (Pico.est.DrawScanline <= last)
+       PicoDrawSync(last, 0, 0);
++  } else if (PicoIn.skipFrame) {
++    // lume: the lines go by all the same, and these two are in the state
++    if (last >= lines)
++      last = lines-1;
++    if (linedisabled <= last)
++      linedisabled = -1;
++    if (lineenabled <= last)
++      lineenabled = -1;
+   }
+   if (skip >= 0)
+     Pico.est.rendstatus |= PDRAW_SYNC_NEEDED;
 --- a/platform/libretro/libretro.c
 +++ b/platform/libretro/libretro.c
 @@ -2480,6 +2480,17 @@

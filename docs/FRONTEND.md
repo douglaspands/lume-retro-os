@@ -110,6 +110,12 @@ item "Desligar" do menu desliga o console (com confirmação). O mesmo script
 cada execução e, quando o launcher pede, as chaves de uma execução só (aspecto,
 suavização, slot).
 
+**Caminhos com `:/` no `retroarch.cfg`:** para o RetroArch, `:` é a pasta do programa. Num teste que monta outro binário
+por cima de `/usr/bin/retroarch` e o desmonta com o programa aberto (`umount -l`), essa pasta vira `/`, e ele gravava todo
+caminho como `:/home/...`; na abertura seguinte nenhuma opção nem remapeamento era lido. Desde o patch 0046 ele não grava
+mais assim, e um arquivo já estragado é lido certo e corrigido na próxima gravação (o `:/...` não leva a nada e o mesmo
+caminho sem os dois-pontos existe). Teste no PC: `tests/retroarch/app_dir.py`.
+
 Padrões de fábrica em cartões existentes (`game-experience-tuning`, D3): o RetroArch grava
 todas as chaves no `retroarch.cfg` ao sair (e todas as opções do core no `.opt` dele), então
 "acrescentar só o que falta" nunca traria um padrão novo. O script registra em
