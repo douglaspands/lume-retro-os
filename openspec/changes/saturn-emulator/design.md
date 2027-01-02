@@ -807,3 +807,25 @@ setores por segundo. O segundo SH-2 só espera. Tempo do SH-2 principal, em temp
 **Recusado: pular também os laços de espera com limite de voltas (2026-12-31).** O patch 0016 recusa um laço que compara o contador com um limite, e a ideia era pular as voltas até o limite. O código deu
 imagem, som e RAM iguais nos cinco jogos, na partida da luta, nos doze discos e em sete discos novos de laços assim (`make_disc.py --waits`), com o limite estourando ~130 mil vezes. Não entrou porque quase
 não há o que pular: ~10 vezes por campo na partida da luta e menos de 5 nos outros jogos e no filme. As perguntas ao leitor de CD no filme não são espera: ele já responde na primeira.
+
+## Imagem repetida: os adversários que mudam de faixa aos saltos (GA36, 2027-01-01)
+
+Relato do usuário: na corrida 3D, os adversários viram ou mudam de faixa rápido demais. Três causas possíveis, medidas no PC numa corrida jogada, sempre com as mesmas teclas:
+
+| Causa | Medida | Resultado |
+|---|---|---|
+| Ritmo: o jogo daria mais passos de lógica do que no console | trocas de imagem do VDP1 com o fim do desenho avisado na hora, como hoje, e depois de um tempo estimado | iguais: uma a cada 3 campos, 20 por segundo. Análises e resenhas dão ~20 ao original; não é medição |
+| Conta: o recompilador ou o segundo SH-2 mudaria a lógica | posição dos 39 rivais na RAM, 601 passos (30 s), recompilador contra interpretador | diferença zero |
+| Imagem: o pulo de quadros | registros do GA36 de 2026-12-31, 4 rodadas | **o core desenha ~22,9 imagens por segundo e só 17,6 a 18,6 são diferentes** |
+
+- **O pulo não olha se o jogo trocou a imagem.** Redesenha a mesma e perde de 4 a 9% das novas, ~1 por segundo: aí tudo anda dois passos de uma vez. Cada imagem fica de 54 a 57 ms na tela, desvio de 13 a 21.
+- **Parte é do jogo:** um rival muda de rumo num passo só, até uns 9 graus, também no interpretador. Isso não se mexe.
+- **Não foi testado** um core sem nenhum patch do Lume. Os patches que mexem na conta (0016, 0021 e 0027) só existem no recompilador, e a comparação acima os cobre.
+
+**A regra nova:** atrasado, o core não redesenha uma imagem que o jogo ainda não trocou; espera a próxima. Vale para jogos que trocam a cada 2, 3 ou 4 campos. Com a emulação em dia, ou num jogo que troca a cada
+campo, nada muda. Risco: um fundo do VDP2 que ande mais vezes que os sprites passa a andar junto com eles enquanto o core está atrasado. A medida certa é a de imagens **diferentes** por segundo; "imagens novas"
+conta as repetidas e vai cair.
+
+**Fim do VDP1 avisado na hora, para outra change:** `Vdp1Draw` marca o desenho como pronto e manda a interrupção na mesma instrução em que começa; o core do R36S também não conta o tempo do VDP1. Nesta corrida não muda
+nada: a lista leva de 0,2 a 0,65 campo pela estimativa e o jogo espera 3 campos de qualquer forma. Um jogo que só espera o fim do desenho poderia andar rápido demais. Nenhum outro jogo foi testado, e a correção
+mexe no tempo de todos.
