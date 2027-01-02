@@ -259,6 +259,28 @@ partida sem ele, e salvar estado também não funciona. Lido no código, não vi
 
 Falta a medida nos consoles, com e sem o pulo.
 
+### Uma falha do pulo no PicoDrive, corrigida (2027-01-02, só no PC)
+
+Se o jogo apaga a tela no meio do quadro, o core guarda a linha em que isso aconteceu, e só o desenho a limpava. Com o
+pulo ela ficava no estado: 768 de 1800 quadros diferentes em 1 de 16 jogos. Agora são 0 nele, e os outros não mudaram.
+
+### O filtro novo da imagem (D19 e D20 da `game-integrity-effects`)
+
+Conferido na versão `772e05e7`: o filtro lê o quadro pronto e não toca no jogo.
+
+- **Som e estado iguais** com o filtro inteiro, pela metade e desligado, após 5400 quadros: Mega Drive e Master System no
+  Genesis Plus GX (11 jogos), Mega Drive e 32X no PicoDrive (16 jogos).
+- **Partidas de 32X no PC**, dois RetroArch, filtro ligado e pulo corrigido, 30 s: 5 de 5 jogos sem perda de sincronia
+  (de 64 a 78 conferências iguais, nenhuma diferente).
+- **Limite:** foi x86. O cabeçalho do filtro mudou depois, e a prova precisa ser repetida na versão final.
+
+### A configuração do usuário e o RetroArch de teste
+
+Um programa iniciado através de uma montagem (`mount --bind`) passa a ver o próprio caminho como `/` depois de um
+`umount -l`. O RetroArch troca a pasta do programa por `:` quando grava caminhos, e `/home/...` vira `:/home/...`. Esse
+texto foi achado no R36S, e o `link_suite.py --retroarch-bin` podia causá-lo. Agora ele espera o programa acabar, ou deixa
+a montagem e avisa, e compara a configuração antes e depois.
+
 ## PS1: por que o estado nunca batia (31/12, só no PC, rascunho)
 
 Com o core dos consoles (aarch64, em QEMU), 6 jogos com botões e voltas de 3 quadros: **toda** conferência dava estado
