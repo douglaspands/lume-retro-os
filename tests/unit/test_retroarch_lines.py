@@ -1,4 +1,4 @@
-"""The dark lines over the picture (game-integrity-effects D22): the header of the RetroArch patch 0047
+"""The dark lines over the picture (game-integrity-effects D24): the header of the RetroArch patch 0047
 compiled alone. What RetroArch draws with it: tests/retroarch/lines.py."""
 
 import re

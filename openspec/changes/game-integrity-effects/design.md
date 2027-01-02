@@ -36,7 +36,7 @@ São fóruns e guias, não documentação dos fabricantes. A 1.1 mede nos jogos 
 - Velocidade cheia nos dois consoles.
 
 **Non-Goals:**
-- Imitar de fábrica a aparência de uma TV ou de um LCD. As linhas escuras da D22 são só por escolha do usuário.
+- Imitar de fábrica a aparência de uma TV ou de um LCD. As linhas escuras da D24 são só por escolha do usuário.
 - Mudar save state, som ou partida a dois.
 
 ## Decisions
@@ -325,7 +325,7 @@ corte, e só o Neo Geo sai em 4:3. O save state e a partida não mudam, porque o
 - **Nintendo 64 fora.** As opções de corte do `parallel_n64` são do ParaLLEl-RDP, do Angrylion e do GLideN64. O Glide64,
   que vai na imagem, não tem nenhuma, e criar uma não é sem custo.
 
-### D22. Linhas escuras, só por escolha do usuário (usuário, 2027-01-02)
+### D24. Linhas escuras, só por escolha do usuário (usuário, 2027-01-02)
 Pedido: uma opção para ligar linhas escuras, **desligada de fábrica em todos os sistemas**. Nos consoles de mesa e nos
 arcades, linhas horizontais entre as linhas do jogo; nos portáteis, uma grade fina que parece a separação entre os
 pontos. No mesmo dia ele pediu também só as colunas (`cols`), e que a linha siga a resolução do aparelho original, para

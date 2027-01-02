@@ -213,7 +213,7 @@ options="!check" # No tests
 # and no options or mappings were read. A config that has them is read right.
 # 0047: lume_lines: dark lines between the rows of the game ("rows"), its columns ("cols") or both
 # ("grid"), one image over the picture drawn by the GPU, together with the bars of 0034. Off unless the
-# player asks (the user, 2027-01-02; game-integrity-effects D22).
+# player asks (the user, 2027-01-02; game-integrity-effects D24).
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).

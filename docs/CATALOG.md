@@ -451,7 +451,7 @@ imagem do jogo não muda de tamanho nem de lugar. A arte fica em `/usr/share/lum
 ## Linhas escuras sobre a imagem
 
 Pedido do usuário (2027-01-02). É enfeite: fica **desligado de fábrica em todos os sistemas** e só aparece por escolha
-do usuário (regra do projeto; decisão D22 da `game-integrity-effects`). O launcher manda a chave naquela partida, com
+do usuário (regra do projeto; decisão D24 da `game-integrity-effects`). O launcher manda a chave naquela partida, com
 `--lume-set lume_lines=<valor>`, e quem desenha é o RetroArch (patch 0047).
 
 | `lume_lines` | O que desenha |
