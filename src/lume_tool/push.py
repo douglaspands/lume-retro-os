@@ -1068,7 +1068,8 @@ def push(build: str = "latest", remote: Remote | None = None, yes: bool = False,
     if warning := lost_clusters_warning(console):
         out(warning)                    # only a warning: the push goes on (D3)
     if console.battery is not None and console.battery < MIN_BATTERY:
-        # only a warning: a low battery never stops an update (the user, 2027-01-01)
+        # only a warning: the push is the development path (the user, 2027-01-01); the block is
+        # for the update a player starts on the console itself (P-97)
         out(f"warning: battery at {console.battery}%: keep the console on its charger until it "
             "restarts (a power cut while BOOT is swapped can leave it unable to start)")
     panel1 = build_dir / PANEL1_IMAGE if console.board == "ga36" or ga36_boot else None

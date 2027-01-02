@@ -154,7 +154,7 @@ somente leitura antes do reboot.
 
 #### Scenario: Bateria baixa
 - **WHEN** o console está com a bateria abaixo de 20%
-- **THEN** o comando avisa do risco de um corte de energia no meio da troca e segue com a atualização
+- **THEN** o comando avisa do risco de um corte de energia no meio da troca e segue com a atualização, porque o `push` pelo cabo é o caminho de desenvolvimento (a trava de bateria fica para a atualização iniciada no próprio console, P-97)
 
 #### Scenario: Sem espaço para a área temporária
 - **WHEN** a `ROMS` não tem espaço livre para o build enviado
