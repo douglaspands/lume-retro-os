@@ -45,6 +45,32 @@ pub fn ra_status(port: u16, wait: Duration) -> Option<Status> {
     })
 }
 
+/// RetroArch's answer to a button map for the open game (patch 0045, docs/CATALOG.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MapAnswer {
+    Ok,
+    /// "map" or "no-game"
+    Refused(String),
+    Silent,
+}
+
+/// LUME_PAD_MAP: the map acts from RetroArch's next frame on, paused or not.
+pub fn ra_pad_map(port: u16, map: &str, wait: Duration) -> MapAnswer {
+    let ask = || -> std::io::Result<String> {
+        let s = UdpSocket::bind("127.0.0.1:0")?;
+        s.set_read_timeout(Some(wait))?;
+        s.send_to(format!("LUME_PAD_MAP {map}").as_bytes(), ("127.0.0.1", port))?;
+        let mut buf = [0u8; 128];
+        let (n, _) = s.recv_from(&mut buf)?;
+        Ok(String::from_utf8_lossy(&buf[..n]).trim().into())
+    };
+    match ask() {
+        Err(_) => MapAnswer::Silent,
+        Ok(a) if a == "LUME_PAD_MAP OK" => MapAnswer::Ok,
+        Ok(a) => MapAnswer::Refused(a.trim_start_matches("LUME_PAD_MAP ERROR").trim().into()),
+    }
+}
+
 /// Who paused the game for the menu, so the menu undoes only its own pause.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Paused {

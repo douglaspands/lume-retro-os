@@ -132,6 +132,20 @@ pub enum Text {
     KeysFailX,
     KeysGameT,
     KeysGameX,
+    /// the button profile (controller-profiles 3.2, the prototype's `pd_*`): the line of the menu
+    /// and the title, the row of the screen, a stick, the turbo of a button, and the line of an
+    /// emulator that reads the profile only when it opens
+    PadsTitle,
+    PadsProfile,
+    PadsStick,
+    PadsTurbo,
+    PadsNextX,
+    /// the notices of a change (the profile is the title): kept for the next opening, kept for
+    /// this match only, and not taken by the emulator
+    PadsNext,
+    PadsMatch,
+    PadsFailedT,
+    PadsFailedX,
 }
 
 /// The display name of a runner for "<App> menu" and "<App> is not responding".
@@ -246,6 +260,15 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             KeysFailX => "O cartão não aceitou a troca. A tecla fica como estava.",
             KeysGameT => "Não foi possível ler o jogo",
             KeysGameX => "Os controles são guardados por jogo, e o arquivo dele não pôde ser lido.",
+            PadsTitle => "Botões",
+            PadsProfile => "Perfil",
+            PadsStick => "Analóg.",
+            PadsTurbo => "turbo",
+            PadsNextX => "O perfil novo vale na próxima vez que o jogo abrir.",
+            PadsNext => "Vale quando o jogo abrir de novo",
+            PadsMatch => "Só nesta partida",
+            PadsFailedT => "Os botões não mudaram",
+            PadsFailedX => "O emulador não aceitou",
         },
         "es" => match t {
             BackToGame => "Volver al juego",
@@ -342,6 +365,15 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             KeysFailX => "La tarjeta no aceptó el cambio. La tecla queda como estaba.",
             KeysGameT => "No se pudo leer el juego",
             KeysGameX => "Los controles se guardan por juego, y no se pudo leer su archivo.",
+            PadsTitle => "Botones",
+            PadsProfile => "Perfil",
+            PadsStick => "Stick",
+            PadsTurbo => "turbo",
+            PadsNextX => "El perfil nuevo se usa la próxima vez que se abra el juego.",
+            PadsNext => "Vale al abrir el juego de nuevo",
+            PadsMatch => "Solo en esta partida",
+            PadsFailedT => "Los botones no cambiaron",
+            PadsFailedX => "El emulador no los aceptó",
         },
         _ => match t {
             BackToGame => "Back to game",
@@ -438,6 +470,15 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             KeysFailX => "The card did not take the change. The key stays as it was.",
             KeysGameT => "Could not read the game",
             KeysGameX => "The controls are kept by game, and its file could not be read.",
+            PadsTitle => "Buttons",
+            PadsProfile => "Profile",
+            PadsStick => "Stick",
+            PadsTurbo => "turbo",
+            PadsNextX => "The new profile is used the next time the game opens.",
+            PadsNext => "Used when the game opens again",
+            PadsMatch => "In this match only",
+            PadsFailedT => "The buttons did not change",
+            PadsFailedX => "The emulator refused them",
         },
     };
     s.into()
@@ -463,7 +504,8 @@ mod tests {
                    CallBusyT, CallBusyX, CallNoModeT, CallNoModeX, CallBiosT, CallBiosX, CallOptionsT, CallOptionsX, CardFullT, CardFullX, CopyFailT, CopyFailX,
                    CallLostX, SearchT, SearchX, SearchNoPowerX, NotFoundT, NotFoundX, InvitedT, InvitedX, Accept, Decline, PlayingTogether,
                    LowBattery, ConnectCharger, SleepWaitT, SleepWaitX, SleepOffT, SleepOffX, KeysTitle, KeysScope, KeysFor, KeysStick, KeysButton, KeysBoth, KeysNone, KeysSpace,
-                   KeysArrow, KeysDefault, KeysReset, KeysAskT, KeysAskX, KeysMove, KeysChange, KeysFullX, KeysFailX, KeysGameT, KeysGameX];
+                   KeysArrow, KeysDefault, KeysReset, KeysAskT, KeysAskX, KeysMove, KeysChange, KeysFullX, KeysFailX, KeysGameT, KeysGameX,
+                   PadsTitle, PadsProfile, PadsStick, PadsTurbo, PadsNextX, PadsNext, PadsMatch, PadsFailedT, PadsFailedX];
         for lang in crate::settings::LANGUAGES {
             for t in all {
                 let s = text(lang, t, "RetroArch");

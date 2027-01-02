@@ -22,6 +22,7 @@ mod holder;
 mod keys;
 pub mod loading;
 mod note;
+mod pads;
 mod serve;
 /// the boot splash's pre-rendered texts (launcher-adjustments 11.2): a generator, tests only
 #[cfg(test)]

@@ -252,7 +252,6 @@ mod tests {
     fn state(me: u8, players: Vec<u8>, server: &str) -> LinkState {
         let console = |m: &str| Console { name: format!("Lume {m}"), model: m.into(), build: "1".into(), arch: String::new() };
         LinkState {
-            phase: Phase::Match,
             pid: 1,
             me,
             session: "5f3a".into(),
@@ -274,8 +273,7 @@ mod tests {
                 start: Some(Start { mode: "cable".into(), players, server: server.parse().unwrap() }),
                 auto: false,
             }),
-            reason: None,
-            other: None,
+            ..LinkState::new(Phase::Match)
         }
     }
 

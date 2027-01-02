@@ -17,7 +17,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 /// Version of the messages. Consoles with different versions form no session.
@@ -164,7 +164,16 @@ pub enum Body {
     /// The server of the match is up: open the game. The first of `players` hosts it: the
     /// center, or a member that invited with a `port`. The server is at the address this
     /// connection already uses, so a relay in between (`lume link-proxy`) works.
-    Start { invite: u32, mode: String, players: Vec<u8>, port: u16 },
+    /// `pad` (controller-profiles 3.3) is the id in the catalog of the pad the host opened the
+    /// game with: every player opens with it. Absent = the factory pad.
+    Start {
+        invite: u32,
+        mode: String,
+        players: Vec<u8>,
+        port: u16,
+        #[serde(default, deserialize_with = "pad_id", skip_serializing_if = "Option::is_none")]
+        pad: Option<String>,
+    },
     /// The invitation or the match is over, for everyone; the session goes on.
     End { invite: u32, reason: Reason },
     /// Still here; nothing to answer.
@@ -175,13 +184,23 @@ pub enum Body {
     Host { invite: u32, mode: String, players: Vec<u8> },
     /// P-150: the member of a [`Body::Host`] serves the match on `port` of its link address.
     Serving { invite: u32, port: u16 },
+    /// controller-profiles 3.3: this member opens a match with the pad of the `start`. Said once,
+    /// after `welcome`. A version without it skips the type, and plays with the factory pad: the
+    /// center that did not hear it does too.
+    TakesPad,
+}
+
+/// The id of a pad from another program. Anything else reads as none, the factory pad: a value
+/// out of the format never costs the match, and its text goes nowhere.
+fn pad_id<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(Value::deserialize(d)?.as_str().filter(|s| is_id(s)).map(String::from))
 }
 
 fn is_false(b: &bool) -> bool {
     !*b
 }
 
-const TYPES: [&str; 12] = ["hello", "welcome", "members", "invite", "accept", "refuse", "ready", "start", "end", "ping", "host", "serving"];
+const TYPES: [&str; 13] = ["hello", "welcome", "members", "invite", "accept", "refuse", "ready", "start", "end", "ping", "host", "serving", "takes_pad"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {
@@ -330,7 +349,7 @@ impl Message {
             }
             Body::Serving { port, .. } if *port < 1024 => Err("port"),
             Body::Serving { .. } => Ok(()),
-            Body::Refuse { .. } | Body::Ready { .. } | Body::End { .. } | Body::Ping => Ok(()),
+            Body::Refuse { .. } | Body::Ready { .. } | Body::End { .. } | Body::Ping | Body::TakesPad => Ok(()),
         }
     }
 
@@ -490,12 +509,21 @@ pub struct LinkState {
     /// with [`Phase::Version`]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub other: Option<Other>,
+    /// in `starting`, on the console that hosts: every other player opens with the pad this one
+    /// says in [`Request::Serving`] (controller-profiles 3.3). False = one of them is of an older
+    /// version, and the game opens with the factory pad
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub takes_pad: bool,
+    /// in `match`, on a console that does not host: the pad of the host, an id of this console's
+    /// catalog. None = the factory pad
+    #[serde(default, deserialize_with = "pad_id", skip_serializing_if = "Option::is_none")]
+    pub pad: Option<String>,
 }
 
 impl LinkState {
     /// Out of any session.
     pub fn new(phase: Phase) -> LinkState {
-        LinkState { phase, pid: std::process::id(), me: NO_MEMBER, session: String::new(), members: Vec::new(), play: None, reason: None, other: None }
+        LinkState { phase, pid: std::process::id(), me: NO_MEMBER, session: String::new(), members: Vec::new(), play: None, reason: None, other: None, takes_pad: false, pad: None }
     }
 
     /// The other consoles of the session.
@@ -627,8 +655,14 @@ pub enum Request {
     Cancel { invite: u32 },
     /// The save of this console is copied (D7): its game may open.
     Ready { invite: u32 },
-    /// The server of the match listens on `port` of this console (the one that hosts).
-    Serving { invite: u32, port: u16 },
+    /// The server of the match listens on `port` of this console (the one that hosts). `pad`: the
+    /// id of the pad its game opened with, for the others (controller-profiles 3.3).
+    Serving {
+        invite: u32,
+        port: u16,
+        #[serde(default, deserialize_with = "pad_id", skip_serializing_if = "Option::is_none")]
+        pad: Option<String>,
+    },
     /// The match is over here: `quit`, `sleep`, `save_copy`, `start_failed`. After a `lost`
     /// phase, the game closed.
     End { invite: u32, reason: Reason },
@@ -764,7 +798,7 @@ mod tests {
             (m(1, Body::Refuse { invite: 7, reason: Reason::CoreVersion }), r#"{"v":1,"from":1,"type":"refuse","invite":7,"reason":"core_version"}"#),
             (m(3, Body::Ready { invite: 7 }), r#"{"v":1,"from":3,"type":"ready","invite":7}"#),
             (
-                m(1, Body::Start { invite: 7, mode: "wireless".into(), players: vec![2, 3, 1], port: 55435 }),
+                m(1, Body::Start { invite: 7, mode: "wireless".into(), players: vec![2, 3, 1], port: 55435, pad: None }),
                 r#"{"v":1,"from":1,"type":"start","invite":7,"mode":"wireless","players":[2,3,1],"port":55435}"#,
             ),
             (m(2, Body::End { invite: 7, reason: Reason::Quit }), r#"{"v":1,"from":2,"type":"end","invite":7,"reason":"quit"}"#),
@@ -772,6 +806,8 @@ mod tests {
             // P-150, new types: a version without them skips them
             (m(1, Body::Host { invite: 7, mode: "single-pak".into(), players: vec![2, 1] }), r#"{"v":1,"from":1,"type":"host","invite":7,"mode":"single-pak","players":[2,1]}"#),
             (m(2, Body::Serving { invite: 7, port: 55435 }), r#"{"v":1,"from":2,"type":"serving","invite":7,"port":55435}"#),
+            // controller-profiles 3.3
+            (m(2, Body::TakesPad), r#"{"v":1,"from":2,"type":"takes_pad"}"#),
         ]
     }
 
@@ -920,6 +956,31 @@ mod tests {
     }
 
     #[test]
+    fn the_pad_of_the_host_keeps_the_frozen_lines() {
+        let start = |pad: Option<&str>| Message::new(1, Body::Start { invite: 7, mode: "pads".into(), players: vec![1, 2], port: 55435, pad: pad.map(String::from) });
+        let line = start(Some("6btn")).encode().unwrap();
+        assert_eq!(line, "{\"v\":1,\"from\":1,\"type\":\"start\",\"invite\":7,\"mode\":\"pads\",\"players\":[1,2],\"port\":55435,\"pad\":\"6btn\"}\n");
+        assert_eq!(Message::decode(line.as_bytes()), Ok(start(Some("6btn"))));
+        let r = Request::Serving { invite: 7, port: 55435, pad: Some("6btn".into()) };
+        let line = r.encode().unwrap();
+        assert_eq!(line, "{\"v\":1,\"req\":\"serving\",\"invite\":7,\"port\":55435,\"pad\":\"6btn\"}\n");
+        assert_eq!(Request::decode(line.as_bytes()), Ok(r));
+        // a value out of the format is no pad, and the match still starts
+        let long = format!("\"{}\"", "x".repeat(65));
+        for bad in ["7", "null", "[\"6btn\"]", "{}", "\"\"", "\"6 btn\"", "\"../6btn\"", "\"6btn;x=y\"", "\"6btn\\n\"", long.as_str()] {
+            let line = format!("{{\"v\":1,\"from\":1,\"type\":\"start\",\"invite\":7,\"mode\":\"pads\",\"players\":[1,2],\"port\":55435,\"pad\":{bad}}}");
+            assert_eq!(decode(&line), Ok(start(None)), "{bad}");
+            let line = format!("{{\"v\":1,\"req\":\"serving\",\"invite\":7,\"port\":55435,\"pad\":{bad}}}");
+            assert_eq!(Request::decode(line.as_bytes()), Ok(Request::Serving { invite: 7, port: 55435, pad: None }), "{bad}");
+        }
+        // the state file: absent when there is nothing to say
+        let s = LinkState { takes_pad: true, pad: Some("6btn".into()), ..in_session(Phase::Session) };
+        assert!(s.format().contains(",\"takes_pad\":true,\"pad\":\"6btn\"}"), "{}", s.format());
+        assert_eq!(LinkState::parse(&s.format()), Some(s));
+        assert!(!in_session(Phase::Session).format().contains("pad"));
+    }
+
+    #[test]
     fn requests_are_frozen() {
         let all = [
             (Request::Invite { offer: offer(), port: None }, r#"{"v":1,"req":"invite","system":"gba","core":"gpsp_lume","core_version":"0.91-r3","modes":[{"id":"wireless","max":4},{"id":"mul_poke","max":2}],"game":"ABCD","title":"Example \"A\"\\é"}"#),
@@ -927,7 +988,7 @@ mod tests {
             (Request::Refuse { invite: 7 }, r#"{"v":1,"req":"refuse","invite":7}"#),
             (Request::Cancel { invite: 7 }, r#"{"v":1,"req":"cancel","invite":7}"#),
             (Request::Ready { invite: 7 }, r#"{"v":1,"req":"ready","invite":7}"#),
-            (Request::Serving { invite: 7, port: 55435 }, r#"{"v":1,"req":"serving","invite":7,"port":55435}"#),
+            (Request::Serving { invite: 7, port: 55435, pad: None }, r#"{"v":1,"req":"serving","invite":7,"port":55435}"#),
             (Request::End { invite: 7, reason: Reason::Quit }, r#"{"v":1,"req":"end","invite":7,"reason":"quit"}"#),
             (Request::Busy { on: true, auto: None }, r#"{"v":1,"req":"busy","on":true}"#),
         ];

@@ -312,7 +312,11 @@ impl Console {
 
     /// lume-link as `usb-gadget` starts it, with the port of this test and a short retry.
     fn start_link(&self, args: Vec<String>, port: u16) {
-        let child = Command::new(env!("CARGO_BIN_EXE_lume-link"))
+        self.start_link_of(Path::new(env!("CARGO_BIN_EXE_lume-link")), args, port);
+    }
+
+    fn start_link_of(&self, bin: &Path, args: Vec<String>, port: u16) {
+        let child = Command::new(bin)
             .args(args)
             .args(["--port", &port.to_string(), "--build", BUILD, "--retry-ms", "200"])
             .env("LUME_RUN", self.root.join("run"))
@@ -673,6 +677,213 @@ fn an_invited_two_pad_match_opens_both_games_from_the_launchers_requests() {
     assert!(!b.power.text().contains("end\n"), "the GA36's game still runs: {}", b.power.text());
     a.no_title_in_logs();
     b.no_title_in_logs();
+}
+
+// ---- the pad of a match (controller-profiles D6) ----
+
+const PCE: &str = "mednafen_pce_fast";
+const TWO: &str = "lume_core_options=pce_fast_default_joypad_type_p1=2 Buttons;pce_fast_default_joypad_type_p2=2 Buttons";
+const SIX: &str = "lume_core_options=pce_fast_default_joypad_type_p1=6 Buttons;pce_fast_default_joypad_type_p2=6 Buttons";
+
+/// Who runs a version from before the pad went in the agreement.
+#[derive(Clone, Copy, PartialEq)]
+enum Old {
+    Nobody,
+    Host,
+    Guest,
+}
+
+/// What crosses the cable, line by line, on its way to the center or to the member.
+type Filter = fn(to_center: bool, line: &str) -> Option<String>;
+
+/// The cable through `filter`: listens on `ip` and takes each connection to the center.
+fn relay(ip: Ipv4Addr, center: SocketAddr, filter: Filter) {
+    let l = TcpListener::bind((ip, center.port())).unwrap();
+    std::thread::spawn(move || {
+        for m in l.incoming() {
+            let (Ok(m), Ok(c)) = (m, TcpStream::connect(center)) else { continue };
+            for (from, mut to, to_center) in [(m.try_clone().unwrap(), c.try_clone().unwrap(), true), (c, m, false)] {
+                std::thread::spawn(move || {
+                    for line in BufReader::new(from).lines().map_while(Result::ok) {
+                        if let Some(line) = filter(to_center, &line) {
+                            if to.write_all(format!("{line}\n").as_bytes()).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    let _ = to.shutdown(std::net::Shutdown::Both);
+                });
+            }
+        }
+    });
+}
+
+/// A member of before does not say `takes_pad`.
+fn from_old_member(to_center: bool, line: &str) -> Option<String> {
+    (!to_center || !line.contains(r#""type":"takes_pad""#)).then(|| line.to_string())
+}
+
+/// A center of before sends no pad.
+fn from_old_center(to_center: bool, line: &str) -> Option<String> {
+    Some(if to_center { line.to_string() } else { line.replace(r#","pad":"6btn""#, "") })
+}
+
+fn untouched(_: bool, line: &str) -> Option<String> {
+    Some(line.to_string())
+}
+
+/// A center that lies about the pad, with a value that fits the format and one that does not.
+fn strange_pad(to_center: bool, line: &str) -> Option<String> {
+    Some(if to_center { line.to_string() } else { line.replace(r#""pad":"6btn""#, r#""pad":"evil-pad""#) })
+}
+
+fn broken_pad(to_center: bool, line: &str) -> Option<String> {
+    Some(if to_center { line.to_string() } else { line.replace(r#""pad":"6btn""#, r#""pad":"6btn;evil-pad=1""#) })
+}
+
+impl Console {
+    /// The choices of the card for the TurboGrafx: of the console, and of its game.
+    fn choose_pad(&self, console: &str, game: &str) {
+        for (dir, text) in [("systems", console), ("games", game)] {
+            let d = self.root.join("storage/system/lume").join(dir);
+            fs::create_dir_all(&d).unwrap();
+            fs::write(d.join("pcengine.toml"), text).unwrap();
+        }
+    }
+
+    fn pad_files(&self) -> [String; 2] {
+        ["systems", "games"].map(|d| fs::read_to_string(self.root.join("storage/system/lume").join(d).join("pcengine.toml")).unwrap())
+    }
+
+    /// The launch of the TurboGrafx game as the launcher writes it, with the keys of the choices.
+    fn pce_launch(&self, rom: &str, link: &str) -> String {
+        let cat = catalog();
+        let s = cat.system("pcengine").unwrap();
+        let eff = lume_core::options::Options::new(self.root.join("storage/system/lume")).resolve(s, "aarch64", rom);
+        let mut sets = eff.pad_keys(s).map(|k| k.sets()).unwrap_or_default();
+        if eff.turbo_xy(s) {
+            sets.push("lume_turbo_xy=true".into());
+        }
+        let sets: String = sets.iter().map(|kv| format!("arg=--lume-set\narg={kv}\n")).collect();
+        self.game_launch("pcengine", PCE, rom, Some(link)).replacen("arg=-L\n", &format!("{sets}arg=-L\n"), 1)
+    }
+}
+
+/// The keys of the pad among the arguments of a game.
+fn pad_sets(args: &[String]) -> Vec<String> {
+    args.windows(2).filter(|w| w[0] == "--lume-set" && (w[1].starts_with("lume_"))).map(|w| w[1].clone()).collect()
+}
+
+fn pad_keys(pad: &str, profile: &str) -> Vec<String> {
+    let e = lume_core::catalog::Emulator::libretro(PCE);
+    catalog().system("pcengine").unwrap().pad_keys(&e, pad, profile).unwrap().sets()
+}
+
+/// A match of the TurboGrafx, the R36S the host, each console with its choices already on its card;
+/// returns the pad keys both games opened with. `LUME_OLD_LINK`, a `lume-link` built from before the
+/// pad, runs as the old side when it is given.
+fn pce_match(p: &Pair, old: Old, filter: Filter) -> [Vec<String>; 2] {
+    let (a, b) = (&p.a, &p.b);
+    let before = [a.pad_files(), b.pad_files()];
+    let old_bin = std::env::var_os("LUME_OLD_LINK").map(PathBuf::from);
+    let bin = |who: Old| match &old_bin {
+        Some(b) if who == old => b.clone(),
+        _ => PathBuf::from(env!("CARGO_BIN_EXE_lume-link")),
+    };
+    a.start_run();
+    b.start_run();
+    a.start_link_of(&bin(Old::Host), gadget_args("center", &p.ip.to_string(), "", "r36s"), p.port);
+    a.wait_state("the search", |s| s.phase == Phase::Search);
+    let cable = Ipv4Addr::new(p.ip.octets()[0], p.ip.octets()[1], p.ip.octets()[2], 2);
+    relay(cable, (p.ip, p.port).into(), filter);
+    b.start_link_of(&bin(Old::Guest), gadget_args("member", "", &cable.to_string(), "ga36"), p.port);
+    p.wait_session();
+    b.request(&Request::Invite { offer: b.offer("pcengine", PCE, "b.pce"), port: None });
+    let st = a.wait_state("the invitation", |s| s.phase == Phase::Invite);
+    let invite = st.play.as_ref().unwrap().invite;
+    a.request(&Request::Accept { invite, offer: a.offer("pcengine", PCE, "a.pce") });
+    let sa = a.wait_state("the start, hosted here", |s| s.phase == Phase::Starting && s.play.as_ref().is_some_and(|p| p.start.is_some()));
+    assert_eq!(sa.takes_pad, old == Old::Nobody, "the host knows it before its game opens");
+    a.request(&Request::Ready { invite });
+    b.wait_state("starting", |s| s.phase == Phase::Starting);
+    b.request(&Request::Ready { invite });
+    let m = MatchInput::to_serve(&sa, "pcengine", PCE, "a.pce", MATCH_PORT).unwrap();
+    a.launch(&a.pce_launch("a.pce", &m.launch_value()));
+    let sb = b.wait_state("the match", |s| s.phase == Phase::Match);
+    let m = MatchInput::from_state(&sb, "pcengine", PCE, "b.pce").unwrap();
+    b.launch(&b.pce_launch("b.pce", &m.launch_value()));
+    let sets = [a, b].map(|c| pad_sets(&c.args(1)));
+    for (c, before) in [(a, &before[0]), (b, &before[1])] {
+        assert_eq!(&c.pad_files(), before, "the choices of the {} stay", c.model);
+        c.no_title_in_logs();
+    }
+    assert!(!p.log().contains("evil-pad"), "text of the other console");
+    sets
+}
+
+const HOST_SIX: &str = "pad = \"6btn\"\nprofile = \"fight\"\n";
+const TWO_BUTTONS: &str = "pad = \"2btn\"\nprofile = \"place\"\n";
+
+#[test]
+fn a_match_opens_with_the_pad_of_the_host_and_the_buttons_of_each_console() {
+    // another pad and no profile for the one of the host: its first
+    let p = Pair::new("pad", 20);
+    p.a.choose_pad(HOST_SIX, "");
+    p.b.choose_pad(TWO_BUTTONS, "");
+    let [a, b] = pce_match(&p, Old::Nobody, untouched);
+    assert_eq!((a, b), (pad_keys("6btn", "fight"), pad_keys("6btn", "place")));
+    // the same pad in another profile, and a game with a pad of its own: the profile of the console
+    let p = Pair::new("pad-profile", 21);
+    p.a.choose_pad("", &format!("[\"a.pce\"]\n{HOST_SIX}"));
+    p.b.choose_pad("pad = \"6btn\"\nprofile = \"fight_right\"\n", &format!("[\"b.pce\"]\n{TWO_BUTTONS}"));
+    let [a, b] = pce_match(&p, Old::Nobody, untouched);
+    assert_eq!((a, b), (pad_keys("6btn", "fight"), pad_keys("6btn", "fight_right")));
+    // nothing chosen on the host: the six buttons of the guest do not count
+    let p = Pair::new("pad-factory", 22);
+    p.a.choose_pad("", "");
+    p.b.choose_pad(HOST_SIX, "");
+    for sets in pce_match(&p, Old::Nobody, untouched) {
+        assert_eq!(sets, [TWO, "lume_turbo_xy=true"]);
+    }
+}
+
+#[test]
+fn a_host_opens_with_the_factory_pad_for_a_guest_of_an_older_version() {
+    let p = Pair::new("pad-old-guest", 23);
+    p.a.choose_pad(HOST_SIX, "");
+    p.b.choose_pad("", "");
+    let [a, _] = pce_match(&p, Old::Guest, from_old_member);
+    assert_eq!(a, [TWO, "lume_turbo_xy=true"]);
+}
+
+#[test]
+fn a_guest_opens_with_the_factory_pad_for_a_host_of_an_older_version() {
+    let p = Pair::new("pad-old-host", 24);
+    p.a.choose_pad("", "");
+    p.b.choose_pad(HOST_SIX, "");
+    let (a, b) = (&p.a, &p.b);
+    let old = std::env::var_os("LUME_OLD_LINK").is_some();
+    // without an old binary, a new center that says its pad, and the cable that loses it
+    if !old {
+        a.choose_pad(HOST_SIX, "");
+    }
+    let [_, sets] = pce_match(&p, if old { Old::Host } else { Old::Nobody }, from_old_center);
+    assert_eq!(sets, [TWO, "lume_turbo_xy=true"]);
+    assert_eq!(b.state().unwrap().pad, None);
+    assert!(!b.log().contains("not one of this catalog"));
+}
+
+#[test]
+fn a_pad_the_catalog_does_not_have_is_the_factory_one() {
+    for (net, label, filter) in [(25, "pad-strange", strange_pad as Filter), (26, "pad-broken", broken_pad)] {
+        let p = Pair::new(label, net);
+        p.a.choose_pad(HOST_SIX, "");
+        p.b.choose_pad(HOST_SIX, "");
+        let [a, b] = pce_match(&p, Old::Nobody, filter);
+        assert!(a.contains(&SIX.to_string()), "what the host opened with: {a:?}");
+        assert_eq!(b, [TWO, "lume_turbo_xy=true"]);
+        assert_eq!(p.b.state().unwrap().pad, None, "the text received is in no file");
+    }
 }
 
 #[test]

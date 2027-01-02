@@ -99,6 +99,8 @@ dois consoles de uma partida terem o mesmo `alt-map`. Nos outros sistemas, sem e
   (ele guarda o número do controle na sessão). Além disso, os gatilhos do controle 3D vêm dos eixos 4 e 5, que o
   controle do Lume não tem, e ficariam parados no meio do curso. A 2.3 precisa de um patch pequeno: `padmode` por
   variável de ambiente, e L e R digitais levando o gatilho a 0 ou 255.
+  **Feito na 2.3 (2027-01-02, rodado no PC):** patch 0015 do emulador. Um estado salvo com um controle e aberto com
+  outro fica com o escolhido agora, nos dois sentidos (`tests/saturn/pad_proof.py`).
 
 ### D5. Os perfis
 
@@ -152,8 +154,37 @@ PlayStation, Saturn do GA36) o netplay do RetroArch já manda o do anfitrião (p
 (32X, TurboGrafx) ele vai no acerto da partida. Uma versão antiga, que não manda o campo, joga com o controle
 de fábrica.
 
-**Para a 3.3:** com o patch do `pce_fast` (2.2) o estado que o anfitrião manda não leva mais o controle junto. No
-TurboGrafx os dois lados têm de abrir com a mesma opção, senão a partida sai de sincronia.
+Com o patch do `pce_fast` (2.2) o estado que o anfitrião manda não leva mais o controle junto. No TurboGrafx os
+dois lados têm de abrir com a mesma opção, senão a partida sai de sincronia.
+
+**Como ficou (3.3, 2027-01-02):**
+
+- **Acerto:** o convidado diz ao centro, ao entrar na sessão, que abre com o controle do anfitrião (`takes_pad`).
+  O `lume-run` do anfitrião abre o jogo e diz com qual controle (`pad` no pedido `serving`); o `lume-link` o repassa
+  no `start`, antes de o convidado abrir. Só o id do catálogo viaja, nunca o perfil. Formato em `docs/LUME-LINK.md`.
+- **Quem aplica:** o `lume-run`, ao montar a partida. Ele tira dos argumentos as chaves do controle do jogo sozinho e
+  põe as da partida, então vale para o jogo aberto pelo launcher e para o que reabre pelo menu do Fn. As escolhas do
+  cartão só são lidas.
+- **Perfil de cada lado:** se o controle da partida é o do jogo, o perfil em uso; senão, o que o console tem escolhido
+  para aquele controle; senão, o primeiro dele. Nunca o de outro controle.
+- **Controle de fábrica sem escolha:** vai só a opção do core (o cartão pode ter outro valor gravado), sem mapa: os
+  botões são os de um jogo sozinho.
+- **Regra única:** vale em todo sistema com dois controles ou mais no catálogo, também nos de tipo por porta. Neles o
+  netplay já iguala o tipo; o acerto serve para o convidado usar o perfil do controle certo.
+
+| Anfitrião | Convidado | O que acontece |
+|---|---|---|
+| novo | novo | os dois com o controle do anfitrião |
+| novo | antigo | o anfitrião não ouviu `takes_pad`: abre com o de fábrica, mesmo tendo escolhido outro |
+| antigo | novo | o `start` vem sem `pad`: o convidado abre com o de fábrica |
+
+- **Valor desconhecido ou inválido:** ignorado, controle de fábrica, e a partida continua. O texto recebido não vai a
+  arquivo, comando nem log: o `lume-link` procura o id no catálogo e guarda o do catálogo.
+- **Limites:** (1) "antigo" quer dizer sem os perfis. Uma imagem com os perfis e sem a 3.3 parece antiga, mas abriria
+  com o controle que o usuário escolheu: não instalar uma assim. (2) Uma versão antiga com a opção do core trocada à
+  mão no cartão não dá para detectar. (3) Um controle novo no catálogo de um só dos lados deixa os dois diferentes (o
+  anfitrião com o dele, o convidado com o de fábrica): quem acrescentar um controle a um sistema que já os tem precisa
+  de outra regra aqui.
 
 ### D7. Troca durante o jogo
 
@@ -164,6 +195,21 @@ tela diz isso. Numa partida a linha troca só o perfil.
 O comando é `LUME_PAD_MAP <mapa>`, na porta de comandos do RetroArch (patch 0045; formato em `docs/CATALOG.md`). Vale
 do quadro seguinte em diante, também em pausa, e só troca os botões. Para voltar ao "sem escolha" manda-se o mapa do
 perfil de fábrica. No TurboGrafx de 2 botões o turbo continua, e só há um perfil.
+
+**Como ficou (3.2, 2027-01-02):**
+
+- **Quando age:** ao fechar o menu. O jogo fica parado embaixo do menu e o RetroArch não responde até voltar a rodar.
+  O perfil só vai para o cartão depois do `OK`. Com erro ou sem resposta nada é gravado, a linha volta ao perfil
+  anterior e um aviso diz que os botões não mudaram. Sem resposta, o mapa antigo é mandado de novo, para um comando
+  atrasado não deixar o jogo com um perfil que a tela não mostra.
+- **Tela:** a linha mostra o perfil em uso, e A abre o desenho do protótipo, sem a linha "Controle" (o tipo só muda no
+  launcher). Na tela, ◀▶ passam pelos perfis, A escolhe e B não. Fechar com o Fn também não escolhe.
+- **Partida:** o jogo não para e quem desenha é o RetroArch, só com texto. ◀▶ trocam o perfil na própria linha
+  (`Botões: < Luta >`), e ele vale ao fechar o menu. Os perfis são os do controle da partida (D6).
+- **Partida com outro controle que o do cartão:** o perfil vale só nela e não é gravado, porque o arquivo do jogo guarda
+  um controle só e gravar trocaria o tipo. O aviso diz "Só nesta partida".
+- **Saturn do R36S:** a tela do desenho diz que o perfil vale na próxima abertura, e o aviso repete ao fechar.
+- **Gravação:** a mesma do launcher (`Options::set_game`); escolher o que o console já tem tira a exceção do jogo.
 
 ## Risks / Trade-offs
 
