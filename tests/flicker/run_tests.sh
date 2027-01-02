@@ -1,4 +1,5 @@
 #!/bin/sh
+# Also tests/flicker/ghost_test.c on the lume_ghost.h of the three cores that have it (the longer trail).
 # game-integrity-effects 2.4: tests/flicker/flicker_test.c on the lume_flicker.h of the patches, which
 # must be the same file in the four cores. The effect inside each core is tested by tests/lcd (Neo Geo
 # Pocket and WonderSwan), tests/gpgx (Game Gear) and tests/bluemsx (MSX). Run inside the builder image,
@@ -29,6 +30,14 @@ for core in mednafen-ngp:lume_flicker.h mednafen-wswan:lume_flicker.h \
 done
 echo "ok   the four cores have the same lume_flicker.h"
 mv "$work/mednafen-ngp.h" "$work/lume_flicker.h"
+for core in mednafen-ngp:lume_ghost.h mednafen-wswan:lume_ghost.h genesis-plus-gx:libretro/lume_ghost.h; do
+	set -- "$REPO/aports/libretro-${core%%:*}"/*-lume-longer-trail.patch
+	header "$1" "${core#*:}" > "$work/${core%%:*}.h"
+	[ -s "$work/${core%%:*}.h" ]
+	cmp "$work/mednafen-ngp.h" "$work/${core%%:*}.h"
+done
+echo "ok   the three cores have the same lume_ghost.h"
+mv "$work/mednafen-ngp.h" "$work/lume_ghost.h"
 header "$REPO/aports/libretro-mednafen-ngp/0003-lume-lcd-ghosting.patch" lume_lcd.h > "$work/lume_lcd.h"
 echo '#include <stdbool.h>' > "$work/boolean.h"
 
@@ -37,8 +46,10 @@ arm*) flags="-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard" ;;
 aarch64) flags=-mcpu=cortex-a35 ;;
 *) flags= ;;
 esac
-gcc -std=gnu99 -O2 -g -Wall -Wextra $flags -I"$work" -o "$work/flicker_test" "$REPO/tests/flicker/flicker_test.c"
-"$work/flicker_test"
-[ -z "${BENCH:-}" ] || "$work/flicker_test" bench
-[ -z "${KEEP:-}" ] ||
-	gcc -std=gnu99 -O2 $flags -static -I"$work" -o "$KEEP/flicker-$(uname -m)" "$REPO/tests/flicker/flicker_test.c"
+for name in flicker ghost; do
+	gcc -std=gnu99 -O2 -g -Wall -Wextra $flags -I"$work" -o "$work/${name}_test" "$REPO/tests/flicker/${name}_test.c"
+	"$work/${name}_test"
+	[ -z "${BENCH:-}" ] || "$work/${name}_test" bench
+	[ -z "${KEEP:-}" ] ||
+		gcc -std=gnu99 -O2 $flags -static -I"$work" -o "$KEEP/$name-$(uname -m)" "$REPO/tests/flicker/${name}_test.c"
+done

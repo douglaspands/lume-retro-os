@@ -136,7 +136,7 @@ def errors(system: dict, emulators: set[str]) -> list[str]:
     return errs
 
 
-def _head_errors(where: str, item, fields: set[str], optional: set[str], seen: set) -> list[str]:
+def head_errors(where: str, item, fields: set[str], optional: set[str], seen: set) -> list[str]:
     if not isinstance(item, dict) or not fields <= set(item) <= fields | optional:
         return [f"{where}: fields must be {sorted(fields)} and the optional {sorted(optional)}"]
     errs = []
@@ -154,7 +154,7 @@ def _head_errors(where: str, item, fields: set[str], optional: set[str], seen: s
 
 def _pad_errors(sid: str, system: dict, pad, seen: set, known: dict, emulators: set[str]) -> list[str]:
     where = f"{sid}: pad {pad.get('id', '?') if isinstance(pad, dict) else '?'}"
-    errs = _head_errors(where, pad, {"id", "name", "use", "profiles"}, {"turbo"}, seen)
+    errs = head_errors(where, pad, {"id", "name", "use", "profiles"}, {"turbo"}, seen)
     if errs:
         return errs
     use = pad["use"]
@@ -171,7 +171,7 @@ def _pad_errors(sid: str, system: dict, pad, seen: set, known: dict, emulators: 
     ids: set = set()
     for p in pad["profiles"]:
         at = f"{where}: profile {p.get('id', '?') if isinstance(p, dict) else '?'}"
-        bad = _head_errors(at, p, {"id", "name", "map"}, {"right_stick"}, ids)
+        bad = head_errors(at, p, {"id", "name", "map"}, {"right_stick"}, ids)
         errs += bad
         if bad:
             continue

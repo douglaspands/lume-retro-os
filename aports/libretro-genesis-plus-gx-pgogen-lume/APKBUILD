@@ -11,7 +11,7 @@
 # Baseado em testing/libretro-genesis-plus-gx do Alpine edge (David Demelier).
 pkgname=libretro-genesis-plus-gx-pgogen-lume
 pkgver=0_git20260403
-pkgrel=5
+pkgrel=6
 _commit="b72b8c967adc50311dc3bb700c0818518bee74ef"
 pkgdesc="an enhanced port of Genesis Plus (Lume, PGO training build)"
 url="https://github.com/libretro/Genesis-Plus-GX"
@@ -22,6 +22,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/Genesis-Plus-GX/ar
 	0004-lume-game-gear-lcd.patch
 	0005-lume-dither.patch
 	0006-lume-steady-transparency.patch
+	0007-lume-longer-trail.patch
 	0001-state-one-save-state-layout-on-32-and-64-bit.patch
 	0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch
 	0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch
@@ -108,6 +109,7 @@ sha512sums="
 b1a3810bcddeb56278bf87d77e89b198d7eda77498d2addfd7ffa2d4cbe93262dff98002809db3b6856d519121f6e0aba6ff3e1dc50655800204edb89e05d8be  0004-lume-game-gear-lcd.patch
 dbc8a136cea3100c9740322b488443772f262aa970a70c50c970bd8258d8d5bb592f0e382a6033d599af5b109a806ecbd8d1ee6d5ec6435696871cc6651f2066  0005-lume-dither.patch
 2981546d3eba074d9de0ed47c43a18245c37c31fe09ae04548a2d7506253dcde99be242f47e789ac2b22f3a3729070f973b7db6d9148c9effbab763f76eb1ec7  0006-lume-steady-transparency.patch
+380ee716984c62dfd985e8dc2209fd9dd7f10bc5aebe2d46850e568f6279b20ddd7cb28b6abbe4dd0ad5b14f096adf74084f8dba002369eb0c7390d380e829fc  0007-lume-longer-trail.patch
 66283ed022eae808f8d0c938638765611a06a38c80e701583e1f22757cf8db074fd1f3767b6df87e972f1693bb8e44b13e64fc342c657588e228a2b60b9ec058  0001-state-one-save-state-layout-on-32-and-64-bit.patch
 245b8fe25afd96319017fa767b256ceac3d1ea19a7fd6fc41c2ec82294093502239063346c3569ddec2be866a254cfb9ea1948b27824fc2d937476a644c16491  0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch
 4ee6a3c439c725b3c49f2cc6b794feac61b0155623fe7ce0cc9fc522542990e654c13c9dec5b7193d4ab23ac4c4b6c3edb590902b9071d9db1b6e7a58ca5918d  0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch

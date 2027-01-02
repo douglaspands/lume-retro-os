@@ -564,7 +564,9 @@ Configurações, sempre. Um item por vez.
   ciclam Padrão, Ligado e Desligado. Um jogo com opção própria ganha um ponto no canto da capa.
   B volta ao menu do jogo. **Suavizar** (`picture-smoothing`) é Desligado ou Suave, com o
   padrão de fábrica por sistema no catálogo (`smooth`, `docs/CATALOG.md`), e vale só na execução:
-  Suave liga o `video_smooth`.
+  Suave liga o `video_smooth`. **Tipo de tela** (`game-integrity-effects`, D22), no Game Gear, Neo Geo Pocket e
+  WonderSwan: Mais rastro (de fábrica), Menos rastro ou Transp. firme. Vale só na execução
+  ("Tipo de tela", `docs/CATALOG.md`).
 - **Incluir em favoritos** / **Remover dos favoritos**.
 
 As listas dos menus e das Configurações dão a volta: para baixo no último item vai ao primeiro.

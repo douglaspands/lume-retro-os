@@ -29,6 +29,8 @@ não divide a janela com as provas dele.
 | 2.14 | 2.12 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO | PR | — | 3 |
 | 2.15 | 2.14 | CPU, GA36, R36S | AG | opus | 3 |
 | 2.16 | — | CPU | AG | sonnet | 2 |
+| 2.17 | 2.4 | CPU, ARCH:aarch64, R36S, USUARIO | AG | opus | 3 |
+| 2.18 | 2.17, `controller-profiles` 2.2 | CPU, USUARIO | AG | opus | 3 |
 | 3.1 | 2.1, 2.2, 2.3 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR | — | 3 |
 | 3.2 | 3.1 | GA36, R36S | PR | — | 4 |
 | 4.1 | 1.1 | USUARIO | PR | — | 2 |
@@ -84,6 +86,8 @@ Janelas de aparelho:
 - [ ] 2.14 Mega Drive, Sega CD e 32X: o melhor do cabo e do tubo em toda a imagem (D19, o usuário, 2027-01-01). Primeiro achar por que as linhas da tela de abertura relatada continuam: a metade da D12 ou uma regra que não as reconhece. Depois os candidatos A, B e C no PC. Verificação: fotos no tamanho real da tela e ampliadas, em cenas de abertura, água, degradê, sombra, letras finas e barras de vida, para o usuário escolher; letra e contorno sem perda de brilho; sem cor falsa nas bordas; estado igual; pior cena dentro da régua de custo da 2.12; só então código nos dois cores, e velocidade cheia sem falha de som a mais nos dois consoles.
 - [ ] 2.15 O filtro escolhido na 2.14 nos outros sistemas da D20: Master System, PlayStation, Saturn, PC Engine, NES, Neo Geo, CPS-2 e CPS-1, um de cada vez, do mais barato ao mais caro. Verificação: fotos do antes e do depois por sistema, com letra fina e contorno sem perda; estado igual; velocidade cheia nos dois consoles; o sistema que não mostrar ganho, ou custar quadros, fica fora com o número no `screen-effects.md`.
 - [ ] 2.16 Bordas que a TV escondia (D21): NES, Master System, PC Engine, Neo Geo e, se for sem custo, Nintendo 64, ligadas de fábrica uma vez por cartão sem passar por cima da escolha do jogador. Verificação: fotos do antes e do depois de vários jogos por sistema, sem texto nem medidor cortado; imagem em 4:3; estado igual; testes dos padrões de fábrica passam. **Feito no PC em 2027-01-01:** NES (8 colunas só à direita, decisão da coordenadora), Master System, PC Engine e Neo Geo prontos e provados: sem texto nem medidor cortado, imagem cortada igual ao miolo da inteira, estado igual, testes dos padrões de fábrica passam; Nintendo 64 fora (o Glide64 não tem a opção). O formato do ponto fica o de antes: só o Neo Geo sai em 4:3 (NES 1,265, Master System 1,476, PC Engine 1,257). **Falta** construir (`libretro-fbalpha2012-lume`, `lume-retroarch-cfg`), conferir nos consoles e o usuário ver a imagem.
+- [ ] 2.17 Rastro mais longo nos portáteis (D22, o usuário, 2027-01-01): valor `ghost` no Genesis Plus GX (só Game Gear), no Beetle NeoPop e no Beetle WonderSwan. Verificação: cada ponto igual à conta de referência; save state e som iguais com e sem; quadro pulado como nos outros valores; custo no PC; o usuário vê no aparelho.
+- [ ] 2.18 Linha "Tipo de tela" nas opções do sistema e do jogo (D22). Verificação: testes do catálogo e das três camadas passam; sem escolha, nada é mandado; telas medidas em 640x480 no teste de régua; o valor herdado é o de fábrica, "Mais rastro". **Feito no PC em 2027-01-02:** o catálogo, as três camadas, a linha e o envio na abertura. **Falta** juntar com os `.opt` de `wt/handheld-blend` (tirar o `xfail` de `test_screen_type.py`) e o usuário ver no aparelho.
 
 ## 3. Build e prova
 

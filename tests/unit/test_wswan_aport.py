@@ -19,7 +19,7 @@ APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "77d26500ac23f7d30ecfd4014a9ce2bdcbe67963"
 CORE = "mednafen_wswan_libretro.so"
 PATCHES = ["0001-lume-orientation.patch", "0002-lume-link-cable.patch", "0003-lume-lcd-ghosting.patch",
-           "0004-lume-steady-transparency.patch"]
+           "0004-lume-steady-transparency.patch", "0005-lume-longer-trail.patch"]
 
 
 def _run(body, *args):

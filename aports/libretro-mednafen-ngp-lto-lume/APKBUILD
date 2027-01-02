@@ -26,16 +26,18 @@
 # 0004-lume-steady-transparency.patch (game-integrity-effects 2.4): the value "steady" of that option,
 # not the default: what is shown for two frames and hidden for two becomes one steady colour too.
 # 0005-lume-speed.patch: the same emulation, frame by frame, with about 14% less work.
+# 0006-lume-longer-trail.patch (game-integrity-effects 2.17): the value "ghost", not the default: the four
+# frames before are mixed too, each one less, as the Game Boy Color core does.
 pkgname=libretro-mednafen-ngp-lto-lume
 pkgver=0_git20260614
-pkgrel=6
+pkgrel=7
 _commit="a50d5ac288a81f2104ddf43195a4efdd15c72227"
 pkgdesc="Neo Geo Pocket and Neo Geo Pocket Color core for libretro (Beetle NeoPop) (Lume, LTO build)"
 url="https://github.com/libretro/beetle-ngp-libretro"
 arch="all"
 license="GPL-2.0-or-later"
 makedepends="libretro-core-info binutils"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-ngp-libretro/archive/$_commit.tar.gz 0001-lume-flash-save.patch 0002-lume-link-cable.patch 0003-lume-lcd-ghosting.patch 0004-lume-steady-transparency.patch 0005-lume-speed.patch"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/beetle-ngp-libretro/archive/$_commit.tar.gz 0001-lume-flash-save.patch 0002-lume-link-cable.patch 0003-lume-lcd-ghosting.patch 0004-lume-steady-transparency.patch 0005-lume-speed.patch 0006-lume-longer-trail.patch"
 builddir="$srcdir/beetle-ngp-libretro-$_commit"
 options="!check" # tests/ngp/run_tests.sh builds it and runs a cartridge of its own
 
@@ -116,4 +118,5 @@ a980b21ebfa4deede6a92f879beabe6b6562aa10d1ba9bdca6302bcbf92adbd7ca1744abc937a157
 1f311f46f68780ad03cc16f152fa69132b8a04761052124deaadc896bfc4402a5e4081142196f43ea917304b56d35c1cedc0ce650d6bb3e974472da0eed439fa  0003-lume-lcd-ghosting.patch
 c9179d143def87648bc229acf3f7df41e8280478a73c5bf28e8ecf0df66cc843329285487904edf89cbab51e1dbd9e6f351fa2bed4298e1d9eb3be31b8df5541  0004-lume-steady-transparency.patch
 3a5e4d4c33d33e6e076ae0ad84a11f34cfeffe12318cd1d040ce04486b9cc7581fe769f5d1026477d6c0194372cf777944ad1ec3d2d430a3c9515be3d53cbd4f  0005-lume-speed.patch
+df7f39f3c6a2e2eaf5de1ca50616e7342a59ccea7fc340cc60c5c91b2bfe38cdb3dd728fad19beeb2948b010224003690a9be98eab1da4bb8fc1efce08b21130  0006-lume-longer-trail.patch
 "

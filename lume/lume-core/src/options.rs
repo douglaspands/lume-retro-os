@@ -1,7 +1,7 @@
-//! Emulator, aspect, shader, smoothing and pad in 3 layers (lume-launcher D6, picture-smoothing D1,
-//! controller-profiles D2):
+//! Emulator, aspect, shader, smoothing, pad and kind of screen in 3 layers (lume-launcher D6,
+//! picture-smoothing D1, controller-profiles D2, game-integrity-effects D22):
 //! the game's choice, then the console default, then the catalog default (first emulator, core
-//! aspect, no shader, the smoothing of the system, its first pad and profile).
+//! aspect, no shader, the smoothing of the system, its first pad and profile, its first kind of screen).
 //!
 //! ```text
 //! ROMS/system/lume/systems/<id>.toml   console default
@@ -43,6 +43,9 @@ pub struct Layer {
     /// Id of a button profile of the pad
     #[serde(default, deserialize_with = "text", skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+    /// Id of a kind of screen of the catalog
+    #[serde(default, deserialize_with = "text", skip_serializing_if = "Option::is_none")]
+    pub screen: Option<String>,
 }
 
 /// An unknown value reads as no choice, instead of refusing the file.
@@ -57,7 +60,7 @@ fn text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
 
 impl Layer {
     pub fn is_empty(&self) -> bool {
-        self.emulator.is_none() && self.aspect.is_none() && self.shader.is_none() && self.smooth.is_none() && self.pad.is_none() && self.profile.is_none()
+        self.emulator.is_none() && self.aspect.is_none() && self.shader.is_none() && self.smooth.is_none() && self.pad.is_none() && self.profile.is_none() && self.screen.is_none()
     }
 
     /// Another pad, in its first profile; `None`, or a pad the system does not have, is no choice.
@@ -76,6 +79,7 @@ pub enum Field {
     Smooth,
     /// the pad together with its profile
     Pad,
+    Screen,
 }
 
 /// Where an effective value came from.
@@ -95,6 +99,14 @@ pub struct PadChoice {
     pub from: Source,
 }
 
+/// The kind of screen of a game: an id that is in the catalog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScreenChoice {
+    pub id: String,
+    /// `Catalog` = nobody chose: the emulator is told nothing
+    pub from: Source,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Effective {
     pub emulator: Emulator,
@@ -106,6 +118,8 @@ pub struct Effective {
     pub smooth: Smooth,
     /// `None` = the system has no pads to choose from in this emulator
     pub pad: Option<PadChoice>,
+    /// `None` = the system has no kinds of screen to choose from in this emulator
+    pub screen: Option<ScreenChoice>,
     /// The game has at least one exception (badge on the grid)
     pub has_game_options: bool,
 }
@@ -116,6 +130,14 @@ impl Effective {
     pub fn pad_keys(&self, system: &System) -> Option<PadKeys> {
         let choice = self.pad.as_ref().filter(|c| c.from != Source::Catalog || system.pads_always)?;
         system.pad_keys(&self.emulator, &choice.pad, &choice.profile)
+    }
+
+    /// The core option of the kind of screen, `name=value` for `lume_core_options`; `None` when nobody
+    /// chose one. A system has pads or kinds of screen, never both (lume_tool.catalog), so this is
+    /// the whole value of the key.
+    pub fn screen_option<'a>(&self, system: &'a System) -> Option<&'a str> {
+        let choice = self.screen.as_ref().filter(|c| c.from != Source::Catalog)?;
+        system.screen_option(&self.emulator, &choice.id)
     }
 
     /// X and Y are the turbo of A and B: as the system says, and only with a pad of two buttons
@@ -240,6 +262,9 @@ impl Options {
         if keep.smooth == Some(fallback.smooth) {
             keep.smooth = None;
         }
+        if keep.screen.is_some() && keep.screen == fallback.screen.map(|c| c.id) {
+            keep.screen = None;
+        }
         if keep.pad.is_some() || keep.profile.is_some() {
             // both or none: a profile alone would change with the pad of the console
             let own = Self::resolve_layers(system, arch, &console, &keep).pad.filter(|c| c.from == Source::Game);
@@ -270,6 +295,7 @@ impl Options {
                 Field::Shader => layer.shader = None,
                 Field::Smooth => layer.smooth = None,
                 Field::Pad => (layer.pad, layer.profile) = (None, None),
+                Field::Screen => layer.screen = None,
             }
             if layer.is_empty() {
                 games.remove(path);
@@ -301,6 +327,7 @@ impl Options {
             ),
         };
         let pad = Self::resolve_pad(system, &emulator, console, game);
+        let screen = Self::resolve_screen(system, &emulator, console, game);
         Effective {
             emulator,
             emulator_from,
@@ -308,8 +335,17 @@ impl Options {
             shader: game.shader.clone().or_else(|| console.shader.clone()),
             smooth: game.smooth.or(console.smooth).unwrap_or(system.smooth),
             pad,
+            screen,
             has_game_options: !game.is_empty(),
         }
+    }
+
+    fn resolve_screen(system: &System, emulator: &Emulator, console: &Layer, game: &Layer) -> Option<ScreenChoice> {
+        let known = system.screen_types_in(emulator);
+        // an id this version does not know: the layer says nothing
+        let of = |l: &Layer, from| l.screen.clone().filter(|id| known.iter().any(|t| t.id == *id)).map(|id| ScreenChoice { id, from });
+        let factory = || known.first().map(|t| ScreenChoice { id: t.id.clone(), from: Source::Catalog });
+        of(game, Source::Game).or_else(|| of(console, Source::Console)).or_else(factory)
     }
 
     fn resolve_pad(system: &System, emulator: &Emulator, console: &Layer, game: &Layer) -> Option<PadChoice> {
@@ -702,6 +738,50 @@ smooth = "sharp"
         let l = Layer { emulator: Some(Emulator::libretro("other")), ..pads("6btn", "fight") };
         let e = Options::resolve_layers(&own, "armv7", &l, &Layer::default());
         assert!(e.pad.is_none() && e.turbo_xy(&own));
+    }
+
+    fn screen(id: &str) -> Layer {
+        Layer { screen: Some(id.into()), ..Default::default() }
+    }
+
+    #[test]
+    fn screen_game_then_console_then_catalog() {
+        let (o, _d) = tmp("screen");
+        let s = system("ngpc");
+        let of = |path: &str| o.resolve(&s, "armv7", path);
+        let seen = |e: &Effective| e.screen.as_ref().map(|c| (c.id.clone(), c.from)).unwrap();
+        // nobody chose: nothing is sent
+        assert_eq!(seen(&of("a")), ("more".into(), Source::Catalog));
+        assert_eq!(of("a").screen_option(&s), None);
+
+        o.set_game(&s, "armv7", "b", screen("less")).unwrap();
+        assert_eq!(std::fs::read_to_string(o.games_file("ngpc")).unwrap(), "[b]\nscreen = \"less\"\n");
+        assert_eq!(seen(&of("b")), ("less".into(), Source::Game));
+        assert_eq!(of("b").screen_option(&s), Some("ngp_lcd_ghosting=enabled"));
+        assert!(of("b").has_game_options && !of("a").has_game_options);
+
+        o.set_system("ngpc", &screen("less")).unwrap();
+        assert_eq!(seen(&of("a")), ("less".into(), Source::Console));
+        // the factory one is an exception now, and it is told to the core
+        o.set_game(&s, "armv7", "a", screen("more")).unwrap();
+        assert_eq!(of("a").screen_option(&s), Some("ngp_lcd_ghosting=ghost"));
+        // what the game would have anyway is not kept
+        o.set_game(&s, "armv7", "b", screen("less")).unwrap();
+        assert!(!o.games("ngpc").contains_key("b"));
+        o.clear_game_field("ngpc", "a", Field::Screen).unwrap();
+        assert!(!o.games_file("ngpc").exists());
+    }
+
+    #[test]
+    fn a_kind_of_screen_that_is_not_there_says_nothing() {
+        let s = system("gamegear");
+        let of = |s: &System, l: &Layer| Options::resolve_layers(s, "armv7", &Layer::default(), l);
+        let e = of(&s, &screen("later"));
+        assert_eq!((e.screen.as_ref().map(|c| c.from), e.screen_option(&s)), (Some(Source::Catalog), None));
+        // the Game Boys have none
+        let gb = system("gb");
+        let e = of(&gb, &screen("more"));
+        assert!(e.screen.is_none() && e.screen_option(&gb).is_none());
     }
 
     #[test]

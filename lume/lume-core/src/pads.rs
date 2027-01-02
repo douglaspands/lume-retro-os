@@ -116,8 +116,8 @@ impl Pad {
     }
 }
 
-/// The name an emulator has in `pad_wires` and in `use`.
-fn key_of(e: &Emulator) -> &str {
+/// The name an emulator has in `pad_wires`, in `use` and in `screen_type`.
+pub(crate) fn key_of(e: &Emulator) -> &str {
     e.core.as_deref().unwrap_or(&e.runner)
 }
 

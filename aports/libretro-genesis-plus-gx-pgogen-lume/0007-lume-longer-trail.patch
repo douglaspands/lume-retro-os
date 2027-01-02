@@ -1,0 +1,261 @@
+Lume: the value "ghost" of genesis_plus_gx_lcd_filter: the four frames before are mixed too, each one less, as the
+Game Boy Color core does ("lcd_ghosting"), for the user to compare with half of the frame before. Not the
+default (game-integrity-effects 2.17; lume_ghost.h is the same file in the three cores that have it)
+
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index cb0271e..a29a1a5 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -215,6 +215,8 @@ static uint16_t frameskip_counter          = 0;
+ #include "lume_gg_lcd.h"
+ #define LUME_FLICKER_BYTES (720 * 576 * 2)
+ #include "lume_flicker.h"
++#define LUME_GHOST_BYTES LUME_FLICKER_BYTES
++#include "lume_ghost.h"
+ #include "lume_dither.h"
+ 
+ static bool retro_audio_buff_active        = false;
+@@ -2052,7 +2054,9 @@ static void check_variables(bool first_run)
+   {
+     lume_gg_lcd_on = var.value && !strcmp(var.value, "blend");
+     lume_flicker_on = var.value && !strcmp(var.value, "steady");
+-    if (!var.value || !strcmp(var.value, "disabled") || lume_gg_lcd_on || lume_flicker_on)
++    lume_ghost_on = var.value && !strcmp(var.value, "ghost");
++    if (!var.value || !strcmp(var.value, "disabled") || lume_gg_lcd_on || lume_flicker_on ||
++        lume_ghost_on)
+       config.lcd = 0;
+     else if (var.value && !strcmp(var.value, "enabled"))
+       config.lcd = (uint8)(0.80 * 256);
+@@ -2060,6 +2064,8 @@ static void check_variables(bool first_run)
+       lume_gg_lcd_width = 0;
+     if (!lume_flicker_on)
+       lume_flicker_reset();
++    if (!lume_ghost_on)
++      lume_ghost_reset();
+   }
+ 
+   lume_dither_option(environ_cb, "genesis_plus_gx_dither_blend");
+@@ -3442,6 +3448,7 @@ bool retro_load_game(const struct retro_game_info *info)
+    system_hw       = 0;
+    lume_gg_lcd_width = 0;
+    lume_flicker_reset();
++   lume_ghost_reset();
+    g_rom_data      = NULL;
+    g_rom_size      = 0;
+ 
+@@ -4030,6 +4037,15 @@ void retro_run(void)
+          picture = lume_gg_lcd_mix((const uint16_t*)picture, vwidth - vwoffset, vheight);
+       else
+          lume_gg_lcd_width = 0;
++      if (lume_ghost_on && (system_hw == SYSTEM_GG || system_hw == SYSTEM_GGMS))
++         picture = lume_ghost_mix(picture, (vwidth - vwoffset) * 2, vheight, 720 * 2, 720 * 2,
++#if defined(USE_15BPP_RENDERING)
++               15);
++#else
++               16);
++#endif
++      else
++         lume_ghost_reset();
+       if (lume_flicker_on && (system_hw == SYSTEM_GG || system_hw == SYSTEM_GGMS))
+          picture = lume_flicker_mix(picture, (vwidth - vwoffset) * 2, vheight, 720 * 2, 720 * 2,
+ #if defined(USE_15BPP_RENDERING)
+diff --git a/libretro/libretro_core_options.h b/libretro/libretro_core_options.h
+index 2148797..19caf49 100644
+--- a/libretro/libretro_core_options.h
++++ b/libretro/libretro_core_options.h
+@@ -322,7 +322,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+       "genesis_plus_gx_lcd_filter",
+       "LCD Ghosting Filter",
+       NULL,
+-      "Game Gear only: mimic the slow LCD screen of the handheld, so that a sprite drawn on every other frame looks transparent. 'Half of Previous Frame' mixes each frame with the one before it; 'Slow Fade' lets a pixel that turns dark fade over several frames. 'Steady Transparency' also joins what is shown for two frames and hidden for two, which would still flicker; a character that blinks fast after a hit turns transparent too.",
++      "Game Gear only: mimic the slow LCD screen of the handheld, so that a sprite drawn on every other frame looks transparent. 'Half of Previous Frame' mixes each frame with the one before it; 'Slow Fade' lets a pixel that turns dark fade over several frames. 'Steady Transparency' also joins what is shown for two frames and hidden for two, which would still flicker; a character that blinks fast after a hit turns transparent too. 'Longer Trail' mixes the four frames before it too, each one less, as the Game Boy Color core does: less of that flicker is left, and what moves leaves a longer trail.",
+       NULL,
+       "video",
+       {
+@@ -330,6 +330,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+          { "enabled",  "Slow Fade" },
+          { "blend",    "Half of Previous Frame" },
+          { "steady",   "Steady Transparency" },
++         { "ghost",    "Longer Trail" },
+          { NULL, NULL },
+       },
+       "disabled"
+diff --git a/libretro/libretro_core_options_intl.h b/libretro/libretro_core_options_intl.h
+index aeb4617..2fd7b8b 100644
+--- a/libretro/libretro_core_options_intl.h
++++ b/libretro/libretro_core_options_intl.h
+@@ -22185,7 +22185,7 @@ struct retro_core_options_v2 options_eo = {
+ #define OPTION_VAL_SVIDEO_ES NULL
+ #define OPTION_VAL_RGB_ES NULL
+ #define GENESIS_PLUS_GX_LCD_FILTER_LABEL_ES "Filtro de efecto fantasma («ghosting») de LCD"
+-#define GENESIS_PLUS_GX_LCD_FILTER_INFO_0_ES "Solo Game Gear: imita la pantalla LCD lenta de la consola, para que un sprite dibujado cada dos fotogramas parezca transparente. «Mitad del fotograma anterior» mezcla cada fotograma con el anterior; «Desvanecimiento lento» deja que un punto que se oscurece se apague en varios fotogramas. «Transparencia firme» también une lo que se ve dos fotogramas y desaparece otros dos, que aún parpadearía; un personaje que parpadea rápido al recibir un golpe también queda transparente."
++#define GENESIS_PLUS_GX_LCD_FILTER_INFO_0_ES "Solo Game Gear: imita la pantalla LCD lenta de la consola, para que un sprite dibujado cada dos fotogramas parezca transparente. «Mitad del fotograma anterior» mezcla cada fotograma con el anterior; «Desvanecimiento lento» deja que un punto que se oscurece se apague en varios fotogramas. «Transparencia firme» también une lo que se ve dos fotogramas y desaparece otros dos, que aún parpadearía; un personaje que parpadea rápido al recibir un golpe también queda transparente. «Rastro más largo» mezcla también los cuatro fotogramas anteriores, cada uno menos, como el núcleo de Game Boy Color: queda menos de ese parpadeo y lo que se mueve deja un rastro más largo."
+ #define GENESIS_PLUS_GX_RENDER_LABEL_ES "Modo de entrelazado de vídeo 2"
+ #define GENESIS_PLUS_GX_RENDER_INFO_0_ES "El modo de entrelazado de vídeo 2 permite a la Mega Drive/Genesis generar una imagen que duplica su altura original a 320x448 (alta resolución) dibujando líneas de barrido alternativas en cada fotograma (usado por los modos multijugador de Sonic the Hedgehog 2 y de Combat Cars). «Dos campos» imita el hardware original: produce una imagen nítida con artefactos de parpadeos o de entrelazado. «Un campo» aplica un filtro de desentrelazado para estabilizar la imagen, pero la hará algo borrosa."
+ #define OPTION_VAL_SINGLE_FIELD_ES "Un campo"
+@@ -22584,6 +22584,7 @@ struct retro_core_option_v2_definition option_defs_es[] = {
+          { "enabled",  "Desvanecimiento lento" },
+          { "blend",    "Mitad del fotograma anterior" },
+          { "steady",   "Transparencia firme" },
++         { "ghost",    "Rastro más largo" },
+          { NULL, NULL },
+       },
+       "disabled"
+@@ -48994,7 +48995,7 @@ struct retro_core_options_v2 options_pl = {
+ #define OPTION_VAL_SVIDEO_PT_BR NULL
+ #define OPTION_VAL_RGB_PT_BR NULL
+ #define GENESIS_PLUS_GX_LCD_FILTER_LABEL_PT_BR "Filtro fantasma LCD"
+-#define GENESIS_PLUS_GX_LCD_FILTER_INFO_0_PT_BR "Somente Game Gear: imita a tela LCD lenta do portátil, para que um sprite desenhado a cada dois quadros pareça transparente. \"Metade do quadro anterior\" mistura cada quadro com o anterior; \"Apagamento lento\" faz um ponto que escurece sumir ao longo de vários quadros. \"Transparência firme\" também junta o que aparece por dois quadros e some por dois, que ainda piscaria; um personagem que pisca rápido ao ser atingido também fica transparente."
++#define GENESIS_PLUS_GX_LCD_FILTER_INFO_0_PT_BR "Somente Game Gear: imita a tela LCD lenta do portátil, para que um sprite desenhado a cada dois quadros pareça transparente. \"Metade do quadro anterior\" mistura cada quadro com o anterior; \"Apagamento lento\" faz um ponto que escurece sumir ao longo de vários quadros. \"Transparência firme\" também junta o que aparece por dois quadros e some por dois, que ainda piscaria; um personagem que pisca rápido ao ser atingido também fica transparente. \"Rastro mais longo\" mistura também os quatro quadros anteriores, cada um menos, como o core do Game Boy Color: sobra menos desse piscar, e o que se move deixa um rastro mais longo."
+ #define GENESIS_PLUS_GX_RENDER_LABEL_PT_BR "Saída de modo entrelaçado 2"
+ #define GENESIS_PLUS_GX_RENDER_INFO_0_PT_BR "O modo entrelaçado 2 permite que o Mega Drive/Genesis produza uma imagem 320x448 de altura dupla (alta resolução) ao desenhar linhas de varredura alternativas em cada quadro (usado no modo multijogador de Sonic the Hedgehog 2 e Combat Cars). \"Campo duplo\" imita o hardware original: produz uma imagem nítida com tremulação/entrelaçamento de artefatos. \"Campo único\" aplica um filtro de desentrelaçamento para estabilizar a imagem, mas causa um pequeno desfoque."
+ #define OPTION_VAL_SINGLE_FIELD_PT_BR "Campo único"
+@@ -49393,6 +49394,7 @@ struct retro_core_option_v2_definition option_defs_pt_br[] = {
+          { "enabled",  "Apagamento lento" },
+          { "blend",    "Metade do quadro anterior" },
+          { "steady",   "Transparência firme" },
++         { "ghost",    "Rastro mais longo" },
+          { NULL, NULL },
+       },
+       "disabled"
+diff --git a/libretro/lume_ghost.h b/libretro/lume_ghost.h
+new file mode 100644
+index 0000000..b62f052
+--- /dev/null
++++ b/libretro/lume_ghost.h
+@@ -0,0 +1,135 @@
++#ifndef LUME_GHOST_H
++#define LUME_GHOST_H
++
++/* The slow screen as the Game Boy Color core draws it (Gambatte, "lcd_ghosting"): from the new
++ * frame, each color goes 0.333 of the way to the frame before it, then 0.333^2 of the way to the
++ * one before that, and so on for four frames. Against half of the frame before: less is left of
++ * what is shown for two frames and hidden for two, and what moves leaves a longer trail.
++ *
++ * What is kept is what the core drew, never the mixed picture. The picture of the core is only
++ * read: neither the save state nor the game sees the effect. A row that did not change in the
++ * last five frames costs one comparison. The same file is in Beetle NeoPop, Beetle WonderSwan and
++ * Genesis Plus GX; each defines LUME_GHOST_BYTES, the largest picture with its stride, and
++ * includes lume_flicker.h first, whose vectors and comparison of rows are used here. */
++
++#define LUME_GHOST_PAST    4
++#define LUME_GHOST_ROWS    576
++#define LUME_GHOST_VECTORS (LUME_GHOST_BYTES / 16)
++
++/* The steps above worked out: the part of the new frame and of the four before it, the last one
++ * first, in 1/2^24. They add up to 2^24, so a color that does not change stays exact. */
++static const uint32_t lume_ghost_part[LUME_GHOST_PAST + 1] = {
++   9464289, 4725050, 1769680, 611898, 206299
++};
++
++static bool lume_ghost_on = false;
++static lume_flicker_v lume_ghost_kept[LUME_GHOST_PAST][LUME_GHOST_VECTORS]; /* as drawn */
++static lume_flicker_v lume_ghost_shown[LUME_GHOST_VECTORS]; /* the picture to show */
++static uint8_t lume_ghost_busy[LUME_GHOST_ROWS]; /* frames until the row shown is the last frame */
++static unsigned lume_ghost_next = 0; /* the oldest of the frames kept */
++static size_t lume_ghost_row    = 0; /* size of the last frame, 0: none */
++static unsigned lume_ghost_rows = 0;
++
++static void lume_ghost_reset(void)
++{
++   lume_ghost_row = 0;
++}
++
++/* One color of four pixels, in its place. The largest sum is 255.5 * 2^24: it fits */
++static inline __attribute__((always_inline)) lume_flicker_v32 lume_ghost_color(
++      const lume_flicker_v32 *frames, const int shift, const uint32_t mask)
++{
++   lume_flicker_v32 sum = ((frames[0] >> shift) & mask) * lume_ghost_part[0] + (1u << 23);
++   unsigned i;
++
++   for (i = 1; i <= LUME_GHOST_PAST; i++)
++      sum += ((frames[i] >> shift) & mask) * lume_ghost_part[i];
++   return (sum >> 24) << shift;
++}
++
++static inline __attribute__((always_inline)) void lume_ghost_line(const lume_flicker_in *in,
++      size_t at, lume_flicker_v *shown, unsigned vectors, const int depth)
++{
++   unsigned x, i;
++
++   for (x = 0; x < vectors; x++, at++)
++   {
++      lume_flicker_v32 frames[LUME_GHOST_PAST + 1], out;
++
++      frames[0] = (lume_flicker_v32)in[x];
++      for (i = 1; i <= LUME_GHOST_PAST; i++)
++         frames[i] = (lume_flicker_v32)
++               lume_ghost_kept[(lume_ghost_next + LUME_GHOST_PAST - i) % LUME_GHOST_PAST][at];
++
++      if (depth == 24)
++         out = lume_ghost_color(frames, 0, 0xFF) | lume_ghost_color(frames, 8, 0xFF) |
++               lume_ghost_color(frames, 16, 0xFF);
++      else /* two pixels in 32 bits */
++      {
++         const int red       = (depth == 16) ? 11 : 10;
++         const uint32_t most = (depth == 16) ? 0x3F : 0x1F; /* of green */
++
++         out = lume_ghost_color(frames, 0, 0x1F)        | lume_ghost_color(frames, 16, 0x1F) |
++               lume_ghost_color(frames, 5, most)        | lume_ghost_color(frames, 21, most) |
++               lume_ghost_color(frames, red, 0x1F)      | lume_ghost_color(frames, red + 16, 0x1F);
++      }
++      shown[x] = (lume_flicker_v)out;
++   }
++}
++
++/* Takes the next frame, rows of row bytes at every pitch bytes, and returns the picture to
++ * show, with rows at every shown_pitch bytes (a multiple of 16). depth: 15, 16 or 24 bits of
++ * color. A picture that does not fit comes back as it is. */
++static const void *lume_ghost_mix(const void *frame, size_t row, unsigned rows,
++      size_t pitch, size_t shown_pitch, int depth)
++{
++   const unsigned vectors = (unsigned)((row + 15) / 16);
++   const unsigned last    = (lume_ghost_next + LUME_GHOST_PAST - 1) % LUME_GHOST_PAST;
++   const bool first       = row != lume_ghost_row || rows != lume_ghost_rows;
++   unsigned y, i;
++
++   if (!row || rows > LUME_GHOST_ROWS || vectors * 16 > pitch || vectors * 16 > shown_pitch ||
++         rows * shown_pitch > LUME_GHOST_BYTES)
++   {
++      lume_ghost_reset();
++      return frame;
++   }
++
++   for (y = 0; y < rows; y++)
++   {
++      const lume_flicker_in *in = (const lume_flicker_in*)((const uint8_t*)frame + y * pitch);
++      lume_flicker_v *shown     = lume_ghost_shown + y * (shown_pitch / 16);
++      const size_t at           = (size_t)y * vectors;
++
++      if (first)
++      {
++         for (i = 0; i < LUME_GHOST_PAST; i++)
++            memcpy(lume_ghost_kept[i] + at, in, vectors * 16);
++         memcpy(shown, in, vectors * 16);
++         lume_ghost_busy[y] = 0;
++         continue;
++      }
++
++      /* this frame and the four after it, which still have the row of before in them */
++      if (lume_flicker_differs(in, lume_ghost_kept[last] + at, vectors))
++         lume_ghost_busy[y] = LUME_GHOST_PAST + 1;
++      if (!lume_ghost_busy[y])
++         continue; /* the five are the same, and so is the one shown */
++      lume_ghost_busy[y]--;
++
++      if (depth == 24)
++         lume_ghost_line(in, at, shown, vectors, 24);
++      else if (depth == 16)
++         lume_ghost_line(in, at, shown, vectors, 16);
++      else
++         lume_ghost_line(in, at, shown, vectors, 15);
++      memcpy(lume_ghost_kept[lume_ghost_next] + at, in, vectors * 16);
++   }
++
++   lume_ghost_next = (lume_ghost_next + 1) % LUME_GHOST_PAST;
++   lume_ghost_row  = row;
++   lume_ghost_rows = rows;
++   return lume_ghost_shown;
++}
++
++#endif

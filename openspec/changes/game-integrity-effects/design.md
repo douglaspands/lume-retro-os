@@ -325,6 +325,25 @@ corte, e só o Neo Geo sai em 4:3. O save state e a partida não mudam, porque o
 - **Nintendo 64 fora.** As opções de corte do `parallel_n64` são do ParaLLEl-RDP, do Angrylion e do GLideN64. O Glide64,
   que vai na imagem, não tem nenhuma, e criar uma não é sem custo.
 
+### D22. Portáteis que não são Game Boy: três telas para o usuário comparar (usuário, 2027-01-01)
+O usuário quer ver, no aparelho, o rastro de hoje (metade do quadro anterior) ao lado do rastro do core do Game Boy
+Color, no Game Gear, Neo Geo Pocket, Neo Geo Pocket Color e WonderSwan (os dois, que são um sistema só no catálogo).
+
+- **No core, sem shader:** um valor novo, `ghost`, na opção que cada core já tem. É a conta do `lcd_ghosting` do
+  Gambatte: do quadro novo, 0,333 do caminho até o anterior, depois 0,333² até o de antes dele, e assim por quatro
+  quadros (pesos perto de 56, 28, 11, 4 e 1%). Um `lume_ghost.h` igual nos três cores.
+- **O que se espera ver:** sobra menos do piscar de dois quadros sim, dois não, e o que se move deixa um rastro mais longo
+  e mais fraco. O piscar de quadro sim, quadro não, que hoje some, volta fraco: perto de um terço do salto (medido no
+  Game Boy, `docs/tuning/screen-effects.md`).
+- **No launcher:** linha "Tipo de tela", com "Menos rastro", "Mais rastro" e "Transp. firme" (transparência firme, o valor
+  `steady` que já existe, incluído pela coordenadora em 2027-01-02), nas opções do sistema e do jogo. A escolha
+  vai como opção do core na abertura, sem gravar no cartão; sem escolha, nada é mandado.
+- **Padrão:** o usuário escolheu o "Mais rastro" (2027-01-02), nos dois consoles. Os arquivos `.opt` de fábrica mudam no
+  branch `wt/handheld-blend`, e os dois têm de entrar na mesma imagem: a linha mostra esse valor como o herdado.
+  Falta medir a velocidade nos consoles.
+- **A linha fica** (usuário, 2027-01-02): não há chave para escondê-la. O catálogo aceita um tipo de tela de um sistema só.
+- **Game Boy, Game Boy Color e Game Boy Advance** ficam como estão.
+
 ## Risks / Trade-offs
 
 - **[Jogo de NES que usa as colunas do canto]** → fotos de vários jogos antes, e opção para desligar por jogo.

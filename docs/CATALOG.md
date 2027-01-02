@@ -108,6 +108,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `pads` | lista de controles, **opcional** | os controles do console original e os perfis de botões de cada um, o de fábrica primeiro (`controller-profiles` D1; "Controles e perfis de botões", abaixo). Não vale junto com `key_map` |
 | `pads_always` | `true` ou ausente, só com `pads` | o emulador recebe o controle e o perfil de fábrica também sem escolha (o Nintendo 64, em que o R2 é Z e os dois lados de uma partida precisam do mesmo `alt-map`) |
 | `pad_wires` | objeto `{emulador: {botão original: botão do RetroArch}}`, só e sempre com `pads` | onde cada botão do controle original fica em cada emulador do sistema |
+| `screen_type` | objeto `{emulador: {tipo: "opção=valor"}}`, **opcional** | o que cada tipo de tela é na opção do core ("Tipo de tela", abaixo). Não vale junto com `pads` |
 | `border` | nome de uma arte, **opcional** | a borda com a aparência do portátil em volta do jogo (pedido do usuário, 2026-12-28; "Bordas dos portáteis", abaixo) |
 
 **BIOS nos dois cartões (`second-card`, D17).** Um core aceita uma pasta de BIOS só. A cada abertura, de um jogo de
@@ -543,6 +544,23 @@ e o turbo ficam como estão. Nada vai para o cartão: quem manda o comando guard
 | `LUME_PAD_MAP OK` | o mapa novo vale |
 | `LUME_PAD_MAP ERROR map` | o texto não foi entendido; o mapa anterior continua |
 | `LUME_PAD_MAP ERROR no-game` | não há jogo aberto |
+
+## Tipo de tela
+
+Change `game-integrity-effects` (D22). O usuário compara, nos portáteis que não são Game Boy, três telas:
+`more` ("Mais rastro", a mistura de quatro quadros do core do Game Boy Color, valor `ghost` do
+`lume-longer-trail.patch`; a de fábrica, escolha dele em 2027-01-02), `less` ("Menos rastro", metade do quadro
+anterior, o padrão de antes) e `steady` ("Transp. firme", transparência firme; o nome inteiro não cabe ao lado de "Padrão". Junta só o que
+pisca, sem rastro no resto). Têm o campo: `gamegear`,
+`wonderswan` (que é também o Color), `ngp` e `ngpc`. Código: `lume-core` (`screentype.rs`, `options.rs`).
+
+- **`screen_types`**, no topo do catálogo: os tipos, o de fábrica primeiro, com `id` e o nome na tela em `en`, `pt` e
+  `es`. O primeiro tem de ser o que o core faz sozinho: o valor do arquivo `.opt` de fábrica (`lume-retroarch-cfg`).
+- **`screen_type`**, no sistema: para cada emulador, a opção do core de cada tipo, como `nome=valor`. O sistema tem só
+  os tipos que cita, sempre com o primeiro. Um tipo de um sistema só entra na lista de cima e no campo dele.
+- **Escolha:** `screen` (o id) em `games/<id>.toml`, depois em `systems/<id>.toml`. Sem escolha, nada é mandado. Com
+  ela, a opção vai em `lume_core_options` só naquela abertura, sem gravar no cartão. Um id desconhecido é ignorado.
+  Como o sistema não tem `pads`, a chave é só desta opção (`Effective::screen_option`).
 
 ## Sistema oferecido por console
 
