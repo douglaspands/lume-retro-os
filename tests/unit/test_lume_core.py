@@ -197,6 +197,8 @@ ADDED_AFTER_MOVE = {
     # the user, 2027-01-02: the steady screen of the other handhelds
     "usr/share/lume/factory/retroarch/config/Beetle NeoPop/Beetle NeoPop.opt",
     "usr/share/lume/factory/retroarch/config/Beetle WonderSwan/Beetle WonderSwan.opt",
+    # game-integrity-effects 2.15: the dots of the 32X as drawn, on the GA36 only
+    "usr/share/lume/factory/ga36/PicoDrive.opt",
     # doom-core: the two-stick device of the Doom core, a factory core remap
     "usr/share/lume/factory/retroarch/config/remaps/PrBoom/PrBoom.rmp",
     # game-experience-tuning 18.3a (D18): the port runner and the Lume control folder of the

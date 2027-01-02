@@ -12,7 +12,8 @@
 # has a value that came from the factory: another one is the player's own choice, and stays.
 #
 # One "<file-id> <key>" per line. file-id is retroarch.cfg (factory/retroarch/retroarch.cfg)
-# or opt:<corename> (factory/retroarch/config/<corename>/<corename>.opt). Every key listed
+# or opt:<corename> (factory/retroarch/config/<corename>/<corename>.opt, or the one of a console,
+# factory/<board>/<corename>.opt: on the others its lines here do nothing). Every key listed
 # must exist in that factory file (tests/unit/test_retroarch_cfg.py).
 #
 # The left analog stick drives the d-pad (D4): old cards had "0" saved by RetroArch.
@@ -78,6 +79,12 @@ opt:Beetle PCE Fast pce_fast_initial_scanline
 opt:Beetle PCE Fast pce_fast_initial_scanline="3"
 opt:Beetle PCE Fast pce_fast_last_scanline
 opt:Beetle PCE Fast pce_fast_last_scanline="242"
+#
+# The 32X on the GA36 draws the dots as the games have them: joining them (the cable of the TV,
+# game-integrity-effects 2.15) passes 15.5 ms of a frame there. Cards have the "enabled" that the
+# core saved by itself; it stays a choice of the player. The R36S has no such file.
+opt:PicoDrive picodrive_dither_blend
+opt:PicoDrive picodrive_dither_blend="enabled"
 #
 # Doom at twice the classic resolution (640x400, the full width of the 640x480 panel), the
 # pixel filling over the four cores and the WADs memory-mapped (the user, 2026-12-13: "the

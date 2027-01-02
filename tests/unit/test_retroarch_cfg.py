@@ -1034,6 +1034,8 @@ def test_new_defaults_list_names_keys_of_the_factory_files():
         ("opt:Genesis Plus GX", "genesis_plus_gx_left_border"),
         ("opt:Beetle PCE Fast", "pce_fast_initial_scanline"),
         ("opt:Beetle PCE Fast", "pce_fast_last_scanline"),
+        # the dots of the 32X as drawn, on the GA36 only (game-integrity-effects 2.15)
+        ("opt:PicoDrive", "picodrive_dither_blend"),
         # Doom at 640x400 over the four cores (the user, 2026-12-13, doom-core)
         ("opt:PrBoom", "prboom-resolution"), ("opt:PrBoom", "prboom-render_threads"),
         ("opt:PrBoom", "prboom-mmap_wads")]
@@ -1044,7 +1046,8 @@ def test_new_defaults_list_names_keys_of_the_factory_files():
         else:
             assert file_id.startswith("opt:"), file_id
             name = file_id.removeprefix("opt:")
-            text = (FACTORY_OPT_DIR / name / f"{name}.opt").read_text()
+            files = [FACTORY_OPT_DIR / name / f"{name}.opt", *(SHARE / "factory").glob(f"*/{name}.opt")]
+            text = "".join(f.read_text() for f in files if f.exists())
         # a core option key may have "-" and "." (prboom-resolution), as the frontend's awk reads
         assert re.match(r"^[A-Za-z0-9_.-]+$", key) and key in _keys(text), (file_id, key)
         assert key != "user_language"
@@ -1416,6 +1419,67 @@ def test_the_steady_screen_of_the_game_gear_replaces_the_old_default_and_not_a_c
     _frontend(tmp_path, "ga36", *([] if recorded else [""]), args=GPGX, env_extra=env)
     assert [x for x in opt.read_text().splitlines() if x.startswith(key)] == [f'{key} = "{after}"']
     assert f'opt:Genesis Plus GX {key}="steady"' in _ledger(tmp_path)
+
+
+PICO = ("-L", "/usr/lib/libretro/picodrive_lume_libretro.so", "/storage/roms/sega32x/x.32x")
+DOTS = "picodrive_dither_blend"
+
+
+def _dots(path):
+    return [line for line in path.read_text().splitlines() if line.startswith(DOTS)]
+
+
+@pytest.mark.parametrize("board, saved, after", [
+    ("ga36", "enabled", "disabled"),    # RetroArch saved it by itself
+    ("ga36", "half", "half"),           # a choice of the player
+    ("ga36", "disabled", "disabled"),
+    ("r36s", "enabled", "enabled"),     # nothing of the other console reaches it
+    ("r36s", "disabled", "disabled"),
+])
+def test_the_dots_of_the_32x_are_joined_on_the_r36s_only(tmp_path, board, saved, after):
+    env = _opt_env(tmp_path, {}, cores={"picodrive_lume": "PicoDrive (Lume)"})
+    opt = _user_opt(tmp_path, "PicoDrive")
+    opt.parent.mkdir(parents=True)
+    before = f'picodrive_region = "Auto"\n{DOTS} = "{saved}"\n'
+    opt.write_text(before)
+    game = opt.parent / "x.opt"                       # the options of one game
+    game.write_text(f'{DOTS} = "enabled"\n')
+    _frontend(tmp_path, board, "", args=PICO, env_extra=env)
+    assert opt.read_text() == before.replace(saved, after)
+    assert [x for x in _ledger(tmp_path) if "PicoDrive" in x] == ([f'opt:PicoDrive {DOTS}="disabled"'] if board == "ga36" else [])
+    # what the player picks afterwards stays
+    opt.write_text(f'{DOTS} = "enabled"\n')
+    _frontend(tmp_path, board, args=PICO, env_extra=env)
+    assert _dots(opt) == [f'{DOTS} = "enabled"']
+    assert game.read_text() == f'{DOTS} = "enabled"\n'
+
+
+def test_a_new_card_has_the_dots_of_its_console(tmp_path):
+    for board in ("ga36", "r36s"):
+        home = tmp_path / board
+        home.mkdir()
+        env = _opt_env(home, {}, cores={"picodrive_lume": "PicoDrive (Lume)"})
+        _frontend(home, board, "", args=PICO, env_extra=env)
+        opt = _user_opt(home, "PicoDrive")
+        assert opt.exists() == (board == "ga36") and (board == "r36s" or _dots(opt) == [f'{DOTS} = "disabled"'])
+
+
+def test_the_dots_of_card_2_follow_card_1_and_its_own_choice_stays(tmp_path):
+    env = _env2(tmp_path, {})
+    env = {**env, **_opt_env(tmp_path, {}, {"picodrive_lume": "PicoDrive (Lume)"})}
+    _, conf, args = _card2(tmp_path, PICO)
+    _write(_user_opt(tmp_path, "PicoDrive"), f'{DOTS} = "enabled"\n')
+    _frontend(tmp_path, "ga36", "", args=args, env_extra=env)
+    opt = conf / "PicoDrive/PicoDrive.opt"
+    assert _dots(opt) == [f'{DOTS} = "disabled"']
+    opt.write_text(f'{DOTS} = "enabled"\n')
+    _frontend(tmp_path, "ga36", args=args, env_extra=env)
+    assert _dots(opt) == [f'{DOTS} = "enabled"']
+
+
+def test_the_options_of_one_console_are_outside_the_folder_of_a_new_card():
+    files = sorted(p.relative_to(SHARE / "factory") for p in (SHARE / "factory").glob("*/*.opt"))
+    assert [str(p) for p in files] == ["ga36/PicoDrive.opt"]
 
 
 EDGES = {  # what the tube hid (game-integrity-effects 2.16): corename, core, what RetroArch had saved
