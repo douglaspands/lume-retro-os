@@ -847,7 +847,7 @@ sistemas nos dois consoles. Medido no PC, sobre uma imagem a cada 120 quadros de
 | imagens diferentes da referência lenta | 8 | 1 | 0 |
 | mudança de vermelho, verde e azul nas áreas juntadas (0 a 255) | -3,0 -1,2 -1,7 | -0,9 -0,3 -1,0 | -0,9 -1,0 -0,2 |
 | distância de cor nessas áreas (Lab), média e 95% | 1,1 e 1,6 | 0,8 e 2,2 | 0,8 e 1,3 |
-| **entra?** | **sim** | **sim** | **não** |
+| **entra?** | **sim, desligado de fábrica** | **sim, desligado de fábrica** | **não** |
 
 - **Neo Geo e CPS-2: ganho claro.** Céu, grama, água, fumaça, sombra de rocha, vidro dos medidores e caixas de texto
   transparentes ficam lisos. Letras, números, retratos e barras de energia ficam, nas imagens vistas.
@@ -860,13 +860,44 @@ sistemas nos dois consoles. Medido no PC, sobre uma imagem a cada 120 quadros de
 - **Provado no PC**, do mesmo save state, 240 quadros: save state e som iguais aos do core sem o patch, com a opção
   ligada, em `half` e desligada; imagem igual à da referência, e a do core sem o patch quando desligada; quadros
   que ninguém vê e carga de estado no meio; as threads acabam com o core.
-- **GA36 (2027-01-02): reprovado, e a opção sai desligada lá.** Só o core, a 1200 MHz, 3.600 quadros, o jogo mais
-  pesado de cada sistema, duas vezes cada; o limite é 14 ms. Neo Geo, 99% dos quadros: 11,1 ms sem e 16,3 ms com o
-  filtro, e 17,7 ms no pior segundo (a abertura da placa). CPS-2: 10,1 e 10,2 ms sem, 15,2 e 15,4 ms com. O filtro
-  leva perto de 4,5 ms por quadro. O padrão vem da compilação (`disabled` no ARM de 32 bits, `enabled` no de 64); o
-  jogador pode ligar, e a escolha dele fica.
-- **Falta:** velocidade no R36S, o core novo sem o filtro contra o de hoje nos dois, jogo de tela em pé (só lido no código: a imagem sai deitada, e as linhas
+- **Falta:** jogo de tela em pé (só lido no código: a imagem sai deitada, e as linhas
   do filtro são as do tubo) e a conferência do usuário.
+
+#### Nos consoles (2027-01-02): reprovado, a opção sai desligada nos dois
+
+Só o core, no clock mais alto de fábrica, o jogo mais pesado de cada sistema (escolhido pelo tempo no PC), do
+começo, com os mesmos botões; 99% dos quadros, em ms. O limite é 14 ms.
+
+| Console | Sistema | Core de antes | Novo, sem o filtro | Novo, com o filtro |
+|---|---|---|---|---|
+| GA36, 1200 MHz | Neo Geo | 11,0 e 11,0 | 10,9 e 11,0 | **16,3 e 16,3** |
+| GA36, 1200 MHz | CPS-2 | 10,1 e 10,1 | 10,1 e 10,1 | **15,2 e 15,4** |
+| R36S, 1296 MHz | Neo Geo | 9,7 e 9,6 | 9,6 e 9,9 | **14,1**, mediana de oito |
+| R36S, 1296 MHz | CPS-2 | 8,1 e 8,1 | 8,2 e 8,1 | 12,0 e 12,1 |
+
+- **Sem o filtro, o core novo custa o mesmo que o de antes.** A maior diferença é a média do Neo Geo no R36S, de
+  7,41 para 7,47 e 7,54 ms.
+- **O Neo Geo no R36S ficou na linha.** As oito voltas, na ordem: 14,43, 13,55, 13,97, 13,89, 14,11, 14,14, 14,48 e
+  14,51 ms. As duas primeiras não decidiam, então foram feitas mais seis. Regra da coordenadora, fixada antes de ver
+  as seis: mediana das oito até 14,0, nenhuma acima de 15,0 e velocidade cheia no launcher. A mediana deu 14,13:
+  reprovado. A regra da sessão era mais dura (nenhuma das seis acima de 14) e também reprovava.
+- **O CPS-2 passa no R36S**, mas a opção é uma só para o core. Um padrão por placa fica para a próxima change.
+- **O filtro leva** perto de 4,5 ms por quadro no GA36 e 3,5 ms no R36S. O pior segundo do Neo Geo é a abertura da
+  placa: 17,7 ms no GA36 e 13,5 ms no R36S.
+- **O jogador pode ligar** nos dois consoles, e a escolha dele fica.
+
+Aberto pelo launcher, 40 s do mesmo estado, no clock do governador:
+
+| Sistema | Console | Comparação | Quadros por segundo | Falhas de som | Clock médio (MHz) |
+|---|---|---|---|---|---|
+| Neo Geo | GA36 | core de antes, e o novo sem o filtro | 59,4 e 59,4 | 0 e 0 | 1104 e 1008 |
+| Neo Geo | R36S | sem, com, com, sem o filtro | 59,2, 59,3, 59,1 e 59,2 | 0 nas quatro | 919, 1153, 1162 e 908 |
+| CPS-2 | R36S | sem, com, com, sem o filtro | 59,2, 59,2, 59,2 e 59,2 | 0 nas quatro | 1007, 1265, 1276 e 1029 |
+
+- No R36S o filtro mantém a velocidade, mas pede perto de 250 MHz a mais nos dois sistemas; no CPS-2 fica quase no clock mais alto.
+- As cenas não são iguais até o fim: no GA36 uma volta terminou no fim do jogo e a outra no título, então a
+  diferença de clock ali não prova ganho. No Neo Geo do R36S a cena começa na abertura da placa.
+- **Não medido:** CPS-2 pelo launcher no GA36, os jogos leves e o filtro ligado por 40 s no GA36.
 
 ### Inventário
 
