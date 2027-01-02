@@ -1,0 +1,60 @@
+# Tasks
+
+## Grafo de execução
+
+**Recursos exclusivos:** CPU (um build pesado por vez), ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO, MERGE.
+Nenhum nó TREE. Outras changes ativas que dividem esses recursos: `emulator-code-tuning`, `saturn-emulator`,
+`gpu-driver-tuning`, `second-card`, `launcher-adjustments`, `lume-link` e as demais de `openspec/changes`.
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda |
+|---|---|---|---|---|---|
+| 1.1 | — | CPU | AG | opus | 1 |
+| 1.2 | — | USUARIO | PR | — | 1 |
+| 1.3 | 1.2 | USUARIO | PR | — | 2 |
+| 2.1 | 1.1, 1.2 | — | AG | opus | 2 |
+| 2.2 | 1.1, 2.1 | CPU | AG | opus | 3 |
+| 2.3 | 2.1 | — | AG | sonnet | 3 |
+| 3.1 | 1.3, 2.1 | — | AG | sonnet | 3 |
+| 3.2 | 2.2, 3.1 | — | AG | opus | 4 |
+| 3.3 | 2.2 | — | AG | opus | 4 |
+| 4.1 | 2.3, 3.2, 3.3 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR | — | 5 |
+| 4.2 | 4.1 | GA36, R36S | PR | — | 6 |
+| 4.3 | 4.2 | GA36, R36S, USUARIO | PR | — | 7 |
+
+Modelos: propostos, aguardando aprovação do usuário.
+
+```
+1.1 (prova no PC) ─┬─> 2.1 (catálogo e opções) ─┬─> 2.2 (RetroArch) ─┬─> 3.2 (menu do Fn) ─┐
+1.2 (perfis) ──────┤                            ├─> 2.3 (Saturn R36S) ┼────────────────────┼─> 4.1 ─> 4.2 ─> 4.3
+                   └─> 1.3 (protótipo) ─────────┴─> 3.1 (telas) ──────┴─> 3.3 (partidas) ──┘
+```
+
+Caminho crítico: 1.1 → 2.1 → 2.2 → 3.2 → 4.1 → 4.2 → 4.3.
+
+Ondas: 1 (1.1, 1.2), 2 (1.3, 2.1), 3 (2.2, 2.3, 3.1), 4 (3.2, 3.3), depois um nó de cada vez.
+
+Janelas de aparelho: 4.2 sem o usuário, com os dois consoles no cabo; 4.3 com o usuário.
+
+## 1. Prova e escolhas
+
+- [ ] 1.1 Provar no PC os caminhos da D3 e da D4 em cada core: tipo de controle por sistema, a tabela de botões do RetroArch com analógico trocado, e um save state aberto com o outro tipo. Verificação: um registro dos botões lidos pelo jogo emulado em cada sistema, e a D3, a D4 e os riscos atualizados com o resultado.
+- [ ] 1.2 O usuário aprova ou troca os perfis da D5. Verificação: as tabelas da D5 com a data da aprovação.
+- [ ] 1.3 Protótipo em 640x480 das linhas "Controle" e "Botões", do desenho do perfil e da linha no menu do Fn, em en, pt e es. Verificação: o usuário aprovou a imagem.
+
+## 2. Base
+
+- [ ] 2.1 Campo `pads` no catálogo (D1) e os campos do controle e do perfil nas três camadas (D2), com a interface congelada por testes de leitura e escrita em Rust e em Python. Verificação: testes de arquivo antigo sem o campo, de valor desconhecido, de todo botão citado existir e de um perfil não perder nenhum botão que só ele tem; `docs/CATALOG.md` atualizado.
+- [ ] 2.2 Patch do RetroArch com `lume_pad_map` e `lume_core_options` (D3, D4), a abertura do jogo com eles e o turbo só em dois botões. Verificação: teste do patch compilado sozinho, como o do turbo; sem as chaves, o comportamento é o do upstream; nada gravado no cartão.
+- [ ] 2.3 `saturn-run` monta o arquivo de botões do perfil e do controle 3D. Verificação: teste de cada perfil contra a mesma tabela que o GA36 usa.
+
+## 3. Telas e partidas
+
+- [ ] 3.1 Linhas e desenho do perfil no launcher, pelo protótipo da 1.3. Verificação: teste de régua a 640x480 e textos nos três idiomas.
+- [ ] 3.2 Linha "Botões" no menu do Fn, com a troca na hora no RetroArch (D7). Verificação: testes do menu num jogo, numa partida e no Saturn do R36S.
+- [ ] 3.3 Tipo de controle do anfitrião no acerto da partida (D6). Verificação: teste de ponta a ponta com perfis diferentes, e com uma versão que não manda o campo.
+
+## 4. Build e prova
+
+- [ ] 4.1 Merge, suíte inteira e build dos dois consoles. Verificação: testes e build sem erro.
+- [ ] 4.2 Prova nos dois consoles com botões enviados por um controle virtual: cada perfil de cada sistema aciona o botão certo, a velocidade não muda e uma partida fica em sincronia. Verificação: registro por sistema, sem nome de jogo; `retroarch.cfg` e saves iguais antes e depois.
+- [ ] 4.3 O usuário joga com os perfis nos dois consoles. Verificação: perfis confirmados ou trocados no catálogo; página dos controles na wiki.
