@@ -197,6 +197,38 @@ GA36: Mega Drive 0 / 0 com o filtro ligado e desligado; 32X, um jogo com 0 / 0 (
 **Falta:** baixar o uso somado nas cenas leves; medir um Mega Drive sem malha nenhuma, o caso mais comum; a
 bateria fora do carregador; Sega CD num console.
 
+### Sombreado de formas redondas (2.14)
+
+O degradê que segue uma forma tem poucos pontos alternados por linha, e a regra de 7 ou mais não o via. A regra nova mede
+cada ponto contra a média dos dois vizinhos e junta os grupos curtos que vão e voltam. Os limites saíram de fotos em que
+a primeira versão estragava letra, medidor listrado e folha de palmeira:
+
+- grupos de 2, de 4 ou de 6 em diante, entre cores próximas; 3 e 5 são traços de letra e ficam;
+- numa malha, também um contraste um pouco maior, e qualquer contraste a partir de 8 pontos;
+- o que sobra encostado num grupo juntado vai com ele.
+
+Tempo no PC, 126 cenas de 16 jogos, uma thread: o filtro anterior inteiro, 99 µs de média e 285 na pior; o novo, 249 e 505.
+Nos consoles a **estimativa** é de 2 ms a mais de CPU por quadro e 0,7 ms a mais de espera com três núcleos. **Não foi medido.**
+
+Provas no PC: igual à referência lenta em cerca de 110 mil imagens sorteadas, em RGB565 e em 15 bits; nenhuma corrida
+entre threads em 432 quadros, e o controle sem a espera acusa a corrida.
+
+A média arredonda para baixo. Nos pontos mudados a cor cai, em níveis de 255 (vermelho, verde, azul): Mega Drive 0,6, 0,9
+e 0,7; 32X 1,6, 0,3 e 0,8. Um degrau da cor de 5 bits vale 8, então fica como está. Arredondar a média de dentro para cima
+ganhava de 0,03 a 0,17 nível.
+
+### Master System, PC Engine e NES (2.15)
+
+Até 40 quadros por jogo no PC, com botões sorteados. "Mudou" é a parte da tela que o filtro altera na cena em que mais altera.
+
+| Sistema | Jogos | Mudou | O que se vê | Decisão |
+|---|---|---|---|---|
+| Master System | 1 | 1,3% | sombra e rede em malha viram transparência limpa | entra |
+| PC Engine | 11 | 3% ou mais em 3 jogos, menos de 2% nos outros | o chão pontilhado continua granulado | fora |
+| NES | 11 | menos de 1% em 7 jogos; 5,9% no que mais muda | texturas pequenas; borra um texto de cor próxima do fundo | fora |
+
+O Master System tem um jogo só na amostra: falta ver outros.
+
 ### Alternância
 
 19,5% dos quadros têm alternância de 16 pontos ou mais. O número é um teto: na revisão dos maiores
