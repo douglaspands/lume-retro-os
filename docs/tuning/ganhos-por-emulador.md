@@ -56,7 +56,7 @@ tela e marca perto de 98,4%, que é a velocidade cheia ali.
 | Saturn, 2D (50 Hz) | 100% | 100% |
 | N64, jogos 1 a 4 | 98 a 100% | cheia (97,0 a 98,5%) |
 | PSP, futebol pesado | 29,5 a 29,7 de 30 imagens/s | 30 de 30 |
-| PSP, mundo aberto | 87% da velocidade, cerca de 8 imagens/s | 29,5 a 29,7 de 30 |
+| PSP, mundo aberto | 87% da velocidade, cerca de 8 imagens/s | cerca de 25 de 30 andando, pior segundo de 12 a 22 |
 | SNES, com e sem Super FX | 100% | cheia |
 | Mega Drive, 32X | 100% | cheia |
 | PS1, Game Boy | 100% | cheia |
@@ -159,7 +159,7 @@ Versão 1.20.4. O R36S desenha por Vulkan (PanVK) e o GA36 por OpenGL ES 2 (lima
 | 0007 | R36S | matrizes em push constants | jogo 1: 13,3 → 15,3; jogo 2 igual |
 | 0008 | R36S | um command buffer por passada | jogo 2: 8,1 → 10,5; jogo 1 igual |
 | 0009 | os dois | som depois de uma queda | o jogo seguinte abria mudo |
-| 0010 | os dois | reusa a memória das listas de comandos | com 0011: R36S 25,6 → 28,4 quadros/s no mundo aberto; GA36 28,8 → 30,2 numa cena de futebol |
+| 0010 | os dois | reusa a memória das listas de comandos | com 0011: R36S 25,6 → 28,4 quadros/s no mundo aberto, personagem parado numa parede; GA36 28,8 → 30,2 numa cena de futebol |
 | 0011 | GA36 | decodificador de vértices todo em NEON | junto com a 0010 |
 | 0012 | os dois | cada bloco faz o próprio salto | com 0013: R36S 33,1 → 32,4 ms; GA36 sem ganho |
 | 0013 | os dois | `vslt` e `vsge` compilados | junto com a 0012 |
@@ -169,7 +169,7 @@ Versão 1.20.4. O R36S desenha por Vulkan (PanVK) e o GA36 por OpenGL ES 2 (lima
 | 0018 | os dois | objetos da GPU na thread do emulador | quedas ao abrir (no PC, 13 de 24 → 0 de 24) |
 | 0019 | R36S | a 0017 em 64 bits | -2,2% e -1,4% |
 | 0020 | os dois | descarta desenhos fora da tela | GA36: segundos lentos de 10 para 3 em 51; R36S: -2,7% |
-| 0022 | os dois | só pula com meio quadro de atraso | R36S 26,8 → 29,6 imagens/s; GA36 28,7 → 29,6 |
+| 0022 | os dois | só pula com meio quadro de atraso | R36S 26,8 → 29,6 imagens/s parado numa parede, andando não medido; GA36 28,7 → 29,6 |
 
 - **0004 a 0008 contornam o driver.** Numa versão nova do Mesa, medir de novo sem cada um: podem ter ficado desnecessários.
   A 0006 já perdeu parte do motivo com o `lume-gpu-0004`, e foi mantida depois de uma contagem.
