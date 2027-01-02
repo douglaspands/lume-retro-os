@@ -480,7 +480,7 @@ LINK_PATCHES = {
     "libretro-genesis-plus-gx": "c12a06040a91d90c",
     "libretro-gpsp": "bf9e95bc670dec7a",
     "libretro-parallel-n64": "d28dc57c737d8505",
-    "libretro-picodrive": "5cb8a74b487b820d",
+    "libretro-picodrive": "80e7fe0ac304507c",
     "libretro-snes9x2005-plus": "7ce8c4a9dd24ff6d",
 }
 
