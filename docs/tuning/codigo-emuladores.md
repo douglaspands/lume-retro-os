@@ -768,8 +768,117 @@ explicação provável é código e dados espalhados demais para as caches do Co
   driver está no kernel, mas a árvore de dispositivos não declara a PMU do Cortex-A7, nem a nossa nem a `sun8i-a33` do kernel
   7.3.9 (conferido nos dois dtb do build). Declarar muda um arquivo de boot: só com a decisão do usuário (P-162).
 - **No R36S a PMU está declarada** (Cortex-A35), mas a medida ali vale só para o recompilador de 64 bits, não para o GA36.
+  Resultado na seção seguinte: lá é a cache, não a TLB.
 - **Se for a TLB:** o remédio são páginas grandes, e o kernel do GA36 não as oferece sem `ARM_LPAE`, que está desligado. Trocar
   isso muda o kernel inteiro e pode impedir o console de ligar: só o usuário decide.
 - **Se forem as caches:** não há hoje uma mudança pronta com ganho previsto.
 
 **Conclusão:** nada pronto para fazer com ganho provável acima de 3%.
+
+## PSP no R36S: o processador espera a memória, e é a cache, não a TLB (2026-12-31)
+
+Contadores do Cortex-A35 com o PPSSPP da imagem, 1296 MHz, uma rodada de 20 s por cena, até 72,5 °C. Dois grupos de contadores
+se alternaram, então cada número vem de cerca de 10 s. Faltas por mil instruções:
+
+| Thread e parte | Ciclos por instrução | Código fora da L1 | Dados fora da L1 | Fora da L2 | TLB (código e dados) |
+|---|---|---|---|---|---|
+| futebol, emulação inteira | 3,70 | 16,0 | 9,4 | 10,0 | 1,0 |
+| futebol, código recompilado (39% da thread) | 3,54 | 15,9 | 6,9 | 10,0 | 0,6 |
+| mundo aberto, emulação inteira | 3,94 | 15,9 | 7,3 | 10,0 | 1,1 |
+| mundo aberto, código recompilado (38%) | 3,55 | 11,5 | 3,4 | 9,2 | 0,5 |
+| futebol, thread principal (`PPSSPPSDL`) | 16,5 | 86,4 | 23,9 | 54,6 | 3,8 |
+| mundo aberto, thread principal (`PPSSPPSDL`) | 21,4 | 84,1 | 24,7 | 61,5 | 4,6 |
+
+**Correção (achado da sessão gpu-driver):** a primeira versão desta tabela chamava a thread principal de "thread de desenho". No
+Vulkan ela só recebe eventos (`SDL/SDLMain.cpp`), e quem desenha é a `VulkanRenderMan`, que ficou fora da contagem. O código do
+SDL mostra que, no KMSDRM, a principal acorda a cada 1 ms para procurar botões. Numa segunda visita, escolhendo pelo nome e com o
+tid da principal igual ao pid, a thread de desenho (`VulkanRenderMan`) deu, na mesma ordem de colunas:
+
+| Thread | Ciclos por instrução | Código fora da L1 | Dados fora da L1 | Fora da L2 | TLB |
+|---|---|---|---|---|---|
+| futebol, desenho | 4,8 | 32,7 | 12,4 | 13,8 | 1,9 |
+| mundo aberto, desenho | 4,1 | 26,1 | 11,4 | 9,6 | 1,1 |
+
+A conclusão não muda: ela também espera a memória pela cache, não pela TLB.
+
+**Custo de cada falta, medido no mesmo console:** ler da L2 custa 20 ciclos; ler da memória, 328 a 353 (257 a 277 ns); uma
+falta de TLB, cerca de 55 com a tabela de páginas na cache. Os contadores acusaram perto de 1 falta por leitura onde devia haver uma.
+
+- **L2:** 10 faltas × cerca de 310 ciclos dão até 3.100 dos 3.700 ciclos de cada mil instruções. É teto, porque parte dessas
+  faltas não para o processador (gravações, leitura antecipada). Mesmo assim, é de longe a maior parcela.
+- **TLB:** cerca de 1,5% do tempo da emulação e 1% do código recompilado. Só se toda busca de página fosse até a memória
+  chegaria a 9% e 6%. O kernel já usa páginas grandes na memória comum do programa (51 e 80 MB); a memória do PSP, que é
+  compartilhada, fica em páginas pequenas.
+- **Código ou dados:** a L2 é comum aos dois e o contador não separa. Na L1, o código falta de 2 a 3 vezes mais no recompilado.
+
+**O que dá para fazer:** nada pronto. Páginas grandes na memória do PSP teriam ganho provável de cerca de 1%, abaixo do critério.
+O caminho de verdade seria código recompilado menor ou mais junto, obra grande e sem ganho medido. O clock da memória é definido
+pelo bootloader de fábrica, e mexer ali pode impedir o console de ligar. A cache L2 é dividida pelos núcleos: pôr mais trabalho
+em outra thread pode aumentar essa espera.
+
+**Não vale para o GA36** (outro processador, ARMv7). Lá segue a P-162; este resultado só deixa a hipótese da cache mais provável
+que a da TLB, e o kernel com `ARM_LPAE` menos promissor.
+
+## PSP no R36S: esperar o botão em vez de procurá-lo (2026-12-31, RECUSADO)
+
+Uma biblioteca de teste pré-carregada mudou só a espera da thread principal (tarefa 2.15). Ajustes de fábrica, 1296 MHz, 22 s medidos
+por rodada, início perto de 55 °C. O atraso do botão vai da hora do kernel à entrega ao PPSSPP, em 120 eventos por rodada.
+
+| Cena e espera | Rodadas | Thread principal | Acordares/s | Botão, média | Imagens/s | Pior segundo | Rodadas com falha de som |
+|---|---|---|---|---|---|---|---|
+| futebol, 1 ms (atual) | 2 | 8,5% | 820 | 0,77 ms | 30,0 | 28,6 e 29,4 | 0 |
+| futebol, 2 ms | 1 | 6,1% | 433 | 1,31 ms | 29,9 | 29,4 | 0 |
+| futebol, 4 ms | 1 | 3,6% | 237 | 2,45 ms | 30,0 | 29,4 | 0 |
+| futebol, por evento | 3 | 1,1% | 10 | 0,47 ms | 29,9 | 28,6 a 28,8 | 0 |
+| mundo aberto, 1 ms (atual) | 4 | 11,2% | 737 | 0,84 ms | 29,4 | 23,3 a 26,4 | 0 de 4 |
+| mundo aberto, por evento | 4 | 1,3% | 14 | 0,64 ms | 29,5 | 24,0 a 27,0 | **2 de 4** |
+
+A velocidade do jogo foi 100% em todas. O pior botão por evento foi 5,2 ms, uma vez; no modo atual, 3,9 ms.
+
+**Segunda visita, só o mundo aberto, para achar a causa do som.** Regra fixada antes: a espera por evento só entra com zero falhas a mais
+que a atual em 8 rodadas de cada. Um terceiro modo proíbe o sono profundo dos núcleos (`/dev/cpu_dma_latency`, 50 us). O plano era de
+24 rodadas intercaladas; couberam 20, porque o console precisou esfriar mais de 1 min entre elas. Médias por rodada de cerca de 33 s:
+
+| Modo | Rodadas | Com falha de som | Thread de som, 99% e pior atraso para rodar | Imagens/s | Núcleos em sono profundo |
+|---|---|---|---|---|---|
+| 1 ms (atual) | 7 | 0 (mais 1 na borda) | 2,9 e 6,8 ms | 29,2 | 16% |
+| por evento | 7 | **3** | 3,0 e 6,5 ms | 29,3 | 29% |
+| por evento, sono profundo proibido só até o segundo 21,5 | 6 | 1, no segundo 24 | 2,8 e 6,2 ms | 29,5 | 14%, do trecho sem a proibição |
+
+- **Decisão: recusado.** Faltou 1 rodada de cada para as 8, mas a rodada que faltava não mudaria a conta de 3 a 0. A falha "na borda" da espera atual
+  caiu no primeiro segundo da medição e a contagem definida antes não a incluía; contando-a, são 3 contra 1, e a regra também reprova.
+- **Somando as duas visitas:** 5 de 11 rodadas por evento com falha, contra 0 de 11 (1, com a da borda) da atual.
+- **O sono profundo continua suspeito.** O teste não respondeu, por erro do script: a proibição durava 43 s desde a abertura e a medição ia até
+  cerca de 54 s. A única falha desse modo caiu depois do fim dela. As 3 falhas da espera por evento também foram do segundo 24 em diante,
+  então o trecho protegido não prova nada a favor. Contra a suspeita, o atraso da thread de som é parecido nos três modos.
+- **O clock não explica:** ficou em 1296 MHz em todas as leituras, uma por segundo.
+- **A causa continua sem prova.** Das 5 falhas da segunda visita, 3 caíram no mesmo segundo de um dos três maiores atrasos ou intervalos da
+  thread de som; em 2 não havia nenhum deles por perto.
+
+**Achado que vale para qualquer espera:** a thread de som do SDL chega a esperar de 5 a 9 ms por um núcleo, também no modo atual. As threads
+de tempo real do kernel, nas mesmas rodadas, esperaram no máximo 1,3 ms. O SDL pede prioridade para essa thread, mas ela não a recebe.
+Conferido no console: som, emulação, desenho e principal estão todas em nice -5, sem tempo real. O som usa 3,3% de um núcleo.
+
+## PSP no R36S: a thread de som em nice -8 (2026-12-31, RECUSADO)
+
+Imagem 20261231-104055, espera atual, mundo aberto, 4 + 4 rodadas intercaladas. Critério fixado antes: a mediana do pior atraso por rodada
+cai pelo menos à metade.
+
+| Thread de som | Mediana do pior atraso | 99% | Imagens/s | Velocidade | Rodadas com falha de som |
+|---|---|---|---|---|---|
+| nice -5 (atual) | 7,0 ms | 2,8 ms | 29,0 | 100% | 1 de 4 |
+| nice -8 | 5,9 ms | 2,6 ms | 28,9 | 100% | 0 de 4 |
+
+Só 15% a menos: recusado, sem mudança no `lume-power`. A falha na rodada atual mostra que ela também acontece sem mudança nenhuma.
+
+**Por que a prioridade não ajuda:** nos kernels de hoje o nice dá mais parte do processador, não resposta mais rápida. Quem acorda espera a
+fatia de quem está rodando, a não ser que peça uma fatia mais curta (`sched_setattr` com `sched_runtime`; no código do 7.3.9, a regra
+`PREEMPT_SHORT`). A política e o nice continuam os mesmos, sem tempo real. No PC, com duas threads ocupando um núcleo e uma que acorda a cada
+10 ms, em duas séries: ajuste comum, 99% dos despertares em até 3,3 ms; as outras com 3 pontos a menos de prioridade, 3,5; fatia de 0,1 ms, de
+0,27 a 0,35. Falta medir no R36S.
+
+**Em aberto:** em 2 das 8 rodadas uma thread de tempo real do kernel esperou 14 e 15 ms, o que não apareceu nas 20 da manhã, na imagem anterior.
+O nome dela não foi guardado; a repetição com todas as trocas de thread está preparada.
+
+O ganho medido, 7 a 10 pontos de um núcleo, ficou abaixo dos 14% a 18% que os contadores davam à thread. O console estava no carregador:
+o consumo não foi medido.
