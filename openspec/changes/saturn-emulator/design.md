@@ -853,12 +853,12 @@ segunda sonda lê o framebuffer da frente, que troca a cada imagem do jogo. Na c
 | segundo mais lento | 83,4% | 85,1% |
 
 - A condição 1 não foi cumprida: os passos duplos não caíram. A luta ficou em 1+1 por falta de tempo e não dá veredito.
-- **De onde vêm as perdas:** das 159 imagens perdidas nas 8 rodadas, 157 vêm logo depois de uma imagem desenhada **uma vez só e tarde**, quase sempre no último campo dela. A troca seguinte chega antes de o desenho
+- **De onde vêm as perdas:** das 159 imagens perdidas nas 8 rodadas, 157 vêm logo depois de uma imagem desenhada **uma vez só**, e em 139 no último campo dela. A troca seguinte chega antes de o desenho
   acabar. As repetidas (~80 por rodada) ficam longe das perdas, e a regra quase não muda o número delas.
 - **Por que começam tarde** (4 rodadas do core de hoje, 1.592 imagens do jogo; conta de atraso refeita no PC com os instantes dos campos, que contradiz 107 dos 1.848 campos desenhados):
   - o core tem dois motivos para deixar um campo sem imagem: o desenho anterior ainda está aberto (`VIDSoftPictureIsLate`) ou a emulação está mais de um campo atrasada (`since <= late / OneFrameTime`);
   - antes da primeira imagem de cada troca, o desenho aberto responde por ~853 campos pulados, e o atraso, por ~495. O atraso médio é de 1,1 campo e passa de um campo em 52% do tempo;
-  - **73 das 78 perdas** têm a mesma forma: a imagem anterior só começa no último campo dela, o primeiro campo da nova é pulado pelo atraso ou pelo desenho aberto, e o desenho anterior segue aberto até a
+  - **66 das 78 perdas** têm a mesma forma: a imagem anterior só é desenhada no último campo dela, o primeiro campo da nova é pulado pelo atraso ou pelo desenho aberto, e o desenho anterior segue aberto até a
     troca seguinte. São 2 a 3 campos abertos, quando o trabalho das duas threads do VDP2 soma ~33 ms por imagem, ou seja, cerca de um campo em cada uma.
 - **O que os dados não dizem:** qual espera mantém o desenho aberto. Os registros não têm os instantes das threads. Hipótese, lida em `VidsoftStartFrame`: quando a lista do VDP1 ainda não foi desenhada, ela vira o
   primeiro serviço da imagem, e as camadas e a mistura esperam por ela. Outra: as threads esperam um núcleo.
