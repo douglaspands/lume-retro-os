@@ -41,6 +41,13 @@ Se o número for diferente, baixe de novo; não grave.
 
 O mesmo cartão serve ao GA36 e ao R36S, um de cada vez.
 
+## O cabo USB e a segurança
+
+Pelo cabo, um PC vê os jogos e saves e também entra no console como administrador (`root`), **sem senha**. O
+acesso sem senha só existe no cabo; pelo Wi-Fi ele vem desligado e, se ligado, pede o código da tela. Não ligue o console a um PC em que não confia. Para desligar os
+dois acessos, ponha `usb_ssh = false` em `ROMS/system/lume/settings.toml`; o cabo continua servindo para jogar com
+outro console.
+
 ## Jogar com outro console
 
 Dois consoles com a **mesma versão** do Lume jogam juntos por um cabo USB-C para USB-C. Com versões
