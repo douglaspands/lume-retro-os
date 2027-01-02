@@ -582,6 +582,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "run" and args.retroarch_on and not args.retroarch_bin:
         ap.error("--retroarch-on goes with --retroarch-bin")
     try:
+        if args.command == "run":
+            load_config(args.config)      # a wrong one is told before a console is asked anything
         return {"run": cmd_run, "clean": cmd_clean, "record": cmd_record, "list": cmd_list}[args.command](args)
     except ConfigError as e:
         print(f"link-suite: {e}", file=sys.stderr)
