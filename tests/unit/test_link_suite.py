@@ -521,7 +521,9 @@ def test_the_recording_name():
     assert link_suite.recording_name("gba", "ga36") == "gba-ga36.evrec"
 
 
-def test_the_command_line_refuses_a_wrong_config(tmp_path, capsys):
+def test_the_command_line_refuses_a_wrong_config(tmp_path, capsys, monkeypatch):
+    # before any console is asked anything: this test ran a command on one that was measuring (2027-01-02)
+    monkeypatch.setattr(link_suite, "nobody_watches", lambda: pytest.fail("a console was asked"))
     cfg = tmp_path / "suite.toml"
     cfg.write_text("[systems.gba.r36s]\ngame = 'a'\n")
     assert link_suite.main(["run", "--config", str(cfg)]) == 2

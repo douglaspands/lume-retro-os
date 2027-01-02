@@ -316,7 +316,7 @@ int main(int argc, char **argv) {
     } else if (trace && !strcmp(argv[i], "-q")) quiet = 1;
     else if (rollback && !strcmp(argv[i], "-v") && i + 1 < argc) differ_path = argv[++i];
     else if (rollback && !strcmp(argv[i], "-r")) keep_sram = 1;
-    else if (rollback && !strcmp(argv[i], "-c")) coins = 1;
+    else if (!trace && !bench && !strcmp(argv[i], "-c")) coins = 1;
     else if (rollback && !strcmp(argv[i], "-p")) keep_max = 512 * 256 * 2;
     else if ((trace || rollback) && !strcmp(argv[i], "-s") && i + 1 < argc) { step = atol(argv[++i]); if (step < 1) return 2; }
     else { fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
