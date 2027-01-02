@@ -1539,6 +1539,30 @@ Menor contraste dos textos do painel: 6,29 em `lume` e `lume-marcas`, 7,19 no Ma
 | Aprovação do usuário | **pendente** |
 | :--- | :--- |
 
+## Controle e botões (change `controller-profiles`, tarefa 1.3, D2, D5, D7)
+
+Nas opções do console e do jogo entram duas linhas: **"Controle"** (só com mais de um tipo) e **"Botões"** (só com mais de um perfil). ◀▶ trocam o valor ali mesmo; A abre a tela com o desenho. No menu do Fn entra "Botões", com o nome do perfil à direita, que abre a mesma tela sobre o jogo.
+
+A tela tem as mesmas duas linhas e um desenho do aparelho. Em cinza, o nome do botão do aparelho; em destaque, ao lado dele, o botão do console original. Um traço quer dizer que o botão não faz nada. Trocar o controle volta o perfil ao primeiro dele. A guarda e volta, B desfaz e volta. Com um jogo aberto, trocar o tipo de controle mostra "O controle novo vale na próxima vez que o jogo abrir".
+
+Numa partida entre dois consoles o menu é desenhado pelo RetroArch, que não faz o desenho: ali a linha "Botões" só troca o perfil com ◀▶.
+
+Código: `src/pads.js` (as tabelas da D5 e os apertos são dados e funções sem DOM), `pads.css`, chaves `pd_*`. Parâmetros: `index.html?tela=pads-sis|pads-jogo|pads&sistema=&controle=N&perfil=N` e `jogo.html?tela=menu-pads|pads&pads=<sistema>&controle=N&perfil=N`.
+
+### Régua a 640x480 (2027-01-01)
+
+Google Chrome sem tela, escala 1: 594 telas (todos os sistemas, controles e perfis, 2 temas, 3 idiomas), sem erro de script, texto cortado, rótulo sobre outro nem painel sobre as dicas. Valores em px: x; y; largura × altura.
+
+| Elemento | Medida |
+| :--- | :--- |
+| Opções do console, com as linhas novas | painel 32; 62,3; 576 × 355,4 |
+| Opções do jogo, com as linhas novas | painel 32; 62,3; 576 × 355,4 |
+| Tela do desenho, no launcher | painel 32; 50,9; 576 × 378,1; desenho 48; 192,7; 544 × 222 |
+| Tela do desenho, sobre o jogo | painel 32; 12,6; 576 × 411,7; desenho 48; 166,1; 544 × 222 |
+| Menu do Fn com "Botões" | painel 128,7; 78,3; 382,7 × 323,3 |
+| Nome do botão do aparelho | 16 px, `muted` |
+| Botão do console original | 19 px, peso 700, `accent`; sem função, `muted` |
+
 ## Cores da tela (change `launcher-adjustments`, tarefa 23.2, D14)
 
 Pedido do usuário (2026-12-27): ajustes de cor na tela de configurações da tela, com predefinições de mais e de menos cor e um padrão, valendo para os menus e para os jogos; nomes "legais, tipo: vívido, filme", e o padrão com esse nome mesmo.

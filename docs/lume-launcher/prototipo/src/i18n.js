@@ -501,6 +501,13 @@
     }
   };
   for (const l in KS) Object.assign(dict[l], KS[l]);
+  /* controller-profiles 1.3 · the pad and the button profile (src/pads.js); one block so it merges cleanly */
+  const PD = {
+    'pt-BR': { pad: 'Controle', map: 'Botões', pd_title: 'Botões', pd_prof: 'Perfil', pd_all: 'Todos os jogos', pd_auto: 'Automático', pd_2: '2 botões', pd_3: '3 botões', pd_6: '6 botões', pd_dig: 'Digital', pd_3d: '3D, com analógico', pd_dual: 'DualShock', pd_place: 'Por posição', pd_fight: 'Luta', pd_fightRun: 'Luta com defesa', pd_fightRight: 'Luta, fortes à direita', pd_action: 'Ação', pd_race: 'Corrida e 3D', pd_plat: 'Plataforma 3D', pd_shoot2: 'Tiro, 2 analógicos', pd_shoot: 'Tiro, clássico', pd_cfront: 'C na frente', pd_same: 'Original', pd_stick: 'Analóg.', pd_turbo: 'turbo', pd_next: 'O controle novo vale na próxima vez que o jogo abrir.' },
+    'en': { pad: 'Pad', map: 'Buttons', pd_title: 'Buttons', pd_prof: 'Profile', pd_all: 'All games', pd_auto: 'Automatic', pd_2: '2 buttons', pd_3: '3 buttons', pd_6: '6 buttons', pd_dig: 'Digital', pd_3d: '3D, with stick', pd_dual: 'DualShock', pd_place: 'By position', pd_fight: 'Fighting', pd_fightRun: 'Fighting with block', pd_fightRight: 'Fighting, strong right', pd_action: 'Action', pd_race: 'Racing and 3D', pd_plat: '3D platform', pd_shoot2: 'Shooter, 2 sticks', pd_shoot: 'Shooter, classic', pd_cfront: 'C on the front', pd_same: 'Original', pd_stick: 'Stick', pd_turbo: 'turbo', pd_next: 'The new pad is used the next time the game opens.' },
+    'es': { pad: 'Mando', map: 'Botones', pd_title: 'Botones', pd_prof: 'Perfil', pd_all: 'Todos los juegos', pd_auto: 'Automático', pd_2: '2 botones', pd_3: '3 botones', pd_6: '6 botones', pd_dig: 'Digital', pd_3d: '3D, con stick', pd_dual: 'DualShock', pd_place: 'Por posición', pd_fight: 'Lucha', pd_fightRun: 'Lucha con defensa', pd_fightRight: 'Lucha, fuertes a la der.', pd_action: 'Acción', pd_race: 'Carreras y 3D', pd_plat: 'Plataformas 3D', pd_shoot2: 'Disparos, 2 sticks', pd_shoot: 'Disparos, clásico', pd_cfront: 'C al frente', pd_same: 'Original', pd_stick: 'Stick', pd_turbo: 'turbo', pd_next: 'El mando nuevo se usa la próxima vez que se abra el juego.' }
+  };
+  for (const l in PD) Object.assign(dict[l], PD[l]);
   /* second-card 1.3 · the Storage app (st_*, src/storage.js) and "Formatar cartão 2" (f2*, ld_f*); one block so it merges cleanly */
   const ST = {
     'pt-BR': {

@@ -447,6 +447,18 @@
     save('cdef', CDEF);
   }
   const cycleOpt = (m, key, dir) => (m.kind === 'console' ? cycleConsole(m.cid, key, dir) : cycleGame(m.g, key, dir));
+  /* controller-profiles 1.3: the rows "Controle" and "Botões" (src/pads.js). Simulated: the choice lives until the page reloads */
+  const PADS = {};
+  const padState = m => { const g = m.g || {}, sys = m.cid || g.cid; return Lume.pads.SYSTEMS[sys] ? PADS[g.id || sys] || (PADS[g.id || sys] = { sys, pad: 0, prof: 0, row: 0, own: false }) : null; };
+  function padRows(m) {
+    const s = padState(m); if (!s) return [];
+    const val = v => (s.own || m.kind === 'console' ? v : t('inherit') + ' (' + v + ')');
+    return Lume.pads.rows(s).map(k => (k === 'pad' ? { k: 'pad', l: t('pad'), v: val(Lume.pads.padName(s, t)), cyc: true, ovr: s.own } : { k: 'map', l: t('map'), v: val(Lume.pads.profName(s, t)), cyc: true, ovr: s.own }));
+  }
+  function openPads(m) {                               // A on one of the two rows: the drawing
+    const s = padState(m); s.scope = m.kind === 'console' ? 'console' : 'game'; s.row = m.opts[m.i].k === 'map' ? 9 : 0;
+    S.menu = { kind: 'pads', s, old: { pad: s.pad, prof: s.prof, own: s.own }, back: m }; renderMenu();
+  }
   function openConsoleMenu() {                         // Y na grade de jogos: opções padrão do console inteiro
     const it = dockItems()[S.dock]; if (it.kind !== 'console') return;
     S.menu = { kind: 'console', cid: it.id, i: 0 }; renderMenu(); $('#o-menu').classList.add('on');
@@ -467,6 +479,8 @@
       $('#o-menu .sheet').innerHTML = window.Lume.slots.html(m, { t, title: m.g.title, core: o.core, list });
       return;
     }
+    $('#o-menu .sheet').classList.toggle('pads', m.kind === 'pads');
+    if (m.kind === 'pads') { $('#o-menu .sheet').innerHTML = Lume.pads.html(m.s, t); return; }
     if (m.kind === 'adv') return renderAdvConfirm(m);   // 8.1: vertical confirmation with the warning
     if (m.kind === 'shotdel') {                          // 21.1: delete a picture (Apagar on top, Cancelar focused)
       const s = data.shots[m.at];
@@ -490,7 +504,7 @@
       const row = k => ({ k, l: t(k === 'core' ? 'emu' : k), v: optLabel(k, o[k]), cyc: true, ovr: o.src[k] === 'console' });
       const cp = (CDEF[m.cid] || {}).perf;
       const perfRow = { k: 'perf', l: t('perfRow'), v: cp ? t(cp) : t('inherit') + ' (' + t(perfOf(null, '')) + ')', cyc: true, ovr: !!cp };   // 8.1
-      m.opts = [row('core'), row('aspect'), ...(data.isRetroarch(o.core) ? [row('smooth')] : []), perfRow, { k: 'clear', l: t('clearGames'), v: String(n), dis: n === 0 }];
+      m.opts = [row('core'), row('aspect'), ...(data.isRetroarch(o.core) ? [row('smooth')] : []), ...padRows(m), perfRow, { k: 'clear', l: t('clearGames'), v: String(n), dis: n === 0 }];
       m.i = Math.min(m.i, m.opts.length - 1);
       const mark = c.logo ? `<img class="big clogo" alt="${esc(c.abbr)}" src="assets/logos/${lset}/${c.id}.svg">` : `<b>${esc(c.abbr)}</b>`;
       $('#o-menu .sheet').innerHTML = `<div class="cover">${mark}</div><div class="sbody"><h2>${esc(c.sub)}</h2><div class="sub">${t('consoleOpts')}</div>` + rowsHtml(m.opts, m.i) + '</div>';
@@ -510,7 +524,7 @@
               { k: 'state', l: t('state'), v: has ? '' : (other ? other + ' ' + t('otherCore') : t('nosave')), dis: !has },
               optRow('core'), optRow('aspect'),
               ...(data.isRetroarch(o.core) ? [optRow('smooth')] : []),             // só em core do RetroArch; a linha Shader saiu até haver shaders (P-68)
-              ocRow(), perfGame(),
+              ...padRows(m), ocRow(), perfGame(),
               { k: 'fav', l: favs.has(g.id) ? t('favDel') : t('favAdd'), v: favs.has(g.id) ? '★' : '☆' }];
     } else opts = savesOf(g, o.core).map(s => ({ k: 'slot:' + s.k, l: slotName(s.k), v: s.d, th: s.th }));
     if (m.sub) opts = opts.filter(x => x.cyc);                             // the app keeps the game's options in a sheet of their own (Row::Settings)
@@ -538,8 +552,13 @@
       else renderMenu();
       return;
     }
+    if (m.kind === 'pads') {                            // controller-profiles 1.3: A keeps, B undoes; both go back to the options
+      if (Lume.pads.press(m.s, k)) { if (k === 'A') m.s.own = true; else Object.assign(m.s, m.old); S.menu = m.back; }
+      renderMenu(); return;
+    }
     if (k === 'U') { m.i = (m.i + m.opts.length - 1) % m.opts.length; renderMenu(); }
     else if (k === 'D') { m.i = (m.i + 1) % m.opts.length; renderMenu(); }
+    else if ((k === 'L' || k === 'R') && m.opts[m.i] && ['pad', 'map'].includes(m.opts[m.i].k)) { const s = padState(m); Lume.pads.turn(s, m.opts[m.i].k === 'pad' ? 'pad' : 'prof', k === 'R' ? 1 : -1); s.own = true; renderMenu(); }
     else if ((k === 'L' || k === 'R') && m.opts[m.i] && m.opts[m.i].cyc) { cycleOpt(m, m.opts[m.i].k, k === 'R' ? 1 : -1); renderMenu(); }
     else if (k === 'B') { if (m.slots) { m.slots = false; m.i = 0; renderMenu(); } else closeMenu(); }
     else if (k === 'A') {
@@ -553,6 +572,7 @@
       if (m.kind === 'format2') { closeMenu(); if (o.k === 'yes') { FMT.res = 'ok'; SD2.st = 'use'; SD2.free = FMT.free; renderSettings(); toast(t('ld_tformat2') + '… (carregamento.html?tela=task&tarefa=format2)'); } return; }   // second-card 1.3: runs now
       if (m.kind === 'settime') { const dt = m.dt; closeMenu(); if (o.k === 'yes') applyTime(dt); return; }   // Cancelar returns to the fields, as they were
       if (m.kind === 'adv') { const to = m.to; closeMenu(); if (o.k === 'yes') setAdv(to); return; }   // 8.1: Cancelar keeps the mode as it was
+      if (o.k === 'pad' || o.k === 'map') { openPads(m); return; }
       if (o.cyc) { cycleOpt(m, o.k, 1); renderMenu(); return; }
       if (m.kind === 'console') {                    // única ação não cíclica do menu do console: limpar as opções próprias dos jogos
         if (o.k === 'clear') { gamesOf(m.cid).forEach(g => { delete GOV[g.id]; }); save('gov', GOV); toast(t('cleared')); renderMenu(); renderGames(); }
@@ -1436,6 +1456,16 @@
         S.menu = { g, i: 0, slots: false, sub: true };
       }
       renderMenu(); S.menu.i = S.menu.opts.findIndex(o => o.k === 'smooth'); renderMenu(); $('#o-menu').classList.add('on');
+    }
+    /* controller-profiles 1.3 (review only): pads-sis | pads-jogo = the options with the two rows, pads = the drawing;
+       &sistema=, &controle=N, &perfil=N */
+    else if (/^pads(-sis|-jogo)?$/.test(n || '')) {
+      const sys = QS.get('sistema') || 'megadrive', own = QS.has('perfil') || QS.has('controle');
+      PADS[n === 'pads-sis' ? sys : 'sample:pads'] = { sys, pad: +QS.get('controle') || 0, prof: +QS.get('perfil') || 0, row: 0, own };
+      const g = { id: 'sample:pads', cid: sys, abbr: data.consoleOf(sys).abbr, title: t('ss_sample'), img: null, saves: [] };
+      S.menu = n === 'pads-sis' ? { kind: 'console', cid: sys, i: 0 } : { g, i: 0, slots: false, sub: true };
+      renderMenu(); S.menu.i = Math.max(0, S.menu.opts.findIndex(o => o.k === 'pad' || o.k === 'map')); renderMenu(); $('#o-menu').classList.add('on');
+      if (n === 'pads') { S.menu.i = S.menu.opts.findIndex(o => o.k === 'map' || o.k === 'pad'); openPads(S.menu); }
     }
     else if (n === 'tela') go('lite');                                // 15.6: the "Tela" panel previewed from the list
     /* 23.2 (&cores=<look>, &ajuste=s,c,t): cores = the row in "Tela"; cores-lista = the looks; cores-ajuste[-con|-temp|-volta]

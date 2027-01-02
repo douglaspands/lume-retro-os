@@ -6,6 +6,7 @@
   <title>lume-launcher · sobre o jogo</title>
   <link rel="stylesheet" href="base.css">
   <link rel="stylesheet" href="keys.css">
+  <link rel="stylesheet" href="pads.css">
   <style>
     /* lume-hud-actions 1.3: as telas do sistema sobre um jogo (D10, D13, D6).
        Régua a 640x480: 1em = 16 px. As medidas desta página viram as constantes do widget
@@ -125,6 +126,8 @@
       <option value="link-find">Procurar pelo cabo (R36S, alimenta o cabo)</option>
       <option value="link-find-ga36">Procurar pelo cabo (GA36, não alimenta)</option>
       <option value="link-find-none">Procurar: nenhum console no cabo</option>
+      <option value="menu-pads">Botões (controller-profiles): a linha no menu do Fn</option>
+      <option value="pads">Botões: o perfil, com o desenho</option>
       <option value="menu-keys">Controles (msx-core 5.1): a linha no menu do Fn</option>
       <option value="keys">Controles: a lista dos botões</option>
       <option value="keys-pick">Controles: a escolha da tecla</option>
@@ -157,6 +160,7 @@
   <script src="src/bri-risk.js"></script>
   <script src="src/i18n.js"></script>
   <script src="src/keys.js"></script>
+  <script src="src/pads.js"></script>
   <!-- launcher-adjustments 23.2: the screen colours cover the game and its menus too (&cores=, &ajuste=) -->
   <script src="src/colors.js"></script>
   <script>Lume.colors.apply(document.getElementById('stage'));</script>
@@ -265,6 +269,8 @@
     const isSheet = v => v in SHEETS;
     /* msx-core 5.1: "Controls", the key of each button (src/keys.js). &sistema=msx|msx2|colecovision = the system of
        the open game; &trocas = with some buttons already changed; &botao=<button> = the button of the choice */
+    /* controller-profiles 1.3: "Botões", the profile (src/pads.js); &pads=<system>, &controle=N, &perfil=N */
+    const PADS = Lume.pads, pd = { sys: QS.get('pads') in PADS.SYSTEMS ? QS.get('pads') : '', pad: +QS.get('controle') || 0, prof: +QS.get('perfil') || 0, row: 0, scope: 'game', live: true, pad0: +QS.get('aberto') || 0 };
     const KEYS = Lume.keys, isKeys = v => v.startsWith('keys');
     const ks = { sys: QS.get('sistema') in KEYS.SYSTEMS ? QS.get('sistema') : '', changes: {}, i: 0 };
     const sampleChanges = () => (ks.sys === 'colecovision' ? { x: '6', l3: 'none' } : { x: 'graph', r1: 'esc', l3: 'none' });
@@ -319,7 +325,7 @@
       if (st.view === 'silent') return [it('end'), it('force')];
       const has = SS.cur in SS.files;
       /* lume-link 5.1 (D8): in a match no Reset and no Load state; saving a state stays */
-      const keys = ks.sys ? [{ k: 'keys', l: tt('ks_title') }] : [];   // msx-core 5.1: also in a match (each player keeps their own keys)
+      const keys = pd.sys ? [{ k: 'pads', l: tt('pd_title'), v: PADS.profName(pd, tt), peer: true }] : ks.sys ? [{ k: 'keys', l: tt('ks_title') }] : [];   // msx-core 5.1: also in a match (each player keeps their own keys)
       if (st.view === 'link-menu') return [it('end'), ...keys, { k: 'ss-save', l: tt('ss_save') }, { k: 'ss-slot', l: '◀ ' + slotLabel(SS.cur) + ' ▶', v: has ? SS.files[SS.cur] : tt('ss_empty') }];
       const ss = [{ k: 'ss-save', l: tt('ss_save') }, { k: 'ss-load', l: tt('ss_load') },
         { k: 'ss-slot', l: '◀ ' + slotLabel(SS.cur) + ' ▶', v: has ? SS.files[SS.cur] : tt('ss_empty') }];
@@ -334,7 +340,7 @@
     function reopenFocus() { const i = items().findIndex(x => x.k === st.last); return i < 0 ? 0 : i; }
     function render() {
       Lume.themes.apply(stage, st.theme);
-      const v = st.view, onMenu = ['menu', 'confirm', 'confirm-reset', 'silent', 'native', 'link-menu'].includes(v) || isSheet(v) || isKeys(v);
+      const v = st.view, onMenu = ['menu', 'confirm', 'confirm-reset', 'silent', 'native', 'link-menu', 'pads'].includes(v) || isSheet(v) || isKeys(v);
       $('#hud').classList.toggle('on', v.startsWith('hud') || st.withHud);
       $('#hud').innerHTML = hud(v === 'hud-charging');
       $('#hint').classList.toggle('on', v === 'hint');
@@ -347,15 +353,16 @@
       if (onMenu) { clearTimeout(noteT); $('#note').classList.remove('on'); }   // the open Lume menu hides the notices
       $('#npos').value = SS.pos; $('#werr').checked = SS.werr;
       $('#lmenu').classList.toggle('on', onMenu);
-      const p = $('#lmenu .panel'), it = onMenu && !v.startsWith('confirm') && !isSheet(v) && !isKeys(v) ? items() : [];
-      p.className = 'panel' + (isKeys(v) ? ' ' + KEYS.panelClass(ks, v) : '');
+      const p = $('#lmenu .panel'), it = onMenu && !v.startsWith('confirm') && !isSheet(v) && !isKeys(v) && v !== 'pads' ? items() : [];
+      p.className = 'panel' + (v === 'pads' ? ' pads' : '') + (isKeys(v) ? ' ' + KEYS.panelClass(ks, v) : '');
       if (!isKeys(v)) p.classList.toggle('lksheet', isSheet(v));
       const onSlot = it.length && (it[Math.min(st.focus, it.length - 1)] || {}).k === 'ss-slot';   // on "◀ Slot N ▶" the A hint becomes ◀▶
       // 15.8: B left of A (Nintendo layout); the slot row's ◀▶ stays first
       const back = `<span><b>B</b>${t('ret')}</span>`;
-      const hints = `<div class="hints">${isKeys(v) ? KEYS.hints(ks, v, tt, t('choose')) : onSlot ? `<span><b class="nav">◀▶</b>${esc(tt('ss_slotHint'))}</span>${back}` : `${back}<span><b>A</b>${t('choose')}</span>`}</div>`;
+      const hints = `<div class="hints">${v === 'pads' ? `<span><b class="nav">◀▶</b>${esc(tt('chg'))}</span>${back}<span><b>A</b>${t('choose')}</span>` : isKeys(v) ? KEYS.hints(ks, v, tt, t('choose')) : onSlot ? `<span><b class="nav">◀▶</b>${esc(tt('ss_slotHint'))}</span>${back}` : `${back}<span><b>A</b>${t('choose')}</span>`}</div>`;
       if (!isKeys(v)) p.classList.toggle('many', it.length > 4);
-      if (isKeys(v)) p.innerHTML = KEYS.html(ks, v, tt);
+      if (v === 'pads') p.innerHTML = PADS.html(pd, tt);
+      else if (isKeys(v)) p.innerHTML = KEYS.html(ks, v, tt);
       else if (isSheet(v)) {
         const [tk, xk, rows] = SHEETS[v], f = Math.min(st.focus, rows.length - 1);
         p.innerHTML = `<h2>${esc(peer(tk))}</h2><div class="lksub">${esc(peer(xk))}</div>` +
@@ -383,6 +390,7 @@
       st.call = /^link-find/.test(v) || v === 'menu-find' ? 'find' : /^(link-call|n-link-call)/.test(v) || v === 'menu-call' ? 'call' : '';
       if (isSheet(v)) st.focus = SHEETS[v][3];
       if (v === 'menu-call' || v === 'menu-find') { v = 'menu'; st.focus = 2; }   // the focus on the line of the call
+      else if (v === 'menu-pads' || v === 'pads') { if (!pd.sys) pd.sys = 'megadrive'; if (v === 'menu-pads') { v = 'menu'; st.view = v; st.focus = items().findIndex(x => x.k === 'pads'); } }
       else if (v === 'menu-port') v = 'native';
       else if (v === 'menu-keys' || isKeys(v)) {                      // msx-core 5.1
         if (!ks.sys) ks.sys = 'msx';
@@ -430,6 +438,12 @@
         else return;
         e.preventDefault(); render(); return;
       }
+      if (st.view === 'pads') {                         // controller-profiles 1.3
+        const b = { ArrowUp: 'U', ArrowDown: 'D', ArrowLeft: 'L', ArrowRight: 'R', Enter: 'A', Escape: 'B' }[e.key];
+        if (!b) return;
+        if (PADS.press(pd, b)) { if (b === 'B') Object.assign(pd, pd.old); st.view = 'menu'; st.focus = items().findIndex(x => x.k === 'pads'); }
+        e.preventDefault(); render(); return;
+      }
       /* msx-core 5.1: the Controls screens; the key X is the X button */
       if (isKeys(st.view)) {
         const b = { ArrowUp: 'U', ArrowDown: 'D', ArrowLeft: 'L', ArrowRight: 'R', Enter: 'A', Escape: 'B', x: 'X', X: 'X' }[e.key];
@@ -450,6 +464,7 @@
       else if (e.key === 'Enter' && menu) {
         if (cur === 'end') { st.last = cur; st.view = 'confirm'; st.focus = 1; }
         else if (cur === 'reset') { st.last = cur; st.view = 'confirm-reset'; st.focus = 1; }
+        else if (cur === 'pads') { st.last = cur; pd.old = { pad: pd.pad, prof: pd.prof }; pd.row = 0; st.view = 'pads'; }   // controller-profiles 1.3
         else if (cur === 'keys') { st.last = cur; ks.i = 0; ks.from = st.view; st.view = 'keys'; }   // msx-core 5.1
         else if (cur === 'ss-slot') return;                              // A does nothing on the slot row
         else if (cur === 'call' || cur === 'find') { st.last = cur; st.view = cur === 'call' ? 'link-call-wait' : 'link-find'; st.focus = 0; }   // lume-link 5.4
