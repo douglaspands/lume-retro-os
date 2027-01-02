@@ -6,6 +6,9 @@ instruções foram contadas no PC com os drivers da imagem (Mesa 26.3.1) numa GP
 **Conclusão:** dividir o filtro. O processador continua a achar e juntar malhas, colunas e degradês (`lume_dither.h`, como
 está). A GPU espalha só a cor, na mesma passagem que já amplia a imagem. O filtro inteiro na GPU não serve.
 
+**Decisão da coordenadora, 2027-01-01:** a cor na GPU não entra agora, pelo custo no GA36 em todo jogo e porque a imagem não foi
+conferida. Fica como ideia para a próxima change do usuário.
+
 ## Por que dividir
 
 - **Achar o desenho pede memória de linha e de coluna** (7 pontos por 10 linhas), que um shader não tem. Uma regra local de 5
