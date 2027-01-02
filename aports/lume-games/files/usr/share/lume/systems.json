@@ -103,6 +103,28 @@
          "required": false,
          "note": "Opcional: a abertura do console."}
       ],
+      "pad_wires": {
+        "genesis_plus_gx_lume": {"A": "y", "B": "b", "C": "a", "X": "l", "Y": "x", "Z": "r"},
+        "picodrive_lume": {"A": "y", "B": "b", "C": "a", "X": "l", "Y": "x", "Z": "r"}
+      },
+      "pads": [
+        {"id": "auto", "name": {"en": "Automatic", "pt": "Automático", "es": "Automático"},
+         "use": {"genesis_plus_gx_lume": {"type": 1}, "picodrive_lume": {"type": 1, "options": {"picodrive_input1": "3 button pad", "picodrive_input2": "3 button pad"}}},
+         "profiles": [
+           {"id": "place", "name": {"en": "By position", "pt": "Por posição", "es": "Por posición"}, "map": {"y": "A", "x": "Y", "b": "B", "a": "C", "l1": "X", "r1": "Z"}}]},
+        {"id": "3btn", "name": {"en": "3 buttons", "pt": "3 botões", "es": "3 botones"},
+         "use": {"genesis_plus_gx_lume": {"type": 257}, "picodrive_lume": {"type": 1, "options": {"picodrive_input1": "3 button pad", "picodrive_input2": "3 button pad"}}},
+         "profiles": [
+           {"id": "place", "name": {"en": "By position", "pt": "Por posição", "es": "Por posición"}, "map": {"y": "A", "b": "B", "a": "C"}},
+           {"id": "action", "name": {"en": "Action", "pt": "Ação", "es": "Acción"}, "map": {"y": "B", "b": "C", "a": "A"}}]},
+        {"id": "6btn", "name": {"en": "6 buttons", "pt": "6 botões", "es": "6 botones"},
+         "use": {"genesis_plus_gx_lume": {"type": 513}, "picodrive_lume": {"type": 1, "options": {"picodrive_input1": "6 button pad", "picodrive_input2": "6 button pad"}}},
+         "profiles": [
+           {"id": "fight", "name": {"en": "Fighting", "pt": "Luta", "es": "Lucha"}, "map": {"y": "X", "x": "Y", "b": "A", "a": "B", "l1": "Z", "r1": "C"}},
+           {"id": "fight_block", "name": {"en": "Fighting with block", "pt": "Luta com defesa", "es": "Lucha con defensa"}, "map": {"y": "A", "x": "C", "b": "X", "a": "Z", "l1": "Y", "r1": "B"}},
+           {"id": "fight_right", "name": {"en": "Fighting, strong right", "pt": "Luta, fortes à direita", "es": "Lucha, fuertes a la der."}, "map": {"y": "X", "x": "Y", "b": "A", "a": "B", "r1": "Z", "r2": "C"}},
+           {"id": "place", "name": {"en": "By position", "pt": "Por posição", "es": "Por posición"}, "map": {"y": "A", "x": "Y", "b": "B", "a": "C", "l1": "X", "r1": "Z"}}]}
+      ],
       "romset": null
     },
     {
@@ -121,6 +143,27 @@
          "required": true,
          "note": "Obrigatória: bios_CD_U.bin (EUA), bios_CD_E.bin (Europa) ou bios_CD_J.bin (Japão), conforme a região do jogo."}
       ],
+      "pad_wires": {
+        "genesis_plus_gx_lume": {"A": "y", "B": "b", "C": "a", "X": "l", "Y": "x", "Z": "r"}
+      },
+      "pads": [
+        {"id": "auto", "name": {"en": "Automatic", "pt": "Automático", "es": "Automático"},
+         "use": {"genesis_plus_gx_lume": {"type": 1}},
+         "profiles": [
+           {"id": "place", "name": {"en": "By position", "pt": "Por posição", "es": "Por posición"}, "map": {"y": "A", "x": "Y", "b": "B", "a": "C", "l1": "X", "r1": "Z"}}]},
+        {"id": "3btn", "name": {"en": "3 buttons", "pt": "3 botões", "es": "3 botones"},
+         "use": {"genesis_plus_gx_lume": {"type": 257}},
+         "profiles": [
+           {"id": "place", "name": {"en": "By position", "pt": "Por posição", "es": "Por posición"}, "map": {"y": "A", "b": "B", "a": "C"}},
+           {"id": "action", "name": {"en": "Action", "pt": "Ação", "es": "Acción"}, "map": {"y": "B", "b": "C", "a": "A"}}]},
+        {"id": "6btn", "name": {"en": "6 buttons", "pt": "6 botões", "es": "6 botones"},
+         "use": {"genesis_plus_gx_lume": {"type": 513}},
+         "profiles": [
+           {"id": "fight", "name": {"en": "Fighting", "pt": "Luta", "es": "Lucha"}, "map": {"y": "X", "x": "Y", "b": "A", "a": "B", "l1": "Z", "r1": "C"}},
+           {"id": "fight_block", "name": {"en": "Fighting with block", "pt": "Luta com defesa", "es": "Lucha con defensa"}, "map": {"y": "A", "x": "C", "b": "X", "a": "Z", "l1": "Y", "r1": "B"}},
+           {"id": "fight_right", "name": {"en": "Fighting, strong right", "pt": "Luta, fortes à direita", "es": "Lucha, fuertes a la der."}, "map": {"y": "X", "x": "Y", "b": "A", "a": "B", "r1": "Z", "r2": "C"}},
+           {"id": "place", "name": {"en": "By position", "pt": "Por posição", "es": "Por posición"}, "map": {"y": "A", "x": "Y", "b": "B", "a": "C", "l1": "X", "r1": "Z"}}]}
+      ],
       "romset": null
     },
     {
@@ -135,6 +178,23 @@
       "alt_cores": [],
       "emulators": [],
       "bios": [],
+      "pad_wires": {
+        "picodrive_lume": {"A": "y", "B": "b", "C": "a", "X": "l", "Y": "x", "Z": "r"}
+      },
+      "pads": [
+        {"id": "3btn", "name": {"en": "3 buttons", "pt": "3 botões", "es": "3 botones"},
+         "use": {"picodrive_lume": {"type": 1, "options": {"picodrive_input1": "3 button pad", "picodrive_input2": "3 button pad"}}},
+         "profiles": [
+           {"id": "place", "name": {"en": "By position", "pt": "Por posição", "es": "Por posición"}, "map": {"y": "A", "b": "B", "a": "C"}},
+           {"id": "action", "name": {"en": "Action", "pt": "Ação", "es": "Acción"}, "map": {"y": "B", "b": "C", "a": "A"}}]},
+        {"id": "6btn", "name": {"en": "6 buttons", "pt": "6 botões", "es": "6 botones"},
+         "use": {"picodrive_lume": {"type": 1, "options": {"picodrive_input1": "6 button pad", "picodrive_input2": "6 button pad"}}},
+         "profiles": [
+           {"id": "fight", "name": {"en": "Fighting", "pt": "Luta", "es": "Lucha"}, "map": {"y": "X", "x": "Y", "b": "A", "a": "B", "l1": "Z", "r1": "C"}},
+           {"id": "fight_block", "name": {"en": "Fighting with block", "pt": "Luta com defesa", "es": "Lucha con defensa"}, "map": {"y": "A", "x": "C", "b": "X", "a": "Z", "l1": "Y", "r1": "B"}},
+           {"id": "fight_right", "name": {"en": "Fighting, strong right", "pt": "Luta, fortes à direita", "es": "Lucha, fuertes a la der."}, "map": {"y": "X", "x": "Y", "b": "A", "a": "B", "r1": "Z", "r2": "C"}},
+           {"id": "place", "name": {"en": "By position", "pt": "Por posição", "es": "Por posición"}, "map": {"y": "A", "x": "Y", "b": "B", "a": "C", "l1": "X", "r1": "Z"}}]}
+      ],
       "romset": null
     },
     {
@@ -153,6 +213,26 @@
         {"files": ["saturn_bios.bin", "sega_101.bin", "mpr-17933.bin"],
          "required": false,
          "note": "Opcional: sem ela o emulador usa a BIOS livre embutida."}
+      ],
+      "pad_wires": {
+        "yabause": {"A": "y", "B": "b", "C": "a", "X": "l", "Y": "x", "Z": "r", "L": "l2", "R": "r2", "stick": "ls"},
+        "saturn": {"A": "y", "B": "b", "C": "a", "X": "l", "Y": "x", "Z": "r", "L": "l2", "R": "r2", "stick": "ls"}
+      },
+      "pads": [
+        {"id": "digital", "name": {"en": "Digital", "pt": "Digital", "es": "Digital"},
+         "use": {"yabause": {"type": 1}, "saturn": {"type": 1}},
+         "profiles": [
+           {"id": "place", "name": {"en": "By position", "pt": "Por posição", "es": "Por posición"}, "map": {"y": "A", "x": "Y", "b": "B", "a": "C", "l1": "X", "r1": "Z", "l2": "L", "r2": "R"}},
+           {"id": "fight", "name": {"en": "Fighting", "pt": "Luta", "es": "Lucha"}, "map": {"y": "X", "x": "Y", "b": "A", "a": "B", "l1": "Z", "r1": "C", "l2": "L", "r2": "R"}},
+           {"id": "fight_right", "name": {"en": "Fighting, strong right", "pt": "Luta, fortes à direita", "es": "Lucha, fuertes a la der."}, "map": {"y": "X", "x": "Y", "b": "A", "a": "B", "l1": "L", "r1": "Z", "l2": "R", "r2": "C"}},
+           {"id": "race", "name": {"en": "Racing and 3D", "pt": "Corrida e 3D", "es": "Carreras y 3D"}, "map": {"y": "A", "x": "Y", "b": "B", "a": "C", "l1": "L", "r1": "R", "l2": "X", "r2": "Z"}}]},
+        {"id": "3d", "name": {"en": "3D, with stick", "pt": "3D, com analógico", "es": "3D, con stick"},
+         "use": {"yabause": {"type": 5}, "saturn": {"type": 5}},
+         "profiles": [
+           {"id": "place", "name": {"en": "By position", "pt": "Por posição", "es": "Por posición"}, "map": {"y": "A", "x": "Y", "b": "B", "a": "C", "l1": "X", "r1": "Z", "l2": "L", "r2": "R", "ls": "stick"}},
+           {"id": "fight", "name": {"en": "Fighting", "pt": "Luta", "es": "Lucha"}, "map": {"y": "X", "x": "Y", "b": "A", "a": "B", "l1": "Z", "r1": "C", "l2": "L", "r2": "R", "ls": "stick"}},
+           {"id": "fight_right", "name": {"en": "Fighting, strong right", "pt": "Luta, fortes à direita", "es": "Lucha, fuertes a la der."}, "map": {"y": "X", "x": "Y", "b": "A", "a": "B", "l1": "L", "r1": "Z", "l2": "R", "r2": "C", "ls": "stick"}},
+           {"id": "race", "name": {"en": "Racing and 3D", "pt": "Corrida e 3D", "es": "Carreras y 3D"}, "map": {"y": "A", "x": "Y", "b": "B", "a": "C", "l1": "L", "r1": "R", "l2": "X", "r2": "Z", "ls": "stick"}}]}
       ],
       "romset": null
     },
@@ -286,6 +366,21 @@
       "alt_cores": [],
       "emulators": [],
       "bios": [],
+      "pad_wires": {
+        "mednafen_pce_fast": {"I": "a", "II": "b", "III": "y", "IV": "x", "V": "l", "VI": "r"}
+      },
+      "pads": [
+        {"id": "2btn", "name": {"en": "2 buttons", "pt": "2 botões", "es": "2 botones"}, "turbo": true,
+         "use": {"mednafen_pce_fast": {"type": 1, "options": {"pce_fast_default_joypad_type_p1": "2 Buttons", "pce_fast_default_joypad_type_p2": "2 Buttons"}}},
+         "profiles": [
+           {"id": "place", "name": {"en": "By position", "pt": "Por posição", "es": "Por posición"}, "map": {"b": "II", "a": "I"}}]},
+        {"id": "6btn", "name": {"en": "6 buttons", "pt": "6 botões", "es": "6 botones"},
+         "use": {"mednafen_pce_fast": {"type": 1, "options": {"pce_fast_default_joypad_type_p1": "6 Buttons", "pce_fast_default_joypad_type_p2": "6 Buttons"}}},
+         "profiles": [
+           {"id": "place", "name": {"en": "By position", "pt": "Por posição", "es": "Por posición"}, "map": {"y": "III", "x": "V", "b": "II", "a": "I", "l1": "IV", "r1": "VI"}},
+           {"id": "fight", "name": {"en": "Fighting", "pt": "Luta", "es": "Lucha"}, "map": {"y": "IV", "x": "V", "b": "III", "a": "II", "l1": "VI", "r1": "I"}},
+           {"id": "fight_right", "name": {"en": "Fighting, strong right", "pt": "Luta, fortes à direita", "es": "Lucha, fuertes a la der."}, "map": {"y": "IV", "x": "V", "b": "III", "a": "II", "r1": "VI", "r2": "I"}}]}
+      ],
       "romset": null
     },
     {
@@ -304,6 +399,21 @@
         {"files": ["syscard3.pce"],
          "required": true,
          "note": "Obrigatória: syscard3.pce (System Card 3.0) vai em bios/. Sem ela os jogos em CD não abrem."}
+      ],
+      "pad_wires": {
+        "mednafen_pce_fast": {"I": "a", "II": "b", "III": "y", "IV": "x", "V": "l", "VI": "r"}
+      },
+      "pads": [
+        {"id": "2btn", "name": {"en": "2 buttons", "pt": "2 botões", "es": "2 botones"}, "turbo": true,
+         "use": {"mednafen_pce_fast": {"type": 1, "options": {"pce_fast_default_joypad_type_p1": "2 Buttons", "pce_fast_default_joypad_type_p2": "2 Buttons"}}},
+         "profiles": [
+           {"id": "place", "name": {"en": "By position", "pt": "Por posição", "es": "Por posición"}, "map": {"b": "II", "a": "I"}}]},
+        {"id": "6btn", "name": {"en": "6 buttons", "pt": "6 botões", "es": "6 botones"},
+         "use": {"mednafen_pce_fast": {"type": 1, "options": {"pce_fast_default_joypad_type_p1": "6 Buttons", "pce_fast_default_joypad_type_p2": "6 Buttons"}}},
+         "profiles": [
+           {"id": "place", "name": {"en": "By position", "pt": "Por posição", "es": "Por posición"}, "map": {"y": "III", "x": "V", "b": "II", "a": "I", "l1": "IV", "r1": "VI"}},
+           {"id": "fight", "name": {"en": "Fighting", "pt": "Luta", "es": "Lucha"}, "map": {"y": "IV", "x": "V", "b": "III", "a": "II", "l1": "VI", "r1": "I"}},
+           {"id": "fight_right", "name": {"en": "Fighting, strong right", "pt": "Luta, fortes à direita", "es": "Lucha, fuertes a la der."}, "map": {"y": "IV", "x": "V", "b": "III", "a": "II", "r1": "VI", "r2": "I"}}]}
       ],
       "romset": null
     },
@@ -405,6 +515,19 @@
          "required": false,
          "note": "Opcional: sem BIOS o pcsx_rearmed usa a BIOS HLE embutida."}
       ],
+      "pad_wires": {
+        "pcsx_rearmed_lume": {"□": "y", "△": "x", "✕": "b", "○": "a", "L1": "l", "R1": "r", "L2": "l2", "R2": "r2", "lstick": "ls", "rstick": "rs"}
+      },
+      "pads": [
+        {"id": "digital", "name": {"en": "Digital", "pt": "Digital", "es": "Digital"},
+         "use": {"pcsx_rearmed_lume": {"type": 1}},
+         "profiles": [
+           {"id": "same", "name": {"en": "Original", "pt": "Original", "es": "Original"}, "map": {"y": "□", "x": "△", "b": "✕", "a": "○", "l1": "L1", "r1": "R1", "l2": "L2", "r2": "R2"}}]},
+        {"id": "dualshock", "name": {"en": "DualShock", "pt": "DualShock", "es": "DualShock"},
+         "use": {"pcsx_rearmed_lume": {"type": 517}},
+         "profiles": [
+           {"id": "same", "name": {"en": "Original", "pt": "Original", "es": "Original"}, "map": {"y": "□", "x": "△", "b": "✕", "a": "○", "l1": "L1", "r1": "R1", "l2": "L2", "r2": "R2", "ls": "lstick", "rs": "rstick"}}]}
+      ],
       "romset": null
     },
     {
@@ -419,6 +542,20 @@
       "alt_cores": [],
       "emulators": [],
       "bios": [],
+      "pads_always": true,
+      "pad_wires": {
+        "parallel_n64_lume": {"A": "b", "B": "y", "C▼": "a", "C▲": "x", "C◀": "l", "C▶": "r", "Z": "l2", "R": "r2", "L": "select", "stick": "ls", "C": "rs"}
+      },
+      "pads": [
+        {"id": "standard", "name": {"en": "Standard", "pt": "Padrão", "es": "Estándar"},
+         "use": {"parallel_n64_lume": {"type": 1, "options": {"parallel-n64-alt-map": "enabled"}}},
+         "profiles": [
+           {"id": "platform", "name": {"en": "3D platform", "pt": "Plataforma 3D", "es": "Plataformas 3D"}, "right_stick": true, "map": {"y": "B", "b": "A", "l1": "L", "r1": "R", "l2": "Z", "r2": "Z", "ls": "stick", "rs": "C"}},
+           {"id": "fight", "name": {"en": "Fighting", "pt": "Luta", "es": "Lucha"}, "map": {"y": "B", "x": "C◀", "b": "A", "a": "C▼", "l1": "C▲", "r1": "C▶", "l2": "Z", "r2": "R", "ls": "stick", "rs": "C"}},
+           {"id": "shoot_two", "name": {"en": "Shooter, 2 sticks", "pt": "Tiro, 2 analógicos", "es": "Disparos, 2 sticks"}, "right_stick": true, "map": {"y": "B", "x": "C▲", "b": "A", "a": "C▼", "l1": "L", "r1": "R", "l2": "R", "r2": "Z", "ls": "C", "rs": "stick"}},
+           {"id": "shoot", "name": {"en": "Shooter, classic", "pt": "Tiro, clássico", "es": "Disparos, clásico"}, "map": {"y": "B", "x": "C▲", "b": "A", "a": "C▼", "l1": "C◀", "r1": "C▶", "l2": "R", "r2": "Z", "ls": "stick", "rs": "C"}},
+           {"id": "c_front", "name": {"en": "C on the front", "pt": "C na frente", "es": "C al frente"}, "map": {"y": "C◀", "x": "C▲", "b": "C▼", "a": "C▶", "l1": "B", "r1": "A", "l2": "Z", "r2": "R", "ls": "stick", "rs": "C"}}]}
+      ],
       "romset": null
     },
     {

@@ -31,6 +31,7 @@ pub mod linkmatch;
 pub mod loading;
 pub mod log;
 pub mod options;
+pub mod pads;
 pub mod paths;
 pub mod power;
 pub mod powerconf;

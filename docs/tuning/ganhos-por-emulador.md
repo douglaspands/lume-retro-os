@@ -359,6 +359,7 @@ Versão 0.2.97.29, commit `0ce31536`. CPS-1, CPS-2 e Neo Geo.
 | 0011 | o estado leva tudo que o próximo quadro usa | com a RetroArch 0043: falhas de som na partida de 79 para 9 por minuto |
 | 0012 | o quadro refeito na partida não é desenhado (CPS-1, CPS-2, Neo Geo e System 16B) | o desenho levava de 15 a 18 ms por quadro no GA36; falta medir no console |
 | 0013 | a carga repõe o banco do som e os bits escondidos | os dois consoles discordavam depois de uma carga |
+| 0014 | Neo Geo de 320 colunas sai em 304, com opção para desligar | as 8 colunas de cada lado que o tubo escondia |
 | 0015 | junta o pontilhado que o tubo misturava (Neo Geo e CPS-2) | transparências, céus e medidores lisos; de 0,7 a 1,0 ms a mais por quadro no PC ocupado; falta medir no console |
 
 - **Numa troca para o FBNeo atual:** a 0009 já está lá. Conferir as outras uma a uma; as de ponteiro dependem do chip.
@@ -494,7 +495,13 @@ Commit `ab781e69`, build com LTO (mesma velocidade com 948 MHz, contra 1042, no 
 
 ## PC Engine: `libretro-mednafen-pce-fast`
 
-Commit `2de1ce1c`. Nenhum patch: velocidade cheia nos dois consoles. Na partida, quem ajuda é o RetroArch (0043 e 0044).
+Commit `2de1ce1c`. Nenhum patch de velocidade: cheia nos dois consoles. Na partida, quem ajuda é o RetroArch (0043 e 0044).
+
+**Patches em `aports/libretro-mednafen-pce-fast`:**
+
+| Patch | O que faz | Ganho ou defeito resolvido |
+|---|---|---|
+| 0001 | o controle de 2 ou 6 botões é o da opção: nem um save state nem o L2 o trocam | controles |
 
 ## Peças comuns a todos
 
@@ -527,6 +534,8 @@ Uma troca destas mexe em todos os emuladores de uma vez: medir ao menos SNES, N6
 | 0042 | estado tirado durante uma espera | salto na partida |
 | 0043 | o console adiantado segue o outro pelo som | falhas por minuto no GA36: SNES 70 → 0, NES 72 → 0, PC Engine 67 → 2 |
 | 0044 | estado comprimido mais rápido | falhas no começo da partida no R36S: 12 a 16 → 0 |
+| 0045 | perfil de botões, tipo de controle e opções do core de um jogo, sem gravar nada; `LUME_PAD_MAP` | controles |
+| 0046 | nenhum caminho gravado como `:/...` quando a pasta do programa vira `/` | as opções e os remapeamentos não se perdem |
 
 - **Configuração que faz parte do ganho:** som `alsathread`, vídeo em thread, `audio_max_timing_skew` de 0,5% no GA36 e 2,5% no
   R36S, taxa real da tela (55,13 e 59,02 Hz), imagem em dma-buf.

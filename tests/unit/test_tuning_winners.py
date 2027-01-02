@@ -40,6 +40,9 @@ USER_CHOICE_FACTORY_OPTIONS = {
     ("gpSP", "gpsp_frame_mixing"),  # launcher-adjustments 15.1: the GBA LCD ghosting, 2026-12-01
     # game-integrity-effects 2.1: the slow screen of the Game Gear, which its games counted on
     ("Genesis Plus GX", "genesis_plus_gx_lcd_filter"),
+    # game-integrity-effects 2.16: what the tube hid at the edges of the picture (D21)
+    ("FCEUmm", "fceumm_overscan_h_right"), ("Genesis Plus GX", "genesis_plus_gx_left_border"),
+    ("Beetle PCE Fast", "pce_fast_initial_scanline"), ("Beetle PCE Fast", "pce_fast_last_scanline"),
 }
 
 # Starting defaults of a new core, fixed by the design of its change before any measurement

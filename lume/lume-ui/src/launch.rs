@@ -12,7 +12,13 @@
 //! `false` for Off.
 //!
 //! `lume_turbo_xy=true` (aports/retroarch patch 0033) in the systems with `turbo_xy` in the
-//! catalog: X and Y are the turbo of A and B.
+//! catalog: X and Y are the turbo of A and B. With another pad chosen than the one of two buttons
+//! they are not.
+//!
+//! The pad and the button profile of the game (controller-profiles D3, D4; the keys are in
+//! docs/CATALOG.md): `lume_pad_map`, `lume_pad_type_p1`, `lume_pad_type_p2` and, when the core needs
+//! them, `lume_core_options` (aports/retroarch patch 0045), LUME_PAD_MAP and LUME_PAD_TYPE for a native
+//! program. Nothing with nothing chosen, but for the Nintendo 64 (`pads_always`).
 //!
 //! A game of card 2 (second-card D5) is told where its saves and states are: `savefile_directory`
 //! and `savestate_directory` for RetroArch, LUME_SAVES and XDG_DATA_HOME for a native program
@@ -156,10 +162,6 @@ fn picture(shader: Option<&str>, smooth: Smooth) -> (bool, Option<String>) {
     (smooth == Smooth::Soft, shader.filter(|s| !s.is_empty()).map(String::from))
 }
 
-fn turbo_xy(catalog: &Catalog, system: &str) -> bool {
-    catalog.system(system).is_some_and(|s| s.turbo_xy)
-}
-
 /// Where the image keeps the art of `border` (aports/lume-games)
 const BORDERS: &str = "/usr/share/lume/borders";
 
@@ -196,12 +198,14 @@ pub fn game(dirs: &Dirs, card: Card, catalog: &Catalog, runner: &Runner, system:
     };
     let mut argv = runner.argv(&ctx);
     let mut states = String::new();
+    let pad = catalog.system(system).and_then(|s| eff.pad_keys(s));
     if runner.kind != Kind::Libretro {
         // over a value of the runner's own: no save may leave the card of the game
         runner.env.extend(card_env(&root, &runner.id));
         if bios_dir != bios.one {
             runner.env.insert("LUME_BIOS".into(), ctx.bios_dir.clone());
         }
+        runner.env.extend(pad.iter().flat_map(|k| k.env()));
     } else {
         let mut extra: Vec<String> = Vec::new();
         // the launcher's choices win on every run (user's request, 2026-11-15): the aspect
@@ -229,9 +233,10 @@ pub fn game(dirs: &Dirs, card: Card, catalog: &Catalog, runner: &Runner, system:
         }
         let (video_smooth, shader) = picture(eff.shader.as_deref(), eff.smooth);
         extra.extend(set(&format!("video_smooth={video_smooth}")));
-        if turbo_xy(catalog, system) {
+        if catalog.system(system).is_some_and(|s| eff.turbo_xy(s)) {
             extra.extend(set("lume_turbo_xy=true"));
         }
+        extra.extend(pad.iter().flat_map(|k| k.sets()).flat_map(|kv| set(&kv)));
         if let Some(border) = border(catalog, system, aspect) {
             extra.extend(set(&border));
         }
@@ -288,7 +293,7 @@ pub fn no_game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, co
     let (video_smooth, shader) = picture(None, smooth);
     let mut sets = vec![format!("aspect_ratio_index={aspect}"), "auto_overrides_enable=false".into(), "auto_shaders_enable=false".into(), format!("video_smooth={video_smooth}")];
     sets.extend(system_directory(&bios, bios_dir));
-    if turbo_xy(catalog, system) {
+    if catalog.system(system).is_some_and(|s| s.turbo_xy) {
         sets.push("lume_turbo_xy=true".into());
     }
     sets.extend(border(catalog, system, aspect));
@@ -391,7 +396,7 @@ pub fn emulator_label(e: &Emulator) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lume_core::options::Source;
+    use lume_core::options::{Layer, Options, PadChoice, Source};
 
     fn setup() -> (Dirs, Catalog, Runner) {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -600,7 +605,69 @@ mod tests {
             aspect: aspect.map(Into::into),
             shader: shader.map(Into::into),
             smooth: Default::default(),
+            pad: None,
             has_game_options: false,
+        }
+    }
+
+    /// What the run says about the pad: (the turbo, the keys), in the order of the arguments.
+    fn pad_of(r: &Request) -> (bool, Vec<&str>) {
+        let sets: Vec<&str> = r.argv.windows(2).filter(|w| w[0] == "--lume-set").map(|w| w[1].as_str()).collect();
+        let keys = sets.iter().copied().filter(|s| s.starts_with("lume_pad_") || s.starts_with("lume_core_options=")).collect();
+        (sets.contains(&"lume_turbo_xy=true"), keys)
+    }
+
+    #[test]
+    fn the_keys_of_every_pad_and_profile() {
+        let (d, cat, ra) = setup();
+        let runners = repo_runners();
+        // the frozen keys, by "[system pad profile emulator] turbo"
+        let text = std::fs::read_to_string(lume_core::testdir::repo().join("tests/fixtures/pad-keys.txt")).unwrap();
+        let mut seen = 0;
+        for block in text.split("\n[").skip(1) {
+            let mut lines = block.lines();
+            let (ids, turbo) = lines.next().unwrap().split_once("] ").unwrap();
+            let keys: Vec<&str> = lines.collect();
+            let [system, pad, profile, emulator] = ids.split(' ').collect::<Vec<_>>()[..] else { panic!("{ids}") };
+            let native = emulator == "saturn";
+            let emulator = if native { Emulator { runner: emulator.into(), core: None } } else { Emulator::libretro(emulator) };
+            let choice = PadChoice { pad: pad.into(), profile: profile.into(), from: Source::Game };
+            let e = Effective { emulator, pad: Some(choice), ..eff("x", None, None) };
+            let r = game(&d, &cat, if native { &runners["saturn"] } else { &ra }, system, "a.bin", &e, None);
+            if native {
+                let env = r.runner.env_pairs().into_iter().filter(|(k, _)| k.starts_with("LUME_PAD_")).map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>();
+                assert_eq!(env, [keys[0].replace("lume_pad_map", "LUME_PAD_MAP"), keys[1].replace("lume_pad_type_p1", "LUME_PAD_TYPE")], "{ids}");
+                assert_eq!(pad_of(&r), (false, vec![]), "{ids}");
+            } else {
+                assert_eq!(pad_of(&r), (turbo == "turbo", keys), "{ids}");
+            }
+            // the frontend script reads its pairs before any other argument
+            let first_other = r.argv.iter().skip(1).step_by(2).position(|a| !a.starts_with("--lume-")).unwrap_or(0);
+            assert!(r.argv.iter().rposition(|a| a.starts_with("lume_")).unwrap_or(0) < 1 + 2 * first_other, "{ids}");
+            seen += 1;
+        }
+        assert!(seen > 50, "{seen}");
+    }
+
+    #[test]
+    fn nothing_chosen_sends_nothing_but_on_the_nintendo_64() {
+        let (d, cat, ra) = setup();
+        for s in &cat.systems {
+            for arch in ["armv7", "aarch64"] {
+                let e = Options::resolve_layers(s, arch, &Layer::default(), &Layer::default());
+                if e.emulator.core.is_none() {
+                    assert!(e.pad_keys(s).is_none(), "{}", s.id);
+                    continue;
+                }
+                let r = game(&d, &cat, &ra, &s.id, "a.bin", &e, None);
+                let (turbo, keys) = pad_of(&r);
+                assert_eq!(turbo, s.turbo_xy, "{}", s.id);
+                if s.id == "n64" {
+                    assert!(keys[0].contains(",r2:l2,") && keys.len() == 4 && keys[3] == "lume_core_options=parallel-n64-alt-map=enabled", "{keys:?}");
+                } else {
+                    assert!(keys.is_empty(), "{}: {keys:?}", s.id);
+                }
+            }
         }
     }
 

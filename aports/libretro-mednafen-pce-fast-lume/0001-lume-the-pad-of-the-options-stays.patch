@@ -1,0 +1,59 @@
+From: Lume Retro OS
+Subject: [PATCH] input: the pad of the options stays, in a state and with L2
+
+The launcher chooses the pad of the console, with 2 or 6 buttons, by the option
+pce_fast_default_joypad_type_pN. A save state brought back the pad that it was
+made with, and L2 changed the pad in the middle of a game, so the buttons no
+longer did what the screen of the launcher shows. Now the option rules until the
+game closes. The format of the state is the same.
+
+diff --git a/libretro.c b/libretro.c
+--- a/libretro.c
++++ b/libretro.c
+@@ -2140,7 +2140,6 @@ bool retro_load_game(const struct retro_
+       { INDEX, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y,     "III" },\
+       { INDEX, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L,     "V" },\
+       { INDEX, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R,     "VI" },\
+-      { INDEX, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2,    "Mode Switch" },\
+       { INDEX, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT,    "Select" },\
+       { INDEX, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START,    "Run" },
+       button_ids(0)
+diff --git a/mednafen/pce_fast/input.c b/mednafen/pce_fast/input.c
+--- a/mednafen/pce_fast/input.c
++++ b/mednafen/pce_fast/input.c
+@@ -163,12 +163,6 @@ void INPUT_Frame(void)
+       {
+          uint16 new_data = data_ptr[x][0] | (data_ptr[x][1] << 8);
+ 
+-         if((new_data & 0x1000) && !(pce_jp_data[x] & 0x1000))
+-         {
+-            AVPad6Enabled[x] = !AVPad6Enabled[x];
+-            MDFN_DispMessage("%d-button mode selected for pad %d", AVPad6Enabled[x] ? 6 : 2, x + 1);
+-         }
+-
+          pce_jp_data[x] = new_data;
+       }
+       else if(InputTypes[x] == 2)
+@@ -293,6 +287,8 @@ void INPUT_Write(unsigned int A, uint8 V
+ 
+ int INPUT_StateAction(StateMem *sm, int load, int data_only)
+ {
++   int ret;
++   bool chosen[5];
+    SFORMAT StateRegs[] =
+    {
+       // 0.8.A fix:
+@@ -317,5 +313,12 @@ int INPUT_StateAction(StateMem *sm, int
+       SFVAR(read_index),
+       SFEND
+    };
+-   return MDFNSS_StateAction(sm, load, data_only, StateRegs, "JOY", false);
++
++   /* Lume: the pads are the ones of the options, not the ones the state was
++    * made with. They stay in the state, which is as long as before. */
++   memcpy(chosen, AVPad6Enabled, sizeof(chosen));
++   ret = MDFNSS_StateAction(sm, load, data_only, StateRegs, "JOY", false);
++   if (load)
++      memcpy(AVPad6Enabled, chosen, sizeof(chosen));
++   return ret;
+ }
