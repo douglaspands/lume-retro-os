@@ -37,7 +37,7 @@ Janelas de aparelho: 4.2 sem o usuário, com os dois consoles no cabo; 4.3 com o
 
 ## 1. Prova e escolhas
 
-- [ ] 1.1 Provar no PC os caminhos da D3 e da D4 em cada core: tipo de controle por sistema, a tabela de botões do RetroArch com analógico trocado, e um save state aberto com o outro tipo. Verificação: um registro dos botões lidos pelo jogo emulado em cada sistema, e a D3, a D4 e os riscos atualizados com o resultado.
+- [x] 1.1 Provar no PC os caminhos da D3 e da D4 em cada core: tipo de controle por sistema, a tabela de botões do RetroArch com analógico trocado, e um save state aberto com o outro tipo. Verificação: um registro dos botões lidos pelo jogo emulado em cada sistema, e a D3, a D4 e os riscos atualizados com o resultado. Feito (2027-01-01): a tabela do RetroArch basta, também de um analógico para o outro; o tipo de controle precisa de patch (a chave da configuração não é lida); estado do TurboGrafx traz o controle dele; Saturn do R36S só lido no código, pede patch no emulador para o controle 3D.
 - [x] 1.2 O usuário aprova ou troca os perfis da D5. Verificação: as tabelas da D5 com a data da aprovação. Feito (2027-01-01): aprovados como propostos.
 - [ ] 1.3 Protótipo em 640x480 das linhas "Controle" e "Botões", do desenho do perfil e da linha no menu do Fn, em en, pt e es. Verificação: o usuário aprovou a imagem.
 
