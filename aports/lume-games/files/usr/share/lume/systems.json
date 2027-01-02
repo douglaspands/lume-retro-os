@@ -1,9 +1,9 @@
 {
   "schema": 3,
   "screen_types": [
-    {"id": "more", "name": {"en": "More trail", "pt": "Mais rastro", "es": "Más rastro"}},
+    {"id": "steady", "name": {"en": "Steady blend", "pt": "Transp. firme", "es": "Mezcla firme"}},
     {"id": "less", "name": {"en": "Less trail", "pt": "Menos rastro", "es": "Menos rastro"}},
-    {"id": "steady", "name": {"en": "Steady blend", "pt": "Transp. firme", "es": "Mezcla firme"}}],
+    {"id": "more", "name": {"en": "More trail", "pt": "Mais rastro", "es": "Más rastro"}}],
   "systems": [
     {
       "id": "nes",

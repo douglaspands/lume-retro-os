@@ -40,10 +40,10 @@ La elección es del emulador: vale para todos los juegos que abre.
 
 De fábrica, la opción **Interframe Blending** está en **LCD Ghosting (Accurate)**, que imita la pantalla de la portátil. Lo que el juego dibuja un fotograma sí y otro no, para parecer transparente, todavía parpadea un poco: cerca de un tercio de la fuerza. Para que ahí no parpadee nada, cambia la opción a **Simple**.
 
-## Game Gear, Neo Geo Pocket y WonderSwan: la misma estela
-
-De fábrica, estas portátiles también usan el retardo de la Game Boy Color, el valor **ghost**. Lo que se mueve deja una estela más larga y más débil, y lo que el juego dibuja un fotograma sí y otro no todavía parpadea un poco. Para una estela menor y ningún parpadeo ahí, cambia la opción a **blend** en Game Gear, o a **enabled** en Neo Geo Pocket y WonderSwan.
-
 ## Transparencia firme
 
-En Neo Geo Pocket, WonderSwan, Game Gear, MSX y ColecoVision, la misma opción tiene un valor más, **steady** (Transparencia firme). Une también lo que se ve dos fotogramas y desaparece otros dos, que el valor de fábrica todavía deja parpadear. No viene activado, porque además deja medio transparente al personaje que parpadea después de un golpe.
+En Game Gear, Neo Geo Pocket y WonderSwan, la opción viene en **steady** (Transparencia firme): une lo que el juego muestra un fotograma sí y otro no, y también lo que se ve dos fotogramas y desaparece otros dos. Dos cosas a saber: el personaje que parpadea después de un golpe también queda medio transparente, y una figura que cambia de pose cada dos fotogramas puede mostrar la pose anterior encima de la nueva.
+
+La misma elección está en el launcher, en las opciones de la consola y del juego, en la línea **Pantalla**: **Mezcla firme**, **Menos rastro** (la mitad del fotograma anterior, el valor de fábrica hasta ahora) o **Más rastro** (el retardo de la Game Boy Color, donde lo dibujado un fotograma sí y otro no todavía parpadea un poco).
+
+En MSX y ColecoVision, **steady** está para elegir y no viene activado.

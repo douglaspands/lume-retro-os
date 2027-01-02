@@ -119,7 +119,7 @@ fn the_console_and_the_game_choose_with_the_inherited_value_shown() {
     let c = card("layers");
     let kinds = c.kinds("pt");
     let [(factory, factory_name), (second, second_name), (third, third_name)] = &kinds[..] else { panic!("{kinds:?}") };
-    assert_eq!(factory_name, "Mais rastro");
+    assert_eq!(factory_name, "Transp. firme");
     let mut a = c.app("pt");
     let row = |a: &mut App<FakeSystem>, game: bool| {
         open(a, "gamegear", game);

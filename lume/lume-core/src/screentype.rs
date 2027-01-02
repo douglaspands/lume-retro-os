@@ -55,15 +55,15 @@ mod tests {
         assert_eq!(
             got,
             [
-                ("gamegear", vec!["genesis_plus_gx_lcd_filter=ghost", "genesis_plus_gx_lcd_filter=blend", "genesis_plus_gx_lcd_filter=steady"]),
-                ("wonderswan", vec!["wswan_lcd_ghosting=ghost", "wswan_lcd_ghosting=enabled", "wswan_lcd_ghosting=steady"]),
-                ("ngp", vec!["ngp_lcd_ghosting=ghost", "ngp_lcd_ghosting=enabled", "ngp_lcd_ghosting=steady"]),
-                ("ngpc", vec!["ngp_lcd_ghosting=ghost", "ngp_lcd_ghosting=enabled", "ngp_lcd_ghosting=steady"]),
+                ("gamegear", vec!["genesis_plus_gx_lcd_filter=steady", "genesis_plus_gx_lcd_filter=blend", "genesis_plus_gx_lcd_filter=ghost"]),
+                ("wonderswan", vec!["wswan_lcd_ghosting=steady", "wswan_lcd_ghosting=enabled", "wswan_lcd_ghosting=ghost"]),
+                ("ngp", vec!["ngp_lcd_ghosting=steady", "ngp_lcd_ghosting=enabled", "ngp_lcd_ghosting=ghost"]),
+                ("ngpc", vec!["ngp_lcd_ghosting=steady", "ngp_lcd_ghosting=enabled", "ngp_lcd_ghosting=ghost"]),
             ]
         );
         let ngp = cat.system("ngp").unwrap();
         assert!(ngp.screen_types_in(&Emulator::libretro("other")).is_empty());
-        assert_eq!(ngp.screen_types.iter().map(|t| t.name.get("pt")).collect::<Vec<_>>(), ["Mais rastro", "Menos rastro", "Transp. firme"]);
+        assert_eq!(ngp.screen_types.iter().map(|t| t.name.get("pt")).collect::<Vec<_>>(), ["Transp. firme", "Menos rastro", "Mais rastro"]);
     }
 
     #[test]
@@ -73,8 +73,8 @@ mod tests {
             .replace("\"genesis_plus_gx_lcd_filter=steady\"}", "\"genesis_plus_gx_lcd_filter=steady\", \"own\": \"genesis_plus_gx_lcd_filter=own\"}");
         let cat = Catalog::parse(&text).unwrap();
         let ids = |s: &str| cat.system(s).unwrap().screen_types.iter().map(|t| t.id.as_str()).collect::<Vec<_>>();
-        assert_eq!(ids("gamegear"), ["own", "more", "less", "steady"]);
-        assert_eq!(ids("ngp"), ["more", "less", "steady"]);
+        assert_eq!(ids("gamegear"), ["own", "steady", "less", "more"]);
+        assert_eq!(ids("ngp"), ["steady", "less", "more"]);
         assert!(ids("gb").is_empty());
     }
 }

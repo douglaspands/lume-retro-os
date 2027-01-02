@@ -1028,7 +1028,7 @@ def test_new_defaults_list_names_keys_of_the_factory_files():
         ("opt:PCSX-ReARMed", "pcsx_rearmed_show_bios_bootlogo"),
         # the slow screen of the Game Gear (game-integrity-effects 2.1)
         ("opt:Genesis Plus GX", "genesis_plus_gx_lcd_filter"),
-        # the same delay on the two other handhelds (the user, 2027-01-02)
+        # the same effect on the two other handhelds (the user, 2027-01-02)
         ("opt:Beetle NeoPop", "ngp_lcd_ghosting"), ("opt:Beetle WonderSwan", "wswan_lcd_ghosting"),
         ("opt:FCEUmm", "fceumm_overscan_h_right"),
         ("opt:Genesis Plus GX", "genesis_plus_gx_left_border"),
@@ -1371,15 +1371,15 @@ def test_a_card_from_before_the_game_boy_default_gets_it_over_the_saved_disabled
     ("Beetle WonderSwan", "mednafen_wswan_lume", "wswan_lcd_ghosting"),
 ])
 @pytest.mark.parametrize("card, after", [
-    ("enabled", "ghost"),           # what the core saved by itself: nobody chose it
-    (None, "ghost"),
+    ("enabled", "steady"),          # what the core saved by itself: nobody chose it
+    (None, "steady"),
     ("disabled", "disabled"),       # only a player turns it off
-    ("steady", "steady"),
+    ("ghost", "ghost"),
 ])
-def test_the_delay_of_the_handhelds_keeps_a_choice_of_before_the_record(tmp_path, name, core, key, card, after):
+def test_the_steady_screen_of_the_handhelds_keeps_a_choice_of_before_the_record(tmp_path, name, core, key, card, after):
     # the user, 2027-01-02. The core had its effect on with no factory file: the card has no record of it
     text = (FACTORY_OPT_DIR / name / f"{name}.opt").read_text()
-    assert text == f'{key} = "ghost"\n'
+    assert text == f'{key} = "steady"\n'
     env = _opt_env(tmp_path, {name: text}, cores={core: name})
     args = ("-L", f"/usr/lib/libretro/{core}_libretro.so", "/storage/roms/x/game")
     opt = _user_opt(tmp_path, name)
@@ -1388,23 +1388,23 @@ def test_the_delay_of_the_handhelds_keeps_a_choice_of_before_the_record(tmp_path
     _frontend(tmp_path, "ga36", "", args=args, env_extra=env)
     assert opt.read_text().splitlines() == ['other = "1"', f'{key} = "{after}"']
     # only what was really given is recorded, and a later choice stays, the old default too
-    assert [line for line in _ledger(tmp_path) if line.startswith("opt:")] == [f'opt:{name} {key}="ghost"']
+    assert [line for line in _ledger(tmp_path) if line.startswith("opt:")] == [f'opt:{name} {key}="steady"']
     opt.write_text(f'{key} = "enabled"\n')
     _frontend(tmp_path, "ga36", args=args, env_extra=env)
     assert opt.read_text() == f'{key} = "enabled"\n'
 
 
 @pytest.mark.parametrize("recorded, card, after", [
-    (True, "blend", "ghost"),           # the default of before, not touched since
+    (True, "blend", "steady"),          # the default of before, not touched since
     (True, "disabled", "disabled"),     # the player turned it off after that
-    (True, "steady", "steady"),
-    (False, "disabled", "ghost"),       # from before any record: RetroArch saved it by itself
+    (True, "ghost", "ghost"),
+    (False, "disabled", "steady"),      # from before any record: RetroArch saved it by itself
 ])
-def test_the_delay_of_the_game_gear_replaces_the_old_default_and_not_a_choice(tmp_path, recorded, card, after):
+def test_the_steady_screen_of_the_game_gear_replaces_the_old_default_and_not_a_choice(tmp_path, recorded, card, after):
     key = "genesis_plus_gx_lcd_filter"
     text = (FACTORY_OPT_DIR / "Genesis Plus GX/Genesis Plus GX.opt").read_text()
-    assert f'{key} = "ghost"' in text.splitlines()
-    env = _opt_env(tmp_path, {"Genesis Plus GX": text.replace('"ghost"', '"blend"')})
+    assert f'{key} = "steady"' in text.splitlines()
+    env = _opt_env(tmp_path, {"Genesis Plus GX": text.replace('"steady"', '"blend"')})
     opt = _user_opt(tmp_path)
     if recorded:
         _frontend(tmp_path, "ga36", "", args=GPGX, env_extra=env)
@@ -1415,7 +1415,7 @@ def test_the_delay_of_the_game_gear_replaces_the_old_default_and_not_a_choice(tm
     _opt_env(tmp_path, {"Genesis Plus GX": text})
     _frontend(tmp_path, "ga36", *([] if recorded else [""]), args=GPGX, env_extra=env)
     assert [x for x in opt.read_text().splitlines() if x.startswith(key)] == [f'{key} = "{after}"']
-    assert f'opt:Genesis Plus GX {key}="ghost"' in _ledger(tmp_path)
+    assert f'opt:Genesis Plus GX {key}="steady"' in _ledger(tmp_path)
 
 
 EDGES = {  # what the tube hid (game-integrity-effects 2.16): corename, core, what RetroArch had saved
@@ -1505,7 +1505,7 @@ def test_lume_core_uses_the_options_folder_of_its_upstream_core(tmp_path):
     # an old card (no record of this file): only the new-defaults keys win, once
     assert (cfg / "Genesis Plus GX/Genesis Plus GX.opt").read_text().splitlines() == [
         'genesis_plus_gx_bram = "per game"', 'genesis_plus_gx_bios = "enabled"',
-        'genesis_plus_gx_lcd_filter = "ghost"', 'genesis_plus_gx_left_border = "left border"']
+        'genesis_plus_gx_lcd_filter = "steady"', 'genesis_plus_gx_left_border = "left border"']
     assert sorted(p.name for p in cfg.iterdir()) == ["Genesis Plus GX"]
     # the user turns it off again and it stays
     (cfg / "Genesis Plus GX/Genesis Plus GX.opt").write_text('genesis_plus_gx_bios = "disabled"\n')

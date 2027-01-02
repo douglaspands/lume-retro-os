@@ -15,7 +15,7 @@ FACTORY = cl.APORTS / "lume-retroarch-cfg/files/usr/share/lume/factory/retroarch
 
 def test_only_the_handhelds_that_are_not_game_boys():
     assert set(SYSTEMS) == {"gamegear", "wonderswan", "ngp", "ngpc"}
-    assert [v["id"] for v in CAT["screen_types"]] == ["more", "less", "steady"]
+    assert [v["id"] for v in CAT["screen_types"]] == ["steady", "less", "more"]
 
 
 @pytest.mark.parametrize("sid", SYSTEMS)
@@ -26,8 +26,6 @@ def test_every_kind_is_a_value_of_the_core(sid):
             assert f'{{ "{option.split("=")[1]}",' in patches, option
 
 
-# the .opt files change in wt/handheld-blend (the user chose more trail, 2027-01-02): drop the mark with both merged
-@pytest.mark.xfail(reason="the factory files still have the value of before", strict=False)
 @pytest.mark.parametrize("sid", SYSTEMS)
 def test_the_first_kind_is_the_factory_default(sid):
     for options in SYSTEMS[sid]["screen_type"].values():
@@ -48,7 +46,7 @@ def _errors(change) -> list[str]:
     (lambda c, s: c["screen_types"][0]["name"].pop("es"), "en, pt and es"),
     (lambda c, s: c.pop("screen_types"), "ngp: screen_type mednafen_ngp_lto_lume must give the first"),
     (lambda c, s: s.update(screen_type={}), "ngp: screen_type must have every emulator"),
-    (lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].pop("more"), "must give the first of"),
+    (lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].pop("steady"), "must give the first of"),
     (lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].update(more="other=ghost"), "the same core option"),
     (lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].update(more="ngp_lcd_ghosting=a;b=c"), "must give the first of"),
     (lambda c, s: s.update(pads=[], pad_wires={}), "ngp: screen_type and pads"),
@@ -62,4 +60,4 @@ def test_a_system_may_have_a_kind_of_its_own_or_one_less():
         c["screen_types"].append({"id": "own", "name": {"en": "Own", "pt": "Own", "es": "Own"}})
         s["screen_type"]["mednafen_ngp_lto_lume"].update(own="ngp_lcd_ghosting=own")
     assert _errors(own) == []
-    assert _errors(lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].pop("steady")) == []
+    assert _errors(lambda c, s: s["screen_type"]["mednafen_ngp_lto_lume"].pop("more")) == []

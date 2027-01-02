@@ -6,7 +6,7 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 
 ### Picture
 
-- 2027-01-02 · **Game Gear**, **Neo Geo Pocket** and **WonderSwan**: the slow screen has the same delay as the Game Boy Color; the option of each emulator goes back to the shorter trail **(being tested)**
+- 2027-01-02 · **Game Gear**, **Neo Geo Pocket** and **WonderSwan**: what a game blinks to look transparent stays steady, also when it blinks two frames on and two off; **Screen type** in the options of the console and of the game has two other looks **(being tested)**
 
 ## December 2026
 

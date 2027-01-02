@@ -60,8 +60,8 @@ def test_every_build_carries_the_patch(aport, patch):
 
 
 @pytest.mark.parametrize(("aport", "patch", "value", "labels"), ALL)
-def test_a_new_value_that_is_not_the_default(aport, patch, value, labels):
-    """The user looks at the pictures first: no default line changes, no value goes away."""
+def test_a_new_value_that_is_not_the_default_of_the_core(aport, patch, value, labels):
+    """The factory files of Lume choose: no default line of the core changes, no value goes away."""
     files = _files(aport, patch)
     options = "".join(text for name, text in files.items() if "core_options" in name)
     lines = [line for line in options.splitlines() if line[:1] in "+-" and line[:3] not in ("+++", "---")]
@@ -76,7 +76,8 @@ def test_a_new_value_that_is_not_the_default(aport, patch, value, labels):
     assert f'"{PATCHES[aport][2]}"' in "".join(files.values())
 
 
-def test_the_factory_files_do_not_ask_for_it():
+def test_the_factory_files_ask_for_the_steady_one_on_the_handhelds_and_not_on_the_msx():
+    """The user's choice of 2027-01-02, for the three cores that have the value."""
     factory = cl.APORTS / "lume-retroarch-cfg" / "files"
-    found = [p for p in factory.rglob("*.opt") if re.search('"(steady|ghost)"', p.read_text())]
-    assert not found
+    asked = {line for p in factory.rglob("*.opt") for line in p.read_text().splitlines() if re.search('"(steady|ghost)"', line)}
+    assert asked == {f'{PATCHES[a][2]} = "steady"' for a in TRAILS}

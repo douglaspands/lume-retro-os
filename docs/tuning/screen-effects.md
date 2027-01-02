@@ -403,9 +403,10 @@ ciclos por quadro a mais que o `mix`.
 
 ## Transparência firme: o valor `steady` (tarefa 2.4)
 
-Valor novo da opção que já existe em cada core. **Não é o padrão:** em 2027-01-02 o usuário escolheu, para o
-Game Gear, o Neo Geo Pocket e o WonderSwan, o atraso do Game Boy Color (o valor `ghost`); o `steady` fica como
-escolha.
+Valor da opção que já existe em cada core. **É o padrão de fábrica** do Game Gear, do Neo Geo Pocket e do WonderSwan
+desde 2027-01-02: o usuário comparou no R36S este, o de antes e o `ghost`, e deixou a escolha com a coordenadora. Motivos:
+junta os dois tipos de piscar (com o `ghost` ele viu um texto voltar a piscar), deixa quase o
+mesmo rastro do valor de antes, menor que o do `ghost`, e custa no GA36 o mesmo que o valor de antes. No MSX e no ColecoVision é só escolha.
 O mesmo `lume_flicker.h` está nos quatro cores.
 
 ### A regra
@@ -455,16 +456,18 @@ Pela regra, sobra o começo de cada piscar, antes da terceira troca, e o que pis
 divisão entre os dois não foi medida. No WonderSwan a 60 a sobra cai, mas a parte dos quadros em que
 ainda se vê algum piscar subiu de 2,3% para 3,8%; a causa não foi investigada.
 
-### O que o usuário precisa julgar
+### Limites conhecidos
 
-A regra vê cores que vão e voltam; não sabe por que o jogo faz isso. Três casos ficam firmes sem serem
+A regra vê cores que vão e voltam; não sabe por que o jogo faz isso. Quatro casos ficam firmes sem serem
 transparência:
 
 - **personagem que pisca depois de um golpe**, ou o inimigo que pisca ao sumir: fica meio transparente;
 - **tela que treme com o golpe**, dois quadros para cada lado: vira uma imagem dupla parada, em vez do
   tremor. O efeito atual já a mistura na metade dos quadros;
 - **desenho repetitivo que anda no mesmo ritmo**, como tiros em fila ou um trilho: vira uma faixa contínua
-  e apagada. Aqui o efeito atual mostra melhor.
+  e apagada. Aqui o efeito de antes mostra melhor;
+- **figura que troca de pose a cada dois quadros** e volta à anterior: a pose antiga aparece por cima da nova. Visto no
+  GA36, numa luta do Neo Geo Pocket Color ("Custo, medido no GA36", abaixo).
 
 O medidor conta esses casos como piscar, então a queda da tabela **não é toda ganho**. Nas imagens vistas,
 o caso mais forte do WonderSwan era o de tiros em fila, e parte dos mais fortes do Neo Geo Pocket Color era
@@ -489,7 +492,7 @@ escrita é perto do dobro. As instruções no aarch64 não foram contadas.
 ### Custo, medido no GA36 (2027-01-02)
 
 `tests/device/driver_ab.py` com `--opt`: jogo aberto pelo launcher, todas as rodadas do mesmo estado salvo, ordem
-A,B,B,A, 20 s cada, clock do governador. A é o valor de hoje e B o `steady`. Trabalho é o tempo da thread da
+A,B,B,A, 20 s cada, clock do governador. A é o valor de antes (metade do quadro anterior) e B o `steady`. Trabalho é o tempo da thread da
 emulação vezes o clock, em milhões de ciclos por quadro: é ele que se compara, porque o governador muda o clock.
 **O R36S não foi medido.**
 
@@ -536,7 +539,8 @@ maior tempo sem imagem nova na tela. **O R36S não foi medido.**
 Nenhuma falha de som e 58 C no máximo. A velocidade é cheia em todas, mas **o clock do WonderSwan sobe 31%** com só
 1,5% a 2,7% dos pontos mudando por quadro. A causa provável está no código: a linha que tem um ponto mudado é
 refeita inteira, e as estrelas tocam quase todas. Comparar por grupo de pontos, e não por linha, deve tirar a maior
-parte desse custo; não foi testado.
+parte desse custo. Uma versão assim foi escrita e testada só fora dos cores, e parou ali quando o `steady` virou o
+padrão.
 
 **Falta:** uma cena que role a tela inteira, nos três sistemas. A do Neo Geo Pocket Color já usa o clock máximo do
 GA36 com o valor de hoje (10,8 ms dos 16,7 ms do quadro).
@@ -549,7 +553,7 @@ GA36 com o valor de hoje (10,8 ms dos 16,7 ms do quadro).
 ## Rastro mais longo nos outros portáteis: o valor `ghost` (tarefa 2.17)
 
 Valor novo no Game Gear, Neo Geo Pocket, Neo Geo Pocket Color e WonderSwan, para o usuário comparar com o de antes (D22
-da change `game-integrity-effects`). Ele escolheu este como padrão em 2027-01-02. É a conta do `lcd_ghosting` do Gambatte, com o verde em 6 bits
+da change `game-integrity-effects`). Não é o padrão: em 2027-01-02 ficou o `steady`. É a conta do `lcd_ghosting` do Gambatte, com o verde em 6 bits
 onde o core tem 6. O mesmo `lume_ghost.h` está nos três cores.
 
 Provado no PC, contra a conta feita em ponto flutuante: cada ponto igual em 15 e 16 bits, na imagem ao acaso e dentro
@@ -564,7 +568,7 @@ Tempo por quadro no PC (x86_64), de hoje → `ghost`:
 | um sprite pisca | 10,9 → 31 µs | 13,5 → 40 µs | 9,9 → 32 µs |
 | tudo muda | 11,1 → 145 µs | 13,5 → 172 µs | 10,5 → 135 µs |
 
-A linha que não mudou nos cinco últimos quadros custa só uma comparação. **O tempo nos consoles não foi medido.**
+A linha que não mudou nos cinco últimos quadros custa só uma comparação. O tempo no GA36 está em "O `ghost` no GA36", acima; o R36S não foi medido.
 
 ## Limites que valem para todos
 
@@ -688,7 +692,7 @@ configuração de fábrica; **P** palpite, sem fonte achada. "Hoje" é sempre C,
 |---|---|---|---|---|
 | Game Boy e Color | sim, F: [persistência e abuso do LCD][nerdly], [IPS que pisca][hackaday], [análise de um caso][zladx] | `gambatte_mix_frames=lcd_ghosting` de fábrica desde 2026-12-30 (`mix` desde 2026-12-28); no Game Boy, a tela verde do core (`TWB64 022`) desde 2026-12-31, escolha do usuário | nada: decisão do usuário (2.10) | rastro fraco de até quatro quadros |
 | Game Boy Advance | sim, F: [a mesma lista][nerdly], [lista por jogo][gba] | `gpsp_frame_mixing` ligado de fábrica | nada | o mesmo |
-| Game Gear | sim, M | `genesis_plus_gx_lcd_filter=ghost` (`blend` até 2027-01-02) | nada além da 2.4 | medido acima |
+| Game Gear | sim, M | `genesis_plus_gx_lcd_filter=steady` (`blend` até 2027-01-02) | nada além da 2.4 | medido acima |
 | Neo Geo Pocket, Color e WonderSwan | sim, M; quase todo em pares A A B B | `ngp_lcd_ghosting` e `wswan_lcd_ghosting` ligados | 2.4 | medido acima |
 | MSX | sim, M; quatro sprites por linha, F: [TMS9918][tms] | `bluemsx_tv_persistence` ligado | nada além da 2.4 | medido acima |
 | ColecoVision | provável: mesmo chip de vídeo, F; jogos não medidos | o mesmo core e opção | nada | o mesmo do MSX |

@@ -338,9 +338,11 @@ Color, no Game Gear, Neo Geo Pocket, Neo Geo Pocket Color e WonderSwan (os dois,
 - **No launcher:** linha "Tipo de tela", com "Menos rastro", "Mais rastro" e "Transp. firme" (transparência firme, o valor
   `steady` que já existe, incluído pela coordenadora em 2027-01-02), nas opções do sistema e do jogo. A escolha
   vai como opção do core na abertura, sem gravar no cartão; sem escolha, nada é mandado.
-- **Padrão:** o usuário escolheu o "Mais rastro" (2027-01-02), nos dois consoles. Os arquivos `.opt` de fábrica mudam no
-  branch `wt/handheld-blend`, e os dois têm de entrar na mesma imagem: a linha mostra esse valor como o herdado.
-  Falta medir a velocidade nos consoles.
+- **Padrão:** a "Transp. firme" (`steady`), nos dois consoles (2027-01-02). O usuário comparou as telas no R36S, gostou de
+  todas e deixou a escolha com a coordenadora: o `steady` junta os dois tipos de piscar, deixa quase o mesmo rastro do
+  valor de antes, menor que o do `ghost`, e custa no GA36 o mesmo. Limite aceito: uma figura que troca de pose a cada dois quadros pode mostrar a pose
+  antiga por cima da nova. Os `.opt` de fábrica e a ordem do catálogo mudam juntos: a linha mostra esse valor como o
+  herdado. Falta medir a velocidade no R36S.
 - **A linha fica** (usuário, 2027-01-02): não há chave para escondê-la. O catálogo aceita um tipo de tela de um sistema só.
 - **Game Boy, Game Boy Color e Game Boy Advance** ficam como estão.
 
