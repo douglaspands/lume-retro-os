@@ -297,7 +297,7 @@ contava com a mistura (tabela e fontes em `docs/tuning/screen-effects.md`); nos 
 | Mega Drive, Sega CD, 32X | sim, muito | D19 |
 | Master System | sim, mesmo núcleo do Mega Drive | entra (2027-01-02) |
 | Saturn | sim: a malha é a transparência mais comum dele | entra, se couber no tempo de cada quadro nos dois consoles |
-| PlayStation | sim: o próprio console pontilha o degradê | entra |
+| PlayStation | sim: o próprio console pontilha o degradê | **fora** (2027-01-02): a média não cabe nas cores da tela e a área junta fica mais escura e esverdeada |
 | PC Engine e CD | sim, por relato de criador; pouca medida | **fora** (2027-01-02): o chão pontilhado continua granulado |
 | NES | arte pensada para a TV, sem caso medido | **fora** (2027-01-02): ganho pequeno, e borra texto de cor próxima |
 | Neo Geo, CPS-2, CPS-1 | sim: malha e degradê de pontos, medidos | entra, na parte que o tubo fazia |
