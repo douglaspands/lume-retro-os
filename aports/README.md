@@ -28,7 +28,8 @@ pacote do Alpine) com `--enable-kms --enable-egl --enable-opengles --enable-udev
 --enable-alsa --enable-freetype` e `--disable-x11 --disable-wayland --disable-qt
 --disable-sdl2 --disable-pulse --disable-ffmpeg --disable-vulkan`. Depende só de
 `libretro-core-info`; `retroarch-assets` e `retroarch-joypad-autoconfig` do Alpine
-entram pela lista de pacotes.
+entram pela lista de pacotes. Do `retroarch-assets`, a imagem tira os papéis de parede, a marca e os
+temas que o Lume não mostra (`src/lume_tool/rootfs.py`).
 
 `--features` do pacote local: UDEV, OpenGLES, EGL, KMS, ALSA e FreeType = yes; sem
 X11, Wayland, Qt, SDL2 e PulseAudio. `ldd` mostra `libGLESv2`, `libEGL`, `libgbm`,

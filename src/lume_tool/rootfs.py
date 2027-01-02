@@ -128,6 +128,18 @@ cp /configure.sh $R/tmp/configure.sh
 chroot $R /bin/sh /tmp/configure.sh {tty} {baud} {board}
 rm -f $R/tmp/configure.sh
 
+# Pictures of the RetroArch menus that Lume never shows (half of the download): wallpapers, the
+# brand, the handheld ports and the themes of XMB. What stays is what the messages on the screen
+# read (xmb/monochrome, ozone, pkg, fonts) and the menus that can be chosen (rgui, ozone, glui).
+assets=$R/usr/share/libretro/assets
+if [ -d $assets ]; then
+  rm -rf $assets/wallpapers $assets/branding $assets/switch $assets/nxrgui $assets/ctr
+  find $assets/xmb -mindepth 1 -maxdepth 1 -type d ! -name monochrome -exec rm -rf {{}} +
+  for keep in xmb/monochrome/png/menu_info.png ozone/regular.ttf ozone/bold.ttf pkg rgui COPYING; do
+    [ -e $assets/$keep ] || {{ echo "retroarch-assets: $keep is missing" >&2; exit 1; }}
+  done
+fi
+
 # Manifest: name and version of each installed package, sorted.
 {{
   echo "# arch: {arch}"

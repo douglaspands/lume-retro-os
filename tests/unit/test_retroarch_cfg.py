@@ -33,6 +33,24 @@ def test_default_menu_and_official_assets():
     assert not [p for p in packages if "theme" in p]
 
 
+def test_the_image_drops_only_the_pictures_lume_never_shows(tmp_path):
+    from lume_tool.rootfs import _ROOTFS_SCRIPT
+
+    step = _ROOTFS_SCRIPT[_ROOTFS_SCRIPT.index("assets=$R"):_ROOTFS_SCRIPT.index("# Manifest:")]
+    step = step.replace("{{", "{").replace("}}", "}")
+    assets = tmp_path / "usr/share/libretro/assets"
+    kept = ["xmb/monochrome/png/menu_info.png", "ozone/regular.ttf", "ozone/bold.ttf", "pkg/osd-font.ttf",
+            "rgui/font/a.bin", "glui/font.ttf", "fonts/a.ttf", "sounds/ok.ogg", "COPYING"]
+    for f in [*kept, "wallpapers/a.png", "branding/a.png", "xmb/systematic/png/bg.png", "xmb/flatui/a.png"]:
+        (assets / f).parent.mkdir(parents=True, exist_ok=True)
+        (assets / f).write_text("x")
+    run = ["sh", "-ec", f"R={tmp_path}\n{step}"]
+    subprocess.run(run, check=True)
+    assert sorted(str(p.relative_to(assets)) for p in assets.rglob("*") if p.is_file()) == sorted(kept)
+    (assets / "ozone/regular.ttf").unlink()      # a new version that moved a file stops the build
+    assert subprocess.run(run, capture_output=True).returncode != 0
+
+
 def test_the_menu_has_the_colors_of_lume():
     share = REPO_ROOT / "aports/lume-retroarch-cfg/files/usr/share/lume"
     assert 'rgui_menu_color_theme = "0"' in FACTORY   # 0: the colors of the file below
