@@ -253,6 +253,27 @@ da outra cor do que a seguinte, e juntar cada linha sozinha produz faixas claras
   fortes. Troca do `full`: janelas de prédio e grades desenhadas em colunas fortes de um ponto também se juntam.
   O padrão continua `enabled` até o usuário escolher.
 
+### D19. Mega Drive, Sega CD e 32X: o melhor do cabo e do tubo, em toda a imagem (usuário, 2027-01-01)
+O usuário gostou das cores e da transparência de hoje, mas numa tela de abertura as linhas ainda aparecem pouco
+misturadas. Pediu para simular, "num modo geral", o que o cabo amarelo e o tubo faziam de bom: "quero o melhor dela".
+Isso revê a D12 (metade do desenho nas cores fortes) e a parte da D13 que recusa qualquer mudança fora das áreas achadas.
+
+O que as fontes dizem:
+- No modo de 320 pontos o vídeo composto não consegue separar todos os pontos, e colunas alternadas e longas são as que
+  melhor viram transparência; o xadrez mistura um pouco menos ([The case for composite](https://nerdlypleasures.blogspot.com/2015/03/the-case-for-composite.html)).
+- A cor anda numa onda de 3,58 MHz que passa pelo mesmo fio do brilho, e a TV separa os dois com um filtro: detalhe
+  fino de brilho se perde e a cor de pontos vizinhos se mistura ([NTSC video](https://www.nesdev.org/wiki/NTSC_video)).
+- O mesmo cabo estraga letras finas e põe cor falsa nas bordas (as duas fontes). Isso **não** entra.
+
+Três candidatos, comparados no PC antes de escolher:
+- **A. Inteira:** o filtro de hoje com `full`, sem código novo.
+- **B. Cabo limpo:** em toda a imagem a cor (crominância) se espalha para os lados, como no cabo, e o brilho só é
+  filtrado onde o desenho troca de ponto em ponto. Sem arco-íris, e letra e contorno guardam o brilho nítido.
+- **C. B com o tubo:** a B, e o feixe mais largo no claro que no escuro entre uma linha e outra, sem linha preta
+  visível. Só se aparecer na tela de 3,5 polegadas: o jogo tem 224 linhas e a tela 480, e cada linha ocupa dois pontos.
+
+Linhas pretas desenhadas continuam fora de fábrica: escurecem a tela e são enfeite (regra do projeto).
+
 ## Risks / Trade-offs
 
 - **[Rastro nos jogos rápidos]** → a mistura é a menor que ainda junta dois quadros; o usuário confere.
