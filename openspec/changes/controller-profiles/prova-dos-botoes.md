@@ -84,9 +84,29 @@ Diferenças da prova:
   numa das rodadas, que acusou o `retroarch.cfg`. Comparado depois, linha a linha, com as cópias de antes, ele estava
   igual. A causa não foi achada; pode ter sido lido no meio de uma gravação.
 
+## Partida com perfis diferentes (2027-01-02, Mega Drive)
+
+Medida por `tests/device/pads_match.py`, pelo caminho real do launcher: convite, aceite, `lume-link` e `lume-run`, com a
+sessão passando pelo PC. O jogo é um programa nosso que lê as duas portas e guarda uma soma de todas as leituras desde o
+início. Cada caso foi feito duas vezes, uma com cada console de anfitrião.
+
+| Anfitrião (porta 1) | Convidado tem escolhido | Convidado joga com (porta 2) | Controle nas duas portas, nos dois consoles |
+|---|---|---|---|
+| 6 botões, luta | 6 botões, luta com defesa | 6 botões, luta com defesa | 6 botões |
+| 3 botões, ação | 6 botões, luta | 3 botões, por posição | 3 botões |
+
+- **Botões:** cada botão de cada console chegou à porta dele com o perfil dele, lido na memória dos dois consoles. No
+  segundo caso o convidado não tinha escolha para o controle de 3 botões, então vale o primeiro perfil (D6).
+- **Sincronia:** com os dois apertando ao mesmo tempo, a soma foi a mesma nos dois consoles em toda volta do programa
+  comparada. A comparação de estados do RetroArch também não achou diferença.
+- **Depois da partida:** a escolha de cada console não foi regravada, e o jogo aberto sozinho voltou ao controle e ao
+  perfil dele.
+
 ## O que não foi provado
 
-- **Partida entre os dois consoles:** não foi feita aqui.
-- **Analógicos do DualShock:** falta um jogo de PlayStation que ligue o modo analógico.
+- **Partida nos outros sistemas:** só o Mega Drive foi jogado. 32X e TurboGrafx levam o controle por opção do core, e não
+  pelo tipo da porta.
+- **Partida pelo cabo entre os consoles:** a sessão passou pelo PC.
+- **Analógicos do DualShock:** falta um jogo de PlayStation que ligue o modo analógico. Fica para a 4.3.
 - **Sega CD e PC Engine CD:** o botão dentro do jogo; só o log foi conferido.
 - **Segundo controle:** só o tipo da porta 2, pelo log.
