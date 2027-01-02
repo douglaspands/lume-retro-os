@@ -43,7 +43,7 @@ USER_CHOICE_FACTORY_OPTIONS = {
     ("Beetle NeoPop", "ngp_lcd_ghosting"), ("Beetle WonderSwan", "wswan_lcd_ghosting"),  # the user, 2027-01-02
     # game-integrity-effects 2.16: what the tube hid at the edges of the picture (D21)
     ("FCEUmm", "fceumm_overscan_h_right"),
-    ("FCEUmm", "fceumm_overscan_v_top"), ("FCEUmm", "fceumm_overscan_v_bottom"),
+    ("FCEUmm", "fceumm_overscan_v_top"),
     ("Genesis Plus GX", "genesis_plus_gx_left_border"),
     ("Beetle PCE Fast", "pce_fast_initial_scanline"), ("Beetle PCE Fast", "pce_fast_last_scanline"),
 }

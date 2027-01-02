@@ -317,7 +317,7 @@ opção para desligar.
 
 | Sistema | O que aparece | Corte de fábrica |
 |---|---|---|
-| NES | cor errada nos lados, sobretudo à direita na rolagem, e lixo em cima e embaixo ([Mirroring](https://www.nesdev.org/wiki/Mirroring), [Game bugs](https://www.nesdev.org/wiki/Game_bugs)) | 8 colunas à direita e 16 linhas em cima e embaixo (usuário, 2027-01-02) |
+| NES | cor errada nos lados, sobretudo à direita na rolagem, e lixo em cima e embaixo ([Mirroring](https://www.nesdev.org/wiki/Mirroring), [Game bugs](https://www.nesdev.org/wiki/Game_bugs)) | 8 colunas à direita, 16 linhas em cima e 8 embaixo (usuário, 2027-01-02) |
 | Master System | coluna vazia de 8 pontos à esquerda nos jogos que rolam de lado ([fórum](https://www.smspower.org/forums/9222-BarOnTheLeftSideOfTheScreen)) | `left border`, só quando o jogo apaga a coluna |
 | PC Engine e CD | lixo na primeira e nas três últimas linhas ([fórum](https://forums.libretro.com/t/mednafen-pce-fast-with-overscan-visibility/4510)) | linhas 4 a 235 |
 | Neo Geo | 8 colunas de cada lado fora da área visível ([MiSTer](https://github.com/MiSTer-devel/NeoGeo_MiSTer/issues/65)) | 304 colunas também nos jogos que saem em 320 |
@@ -336,10 +336,11 @@ corte, e só o Neo Geo sai em 4:3. O save state e a partida não mudam, porque o
   placar e os medidores a partir da coluna 0, e o corte da esquerda tira a primeira letra de três rótulos. À direita
   nenhum dos 10 perde texto nem medidor (o texto desse mesmo jogo acaba na coluna 248), e é ali que aparece a cor
   errada da rolagem. À esquerda não apareceu cor errada; a coluna que o próprio jogo apaga continua como uma barra lisa.
-- **NES com zoom (usuário, 2027-01-02).** Saem também 16 linhas em cima e embaixo: a imagem de 248x208 ocupa 640x470
-  da tela sem esticar, e nenhum dos 10 jogos do teste perde texto. A esquerda continua inteira para todos.
+- **NES com zoom (usuário, 2027-01-02).** Saem 16 linhas em cima e 8 embaixo: a imagem de 248x216 ocupa 630x480 da
+  tela sem esticar. Conferido em amostras de 55 jogos: nenhum perde texto. Com 16 linhas embaixo, três perdiam. A
+  esquerda continua inteira para todos.
 - **Corte de um jogo só, no cartão (usuário, 2027-01-02).** A coluna que alguns jogos apagam aparece como um bloco de
-  cor à esquerda. O jogo que o usuário escolheu tem o seu arquivo de opções (`system/retroarch/config/FCEUmm/<jogo>.opt`)
+  cor à esquerda. Os jogos que apagam a coluna na partida (13 dos 55) têm cada um o seu arquivo de opções (`system/retroarch/config/FCEUmm/<jogo>.opt`)
   com `fceumm_overscan_h_left = "8"`. Muda-se com um editor de texto, sem gerar imagem, e não entra no repositório.
 - **Nintendo 64 fora.** As opções de corte do `parallel_n64` são do ParaLLEl-RDP, do Angrylion e do GLideN64. O Glide64,
   que vai na imagem, não tem nenhuma, e criar uma não é sem custo.
