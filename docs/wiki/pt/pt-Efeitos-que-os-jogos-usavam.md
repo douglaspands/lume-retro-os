@@ -40,6 +40,10 @@ A escolha é do emulador: vale para todos os jogos que ele abre.
 
 De fábrica, a opção **Interframe Blending** fica em **LCD Ghosting (Accurate)**, que imita a tela do portátil. O que o jogo desenha quadro sim, quadro não, para parecer transparente, ainda treme um pouco: cerca de um terço da força. Para não tremer nada, mude a opção para **Simple**.
 
+## Game Gear, Neo Geo Pocket e WonderSwan: o mesmo rastro
+
+De fábrica, estes portáteis também usam o atraso do Game Boy Color, o valor **ghost**. O que se move deixa um rastro mais longo e mais fraco, e o que o jogo desenha quadro sim, quadro não ainda pisca um pouco. Para um rastro menor e nenhum piscar ali, troque a opção para **blend** no Game Gear, ou **enabled** no Neo Geo Pocket e no WonderSwan.
+
 ## Transparência firme
 
 No Neo Geo Pocket, no WonderSwan, no Game Gear, no MSX e no ColecoVision, a mesma opção tem um valor a mais, **steady** (transparência firme). Ele junta também o que aparece por dois quadros e some por dois, que o padrão ainda deixa piscar. Não vem ligado, porque também deixa meio transparente o personagem que pisca depois de um golpe.

@@ -40,6 +40,10 @@ The choice belongs to the emulator: it holds for every game it opens.
 
 From the start, the **Interframe Blending** option is at **LCD Ghosting (Accurate)**, which imitates the screen of the handheld. What a game draws on every other frame to look transparent still flickers a little: about a third of the strength. For no flicker there at all, change the option to **Simple**.
 
+## Game Gear, Neo Geo Pocket and WonderSwan: the same trail
+
+From the start, these handhelds use the delay of the Game Boy Color too, the value **ghost**. What moves leaves a longer and weaker trail, and what a game draws on every other frame still flickers a little. For a shorter trail and no flicker there, change the option to **blend** on the Game Gear, or **enabled** on the Neo Geo Pocket and the WonderSwan.
+
 ## Steady transparency
 
 On the Neo Geo Pocket, WonderSwan, Game Gear, MSX and ColecoVision, the same option has one more value, **steady** (Steady Transparency). It also joins what shows for two frames and hides for two, which the default still lets flicker. It is not on by default, because it also leaves half transparent a character that blinks after being hit.

@@ -2,6 +2,12 @@
 
 What Lume Retro OS gained for the player, newest first. Dates are when the work landed in the project. Items marked **(being tested)** are done in the system and still being proved on the consoles.
 
+## January 2027
+
+### Picture
+
+- 2027-01-02 · **Game Gear**, **Neo Geo Pocket** and **WonderSwan**: the slow screen has the same delay as the Game Boy Color; the option of each emulator goes back to the shorter trail **(being tested)**
+
 ## December 2026
 
 ### Retro consoles and games

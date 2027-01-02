@@ -1,3 +1,3 @@
 genesis_plus_gx_bios = "enabled"
-genesis_plus_gx_lcd_filter = "blend"
+genesis_plus_gx_lcd_filter = "ghost"
 genesis_plus_gx_left_border = "left border"
