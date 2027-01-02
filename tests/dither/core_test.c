@@ -538,11 +538,11 @@ static void system_case(struct core *plain, struct core *c, const char *name, co
 	wrong = wrong_frames(c, name, joined);
 	snprintf(what, sizeof(what), "%s: enabled (%u wrong)", title, wrong);
 	check(!wrong, what);
-	set("dither_blend", "full");
-	whole = true;
-	wrong = wrong_frames(c, name, joined);
+	set("dither_blend", "half");
 	whole = false;
-	snprintf(what, sizeof(what), "%s: full (%u wrong)", title, wrong);
+	wrong = wrong_frames(c, name, joined);
+	whole = true;
+	snprintf(what, sizeof(what), "%s: half (%u wrong)", title, wrong);
 	check(!wrong, what);
 	set("dither_blend", "disabled");
 	wrong = wrong_frames(c, name, false);
@@ -721,7 +721,7 @@ static void texts(struct core *c)
 		us = find_option(us_options);
 		local = find_option(local_options);
 		check(us && !strcmp(us->default_value, "enabled") && !strcmp(us->category_key, "video") &&
-		      !strcmp(us->values[0].value, "enabled") && !strcmp(us->values[1].value, "full") &&
+		      !strcmp(us->values[0].value, "enabled") && !strcmp(us->values[1].value, "half") &&
 		      !strcmp(us->values[2].value, "disabled") && !us->values[3].value,
 		      "the option is offered, on by default");
 		check(us && local && strcmp(us->desc, local->desc) && strcmp(us->info, local->info) &&
@@ -769,6 +769,7 @@ int main(int argc, char **argv)
 	static struct core plain, patched;
 	bool pico;
 
+	whole = true;	/* as the option is from the start */
 	if (argc < 5)
 		return 2;
 	snprintf(dir, sizeof(dir), "%s", argv[1]);

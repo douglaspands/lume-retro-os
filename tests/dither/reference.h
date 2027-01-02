@@ -1,4 +1,4 @@
-/* The rules of lume_dither.h (game-integrity-effects D4, D12, D13, D18) written again, as slowly and as close to the
+/* The rules of lume_dither.h (game-integrity-effects D4, D12, D13, D18, D19) written again, as slowly and as close to the
  * text as it can be: what the tests compare the filter with. Pixels of RGB565, or 0RGB1555 with
  * USE_15BPP_RENDERING. */
 #ifndef LUME_DITHER_REFERENCE_H
@@ -291,13 +291,138 @@ static unsigned reference_stripes(uint16_t *shown, const uint16_t *in, unsigned 
 	return changed;
 }
 
+/* --- shading on round things: short groups of pixels that alternate --- */
+
+static int five_bits(uint16_t p, int i)
+{
+	struct colour c = split(p);
+
+	return c.part[i] >> (c.bits[i] - 5);
+}
+
+static int apart5(uint16_t a, uint16_t b)
+{
+	int sum = 0;
+
+	for (int i = 0; i < 3; i++)
+		sum += abs(five_bits(a, i) - five_bits(b, i));
+	return sum;
+}
+
+/* How far the pixel is from the average of the two beside it, twice; 0 when it is no peak */
+static int height(const uint16_t *line, int w, int x)
+{
+	int sum = 0;
+
+	if (x < 1 || x > w - 2)
+		return 0;
+	for (int i = 0; i < 3; i++)
+		sum += abs(2 * five_bits(line[x], i) - five_bits(line[x - 1], i) - five_bits(line[x + 1], i));
+	return sum > 2 && sum > 2 * apart5(line[x - 1], line[x + 1]) ? sum : 0;
+}
+
+/* Are `x` and the next one peaks that go opposite ways? */
+static bool linked(const uint16_t *line, int w, int x)
+{
+	int a = height(line, w, x), b = height(line, w, x + 1), sum = 0;
+
+	if (!a || !b)
+		return false;
+	for (int i = 0; i < 3; i++) {
+		int one = 2 * five_bits(line[x], i) - five_bits(line[x - 1], i) - five_bits(line[x + 1], i);
+		int two = 2 * five_bits(line[x + 1], i) - five_bits(line[x], i) - five_bits(line[x + 2], i);
+
+		sum += abs((one >> 1) + (two >> 1));
+	}
+	return sum <= (a < b ? a : b) / 2;
+}
+
+/* How many pixels the group of each peak of the line has */
+static void groups(const uint16_t *line, int w, int *size)
+{
+	for (int x = 0, end; x < w; x = end) {
+		for (end = x + 1; linked(line, w, end - 1); end++)
+			;
+		for (int i = x; i < end; i++)
+			size[i] = end - x;
+	}
+}
+
+/* The pixels across are like this one, and the one above or below is not */
+static bool in_mesh(const uint16_t *in, int stride, int w, int h, int x, int y)
+{
+	const uint16_t *p = in + y * stride + x;
+	bool sides = false, other = false;
+	int across = 0;
+
+	for (int n = -1; n <= 1; n += 2) {
+		const uint16_t *q = p + n * stride;
+
+		if (y + n < 0 || y + n >= h)
+			continue;
+		sides |= apart5(p[-1], *q) < 6 || apart5(p[1], *q) < 6;
+		across += (apart5(*p, q[-1]) < 6) + (apart5(*p, q[1]) < 6);
+		other |= apart5(*p, *q) > height(p - x, w, x) / 4;
+	}
+	return sides && across >= 2 && other;
+}
+
+static unsigned reference_short(uint16_t *shown, const uint16_t *in, unsigned stride, int w, int h)
+{
+	bool *take = calloc(w * h, 1), *more = calloc(w * h, 1), *any = calloc(h, 1);
+	int *size = malloc(w * h * sizeof(*size));
+	unsigned changed = 0;
+
+	for (int y = 0; y < h; y++)
+		groups(in + y * stride, w, size + y * w);
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) {
+			const uint16_t *line = in + y * stride;
+			int high = height(line, w, x), n = size[y * w + x];
+			bool mesh = high && in_mesh(in, stride, w, h, x, y);
+
+			take[y * w + x] = high && ((high < 35 && (n == 2 || n > 3)) || (mesh && (high < 46 || n > 7)));
+			any[y] |= take[y * w + x];
+		}
+	for (int y = 0; y < h; y++)
+		for (int x = 0; any[y] && x < w; x++) {
+			const uint16_t *line = in + y * stride;
+			const bool *t = take + y * w + x;
+			int high = height(line, w, x);
+			bool weak = high && size[y * w + x] > 1 && (high < 35 || (high < 46 && in_mesh(in, stride, w, h, x, y)));
+
+			more[y * w + x] = *t || (weak && (t[-1] || t[1] || (y && t[-w]) || (y < h - 1 && t[w])));
+		}
+	for (int y = 0; y < h; y++) {
+		joined_line[y] |= any[y];
+		for (int x = 1; any[y] && x < w - 1; x++) {
+			const uint16_t *p = in + y * stride + x;
+			int high = height(p - x, w, x);
+			bool on = more[y * w + x];
+
+			for (int n = -1; n <= 1 && high && high < 46 && apart5(p[-1], p[1]) < 3; n += 2)
+				for (int s = -1; s <= 1 && y + n >= 0 && y + n < h; s++)
+					on |= more[(y + n) * w + x + s] && apart5(*p, p[n * (int)stride + s]) < 3;
+			if (!on || shown[y * w + x] != *p)
+				continue;
+			shown[y * w + x] = average(*p, average(p[-1], p[1]));
+			changed++;
+		}
+	}
+	free(take);
+	free(more);
+	free(any);
+	free(size);
+	return changed;
+}
+
 static unsigned reference_gradient(uint16_t *shown, const uint16_t *in, unsigned stride, int w, int h)
 {
-	if (w < 24)
-		return 0;
-	unsigned changed = reference_steps(shown, in, stride, w, h);
+	unsigned changed = w < 24 ? 0 : reference_steps(shown, in, stride, w, h);
 
-	return changed + reference_stripes(shown, in, stride, w, h);
+	if (w > 6)
+		changed += reference_short(shown, in, stride, w, h);
+	return w < 24 ? changed : changed + reference_stripes(shown, in, stride, w, h);
 }
 
 /* --- the columns --- */
