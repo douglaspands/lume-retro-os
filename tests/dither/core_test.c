@@ -798,7 +798,7 @@ int main(int argc, char **argv)
 	system_case(&plain, &patched, "test.iso", "sega cd", true);
 	if (pico)
 		system_case(&plain, &patched, "test.32x", "32x", true);
-	system_case(&plain, &patched, "test.sms", "master system", false);
+	system_case(&plain, &patched, "test.sms", "master system", !pico);
 	system_case(&plain, &patched, "test.gg", "game gear", false);
 
 	puts("other options");

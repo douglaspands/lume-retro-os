@@ -522,11 +522,14 @@ static void short_groups(void)
 	printf("     %u pairs left\n", left);
 
 	for (int i = 0; i < W * H; i++) {	/* an M in white, each stroke one pixel wide */
-		int x = i % W % 8, y = i / W % 8;
+		int x = (i % W + 4) % 9, y = i / W % 8;	/* 8 would be the steps of a gradient */
 
-		in[i] = x < 5 && y < 5 && letters[y][x] == '#' ? strong : PAPER;
+		in[i] = i % W > 4 && i % W < W - 9 && x < 5 && y < 5 && letters[y][x] == '#' ? strong : PAPER;
 	}
 	check(both_agree(W, W, H, NULL) && !memcmp(filter(in, W, H, W), in, W * H * 2), "thin letters of strong colours: untouched");
+	for (int i = 0; i < W * H; i++)
+		in[i] = in[i] == strong ? a : b;
+	check(both_agree(W, W, H, NULL) && !memcmp(filter(in, W, H, W), in, W * H * 2), "and of close colours: untouched");
 	for (int i = 0; i < W * H; i++)	/* two strokes of a close colour, far from any other pattern */
 		in[i] = i % W % 12 == 3 || i % W % 12 == 5 ? a : b;
 	check(both_agree(W, W, H, NULL) && !memcmp(filter(in, W, H, W), in, W * H * 2), "two strokes of a close colour: untouched");

@@ -151,6 +151,9 @@ static unsigned reference(const uint16_t *in, unsigned stride, int w, int h, uin
 
 			if (!opposite[0] && !opposite[1] && strong)
 				continue;
+			/* three strokes of a letter on a plain ground */
+			if (!strong && last - first == 6 && first && last < w - 1 && line[first - 1] == line[first] && line[last + 1] == line[last])
+				continue;
 			for (int i = first > done ? first : done; i <= last; i++, changed++) {
 				uint16_t flat = average(line[first], line[first + 1]);
 
@@ -381,7 +384,7 @@ static unsigned reference_short(uint16_t *shown, const uint16_t *in, unsigned st
 			int high = height(line, w, x), n = size[y * w + x];
 			bool mesh = high && in_mesh(in, stride, w, h, x, y);
 
-			take[y * w + x] = high && ((high < 35 && (n == 2 || n > 3)) || (mesh && (high < 46 || n > 7)));
+			take[y * w + x] = high && (((high < 35 || (mesh && high < 46)) && (n == 2 || n == 4 || n > 5)) || (mesh && n > 7));
 			any[y] |= take[y * w + x];
 		}
 	for (int y = 0; y < h; y++)
